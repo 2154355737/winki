@@ -680,6 +680,7 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "ash",
     "astro",
     "atom",
+    "axaml",
     "bash",
     "bb",
     "bzl",
