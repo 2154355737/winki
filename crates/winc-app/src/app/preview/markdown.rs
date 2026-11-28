@@ -303,7 +303,8 @@ pub(crate) struct MarkdownPreview {
     align: Option<DocumentId>,
     /// 重排后的过渡动画：各块从原位置滑动到新位置，新显示的标记淡入，见 [`BlockMotion`]。
     pub motion: Option<BlockMotion>,
-    /// 测试中固定的 [`BlockMotion`] 已用时间，用于截取动画中间帧。
+    /// 测试中固定的 [`BlockMotion`] 和拖动动画的已用时间，用于截取动画中间帧；拖动中的让位
+    /// 偏移每次更新按该时长推进。
     #[cfg(test)]
     pub frozen: Option<std::time::Duration>,
     sender: mpsc::Sender<Done>,
@@ -542,8 +543,6 @@ impl MarkdownPreview {
         self.find_doc = None;
         self.motion = None;
         self.drag = drag::DragState::default();
-        self.drag.item_motion = None;
-        self.drag.release = None;
         self.forget_images();
         self.embedded.clear();
         self.failed = None;
@@ -648,14 +647,16 @@ impl App {
         let Some(doc) = self.editor.active().filter(|_| shown) else {
             if self.preview.markdown.doc.is_some() {
                 self.preview.markdown.reset(None);
+                self.keep_markdown_drag_current();
             }
             return;
         };
         let (id, revision) = (doc.id, doc.revision);
-        let md = &mut self.preview.markdown;
-        if md.doc != Some(id) {
-            md.reset(Some(id));
+        if self.preview.markdown.doc != Some(id) {
+            self.preview.markdown.reset(Some(id));
+            self.keep_markdown_drag_current();
         }
+        let md = &mut self.preview.markdown;
         if md.checked == Some(revision) {
             return;
         }

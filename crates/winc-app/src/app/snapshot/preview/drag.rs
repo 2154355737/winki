@@ -12,6 +12,10 @@ fn drag_doc(name: &str, text: &str) -> (App, PathBuf) {
     (app, dir)
 }
 
+/// 拖动动画每次更新推进的时长（等于 60 Hz 下一帧的间隔）：让位偏移每次更新走完剩余距离的
+/// 约 35%，结果不随运行测试的机器变化。
+const FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
+
 /// 返回第 `block` 块在屏幕上靠左的位置：纵向居中，横向在正文一栏内。
 fn block_center(app: &App, block: usize) -> (f32, f32) {
     let laid = app.preview.markdown.layout.as_ref().unwrap();
@@ -468,6 +472,7 @@ fn one_undo_restores_the_original_order() {
 #[test]
 fn dragging_a_block_slides_the_blocks_between() {
     let (mut app, dir) = drag_doc("md-block-shift", "甲\n\n乙\n\n丙\n");
+    app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_block(&mut app, 0);
     app.on_mouse_down(MouseButton::Left);
     let top = app.preview.markdown.block_top(2).unwrap();
@@ -490,8 +495,30 @@ fn dragging_a_block_slides_the_blocks_between() {
 }
 
 #[test]
+fn a_stall_between_frames_does_not_jump_the_shift_to_its_target() {
+    let (mut app, dir) = drag_doc("md-block-shift-stall", "甲\n\n乙\n\n丙\n");
+    // 每次更新之间停顿一秒：让位偏移每次只按一帧的上限推进，不一次到位。
+    app.preview.markdown.frozen = Some(std::time::Duration::from_secs(1));
+    let (hx, _) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    let top = app.preview.markdown.block_top(2).unwrap();
+    app.on_mouse_move(hx, top + 8.0);
+    paint(&mut app);
+    let laid = app.preview.markdown.layout.as_ref().unwrap();
+    let step = laid.tops[1] - laid.tops[0];
+    let session = app.preview.markdown.drag.session.as_ref().expect("拖动中");
+    let shift = -session.shift.at(1);
+    assert!(
+        shift > step * 0.5 && shift < step * 0.9,
+        "乙应让位一部分：{shift} / {step}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn dragging_a_list_item_slides_the_other_items() {
     let (mut app, dir) = drag_doc("md-list-shift", "- 甲\n- 乙\n- 丙\n");
+    app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
     app.on_mouse_down(MouseButton::Left);
     let (_, last_y) = element_handle(&app, Element::Item { block: 0, item: 2 });
@@ -515,6 +542,7 @@ fn dragging_a_list_item_slides_the_other_items() {
 #[test]
 fn dragging_an_item_up_shifts_the_items_above_it() {
     let (mut app, dir) = drag_doc("md-list-shift-up", "# 标题\n\n- 甲\n- 乙\n- 丙\n");
+    app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_element(&mut app, Element::Item { block: 1, item: 2 });
     app.on_mouse_down(MouseButton::Left);
     let (_, first_y) = element_handle(&app, Element::Item { block: 1, item: 0 });
@@ -572,6 +600,7 @@ fn dropping_one_of_two_identical_blocks_moves_that_block() {
 #[test]
 fn dragging_an_item_up_over_another_makes_it_move_before_release() {
     let (mut app, dir) = drag_doc("md-list-swap-up", "- 丁\n- 甲\n- 丙\n- 乙\n");
+    app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 2 });
     app.on_mouse_down(MouseButton::Left);
     let (_, second_y) = element_handle(&app, Element::Item { block: 0, item: 1 });
@@ -604,6 +633,7 @@ fn dragging_an_item_up_over_another_makes_it_move_before_release() {
 #[test]
 fn dragging_a_block_over_another_makes_it_move_before_release() {
     let (mut app, dir) = drag_doc("md-block-swap", "甲\n\n乙\n\n丙\n");
+    app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_block(&mut app, 0);
     app.on_mouse_down(MouseButton::Left);
     let (_, second_y) = block_center(&app, 1);
@@ -633,6 +663,7 @@ fn dragging_a_block_over_another_makes_it_move_before_release() {
 #[test]
 fn dragging_a_list_item_over_another_makes_it_move_before_release() {
     let (mut app, dir) = drag_doc("md-list-swap", "- 甲\n- 乙\n- 丙\n");
+    app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
     app.on_mouse_down(MouseButton::Left);
     let (_, second_y) = element_handle(&app, Element::Item { block: 0, item: 1 });

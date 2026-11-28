@@ -55,6 +55,9 @@ const CENTER_RISE: f32 = 0.35;
 const SHIFT_TIME: f32 = 0.038;
 /// 让位偏移与目标之差小于该值时立即到位（逻辑像素）：在 2 倍缩放的屏上不到半个物理像素。
 const SHIFT_SETTLED: f32 = 0.25;
+/// 让位偏移一次更新最多推进的时长（秒）：等于 30 Hz 下一帧的间隔。界面停顿之后的第一帧走完
+/// 剩余距离的约 58%，不一次跳到目标；刷新率不低于 30 Hz 时不受影响。
+const SHIFT_STEP: f32 = 1.0 / 30.0;
 
 /// 预览中可以拖动的一个单元：一个顶层块，或顶层列表中的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +101,7 @@ pub(crate) struct DragState {
     pub(crate) item_motion: Option<ItemMotion>,
     /// 松手时各块当前的视觉偏移，重排过渡从这些位置继续，不跳回原位。
     pub(crate) release: Option<ReleasedShift>,
-    /// 顶层列表的拆分结果，按 (解析结果, 文档版本) 缓存，避免鼠标移动时反复复制列表原文。
+    /// 顶层列表的拆分结果，按解析结果的序号缓存，避免鼠标移动时反复复制列表原文。
     list_cache: RefCell<ListCache>,
     /// 最近一次列表项几何，避免悬停和开始拖动时重复计算。
     shape_cache: RefCell<Option<ShapeCache>>,
@@ -133,23 +136,25 @@ struct ShapeCache {
     shapes: Rc<Vec<ItemShape>>,
 }
 
+/// 按解析结果缓存的列表拆分。
 #[derive(Default)]
 struct ListCache {
-    parsed: usize,
-    revision: u64,
+    /// 拆分所依据的解析结果的序号（[`MarkdownPreview::parse_serial`]）。
+    serial: usize,
+    /// 各顶层块的拆分结果，键为块序号。
     items: HashMap<usize, Rc<ListItems>>,
 }
 
 impl DragState {
-    /// 返回 `block` 的列表拆分结果；同一份解析结果和版本里只复制、拆分一次。
+    /// 返回 `block` 的列表拆分结果；同一份解析结果只复制、拆分一次。
+    ///
+    /// 拆分取自该解析结果对应的原文：放下后原文已改写、新解析尚未到达时，返回的仍是与旧排版
+    /// 一致的拆分。
     fn list_items(&self, app: &App, block: usize) -> Option<Rc<ListItems>> {
-        let parsed = app.preview.markdown.parsed.as_ref()?;
-        let revision = app.editor.active()?.revision;
-        let key = std::sync::Arc::as_ptr(parsed) as usize;
+        let serial = app.preview.markdown.parse_serial;
         {
             let cache = self.list_cache.borrow();
-            if cache.parsed == key
-                && cache.revision == revision
+            if cache.serial == serial
                 && let Some(items) = cache.items.get(&block)
             {
                 return Some(Rc::clone(items));
@@ -157,9 +162,8 @@ impl DragState {
         }
         let items = Rc::new(load_list_items(app, block)?);
         let mut cache = self.list_cache.borrow_mut();
-        if cache.parsed != key || cache.revision != revision {
-            cache.parsed = key;
-            cache.revision = revision;
+        if cache.serial != serial {
+            cache.serial = serial;
             cache.items.clear();
         }
         cache.items.insert(block, Rc::clone(&items));
@@ -211,12 +215,22 @@ impl DragShift {
     }
 
     /// 把 `count` 个偏移推向 `goal` 给出的目标，`animate` 为假时立即到位；返回是否仍在移动。
-    fn update(&mut self, count: usize, goal: impl Fn(usize) -> f32, animate: bool) -> bool {
+    ///
+    /// 推进的时长为距上一次更新经过的时间，不超过 [`SHIFT_STEP`]；`step` 不为 `None` 时改用
+    /// 该时长，测试据此使结果与运行的机器无关。
+    fn update(
+        &mut self,
+        count: usize,
+        goal: impl Fn(usize) -> f32,
+        animate: bool,
+        step: Option<Duration>,
+    ) -> bool {
         self.current.resize(count, 0.0);
         self.target.clear();
         self.target.extend((0..count).map(goal));
         let now = Instant::now();
-        let dt = now.saturating_duration_since(self.at).as_secs_f32();
+        let elapsed = step.unwrap_or_else(|| now.saturating_duration_since(self.at));
+        let dt = elapsed.as_secs_f32().min(SHIFT_STEP);
         self.at = now;
         let alpha = match animate {
             true => 1.0 - (-dt / SHIFT_TIME).exp(),
@@ -633,13 +647,14 @@ fn load_list_items(app: &App, block: usize) -> Option<ListItems> {
         return None;
     }
     let laid = md.layout.as_ref()?;
-    // 放下后原文已经改写，新的解析和排版可能尚未到达，旧范围可能落在新文字的 UTF-8 字符中间：
-    // 排版不是按当前解析结果得到时不拆分列表。
-    if laid.source != md.parse_serial {
+    // 只按解析结果对应的原文拆分：解析之后原文已修改（放下后新解析尚未到达）或排版落后于解析
+    // 结果时，旧范围不对应当前的文字，可能落在 UTF-8 字符中间。
+    let doc = app.editor.active()?;
+    if laid.source != md.parse_serial || md.checked != Some(doc.revision) {
         return None;
     }
     let range = laid.ranges.get(block)?;
-    let rope = app.editor.active()?.text().rope()?;
+    let rope = doc.text().rope()?;
     let start_byte = range.start.min(rope.len_bytes());
     let end_byte = range.end.min(rope.len_bytes()).max(start_byte);
     // 范围不在字符边界上时按不是列表处理，绘制时不 panic。
@@ -875,18 +890,28 @@ impl App {
             }
         };
         let animate = self.animations_on();
+        // 测试中每次更新按 [`MarkdownPreview::frozen`] 的时长推进，截取的中间帧不随机器变化。
+        #[cfg(test)]
+        let step = self.preview.markdown.frozen;
+        #[cfg(not(test))]
+        let step = None;
         let Some(session) = self.preview.markdown.drag.session.as_mut() else {
             return;
         };
-        if session.shift.update(count, goal, animate) {
+        if session.shift.update(count, goal, animate, step) {
             self.request_redraw();
         }
     }
 
     /// 拖动中的文档或其版本与按下时不同（从磁盘重新读入、在其他窗格中编辑、撤销），或指针
     /// 已不在拖动块的状态时，取消拖动：原来的块序号和让位偏移不再对应当前的内容。
+    ///
+    /// 预览重新开始（切换标签、关闭预览）时拖动随之结束，指针同样退出拖动块的状态。
     pub(crate) fn keep_markdown_drag_current(&mut self) {
         let Some(drag) = self.preview.markdown.drag.session.as_ref() else {
+            if self.pointer.drag == Drag::MarkdownBlock {
+                self.cancel_markdown_block_drag();
+            }
             return;
         };
         let current = self

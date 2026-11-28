@@ -1,8 +1,11 @@
-//! Markdown 预览中放下块之后的测试：撤销与重做、选区、只读文档、front matter 与收起的标题。
+//! Markdown 预览中放下块之后的测试：撤销与重做、选区、只读文档、改变块结构的放置、front matter
+//! 与收起的标题，以及拖动中切换标签页、放下后等待解析。
 
 use super::*;
+use crate::app::Drag;
 use crate::app::preview::markdown::drag::{Element, element_movable};
 use winc_core::Selection;
+use winc_editor::PreviewMode;
 
 /// 打开拖动测试文档，并显式打开默认关闭的拖动开关。
 fn drag_doc(name: &str, text: &str) -> (App, PathBuf) {
@@ -12,17 +15,28 @@ fn drag_doc(name: &str, text: &str) -> (App, PathBuf) {
     (app, dir)
 }
 
-/// 把鼠标移到第 `block` 块上，再移到它的把手上并按下，返回把手的横坐标。
+/// 把鼠标移到第 `block` 块上，再移到该块的把手上并按下，返回把手的横坐标。
 fn grab_block(app: &mut App, block: usize) -> f32 {
+    grab(app, Element::Block(block))
+}
+
+/// 返回单元把手的中心（窗口坐标）。
+fn handle_center(app: &App, element: Element) -> (f32, f32) {
+    let rect = (app.preview.markdown)
+        .handle_rect(app, element)
+        .expect("应显示把手");
+    (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+}
+
+/// 把鼠标移到单元所在的块上，再移到单元的把手上并按下，返回把手的横坐标。
+fn grab(app: &mut App, element: Element) -> f32 {
+    let block = element.block();
     let laid = app.preview.markdown.layout.as_ref().unwrap();
     let top = app.preview.markdown.block_top(block).unwrap();
     let height = laid.blocks[block].block.height;
     app.on_mouse_move(laid.left + 30.0, top + height / 2.0);
     paint(app);
-    let rect = (app.preview.markdown)
-        .handle_rect(app, Element::Block(block))
-        .expect("应显示把手");
-    let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let (x, y) = handle_center(app, element);
     app.on_mouse_move(x, y);
     paint(app);
     app.on_mouse_down(MouseButton::Left);
@@ -120,6 +134,102 @@ fn mixed_line_endings_outside_the_moved_block_are_kept() {
     let text = doc_text(&app);
     assert!(text.starts_with("甲\r\n\r\n丙"), "{text:?}");
     assert!(text.ends_with("乙\n"), "{text:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_drop_that_would_change_the_block_structure_is_refused() {
+    // 单项列表「- c」移到段落 P 之前：与前面的列表之间只剩空行，两个列表合成一个。
+    let text = "- a\n- b\n\nP\n\n- c\n\nQ\n";
+    let (mut app, dir) = drag_doc("md-drop-structure", text);
+    let revision = app.editor.active().unwrap().revision;
+    let x = grab_block(&mut app, 2);
+    let top = app.preview.markdown.block_top(1).unwrap();
+    app.on_mouse_move(x, top + 1.0);
+    // 拖动中照常显示插入线，松手时才核对。
+    let session = app.preview.markdown.drag.session.as_ref().unwrap();
+    assert!(session.indicator.is_some());
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(doc_text(&app), text);
+    assert_eq!(app.editor.active().unwrap().revision, revision);
+    assert_eq!(
+        app.status.message.as_deref(),
+        Some("无法移到这里：会改变文档的结构")
+    );
+    let drag = &app.preview.markdown.drag;
+    assert!(drag.session.is_none() && drag.drop_card.is_none() && drag.release.is_none());
+    assert!(drag.slide.is_none() && app.preview.markdown.motion.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+
+    // 移到其他位置不改变块结构：照常移动。
+    drag_block_up(&mut app, 3, 1);
+    assert_eq!(doc_text(&app), "- a\n- b\n\nQ\n\nP\n\n- c\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extra_blank_lines_keep_the_slide_after_a_drop() {
+    // 「甲」与「乙」之间多出的两个空行显示为空段落；移走「甲」后空段落留在原处，块数不变，
+    // 放下后各块照常滑到新位置。
+    let (mut app, dir) = drag_doc("md-drop-blank-lines", "甲\n\n\n\n乙\n\n丙\n");
+    app.preview.markdown.frozen = Some(std::time::Duration::from_millis(1));
+    let x = grab_block(&mut app, 0);
+    let area = app.preview.markdown.area;
+    let laid = app.preview.markdown.layout.as_ref().unwrap();
+    let bottom = area.y - app.preview.markdown.scroll() + laid.pad + laid.height + 8.0;
+    app.on_mouse_move(x, bottom.min(area.bottom() - 4.0));
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(doc_text(&app), "\n\n乙\n\n丙\n\n甲\n");
+    let motion = app.preview.markdown.motion.as_ref().expect("重排后滑动");
+    assert!(motion.moving());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn switching_tabs_during_a_drag_ends_the_pointer_drag() {
+    let (mut app, dir) = drag_doc("md-drop-switch", "甲\n\n乙\n\n丙\n");
+    let other = dir.join("OTHER.md");
+    std::fs::write(&other, "丁\n").unwrap();
+    app.open_path(&other);
+    app.run_action(crate::keymap::Action::PreviousTab);
+    app.set_preview_mode(PreviewMode::Preview);
+    settle(&mut app);
+    let x = grab_block(&mut app, 2);
+    let top = app.preview.markdown.block_top(0).unwrap();
+    app.on_mouse_move(x, top + 1.0);
+    assert_eq!(app.pointer.drag, Drag::MarkdownBlock);
+    // 拖动中用快捷键切换标签页：预览重新开始，拖动随之结束，指针不再显示为抓取。
+    app.run_action(crate::keymap::Action::NextTab);
+    // 每帧绘制前推进预览，与窗口重绘的顺序相同。
+    app.advance_images();
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    assert_ne!(app.pointer.cursor_icon, winit::window::CursorIcon::Grabbing);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_dropped_item_keeps_its_old_range_until_the_new_parse_arrives() {
+    // 分栏时在后台解析：放下后、新解析到达前仍按旧排版绘制，隐去的是原来的第一项。
+    let text = "- 甲甲甲\n- 乙\n- 丙\n";
+    let (mut app, dir) = drag_doc("md-drop-item-pending", text);
+    app.set_preview_mode(PreviewMode::Split);
+    settle(&mut app);
+    let x = grab(&mut app, Element::Item { block: 0, item: 0 });
+    let (_, last) = handle_center(&app, Element::Item { block: 0, item: 2 });
+    app.on_mouse_move(x, last + 16.0);
+    paint(&mut app);
+    app.on_mouse_up(MouseButton::Left);
+    paint(&mut app);
+    assert_eq!(doc_text(&app), "- 乙\n- 丙\n- 甲甲甲\n");
+    let hidden = (app.preview.markdown.dragged_item(&app)).map(|(_, range, ..)| range);
+    assert_eq!(hidden, Some(0.."- 甲甲甲\n".len()));
+    app.wait_for_markdown();
+    paint(&mut app);
+    assert!(app.preview.markdown.dragged_item(&app).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

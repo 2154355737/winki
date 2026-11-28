@@ -15,20 +15,28 @@ fn apply(text: &str, moved: &TextMove) -> String {
     out
 }
 
-/// 把第 `block` 块移到第 `target` 块之前，返回新原文，并核对各块只换了顺序、没有合并或拆开。
-fn move_block(text: &str, block: usize, target: usize) -> String {
+/// 把第 `block` 块移到第 `target` 块之前，返回新原文和改动。
+fn try_move(text: &str, block: usize, target: usize) -> (String, TextMove) {
     let moved = moved_block(text, &ranges(text), block, target, "\n").expect("应有改动");
-    let out = apply(text, &moved);
-    let blocks = |text: &str| {
-        let mut blocks: Vec<String> = (ranges(text).into_iter())
-            .filter(|range| !range.is_empty())
-            .map(|range| text[range].trim().to_owned())
-            .collect();
-        blocks.sort();
-        blocks
-    };
-    assert_eq!(blocks(&out), blocks(text), "块的结构变了：{out:?}");
+    (apply(text, &moved), moved)
+}
+
+/// 把第 `block` 块移到第 `target` 块之前，返回新原文，并核对各块只换了顺序、没有合并或拆开，
+/// 可编辑的预览中的块数（含空段落）不变。
+fn move_block(text: &str, block: usize, target: usize) -> String {
+    let (out, moved) = try_move(text, block, target);
+    assert!(
+        keeps_blocks(text, &parse(text), &out, &moved),
+        "块的结构变了：{out:?}"
+    );
+    assert_eq!(ranges(&out).len(), ranges(text).len(), "块数变了：{out:?}");
     out
+}
+
+/// 把第 `block` 块移到第 `target` 块之前，返回改写后的原文是否保持原来的各块。
+fn keeps_structure(text: &str, block: usize, target: usize) -> bool {
+    let (out, moved) = try_move(text, block, target);
+    keeps_blocks(text, &parse(text), &out, &moved)
 }
 
 /// 把列表的第 `item` 项移到第 `slot` 项之前，返回改动。
@@ -96,13 +104,25 @@ fn a_block_moved_up_does_not_join_the_block_before_the_target() {
 }
 
 #[test]
-fn extra_blank_lines_move_with_the_separator() {
-    // 块间多余的空行解析为空段落，随前一块的分隔一起移走，文首不留空行。
+fn extra_blank_lines_stay_in_place() {
+    // 块间多余的空行解析为空段落：只移走块和一个空行，空段落留在原处，块数不变。
     let text = "A\n\n\n\nB\n\nC\n";
-    assert_eq!(move_block(text, 0, 5), "B\n\nC\n\nA\n");
-    assert_eq!(move_block(text, 0, 4), "B\n\nA\n\nC\n");
+    assert_eq!(move_block(text, 0, 5), "\n\nB\n\nC\n\nA\n");
+    assert_eq!(move_block(text, 0, 4), "\n\nB\n\nA\n\nC\n");
+    assert_eq!(move_block(text, 4, 0), "C\n\nA\n\n\n\nB\n");
+    assert_eq!(move_block(text, 3, 0), "B\n\nA\n\n\n\nC\n");
     // B 是 A 之后的下一块，中间只隔着空段落：放在 B 之前不改变顺序。
     assert!(moved_block(text, &ranges(text), 0, 3, "\n").is_none());
+    // 标题之后没有空行：移走后补上的空行与原来的空行合计不变。
+    let text = "# H\nA\n\n\n\nB\n";
+    assert_eq!(move_block(text, 1, 0), "A\n\n# H\n\n\n\nB\n");
+}
+
+#[test]
+fn blank_lines_at_the_end_stay_at_the_end() {
+    let text = "A\n\nB\n\n\n";
+    assert_eq!(move_block(text, 0, 4), "B\n\nA\n\n\n");
+    assert_eq!(move_block(text, 1, 0), "B\n\nA\n\n\n");
 }
 
 #[test]
@@ -133,7 +153,8 @@ fn a_block_move_edits_only_the_moved_block() {
         );
     }
     let out = apply(&text, &moved);
-    assert!(out.starts_with("第 1 段\n\n") && out.ends_with("第 199 段\n\n第 0 段\n"));
+    // 文末的空行仍在文末。
+    assert!(out.starts_with("第 1 段\n\n") && out.ends_with("第 199 段\n\n第 0 段\n\n"));
 }
 
 #[test]
@@ -170,6 +191,59 @@ fn the_caret_follows_its_block() {
     assert_eq!(moved.map(2), 0);
     assert_eq!(moved.map(3), 0);
     assert_eq!(moved.map(7), 4);
+}
+
+#[test]
+fn the_caret_at_the_end_of_a_file_without_a_final_newline_stays_with_its_block() {
+    // 光标在文末「B」之后；A 移到文末后插在该处，光标仍在「B」之后。
+    let text = "A\n\nB";
+    let (out, moved) = try_move(text, 0, 2);
+    assert_eq!(out, "B\n\nA");
+    assert_eq!(moved.map(4), 1);
+    // A 末尾的光标随 A 移动。
+    assert_eq!(moved.map(1), 4);
+}
+
+#[test]
+fn moves_that_change_the_block_structure_are_detected() {
+    // 移走两个同类列表之间唯一的段落：两个列表合成一个。
+    assert!(!keeps_structure("- a\n- b\n\nP\n\n- c\n\nQ\n", 1, 3));
+    // 缩进代码块移到列表项之后：成为该项的内容。
+    assert!(!keeps_structure("- a\n\nP\n\n    code\n", 2, 1));
+    // 未闭合的围栏移到前面：吞掉其后的各块。
+    assert!(!keeps_structure("A\n\n```\nx\n", 1, 0));
+    // 块移到文末：落进未闭合的围栏。
+    assert!(!keeps_structure("A\n\n```\nx", 0, 2));
+    // 普通的移动保持原来的各块。
+    assert!(keeps_structure("- a\n- b\n\nP\n\n# H\n", 1, 0));
+}
+
+#[test]
+fn markup_without_a_block_travels_with_the_block_before_it() {
+    // 居中的 `<div>` 包着标题：两个标签均不生成块，`</div>` 随其前的标题移动。改写后仍解析出
+    // 原来的标题和段落，可以放下。
+    let text = "<div align=\"center\">\n\n# Title\n\n</div>\n\nPara\n";
+    assert_eq!(
+        move_block(text, 0, 2),
+        "<div align=\"center\">\n\nPara\n\n# Title\n\n</div>\n"
+    );
+    // 段落移到标题之前：落在 `<div>` 之中。
+    assert_eq!(
+        move_block(text, 1, 0),
+        "<div align=\"center\">\n\nPara\n\n# Title\n\n</div>\n"
+    );
+}
+
+#[test]
+fn list_moves_keep_the_block_structure() {
+    let text = "P\n\n1. 甲\n2. 乙\n\nQ\n";
+    let range = ranges(text)[1].clone();
+    let source = &text[range.clone()];
+    let list = split_list_items(source).unwrap();
+    let moved = moved_list_text(source, range.start, &list, 0, 2).unwrap();
+    let out = apply(text, &moved);
+    assert_eq!(out, "P\n\n1. 乙\n2. 甲\n\nQ\n");
+    assert!(keeps_blocks(text, &parse(text), &out, &moved));
 }
 
 #[test]

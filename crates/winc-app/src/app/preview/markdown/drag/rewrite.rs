@@ -1,13 +1,15 @@
 //! 拖动放下后改写原文：给出要应用的各处改动，以及旧位置到新位置的映射。
 //!
 //! 顶层块的移动由移走、插入两处改动组成，改动的大小只与被移动的块有关；列表项的移动改写
-//! 列表中顺序变化的部分。移动产生的每条接缝均以空行结束（文末除外），相邻的块不会合成一段。
+//! 列表中顺序变化的部分。移动产生的每条接缝均以空行结束（文末除外），相邻的块不会合成一段；
+//! 块间多余的空行留在原处。[`keeps_blocks`] 检查改写后的原文是否仍解析出原来的各块。
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
-use winc_preview::markdown::ListItems;
+use winc_preview::markdown::{Block, ListItems, Markdown};
 
 /// 改写所读取的原文：整篇文档的 rope，或测试中的字符串。
 pub(super) trait Source {
@@ -15,6 +17,8 @@ pub(super) trait Source {
     fn len_bytes(&self) -> usize;
     /// 返回字节范围内的文字；范围两端必须落在字符边界上。
     fn slice(&self, range: Range<usize>) -> Cow<'_, str>;
+    /// 返回字节范围内的文字；范围越界或不在字符边界上时返回 `None`。
+    fn get(&self, range: Range<usize>) -> Option<Cow<'_, str>>;
     /// 从字节偏移 `at` 起向后逐个返回字节。
     fn bytes_from(&self, at: usize) -> impl Iterator<Item = u8> + '_;
     /// 从字节偏移 `at` 之前起向前逐个返回字节。
@@ -28,6 +32,10 @@ impl Source for str {
 
     fn slice(&self, range: Range<usize>) -> Cow<'_, str> {
         Cow::Borrowed(&self[range])
+    }
+
+    fn get(&self, range: Range<usize>) -> Option<Cow<'_, str>> {
+        str::get(self, range).map(Cow::Borrowed)
     }
 
     fn bytes_from(&self, at: usize) -> impl Iterator<Item = u8> + '_ {
@@ -46,6 +54,10 @@ impl Source for ropey::Rope {
 
     fn slice(&self, range: Range<usize>) -> Cow<'_, str> {
         self.byte_slice(range).into()
+    }
+
+    fn get(&self, range: Range<usize>) -> Option<Cow<'_, str>> {
+        self.get_byte_slice(range).map(Into::into)
     }
 
     fn bytes_from(&self, at: usize) -> impl Iterator<Item = u8> + '_ {
@@ -78,11 +90,14 @@ pub(super) struct TextMove {
     pub(super) edits: Vec<Edit>,
     /// 随内容移到新位置的各段，靠前的优先。
     pieces: Vec<Piece>,
+    /// 是否只调整一个列表中各项的先后；为假时调整顶层块的先后。
+    pub(super) items: bool,
 }
 
 /// 旧原文中搬到新位置的一段，列表项的标记可能被重新编号。
 struct Piece {
-    /// 段在旧原文中的字节范围；两端均属于这一段，段末的光标同样随段移动。
+    /// 段在旧原文中的字节范围；两端均属于这一段，段末的光标同样随段移动。为空时只对应一个
+    /// 位置。
     old: Range<usize>,
     /// 段内各行在新旧原文中的对应，按旧行首排列，至少一项。
     lines: Vec<LineShift>,
@@ -211,8 +226,8 @@ impl TextMove {
 
 /// 计算把第 `block` 块移到第 `target` 块之前（等于块数时移到文末）的改动。
 ///
-/// `ranges` 是各顶层块的字节范围，空范围（块间空行生成的空段落、脚注前的分隔线）不算块。
-/// 块后到下一块前的空行属于分隔，随块移走，新位置重新给出一个空行；文末是否以换行结束不变。
+/// `ranges` 是各顶层块的字节范围，空范围（多余空行生成的空段落、脚注前的分隔线）不算块。块连同
+/// 其后的一个空行移走，多余的空行留在原处；移到文末时文末的空行仍在文末，是否以换行结束不变。
 /// 放在原位、紧邻原位、参数无效或改写后与原文相同时返回 `None`。
 pub(super) fn moved_block<S: Source + ?Sized>(
     source: &S,
@@ -231,9 +246,11 @@ pub(super) fn moved_block<S: Source + ?Sized>(
         .filter(|&at| at > range.start)
         .min()
         .map_or(len, |at| line_start(source, at));
+    let final_eol = source.bytes_before(len).next() == Some(b'\n');
+    let to_end = target == ranges.len();
     let destination = match ranges.get(target) {
         Some(range) if !range.is_empty() => line_start(source, range.start.min(len)),
-        None if target == ranges.len() => len,
+        None if to_end => after_content(source, len, final_eol),
         _ => return None,
     };
     if (start..=end).contains(&destination) {
@@ -244,22 +261,29 @@ pub(super) fn moved_block<S: Source + ?Sized>(
     if body.is_empty() {
         return None;
     }
-    let final_eol = source.bytes_before(len).next() == Some(b'\n');
     let breaks = |at: usize| eol.repeat(missing_breaks(source, at));
-    // 移走最后一块时连同其前面的分隔一起去掉，文末不留空行。
-    let removal = if end == len {
-        Edit {
-            range: after_content(source, start, final_eol)..len,
-            text: String::new(),
-        }
-    } else {
-        Edit {
-            range: start..end,
+    // 块最后一行的行尾和紧随的一个空行随块移走；块之前缺少空行时补上，两侧的块不会相接。
+    let mut gap = chunk[body.len()..].split_inclusive('\n').map(str::len);
+    let (own, blank) = (gap.next().unwrap_or(0), gap.next().unwrap_or(0));
+    let body_end = start + body.len();
+    let removal = match (end == len, final_eol) {
+        (false, _) => Edit {
+            range: start..body_end + own + blank,
             text: breaks(start),
-        }
+        },
+        // 最后一块之后没有下一块：去掉块之前的一个空行，块之后的空行仍在文末。
+        (true, true) => Edit {
+            range: blank_line_before(source, start)..body_end + own,
+            text: String::new(),
+        },
+        // 文末没有换行：连同之前的分隔一起去掉，最后一行内容之后不留行尾。
+        (true, false) => Edit {
+            range: after_content(source, start, false)..len,
+            text: String::new(),
+        },
     };
     let lead = breaks(destination);
-    let tail = if destination < len {
+    let tail = if !to_end {
         eol.repeat(2)
     } else if final_eol {
         eol.to_owned()
@@ -273,6 +297,13 @@ pub(super) fn moved_block<S: Source + ?Sized>(
         0
     };
     let moved_to = destination.saturating_add_signed(shift) + lead.len();
+    let mut pieces = vec![Piece::verbatim(start..body_end, moved_to)];
+    // 插入点在最后一行内容的末尾（文末没有换行）：该处的光标属于原来的最后一块，留在插入的
+    // 文字之前。
+    if to_end && !final_eol {
+        let at = destination.saturating_add_signed(shift);
+        pieces.push(Piece::verbatim(destination..destination, at));
+    }
     let insertion = Edit {
         range: destination..destination,
         text: format!("{lead}{body}{tail}"),
@@ -281,7 +312,8 @@ pub(super) fn moved_block<S: Source + ?Sized>(
     edits.sort_by_key(|edit| Reverse(edit.range.start));
     let moved = TextMove {
         edits,
-        pieces: vec![Piece::verbatim(start..start + body.len(), moved_to)],
+        pieces,
+        items: false,
     };
     (!moved.unchanged(source)).then_some(moved)
 }
@@ -348,6 +380,7 @@ pub(super) fn moved_list_text(
             text,
         }],
         pieces: bodies,
+        items: true,
     })
 }
 
@@ -424,6 +457,23 @@ fn missing_breaks<S: Source + ?Sized>(source: &S, at: usize) -> usize {
     0
 }
 
+/// 返回行首 `at` 的上一行的行首；上一行不是空行或 `at` 位于文首时返回 `at`。
+fn blank_line_before<S: Source + ?Sized>(source: &S, at: usize) -> usize {
+    let mut bytes = source.bytes_before(at);
+    if bytes.next() != Some(b'\n') {
+        return at;
+    }
+    let mut width = 1;
+    for byte in bytes {
+        match byte {
+            b'\n' => break,
+            b' ' | b'\t' | b'\r' => width += 1,
+            _ => return at,
+        }
+    }
+    at - width
+}
+
 /// 返回 `at` 之前最后一行内容的末尾；`with_eol` 为真时包含该行的行尾。
 fn after_content<S: Source + ?Sized>(source: &S, at: usize, with_eol: bool) -> usize {
     let blank = (source.bytes_before(at))
@@ -441,6 +491,53 @@ fn after_content<S: Source + ?Sized>(source: &S, at: usize, with_eol: bool) -> u
         _ => 0,
     };
     content + spaces + if with_eol { eol } else { 0 }
+}
+
+/// 改写后的原文 `after` 是否仍解析出 `source` 中原来的各顶层块，只是先后不同。
+///
+/// `parsed` 是 `source` 的解析结果。`moved.items` 为真时各块的先后也不变，列表只核对种类、
+/// 起始编号和项数。块间的空段落不参与比较。解析 `after` 一次，耗时与原文长度成正比。
+pub(super) fn keeps_blocks<S: Source + ?Sized>(
+    source: &S,
+    parsed: &Markdown,
+    after: &str,
+    moved: &TextMove,
+) -> bool {
+    let reparsed = winc_preview::markdown::parse(after);
+    let (Some(mut old), Some(mut new)) = (
+        fingerprints(source, parsed, moved.items),
+        fingerprints(after, &reparsed, moved.items),
+    ) else {
+        return false;
+    };
+    if !moved.items {
+        old.sort_unstable();
+        new.sort_unstable();
+    }
+    old == new
+}
+
+/// 返回各顶层块的特征值：块的种类与去掉首尾空白的原文的哈希，按解析结果的顺序排列。
+///
+/// `lists` 为真时列表只记种类、起始编号和项数。没有原文的块（空段落、脚注前的分隔线）不计；
+/// 范围越界或不在字符边界上时返回 `None`。
+fn fingerprints<S: Source + ?Sized>(
+    source: &S,
+    parsed: &Markdown,
+    lists: bool,
+) -> Option<Vec<u64>> {
+    let blocks = parsed.blocks.iter().zip(&parsed.ranges);
+    (blocks.filter(|(_, range)| !range.is_empty()))
+        .map(|(block, range)| {
+            let mut hasher = DefaultHasher::new();
+            std::mem::discriminant(block).hash(&mut hasher);
+            match block {
+                Block::List(start, items) if lists => (start, items.len()).hash(&mut hasher),
+                _ => source.get(range.clone())?.trim().hash(&mut hasher),
+            }
+            Some(hasher.finish())
+        })
+        .collect()
 }
 
 #[cfg(test)]

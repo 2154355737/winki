@@ -2,18 +2,21 @@
 //! 并安排放下后的过渡。
 //!
 //! 改动经文档事务应用，不经过键入的路径：撤销一次恢复原文和原来的全部选区，重做恢复改写后
-//! 的选区；文档只读时不改动原文，也不播放放下的过渡。
+//! 的选区。文档只读、过大，或改写会改变文档的块结构时不改动原文，也不播放放下的过渡。
 
 use std::time::Instant;
 
 use winc_core::{Change, EditKind, Lines, Selection, Transaction};
+use winc_editor::EDIT_LIMIT;
+use winc_i18n::t;
 use winc_preview::markdown::{Block, Markdown};
 
-use super::rewrite::{TextMove, item_order, moved_block, moved_list_text};
+use super::rewrite::{TextMove, item_order, keeps_blocks, moved_block, moved_list_text};
 use super::{
     BlockDrag, Boundary, DropCard, Element, ItemMotion, ReleasedShift, boundary_effective,
 };
 use crate::app::App;
+use crate::app::preview::markdown::INLINE_PARSE;
 use crate::app::preview::markdown::laid::Laid;
 
 /// 一次放下的改动和放下之后的过渡。
@@ -133,13 +136,21 @@ impl App {
 
     /// 把 `moved` 作为一次编辑应用到当前文档，各选区随内容映射到新位置；返回是否已应用。
     ///
-    /// 文档只读时在状态栏说明原因，不改动原文。
+    /// 文档只读、是大文件或超过 [`EDIT_LIMIT`]，或改写后的原文不再解析出原来的各块时，在状态栏
+    /// 说明原因，不改动原文。块结构的核对需要重新解析全文，上一次解析超过 [`INLINE_PARSE`] 的
+    /// 文档不核对。
     pub(super) fn commit_text_move(&mut self, moved: &TextMove) -> bool {
         let Some(doc) = self.editor.active() else {
             return false;
         };
         if let Some(reason) = doc.readonly_reason() {
             self.flash(reason);
+            return false;
+        }
+        let too_large = doc.is_large()
+            || (doc.text().rope()).is_some_and(|rope| rope.len_bytes() as u64 > EDIT_LIMIT);
+        if too_large {
+            self.flash(t!("editor-large-whole-file"));
             return false;
         }
         let Some(rope) = doc.text().rope() else {
@@ -163,6 +174,15 @@ impl App {
         // 选区的新位置按改动后的文字换算成字符偏移：在 rope 的副本上应用改动。
         let mut after = rope.clone();
         transaction.apply(&mut after);
+        let md = &self.preview.markdown;
+        let verify = md.cost.is_some_and(|cost| cost <= INLINE_PARSE);
+        if verify
+            && let Some(parsed) = md.parsed.as_deref()
+            && !keeps_blocks(rope, parsed, &after.to_string(), moved)
+        {
+            self.flash(t!("preview-markdown-drop-restructures"));
+            return false;
+        }
         let (all, primary) = doc.selections();
         let mapped: Vec<Selection> = (all.iter())
             .map(|selection| {
