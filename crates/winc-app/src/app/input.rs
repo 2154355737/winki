@@ -43,6 +43,9 @@ pub(crate) struct Pointer {
     /// 拖选时最近一次因鼠标超出编辑区上下边缘而滚动的时刻，用于按经过的时间计算滚动量
     /// （见 `scroll_while_dragging`）；鼠标不在边缘之外时为 `None`。
     pub(in crate::app) drag_scrolled_at: Option<Instant>,
+    /// 文本拖动开始时的当前文档及其版本号（见 `App::start_text_drag`）：拖动记下的字符偏移和
+    /// 行列只对这一版文本有效。
+    pub(in crate::app) text_drag_doc: Option<(DocumentId, u64)>,
     /// 鼠标是否在窗口内：移进来时置位，离开窗口时清除。
     pub(in crate::app) cursor_inside: bool,
 }

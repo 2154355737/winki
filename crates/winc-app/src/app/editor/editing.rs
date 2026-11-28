@@ -725,21 +725,9 @@ impl App {
         };
         let revision = doc.revision;
         doc.execute(command, page, tab_width);
-        // 编辑使拖动记录的字符偏移与行列失效，因此结束进行中的文本拖动。
-        if doc.revision != revision
-            && matches!(
-                self.pointer.drag,
-                Drag::Select { .. }
-                    | Drag::SelectLine { .. }
-                    | Drag::Columns { .. }
-                    | Drag::ColumnClick { .. }
-                    | Drag::AddSelect { .. }
-                    | Drag::MoveText { .. }
-            )
-        {
-            self.pointer.drag = Drag::None;
-            self.pointer.drag_scrolled_at = None;
-            self.update_cursor_icon();
+        // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
+        if doc.revision != revision {
+            self.end_stale_text_drag();
         }
         if let Some(input) = input {
             self.vim_typed(input);

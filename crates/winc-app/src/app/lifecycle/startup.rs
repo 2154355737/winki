@@ -79,6 +79,7 @@ impl App {
                 control_pressed: None,
                 cursor_icon: CursorIcon::Default,
                 drag_scrolled_at: None,
+                text_drag_doc: None,
                 cursor_inside: false,
             },
             touch: Default::default(),
