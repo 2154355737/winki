@@ -512,6 +512,7 @@ impl App {
             | UserEvent::RemoteConnected
             | UserEvent::RemoteListed
             | UserEvent::FolderListed
+            | UserEvent::LinkFolderListed
             | UserEvent::WatcherStarted
             | UserEvent::FormatPlanned
             | UserEvent::ToolsPlanned

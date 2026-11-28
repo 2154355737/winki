@@ -231,7 +231,7 @@ fn link_paths_are_suggested_while_typing() {
         let hits = &app.preview.markdown.suggest.hits;
         (hits.iter())
             .map(|hit| match hit {
-                Hit::File(path, _) => path.clone(),
+                Hit::File(path, _) | Hit::Entry(path, ..) => path.clone(),
                 Hit::Heading(_, _, slug) => format!("#{slug}"),
                 Hit::Command(command) => format!("/{}", command.label()),
             })
@@ -293,6 +293,87 @@ fn link_paths_are_suggested_while_typing() {
     app.open_path(&notes);
     app.track_suggest();
     assert!(app.preview.markdown.suggest.at.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 回归：地址含 `/` 时列出所指目录中的各项，目录在前；选中目录后继续列出其中的各项。相对地址
+/// 从文档所在的目录起算，名字中的空格写成 `%20`。
+#[test]
+fn link_paths_complete_folder_by_folder() {
+    use crate::app::preview::markdown::suggest::Hit;
+    use winit::keyboard::{Key, NamedKey};
+    let (mut app, dir) = source_doc("md-suggest-folder", "");
+    std::fs::create_dir_all(dir.join("docs/img")).unwrap();
+    std::fs::create_dir_all(dir.join("my notes")).unwrap();
+    std::fs::write(dir.join("docs/guide.md"), "# 指南\n").unwrap();
+    std::fs::write(dir.join("docs/img/shot.png"), b"png").unwrap();
+    std::fs::write(dir.join("my notes/a b.md"), "").unwrap();
+    // 目录在后台读好后才有结果：测试中读取在当前线程完成，再看一次即按其中的各项筛选。
+    let track = |app: &mut App| {
+        app.track_suggest();
+        app.track_suggest();
+    };
+    let typed = |app: &mut App, text: &str| {
+        app.run(winc_editor::Command::Insert(text.into()));
+        track(app);
+    };
+    let listed = |app: &App| -> Vec<String> {
+        (app.preview.markdown.suggest.hits.iter())
+            .map(|hit| match hit {
+                Hit::Entry(name, _, true) => format!("{name}/"),
+                Hit::Entry(name, _, false) => name.clone(),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    let enter = |app: &mut App| {
+        paint(app);
+        assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
+        track(app);
+    };
+
+    app.track_suggest();
+    typed(&mut app, "见 [指南](./");
+    let root = listed(&app);
+    assert_eq!(root[..3], ["docs/", "my notes/", "src/"], "{root:?}");
+    assert!(root.contains(&"Cargo.toml".to_owned()), "{root:?}");
+    assert!(!root.contains(&"NOTES.md".to_owned()), "{root:?}");
+    paint(&mut app);
+    shoot(&mut app, "md-suggest-folder");
+    enter(&mut app);
+    assert_eq!(marked(&app), "见 [指南](./docs/|");
+    assert_eq!(listed(&app), ["img/", "guide.md"]);
+    typed(&mut app, "G");
+    assert_eq!(listed(&app), ["guide.md"]);
+    enter(&mut app);
+    assert_eq!(marked(&app), "见 [指南](./docs/guide.md)|");
+    assert!(app.preview.markdown.suggest.at.is_none());
+
+    // 图片只列出目录和图片。
+    typed(&mut app, "\n![](docs/");
+    assert_eq!(listed(&app), ["img/"]);
+    // 名字中的空格写成 `%20`，之后的地址仍按目录补全。
+    typed(&mut app, ")\n[](./my");
+    assert_eq!(listed(&app), ["my notes/"]);
+    enter(&mut app);
+    assert!(
+        marked(&app).ends_with("[](./my%20notes/|"),
+        "{}",
+        marked(&app)
+    );
+    assert_eq!(listed(&app), ["a b.md"]);
+    enter(&mut app);
+    assert!(marked(&app).ends_with("[](./my%20notes/a%20b.md)|"));
+
+    // 子目录中的文档：`./` 列出文档所在的目录（不含文档自己），`../` 列出上一级。
+    app.open_path(&dir.join("docs/guide.md"));
+    app.editor.load_active();
+    put_caret(&mut app, "指南", true);
+    track(&mut app);
+    typed(&mut app, "\n\n[](./");
+    assert_eq!(listed(&app), ["img/"]);
+    typed(&mut app, ")\n[](../do");
+    assert_eq!(listed(&app), ["docs/", "Dockerfile"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

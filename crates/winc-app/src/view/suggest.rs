@@ -1,5 +1,5 @@
-//! 链接地址和写作命令的补全列表：光标下方的卡片，文件行为图标、文件名和所在目录，命令行为
-//! 名字和快捷键；下方放不下时显示在光标上方。
+//! 链接地址和写作命令的补全列表：光标下方的卡片，文件行为图标、文件名和所在目录（按目录补全时
+//! 只有名字），命令行为名字和快捷键；下方放不下时显示在光标上方。
 
 use super::popup_menu::{MARGIN, ROW_INSET, band_ink};
 use super::*;
@@ -38,6 +38,7 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
                 Some((dir, name)) => (name.to_owned(), dir.to_owned()),
                 None => (path.clone(), String::new()),
             },
+            Hit::Entry(name, ..) => (name.clone(), String::new()),
             Hit::Heading(level, text, _) => (text.clone(), format!("H{level}")),
             Hit::Command(command) => {
                 let key = command.action().and_then(crate::keymap::shortcut);
@@ -109,6 +110,12 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             Some(Hit::Command(command)) => {
                 let center = (column + ICON / 2.0, cy);
                 crate::icons::writing(frame, center, command.glyph(), dim, clip);
+            }
+            // 目录在选中的一行上与文字同色：目录的颜色与选中的底色相近。
+            Some(Hit::Entry(.., true)) => {
+                let color = if i == selected { ink } else { p.folder };
+                let at = (column + (ICON - crate::icons::FOLDER_WIDTH) / 2.0, cy - 6.0);
+                crate::icons::folder(frame, at, false, color, clip);
             }
             // 标题使用 Markdown 文件的图标。
             _ => {
