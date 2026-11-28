@@ -290,6 +290,15 @@ impl ApplicationHandler<UserEvent> for App {
         ) {
             self.notice_focus_from_input();
         }
+        // 本事件返回后 winit 按指定的大小调整窗口，大小须在此指定。
+        #[cfg(windows)]
+        if let WindowEvent::ScaleFactorChanged {
+            scale_factor,
+            inner_size_writer,
+        } = &event
+        {
+            self.rescale_window(*scale_factor, inner_size_writer.clone());
+        }
         match event {
             WindowEvent::CloseRequested => self.request_close_window(),
             WindowEvent::RedrawRequested => self.redraw(),
@@ -303,9 +312,15 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.cancel_touch();
                 self.window_frame_changed();
+                #[cfg(windows)]
+                let restoring = self.window.minimized && matches!(event, WindowEvent::Resized(_));
                 // 最小化时尺寸为 0：保留此前的排版，还原时按实际尺寸重新排版。
                 if self.note_minimized() {
                     return;
+                }
+                #[cfg(windows)]
+                if restoring {
+                    self.ensure_restored_size();
                 }
                 if let Some(renderer) = &mut self.frame.renderer {
                     renderer.resize();
