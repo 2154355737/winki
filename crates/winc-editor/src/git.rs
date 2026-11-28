@@ -404,8 +404,8 @@ impl Entry {
 
     /// 删除是否已经暂存，且工作区中没有该路径的其余变化。
     ///
-    /// 此时删除已在暂存区中、路径不再在暂存区：再次交给 `git add` 会在工作区也不存在该文件时
-    /// 失败，或在仅取消跟踪（`git rm --cached`）时把磁盘上的文件重新暂存。
+    /// 此时路径已移出暂存区，交给 `git add` 时：工作区中也没有该文件则失败；只取消了跟踪
+    /// （`git rm --cached`）则把磁盘上的文件重新加入暂存区。
     pub fn staged_deletion(&self) -> bool {
         self.staged == Some(Change::Deleted) && self.unstaged.is_none()
     }

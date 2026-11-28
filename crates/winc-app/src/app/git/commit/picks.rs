@@ -26,13 +26,12 @@ struct PickedCommit {
     added: Vec<PathBuf>,
     /// 暂存区中已有内容而没有勾上的文件：提交前移出暂存区。
     dropped: Vec<PathBuf>,
-    /// 是否有已经暂存、无需再交给 `git add` 的勾上文件（例如已暂存删除的文件）。
+    /// 是否勾上了已暂存的删除（见 [`Entry::staged_deletion`]）：不必再暂存，提交时一并写入。
     already_staged: bool,
 }
 
 impl PickedCommit {
-    /// 记录一个整个提交的勾上文件：已暂存删除的条目删除已在暂存区中，不再交给 `git add`，否则
-    /// 工作区也不存在该文件时暂存失败，仅取消跟踪（`git rm --cached`）时也会被重新暂存。
+    /// 记录一个整个提交的勾上文件；已暂存的删除不交给 `git add`（见 [`Entry::staged_deletion`]）。
     fn push_whole(&mut self, entry: &Entry) {
         if entry.staged_deletion() {
             self.already_staged = true;
