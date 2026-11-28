@@ -218,6 +218,10 @@ pub enum Setting {
     TerminalSize,
     /// 终端字重（`terminal.fontWeight`）。
     TerminalFontWeight,
+    /// 终端默认光标形状（`terminal.cursorStyle`）。
+    TerminalCursorStyle,
+    /// 终端默认光标是否闪烁（`terminal.cursorBlinking`）。
+    TerminalCursorBlinking,
     /// 终端中选中文字时自动复制。
     TerminalCopyOnSelect,
     /// 在终端里右键单击的作用（`terminal.rightClick`）。
@@ -395,7 +399,9 @@ impl Setting {
             S::TerminalSize | S::TerminalFontWeight | S::TerminalCopyOnSelect => {
                 SettingsPage::Terminal
             }
-            S::TerminalRightClick => SettingsPage::Terminal,
+            S::TerminalRightClick | S::TerminalCursorStyle | S::TerminalCursorBlinking => {
+                SettingsPage::Terminal
+            }
             S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
                 SettingsPage::Terminal
             }
@@ -510,6 +516,8 @@ impl Setting {
             S::TerminalFont => "terminal.font",
             S::TerminalSize => "terminal.size",
             S::TerminalFontWeight => "terminal.fontWeight",
+            S::TerminalCursorStyle => "terminal.cursorStyle",
+            S::TerminalCursorBlinking => "terminal.cursorBlinking",
             S::TerminalCopyOnSelect => "terminal.copyOnSelect",
             S::TerminalRightClick => "terminal.rightClick",
             S::TerminalConfirmClose => "terminal.confirmClose",
@@ -579,7 +587,7 @@ impl Setting {
             Setting::DropFolder => t!("settings-drop-folder"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
-            Setting::CursorStyle => t!("settings-cursor-style"),
+            Setting::CursorStyle | Setting::TerminalCursorStyle => t!("settings-cursor-style"),
             Setting::SmoothCaret => t!("settings-smooth-caret"),
             Setting::VimMode => t!("settings-vim-mode"),
             Setting::VimClipboard => t!("settings-vim-clipboard"),
@@ -640,6 +648,7 @@ impl Setting {
             Setting::TerminalFont => t!("settings-terminal-font"),
             Setting::TerminalSize => t!("settings-terminal-size"),
             Setting::TerminalFontWeight => t!("settings-terminal-font-weight"),
+            Setting::TerminalCursorBlinking => t!("settings-terminal-cursor-blinking"),
             Setting::TerminalCopyOnSelect => t!("settings-terminal-copy-on-select"),
             Setting::TerminalRightClick => t!("settings-terminal-right-click"),
             Setting::TerminalConfirmClose => t!("settings-terminal-confirm-close"),
@@ -798,6 +807,8 @@ impl Setting {
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
+            Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),
+            Setting::TerminalCursorBlinking => Some(t!("settings-terminal-cursor-blinking-desc")),
             Setting::TerminalCopyOnSelect => Some(t!("settings-terminal-copy-on-select-desc")),
             Setting::TerminalRightClick => Some(t!("settings-terminal-right-click-desc")),
             Setting::TerminalConfirmClose => Some(t!("settings-terminal-confirm-close-desc")),
@@ -890,6 +901,7 @@ impl Setting {
             | Setting::FileAssociations
             | Setting::TerminalModule
             | Setting::RemoteModule
+            | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
             | Setting::TerminalPrompt
@@ -922,6 +934,7 @@ impl Setting {
             | Setting::FindInFiles
             | Setting::AutoSave
             | Setting::CursorStyle
+            | Setting::TerminalCursorStyle
             | Setting::SmoothCaret
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree

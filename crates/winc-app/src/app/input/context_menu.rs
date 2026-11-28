@@ -1096,6 +1096,8 @@ pub enum MenuTarget {
     AutoSave,
     /// 设置的编辑器页中的「光标样式」。
     CursorStyle,
+    /// 设置的终端页中的「光标样式」。
+    TerminalCursorStyle,
     /// 设置的编辑器页中的「光标移动」。
     SmoothCaret,
     /// 设置的外观页中的「界面缩放」。

@@ -60,6 +60,34 @@ macro_rules! weight_field {
     };
 }
 
+/// 光标形状设置的读写规则，各节分别指定对应的字段。
+macro_rules! cursor_style_field {
+    ($field:ident) => {
+        Field {
+            key: "cursorStyle",
+            read: |config, value, name, problems| {
+                config.$field = match value.as_str() {
+                    Some("line") => Some(CursorStyle::Line),
+                    Some("block") => Some(CursorStyle::Block),
+                    Some("underline") => Some(CursorStyle::Underline),
+                    _ => {
+                        problems.push(t!("config-cursor-style-invalid", name = name));
+                        None
+                    }
+                }
+            },
+            write: |config| {
+                let value = match config.$field? {
+                    CursorStyle::Line => "line",
+                    CursorStyle::Block => "block",
+                    CursorStyle::Underline => "underline",
+                };
+                Some(Json::String(value.to_owned()))
+            },
+        }
+    };
+}
+
 /// 配置文件中的各节（顶层值为对象的键）和其中的设置，按写出的顺序排列。
 pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("editor", EDITOR),
@@ -297,28 +325,7 @@ const EDITOR: &[Field] = &[
             Some(Json::String(value.to_owned()))
         },
     },
-    Field {
-        key: "cursorStyle",
-        read: |config, value, name, problems| {
-            config.cursor_style = match value.as_str() {
-                Some("line") => Some(CursorStyle::Line),
-                Some("block") => Some(CursorStyle::Block),
-                Some("underline") => Some(CursorStyle::Underline),
-                _ => {
-                    problems.push(t!("config-cursor-style-invalid", name = name));
-                    None
-                }
-            }
-        },
-        write: |config| {
-            let value = match config.cursor_style? {
-                CursorStyle::Line => "line",
-                CursorStyle::Block => "block",
-                CursorStyle::Underline => "underline",
-            };
-            Some(Json::String(value.to_owned()))
-        },
-    },
+    cursor_style_field!(cursor_style),
     bool_field!("diffInline", diff_inline),
     bool_field!("diffCollapseUnchanged", diff_collapse_unchanged),
     bool_field!("lineNumbers", line_numbers),
@@ -686,6 +693,8 @@ const TERMINAL: &[Field] = &[
         write: |config| config.terminal_size.map(number),
     },
     weight_field!(terminal_font_weight),
+    cursor_style_field!(terminal_cursor_style),
+    bool_field!("cursorBlinking", terminal_cursor_blinking),
     string_field!("shell", terminal_shell),
     bool_field!("shellIntegration", terminal_shell_integration),
     bool_field!("confirmClose", terminal_confirm_close),

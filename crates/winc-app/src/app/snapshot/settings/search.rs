@@ -93,6 +93,31 @@ fn search_finds_settings_on_every_page() {
 }
 
 #[test]
+fn search_finds_both_terminal_cursor_settings() {
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    app.open_settings();
+    search(&mut app, "光标");
+    let (rows, titles) = listed(&app);
+    let terminal: Vec<_> = rows
+        .into_iter()
+        .filter(|row| row.page() == SettingsPage::Terminal)
+        .collect();
+    assert_eq!(
+        terminal,
+        [
+            Setting::TerminalCursorStyle,
+            Setting::TerminalCursorBlinking
+        ]
+    );
+    assert!(
+        titles
+            .iter()
+            .any(|title| title == SettingsPage::Terminal.title())
+    );
+}
+
+#[test]
 fn keyboard_and_clicks_move_in_and_out_of_search() {
     let dir = search_folder("settings-search-keys");
     let mut app = app_with(&dir, false);

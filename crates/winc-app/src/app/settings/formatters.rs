@@ -484,6 +484,7 @@ impl App {
             | Setting::FindInFiles
             | Setting::AutoSave
             | Setting::CursorStyle
+            | Setting::TerminalCursorStyle
             | Setting::SmoothCaret
             | Setting::Zoom
             | Setting::BackgroundImage
@@ -512,6 +513,7 @@ impl App {
                     Setting::FindInFiles => MenuTarget::SearchStyle,
                     Setting::AutoSave => MenuTarget::AutoSave,
                     Setting::CursorStyle => MenuTarget::CursorStyle,
+                    Setting::TerminalCursorStyle => MenuTarget::TerminalCursorStyle,
                     Setting::SmoothCaret => MenuTarget::SmoothCaret,
                     Setting::Zoom => MenuTarget::Zoom,
                     Setting::BackgroundImage => MenuTarget::BackgroundImage,

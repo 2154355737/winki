@@ -508,11 +508,23 @@ pub(super) fn draw_cursor(
         edge(Rect::new(at.right() - 1.0, at.y, 1.0, at.h));
         return;
     }
-    // 程序要求不闪烁时（DECSCUSR 2、4、6）一直显示。
-    if !app.blink.visible && tab.cursor.blink.unwrap_or(true) {
+    // 程序未指定闪烁或形状时使用终端设置。
+    let blink = tab
+        .cursor
+        .blink
+        .unwrap_or(app.config.terminal_cursor_blinking.unwrap_or(true));
+    if !app.blink.visible && blink {
         return;
     }
-    match tab.cursor.shape.unwrap_or(CursorShape::Block) {
+    let shape = tab
+        .cursor
+        .shape
+        .unwrap_or(match app.config.terminal_cursor_style {
+            Some(winc_config::CursorStyle::Line) => CursorShape::Bar,
+            Some(winc_config::CursorStyle::Underline) => CursorShape::Underline,
+            Some(winc_config::CursorStyle::Block) | None => CursorShape::Block,
+        });
+    match shape {
         CursorShape::Bar => frame.rect_clipped(Rect::new(at.x, at.y, 2.0, at.h), 0.0, caret, clip),
         CursorShape::Underline => frame.rect_clipped(
             Rect::new(at.x, at.bottom() - 2.0, at.w, 2.0),

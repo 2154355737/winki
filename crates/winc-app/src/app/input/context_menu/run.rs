@@ -272,11 +272,15 @@ impl App {
                     self.set_auto_save(choice);
                 }
             }
-            MenuTarget::CursorStyle => {
+            MenuTarget::CursorStyle | MenuTarget::TerminalCursorStyle => {
                 if let MenuCommand::CursorStyle(i) = command
                     && let Some(&choice) = winc_config::CursorStyle::ALL.get(i)
                 {
-                    self.config.cursor_style = Some(choice);
+                    if matches!(menu.target, MenuTarget::TerminalCursorStyle) {
+                        self.config.terminal_cursor_style = Some(choice);
+                    } else {
+                        self.config.cursor_style = Some(choice);
+                    }
                     self.save_config();
                     self.request_redraw();
                 }

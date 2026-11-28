@@ -61,6 +61,38 @@ fn find_in_files_reads_its_values() {
 }
 
 #[test]
+fn terminal_cursor_settings_round_trip_and_reject_invalid_values() {
+    let default = Config::default();
+    assert_eq!(default.terminal_cursor_style, None);
+    assert_eq!(default.terminal_cursor_blinking, None);
+    for (style, expected) in [
+        ("line", CursorStyle::Line),
+        ("block", CursorStyle::Block),
+        ("underline", CursorStyle::Underline),
+    ] {
+        for blink in [true, false] {
+            let text =
+                format!(r#"{{"terminal":{{"cursorStyle":"{style}","cursorBlinking":{blink}}}}}"#);
+            let (config, problems) = Config::parse(&text);
+            assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(config.terminal_cursor_style, Some(expected));
+            assert_eq!(config.terminal_cursor_blinking, Some(blink));
+            assert_eq!(Config::parse(&config.to_json()), (config, Vec::new()));
+        }
+    }
+    let (invalid, problems) =
+        Config::parse(r#"{"terminal":{"cursorStyle":"bar","cursorBlinking":"false"}}"#);
+    assert_eq!(invalid, default);
+    assert_eq!(problems.len(), 2);
+    for name in ["terminal.cursorStyle", "terminal.cursorBlinking"] {
+        assert!(
+            problems.iter().any(|problem| problem.contains(name)),
+            "{problems:?}"
+        );
+    }
+}
+
+#[test]
 fn terminal_application_priority_is_optional_and_round_trips() {
     assert_eq!(Config::default().terminal_application_priority, None);
     for enabled in [true, false] {
@@ -404,6 +436,8 @@ fn round_trips_through_json() {
         terminal_font: Some("Menlo".to_owned()),
         terminal_size: Some(12.0),
         terminal_font_weight: Some(450),
+        terminal_cursor_style: Some(CursorStyle::Line),
+        terminal_cursor_blinking: Some(false),
         terminal_scrollback: Some(5000),
         option_as_meta: Some(OptionAsMeta::Both),
         terminal_minimum_contrast: Some(4.5),

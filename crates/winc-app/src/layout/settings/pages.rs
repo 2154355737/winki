@@ -263,6 +263,10 @@ impl SettingsPage {
                         vec![S::TerminalFont, S::TerminalSize, S::TerminalFontWeight],
                     ),
                     group(
+                        t!("settings-group-cursor"),
+                        vec![S::TerminalCursorStyle, S::TerminalCursorBlinking],
+                    ),
+                    group(
                         t!("settings-group-panel"),
                         vec![S::TerminalPosition, S::TerminalTabPosition],
                     ),

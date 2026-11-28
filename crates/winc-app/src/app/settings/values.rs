@@ -17,6 +17,12 @@ impl App {
         } else if setting == Setting::CursorStyle {
             let choice = self.config.cursor_style.unwrap_or_default();
             (crate::layout::cursor_style_label(choice).to_owned(), false)
+        } else if setting == Setting::TerminalCursorStyle {
+            let choice = self
+                .config
+                .terminal_cursor_style
+                .unwrap_or(winc_config::CursorStyle::Block);
+            (crate::layout::cursor_style_label(choice).to_owned(), false)
         } else if setting == Setting::SmoothCaret {
             let choice = self.config.smooth_caret_movement.unwrap_or_default();
             (crate::layout::smooth_caret_label(choice).to_owned(), false)

@@ -377,7 +377,8 @@ impl App {
             MenuTarget::AutoSave => (0..winc_config::AutoSave::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::AutoSave(i), true))
                 .collect(),
-            MenuTarget::CursorStyle => (0..winc_config::CursorStyle::ALL.len())
+            MenuTarget::CursorStyle | MenuTarget::TerminalCursorStyle => (0
+                ..winc_config::CursorStyle::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::CursorStyle(i), true))
                 .collect(),
             MenuTarget::SmoothCaret => (0..winc_config::SmoothCaret::ALL.len())
@@ -941,6 +942,7 @@ impl App {
                 | MenuTarget::SearchStyle
                 | MenuTarget::AutoSave
                 | MenuTarget::CursorStyle
+                | MenuTarget::TerminalCursorStyle
                 | MenuTarget::SmoothCaret
                 | MenuTarget::Zoom
                 | MenuTarget::BackgroundImage
@@ -968,6 +970,7 @@ impl App {
             MenuTarget::SearchStyle => Some(Setting::FindInFiles),
             MenuTarget::AutoSave => Some(Setting::AutoSave),
             MenuTarget::CursorStyle => Some(Setting::CursorStyle),
+            MenuTarget::TerminalCursorStyle => Some(Setting::TerminalCursorStyle),
             MenuTarget::SmoothCaret => Some(Setting::SmoothCaret),
             MenuTarget::Zoom => Some(Setting::Zoom),
             MenuTarget::BackgroundImage => Some(Setting::BackgroundImage),
@@ -1294,8 +1297,16 @@ impl App {
                     == Some(&self.config.auto_save.unwrap_or_default())
             }
             MenuCommand::CursorStyle(i) => {
-                winc_config::CursorStyle::ALL.get(i)
-                    == Some(&self.config.cursor_style.unwrap_or_default())
+                let terminal = (self.overlays.context_menu.as_ref())
+                    .is_some_and(|menu| matches!(menu.target, MenuTarget::TerminalCursorStyle));
+                let choice = if terminal {
+                    self.config
+                        .terminal_cursor_style
+                        .unwrap_or(winc_config::CursorStyle::Block)
+                } else {
+                    self.config.cursor_style.unwrap_or_default()
+                };
+                winc_config::CursorStyle::ALL.get(i) == Some(&choice)
             }
             MenuCommand::SmoothCaret(i) => {
                 winc_config::SmoothCaret::ALL.get(i)
