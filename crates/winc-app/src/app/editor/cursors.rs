@@ -181,7 +181,7 @@ impl App {
             .floor()
             .max(0.0) as usize;
         let line = doc.line_of_row(row.min(doc.row_count().saturating_sub(1)));
-        let cell = ((x - (t.x + TEXT_PAD - doc.scroll_x)) / self.metrics.cell)
+        let cell = ((x - (t.x + self.text_pad() - doc.scroll_x)) / self.metrics.cell)
             .round()
             .max(0.0) as usize;
         Some((line, cell))

@@ -585,6 +585,9 @@ impl App {
 
     /// 返回窗口坐标 (`x`, `y`) 处错误红点所在的行（从 0 起）。
     pub(in crate::app) fn latex_problem_at(&self, x: f32, y: f32) -> Option<usize> {
+        if self.config.line_numbers == Some(false) {
+            return None;
+        }
         let doc = self.editor.active()?;
         let l = self.layout;
         let center = l.gutter.x + self.blame_width() + crate::theme::GUTTER_PADDING / 2.0 + 1.0;
@@ -600,6 +603,9 @@ impl App {
 
     /// 返回第 `line` 行（从 0 起）错误红点的位置和说明。
     pub(crate) fn latex_problem_tip(&self, line: usize) -> Option<(cpui_render::Rect, String)> {
+        if self.config.line_numbers == Some(false) {
+            return None;
+        }
         let doc = self.editor.active()?;
         let path = doc.path.as_deref()?;
         let messages: Vec<&str> = (self.preview.latex.builds.values())

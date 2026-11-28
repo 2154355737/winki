@@ -850,6 +850,39 @@ fn csv_columns_line_up_for_clicks_and_moving_up_and_down() {
 }
 
 #[test]
+fn narrow_gutter_aligns_with_the_first_tab_and_uses_the_text_origin() {
+    let dir = sample_folder("narrow-gutter-text-origin");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    assert!(app.run_action(Action::ToggleLineNumbers));
+    paint(&mut app);
+
+    let text = app.layout.text;
+    let origin = text.x + app.text_pad();
+    assert_eq!(app.text_pad(), 2.0);
+    assert_eq!(origin, app.layout.editor.x + crate::theme::TAB_INSET);
+    let first_tab = app.hits.tabs.iter().find(|h| h.index == 0).unwrap().tab;
+    assert_eq!(origin, first_tab.x);
+    let cell = app.metrics.cell;
+    let y = text.y + app.fonts.line_height / 2.0;
+    click(&mut app, (origin + 4.0 * cell, y));
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (0, 4));
+    assert_eq!(doc.scroll_x, 0.0);
+
+    // 将可用宽度设在整列边界附近，使两种左侧留白得到不同的换行宽度。
+    let columns = ((text.w - 2.0 - SCROLLBAR_HIT) / cell).floor() as usize;
+    let width = columns as f32 * cell + 2.0 + SCROLLBAR_HIT + 1.0;
+    app.panels.sidebar.width += text.w - width;
+    assert!(app.run_action(Action::ToggleWordWrap));
+    paint(&mut app);
+    let (wrapped, _) = app.editor.active().unwrap().wrap_width().unwrap();
+    assert_eq!(wrapped, columns);
+    let with_full_pad = ((app.layout.text.w - TEXT_PAD - SCROLLBAR_HIT) / cell).floor() as usize;
+    assert!(wrapped > with_full_pad);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn word_wrap_folds_long_lines_to_the_editor_width() {
     let dir = sample_folder("word-wrap");
     let long = "word ".repeat(80);

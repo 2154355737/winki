@@ -136,12 +136,17 @@ impl Screen<'_> {
             prefix: std::cell::OnceCell::new(),
         };
 
-        self.draw_number(frame, &row, number);
+        let line_numbers = self.app.config.line_numbers != Some(false);
+        if line_numbers {
+            self.draw_number(frame, &row, number);
+        }
         self.draw_change_marks(frame, &row);
         self.draw_blame(frame, &row);
-        self.draw_bookmark(frame, &row);
-        self.draw_http_run(frame, &row, http_hits);
-        self.draw_fold_arrow(frame, &row);
+        if line_numbers {
+            self.draw_bookmark(frame, &row);
+            self.draw_http_run(frame, &row, http_hits);
+            self.draw_fold_arrow(frame, &row);
+        }
         self.draw_guides(frame, &row, guide_indent);
         self.draw_marks(frame, &row);
 

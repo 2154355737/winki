@@ -1079,12 +1079,12 @@ fn line_numbers_and_the_status_bar_can_be_hidden() {
     );
     assert!(!app.hits.status.is_empty());
 
-    // 行号：行号栏变窄，文字区域变宽，折叠箭头和书签的空白还在。
+    // 隐藏行号后只保留改动标记栏，文字区域变宽。
     assert!(app.switch_on(Setting::LineNumbers));
     assert!(app.run_action(crate::keymap::Action::ToggleLineNumbers));
     assert!(!app.switch_on(Setting::LineNumbers));
     assert_eq!(app.config.line_numbers, Some(false));
-    assert_eq!(app.layout.gutter.w, 2.0 * crate::theme::GUTTER_PADDING);
+    assert_eq!(app.layout.gutter.w, crate::theme::GUTTER_MARK_STRIP);
     assert!(app.layout.gutter.w < gutter);
     assert!(app.layout.text.w > text);
     paint(&mut app);
