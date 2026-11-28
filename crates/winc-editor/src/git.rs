@@ -402,6 +402,14 @@ impl Entry {
             .filter(|_| self.staged != Some(Change::Renamed))
     }
 
+    /// 删除是否已经暂存，且工作区中没有该路径的其余变化。
+    ///
+    /// 此时路径已移出暂存区，交给 `git add` 时：工作区中也没有该文件则失败；只取消了跟踪
+    /// （`git rm --cached`）则把磁盘上的文件重新加入暂存区。
+    pub fn staged_deletion(&self) -> bool {
+        self.staged == Some(Change::Deleted) && self.unstaged.is_none()
+    }
+
     /// 在文件树里显示的状态：两项中优先级更高的一项。
     pub fn shown(&self) -> Change {
         match (self.staged, self.unstaged) {
