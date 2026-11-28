@@ -486,11 +486,11 @@ fn a_long_change_name_slides_out_and_back_like_the_file_tree() {
     let entry = (status.entries.iter())
         .find(|e| e.path.ends_with(&long))
         .unwrap();
-    let key = CommitName::File(entry.path.clone());
     let rows = app.commit_rows();
     let i = (rows.iter())
         .position(|r| matches!(r, CommitRow::File { index, .. } if status.entries[*index].path == entry.path))
         .unwrap();
+    let key = CommitName::File(rows.group_of(i), entry.path.clone());
     let rest = app.git.commit.names.peek(&key).unwrap();
     assert!(!app.git.commit.names.moving());
 
@@ -582,7 +582,7 @@ fn names_that_only_make_room_for_the_buttons_slide_the_buttons_out() {
         let path = (status.entries.iter())
             .find(|e| e.path.ends_with(name))
             .unwrap();
-        let key = CommitName::File(path.path.clone());
+        let key = CommitName::File(rows.group_of(i), path.path.clone());
         let rest = app.git.commit.names.peek(&key).unwrap().width;
         let y = list.y + i as f32 * COMMIT_ROW - app.git.commit.scroll + COMMIT_ROW / 2.0;
         app.on_mouse_move(list.x + 120.0, y);

@@ -35,9 +35,7 @@ pub(in crate::view) fn commit_overflow(app: &App, frame: &mut Frame<'_>) -> Opti
             | CommitTarget::OpenFile(f)
             | CommitTarget::RevertFile(f)
             | CommitTarget::StageFile(f, _),
-        ) => rows
-            .iter()
-            .position(|r| matches!(r, CommitRow::File { index, .. } if *index == f))?,
+        ) => app.commit_file_row_at(app.mouse().1, f)?,
         _ => return None,
     };
     if app
@@ -51,7 +49,7 @@ pub(in crate::view) fn commit_overflow(app: &App, frame: &mut Frame<'_>) -> Opti
     }
     let list = app.commit_parts().list;
     let y = row_top(app, &rows, row, list);
-    let text = row_text(app, status, root, rows.get(row)?)?;
+    let text = row_text(app, status, root, (&rows, row))?;
     let band = Rect::new(list.x + 8.0, y, list.w - 16.0, COMMIT_ROW);
     let end = name_end(app, frame, &text, band);
     let window = app.layout.window.right() - 8.0;
@@ -160,10 +158,10 @@ pub(in crate::view) fn draw_commit_overflow(app: &App, frame: &mut Frame<'_>) {
         return;
     };
     let rows = app.commit_rows();
-    let Some(text) = rows.get(row).and_then(|r| row_text(app, status, root, r)) else {
+    let Some(text) = row_text(app, status, root, (&rows, row)) else {
         return;
     };
-    let Some(view) = app.git.commit.names.peek(&name_key(status, &rows[row])) else {
+    let Some(view) = app.git.commit.names.peek(&name_key(status, &rows, row)) else {
         return;
     };
     let list = app.commit_parts().list;
@@ -231,7 +229,7 @@ pub(in crate::view) fn draw_commit_overflow_closing(app: &App, frame: &mut Frame
     let window = app.layout.window.right() - 8.0;
     let focused = app.focus == Focus::CommitList;
     for (key, view) in app.git.commit.names.moving_rows() {
-        let Some(row) = (0..rows.len()).find(|&i| name_key(status, &rows[i]) == key) else {
+        let Some(row) = (0..rows.len()).find(|&i| name_key(status, &rows, i) == key) else {
             continue;
         };
         if Some(row) == open
@@ -244,7 +242,7 @@ pub(in crate::view) fn draw_commit_overflow_closing(app: &App, frame: &mut Frame
         {
             continue;
         }
-        let Some(text) = row_text(app, status, root, &rows[row]) else {
+        let Some(text) = row_text(app, status, root, (&rows, row)) else {
             continue;
         };
         let y = row_top(app, &rows, row, list);
@@ -259,7 +257,9 @@ pub(in crate::view) fn draw_commit_overflow_closing(app: &App, frame: &mut Frame
         let radii = [0.0, RADIUS_ROW, RADIUS_ROW, 0.0];
         frame.rect_corners(rect, radii, row_base(app), rect);
         let selected = match &rows[row] {
-            CommitRow::File { index, .. } => app.commit_is_selected(&status.entries[*index].path),
+            CommitRow::File { index, .. } => {
+                app.commit_file_row_selected(&rows, row, *index, &status.entries[*index])
+            }
             _ => false,
         };
         if let Some(color) = retracting_color(p, selected, focused, view.progress) {

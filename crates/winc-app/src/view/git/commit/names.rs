@@ -3,10 +3,11 @@
 use super::*;
 
 /// 改动行 `row` 名字过渡状态的键（见 [`CommitName`]）；组标题行没有名字，不会用到。
-pub(super) fn name_key(status: &Status, row: &CommitRow) -> CommitName {
-    match row {
+pub(super) fn name_key(status: &Status, rows: &CommitRows, row: usize) -> CommitName {
+    match &rows[row] {
         CommitRow::Dir { group, dir, .. } => CommitName::Dir(*group, dir.clone()),
         CommitRow::File { index, .. } => CommitName::File(
+            rows.group_of(row),
             status
                 .entries
                 .get(*index)

@@ -269,7 +269,7 @@ fn draw_dir_row(
         && app.commit_marked_count() >= members.len()
         && members
             .iter()
-            .all(|&m| app.commit_is_selected(&status.entries[m].path));
+            .all(|&m| app.commit_dir_member_selected(rows, group, m, &status.entries[m]));
     let icon_x = r.check_x(app, level) + ICON;
     let text_x = icon_x + icons::FOLDER_WIDTH + LABEL_GAP;
     let text_end = actions.map_or(text_clip.right(), |strip| {
@@ -374,17 +374,18 @@ fn draw_file_row(
     } = *r;
     let cy = y + COMMIT_ROW / 2.0;
     let entry = &status.entries[index];
-    let is_selected = app.commit_is_selected(&entry.path);
-    let hovered = matches!(
-        app.pointer.hover,
-        Hover::Commit(
-            CommitTarget::File(i)
-                | CommitTarget::Check(i)
-                | CommitTarget::OpenFile(i)
-                | CommitTarget::RevertFile(i)
-                | CommitTarget::StageFile(i, _)
-        ) if i == index
-    );
+    let is_selected = app.commit_file_row_selected(r.cx.rows, i, index, entry);
+    let hovered = (y..y + COMMIT_ROW).contains(&app.mouse().1)
+        && matches!(
+            app.pointer.hover,
+            Hover::Commit(
+                CommitTarget::File(i)
+                    | CommitTarget::Check(i)
+                    | CommitTarget::OpenFile(i)
+                    | CommitTarget::RevertFile(i)
+                    | CommitTarget::StageFile(i, _)
+            ) if i == index
+        );
     let group = r.cx.rows.group_of(i);
     let targets = file_row_actions(app, group, index);
     // 悬停时状态字母的左边是回滚、打开、暂存等按钮（见 `file_row_actions`）；文件名放不下而
@@ -437,7 +438,7 @@ fn draw_file_row(
     let room = (!wanted).then(|| (text_end - text_x).max(0.0));
     let parts = file_parts(app, frame, (&name, dir.as_deref()), room);
     let width = parts_width(app, frame, &parts, false);
-    let key = CommitName::File(entry.path.clone());
+    let key = CommitName::File(group, entry.path.clone());
     let view = app
         .git
         .commit

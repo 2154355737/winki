@@ -22,6 +22,7 @@ mod list;
 pub(crate) use history::HISTORY_LIST_KEEP;
 pub use history::HistoryTarget;
 pub(crate) use history::{CardState, HistoryLine};
+pub(crate) use list::CommitOverflow;
 mod peek;
 pub(crate) use peek::PeekView;
 mod stash;
@@ -153,29 +154,13 @@ pub(crate) struct CommitLabels {
     pub push: f32,
 }
 
-/// 改动列表中悬停行的文件名溢出信息。
-///
-/// 文件名被截短或与右端的状态字母重叠时，悬停时显示全名并隐藏状态字母；超出侧栏的部分绘制
-/// 在编辑区之上。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct CommitOverflow {
-    /// 列表里的第几行（[`App::commit_rows`] 的下标）。
-    pub row: usize,
-    /// 这一行的上沿（逻辑像素；固定在顶部的行用固定的位置）。
-    pub y: f32,
-    /// 伸出侧栏的那一段；全名在侧栏里写得下（只是要让开状态字母）时为 `None`。
-    pub spill: Option<Rect>,
-    /// 跟在全名后面的行尾按钮；这一行没有按钮时为 `None`。
-    pub actions: Option<ActionStrip>,
-}
-
 /// 改动列表里一行名字的过渡状态的键（见 `TreeLabels`）：滚动、展开收起前后不变。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum CommitName {
     /// 一个目录：同一个目录可以同时出现在几组里，连同组区分。
     Dir(CommitGroup, PathBuf),
-    /// 一个文件（`Status::entries` 里的路径）。
-    File(PathBuf),
+    /// 一个文件：所在的组和 `Status::entries` 里的路径。
+    File(Option<CommitGroup>, PathBuf),
 }
 
 /// 改动列表里的一组。
@@ -283,6 +268,8 @@ pub(crate) struct CommitRows {
     /// 各组、各目录下面的文件（`Status::entries` 的下标）：一组、一个目录（收起的也算）下面的
     /// 文件在这里连成一段，它里面的目录是其中的一小段。
     members: Vec<usize>,
+    /// 每个文件在各组中可见的行号，按状态下标索引。
+    file_rows: HashMap<usize, [Option<usize>; CommitGroup::COUNT]>,
     /// 每组的文件在 `members` 里的那一段（下标是 `CommitGroup as usize`）。
     groups: [Range<usize>; CommitGroup::COUNT],
     /// 列表里每个目录行的文件在 `members` 里的那一段：下标同上，键是相对仓库根目录的目录。
@@ -353,13 +340,12 @@ impl CommitRows {
     }
 
     /// 排下一层已经排好序的文件 `files`（下标、相对路径）：每个一行，深 `depth` 层。
-    fn push_files(&mut self, files: &[(usize, &Path)], depth: usize) {
+    fn push_files(&mut self, files: &[(usize, &Path)], group: CommitGroup, depth: usize) {
         self.members.extend(files.iter().map(|&(index, _)| index));
-        self.rows.extend(
-            files
-                .iter()
-                .map(|&(index, _)| CommitRow::File { index, depth }),
-        );
+        for &(index, _) in files {
+            self.file_rows.entry(index).or_default()[group.index()] = Some(self.rows.len());
+            self.rows.push(CommitRow::File { index, depth });
+        }
     }
 }
 
@@ -901,15 +887,15 @@ pub(crate) struct CommitState {
     pub(crate) names: crate::app::TreeLabels<CommitName>,
     /// 选中的文件；多选时是当前行（键盘从这里移动，预览的是它）。
     pub selected: Option<PathBuf>,
-    /// 多选时选中的各个文件；为空时只有 `selected` 算选中。
-    marked: HashSet<PathBuf>,
+    /// 多选时选中的文件及优先显示选中状态的组。为空时只有 `selected` 算选中。
+    marked: HashMap<PathBuf, Option<CommitGroup>>,
     /// 选中的另一个仓库中的文件（仓库的根目录，文件）：预览该文件的差异，不切换当前仓库；与
     /// `selected` 只有一个有值。
     pub(crate) other_selected: Option<(PathBuf, PathBuf)>,
     /// 按 ⇧ 扩展选区的起点。
     anchor: Option<PathBuf>,
-    /// 上次用键盘选中的行（各行的下标）：同一个文件有两行时据此确定当前在哪一行。
-    cursor: Option<usize>,
+    /// 当前行的文件和组，列表重新排列时仍能找到同一行。
+    cursor: Option<(PathBuf, CommitGroup)>,
     /// 预览差异的标签；选中别的文件时在该标签里换内容。
     pub(super) preview: Option<DocumentId>,
     /// 是否正在提交或回滚。
@@ -1007,6 +993,7 @@ impl CommitState {
         self.selected = None;
         self.marked.clear();
         self.anchor = None;
+        self.cursor = None;
     }
 }
 
@@ -1066,7 +1053,7 @@ impl Default for CommitState {
             names: Default::default(),
             shift: None,
             selected: None,
-            marked: HashSet::new(),
+            marked: HashMap::new(),
             other_selected: None,
             anchor: None,
             cursor: None,

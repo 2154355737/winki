@@ -1,7 +1,7 @@
 //! Git 文件名悬停展开与侧栏宽度拖拽的跨平台回归测试。
 
 use super::*;
-use crate::app::{CommitName, CommitTarget, Drag};
+use crate::app::{CommitGroup, CommitName, CommitTarget, Drag};
 use winc_editor::git::{Change, Entry, Head, Status};
 
 fn long_change_app(name: &str, flat: bool, dark: bool) -> (App, PathBuf, CommitName, Rect) {
@@ -33,7 +33,12 @@ fn long_change_app(name: &str, flat: bool, dark: bool) -> (App, PathBuf, CommitN
         .find(|(_, t)| *t == CommitTarget::File(0))
         .unwrap()
         .0;
-    (app, dir, CommitName::File(path), row)
+    (
+        app,
+        dir,
+        CommitName::File(Some(CommitGroup::Changes), path),
+        row,
+    )
 }
 
 fn pixels_beside_row(app: &App, row: Rect) -> Vec<u32> {
