@@ -14,6 +14,7 @@ mod find;
 mod fold;
 mod open;
 mod pointer;
+mod split;
 
 use crate::app::scroll::set_scroll_line;
 use std::path::Path;
@@ -55,8 +56,6 @@ const DIFF_CHECKS: f32 = 22.0;
 const DIFF_LINE_CHECK: f32 = 18.0;
 /// 两侧行号之间连接改动的连接带宽度（逻辑像素）。
 const DIFF_RIBBON: f32 = 48.0;
-/// 并排差异有足够空间时每侧文字区的最小宽度（逻辑像素）。
-const DIFF_SPLIT_MIN: f32 = 120.0;
 /// 连接带上的按钮中心到连接带边缘的距离（逻辑像素）：两个宽 20 的悬停底色之间留出 4 的间隙。
 const DIFF_RIBBON_BUTTON_INSET: f32 = 12.0;
 /// 行号左右各留的空白（逻辑像素）。
@@ -200,6 +199,8 @@ pub enum DiffTarget {
     FilesToggle,
     /// 文件栏的右边缘：左右拖动改变宽度，双击恢复默认宽度。
     FilesEdge,
+    /// 并排差异的连接带，可拖动调整文字区宽度，双击恢复平分。
+    Split,
     /// 文件栏标题行上平铺与树的切换。
     FilesLayout,
     /// 文件栏里树的一个目录（[`App::log_files_rows`] 的下标）：点击收起或展开。
@@ -309,6 +310,8 @@ pub(crate) struct DiffParts {
     pub panes: [DiffPane; 2],
     /// 两侧行号之间连接改动的连接带。
     pub ribbon: Rect,
+    /// 并排时两侧文字区可分配的总宽度（逻辑像素）。
+    split_free: f32,
     /// 单栏时右侧行号右边放置改动勾选框的列；并排时宽度为 0，勾选框位于连接带上。
     pub checks: Rect,
     /// 两侧放置行勾选框的列：并排时位于行号栏靠文字的一侧，单栏时均为加减号列。
@@ -375,7 +378,7 @@ impl App {
                 }
             }
             DiffTarget::File(i) => self.open_log_diff_file(i),
-            DiffTarget::FilesEdge => {}
+            DiffTarget::FilesEdge | DiffTarget::Split => {}
             DiffTarget::BannerBack => self.git_show_log(),
             DiffTarget::Layout => self.settings_toggle(crate::layout::Setting::DiffInline),
             DiffTarget::Combined => self.toggle_combined_diff(),
@@ -956,7 +959,8 @@ impl App {
     pub(in crate::app) fn sync_diff_wrap(&mut self) -> bool {
         let wrap = self.config.word_wrap == Some(true);
         let tab_width = self.editor.active_tab_width();
-        let resizing = self.text_width_changing();
+        let resizing = self.text_width_changing()
+            && !matches!(self.pointer.drag, super::Drag::DiffSplit { .. });
         let (editor, cell) = (self.layout.editor, self.metrics.cell);
         let line_height = self.fonts.line_height;
         let Some(doc) = self.editor.active_mut() else {
@@ -1331,7 +1335,7 @@ pub(crate) fn diff_top(view: &DiffView) -> f32 {
 ///
 /// 中间从左到右依次是「»」、左侧行号栏、连接带、右侧行号栏、勾选框，行号栏按两侧最大行号的
 /// 位数定宽。并排时左侧文字区占剩余宽度的比例为 `share`（未设置时为一半），向下取整到整像素，
-/// 右侧占其余宽度。两侧各至少留 `DIFF_SPLIT_MIN`，剩余宽度不够两份最小宽度时平分。单栏布局
+/// 右侧占其余宽度。两侧各至少留 120 个逻辑像素，剩余宽度不够两份最小宽度时平分。单栏布局
 /// 不受比例影响。
 pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f32>) -> DiffParts {
     let banner_h = diff_top(view) - DIFF_HEADER;
@@ -1399,6 +1403,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
                 },
             ],
             ribbon: column(lines.right(), 0.0),
+            split_free: 0.0,
             checks,
             line_checks: [lines, lines],
             revert_x: arrows.x + arrows.w / 2.0,
@@ -1417,14 +1422,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
     let blame_w = view.blamed.map(|on| if on { DIFF_BLAME_W } else { 0.0 });
     let middle = 2.0 * gutter_w + DIFF_RIBBON + blame_w[LEFT] + blame_w[RIGHT];
     let free = (editor.w - middle).max(0.0);
-    let share = share.unwrap_or(0.5);
-    let left_w = if free < 2.0 * DIFF_SPLIT_MIN {
-        (free / 2.0).floor()
-    } else {
-        (free * share)
-            .floor()
-            .clamp(DIFF_SPLIT_MIN, (free - DIFF_SPLIT_MIN).floor())
-    };
+    let left_w = split::left_width(free, share);
 
     let left_text = column(editor.x, left_w);
     let left_gutter = column(left_text.right(), gutter_w);
@@ -1459,6 +1457,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
             },
         ],
         ribbon,
+        split_free: free,
         checks: column(right_gutter.right(), 0.0),
         line_checks: [
             column(left_gutter.x, line_w),

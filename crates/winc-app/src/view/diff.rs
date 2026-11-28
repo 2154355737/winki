@@ -10,6 +10,7 @@ mod blame;
 mod code_fold;
 pub(super) mod combined;
 mod files;
+mod split;
 mod sticky;
 
 use std::fmt::Write as _;
@@ -225,6 +226,7 @@ pub(super) fn draw_diff(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     files::draw(app, frame, &parts, &mut hits);
     draw_overview(app, frame, &view, &parts, index);
 
+    hits.extend(split::hit(&parts));
     app.hits.diff = hits;
     app.editor.documents[index].diff = Some(view);
 }
@@ -1307,6 +1309,7 @@ fn draw_body(
         }
     }
 
+    split::draw(app, frame, parts);
     // 改动勾选框与每段改动右侧的第一行（右侧没有行时为插入线）同高，勾选表示提交时包含该处改动。
     // 文件不在提交视图中时不绘制。
     if !inclusions.is_empty() {

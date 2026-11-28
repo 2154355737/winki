@@ -159,6 +159,7 @@ fn draw_section_body(
         let blame = |side| crate::app::git::blame::BlameKey::Section(id, key, side);
         blame::draw(app, frame, (blame, &view), &parts, &drawn, hits);
     }
+    hits.extend(split::hit(&parts));
     app.pointer.hover = hover;
     app.editor.documents[index].diff = Some(view);
 }

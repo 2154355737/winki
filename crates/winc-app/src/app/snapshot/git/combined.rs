@@ -58,7 +58,7 @@ fn section_of(app: &App, name: &str) -> usize {
 }
 
 #[test]
-fn split_share_moves_ribbon_hits_in_diff_tabs_and_combined_sections() {
+fn dragging_a_combined_ribbon_moves_all_sections_and_diff_tabs() {
     let Some((mut app, root)) = git_app("git-combined-split-share", true) else {
         return;
     };
@@ -84,10 +84,27 @@ fn split_share_moves_ribbon_hits_in_diff_tabs_and_combined_sections() {
     let before = sections.map(|i| include_x(&section_hits(&app, i)));
     assert_eq!(before, [tab_x; 2]);
 
-    app.diff.split_share = Some(0.3);
+    let ribbon = section_hits(&app, sections[0])
+        .into_iter()
+        .find(|(_, target)| *target == DiffTarget::Split)
+        .unwrap()
+        .0;
+    let (x, y) = (ribbon.x + ribbon.w / 2.0, ribbon.y + ribbon.h / 2.0);
+    app.on_mouse_move(x, y);
+    assert_eq!(app.pointer.hover, Hover::Diff(DiffTarget::Split));
+    assert_eq!(
+        app.pointer.cursor_icon,
+        winit::window::CursorIcon::ColResize
+    );
+    app.on_mouse_down(MouseButton::Left);
+    assert!(matches!(app.pointer.drag, Drag::DiffSplit { .. }));
+    app.on_mouse_move(x - 100.0, y);
+    assert!(app.diff.split_share.is_some());
     paint(&mut app);
     let after = sections.map(|i| include_x(&section_hits(&app, i)));
-    assert!(after[0] < before[0]);
+    assert_eq!(after, before.map(|x| x - 100.0));
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.pointer.drag, Drag::None);
 
     app.fetch_changes(&root.join("src/main.rs"), Target::Open);
     paint(&mut app);
