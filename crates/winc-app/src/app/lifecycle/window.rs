@@ -837,6 +837,12 @@ impl App {
             self.retry_frame(started);
             return;
         }
+        #[cfg(windows)]
+        if std::mem::take(&mut self.window.cloaked)
+            && let Some(window) = &self.window.handle
+        {
+            crate::windows::set_cloaked(window, false);
+        }
         if self.frame.frame_log.enabled()
             && let Some(window) = &self.window.handle
         {
@@ -1028,6 +1034,9 @@ pub struct WindowState {
     /// 关闭时窗口处于全屏：退出全屏完成后再隐藏（见 `App::hide_window`）。
     #[cfg(target_os = "macos")]
     pub(in crate::app) hide_after_fullscreen: bool,
+    /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
+    #[cfg(windows)]
+    pub(in crate::app) cloaked: bool,
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
@@ -1046,6 +1055,8 @@ impl Default for WindowState {
             minimized: false,
             #[cfg(target_os = "macos")]
             hide_after_fullscreen: false,
+            #[cfg(windows)]
+            cloaked: false,
             fullscreen: false,
         }
     }

@@ -59,7 +59,8 @@ impl ApplicationHandler<UserEvent> for App {
             .with_theme(theme)
             .with_visible(false);
         if let (Some(frame), Some(placed)) = (frame, placed) {
-            attributes = attributes.with_maximized(frame.maximized);
+            // Windows 上窗口在遮蔽之后最大化（见下文 `show_cloaked`）。
+            attributes = attributes.with_maximized(frame.maximized && cfg!(not(windows)));
             if let Some(at) = placed.position {
                 attributes = attributes.with_position(window_position(at, frame.scale));
             }
@@ -114,6 +115,14 @@ impl ApplicationHandler<UserEvent> for App {
         {
             crate::macos::keep_title_bar_drags(&window);
             crate::macos::capture_inserted_text(&window);
+        }
+        // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
+        // 画好，提交后解除遮蔽（见 `App::redraw`）。
+        #[cfg(windows)]
+        {
+            self.touch.window_input = crate::windows::WindowInput::new(&window);
+            let maximized = frame.is_some_and(|frame| frame.maximized);
+            self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
         }
 
         // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
@@ -170,10 +179,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
         self.start_setup_intro();
-        #[cfg(windows)]
-        {
-            self.touch.window_input = crate::windows::WindowInput::new(&window);
-        }
         self.note_window_frame();
         window.set_ime_allowed(true);
         #[cfg(target_os = "macos")]
@@ -235,7 +240,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.relayout();
         self.ensure_caret_visible();
 
-        // 先在尚未显示的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
+        // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
         self.redraw();
         #[cfg(windows)]
         self.sync_window_input();
