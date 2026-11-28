@@ -304,15 +304,10 @@ pub fn run() {
         app.announce_new_file();
     }
     // 临时打开（`--wait`、`-`）时不记录现场、不加入最近列表、不备份，下次启动的状态不受影响。
+    // `--diff` 的各对在后台比较，`--wait` 等待其结果（见 `App::diff_resolved`）。
     if args.one_off() {
-        app.open_diffs(&args.diffs);
-        // 要比较的文件都打不开（二进制文件、过大）时同样没有标签可等，直接以失败状态退出。
-        if args.wait && !args.stdin && app.editor.documents.is_empty() {
-            let reason = winc_i18n::t!("cmd-cli-wait-needs-openable-file");
-            eprintln!("winc: {reason}");
-            std::process::exit(1);
-        }
         app.start_one_off(&args);
+        app.open_diffs(&args.diffs);
     } else {
         app.store.state_path = state_path;
         app.backup.root = backup_root;
@@ -353,6 +348,9 @@ pub fn run() {
     }
     if let Err(e) = event_loop.run_app(&mut winc) {
         eprintln!("winc: {e}");
+        std::process::exit(1);
+    }
+    if winc.fails_on_exit() {
         std::process::exit(1);
     }
     #[cfg(not(target_os = "macos"))]

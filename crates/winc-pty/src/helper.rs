@@ -463,6 +463,9 @@ impl Helper {
                     && tab.stopping.is_none()
                 {
                     let job = pty.foreground_group();
+                    // 停止时连同脱离控制台的进程一起结束；关闭终端时这些进程继续运行。
+                    #[cfg(windows)]
+                    pty.stop_all();
                     pty.hang_up();
                     if let Some(job) = job {
                         pty::hang_up_job(job);

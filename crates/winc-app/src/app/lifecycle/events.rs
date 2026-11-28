@@ -59,7 +59,8 @@ impl ApplicationHandler<UserEvent> for App {
             .with_theme(theme)
             .with_visible(false);
         if let (Some(frame), Some(placed)) = (frame, placed) {
-            attributes = attributes.with_maximized(frame.maximized);
+            // Windows 上窗口在遮蔽之后最大化（见下文 `show_cloaked`）。
+            attributes = attributes.with_maximized(frame.maximized && cfg!(not(windows)));
             if let Some(at) = placed.position {
                 attributes = attributes.with_position(window_position(at, frame.scale));
             }
@@ -114,6 +115,14 @@ impl ApplicationHandler<UserEvent> for App {
         {
             crate::macos::keep_title_bar_drags(&window);
             crate::macos::capture_inserted_text(&window);
+        }
+        // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
+        // 画好，提交后解除遮蔽（见 `App::redraw`）。
+        #[cfg(windows)]
+        {
+            self.touch.window_input = crate::windows::WindowInput::new(&window);
+            let maximized = frame.is_some_and(|frame| frame.maximized);
+            self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
         }
 
         // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
@@ -170,10 +179,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
         self.start_setup_intro();
-        #[cfg(windows)]
-        {
-            self.touch.window_input = crate::windows::WindowInput::new(&window);
-        }
         self.note_window_frame();
         window.set_ime_allowed(true);
         #[cfg(target_os = "macos")]
@@ -235,7 +240,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.relayout();
         self.ensure_caret_visible();
 
-        // 先在尚未显示的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
+        // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
         self.redraw();
         #[cfg(windows)]
         self.sync_window_input();
@@ -290,6 +295,15 @@ impl ApplicationHandler<UserEvent> for App {
         ) {
             self.notice_focus_from_input();
         }
+        // 本事件返回后 winit 按指定的大小调整窗口，大小须在此指定。
+        #[cfg(windows)]
+        if let WindowEvent::ScaleFactorChanged {
+            scale_factor,
+            inner_size_writer,
+        } = &event
+        {
+            self.rescale_window(*scale_factor, inner_size_writer.clone());
+        }
         match event {
             WindowEvent::CloseRequested => self.request_close_window(),
             WindowEvent::RedrawRequested => self.redraw(),
@@ -303,9 +317,15 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.cancel_touch();
                 self.window_frame_changed();
+                #[cfg(windows)]
+                let restoring = self.window.minimized && matches!(event, WindowEvent::Resized(_));
                 // 最小化时尺寸为 0：保留此前的排版，还原时按实际尺寸重新排版。
                 if self.note_minimized() {
                     return;
+                }
+                #[cfg(windows)]
+                if restoring {
+                    self.ensure_restored_size();
                 }
                 if let Some(renderer) = &mut self.frame.renderer {
                     renderer.resize();
@@ -497,6 +517,7 @@ impl App {
             | UserEvent::RemoteConnected
             | UserEvent::RemoteListed
             | UserEvent::FolderListed
+            | UserEvent::LinkFolderListed
             | UserEvent::WatcherStarted
             | UserEvent::FormatPlanned
             | UserEvent::ToolsPlanned
@@ -515,7 +536,8 @@ impl App {
             | UserEvent::BackedUp
             | UserEvent::Replaced
             | UserEvent::Wrapped
-            | UserEvent::Compared) => self.finished(done),
+            | UserEvent::Compared
+            | UserEvent::FilesCompared) => self.finished(done),
             UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::Outline => self.poll_outline(),
             UserEvent::GitRollback(paths, to) => self.git_rollback(paths, to),

@@ -1289,6 +1289,11 @@ impl App {
     /// 组字中的文本（`Preedit`）和其中的光标暂存起来用于显示；提交的文本（`Commit`）插入焦点
     /// 所在的编辑区或输入框。
     pub(in crate::app) fn on_ime(&mut self, ime: Ime) {
+        // 输入法每次启用时清除此前告知的候选窗位置（Wayland 上窗口获得键盘焦点即重新启用），
+        // 下一帧重新告知。
+        if matches!(ime, Ime::Enabled) {
+            self.ime.last_area = None;
+        }
         // 窗口内的提示框拦截按键时，输入法的文字同样不交给它下面的编辑区和输入框。
         if self.overlays.alert.is_some() {
             self.ime.preedit.clear();

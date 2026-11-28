@@ -122,7 +122,8 @@ struct ParkedPane {
     preview: PanePreview,
     /// 日志视图在绘制时更新的状态。
     log: crate::app::git::log::LogFrame,
-    /// 上一次画出的标签栏控件：标签、新建和列表按钮、预览切换与浏览器按钮。
+    /// 最近一次从前台换下时的标签栏控件：标签、新建和列表按钮、预览切换与浏览器按钮。
+    /// 绘制该窗格时临时换到前台，换回后随之更新。
     controls: Vec<Rect>,
 }
 
@@ -267,6 +268,9 @@ impl App {
             return false;
         }
         self.settle_editor_glide();
+        // 换下的窗格保留当前的标签栏控件，系统命中测试据此把它们排除在标题栏之外；临时换到前台
+        // 再换回（悬停判断、绘制提示等）后也不丢失。
+        let controls = self.tab_bar_controls();
         if !self.editor.focus_pane(pane) {
             return false;
         }
@@ -278,6 +282,7 @@ impl App {
         };
         self.exchange_pane_ui(&mut parked);
         parked.id = old;
+        parked.controls = controls;
         self.panes.parked.push(parked);
         self.forget_closed_panes();
         true
@@ -388,7 +393,7 @@ impl App {
         for pane in self.background_panes() {
             self.focus = Focus::Tree;
             let inside = !dragging && under == Some(pane);
-            let controls = self.with_pane(pane, |app| {
+            self.with_pane(pane, |app| {
                 elsewhere |= inside;
                 app.pointer.hover = if inside {
                     app.hover_at(x, y)
@@ -399,11 +404,7 @@ impl App {
                 app.panes.drawing_background = true;
                 draw(app, false);
                 app.panes.drawing_background = false;
-                (app.editor.panes.focused == pane).then(|| app.tab_bar_controls())
             });
-            if let Some(parked) = self.panes.parked.iter_mut().find(|p| p.id == pane) {
-                parked.controls = controls.unwrap_or_default();
-            }
         }
         let fx = &mut self.motion.module_fx;
         (fx.preview, fx.browser, fx.preview_mode) = buttons;
@@ -719,7 +720,7 @@ impl App {
             .map(|d| d.index)
     }
 
-    /// 前台以外各窗格上一次画出的标签栏控件。
+    /// 前台以外各窗格保存的标签栏控件。
     pub(in crate::app) fn background_tab_controls(&self) -> impl Iterator<Item = Rect> + '_ {
         (self.panes.parked.iter()).flat_map(|p| p.controls.iter().copied())
     }

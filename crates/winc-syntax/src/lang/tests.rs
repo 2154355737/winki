@@ -58,6 +58,16 @@ fn finds_by_id_or_name_ignoring_case() {
 }
 
 #[test]
+fn saved_ids_including_plain_text_are_found_exactly() {
+    assert!(by_id("text").is_some_and(|l| std::ptr::eq(l, detect(""))));
+    assert_eq!(by_id("rust").map(|l| l.name), Some("Rust"));
+    assert!(by_id("Rust").is_none() && by_id("Plain Text").is_none() && by_id("").is_none());
+    for language in languages() {
+        assert!(by_id(language.id).is_some_and(|l| std::ptr::eq(l, *language)));
+    }
+}
+
+#[test]
 fn related_languages_keep_separate_keywords() {
     let has = |file: &str, word: &str| detect(file).keywords.contains(&word);
     // C 中 `new`、`class`、`this` 是合法的标识符；Objective-C 沿用 C。

@@ -685,6 +685,16 @@ pub fn find(key: &str) -> Option<&'static Language> {
         .copied()
 }
 
+/// 按 id 查找语言（区分大小写），包括纯文本 `text`；找不到时返回 `None`。
+///
+/// 用于读回保存过的语言 id：只按 id 查找，不按名字查找。
+pub fn by_id(id: &str) -> Option<&'static Language> {
+    if id == PLAIN.id {
+        return Some(&PLAIN);
+    }
+    ALL.iter().find(|l| l.id == id).copied()
+}
+
 /// 返回 HTML 中内嵌代码使用的语言：`script` 为真时是 `<script>` 的内容（TypeScript，兼容
 /// JavaScript），为假时是 `<style>` 的内容（SCSS，兼容 CSS）。
 pub(crate) fn embedded(script: bool) -> &'static Language {
