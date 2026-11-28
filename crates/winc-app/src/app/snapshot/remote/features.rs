@@ -4,7 +4,7 @@ use std::os::unix::ffi::OsStrExt;
 
 use super::*;
 
-/// 远端工作区中的各项功能：快速打开、全局搜索、跳转定义、查找引用、复制路径、比较所选文件、
+/// 远端工作区中的各项功能：快速打开、全局搜索、跳转定义、查找引用、复制路径、比较文件、
 /// 外部修改后的重读和打开不存在的文件。由
 /// [`super::a_folder_on_a_connected_host_opens_as_the_workspace`] 调用，原因同
 /// [`super::folders_on_a_remote_host_are_not_taken_for_files`]。
@@ -131,6 +131,17 @@ pub(super) fn features_work_in_a_remote_workspace() {
     let tabs = app.editor.documents.len();
     app.compare_files(&main, &main);
     assert_eq!(app.editor.documents.len(), tabs);
+    let message = app.status.message.as_deref();
+    assert_eq!(message, Some("「main.rs」与「main.rs」相同"));
+    // 命令行上的 `--diff` 同样在后台读取；内容相同时照样打开标签，另作提示。
+    app.status.message = None;
+    app.open_diffs(&[crate::cli::Diff {
+        left: main.clone(),
+        right: main.clone(),
+    }]);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.title.as_deref(), Some("main.rs ↔ main.rs"));
+    assert!(doc.diff.as_deref().unwrap().is_identical());
     let message = app.status.message.as_deref();
     assert_eq!(message, Some("「main.rs」与「main.rs」相同"));
 

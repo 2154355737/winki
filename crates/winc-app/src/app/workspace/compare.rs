@@ -1,8 +1,8 @@
 //! 比较两个文件：文件树中选中的两个文件，或命令行上 `--diff` 给出的文件。
 //!
 //! 在并排差异标签中打开：左栏是先选中的文件（显示顺序靠前者）或命令行上的第一个文件，右栏是
-//! 另一个文件。两侧均按磁盘上的内容比较且只读，不依赖 Git。文件树中的文件在后台读取和比较，
-//! 结果由 [`App::poll_file_compares`] 打开。
+//! 另一个文件。两侧均按磁盘上的内容比较且只读，不依赖 Git。文件在后台读取和比较，结果由
+//! [`App::poll_file_compares`] 打开。
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -16,10 +16,25 @@ use super::*;
 use crate::app::NoticeKind;
 use crate::cli::Diff;
 
-/// 后台比较完成的结果：左右两个文件，以及差异或无法比较的原因。
-type Compared = (PathBuf, PathBuf, Result<DiffView, String>);
+/// 比较的来源，决定如何处理结果（见 [`App::poll_file_compares`]）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// 文件树中选中的两个文件：内容相同或读取失败时只显示提示。
+    Tree,
+    /// 命令行上的 `--diff`：明确要求比较，内容相同时同样打开标签；结果计入 `--wait` 的等待。
+    CommandLine,
+}
 
-/// 文件树中两个文件的比较的后台结果通道：发送端交给工作线程，接收端由界面线程轮询。
+/// 后台比较完成的结果。
+struct Compared {
+    origin: Origin,
+    left: PathBuf,
+    right: PathBuf,
+    /// 两个文件的差异，或无法比较的原因。
+    view: Result<DiffView, String>,
+}
+
+/// 两个文件的比较的后台结果通道：发送端交给工作线程，接收端由界面线程轮询。
 pub(crate) struct FileCompares {
     results: (mpsc::Sender<Compared>, mpsc::Receiver<Compared>),
 }
@@ -81,43 +96,85 @@ impl App {
     ///
     /// 两个文件可以在远端主机上：读取经连接进行，界面线程不等待。
     pub(in crate::app) fn compare_files(&mut self, left: &Path, right: &Path) {
-        let titles = self.compare_titles(left, right);
-        let (left, right) = (left.to_path_buf(), right.to_path_buf());
+        let pair = (left.to_path_buf(), right.to_path_buf());
+        self.compare_in_background(Origin::Tree, vec![pair]);
+    }
+
+    /// 在后台比较命令行上要比较的各对文件 `diffs`，每对一个并排差异标签（见
+    /// [`App::poll_file_compares`]）。
+    ///
+    /// 命令行上明确要求比较：内容相同时同样打开标签，另作提示；读取失败时说明原因，不打开该对的
+    /// 标签。`--wait` 等待各对的结果（见 [`App::start_one_off`]）。
+    pub(crate) fn open_diffs(&mut self, diffs: &[Diff]) {
+        let pairs = diffs.iter().map(|d| (d.left.clone(), d.right.clone()));
+        self.compare_in_background(Origin::CommandLine, pairs.collect());
+    }
+
+    /// 在一个后台任务中依次比较 `pairs` 中的各对文件，结果按 `pairs` 的顺序送回。
+    fn compare_in_background(&mut self, origin: Origin, pairs: Vec<(PathBuf, PathBuf)>) {
+        if pairs.is_empty() {
+            return;
+        }
+        let titled: Vec<_> = (pairs.into_iter())
+            .map(|(left, right)| {
+                let titles = self.compare_titles(&left, &right);
+                (left, right, titles)
+            })
+            .collect();
         let sender = self.disk.compares.results.0.clone();
         self.spawn_then(UserEvent::FilesCompared, move || {
-            let view = compare_view(&left, &right, titles);
-            let _ = sender.send((left, right, view));
+            for (left, right, titles) in titled {
+                let view = compare_view(&left, &right, titles);
+                let compared = Compared {
+                    origin,
+                    left,
+                    right,
+                    view,
+                };
+                if sender.send(compared).is_err() {
+                    return;
+                }
+            }
         });
     }
 
-    /// 收下后台比较好的两个文件：在并排差异标签中打开；内容相同或读取失败时只显示提示，
-    /// 不打开标签。
-    pub(in crate::app) fn poll_file_compares(&mut self) {
-        while let Ok((left, right, view)) = self.disk.compares.results.1.try_recv() {
-            match view {
-                Ok(view) if view.is_identical() => self.flash(identical(&left, &right)),
-                Ok(view) => _ = self.show_compare(&compare_title(&left, &right), view),
-                Err(e) => self.flash(e),
-            }
-        }
-    }
-
-    /// 打开命令行上要比较的各对文件 `diffs`，每对一个并排差异标签。
+    /// 收下后台比较好的两个文件，在并排差异标签中打开。
     ///
-    /// 命令行上明确要求比较：内容相同时同样打开标签，另作提示；读取失败时说明原因，不打开该对的
-    /// 标签。`diffs` 均为本机文件（见 [`crate::cli::check_diffs`]），在当前线程读取，耗时与文件
-    /// 大小成正比。
-    pub(crate) fn open_diffs(&mut self, diffs: &[Diff]) {
-        for Diff { left, right } in diffs {
-            match compare_view(left, right, self.compare_titles(left, right)) {
+    /// 文件树中的两个文件内容相同或读取失败时只显示提示，不打开标签；命令行上的 `--diff` 内容
+    /// 相同时同样打开标签，另作提示，读取失败时说明原因。
+    pub(in crate::app) fn poll_file_compares(&mut self) {
+        while let Ok(compared) = self.disk.compares.results.1.try_recv() {
+            let Compared {
+                origin,
+                left,
+                right,
+                view,
+            } = compared;
+            let tree = origin == Origin::Tree;
+            let opened = match view {
+                Ok(view) if tree && view.is_identical() => {
+                    self.flash(identical(&left, &right));
+                    None
+                }
                 Ok(view) => {
                     let same = view.is_identical();
-                    self.show_compare(&compare_title(left, right), view);
+                    let index = self.show_compare(&compare_title(&left, &right), view);
                     if same {
-                        self.flash(identical(left, right));
+                        self.flash(identical(&left, &right));
                     }
+                    Some(self.editor.documents[index].id)
                 }
-                Err(e) => self.notify(NoticeKind::Warning, e),
+                Err(e) if tree => {
+                    self.flash(e);
+                    None
+                }
+                Err(e) => {
+                    self.notify(NoticeKind::Warning, e);
+                    None
+                }
+            };
+            if !tree {
+                self.diff_resolved(opened);
             }
         }
     }
