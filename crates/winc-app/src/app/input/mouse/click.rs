@@ -189,7 +189,13 @@ impl App {
         }
 
         // 点在预览以外：预览的选区和焦点不要了（`click_markdown` 再拿回来）。拖预览的滚动条不算。
-        let target = self.target_at(x, y);
+        let target = match self.target_at(x, y) {
+            // 无文档时仅将编辑区的空白点击交给编辑区，以便移回键盘焦点。
+            Target::None if self.editor.active.is_none() && l.editor.contains(x, y) => {
+                Target::Editor
+            }
+            target => target,
+        };
         let keeps_preview = matches!(
             target,
             Target::MarkdownText(_)
@@ -199,7 +205,7 @@ impl App {
             self.preview.markdown.focused = false;
             self.preview.markdown.selection = None;
         }
-        // 分栏的表格同理：点在表格（含其滚动条）以外时键盘交回左侧。
+        // 分栏的表格同理：点在表格（含其滚动条）以外时键盘焦点回到源代码。
         let keeps_table = matches!(
             target,
             Target::Table | Target::Scrollbar(Scrollbar::Table | Scrollbar::TableHorizontal, _)
@@ -500,7 +506,11 @@ impl App {
             Target::SplitDivider => {
                 self.pointer.drag = Drag::SplitDivider {
                     start_x: x,
-                    start_left: self.layout.editor.w,
+                    start_left: if self.layout.split.x < self.layout.editor.x {
+                        self.layout.split.w
+                    } else {
+                        self.layout.editor.w
+                    },
                 };
             }
             Target::OutlineDivider => {
@@ -560,8 +570,11 @@ impl App {
         }
     }
 
-    /// 处理顶栏空白处的点击：拖动窗口；双击时按系统设置缩放或最小化窗口。
+    /// 处理顶栏空白处的点击：拖动窗口；双击时按系统设置缩放或最小化窗口。全屏时都不做。
     fn click_title_bar(&mut self, x: f32, y: f32) {
+        if self.window.fullscreen {
+            return;
+        }
         if self.title_bar_pressed(x, y) && self.title_bar_zooms_at(x) {
             self.title_bar_double_click();
         } else if let Some(window) = &self.window.handle {
