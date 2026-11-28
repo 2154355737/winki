@@ -951,6 +951,21 @@ enum Drag {
     },
 }
 
+impl Drag {
+    /// 是否为编辑区中的文本拖动：拖选、按行或列选择、添加选区、拖动文字。
+    fn on_text(self) -> bool {
+        matches!(
+            self,
+            Drag::Select { .. }
+                | Drag::SelectLine { .. }
+                | Drag::Columns { .. }
+                | Drag::ColumnClick { .. }
+                | Drag::AddSelect { .. }
+                | Drag::MoveText { .. }
+        )
+    }
+}
+
 /// 一次鼠标按下的记录，用于识别连击。
 #[derive(Debug, Clone, Copy)]
 struct Click {

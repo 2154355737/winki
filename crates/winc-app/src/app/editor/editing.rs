@@ -725,6 +725,10 @@ impl App {
         };
         let revision = doc.revision;
         doc.execute(command, page, tab_width);
+        // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
+        if doc.revision != revision {
+            self.end_stale_text_drag();
+        }
         if let Some(input) = input {
             self.vim_typed(input);
         }

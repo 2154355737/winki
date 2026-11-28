@@ -561,7 +561,7 @@ impl App {
                 // 点在已有的光标上是移除，不继续拖动。
                 let added = self.editor.active().map(|d| d.selections().0.len()) > before;
                 if added {
-                    self.pointer.drag = Drag::AddSelect { origin: pos };
+                    self.start_text_drag(Drag::AddSelect { origin: pos });
                 }
             }
             return;
@@ -569,11 +569,11 @@ impl App {
 
         // 在选中的文字上按下：可能要拖动这段文字，选区保留到开始拖动或松开时再定。
         if count == 1 && !shift && !l.gutter.contains(x, y) && self.press_on_selection(x, y) {
-            self.pointer.drag = Drag::MoveText {
+            self.start_text_drag(Drag::MoveText {
                 press: (x, y),
                 at: pos,
                 moving: false,
-            };
+            });
             return;
         }
 
@@ -591,24 +591,24 @@ impl App {
             2 => {
                 let (a, b) = movement::word_at(doc.text(), pos);
                 doc.selection = Selection::new(a, b);
-                self.pointer.drag = Drag::Select {
+                self.start_text_drag(Drag::Select {
                     by_word: true,
                     origin: (a, b),
-                };
+                });
             }
             3 => {
                 let (line, _) = doc.text().pos_to_line_col(pos);
                 let span = doc.text().line_span(line);
                 doc.selection = Selection::new(span.start, span.end);
-                self.pointer.drag = Drag::SelectLine { line };
+                self.start_text_drag(Drag::SelectLine { line });
             }
             _ => {
                 let anchor = if shift { doc.selection.anchor } else { pos };
                 doc.selection = Selection::new(anchor, pos);
-                self.pointer.drag = Drag::Select {
+                self.start_text_drag(Drag::Select {
                     by_word: false,
                     origin: (anchor, anchor),
-                };
+                });
             }
         }
     }
@@ -622,7 +622,7 @@ impl App {
             if let Some(doc) = self.editor.active_mut() {
                 doc.record_cursors();
             }
-            self.pointer.drag = Drag::Columns { anchor };
+            self.start_text_drag(Drag::Columns { anchor });
             self.drag_columns(x, y, anchor);
         }
     }
@@ -644,9 +644,9 @@ impl App {
         doc.record_cursors();
         doc.select_columns(anchor, press, tab_width);
         self.cursors_changed();
-        self.pointer.drag = Drag::ColumnClick {
+        self.start_text_drag(Drag::ColumnClick {
             origin: (x, y),
             anchor: press,
-        };
+        });
     }
 }
