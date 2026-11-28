@@ -57,6 +57,43 @@ fn section_of(app: &App, name: &str) -> usize {
         .unwrap()
 }
 
+#[test]
+fn split_share_moves_ribbon_hits_in_diff_tabs_and_combined_sections() {
+    let Some((mut app, root)) = git_app("git-combined-split-share", true) else {
+        return;
+    };
+    let include_x = |hits: &[(Rect, DiffTarget)]| {
+        hits.iter()
+            .find(|(_, target)| *target == DiffTarget::Include(0))
+            .unwrap()
+            .0
+            .x
+    };
+
+    assert_eq!(app.diff.split_share, None);
+    app.fetch_changes(&root.join("src/main.rs"), Target::Open);
+    paint(&mut app);
+    let tab_x = include_x(&app.hits.diff);
+
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    let sections = [
+        section_of(&app, "src/main.rs"),
+        section_of(&app, "src/new.rs"),
+    ];
+    let before = sections.map(|i| include_x(&section_hits(&app, i)));
+    assert_eq!(before, [tab_x; 2]);
+
+    app.diff.split_share = Some(0.3);
+    paint(&mut app);
+    let after = sections.map(|i| include_x(&section_hits(&app, i)));
+    assert!(after[0] < before[0]);
+
+    app.fetch_changes(&root.join("src/main.rs"), Target::Open);
+    paint(&mut app);
+    assert_eq!(after, [include_x(&app.hits.diff); 2]);
+}
+
 /// 勾选式下按提交视图的顺序列出各段（已跟踪的更改在前，未跟踪的文件在后），每段比较上次提交
 /// 与工作区；F7 跨文件跳到下一处更改，F8 跳到下一个文件的段头，段头可以折叠。
 #[test]
@@ -451,7 +488,7 @@ fn sections_stage_and_edit_like_the_diff_tab() {
     paint(&mut app);
     let (area, _) = app.combined_section_area(main).unwrap();
     let view = view(&app, main);
-    let parts = crate::app::diff_parts(area, view, app.metrics.cell);
+    let parts = crate::app::diff_parts(area, view, app.metrics.cell, app.diff.split_share);
     let text = parts.panes[RIGHT].text;
     let at = (text.x + 8.0, text.y + app.fonts.line_height / 2.0);
     click(&mut app, at);
@@ -866,7 +903,7 @@ fn the_current_section_follows_its_file_across_refreshes() {
     app.set_active_scroll(app.combined_heads()[i]);
     paint(&mut app);
     let (area, _) = app.combined_section_area(i).unwrap();
-    let parts = crate::app::diff_parts(area, view(&app, i), app.metrics.cell);
+    let parts = crate::app::diff_parts(area, view(&app, i), app.metrics.cell, app.diff.split_share);
     let text = parts.panes[RIGHT].text;
     let at = (text.x + 8.0, text.y + app.fonts.line_height / 2.0);
     click(&mut app, at);

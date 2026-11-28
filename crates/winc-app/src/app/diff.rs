@@ -55,6 +55,8 @@ const DIFF_CHECKS: f32 = 22.0;
 const DIFF_LINE_CHECK: f32 = 18.0;
 /// 两侧行号之间连接改动的连接带宽度（逻辑像素）。
 const DIFF_RIBBON: f32 = 48.0;
+/// 并排差异有足够空间时每侧文字区的最小宽度（逻辑像素）。
+const DIFF_SPLIT_MIN: f32 = 120.0;
 /// 连接带上的按钮中心到连接带边缘的距离（逻辑像素）：两个宽 20 的悬停底色之间留出 4 的间隙。
 const DIFF_RIBBON_BUTTON_INSET: f32 = 12.0;
 /// 行号左右各留的空白（逻辑像素）。
@@ -447,7 +449,8 @@ impl App {
             side,
             range: (pos, pos),
         });
-        let parts = diff_parts(self.layout.editor, view, self.metrics.cell);
+        let share = self.diff.split_share;
+        let parts = diff_parts(self.layout.editor, view, self.metrics.cell, share);
         let visible = f64::from(parts.body.h / self.fonts.line_height);
         let row = row as f64;
         let top = if view.is_unified() {
@@ -481,7 +484,7 @@ impl App {
         if view.collapses() {
             return 0.0;
         }
-        let body = diff_parts(editor, view, cell).body.h / lh;
+        let body = diff_parts(editor, view, cell, self.diff.split_share).body.h / lh;
         let max = sticky_limit(body as usize);
         let own = view.side_mut(side).scope_depth(line, tab_width).min(max);
         if view.is_unified() {
@@ -965,7 +968,7 @@ impl App {
         if resizing && wrap && view.is_wrapping() {
             return true;
         }
-        let parts = diff_parts(editor, view, cell);
+        let parts = diff_parts(editor, view, cell, self.diff.split_share);
         let text_w = parts.panes[LEFT].text.w.min(parts.panes[RIGHT].text.w);
         let cols = ((text_w - 2.0 * DIFF_TEXT_PAD) / cell).floor().max(1.0) as usize;
 
@@ -1029,7 +1032,7 @@ impl App {
             let Some(view) = self.editor.documents[index].diff.as_deref() else {
                 return;
             };
-            let parts = diff_parts(self.layout.editor, view, cell);
+            let parts = self.diff_parts(view);
             (
                 parts.panes[side].text.w - DIFF_TEXT_PAD,
                 f64::from(parts.body.h / self.fonts.line_height),
@@ -1274,9 +1277,9 @@ impl DiffHScroll {
         let max = if view.is_wrapping() {
             0.0
         } else {
-            // 按两侧最长的一行、右侧文字区的宽度限制，末尾留出 8 个字符的空白。
+            // 按两侧最长的一行、较窄一侧文字区的宽度限制，末尾留出 8 个字符的空白。
             let widest = view.widest(tab_width) as f32 * cell;
-            (widest - right.w + DIFF_TEXT_PAD + cell * 8.0).max(0.0)
+            (widest - left.w.min(right.w) + DIFF_TEXT_PAD + cell * 8.0).max(0.0)
         };
         let right = Rect::new(
             right.x,
@@ -1300,10 +1303,16 @@ impl DiffHScroll {
 }
 
 impl App {
+    /// 按当前编辑区和差异分栏比例计算布局。
+    pub(crate) fn diff_parts(&self, view: &DiffView) -> DiffParts {
+        let share = self.diff.split_share;
+        diff_parts(self.layout.editor, view, self.metrics.cell, share)
+    }
+
     /// 返回当前差异标签的横向滚动范围和轨道；当前标签不是差异时返回 `None`。
     pub(crate) fn diff_hscroll(&self) -> Option<DiffHScroll> {
         let view = self.editor.active()?.diff.as_deref()?;
-        let parts = diff_parts(self.layout.editor, view, self.metrics.cell);
+        let parts = self.diff_parts(view);
         let tab_width = self.editor.active_tab_width();
         Some(DiffHScroll::of(&parts, view, self.metrics.cell, tab_width))
     }
@@ -1318,11 +1327,13 @@ pub(crate) fn diff_top(view: &DiffView) -> f32 {
     }
 }
 
-/// 在编辑区 `editor` 中计算差异 `view` 的几何布局。
+/// 在区域 `area` 中计算差异 `view` 的几何布局。
 ///
-/// 中间从左到右依次是「»」、左侧行号栏、连接带、右侧行号栏、勾选框，两侧文字区平分剩余宽度；
-/// 行号栏按两侧最大行号的位数定宽。
-pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32) -> DiffParts {
+/// 中间从左到右依次是「»」、左侧行号栏、连接带、右侧行号栏、勾选框，行号栏按两侧最大行号的
+/// 位数定宽。并排时左侧文字区占剩余宽度的比例为 `share`（未设置时为一半），向下取整到整像素，
+/// 右侧占其余宽度。两侧各至少留 `DIFF_SPLIT_MIN`，剩余宽度不够两份最小宽度时平分。单栏布局
+/// 不受比例影响。
+pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f32>) -> DiffParts {
     let banner_h = diff_top(view) - DIFF_HEADER;
     let banner = Rect::new(area.x, area.y, area.w, banner_h);
     // 提交说明条下面，左边是文件栏：地方不够时先变窄，窄到最小宽度仍放不下时不显示。
@@ -1402,12 +1413,20 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32) -> DiffParts {
     };
     let extra = (line_w - DIFF_GUTTER_PAD).max(0.0);
     let gutter_w = gutter_w + extra;
-    // 开着逐行追溯的一侧在行号和中间的连接带之间多一栏；两侧的文字区仍一样宽。
+    // 开启逐行追溯时，在该侧行号栏和连接带之间留出一栏。
     let blame_w = view.blamed.map(|on| if on { DIFF_BLAME_W } else { 0.0 });
     let middle = 2.0 * gutter_w + DIFF_RIBBON + blame_w[LEFT] + blame_w[RIGHT];
-    let text_w = ((editor.w - middle) / 2.0).max(0.0).floor();
+    let free = (editor.w - middle).max(0.0);
+    let share = share.unwrap_or(0.5);
+    let left_w = if free < 2.0 * DIFF_SPLIT_MIN {
+        (free / 2.0).floor()
+    } else {
+        (free * share)
+            .floor()
+            .clamp(DIFF_SPLIT_MIN, (free - DIFF_SPLIT_MIN).floor())
+    };
 
-    let left_text = column(editor.x, text_w);
+    let left_text = column(editor.x, left_w);
     let left_gutter = column(left_text.right(), gutter_w);
     let left_blame = column(left_gutter.right(), blame_w[LEFT]);
     let ribbon = column(left_blame.right(), DIFF_RIBBON);
@@ -1454,6 +1473,8 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32) -> DiffParts {
 /// 差异视图的界面状态：切换、定位时的过渡，以及后台的重新比较。
 #[derive(Default)]
 pub struct DiffState {
+    /// 所有并排差异共用的左侧文字区比例，仅在当前会话中保存。为 `None` 时平分。
+    pub(crate) split_share: Option<f32>,
     /// 差异中用「»」替换一段改动后正在淡出的颜色。
     pub(crate) fade: Option<crate::app::diff::DiffFade>,
     /// 跳转到一处改动时该段改动的短暂高亮；没有时为 `None`。
