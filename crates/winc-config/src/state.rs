@@ -217,6 +217,8 @@ pub struct Session {
     pub project: Option<PathBuf>,
     /// 打开着的标签中用户设为只读的文件。
     pub readonly: Vec<PathBuf>,
+    /// 打开着的标签中用户选择了语言的文件，及所选语言的 id。
+    pub languages: Vec<(PathBuf, String)>,
     /// 窗口是否把全部标签设为只读。
     pub readonly_all: bool,
     /// 侧栏是否收起；没有记录过的目录为 `false`，打开时显示文件树。
@@ -493,6 +495,7 @@ impl State {
                 run: s.get("run").and_then(Json::as_str).map(str::to_owned),
                 folders,
                 readonly,
+                languages: read_languages(s),
                 readonly_all: s.get("readOnlyAll").and_then(Json::as_bool) == Some(true),
                 name: s.get("name").and_then(Json::as_str).map(str::to_owned),
                 project: s.get("project").and_then(Json::as_str).map(PathBuf::from),
@@ -925,6 +928,7 @@ impl State {
                 let files = session.readonly.iter().map(&path);
                 items.push(("readOnly", Json::Array(files.collect())));
             }
+            items.extend(languages_json(&session.languages).map(|json| ("languages", json)));
             if let Some(name) = &session.name {
                 items.push(("name", Json::String(name.clone())));
             }
@@ -1478,11 +1482,13 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
     })
 }
 
+mod languages;
 mod places;
 mod rename;
 mod repositories;
 mod terminal;
 pub mod writer;
+use languages::{languages_json, read_languages};
 pub use places::{FilePlace, MAX_PLACES};
 use places::{read_file_places, read_views, write_file_places};
 pub use repositories::SessionRepositories;

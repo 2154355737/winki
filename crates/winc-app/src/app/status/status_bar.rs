@@ -159,8 +159,12 @@ impl App {
                     .editor
                     .active()
                     .and_then(|d| d.path.as_deref()?.file_name());
-                if let Some(name) = name.and_then(|n| n.to_str()) {
-                    self.use_language(winc_syntax::detect(name));
+                if let Some(name) = name.and_then(|n| n.to_str()).map(str::to_owned) {
+                    self.use_language(winc_syntax::detect(&name));
+                    // 回到按文件名识别（含首行的 `#!`），现场与备份不再记下语言。
+                    if let Some(doc) = self.editor.active_mut() {
+                        doc.set_language(&name);
+                    }
                 }
             }
             _ => {}

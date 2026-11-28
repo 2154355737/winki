@@ -125,6 +125,10 @@ fn sample() -> State {
                 name: Some("后端组".into()),
                 project: Some(PathBuf::from("/a/team.winc-project")),
                 readonly: vec![PathBuf::from("/a/项目/main.rs")],
+                languages: vec![
+                    (PathBuf::from("/a/项目/lib.rs"), "text".into()),
+                    (PathBuf::from("/a/项目/main.rs"), "markdown".into()),
+                ],
                 readonly_all: true,
                 sidebar_hidden: true,
                 window: Some(WindowFrame {
@@ -168,6 +172,7 @@ fn sample() -> State {
                 name: None,
                 project: None,
                 readonly: Vec::new(),
+                languages: Vec::new(),
                 readonly_all: false,
                 sidebar_hidden: false,
                 window: None,
@@ -671,6 +676,7 @@ fn sessions_are_kept_per_folder() {
         name: None,
         project: None,
         readonly: Vec::new(),
+        languages: Vec::new(),
         readonly_all: false,
         sidebar_hidden: false,
         window: None,
@@ -688,6 +694,14 @@ fn sessions_are_kept_per_folder() {
         });
     }
     assert_eq!(state.sessions.len(), MAX_SESSIONS);
+
+    // 早先的现场没有 `languages`；路径或 id 为空、id 不是字符串的项被丢弃。
+    let text = r#"{"sessions": [{"folder": "/a", "languages": {"/a/x": "rust", "": "go",
+        "/a/y": "", "/a/z": 1}}]}"#;
+    let languages = &State::parse(text).sessions[0].languages;
+    assert_eq!(languages, &[(PathBuf::from("/a/x"), "rust".to_owned())]);
+    let text = r#"{"sessions": [{"folder": "/a", "readOnly": ["/a/x"]}]}"#;
+    assert!(State::parse(text).sessions[0].languages.is_empty());
 
     // 旧格式只记单个 `session`，读入后作为上次退出时的现场。
     let old = "{\"recent\": [\"/a\"], \"session\": {\"folder\": \"/a\", \"files\": [\"/a/x\"]}}";

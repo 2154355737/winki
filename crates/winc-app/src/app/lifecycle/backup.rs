@@ -372,6 +372,14 @@ pub(crate) fn restore_prepared(
             doc.set_locked(true);
         }
     }
+    // 尚未读取的标签读取后仍沿用此处选择的语言。
+    for (path, id) in session.iter().flat_map(|session| &session.languages) {
+        let at = |doc: &&mut Document| doc.path.as_deref() == Some(path.as_path());
+        let doc = editor.documents.iter_mut().find(at);
+        if let (Some(doc), Some(language)) = (doc, winc_syntax::by_id(id)) {
+            doc.choose_language(language);
+        }
+    }
 
     let mut terminal_active = None;
     if let Some(session) = session {

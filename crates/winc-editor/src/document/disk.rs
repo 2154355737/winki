@@ -292,12 +292,18 @@ impl Document {
         let before = (
             self.path.clone(),
             self.highlighter.clone(),
+            self.language_chosen,
             self.editorconfig.clone(),
         );
         self.set_path(path);
         let result = self.save();
         if result.is_err() {
-            (self.path, self.highlighter, self.editorconfig) = before;
+            (
+                self.path,
+                self.highlighter,
+                self.language_chosen,
+                self.editorconfig,
+            ) = before;
             self.revision += 1;
             self.columns = None;
         }
