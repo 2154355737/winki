@@ -706,7 +706,8 @@ impl Hover {
                 | Hover::MarkdownLinkText(_)
                 | Hover::Search(_)
                 | Hover::Panel(
-                    PanelButton::Tool(_)
+                    PanelButton::OpenFolder
+                        | PanelButton::Tool(_)
                         | PanelButton::Details
                         | PanelButton::Expand
                         | PanelButton::Case

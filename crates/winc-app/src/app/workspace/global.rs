@@ -431,9 +431,11 @@ impl App {
             && g.engine.error().is_none()
     }
 
-    /// 搜索面板是否正在显示：侧栏当前是搜索视图，且侧栏可见。
+    /// 搜索控件是否正在显示：已打开目录，且侧栏正在显示搜索视图。
     pub(crate) fn panel_shown(&self) -> bool {
-        self.panels.sidebar.view == SidebarView::Search && self.layout.sidebar.right() > 0.0
+        self.editor.workspace.is_some()
+            && self.panels.sidebar.view == SidebarView::Search
+            && self.layout.sidebar.right() > 0.0
     }
 
     /// 把侧栏切换到视图 `view`（文件树或搜索）。
@@ -479,7 +481,7 @@ impl App {
     ///
     /// 焦点在编辑区、有合适的选区（没有选区时为光标所在的词）时，用它作为查找内容（见
     /// [`Self::files_search_seed`]）。`replace` 为 `true` 时同时展开替换行；此时如果已有查找内容，
-    /// 焦点放进替换输入框。没有打开目录时在状态栏提示。
+    /// 焦点放进替换输入框。没有打开目录时搜索面板显示打开目录的提示，焦点不动。
     pub(in crate::app) fn open_global_search(&mut self, replace: bool) {
         let seed = self.files_search_seed();
         self.show_global_search(replace, seed);
@@ -489,15 +491,13 @@ impl App {
     ///
     /// 点击侧栏的搜索按钮时不预填：只是切到这一页。
     pub(in crate::app) fn show_global_search(&mut self, replace: bool, seed: Option<String>) {
-        if self.editor.workspace.is_none() {
-            self.flash(t!("workspace-open-folder-first"));
-            return;
-        }
-
         self.set_sidebar_view(SidebarView::Search);
 
         if !self.panels.sidebar.visible {
             self.set_sidebar(true);
+        }
+        if self.editor.workspace.is_none() {
+            return;
         }
 
         if let Some(seed) = seed
@@ -666,6 +666,8 @@ impl App {
         let g = &mut self.panels.global;
 
         match button {
+            PanelButton::OpenFolder => self.pick_search_folder(),
+            _ if self.editor.workspace.is_none() => return,
             PanelButton::Tool(PanelTool::Refresh) => self.run_global_search(),
             PanelButton::Tool(PanelTool::Clear) => {
                 g.engine.clear();

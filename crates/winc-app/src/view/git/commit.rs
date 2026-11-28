@@ -71,9 +71,9 @@ const AMEND_TEXT: f32 = 21.0;
 const AMEND_END: f32 = 6.0;
 /// 没有更改时空状态和下面「推送」「拉取」按钮之间的距离（逻辑像素）：比说明的两行之间宽，
 /// 看得出按钮不是说明的一部分。
-const NEXT_GAP: f32 = 14.0;
+pub(in crate::view) const NEXT_GAP: f32 = 14.0;
 /// 「推送」「拉取」按钮文字两侧的留白（逻辑像素），和三栏合并底部操作栏的按钮一样。
-const NEXT_PAD: f32 = 12.0;
+pub(in crate::view) const NEXT_PAD: f32 = 12.0;
 
 /// 绘制提交视图，返回提交信息里光标的矩形（窗口坐标，逻辑像素），供输入法定位候选框。
 pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Option<Rect> {

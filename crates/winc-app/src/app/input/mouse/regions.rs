@@ -1,6 +1,7 @@
 //! 各区域的点击：全局搜索面板、设置浮层、快速打开、输入框、文件树、编辑区。
 
 use super::*;
+use crate::layout::PanelButton;
 
 impl App {
     /// 返回侧栏顶部切换按钮和搜索面板中的悬停目标；不在这些位置时返回 `None`。
@@ -44,7 +45,18 @@ impl App {
         let on_splitter = self.on_sidebar_splitter(x, y);
         let in_panel = panel.contains(x, y) || self.in_result_overflow(x, y);
 
-        if !self.panel_shown() || !in_panel || on_splitter {
+        if !in_panel || on_splitter {
+            return None;
+        }
+        if self.panels.sidebar.view == SidebarView::Search && self.editor.workspace.is_none() {
+            let button = self.hits.search_open_folder;
+            return Some(if button.is_some_and(|rect| rect.contains(x, y)) {
+                Hover::Panel(PanelButton::OpenFolder)
+            } else {
+                Hover::None
+            });
+        }
+        if !self.panel_shown() {
             return None;
         }
 
@@ -338,7 +350,7 @@ impl App {
             return true;
         }
 
-        if !self.panel_shown() || (y < self.panel_rect().y) {
+        if self.panels.sidebar.view != SidebarView::Search || y < self.panel_rect().y {
             return false;
         }
 

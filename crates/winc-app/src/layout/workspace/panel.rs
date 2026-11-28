@@ -32,6 +32,8 @@ impl PanelTool {
 /// 搜索面板中可以点击的按钮。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelButton {
+    /// 未打开目录时用于打开目录的按钮。
+    OpenFolder,
     /// 顶部一行的工具按钮。
     Tool(PanelTool),
     /// 展开或收起替换输入。
