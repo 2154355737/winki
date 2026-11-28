@@ -509,10 +509,10 @@ pub(super) fn draw_cursor(
         return;
     }
     // 程序要求不闪烁时（DECSCUSR 2、4、6）一直显示。
-    if !app.blink.visible && tab.cursor.blink {
+    if !app.blink.visible && tab.cursor.blink.unwrap_or(true) {
         return;
     }
-    match tab.cursor.shape {
+    match tab.cursor.shape.unwrap_or(CursorShape::Block) {
         CursorShape::Bar => frame.rect_clipped(Rect::new(at.x, at.y, 2.0, at.h), 0.0, caret, clip),
         CursorShape::Underline => frame.rect_clipped(
             Rect::new(at.x, at.bottom() - 2.0, at.w, 2.0),
