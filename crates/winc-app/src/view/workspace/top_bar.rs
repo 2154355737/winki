@@ -62,6 +62,9 @@ struct TabLabel {
 /// 关闭按钮 16、右内边距 6。
 const TAB_CHROME: f32 = 10.0 + icons::FILE_WIDTH + 7.0 + 6.0 + 16.0 + 6.0;
 
+/// 文件名与上级目录名之间的间距（逻辑像素）。
+const TAB_FOLDER_GAP: f32 = 6.0;
+
 /// 上级目录名最多占文本区宽度的比例，文件名优先显示。
 const TAB_FOLDER_SHARE: f32 = 0.4;
 
@@ -73,6 +76,30 @@ pub(in crate::view) const TAB_FADE: f32 = 24.0;
 
 /// 相邻标签之间竖线的高度（逻辑像素），为标签高度的一半，在标签内垂直居中。
 const TAB_DIVIDER: f32 = 14.0;
+
+/// 返回标签宽度，以及是否可直接显示完整的文件名和目录名。
+fn tab_label_width(
+    name: f32,
+    folder: Option<f32>,
+    widest: f32,
+    locked: Option<f32>,
+) -> (f32, bool) {
+    if let Some(width) = locked {
+        return (width, false);
+    }
+
+    // 用双精度求和后再向上取整，避免总宽度先舍入到比实际所需更小的整数。
+    let mut width = f64::from(TAB_CHROME) + f64::from(name);
+    if let Some(folder) = folder {
+        width += f64::from(TAB_FOLDER_GAP) + f64::from(folder);
+    }
+    let width = width.ceil();
+    let fits = width <= f64::from(widest);
+    (
+        width.clamp(f64::from(TAB_WIDTH_MIN), f64::from(widest)) as f32,
+        fits,
+    )
+}
 
 /// 计算每个标签的宽度和显示文本，顺序与文档列表一致。
 ///
@@ -97,19 +124,31 @@ fn tab_labels(app: &App, frame: &mut Frame<'_>) -> Vec<TabLabel> {
             let name: &str = &names[index];
             let folder = (counts[name] > 1)
                 .then(|| tab_folder(docs, index))
-                .flatten();
+                .flatten()
+                .map(|folder| {
+                    let width = frame.measure(Font::ui(app.fonts.ui_small), &folder);
+                    (folder, width)
+                });
 
-            let mut text = frame.measure(Font::ui(app.fonts.ui), name);
-            if let Some(folder) = &folder {
-                text += 6.0 + frame.measure(Font::ui(app.fonts.ui_small), folder);
+            let name_width = frame.measure(Font::ui(app.fonts.ui), name);
+            let locked = app
+                .tabs
+                .width_lock
+                .filter(|&(locked, _)| locked == index)
+                .map(|(_, width)| width);
+            let (width, fits) =
+                tab_label_width(name_width, folder.as_ref().map(|&(_, w)| w), widest, locked);
+            if fits {
+                return TabLabel {
+                    width,
+                    name: name.to_owned(),
+                    folder: folder.map(|(folder, _)| folder),
+                    elided: false,
+                };
             }
-            let width = match app.tabs.width_lock {
-                Some((locked, width)) if locked == index => width,
-                _ => (TAB_CHROME + text).ceil().clamp(TAB_WIDTH_MIN, widest),
-            };
             let room = width - TAB_CHROME;
 
-            let Some(folder) = folder else {
+            let Some((folder, full)) = folder else {
                 let shown = ellipsize(frame, name, app.fonts.ui, room).into_owned();
                 return TabLabel {
                     width,
@@ -121,14 +160,12 @@ fn tab_labels(app: &App, frame: &mut Frame<'_>) -> Vec<TabLabel> {
 
             // 目录名最多占文本区的 `TAB_FOLDER_SHARE`，剩下的给文件名；文件名截短后若有余量，
             // 目录名用满余量。
-            let folder_w = frame
-                .measure(Font::ui(app.fonts.ui_small), &folder)
-                .min(room * TAB_FOLDER_SHARE);
-            let shown = ellipsize(frame, name, app.fonts.ui, room - 6.0 - folder_w).into_owned();
-            let left = room - 6.0 - frame.measure(Font::ui(app.fonts.ui), &shown);
+            let folder_w = full.min(room * TAB_FOLDER_SHARE);
+            let shown =
+                ellipsize(frame, name, app.fonts.ui, room - TAB_FOLDER_GAP - folder_w).into_owned();
+            let left = room - TAB_FOLDER_GAP - frame.measure(Font::ui(app.fonts.ui), &shown);
             // 放得下完整目录名时直接显示（`src`、`api` 等短名比 `TAB_FOLDER_MIN` 还窄）；
             // 须截短时至少保留 `TAB_FOLDER_MIN`。
-            let full = frame.measure(Font::ui(app.fonts.ui_small), &folder);
             let folder = (left >= full.min(TAB_FOLDER_MIN))
                 .then(|| ellipsize(frame, &folder, app.fonts.ui_small, left).into_owned());
             TabLabel {
@@ -552,7 +589,15 @@ fn draw_tab(
     };
 
     if let Some(folder) = &label.folder {
-        ui_text_small(frame, app, cx + 6.0, tab, folder, p.text_dim, view);
+        ui_text_small(
+            frame,
+            app,
+            cx + TAB_FOLDER_GAP,
+            tab,
+            folder,
+            p.text_dim,
+            view,
+        );
     }
 
     let close = tab_close(tab);
@@ -628,4 +673,46 @@ pub(in crate::view) fn draw_tab_close(
     }
     let color = if on { p.text_muted } else { p.text_dim };
     icons::close(frame, center(close), 6.5, color, clip);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_label_keeps_a_name_just_above_an_integer_width() {
+        let name = f32::from_bits(84.0f32.to_bits() + 1);
+        let (width, fits) = tab_label_width(name, None, TAB_WIDTH_MAX, None);
+        assert!(fits);
+        assert!(width - TAB_CHROME >= name);
+    }
+
+    #[test]
+    fn tab_label_keeps_the_name_and_folder_at_rounding_boundaries() {
+        let name = f32::from_bits(84.0f32.to_bits() + 1);
+        let folder = f32::from_bits(24.0f32.to_bits() + 1);
+        for (name, folder) in [(name, 30.0), (84.0, folder)] {
+            let (width, fits) = tab_label_width(name, Some(folder), TAB_WIDTH_MAX, None);
+            assert!(fits, "{name:?} {folder:?}");
+            assert!(width - TAB_CHROME - TAB_FOLDER_GAP - name >= folder);
+        }
+    }
+
+    #[test]
+    fn tab_label_respects_maximum_and_locked_widths() {
+        let room = TAB_WIDTH_MAX - TAB_CHROME;
+        let wider = f32::from_bits(room.to_bits() + 1);
+        assert_eq!(
+            tab_label_width(room, None, TAB_WIDTH_MAX, None),
+            (TAB_WIDTH_MAX, true)
+        );
+        assert_eq!(
+            tab_label_width(wider, None, TAB_WIDTH_MAX, None),
+            (TAB_WIDTH_MAX, false)
+        );
+        assert_eq!(
+            tab_label_width(84.0, Some(30.0), TAB_WIDTH_MAX, Some(TAB_WIDTH_MIN)),
+            (TAB_WIDTH_MIN, false)
+        );
+    }
 }
