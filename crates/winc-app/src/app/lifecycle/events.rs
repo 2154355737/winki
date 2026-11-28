@@ -515,7 +515,8 @@ impl App {
             | UserEvent::BackedUp
             | UserEvent::Replaced
             | UserEvent::Wrapped
-            | UserEvent::Compared) => self.finished(done),
+            | UserEvent::Compared
+            | UserEvent::FilesCompared) => self.finished(done),
             UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::Outline => self.poll_outline(),
             UserEvent::GitRollback(paths, to) => self.git_rollback(paths, to),

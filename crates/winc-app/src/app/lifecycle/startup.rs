@@ -196,6 +196,7 @@ impl App {
                 saves: Default::default(),
                 loads: Default::default(),
                 file_work: Default::default(),
+                compares: Default::default(),
                 ordered: None,
             },
             history: crate::app::workspace::History {
