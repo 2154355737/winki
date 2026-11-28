@@ -151,7 +151,7 @@ impl Slash {
         }
     }
 
-    /// 返回筛选用的别名（英文、拼音和拼音首字母），以空格分隔。
+    /// 返回筛选用的别名（数字、英文、拼音和拼音首字母），以空格分隔；标题的数字是级别。
     fn words(self) -> &'static str {
         match self {
             Slash::Heading(1) => "1 h1 heading title biaoti bt",
@@ -254,7 +254,7 @@ fn today() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// 输入法全角状态下输入的 ASCII 字母和数字按半角处理：`／ｈ１` 与 `/h1` 相同。
+/// 全角的 ASCII 字符（输入法全角状态下输入的字母、数字和符号）按半角处理：`ｈ１` 与 `h1` 相同。
 fn folded_ascii(text: &str) -> String {
     text.chars()
         .map(|c| match c {

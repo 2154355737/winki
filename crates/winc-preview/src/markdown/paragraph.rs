@@ -244,7 +244,7 @@ pub fn slash(before: &str) -> Option<usize> {
     (free && !code && link_target(before).is_none()).then_some(at)
 }
 
-/// `/` 之后已输入的命令名的最大长度（字符）：超过时不再视为命令。
+/// 触发符之后已输入的命令名的最大长度（字符）：超过时不再视为命令。
 const SLASH_QUERY: usize = 24;
 
 /// 返回文中的 ATX 标题（不含围栏代码块中的）：级别、文字和锚点。
