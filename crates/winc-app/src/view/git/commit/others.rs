@@ -541,7 +541,7 @@ fn draw_other_group(
         let strip = actions_home(band, actions.len(), tail);
         draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
     } else {
-        let title_w = frame.measure(FontKind::Ui, app.fonts.ui_small, title);
+        let title_w = frame.measure(Font::ui(app.fonts.ui_small), title);
         if let Some(stat) = LineStatLayout::place(
             app,
             frame,
@@ -641,7 +641,7 @@ fn draw_other_file(
         .is_none()
         .then(|| {
             let min_room = frame
-                .measure(FontKind::Ui, app.fonts.ui, &name)
+                .measure(Font::ui(app.fonts.ui), &name)
                 .min(STAT_NAME_MIN);
             LineStatLayout::place(app, frame, stats, (text_x, min_room, stat_right(band, 0.0)))
         })

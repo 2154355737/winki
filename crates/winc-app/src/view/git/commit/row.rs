@@ -199,7 +199,7 @@ fn draw_group_row(
     } else if !matches!(group, CommitGroup::Untracked | CommitGroup::Conflicts) {
         let entries = members.iter().filter_map(|&idx| status.entries.get(idx));
         let stats = group_line_stats(status, entries, r.staging, group == CommitGroup::Staged);
-        let title_w = frame.measure(FontKind::Ui, app.fonts.ui_small, title);
+        let title_w = frame.measure(Font::ui(app.fonts.ui_small), title);
         if let Some(stat) = LineStatLayout::place(
             app,
             frame,
@@ -423,7 +423,7 @@ fn draw_file_row(
             let stats =
                 file_line_stats(status, entry, r.staging, group == Some(CommitGroup::Staged));
             let min_room = frame
-                .measure(FontKind::Ui, app.fonts.ui, &name)
+                .measure(Font::ui(app.fonts.ui), &name)
                 .min(STAT_NAME_MIN);
             LineStatLayout::place(app, frame, stats, (text_x, min_room, stat_right(band, 0.0)))
         })

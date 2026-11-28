@@ -752,6 +752,8 @@ const STAT_PAIR_GAP: f32 = 4.0;
 const STAT_NAME_GAP: f32 = 8.0;
 /// 为文件名或组标题保留的最小宽度（逻辑像素）：剩余空间不足时隐藏 `+N −M`。
 const STAT_NAME_MIN: f32 = 60.0;
+/// `+N −M` 的颜色浓度：增删的颜色调淡后仍能一眼分辨，又不压过文件名和状态字母。
+const STAT_INK: f32 = 0.6;
 
 /// 返回文件 `entry` 在当前视图模式与分组下应显示的文本增删行数。
 ///
@@ -764,9 +766,9 @@ pub(super) fn file_line_stats(
     staged_group: bool,
 ) -> Option<(usize, usize)> {
     match (staging, staged_group) {
-        (true, true) => status.diff_stats.staged_of(entry),
-        (true, false) => status.diff_stats.unstaged_of(entry),
-        (false, _) => status.diff_stats.whole_of(entry),
+        (true, true) => status.line_counts.staged_of(entry),
+        (true, false) => status.line_counts.unstaged_of(entry),
+        (false, _) => status.line_counts.whole_of(entry),
     }
 }
 
@@ -792,47 +794,48 @@ pub(super) fn stat_right(band: Rect, tail: f32) -> f32 {
     end_slot(band).x.min(band.right() - END_PAD - tail) - ActionStrip::GAP
 }
 
-/// 行尾 `+N −M` 的排版结果，供名称截断与绘制共用。
+/// 行尾 `+N −M` 的排版结果，供名称截断与绘制共用。为 0 的一边不写。
 pub(super) struct LineStatLayout {
-    added: String,
-    removed: String,
-    added_x: f32,
-    removed_x: f32,
+    /// 各段：（文字，左边缘，是否为删除）。
+    parts: Vec<(String, f32, bool)>,
+    /// 第一段的左边缘。
+    left: f32,
 }
 
 impl LineStatLayout {
-    /// 计算 `stats` 靠 `right` 右对齐时的位置；无文本变更、或留给 `text_x` 起的名称宽度不足
-    /// `min_room` 时返回 `None`。
+    /// 计算 `stats` 靠 `right` 右对齐时的位置；关闭了 `git.lineCounts`、没有文本变更，或留给
+    /// `text_x` 起的名称的宽度不足 `min_room` 时返回 `None`。
     pub(super) fn place(
         app: &App,
         frame: &mut Frame<'_>,
         stats: Option<(usize, usize)>,
         (text_x, min_room, right): (f32, f32, f32),
     ) -> Option<Self> {
-        let (added, removed) = stats?;
-        if added == 0 && removed == 0 {
+        let (added, removed) = stats.filter(|_| app.git_line_counts_shown())?;
+        let font = Font::ui(app.fonts.ui_small);
+        let mut parts = Vec::new();
+        let mut x = right;
+        for (sign, count, deleted) in [("−", removed, true), ("+", added, false)] {
+            if count == 0 {
+                continue;
+            }
+            let text = format!("{sign}{count}");
+            if !parts.is_empty() {
+                x -= STAT_PAIR_GAP;
+            }
+            x -= frame.measure(font, &text);
+            parts.push((text, x, deleted));
+        }
+        if parts.is_empty() || x - STAT_NAME_GAP - text_x < min_room {
             return None;
         }
-        let added = format!("+{added}");
-        let removed = format!("−{removed}");
-        let size = app.fonts.ui_small;
-        let added_w = frame.measure(FontKind::Ui, size, &added);
-        let removed_w = frame.measure(FontKind::Ui, size, &removed);
-        let added_x = right - (added_w + STAT_PAIR_GAP + removed_w);
-        if added_x - STAT_NAME_GAP - text_x < min_room {
-            return None;
-        }
-        Some(Self {
-            added,
-            removed,
-            added_x,
-            removed_x: added_x + added_w + STAT_PAIR_GAP,
-        })
+        parts.reverse();
+        Some(Self { parts, left: x })
     }
 
     /// 左侧名称允许绘制到的最右横坐标（逻辑像素）。
     pub(super) fn text_end(&self) -> f32 {
-        self.added_x - STAT_NAME_GAP
+        self.left - STAT_NAME_GAP
     }
 
     /// 在行 `band` 中绘制 `+N −M`；`opacity` 用于名称收回时的淡入。
@@ -845,18 +848,11 @@ impl LineStatLayout {
         clip: Rect,
     ) {
         let p = app.palette;
-        let added_ink = p.git_added.alpha(p.git_added.a * opacity);
-        let removed_ink = p.git_deleted.alpha(p.git_deleted.a * opacity);
-        ui_text_small(frame, app, self.added_x, band, &self.added, added_ink, clip);
-        ui_text_small(
-            frame,
-            app,
-            self.removed_x,
-            band,
-            &self.removed,
-            removed_ink,
-            clip,
-        );
+        for (text, x, deleted) in &self.parts {
+            let ink = if *deleted { p.git_deleted } else { p.git_added };
+            let ink = ink.alpha(ink.a * STAT_INK * opacity);
+            ui_text_small(frame, app, *x, band, text, ink, clip);
+        }
     }
 }
 

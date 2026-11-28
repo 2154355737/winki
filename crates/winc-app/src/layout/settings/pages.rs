@@ -283,6 +283,7 @@ impl SettingsPage {
                     vec![
                         S::GitStagingArea,
                         S::GitTree,
+                        S::GitLineCounts,
                         S::GitCommitHistory,
                         S::GitGenerateCommitMessage,
                     ],

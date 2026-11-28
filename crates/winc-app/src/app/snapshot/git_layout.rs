@@ -258,9 +258,10 @@ fn staging_groups_partition_index_and_worktree_changes() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// 统计某个矩形区域内呈 `target` 色相的像素数量（用于验证 `+N −M` 绘制与隐藏，排除中性灰按钮图标）。
+/// 统计矩形区域内呈 `target` 色相的像素数量，用于验证 `+N −M` 的绘制与隐藏；中性灰的按钮
+/// 图标不计。
 fn tinted_pixels(app: &App, rect: Rect, target: Color) -> usize {
-    let image = app.frame.renderer.as_ref().unwrap().image().unwrap();
+    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
     let x0 = (rect.x * SCALE).floor().max(0.0) as usize;
     let x1 = (rect.right() * SCALE).ceil().min(image.width as f32) as usize;
     let y0 = (rect.y * SCALE).floor().max(0.0) as usize;
@@ -280,7 +281,9 @@ fn tinted_pixels(app: &App, rect: Rect, target: Color) -> usize {
                 (px & 0xff) as i32,
             );
             let chroma = r.max(g).max(b) - r.min(g).min(b);
-            if chroma >= 25 && (r - tr).abs() + (g - tg).abs() + (b - tb).abs() < 120 {
+            // 偏绿还是偏红与目标相同：调淡后的增删两色彼此接近，只看距离分不开。
+            let leans = (g - r).signum() == (tg - tr).signum();
+            if chroma >= 25 && leans && (r - tr).abs() + (g - tg).abs() + (b - tb).abs() < 120 {
                 hits += 1;
             }
         }
@@ -290,17 +293,20 @@ fn tinted_pixels(app: &App, rect: Rect, target: Color) -> usize {
 
 /// 提交面板文件行与分组标题行显示 `+N −M`，悬停时由操作按钮替代，窄侧栏时自动隐藏。
 #[test]
-fn commit_rows_draw_diff_stats_and_swap_on_hover_or_narrow_sidebar() {
+fn commit_rows_draw_line_counts_and_swap_on_hover_or_narrow_sidebar() {
     use crate::app::CommitGroup;
-    use winc_editor::git::DiffStats;
+    use winc_editor::git::LineCounts;
 
     let folder = sample_folder("git-commit-diff-stats");
     let mut app = app_with(&folder, true);
     let root = app.editor.root().unwrap().to_path_buf();
     let mod_path = root.join("a/b/c/d/main.rs");
     let untracked_path = root.join("notes.txt");
-    let mut diff_stats = DiffStats::default();
-    diff_stats.unstaged.insert(mod_path.clone(), (1234, 567));
+    let added_path = root.join("added_only.rs");
+    let mut line_counts = LineCounts::default();
+    line_counts.unstaged.insert(mod_path.clone(), (1234, 567));
+    line_counts.unstaged.insert(added_path.clone(), (5, 0));
+    let counted = line_counts.clone();
     app.git.root = Some(root);
     app.git.status = Some(Status {
         head: Some(Head::Branch("dev".into())),
@@ -319,8 +325,15 @@ fn commit_rows_draw_diff_stats_and_swap_on_hover_or_narrow_sidebar() {
                 unstaged: Some(Change::Untracked),
                 is_dir: false,
             },
+            Entry {
+                path: added_path,
+                from: None,
+                staged: None,
+                unstaged: Some(Change::Modified),
+                is_dir: false,
+            },
         ],
-        diff_stats,
+        line_counts,
         ..Status::default()
     });
     app.panels.sidebar.width = 280.0;
@@ -340,8 +353,10 @@ fn commit_rows_draw_diff_stats_and_swap_on_hover_or_narrow_sidebar() {
 
     // 状态字母与文件数徽标占最右 ~24px，统计文字位于其左侧一段。
     let stat_band = |row: Rect| Rect::new(row.right() - 110.0, row.y, 84.0, row.h);
-    let added_color = app.palette.git_added;
-    let deleted_color = app.palette.git_deleted;
+    // 行数以六成浓度画在侧栏底色上。
+    let ink = |color: Color| app.palette.sidebar_bg.mix(color, 0.6);
+    let added_color = ink(app.palette.git_added);
+    let deleted_color = ink(app.palette.git_deleted);
 
     assert!(tinted_pixels(&app, stat_band(file_row), added_color) > 0);
     assert!(tinted_pixels(&app, stat_band(file_row), deleted_color) > 0);
@@ -351,6 +366,21 @@ fn commit_rows_draw_diff_stats_and_swap_on_hover_or_narrow_sidebar() {
         tinted_pixels(&app, stat_band(untracked_row), added_color),
         0
     );
+    // 为 0 的一边不写：只有增加的文件没有红色的 `−`。
+    let added_row = hit(&app, CommitTarget::File(2)).unwrap();
+    assert!(tinted_pixels(&app, stat_band(added_row), added_color) > 0);
+    assert_eq!(tinted_pixels(&app, stat_band(added_row), deleted_color), 0);
+
+    // 关闭 `git.lineCounts` 后各行都不写行数，再打开后恢复。
+    app.settings_toggle(Setting::GitLineCounts);
+    paint(&mut app);
+    assert_eq!(tinted_pixels(&app, stat_band(file_row), added_color), 0);
+    assert_eq!(tinted_pixels(&app, stat_band(group_row), added_color), 0);
+    // 打开后重新统计；测试的目录不是仓库，这里直接填回统计的结果。
+    app.settings_toggle(Setting::GitLineCounts);
+    app.git.status.as_mut().unwrap().line_counts = counted;
+    paint(&mut app);
+    assert!(tinted_pixels(&app, stat_band(file_row), added_color) > 0);
 
     // 悬停文件行：按钮替代 `+N −M`，统计色像素消失。
     app.on_mouse_move(file_row.x + 50.0, file_row.y + file_row.h / 2.0);
