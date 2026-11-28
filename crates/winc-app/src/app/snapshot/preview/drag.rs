@@ -178,10 +178,10 @@ fn dragging_the_last_block_up_adds_the_separator() {
     // 移到第一块的上半部分之前。
     let top = app.preview.markdown.block_top(0).unwrap();
     app.on_mouse_move(hx, top - 6.0);
-    assert_eq!(
-        app.preview.markdown.drag.session.as_ref().unwrap().target,
-        Boundary::Block(0)
-    );
+    let drag = app.preview.markdown.drag.session.as_ref().unwrap();
+    assert_eq!(drag.target, Boundary::Block(0));
+    // 向上拖动时占位框从目标块的上边缘开始。
+    assert_eq!(drag.slot_top(), drag.boundary());
     assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
@@ -198,11 +198,11 @@ fn dragging_a_block_between_two_blocks_inserts_it_there() {
     app.on_mouse_down(MouseButton::Left);
     let top = app.preview.markdown.block_top(2).unwrap();
     app.on_mouse_move(hx, top - 4.0);
-    assert_eq!(
-        app.preview.markdown.drag.session.as_ref().unwrap().target,
-        Boundary::Block(2)
-    );
-    // 拖动中指示线在目标边界处，原文不变。
+    let drag = app.preview.markdown.drag.session.as_ref().unwrap();
+    assert_eq!(drag.target, Boundary::Block(2));
+    // 落在中间时占位框从落点边界减去整个 slot 开始。
+    assert_eq!(drag.slot_top(), drag.boundary() - drag.slot_height);
+    // 拖动中指示框在目标槽位处，原文不变。
     shoot(&mut app, "md-block-drag");
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
@@ -481,15 +481,11 @@ fn dragging_a_block_slides_the_blocks_between() {
     paint(&mut app);
     paint(&mut app);
     shoot(&mut app, "md-block-shift");
-    let shift = app
-        .preview
-        .markdown
-        .drag
-        .session
-        .as_ref()
-        .expect("拖动中")
-        .shift
-        .at(1);
+    let drag = app.preview.markdown.drag.session.as_ref().expect("拖动中");
+    // 末尾落点没有下一块空隙，起点是落点边界减去内容高度。
+    assert!(drag.at_end);
+    assert_eq!(drag.slot_top(), drag.boundary() - drag.height);
+    let shift = drag.shift.at(1);
     assert!(shift < -1.0, "乙应向上让位，实际 {shift}");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -793,9 +789,9 @@ fn the_insert_line_hides_when_the_target_is_a_no_op() {
             .unwrap()
             .indicator
             .is_some(),
-        "能改变顺序时应显示指示线"
+        "能改变顺序时应显示指示框"
     );
-    // 拖回原位：目标不再改变顺序，指示线应消失。
+    // 拖回原位：目标不再改变顺序，指示框应消失。
     let top = app.preview.markdown.block_top(0).unwrap();
     app.on_mouse_move(hx, top - 4.0);
     assert!(

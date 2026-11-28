@@ -41,8 +41,6 @@ const HANDLE_NUMBERS_GAP: f32 = 16.0;
 /// 拖动时指针进入预览上下边缘以内该距离开始自动滚动（逻辑像素，取自调参）：略高于默认
 /// 字号下正文的一行（24），指针贴近边缘即开始滚动。
 const EDGE: f32 = 28.0;
-/// 插入位置指示线的粗细（逻辑像素），与分栏时标出光标所在行的竖条同宽。
-pub(crate) const INDICATOR: f32 = 2.0;
 /// 浮动卡片抬起后相对指针上移的距离（逻辑像素，取自调参）：配合阴影显出卡片浮起。
 pub(crate) const CARD_LIFT: f32 = 3.0;
 /// 浮动卡片在内容四周的纵向留白（逻辑像素）；卡片限制在预览内时同样留出这段距离。
@@ -275,36 +273,24 @@ pub(crate) struct BlockDrag {
     pub(crate) grab_y: f32,
     /// 单元在内容坐标中的中心：指针在中心上方时按向上拖动处理，在下方时按向下拖动处理。
     pub(crate) center: f32,
-    /// 按下的单元的高度、宽度和左边缘（逻辑像素）。
+    /// 卡片内容高度、整个 slot 高度、正文一栏的宽度和左边缘（逻辑像素）。
     pub(crate) height: f32,
+    pub(crate) slot_height: f32,
     pub(crate) width: f32,
     pub(crate) left: f32,
     /// 单元上边缘相对顶层块上边缘的偏移（逻辑像素）；列表项的浮层按该偏移平移块的内容。
     pub(crate) offset: f32,
     /// 抬起阴影、浮层出现的过渡；动态效果关闭时为 `None`。
     pub(crate) lift: Option<Clock>,
-    /// 插入位置指示线滑动到新位置的过渡；尚未移动过时为 `None`。
-    pub(crate) indicator: Option<Indicator>,
+    /// 插入位置框对应的落点边界；尚未移动过时为 `None`。占位框换位时直接跳到新槽。
+    pub(crate) indicator: Option<f32>,
+    /// 放置位置是否在文档或列表末尾。
+    pub(crate) at_end: bool,
     /// 兄弟块/列表项的让位偏移。
     pub(crate) shift: DragShift,
     /// 按下时文档的标识与版本号：两者任一改变时取消拖动，不改写原文。
     doc: u64,
     revision: u64,
-}
-
-/// 插入位置指示线从一处滑到另一处的过渡。
-pub(crate) struct Indicator {
-    from: f32,
-    to: f32,
-    clock: Option<Clock>,
-}
-
-impl Indicator {
-    /// 指示线当前的纵坐标（逻辑像素，相对内容顶部）。
-    fn y(&self) -> f32 {
-        self.clock
-            .map_or(self.to, |clock| clock.between(self.from, self.to))
-    }
 }
 
 impl BlockDrag {
@@ -313,9 +299,31 @@ impl BlockDrag {
         self.lift.map_or(1.0, |clock| clock.progress())
     }
 
-    /// 返回插入位置指示线当前的纵坐标（逻辑像素，相对内容顶部）。
+    /// 返回插入位置框当前的纵坐标（逻辑像素，相对内容顶部）。
     pub(crate) fn boundary(&self) -> f32 {
-        self.indicator.as_ref().map_or(self.boundary, Indicator::y)
+        self.indicator.unwrap_or(self.boundary)
+    }
+
+    /// 返回占位框的上边缘（内容坐标）：向下拖动时占位框盖住让位后的槽。末尾落点
+    /// 已经包含正文末尾的空隙，用内容高度而不是整个 slot 计算起点。
+    pub(crate) fn slot_top(&self) -> f32 {
+        let target = match self.target {
+            Boundary::Block(target) => target,
+            Boundary::Item(slot) => slot,
+        };
+        let unit = match self.element {
+            Element::Block(block) => block,
+            Element::Item { item, .. } => item,
+        };
+        if target > unit {
+            let height = match self.at_end {
+                true => self.height,
+                false => self.slot_height,
+            };
+            (self.boundary() - height).max(0.0)
+        } else {
+            self.boundary()
+        }
     }
 
     /// 返回指针在纵坐标 `y` 时浮动卡片的上边缘（窗口坐标）：随抬起上移 [`CARD_LIFT`]，
@@ -327,13 +335,7 @@ impl BlockDrag {
 
     /// 拖动过程中是否仍有动画在播放。
     pub(crate) fn animating(&self) -> bool {
-        self.lift.is_some_and(|clock| !clock.done())
-            || self
-                .indicator
-                .as_ref()
-                .and_then(|indicator| indicator.clock)
-                .is_some_and(|clock| !clock.done())
-            || self.shift.moving()
+        self.lift.is_some_and(|clock| !clock.done()) || self.shift.moving()
     }
 }
 
@@ -425,8 +427,10 @@ struct ElementGeometry {
     top: f32,
     /// 第一行文字中心（窗口坐标）。
     center: f32,
-    /// 高度。
+    /// 卡片内容高度（不含到下一块的空隙）。
     height: f32,
+    /// 整个 slot 高度（含到下一块的空隙），用于占位框和让位。
+    slot_height: f32,
     /// 浮层宽度。
     width: f32,
     /// 相对所在块内容顶部的纵向偏移。
@@ -475,11 +479,10 @@ impl MarkdownPreview {
         element_movable(app, element).then_some(element)
     }
 
-    /// 返回开始拖动时单元在屏幕上的几何：上边缘、第一行中心、高度、浮层宽度、相对块顶的
-    /// 偏移和内容坐标中的起点。
+    /// 返回开始拖动时单元在屏幕上的几何：上边缘、第一行中心、内容高度、slot 高度、浮层宽度、
+    /// 相对块顶的偏移和内容坐标中的起点。
     ///
-    /// 浮层宽度只取内容本身到达的最右处：代码块、引用的底色和表格的外框铺满一栏，按外框定宽
-    /// 时标题的浮层与整栏同宽，插入位置指示线被完全盖住。
+    /// 浮层宽度占满正文一栏；列表项仍按内容宽度。占位框始终横贯正文一栏。
     fn geometry(&self, app: &App, element: Element) -> Option<ElementGeometry> {
         let laid = self.layout.as_ref()?;
         let block = element.block();
@@ -487,11 +490,18 @@ impl MarkdownPreview {
         match element {
             Element::Block(block) => {
                 let entry = laid.blocks.get(block)?;
+                // 卡片和占位框占整个 slot（块高加上到下一块的空隙）。
+                let slot = laid
+                    .tops
+                    .get(block + 1)
+                    .map_or(entry.block.height, |next| next - laid.tops[block])
+                    .max(26.0);
                 Some(ElementGeometry {
                     top: block_top,
                     center: first_line_center(&entry.block, block_top),
                     height: entry.block.height,
-                    width: entry.block.content_right().clamp(MIN_CARD, laid.width()),
+                    slot_height: slot,
+                    width: laid.width(),
                     offset: 0.0,
                     boundary: laid.tops[block],
                 })
@@ -505,6 +515,7 @@ impl MarkdownPreview {
                     top: block_top + offset,
                     center: block_top + shape.center - laid.tops[block],
                     height: (shape.bottom - shape.top).max(1.0),
+                    slot_height: (shape.bottom - shape.top).max(1.0),
                     width: shape.width,
                     offset,
                     boundary: shape.top,
@@ -863,7 +874,8 @@ impl App {
                 let slot = laid
                     .tops
                     .get(block + 1)
-                    .map_or(height, |next| next - laid.tops[block]);
+                    .map_or(height, |next| next - laid.tops[block])
+                    .max(26.0);
                 (block, laid.blocks.len(), slot)
             }
             Element::Item { item, .. } => {
@@ -948,7 +960,6 @@ impl App {
         };
         let (doc, revision) = (doc.id.0, doc.revision);
         let top = geometry.top;
-        let height = geometry.height;
         let width = geometry.width;
         let offset = geometry.offset;
         let boundary = geometry.boundary;
@@ -966,9 +977,11 @@ impl App {
             block,
             target,
             boundary,
-            grab_y: (y - top).clamp(0.0, height.max(1.0)),
+            grab_y: (y - top).clamp(0.0, geometry.height.max(1.0)),
             center,
-            height,
+            height: geometry.height,
+            slot_height: geometry.slot_height,
+            at_end: false,
             width,
             left,
             offset,
@@ -1021,23 +1034,30 @@ impl App {
                 (Boundary::Item(slot), boundary)
             }
         };
+        let at_end = match (element, target) {
+            (Element::Block(_), Boundary::Block(target)) => target >= laid.blocks.len(),
+            (Element::Item { block, .. }, Boundary::Item(slot)) => self
+                .preview
+                .markdown
+                .drag
+                .list_items(self, block)
+                .is_some_and(|items| slot >= items.ranges.len()),
+            _ => false,
+        };
         let effective = boundary_effective(self, parsed, element, target);
-        let same = drag.target == target && drag.indicator.is_some() == effective;
+        let same =
+            drag.target == target && drag.indicator.is_some() == effective && drag.at_end == at_end;
         if same {
             return;
         }
-        let from = drag.boundary();
-        let clock = effective.then(|| self.drag_clock(crate::app::animation::BLOCK_SLIDE));
         let Some(drag) = self.preview.markdown.drag.session.as_mut() else {
             return;
         };
         drag.target = target;
         drag.boundary = boundary;
-        drag.indicator = clock.map(|clock| Indicator {
-            from,
-            to: boundary,
-            clock,
-        });
+        drag.at_end = at_end;
+        // 占位框直接跳到新槽，只有兄弟块的让位做平滑。
+        drag.indicator = effective.then_some(boundary);
         self.request_redraw();
     }
 
@@ -1215,7 +1235,7 @@ fn boundary_effective(app: &App, parsed: &Markdown, element: Element, target: Bo
 ///
 /// 看不见的块和脚注不算边界（见 [`drop::visible_block`]）：放在这些块之前的位置会被误认为
 /// 移到了别处。收起的标题之前可以放置；front matter 之前、收起的一节之中的边界仍会返回，由
-/// [`boundary_effective`] 判为不可放置，不显示插入线。
+/// [`boundary_effective`] 判为不可放置，不显示插入框。
 fn boundary_near(laid: &Laid, parsed: &Markdown, y: f32, up: bool) -> usize {
     // 向上拖时，指针进入某块的下边界即插到该块之前；向下拖时进入上边界即插到该块之后。
     for i in 0..laid.blocks.len() {

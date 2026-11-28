@@ -1,4 +1,4 @@
-//! Markdown 预览中的拖动绘制：把手、插入位置指示线、浮动卡片，以及拖动对正文绘制的影响。
+//! Markdown 预览中的拖动绘制：把手、虚线插入位置框、浮动卡片，以及拖动对正文绘制的影响。
 
 use std::ops::Range;
 
@@ -9,8 +9,8 @@ use crate::app::preview::markdown::drag::{self, Element, ItemSlide};
 /// 浮动卡片在内容左右两侧的留白（逻辑像素，取自调参）：略大于纵向留白 [`drag::CARD_PAD_Y`]，
 /// 卡片边缘不贴着文字。
 const CARD_PAD_X: f32 = 8.0;
-/// 浮动卡片的圆角半径（逻辑像素），等于左右留白，圆角不切入内容。
-const CARD_RADIUS: f32 = CARD_PAD_X;
+/// 浮动卡片的圆角半径（逻辑像素，取自调参）。
+const CARD_RADIUS: f32 = 10.0;
 /// 刚按下时浮层和把手的不透明度（取自调参）：抬起过程中升到 1，原位置的内容不被突然盖住。
 const PRESSED_OPACITY: f32 = 0.55;
 /// 把手圆点的直径和圆点之间的间距（逻辑像素，取自调参）：两列三行的圆点放进 [`drag::HANDLE`]
@@ -19,8 +19,13 @@ const DOT: f32 = 1.8;
 const DOT_GAP: f32 = 3.0;
 /// 列表项浮层内容在上下各收进的距离（逻辑像素，取自调参）：相邻项的字形顶部不露进卡片。
 const ITEM_INSET: f32 = 2.0;
-/// 插入位置指示线左端圆点的直径（逻辑像素），约为指示线粗细的 2.5 倍，从线上能分辨出来。
-const INDICATOR_DOT: f32 = 5.0;
+/// 插入位置框的圆角（逻辑像素）。
+const INDICATOR_RADIUS: f32 = 8.0;
+/// 浮层底色的不透明度：接近不透明，仍能透出一点下层内容。
+const CARD_ALPHA: f32 = 0.94;
+/// 虚线的线段长度和间隔（逻辑像素）。
+const DASH: f32 = 4.0;
+const DASH_GAP: f32 = 3.0;
 
 /// 一帧中拖动对正文绘制的影响：原位置不绘制的块、让位偏移和被拖动的列表项。
 pub(super) struct DragPaint {
@@ -124,10 +129,10 @@ pub(super) fn make_room(numbers: f32, (left, width): (f32, f32), right: f32) -> 
     (left + gutter, (width - overflow).max(1.0).floor())
 }
 
-/// 绘制指针所指单元的拖动把手，以及拖动中的插入位置指示线和浮动卡片。
+/// 绘制指针所指单元的拖动把手，以及拖动中的虚线插入位置框和浮动卡片。
 ///
-/// 把手画在正文左侧的留白中，与单元的第一行对齐（见 [`drag::gutter`]）。插入位置指示线在
-/// 最近的边界处，换位置时滑过去；放置位置不改变顺序时不画。
+/// 把手画在正文左侧的留白中，与单元的第一行对齐（见 [`drag::gutter`]）。插入位置框在最近的
+/// 槽位处直接跳过去；放置位置不改变顺序时不画。
 pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let p = app.palette;
     let (mx, my) = app.mouse();
@@ -159,15 +164,18 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
     };
     let origin = area.y + laid.pad - drawn_scroll(md.scroll());
     let lifted = drag.lifted();
-    // 先画指示线，浮层盖住中间一段，两侧露出的线仍指出落点；抬起时淡入。
+    // 插入位置框：横贯正文一栏的虚线圆角框；抬起时淡入。
     if drag.indicator.is_some() {
-        let y = (origin + drag.boundary()).round();
-        let (line, dot) = (drag::INDICATOR, INDICATOR_DOT);
+        let y = (origin + drag.slot_top()).round();
+        // 末尾没有下一块的空隙，框高取内容高度，避免超出正文底部。
+        let height = match drag.at_end {
+            true => drag.height,
+            false => drag.slot_height,
+        };
+        let slot = Rect::new(laid.left, y, laid.width(), (height - 8.0).max(24.0));
         frame.with_opacity(lifted, |frame| {
-            let bar = Rect::new(laid.left, y - line / 2.0, laid.width(), line);
-            frame.rect_clipped(bar, line / 2.0, p.accent, area);
-            let end = Rect::new(laid.left - dot, y - dot / 2.0, dot, dot);
-            frame.rect_clipped(end, dot / 2.0, p.accent, area);
+            frame.rect_clipped(slot, INDICATOR_RADIUS, p.accent.alpha(0.055), area);
+            dashed_frame(frame, slot, INDICATOR_RADIUS, p.accent.alpha(0.65), area);
         });
     }
     let top = drag.card_top(area, my);
@@ -213,7 +221,7 @@ struct CardView {
     item: bool,
 }
 
-/// 绘制浮动卡片：阴影、边框、底色、左侧强调条和内容。
+/// 绘制浮动卡片：阴影、边框、底色和内容。
 fn draw_drag_card(
     frame: &mut Frame<'_>,
     p: &Palette,
@@ -229,12 +237,8 @@ fn draw_drag_card(
         view.width + pad_x * 2.0,
         view.height + pad_y * 2.0,
     );
-    frame.shadow(card, CARD_RADIUS, 14.0, 4.0, p.shadow.alpha(0.22), None);
-    let border = card.inset(-1.0, -1.0);
-    frame.rect_clipped(border, CARD_RADIUS + 1.0, p.border.alpha(0.8), area);
-    frame.rect_clipped(card, CARD_RADIUS, p.editor_bg, area);
-    let accent = Rect::new(card.x, card.y + pad_y, 2.0, (card.h - pad_y * 2.0).max(0.0));
-    frame.rect_clipped(accent, 1.0, p.accent.alpha(0.55), area);
+    frame.shadow(card, CARD_RADIUS, 24.0, 8.0, p.shadow.alpha(0.24), None);
+    frame.rect_clipped(card, CARD_RADIUS, p.editor_bg.alpha(CARD_ALPHA), area);
     let Some(entry) = laid.blocks.get(view.block) else {
         return;
     };
@@ -248,6 +252,7 @@ fn draw_drag_card(
     );
     let origin = (view.left, view.top - view.offset);
     draw_card_items(frame, p, &md.images, &entry.block.items, origin, content);
+    solid_frame(frame, card, CARD_RADIUS, p.accent.alpha(0.45), area);
 }
 
 /// 以 `(left, top)` 为块的左上角绘制浮动卡片中的 `items`，裁剪到 `clip`。
@@ -317,6 +322,102 @@ fn draw_card_items(
             _ => {}
         }
     }
+}
+
+/// 沿圆角矩形的边画一圈实线；用于拖动浮层的边框。
+fn solid_frame(frame: &mut Frame<'_>, rect: Rect, radius: f32, color: Color, clip: Rect) {
+    frame.stroke(&Stroke::rounded_rect(rect, radius), 1.25, color, clip);
+}
+
+/// 沿圆角矩形的边画虚线；用于插入位置框。
+fn dashed_frame(frame: &mut Frame<'_>, rect: Rect, radius: f32, color: Color, clip: Rect) {
+    let points = rounded_path(rect, radius);
+    let mut dashes = Vec::new();
+    let mut run: Option<(f32, f32)> = None;
+    let mut distance = 0.0;
+    for pair in points.windows(2) {
+        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        let length = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+        let mut walked = 0.0;
+        while walked < length {
+            let step = (length - walked).min(1.0);
+            let on = (distance + walked) % (DASH + DASH_GAP) < DASH;
+            let at = walked / length;
+            let point = (x0 + (x1 - x0) * at, y0 + (y1 - y0) * at);
+            match (on, run) {
+                (true, None) => run = Some(point),
+                (false, Some(start)) => {
+                    dashes.push(Stroke::Line(start.0, start.1, point.0, point.1));
+                    run = None;
+                }
+                _ => {}
+            }
+            walked += step;
+        }
+        distance += length;
+    }
+    if let Some(start) = run
+        && let Some((x, y)) = points.last()
+    {
+        dashes.push(Stroke::Line(start.0, start.1, *x, *y));
+    }
+    // 一次提交整圈虚线，避免每段各走一次描边路径。
+    frame.stroke(&dashes, 1.25, color, clip);
+}
+
+/// 圆角矩形的轮廓点，按约 1 像素取样，供 [`dashed_frame`] 画虚线。
+fn rounded_path(rect: Rect, radius: f32) -> Vec<(f32, f32)> {
+    let r = radius.min(rect.w / 2.0).min(rect.h / 2.0).max(0.0);
+    let (l, t, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
+    let mut points = Vec::new();
+    let edge = |from: (f32, f32), to: (f32, f32), points: &mut Vec<(f32, f32)>| {
+        let length = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+        let steps = (length / 1.0).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            points.push((from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t));
+        }
+    };
+    let arc = |cx: f32, cy: f32, from: f32, to: f32, points: &mut Vec<(f32, f32)>| {
+        let steps = 8;
+        for i in 0..=steps {
+            let a = from + (to - from) * i as f32 / steps as f32;
+            points.push((cx + r * a.cos(), cy + r * a.sin()));
+        }
+    };
+    edge((l + r, t), (right - r, t), &mut points);
+    arc(
+        right - r,
+        t + r,
+        -std::f32::consts::FRAC_PI_2,
+        0.0,
+        &mut points,
+    );
+    edge((right, t + r), (right, bottom - r), &mut points);
+    arc(
+        right - r,
+        bottom - r,
+        0.0,
+        std::f32::consts::FRAC_PI_2,
+        &mut points,
+    );
+    edge((right - r, bottom), (l + r, bottom), &mut points);
+    arc(
+        l + r,
+        bottom - r,
+        std::f32::consts::FRAC_PI_2,
+        std::f32::consts::PI,
+        &mut points,
+    );
+    edge((l, bottom - r), (l, t + r), &mut points);
+    arc(
+        l + r,
+        t + r,
+        std::f32::consts::PI,
+        3.0 * std::f32::consts::FRAC_PI_2,
+        &mut points,
+    );
+    points
 }
 
 /// 在 `rect` 中绘制拖动把手：两列三行的圆点；指针在把手上时铺一层悬停底色。
