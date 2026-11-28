@@ -774,6 +774,7 @@ const GIT: &[Field] = &[
     bool_field!("rememberCredentials", git_remember_credentials),
     bool_field!("inlineBlame", git_inline_blame),
     bool_field!("commitHistory", git_commit_history),
+    bool_field!("lineCounts", git_line_counts),
     bool_field!("autoFetch", git_auto_fetch),
     bool_field!("stagingArea", git_staging_area),
     bool_field!("combinedDiff", git_combined_diff),

@@ -29,6 +29,8 @@ pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced};
 mod discover;
 pub use discover::{find_repositories, find_root, nested_repositories, scan_repositories};
 mod history;
+mod line_counts;
+pub use line_counts::LineCounts;
 mod locate;
 pub use locate::runs_here;
 mod trust;
@@ -452,6 +454,9 @@ pub struct Status {
     pub behind: u32,
     /// 有变化的文件，按 `git` 输出的顺序（路径排序）。
     pub entries: Vec<Entry>,
+    /// 各已跟踪文件的文本增删行数。读取状态时不统计，由调用方在此之后用 [`Git::line_counts`]
+    /// 另行填入；未统计时为空。
+    pub line_counts: LineCounts,
     /// 被忽略规则（各级 `.gitignore`、`.git/info/exclude`、全局忽略文件）忽略且未跟踪的文件和目录。
     ///
     /// 整个目录被忽略时只包含目录本身，不列出其中的文件（`--ignored=matching`）。

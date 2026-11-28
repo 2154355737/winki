@@ -53,6 +53,7 @@ impl App {
             Setting::SystemProxy => self.config.system_proxy != Some(false),
             Setting::GitInlineBlame => self.config.git_inline_blame != Some(false),
             Setting::GitCommitHistory => self.config.git_commit_history == Some(true),
+            Setting::GitLineCounts => self.config.git_line_counts != Some(false),
             Setting::GitAutoFetch => self.config.git_auto_fetch == Some(true),
             Setting::GitGenerateCommitMessage => {
                 self.config.git_generate_commit_message == Some(true)
@@ -156,6 +157,7 @@ impl App {
             Setting::GitCombinedDiff => self.config.git_combined_diff = Some(on),
             Setting::GitInlineBlame => self.config.git_inline_blame = Some(on),
             Setting::GitCommitHistory => self.config.git_commit_history = Some(on),
+            Setting::GitLineCounts => self.config.git_line_counts = Some(on),
             Setting::GitAutoFetch => self.config.git_auto_fetch = Some(on),
             Setting::GitGenerateCommitMessage => self.config.git_generate_commit_message = Some(on),
             Setting::TerminalModule => self.config.terminal_enabled = Some(on),
@@ -208,6 +210,9 @@ impl App {
         }
         if setting == Setting::GitCombinedDiff {
             self.apply_combined_view();
+        }
+        if setting == Setting::GitLineCounts {
+            self.apply_git_line_counts();
         }
         // 关闭预览标签时，现有的预览标签成为普通标签。
         if setting == Setting::PreviewOnClick && !on {

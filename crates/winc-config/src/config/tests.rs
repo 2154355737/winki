@@ -424,6 +424,7 @@ fn round_trips_through_json() {
         system_proxy: Some(false),
         git_inline_blame: Some(false),
         git_commit_history: Some(true),
+        git_line_counts: Some(false),
         git_auto_fetch: Some(true),
         git_staging_area: Some(true),
         git_combined_diff: Some(true),

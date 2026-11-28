@@ -454,9 +454,10 @@ impl App {
             self.clamp_tree_scroll();
             self.auto_reveal_active();
         }
-        // 其他位置的状态只在提交视图里看得见，看不见的时候没有读。
+        // 其他位置的状态和增删行数只在提交视图里看得见，看不见的时候没有读。
         if view == SidebarView::Commit {
             self.git_read_summaries();
+            self.git_count_lines();
         }
 
         self.request_redraw();

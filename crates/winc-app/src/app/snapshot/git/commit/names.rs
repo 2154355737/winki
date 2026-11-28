@@ -550,6 +550,9 @@ fn names_that_only_make_room_for_the_buttons_slide_the_buttons_out() {
     }
     git_in(&dir, &["add", "-A"]);
     let mut app = app_with(&dir, false);
+    // 不显示增删行数：行数在名字和状态字母之间，悬停时让给按钮，名字只需让位的范围随之窄于一个
+    // 字符，能否找到这样的名字取决于字体。行数与按钮的交替见 `git_layout` 的测试。
+    app.config.git_line_counts = Some(false);
     app.settings_toggle(Setting::GitModule);
     if git_unusable(&app) {
         return;

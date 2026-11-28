@@ -13,6 +13,7 @@ pub(super) mod commit;
 mod diffs;
 pub(super) mod fetch;
 pub(crate) mod form;
+mod line_counts;
 pub(crate) mod location_picker;
 pub(crate) mod log;
 pub(crate) mod merge;
@@ -169,6 +170,12 @@ pub(crate) struct GitState {
     pub(crate) edits: winc_config::SessionRepositories,
     /// 后台查找手动添加的仓库的结果，见 [`App::git_take_added`]。
     added: Arc<Mutex<Option<repo_list::Added>>>,
+    /// 正在进行的增删行数统计，见 `line_counts` 模块。
+    line_counts_running: Option<Cancel>,
+    /// 最近一次开始的增删行数统计的代数，只采用这一次的结果。
+    line_counts_serial: u64,
+    /// 后台统计完成的增删行数：（代数，结果）。
+    line_counts_done: Arc<Mutex<Option<(u64, winc_editor::git::LineCounts)>>>,
     /// 上次查找嵌套仓库时的（状态的代数，各仓库状态的版本），见
     /// [`App::adopt_nested_repositories`]。
     nested_seen: (u64, u64),
@@ -312,6 +319,9 @@ impl Default for GitState {
             followed: None,
             edits: Default::default(),
             added: Arc::default(),
+            line_counts_running: None,
+            line_counts_serial: 0,
+            line_counts_done: Arc::default(),
             nested_seen: (u64::MAX, u64::MAX),
             summaries: Arc::default(),
             summaries_version: Arc::default(),
@@ -966,6 +976,7 @@ impl App {
     /// 接收后台刷新的结果；成功时同时更新已打开的 Git 差异。
     pub(super) fn poll_git(&mut self) {
         self.git_take_scan();
+        self.git_take_line_counts();
         self.take_push_preview();
         self.take_transfer_commits();
         self.take_auto_fetch();
@@ -991,7 +1002,11 @@ impl App {
             }
             let had_refs = outcome.refs.is_some();
             match outcome.status {
-                Ok(status) => {
+                Ok(mut status) => {
+                    // 新的行数统计完成之前沿用上一次的结果，数字不会先消失再出现。
+                    if let Some(old) = &self.git.status {
+                        status.line_counts = old.line_counts.clone();
+                    }
                     // `HEAD`、分支或标签变化（提交、切换、新建、删除）时，重新读取已打开的日志。
                     let moved = self.git.status.as_ref().is_some_and(|old| {
                         old.oid != status.oid
@@ -1015,6 +1030,7 @@ impl App {
                     }
                     let rows = self.commit_shown().then(|| self.commit_rows());
                     let old = self.git.status.replace(status);
+                    self.git_count_lines();
                     self.carry_checks_in();
                     self.begin_commit_shift(old, rows);
                     if let Some(refs) = outcome.refs {
