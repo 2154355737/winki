@@ -129,6 +129,7 @@ fn sample() -> State {
                     (PathBuf::from("/a/项目/lib.rs"), "text".into()),
                     (PathBuf::from("/a/项目/main.rs"), "markdown".into()),
                 ],
+                encodings: vec![(PathBuf::from("/a/项目/旧.txt"), "GBK".into())],
                 readonly_all: true,
                 sidebar_hidden: true,
                 window: Some(WindowFrame {
@@ -173,6 +174,7 @@ fn sample() -> State {
                 project: None,
                 readonly: Vec::new(),
                 languages: Vec::new(),
+                encodings: Vec::new(),
                 readonly_all: false,
                 sidebar_hidden: false,
                 window: None,
@@ -677,6 +679,7 @@ fn sessions_are_kept_per_folder() {
         project: None,
         readonly: Vec::new(),
         languages: Vec::new(),
+        encodings: Vec::new(),
         readonly_all: false,
         sidebar_hidden: false,
         window: None,
@@ -702,6 +705,19 @@ fn sessions_are_kept_per_folder() {
     assert_eq!(languages, &[(PathBuf::from("/a/x"), "rust".to_owned())]);
     let text = r#"{"sessions": [{"folder": "/a", "readOnly": ["/a/x"]}]}"#;
     assert!(State::parse(text).sessions[0].languages.is_empty());
+    assert!(State::parse(text).sessions[0].encodings.is_empty());
+    // 编码同样如此；名字原样读出，是否认识由使用方判断。
+    let text = r#"{"sessions": [{"folder": "/a", "encodings": {"/a/x": "GBK", "": "Big5",
+        "/a/y": "", "/a/z": ["GBK"], "/a/w": "KLINGON"}}]}"#;
+    let encodings = &State::parse(text).sessions[0].encodings;
+    let expected = [("/a/w", "KLINGON"), ("/a/x", "GBK")];
+    let expected = expected.map(|(path, name)| (PathBuf::from(path), name.to_owned()));
+    assert_eq!(encodings, &expected);
+    // 目录换了写法时，记下编码的文件随之改到新写法下。
+    let mut state = State::parse(text);
+    state.rename_folder(Path::new("/a"), Path::new("/b"));
+    let encodings = &state.session_for(Path::new("/b")).unwrap().encodings;
+    assert_eq!(encodings[1], (PathBuf::from("/b/x"), "GBK".to_owned()));
 
     // 旧格式只记单个 `session`，读入后作为上次退出时的现场。
     let old = "{\"recent\": [\"/a\"], \"session\": {\"folder\": \"/a\", \"files\": [\"/a/x\"]}}";

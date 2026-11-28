@@ -255,7 +255,7 @@ impl Editor {
             path: doc.path.clone()?,
             as_text: doc.reads_as_text(),
             hex: doc.reads_as_hex(),
-            encoding: doc.reads_with(),
+            encoding: doc.chosen_encoding(),
             new: doc.reads_as_new(),
             progress: ReadProgress::default(),
         })

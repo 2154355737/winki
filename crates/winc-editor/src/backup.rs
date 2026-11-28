@@ -445,7 +445,7 @@ impl Editor {
                 let doc = &self.documents[index];
                 // 读的时候按默认的方式读；标签要按别的方式读（用户选了编码等）时就地重读。
                 let plain =
-                    !doc.reads_as_text() && !doc.reads_as_hex() && doc.reads_with().is_none();
+                    !doc.reads_as_text() && !doc.reads_as_hex() && doc.chosen_encoding().is_none();
                 if plain {
                     let (id, encoding) = (doc.id, None);
                     // 后台读时按规范化的路径记下；经符号链接打开的目录中，标签用链接下的写法。
