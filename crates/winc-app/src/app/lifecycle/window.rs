@@ -169,9 +169,9 @@ impl App {
         }
     }
 
-    /// 本窗口的字体和字形缓存，给之后新开的窗口共用；还没有渲染器时为 `None`。
-    pub(crate) fn shared_glyphs(&self) -> Option<winc_render::SharedGlyphs> {
-        self.frame.renderer.as_ref().map(Renderer::shared_glyphs)
+    /// 本窗口的字体和字形缓存，给之后新开的窗口共用。
+    pub(crate) fn fonts(&self) -> FontSystem {
+        self.frame.fonts.clone()
     }
 
     /// 把窗口切到前台：关着的重新显示，最小化的还原。
@@ -244,14 +244,34 @@ impl App {
 
     /// 窗口是否处于全屏；隐藏的窗口不算。
     pub(crate) fn is_fullscreen(&self) -> bool {
-        let window = self.window.handle.as_ref().filter(|_| !self.window.hidden);
-        window.is_some_and(|window| window.fullscreen().is_some())
+        self.window.fullscreen && !self.window.hidden
+    }
+
+    /// 按系统窗口更新 [`WindowState::fullscreen`]；进入、退出全屏都会改变窗口大小，在窗口大小
+    /// 改变时调用。
+    pub(in crate::app) fn sync_fullscreen(&mut self) {
+        let window = self.window.handle.as_ref();
+        self.window.fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
     }
 
     /// 让窗口进入全屏；macOS 上窗口独占一个桌面空间。
     pub(crate) fn enter_fullscreen(&self) {
         if let Some(window) = &self.window.handle {
             window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        }
+    }
+
+    /// 进入或退出全屏（命令「切换全屏」）。
+    ///
+    /// macOS 上「窗口」菜单的「进入全屏幕」（`⌃⌘F`）先于键位表收到按键，由 `AppKit` 切换，
+    /// 不经过这里；命令面板和自定义的快捷键经过这里。
+    pub(in crate::app) fn toggle_fullscreen(&self) {
+        if self.is_fullscreen() {
+            if let Some(window) = &self.window.handle {
+                window.set_fullscreen(None);
+            }
+        } else {
+            self.enter_fullscreen();
         }
     }
 
@@ -484,10 +504,6 @@ impl App {
             || matches!(self.pointer.drag, Drag::SplitDivider { .. })
     }
 
-    /// 分栏预览：编辑区左右分开，左边是行号栏和文字，右边画预览，中间一道分隔线。
-    ///
-    /// 左边占的比例按 `split_share`（默认各占一半），两边都至少留 `SPLIT_MIN`；编辑区太窄、
-    /// 两边都放不下 `SPLIT_MIN` 时不分，只显示源代码。
     fn place_minimap(&mut self) {
         // 编辑区窄于该宽度时不显示（逻辑像素）：优先留给代码。
         const MINIMAP_MIN: f32 = 480.0;
@@ -513,6 +529,11 @@ impl App {
         );
     }
 
+    /// 分栏预览：编辑区左右分开，一边是行号栏和文字，另一边画预览，中间一道分隔线。预览默认在
+    /// 右边，`split_preview_left` 为真时在左边。
+    ///
+    /// 左边占的比例按 `split_share`（默认各占一半），两边都至少留 `SPLIT_MIN`。编辑区太窄、
+    /// 两边都放不下 `SPLIT_MIN` 时不分，只显示源代码。
     fn place_split(&mut self) {
         // 分栏时每一半的最小宽度（逻辑像素，取自调参）。
         const SPLIT_MIN: f32 = 240.0;
@@ -535,17 +556,33 @@ impl App {
             2.0 * GRIP + 1.0,
             l.editor.h,
         );
-        let shrink = l.editor.w - left;
-        l.split = Rect::new(
-            l.editor.x + left + 1.0,
-            l.editor.y,
-            shrink - 1.0,
-            l.editor.h,
-        );
-        l.editor.w = left;
+        let (editor_width, shrink) = if self.config.split_preview_left == Some(true) {
+            l.split = Rect::new(l.editor.x, l.editor.y, left, l.editor.h);
+            let shift = left + 1.0;
+            let width = l.editor.w - shift;
+            l.editor.x += shift;
+            l.gutter.x += shift;
+            l.text.x += shift;
+            if l.search.h > 0.0 {
+                // 编辑区右边缘不变，横向空间不足时收窄查找条。
+                let search_width = l.search.w.min(width - SCROLLBAR_HIT - 16.0);
+                l.search.x += l.search.w - search_width;
+                l.search.w = search_width;
+            }
+            (width, shift)
+        } else {
+            let shrink = l.editor.w - left;
+            l.split = Rect::new(
+                l.editor.x + left + 1.0,
+                l.editor.y,
+                shrink - 1.0,
+                l.editor.h,
+            );
+            l.search.x -= shrink;
+            (left, shrink)
+        };
+        l.editor.w = editor_width;
         l.text.w = (l.text.w - shrink).max(0.0);
-        // 查找条贴着编辑区右边。
-        l.search.x -= shrink;
     }
 
     /// 终端面板开着时从编辑区卡片下面切出一张卡片：编辑区变矮，两张卡片之间留间距，间距里可以上下拖
@@ -716,9 +753,9 @@ impl App {
     /// 向渲染器声明下一帧的底色矩形（`view::base`），使其随窗口背景色一趟绘制。
     ///
     /// 同时让渲染器的背景图与配置一致（见 `App::sync_wallpaper`）。
-    pub(in crate::app) fn declare_base(&mut self, renderer: &mut winc_render::Renderer) {
+    pub(in crate::app) fn declare_base(&mut self, renderer: &mut cpui_render::Renderer) {
         self.sync_wallpaper(renderer);
-        let (window, scale) = (self.layout.window, renderer.scale_factor());
+        let (window, scale) = (self.layout.window, renderer.scale());
         if self.settings_reuses_base(window, scale) {
             // 滚动设置页时由保存的快照覆盖整个窗口，无需先填充背景。
             renderer.cover_next_frame(window);
@@ -991,6 +1028,9 @@ pub struct WindowState {
     /// 关闭时窗口处于全屏：退出全屏完成后再隐藏（见 `App::hide_window`）。
     #[cfg(target_os = "macos")]
     pub(in crate::app) hide_after_fullscreen: bool,
+    /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
+    /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
+    pub(in crate::app) fullscreen: bool,
 }
 
 impl Default for WindowState {
@@ -1006,6 +1046,7 @@ impl Default for WindowState {
             minimized: false,
             #[cfg(target_os = "macos")]
             hide_after_fullscreen: false,
+            fullscreen: false,
         }
     }
 }

@@ -158,8 +158,8 @@ fn pdf_files_render_only_the_pages_in_view() {
     // 回归：页面滚出预览顶部时，超出预览区域的部分（包括边框）不绘制到标签栏上。
     let above = |app: &mut App| {
         paint(app);
-        let image = app.frame.renderer.as_ref().unwrap().image().unwrap();
-        let scale = app.frame.renderer.as_ref().unwrap().scale_factor();
+        let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+        let scale = app.frame.renderer.as_ref().unwrap().scale();
         let rows = (app.preview.pdf.area.y * scale).floor() as usize;
         image.pixels[..rows * image.width as usize].to_vec()
     };
@@ -187,6 +187,32 @@ fn pdf_files_render_only_the_pages_in_view() {
         Some(winc_i18n::t!("preview-pdf-invalid"))
     );
     assert_eq!(app.hits.placeholder.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 预览中的 PDF 可以被其他程序改写，例如 LaTeX、Typst 重新编译：预览不占用文件，改写后按新的
+/// 内容重新打开。回归：Windows 上按路径打开时系统映射着整个文件，改写失败（#609）。
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_previewed_pdf_can_be_rewritten_by_other_programs() {
+    let dir = sample_folder("pdf-rewrite");
+    let path = dir.join("论文.pdf");
+    std::fs::write(&path, sample_pdf(3)).unwrap();
+    let mut app = open_pdf(&path, false);
+    let count = |app: &App| {
+        let pages = app.preview.pdf.pages.as_ref().unwrap();
+        pages.as_ref().unwrap().len()
+    };
+    assert_eq!(count(&app), 3);
+
+    // 渲染线程仍持有文档时改写文件。
+    std::fs::write(&path, sample_pdf(5)).unwrap();
+    app.check_disk();
+    for _ in 0..3 {
+        paint(&mut app);
+        app.wait_for_pdf();
+    }
+    assert_eq!(count(&app), 5);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -431,7 +457,7 @@ fn the_pdf_toolbar_border_does_not_show_the_page_through() {
     renderer.draw(|frame| scale = frame.scale());
     paint(&mut app);
     let bar = app.preview.pdf.tools.rect;
-    let image = app.frame.renderer.as_ref().unwrap().image().unwrap();
+    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
     let pixel = |x: f32| {
         let (x, y) = (
             (x * scale) as usize,
@@ -624,8 +650,8 @@ fn a_page_that_fails_to_render_shows_why_instead_of_staying_blank() {
     assert!(!app.preview.pdf.rendered.contains_key(&0));
 
     // 页面可见部分不再全是白色：在中央画出了失败的原因（页面比视口高时画在可见部分的中央）。
-    let image = app.frame.renderer.as_ref().unwrap().image().unwrap();
-    let scale = app.frame.renderer.as_ref().unwrap().scale_factor();
+    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+    let scale = app.frame.renderer.as_ref().unwrap().scale();
     let area = app.preview.pdf.area;
     let top = ((area.y + 32.0) * scale) as usize + 2;
     let bottom = ((area.bottom() * scale) as usize).min(top + height as usize) - 2;
