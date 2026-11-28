@@ -500,12 +500,21 @@ pub(super) fn draw_cursor(
     } else {
         (app.palette.caret, app.palette.editor_bg)
     };
+    let (ascent, descent) = (app.metrics.terminal.ascent, app.metrics.terminal.descent);
+    let baseline = baseline_in(at, ascent, descent);
+    let top = (baseline - ascent).round().clamp(at.y, at.bottom());
+    let bottom = (baseline + descent).round().clamp(top, at.bottom());
+    let body = Rect::new(at.x, top, at.w, bottom - top);
+    if body.h == 0.0 {
+        return;
+    }
     if !focused {
         let mut edge = |r: Rect| frame.rect_clipped(r, 0.0, caret, clip);
-        edge(Rect::new(at.x, at.y, at.w, 1.0));
-        edge(Rect::new(at.x, at.bottom() - 1.0, at.w, 1.0));
-        edge(Rect::new(at.x, at.y, 1.0, at.h));
-        edge(Rect::new(at.right() - 1.0, at.y, 1.0, at.h));
+        let thickness = body.h.min(1.0);
+        edge(Rect::new(body.x, body.y, body.w, thickness));
+        edge(Rect::new(body.x, bottom - thickness, body.w, thickness));
+        edge(Rect::new(body.x, body.y, 1.0, body.h));
+        edge(Rect::new(body.right() - 1.0, body.y, 1.0, body.h));
         return;
     }
     // 程序未指定闪烁或形状时使用终端设置。
@@ -525,21 +534,27 @@ pub(super) fn draw_cursor(
             Some(winc_config::CursorStyle::Block) | None => CursorShape::Block,
         });
     match shape {
-        CursorShape::Bar => frame.rect_clipped(Rect::new(at.x, at.y, 2.0, at.h), 0.0, caret, clip),
-        CursorShape::Underline => frame.rect_clipped(
-            Rect::new(at.x, at.bottom() - 2.0, at.w, 2.0),
-            0.0,
-            caret,
-            clip,
-        ),
+        CursorShape::Bar => {
+            frame.rect_clipped(Rect::new(body.x, body.y, 2.0, body.h), 0.0, caret, clip);
+        }
+        CursorShape::Underline => {
+            let thickness = body.h.min(2.0);
+            frame.rect_clipped(
+                Rect::new(body.x, bottom - thickness, body.w, thickness),
+                0.0,
+                caret,
+                clip,
+            );
+        }
         CursorShape::Block => {
-            frame.rect_clipped(at, 0.0, caret, clip);
+            frame.rect_clipped(body, 0.0, caret, clip);
             // 方块内的字用底色重绘，样式和组合字符与网格相同，被光标覆盖后仍然可见。
             let row = tab.rows.get(usize::from(tab.cursor.row));
             if let Some(cluster) =
                 row.and_then(|line| cluster_at(line, usize::from(tab.cursor.col)))
             {
-                draw_cluster(app, frame, &cluster, at, ink, clip);
+                let ink_clip = clip.intersect(Rect::new(clip.x, body.y, clip.w, body.h));
+                draw_cluster(app, frame, &cluster, at, ink, ink_clip);
             }
         }
     }

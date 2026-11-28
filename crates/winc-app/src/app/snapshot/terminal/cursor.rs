@@ -3,6 +3,48 @@
 use super::*;
 
 #[test]
+fn terminal_cursors_fit_the_font_box_when_rows_have_extra_spacing() {
+    use winc_config::CursorStyle;
+
+    let mut app = blank_app(false);
+    let (ascent, descent) = (app.metrics.terminal.ascent, app.metrics.terminal.descent);
+    let line_height = (ascent + descent).ceil() + 12.0;
+    app.fonts.terminal_line_height = line_height;
+    app.config.terminal_cursor_blinking = Some(false);
+    show_terminal(&mut app, "");
+    let (_, y) = app.terminal_origin();
+    let grid = app.terminal_grid();
+    let baseline = (y + (line_height - (ascent + descent)) / 2.0 + ascent).round();
+    let top = (baseline - ascent).round();
+    let bottom = (baseline + descent).round();
+    let center_x = grid.x + app.metrics.terminal_cell / 2.0;
+
+    for (style, focus, x, first_ink) in [
+        (CursorStyle::Line, Focus::Terminal, grid.x + 1.0, top),
+        (CursorStyle::Block, Focus::Terminal, center_x, top),
+        (
+            CursorStyle::Underline,
+            Focus::Terminal,
+            center_x,
+            bottom - 2.0,
+        ),
+        (CursorStyle::Block, Focus::Editor, grid.x + 0.5, top),
+    ] {
+        app.config.terminal_cursor_style = Some(style);
+        app.focus = focus;
+        paint(&mut app);
+        for offset in 0..(line_height * SCALE) as usize {
+            let row = y + (offset as f32 + 0.5) / SCALE;
+            assert_eq!(
+                near(pixel(&app, (x, row)), app.palette.caret),
+                (first_ink..bottom).contains(&row),
+                "{style:?} {focus:?} y={row}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_open_terminal_uses_cursor_settings_until_the_program_overrides_them() {
     let mut app = blank_app(false);
     let mut term = show_terminal(&mut app, "");
