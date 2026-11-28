@@ -17,6 +17,7 @@ mod project;
 pub(super) mod recent;
 pub(super) mod search;
 mod search_dialog;
+mod search_dialog_no_folder;
 mod search_no_folder;
 mod search_tree;
 pub(super) mod selection;

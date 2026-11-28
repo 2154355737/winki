@@ -721,6 +721,7 @@ impl Hover {
                         | workspace::search_dialog::DialogPart::MaskToggle
                         | workspace::search_dialog::DialogPart::Dock
                         | workspace::search_dialog::DialogPart::Close
+                        | workspace::search_dialog::DialogPart::OpenFolder
                         | workspace::search_dialog::DialogPart::Scope(1)
                 )
                 | Hover::SearchDock(workspace::search_dialog::DialogPart::Option(_))

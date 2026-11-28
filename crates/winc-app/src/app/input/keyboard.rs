@@ -548,6 +548,9 @@ impl App {
     /// 处理在文件中查找的对话框中的按键：`↑` `↓` `PageUp` `PageDown` 移动选中项，回车打开，
     /// `Esc` 关闭，其余交给输入框，内容变化后重新搜索。
     fn on_key_search_dialog(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
+        if self.search_folder_prompt_key(&event.logical_key) {
+            return;
+        }
         let selected = self.search_dialog.selected;
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.close_search_dialog(),
@@ -1294,8 +1297,9 @@ impl App {
         if matches!(ime, Ime::Enabled) {
             self.ime.last_area = None;
         }
-        // 窗口内的提示框拦截按键时，输入法的文字同样不交给它下面的编辑区和输入框。
-        if self.overlays.alert.is_some() {
+        // 窗口内的提示框或搜索对话框的打开目录提示拦截按键时，输入法的文字同样不交给它下面的编辑区
+        // 和输入框。
+        if self.overlays.alert.is_some() || self.search_folder_prompt_shown() {
             self.ime.preedit.clear();
             self.ime.field_preedit.clear();
             return;
@@ -1365,6 +1369,9 @@ impl App {
     ///
     /// Vim 模式下只有插入模式可以输入文字：其余模式停用输入法，按键以字符送达。
     pub(in crate::app) fn takes_text(&self) -> bool {
+        if self.search_folder_prompt_shown() {
+            return false;
+        }
         match self.focus {
             Focus::Terminal => self.terminal.tab().is_some_and(|t| t.ended.is_none()),
             Focus::Editor
