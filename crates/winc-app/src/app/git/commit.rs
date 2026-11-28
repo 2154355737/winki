@@ -880,9 +880,6 @@ pub(crate) struct CommitState {
     /// 鼠标停着的那一行名字放不下时，这一行写全名（每帧绘制前算，见
     /// `view::commit::commit_overflow`）。
     pub(crate) overflow: Option<CommitOverflow>,
-    /// 文件行写全名时「打开文件」「回滚」两个按钮从原位滑到全名后面的过渡：那一行（`overflow`
-    /// 的 `row`）和时钟。名字无需加长、只为按钮让出位置时，名字不动，过渡表现为按钮的移动。
-    pub(crate) actions_slide: Option<(usize, crate::app::Clock)>,
     /// 各行名字随鼠标展开、收回的过渡，和文件树的名字一样。
     pub(crate) names: crate::app::TreeLabels<CommitName>,
     /// 选中的文件；多选时是当前行（键盘从这里移动，预览的是它）。
@@ -1049,7 +1046,6 @@ impl Default for CommitState {
             motion: None,
             fold_motion: None,
             overflow: None,
-            actions_slide: None,
             names: Default::default(),
             shift: None,
             selected: None,
@@ -1385,28 +1381,16 @@ impl App {
     /// 和文件树相同。
     pub(crate) fn over_commit_overflow_row(&self, y: f32) -> bool {
         self.commit_shown()
-            && (self.git.commit.overflow).is_some_and(|o| (o.y..o.y + COMMIT_ROW).contains(&y))
-    }
-
-    /// 每帧算出 `overflow` 之后调用：换了写全名的文件行时，按钮从原位开始滑到全名后面；
-    /// `before` 是上一帧写全名的那一行。
-    pub(crate) fn track_commit_actions(&mut self, before: Option<usize>) {
-        let now = (self.git.commit.overflow)
-            .filter(|o| o.actions.is_some())
-            .map(|o| o.row);
-        if now == before {
-            return;
-        }
-        let animate = self.animate_commit_names();
-        self.git.commit.actions_slide = now
-            .filter(|_| animate)
-            .map(|row| (row, self.git.commit.names.clock()));
+            && self
+                .active_commit_overflow()
+                .is_some_and(|o| (o.y..o.y + COMMIT_ROW).contains(&y))
     }
 
     /// 窗口坐标 (`x`, `y`) 是否在改动行伸出侧栏的那一段名字上。
     pub(in crate::app) fn in_commit_overflow(&self, x: f32, y: f32) -> bool {
         self.commit_shown()
-            && (self.git.commit.overflow)
+            && self
+                .active_commit_overflow()
                 .and_then(|o| o.spill)
                 .is_some_and(|r| r.contains(x, y))
     }

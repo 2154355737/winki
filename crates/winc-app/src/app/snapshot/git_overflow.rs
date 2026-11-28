@@ -66,7 +66,6 @@ fn git_overflow_row_covers_the_splitter_on_a_hovered_file_row() {
         app.on_mouse_move(row.x + 120.0, y);
         paint(&mut app);
         app.git.commit.names.finish();
-        app.git.commit.actions_slide = None;
         paint(&mut app);
         let spill = app.git.commit.overflow.and_then(|o| o.spill).unwrap();
         let splitter = app.layout.splitter;
@@ -114,7 +113,6 @@ fn git_overflow_retraction_leaves_no_filename_over_the_editor_during_resize() {
             app.on_mouse_move(row.x + 120.0, y);
             paint(&mut app);
             app.git.commit.names.finish();
-            app.git.commit.actions_slide = None;
             paint(&mut app);
             assert!(
                 pixels_beside_row(&app, row) != baseline,

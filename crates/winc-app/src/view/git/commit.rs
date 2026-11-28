@@ -50,7 +50,6 @@ pub(in crate::view) use overflow::commit_overflow;
 pub(in crate::view) use overflow::draw_commit_overflow;
 pub(in crate::view) use overflow::draw_commit_overflow_closing;
 pub(in crate::view::git) use overflow::shown_width;
-use overflow::*;
 use row::*;
 use stash::*;
 use worktrees::*;
@@ -652,7 +651,9 @@ fn draw_sticky(
                 let band = Rect::new(list.x + 8.0, s.rect.y, list.w - 16.0, COMMIT_ROW);
                 frame.rect_clipped(band, 0.0, others::current_fill(app), list);
             }
-            if app.pointer.hover == Hover::Commit(CommitTarget::Sticky(s.row, s.level)) {
+            if matches!(cx.rows[s.row], CommitRow::Group(_))
+                && app.pointer.hover == Hover::Commit(CommitTarget::Sticky(s.row, s.level))
+            {
                 let band = Rect::new(
                     list.x + 8.0,
                     s.rect.y + 1.0,

@@ -95,7 +95,7 @@ pub(super) fn draw_other_rows(
                     let parts = dir_parts(app, frame, label, Some(room));
                     draw_dir_parts(app, frame, (text_x, band), &parts, |_| 1.0, list);
                     if let Some(strip) = strip {
-                        draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
+                        draw_row_actions(app, frame, (strip, actions), list, hits);
                     }
                     hits.push((band.intersect(list), target));
                 }
@@ -539,7 +539,7 @@ fn draw_other_group(
     ui_text_small(frame, app, title_x, band, title, p.text_muted, list);
     if hovered {
         let strip = actions_home(band, actions.len(), tail);
-        draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
+        draw_row_actions(app, frame, (strip, actions), list, hits);
     } else {
         let title_w = frame.measure(Font::ui(app.fonts.ui_small), title);
         if let Some(stat) = LineStatLayout::place(
@@ -612,7 +612,7 @@ fn draw_other_file(
     }
     let strip = hovered.then(|| actions_home(band, actions.len(), 0.0));
     if let Some(strip) = strip {
-        draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
+        draw_row_actions(app, frame, (strip, actions), list, hits);
     }
     let cy = band.y + COMMIT_ROW / 2.0;
     // 缩进一层，与当前仓库平铺时的文件行同列：勾选式下前面是勾选框，暂存区视图中那一列没有。

@@ -7,18 +7,18 @@ use crate::layout::drawn_scroll;
 
 /// 改动列表中悬停行的文件名溢出信息。
 ///
-/// 文件名被截短或与右端的状态字母重叠时，悬停时显示全名并隐藏状态字母；超出侧栏的部分绘制
-/// 在编辑区之上。
+/// 名称放不下时，悬停行身会显示全名，隐藏按钮、状态字母和增删行数。超出侧栏的部分绘制在编辑区
+/// 之上。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct CommitOverflow {
     /// 列表里的第几行（[`App::commit_rows`] 的下标）。
     pub row: usize,
+    /// 计算溢出时的仓库状态和列表布局版本。
+    pub version: (u64, u64),
     /// 这一行的上沿（逻辑像素；固定在顶部的行用固定的位置）。
     pub y: f32,
     /// 伸出侧栏的那一段；全名在侧栏里写得下（只是要让开状态字母）时为 `None`。
     pub spill: Option<Rect>,
-    /// 跟在全名后面的行尾按钮；这一行没有按钮时为 `None`。
-    pub actions: Option<ActionStrip>,
 }
 
 impl CommitRows {
@@ -43,6 +43,19 @@ impl App {
             self.git.root.as_deref(),
             self.git.generation,
         )
+    }
+
+    /// 返回改动列表缓存所用的仓库状态和布局版本。
+    pub(crate) fn commit_rows_version(&self) -> (u64, u64) {
+        (self.git.generation, self.git.commit.layout)
+    }
+
+    /// 返回当前列表的溢出区域，列表重新排列后须重新计算。
+    pub(crate) fn active_commit_overflow(&self) -> Option<CommitOverflow> {
+        self.git
+            .commit
+            .overflow
+            .filter(|o| o.version == self.commit_rows_version())
     }
 
     /// 状态里第 `i` 个文件；状态里没有这一项时为 `None`。
