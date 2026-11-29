@@ -164,6 +164,8 @@ impl RemoteCopy {
 /// 同步（见 [`Winc::sync_config`]）。
 #[derive(Debug, Default)]
 pub struct Shared {
+    /// 本次运行中已经给出启用提示的项目和服务器。
+    pub(crate) lsp_asked: RefCell<std::collections::HashSet<String>>,
     /// 各窗口打开的目录；每处理完一个事件刷新一次。
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 窗口的个数（含关着、等着从程序坞叫回来的窗口）。

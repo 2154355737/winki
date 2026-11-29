@@ -189,6 +189,8 @@ pub enum MenuCommand {
     LspRestart,
     /// 显示服务器日志。
     LspLog,
+    /// 不再为此项目显示语言服务器启动提示。
+    LspSilence,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -680,6 +682,7 @@ impl MenuCommand {
             MenuCommand::LspStop => t!("lsp-stop"),
             MenuCommand::LspRestart => t!("lsp-restart"),
             MenuCommand::LspLog => t!("lsp-log"),
+            MenuCommand::LspSilence => t!("lsp-silence"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)

@@ -124,6 +124,7 @@ impl App {
             entries.extend([
                 MenuEntry::Separator,
                 MenuEntry::Item(MenuCommand::LspLog, server.is_some()),
+                MenuEntry::Item(MenuCommand::LspSilence, key.is_some()),
             ]);
             entries
         } else if eligible {
@@ -159,6 +160,11 @@ impl App {
             MenuCommand::LspLog => {
                 if let Some(key) = key {
                     self.show_lsp_log(&key);
+                }
+            }
+            MenuCommand::LspSilence => {
+                if let Some(key) = key {
+                    self.silence_lsp(key);
                 }
             }
             _ => return false,

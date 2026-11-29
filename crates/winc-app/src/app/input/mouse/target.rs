@@ -410,11 +410,15 @@ impl App {
         }
         if let Some(hit) = self.hits.notices.iter().find(|hit| hit.card.contains(x, y)) {
             let at = |rect: Option<cpui_render::Rect>| rect.is_some_and(|rect| rect.contains(x, y));
-            return match (at(hit.button), at(hit.close)) {
-                (true, _) => Target::NoticeButton(hit.id),
-                (_, true) => Target::NoticeClose(hit.id),
-                _ => Target::Notice(hit.id),
-            };
+            if at(hit.button) {
+                return Target::NoticeButton(hit.id);
+            }
+            if at(hit.close) {
+                return Target::NoticeClose(hit.id);
+            }
+            if !hit.pass_through {
+                return Target::Notice(hit.id);
+            }
         }
         // 合并冲突的按钮既位于卡片上，也位于冲突标记行上。
         if let Some(target) = hit(&self.hits.merge, x, y).filter(|_| !under_panel) {

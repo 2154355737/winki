@@ -82,6 +82,8 @@ struct Server {
     stopping: bool,
     /// 进程结束后是否再次启动。
     restart: bool,
+    /// 采样任务用弱引用判断进程是否归本会话管理。
+    sample: Option<std::sync::Arc<()>>,
     /// 启动、传输或退出错误。
     error: Option<String>,
     /// 最近的协议日志。
@@ -206,12 +208,31 @@ impl App {
             return;
         }
         let start = probe.start;
+        let offer = (!start)
+            .then(|| probe.server.as_ref().ok().cloned())
+            .flatten();
+        let language = probe.language;
         self.lsp.probes.insert(id, probe);
+        if let Some(key) = offer {
+            self.offer_lsp(key, language);
+        }
         if start {
             self.lsp_start_found(id);
         }
         self.sync_lsp_documents();
         self.request_redraw();
+    }
+
+    /// 接受启用提示，文档仍在窗口中时启动所列服务器。
+    pub(in crate::app) fn enable_lsp(&mut self, key: ServerKey) {
+        let present = self
+            .editor
+            .documents
+            .iter()
+            .any(|doc| doc.supports_lsp() && self.lsp.key(doc.id) == Some(&key));
+        if present {
+            self.start_lsp(key);
+        }
     }
 
     /// 启动指定会话。运行中的会话保持原状。
@@ -260,6 +281,7 @@ impl App {
                 progress: Vec::new(),
                 stopping: false,
                 restart: false,
+                sample: None,
                 error,
                 log: Vec::new(),
             },
@@ -488,6 +510,7 @@ impl App {
         }
         let mut redraw = false;
         let mut restart = Vec::new();
+        let mut sampling = Vec::new();
         let visible: Vec<_> = self
             .editor
             .panes
@@ -515,6 +538,11 @@ impl App {
                 match event {
                     Event::Ready(caps) => {
                         server.caps = Some(caps);
+                        if let Some(pid) = client.process_id() {
+                            let live = std::sync::Arc::new(());
+                            sampling.push((key.clone(), pid, std::sync::Arc::downgrade(&live)));
+                            server.sample = Some(live);
+                        }
                         redraw |= active;
                     }
                     Event::Diagnostics(diagnostics) if !server.stopping => {
@@ -590,6 +618,7 @@ impl App {
             if stopped {
                 self.lsp.running -= 1;
                 server.client = None;
+                server.sample = None;
                 server.caps = None;
                 server.progress.clear();
                 for (id, _) in server.documents.drain() {
@@ -603,6 +632,9 @@ impl App {
                     restart.push(key.clone());
                 }
             }
+        }
+        for (key, pid, live) in sampling {
+            self.sample_lsp(key, pid, live);
         }
         for key in restart {
             self.start_lsp(key);
@@ -651,4 +683,8 @@ fn send_changes(client: &Client, doc: &mut Document, sent: &mut Sent) {
 pub enum Background {
     /// 文档的服务器查找结果。
     Probe(Probe),
+    /// 启用提示的数据。
+    Offer(ServerKey, Option<u64>),
+    /// 一次运行当前测得的峰值。
+    Peak(ServerKey, u64),
 }

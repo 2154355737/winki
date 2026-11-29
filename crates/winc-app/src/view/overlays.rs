@@ -1097,6 +1097,11 @@ const NOTICE_SLIDE: f32 = 6.0;
 /// 提示条的高度（逻辑像素）。
 const NOTICE_H: f32 = 36.0;
 
+/// 语言服务器启用提示按文字计算的卡片宽度上限（逻辑像素，360）。
+///
+/// 容纳常见的项目名和提示文字，较长的行从中间截短，避免提示遮住过多编辑内容。
+const LSP_OFFER_MAX_W: f32 = 360.0;
+
 /// 绘制右上角的提示栈：较新的提示在上，排在冲突卡片、合并冲突卡片下方；返回正在显示的各条
 /// 提示的位置。
 ///
@@ -1108,6 +1113,7 @@ pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeH
         None => app.overlay_top(),
     } + NOTICE_MARGIN;
     let mut hits = Vec::new();
+    let mut bottom = app.overlay_area().bottom() - NOTICE_MARGIN;
     for notice in app.notices.cards() {
         let (opacity, dy, share) = match (notice.leaving, notice.entering) {
             (Some(clock), _) => {
@@ -1121,6 +1127,16 @@ pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeH
             }
             (None, None) => (1.0, 0.0, 1.0),
         };
+        if let Some(NoticeAction::EnableLsp(_)) = &notice.action {
+            let hit = frame.with_opacity(opacity, |frame| {
+                draw_lsp_offer(app, frame, notice, bottom - dy)
+            });
+            bottom -= (hit.card.h + NOTICE_MARGIN) * share;
+            if notice.live() {
+                hits.push(hit);
+            }
+            continue;
+        }
         let hit = frame.with_opacity(opacity, |frame| draw_notice(app, frame, notice, top + dy));
         if notice.live() {
             hits.push(hit);
@@ -1271,7 +1287,76 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
     NoticeHit {
         id: notice.id,
         card: rect,
+        pass_through: false,
         button,
         close,
+    }
+}
+
+/// 在右下角绘制多行启用提示：`bottom` 是卡片下边。第一行带提示种类的图标，其余各行为淡色
+/// 说明，每行放不下时从中间截短。底部一条与提示条同高，右侧依次是「暂不启用」和「启用」，沿用
+/// 提示栈的关闭及按钮命中区域。
+fn draw_lsp_offer(app: &App, frame: &mut Frame<'_>, notice: &Notice, bottom: f32) -> NoticeHit {
+    let p = &*app.palette;
+    let area = app.overlay_area();
+    let size = app.fonts.ui;
+    let font = Font::ui(size);
+    let line_h = (size * LINE_HEIGHT_RATIO).round();
+    let labels = [t!("lsp-not-now"), t!("lsp-enable")];
+    let widths = labels.map(|label| frame.measure(font, label) + 16.0);
+    let buttons_w = widths[0] + BUTTON_GAP + widths[1];
+    let text_w = notice
+        .text
+        .lines()
+        .map(|text| frame.measure(font, text))
+        .fold(0.0, f32::max);
+    // 左侧留给图标，文字右边留 16，按钮左右各留 8。
+    let pad = NOTICE_TEXT_X + 16.0;
+    let height = NOTICE_H + line_h * notice.text.lines().count() as f32;
+    let width = (text_w + pad)
+        .min(LSP_OFFER_MAX_W)
+        .max(buttons_w + 16.0)
+        .min((area.w - 2.0 * NOTICE_MARGIN).max(0.0));
+    let card = Rect::new(
+        area.right() - NOTICE_MARGIN - width,
+        bottom - height,
+        width,
+        height,
+    );
+    draw_card(frame, p, card, RADIUS_BAR, p.popup_bg);
+    for (i, line) in notice.text.lines().enumerate() {
+        let row = Rect::new(card.x, card.y + 6.0 + i as f32 * line_h, card.w, line_h);
+        let text = ellipsize(frame, line, size, (card.w - pad).max(0.0));
+        if i == 0 {
+            let icon = (
+                card.x + NOTICE_ICON_X,
+                text_icon_center_y(app, row, size, &text),
+            );
+            draw_kind_icon(app, frame, notice.kind, icon, card);
+        }
+        let ink = if i == 0 { p.text } else { p.text_muted };
+        ui_text(frame, app, card.x + NOTICE_TEXT_X, row, &text, ink, card);
+    }
+    let y = card.bottom() - (NOTICE_H + BUTTON_SMALL) / 2.0;
+    let enable = Rect::new(card.right() - 8.0 - widths[1], y, widths[1], BUTTON_SMALL);
+    let later = Rect::new(
+        enable.x - BUTTON_GAP - widths[0],
+        y,
+        widths[0],
+        BUTTON_SMALL,
+    );
+    for (button, label, target) in [
+        (later, labels[0], Hover::NoticeClose(notice.id)),
+        (enable, labels[1], Hover::NoticeButton(notice.id)),
+    ] {
+        draw_button(frame, p, button, card, app.pointer.hover == target, false);
+        ui_text(frame, app, button.x + 8.0, button, label, p.accent, card);
+    }
+    NoticeHit {
+        id: notice.id,
+        card,
+        pass_through: true,
+        button: Some(enable),
+        close: Some(later),
     }
 }

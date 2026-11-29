@@ -19,6 +19,8 @@ pub use stack::{Logged, Notice, NoticeKey, Notices};
 /// 点击提示条按钮后执行的操作。
 #[derive(Debug, Clone, PartialEq)]
 pub enum NoticeAction {
+    /// 启用提示中列出的服务器。
+    EnableLsp(crate::app::lsp::ServerKey),
     /// 「查看输出」：在只读标签中打开格式化工具的完整输出。
     ShowOutput(String),
     /// 「安装方法」：在只读标签中打开各个格式化工具的安装说明。
@@ -74,6 +76,7 @@ impl NoticeAction {
     /// 按钮上显示的文字。
     pub fn label(&self) -> &'static str {
         match self {
+            NoticeAction::EnableLsp(_) => t!("lsp-enable"),
             NoticeAction::ShowOutput(_) | NoticeAction::GitOutput => {
                 t!("workspace-notice-show-output")
             }
@@ -284,6 +287,7 @@ impl App {
     /// 执行提示上的按钮 `action` 对应的操作。
     fn perform_notice_action(&mut self, action: NoticeAction) {
         match action {
+            NoticeAction::EnableLsp(key) => self.enable_lsp(key),
             NoticeAction::ShowOutput(text) => {
                 self.editor
                     .show_output(t!("workspace-format-output-title"), &text);
@@ -338,6 +342,8 @@ pub(crate) struct NoticeHit {
     pub(crate) id: u64,
     /// 提示条的矩形。
     pub(crate) card: Rect,
+    /// 卡片正文是否让指针事件继续传到下方。
+    pub(crate) pass_through: bool,
     /// 按钮的矩形；没有按钮时为 `None`。
     pub(crate) button: Option<Rect>,
     /// 关闭按钮的矩形；正在进行的事情的提示没有关闭按钮，为 `None`。
