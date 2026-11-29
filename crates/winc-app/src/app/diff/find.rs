@@ -51,6 +51,51 @@ impl App {
         Some((doc.id, selection))
     }
 
+    /// 继续在可编辑差异右侧的工作区文档中查找。
+    pub(in crate::app) fn advance_editable_diff_find(&mut self) -> bool {
+        let path = self
+            .editor
+            .active()
+            .and_then(|doc| doc.diff.as_deref())
+            .and_then(|view| view.new.path.as_deref());
+        let Some(path) = path else {
+            return false;
+        };
+        let Some(source) = self
+            .editor
+            .documents
+            .iter()
+            .find(|doc| doc.path.as_deref() == Some(path))
+        else {
+            return false;
+        };
+        self.bars.search.update(source);
+        let id = source.id;
+        match self.bars.find.pending_jump {
+            Some((pending, _, _)) if pending == id => {
+                self.in_diff_search(|app| app.advance_find_jump(id));
+            }
+            Some(_) => self.bars.find.pending_jump = None,
+            None => {}
+        }
+        true
+    }
+
+    /// 返回当前差异正文对应的查找范围。
+    pub(in crate::app) fn diff_find_range(&self) -> Option<(usize, usize)> {
+        let doc = self.editor.active()?;
+        let view = doc.diff.as_deref()?;
+        let side = self
+            .bars
+            .search
+            .snapshot_side(doc)
+            .or_else(|| view.new.path.as_ref().map(|_| RIGHT))?;
+        let parts = self.diff_parts(view);
+        let pos =
+            crate::layout::drawn_scroll_line(doc.scroll_line, self.fonts.line_height).max(0.0);
+        crate::view::diff::visible_find_range(self, view, &parts, (pos, doc.scroll_x), side)
+    }
+
     /// 选中第 `side` 侧位置 `start..end`（字符偏移）的匹配并滚动到可见位置；匹配位于折叠的
     /// 未改动段内时先展开该段。
     pub(in crate::app) fn reveal_diff_match(&mut self, side: usize, start: usize, end: usize) {

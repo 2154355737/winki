@@ -574,3 +574,31 @@ fn joined_navigation_refills_at_document_char_offsets() {
     assert_eq!(navigate(&mut search, &doc, 100_004, false), Some((0, 4)));
     assert_eq!(search.current, Some(0));
 }
+
+#[test]
+fn visible_range_refills_without_changing_the_current_match_or_filter() {
+    let doc = Document::from_text(DocumentId(1), &"x\n".repeat(30_000));
+    let mut search = query("x");
+    search_all(&mut search, &doc);
+    assert_eq!(search.next_from(0, false), Some((0, 1)));
+
+    search.follow_visible_range(49_998, 50_004);
+    assert!(search.is_counted());
+    assert!(!search.is_complete());
+    search_all(&mut search, &doc);
+    assert_eq!(
+        search.matches_in(49_998, 50_004),
+        &[(49_998, 49_999), (50_000, 50_001), (50_002, 50_003)]
+    );
+    assert_eq!(search.current, Some(0));
+    assert_eq!(search.current_match(), Some((0, 1)));
+    assert_eq!(search.lines().last(), Some(&(MAX_MATCHES - 1)));
+    assert_eq!(search.searched_lines(), MAX_MATCHES);
+
+    search.follow_visible_range(49_998, 50_004);
+    assert!(search.is_complete());
+    search.follow_visible_range(0, 10);
+    search_all(&mut search, &doc);
+    assert_eq!(search.base, 0);
+    assert_eq!(search.matches_in(0, 10).len(), 5);
+}

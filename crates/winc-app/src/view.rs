@@ -28,7 +28,7 @@ use crate::theme::*;
 mod alert;
 mod controls;
 mod dialog;
-mod diff;
+pub(crate) mod diff;
 mod editor;
 mod fields;
 mod git;

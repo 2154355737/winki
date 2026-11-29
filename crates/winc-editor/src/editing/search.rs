@@ -597,6 +597,29 @@ impl Search {
         }
     }
 
+    /// 在计数结束后，让窗口覆盖可见的字符范围。
+    pub fn follow_visible_range(&mut self, from: usize, to: usize) {
+        if !self.is_complete() || !self.exceeds_match_limit() {
+            return;
+        }
+        let (Some(&(first, _)), Some(&(last, _))) = (self.matches.first(), self.matches.last())
+        else {
+            return;
+        };
+        let at_end = self.base + self.matches.len() == self.total;
+        if (self.base == 0 || first <= from) && (at_end || to <= last) {
+            return;
+        }
+        let checkpoint = self
+            .checkpoints
+            .partition_point(|c| c.resume.pos <= from)
+            .saturating_sub(1);
+        if checkpoint * CHECKPOINT_INTERVAL != self.base {
+            self.wrap_forward = None;
+            self.refill(checkpoint);
+        }
+    }
+
     /// 从指定检查点重新填充窗口，下次更新时继续搜索。
     fn refill(&mut self, checkpoint: usize) {
         let Checkpoint { resume, line_byte } = self.checkpoints[checkpoint];
