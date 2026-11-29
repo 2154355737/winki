@@ -229,10 +229,10 @@ fn auto_save_writes_on_switching_tabs_and_leaving_the_window() {
     app.auto_save(&ids);
     assert!(!b.exists());
     assert!(app.editor.active().unwrap().is_dirty());
-    let notice = app.notice.text.take().unwrap();
+    let notice = app.notices.take_text().unwrap();
     assert!(notice.contains("已从磁盘上删除"), "{notice}");
     app.auto_save(&ids);
-    assert!(app.notice.text.is_none());
+    assert!(app.notices.is_empty());
     assert!(app.run_action(crate::keymap::Action::Save));
     assert!(b.exists());
 
@@ -342,13 +342,16 @@ fn a_save_the_system_refuses_can_be_retried_as_administrator() {
     if std::fs::OpenOptions::new().write(true).open(&file).is_err() {
         app.run(Command::Insert("new ".into()));
         assert!(!app.save_document(id, None));
-        assert_eq!(app.notice.action, Some(NoticeAction::SaveAsAdmin(id)));
+        assert_eq!(
+            app.notices.action().cloned(),
+            Some(NoticeAction::SaveAsAdmin(id))
+        );
 
         mode(&file, 0o664);
-        app.run_notice_action();
+        app.run_top_notice_action();
         assert!(!app.editor.document(id).unwrap().is_dirty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new old\n");
-        assert!(app.notice.text.is_none(), "{:?}", app.notice.text);
+        assert!(app.notices.is_empty(), "{:?}", app.notices.text());
     }
     mode(&locked, 0o755);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -370,7 +373,7 @@ fn saving_as_administrator_keeps_outside_changes() {
         "theirs, and longer\n"
     );
     assert!(app.editor.document(id).unwrap().is_dirty());
-    let notice = app.notice.text.clone().unwrap_or_default();
+    let notice = app.notices.text().map(str::to_owned).unwrap_or_default();
     assert!(notice.contains("文件已被其他程序修改"), "{notice}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

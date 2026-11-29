@@ -228,7 +228,7 @@ impl App {
             ask_on_quit: Arc::new(AtomicBool::new(false)),
             deleted_told: HashSet::new(),
             auto_save_watch: Default::default(),
-            notice: Default::default(),
+            notices: Default::default(),
             frame: crate::app::lifecycle::FrameState {
                 renderer: None,
                 fonts: font_system,

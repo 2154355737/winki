@@ -65,7 +65,8 @@ pub(crate) use lifecycle::backup::{
     Prepared, prepare_restore, restore_at_launch, restore_prepared,
 };
 pub use lifecycle::closing::{CloseRequest, SaveChoice, SavePrompt};
-pub use lifecycle::notice::{NoticeAction, NoticeGhost, NoticeKind};
+pub(crate) use lifecycle::notice::NoticeHit;
+pub use lifecycle::notice::{Notice, NoticeAction, NoticeKey, NoticeKind};
 pub use lifecycle::title_bar::WindowControl;
 pub(crate) use lifecycle::title_bar::resize_cursor;
 pub(crate) use lifecycle::wallpaper::Layer as WallpaperLayer;
@@ -645,8 +646,12 @@ pub enum Hover {
     LongLine(usize),
     /// 滚动条的可点击区域。
     Scrollbar(Scrollbar),
-    /// 提示条上的按钮。
-    NoticeButton,
+    /// 提示条，参数是提示的编号。
+    Notice(u64),
+    /// 提示条上的按钮，参数是提示的编号。
+    NoticeButton(u64),
+    /// 提示条上的关闭按钮，参数是提示的编号。
+    NoticeClose(u64),
     /// 冲突卡片上的按钮。
     ConflictButton(ConflictAction),
     /// 差异标签中的可点击目标。
@@ -1178,8 +1183,8 @@ pub struct App {
     deleted_told: HashSet<DocumentId>,
     /// 自动保存的时机：焦点是否离开编辑区，停止输入后何时保存。
     auto_save_watch: workspace::files::AutoSaveWatch,
-    /// 右上角提示条的状态。
-    pub notice: lifecycle::notice::Notice,
+    /// 右上角的提示栈。
+    pub notices: lifecycle::notice::Notices,
 
     // 窗口和事件循环
     /// 帧的绘制与呈现：渲染器、下一帧的安排和测量。

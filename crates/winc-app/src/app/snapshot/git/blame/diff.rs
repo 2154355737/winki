@@ -210,7 +210,7 @@ fn a_diff_of_plain_texts_cannot_be_blamed() {
     assert!(app.run_action(Action::GitBlame));
     paint(&mut app);
     assert_eq!(parts(&app).panes[RIGHT].blame.w, 0.0);
-    let message = app.status.message.as_deref().or(app.notice.text.as_deref());
+    let message = app.status.message.as_deref().or(app.notices.text());
     assert_eq!(message, Some(winc_i18n::t!("git-blame-diff-unavailable")));
     let _ = std::fs::remove_dir_all(&root);
 }

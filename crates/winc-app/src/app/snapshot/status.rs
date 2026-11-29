@@ -471,7 +471,7 @@ fn shoot_status_motion() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 提示条记着种类，到期淡出时仍是那一种；隐藏状态栏时临时消息改用提示条，是一般的信息。
+/// 提示条记着种类，到期后收起；隐藏状态栏时临时消息改用一条提示，是一般的信息。
 #[test]
 fn notices_keep_their_kind() {
     use crate::app::NoticeKind;
@@ -485,17 +485,22 @@ fn notices_keep_their_kind() {
     ] {
         app.notify(kind, "无法保存「short.rs」：磁盘已满");
         paint(&mut app);
-        assert_eq!(app.notice.kind, kind);
-        assert!(app.hits.notice_card.is_some());
+        assert_eq!(app.notices.kind(), Some(kind));
+        assert_eq!(app.hits.notices[0].id, app.notices.top().unwrap().id);
     }
-    app.notice.until = Some(std::time::Instant::now());
-    app.tick();
-    let ghost = app.notice.leaving.as_ref().map(|g| g.kind);
-    assert!(ghost.is_none() || ghost == Some(NoticeKind::Error));
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    app.notice_tick(later);
+    assert!(app.notices.is_empty());
 
     app.config.status_bar = Some(false);
     app.flash("已复制路径");
-    assert_eq!(app.notice.kind, NoticeKind::Info);
+    assert_eq!(app.notices.kind(), Some(NoticeKind::Info));
+    // 与状态栏中一样只有一条：新消息原地替换旧消息，清除时收起。
+    app.flash("已复制相对路径");
+    assert_eq!(app.notices.cards().len(), 1);
+    assert_eq!(app.notices.text(), Some("已复制相对路径"));
+    app.clear_flash();
+    assert!(app.notices.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -518,8 +523,8 @@ fn shoot_notice_kinds() {
             ),
             (NoticeKind::Error, "error", "无法保存「short.rs」：磁盘已满"),
         ] {
+            app.notices.clear();
             app.notify(kind, message);
-            app.notice.entering = None;
             shoot(&mut app, &format!("notice-{tag}-{name}"));
         }
     }

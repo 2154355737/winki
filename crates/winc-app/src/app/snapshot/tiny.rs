@@ -187,8 +187,12 @@ fn notices_and_conflict_cards_stay_inside_their_area() {
             Some(true)
         );
         assert_eq!(app.conflicts(index).len(), 1);
-        app.notice.text = Some("A long message with an action".into());
-        app.notice.action = Some(NoticeAction::GitOutput);
+        app.notices.clear();
+        app.notify_with(
+            crate::app::NoticeKind::Warning,
+            "A long message with an action",
+            NoticeAction::GitOutput,
+        );
         for (w, h) in [(0.0, 120.0), (96.0, 0.0), (28.0, 24.0), (96.0, 240.0)] {
             app.layout.editor = Rect::new(300.0, 80.0, w, h);
             let area = app.overlay_area();
@@ -196,14 +200,15 @@ fn notices_and_conflict_cards_stay_inside_their_area() {
             assert!(
                 app.hits.conflict_card.is_some()
                     && app.hits.merge_card.is_some()
-                    && app.hits.notice_card.is_some()
+                    && !app.hits.notices.is_empty()
             );
             let (card, buttons) = app.hits.conflict_card.as_ref().unwrap();
             for rect in [
                 *card,
                 app.hits.merge_card.unwrap(),
-                app.hits.notice_card.unwrap(),
-                app.hits.notice_button.unwrap(),
+                app.hits.notices[0].card,
+                app.hits.notices[0].button.unwrap(),
+                app.hits.notices[0].close.unwrap(),
             ]
             .into_iter()
             .chain(buttons.iter().map(|(r, _)| *r))

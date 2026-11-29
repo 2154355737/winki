@@ -120,11 +120,10 @@ impl App {
         client.extend(self.hits.merge.iter().map(|(r, _)| *r));
         client.extend(self.hits.crumbs.iter().map(|(r, _)| *r));
         client.extend(self.hits.status.iter().map(|(r, _)| *r));
+        client.extend(self.hits.notices.iter().map(|hit| hit.card));
         client.extend(
             [
                 self.hits.changes_card,
-                self.hits.notice_card,
-                self.hits.notice_button,
                 self.hits.merge_card,
                 self.hits.conflict_card.as_ref().map(|(r, _)| *r),
                 self.hits.tree_more,
@@ -259,7 +258,9 @@ impl App {
         match self.target_at(x, y) {
             Target::WindowControl(control) => Hover::WindowControl(control),
             Target::ResizeEdge(direction) => Hover::ResizeEdge(direction),
-            Target::NoticeButton => Hover::NoticeButton,
+            Target::Notice(id) => Hover::Notice(id),
+            Target::NoticeButton(id) => Hover::NoticeButton(id),
+            Target::NoticeClose(id) => Hover::NoticeClose(id),
             Target::Change(target) => Hover::Change(target),
             Target::Merge(target) => Hover::Merge(target),
             Target::Conflict(action) => Hover::ConflictButton(action),
@@ -402,15 +403,13 @@ impl App {
         {
             return hit(&self.hits.changes, x, y).map_or(Target::Blocked, Target::Change);
         }
-        if self.hits.notice_button.is_some_and(|b| b.contains(x, y)) {
-            return Target::NoticeButton;
-        }
-        if self
-            .hits
-            .notice_card
-            .is_some_and(|card| card.contains(x, y))
-        {
-            return Target::Blocked;
+        if let Some(hit) = self.hits.notices.iter().find(|hit| hit.card.contains(x, y)) {
+            let at = |rect: Option<cpui_render::Rect>| rect.is_some_and(|rect| rect.contains(x, y));
+            return match (at(hit.button), at(hit.close)) {
+                (true, _) => Target::NoticeButton(hit.id),
+                (_, true) => Target::NoticeClose(hit.id),
+                _ => Target::Notice(hit.id),
+            };
         }
         // 合并冲突的按钮既位于卡片上，也位于冲突标记行上。
         if let Some(target) = hit(&self.hits.merge, x, y).filter(|_| !under_panel) {
@@ -982,7 +981,9 @@ impl App {
         matches!(
             self.target_at(x, y),
             Target::Blocked
-                | Target::NoticeButton
+                | Target::Notice(_)
+                | Target::NoticeButton(_)
+                | Target::NoticeClose(_)
                 | Target::Change(_)
                 | Target::Merge(_)
                 | Target::Conflict(_)
@@ -1240,7 +1241,12 @@ pub(super) enum Target {
     ///
     /// 点击时不做任何操作，也不传给下方的部件。
     Blocked,
-    NoticeButton,
+    /// 提示条上没有按钮的部位，参数是提示的编号；点击时不做任何操作，悬停时推迟提示到期。
+    Notice(u64),
+    /// 提示条上的按钮，参数是提示的编号。
+    NoticeButton(u64),
+    /// 提示条上的关闭按钮，参数是提示的编号。
+    NoticeClose(u64),
     Change(crate::app::ChangeTarget),
     Merge(crate::app::git::merge::MergeTarget),
     Conflict(crate::app::editor::conflict::ConflictAction),

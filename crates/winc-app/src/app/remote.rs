@@ -25,7 +25,7 @@ use crate::app::NoticeKind;
 use crate::app::animation::Card;
 use crate::app::git::form::{FormDialog, FormKind, FormPlan};
 use crate::app::git::question::Asker;
-use crate::app::lifecycle::notice::NoticeAction;
+use crate::app::lifecycle::notice::{NoticeAction, NoticeKey};
 use crate::app::workspace::project::{
     ProjectFolders, opens_on_host, project_error, project_folders,
 };
@@ -918,7 +918,7 @@ impl App {
         // 提示留在右上角并带「取消」：登录可能在等待网络，没有时限。
         if let Some(busy) = &self.remote.connecting {
             let message = t!("workspace-remote-connecting", host = busy.as_str());
-            self.notify_pinned(message, NoticeAction::CancelConnect);
+            self.pin_notice(NoticeKey::Connect, message, NoticeAction::CancelConnect);
             return;
         }
         // 经对话框连接时进度和取消都在对话框里，不另外提示。
@@ -928,7 +928,7 @@ impl App {
                 After::Restore => t!("workspace-remote-reconnecting", host = host),
                 After::Open | After::Browse => t!("workspace-remote-connecting", host = host),
             };
-            self.notify_pinned(message, NoticeAction::CancelConnect);
+            self.pin_notice(NoticeKey::Connect, message, NoticeAction::CancelConnect);
         }
         // 自动重新连接不打扰用户：需要口令或确认时直接失败，由用户点「重新连接」再来。
         let quiet = after == After::Restore;
@@ -988,13 +988,13 @@ impl App {
         let (Some(stage), Some(target)) = (self.remote_stage(), &self.remote.connecting) else {
             return;
         };
-        if self.notice.action == Some(NoticeAction::CancelConnect) {
+        if self.notices.shows(NoticeKey::Connect) {
             let host = target.as_str();
-            // 只换文字：提示条留在原处，不重新播放入场动画。
-            self.notice.text = Some(match stage {
+            let message = match stage {
                 Stage::Uploading => t!("workspace-remote-installing", host = host),
                 Stage::Starting => t!("workspace-remote-starting", host = host),
-            });
+            };
+            self.pin_notice(NoticeKey::Connect, message, NoticeAction::CancelConnect);
         }
         self.request_redraw();
     }
@@ -1019,9 +1019,7 @@ impl App {
             other => other,
         };
         // 连接的提示到此为止；它的按钮已经没有可取消的对象。
-        if self.notice.action == Some(NoticeAction::CancelConnect) {
-            self.dismiss_notice();
-        }
+        self.dismiss_notice(NoticeKey::Connect);
         // 经对话框连接：失败的原因写在对话框里（用户取消了询问时不写），改了可以再连。
         if let (Err(error), Some((host, port))) = (&outcome, self.remote.form.clone()) {
             let declined = std::mem::take(&mut self.remote.declined);

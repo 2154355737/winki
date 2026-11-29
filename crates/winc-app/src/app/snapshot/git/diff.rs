@@ -791,10 +791,10 @@ fn moving_to_a_change_clears_the_message_about_having_none() {
     // 隐藏状态栏时消息在提示条上，同样清除。
     app.settings_toggle(Setting::StatusBar);
     assert!(app.run_action(Action::PreviousDifference));
-    assert_eq!(app.notice.text.as_deref(), Some("已是第一处更改"));
+    assert_eq!(app.notices.text(), Some("已是第一处更改"));
     assert!(app.run_action(Action::NextDifference));
     assert_eq!(focus(&app), Some(1));
-    assert_eq!(app.notice.text, None);
+    assert!(app.notices.is_empty());
 
     std::fs::remove_dir_all(&dir).unwrap();
 }

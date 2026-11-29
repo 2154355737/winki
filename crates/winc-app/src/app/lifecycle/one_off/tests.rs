@@ -153,7 +153,7 @@ fn wait_fails_when_no_diff_opens() {
     app.start_one_off(&args);
     app.open_diffs(&args.diffs);
     assert!(app.editor.documents.is_empty());
-    let notice = app.notice.text.take().unwrap_or_default();
+    let notice = app.notices.take_text().unwrap_or_default();
     assert!(notice.contains("binary.bin"), "{notice}");
     assert!(app.one_off.waited);
     assert!(app.link.shared.fails_on_exit());
