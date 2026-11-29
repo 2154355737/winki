@@ -59,6 +59,7 @@ fn tabs_fit_their_names() {
     assert_eq!(app.editor.documents.len(), names.len() - 1);
     paint(&mut app);
     assert_eq!(widths(&app)[0], fitted[0]);
+    assert!(app.hits.tabs.iter().find(|h| h.index == 0).unwrap().elided);
     assert_eq!(app.tab_at(x, y), Some((0, true)));
 
     // 鼠标离开顶栏后解除锁定，宽度回到贴合文件名的样子。
@@ -84,6 +85,7 @@ fn tabs_fit_their_names() {
     app.settings_toggle(Setting::FullTabNames);
     paint(&mut app);
     assert_eq!(widths(&app)[0], TAB_WIDTH_MAX);
+    assert!(app.hits.tabs.iter().find(|h| h.index == 0).unwrap().elided);
     app.settings_toggle(Setting::FullTabNames);
 
     // 标签多了放不下：不缩窄，横向滚动。
@@ -1235,7 +1237,7 @@ fn tab_names_take_the_git_status_color() {
     app.git.decorations.insert(changed, Change::Modified);
     app.git.decorations.insert(new, Change::Untracked);
 
-    let p = app.palette;
+    let p = &*app.palette;
     assert_eq!(file_name_color(&app, 0, p.text_muted), p.git_modified);
     assert_eq!(file_name_color(&app, 1, p.text), p.git_added);
     assert_eq!(file_name_color(&app, 2, p.text_muted), p.text_muted);

@@ -95,7 +95,7 @@ pub(super) fn draw_other_rows(
                     let parts = dir_parts(app, frame, label, Some(room));
                     draw_dir_parts(app, frame, (text_x, band), &parts, |_| 1.0, list);
                     if let Some(strip) = strip {
-                        draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
+                        draw_row_actions(app, frame, (strip, actions), list, hits);
                     }
                     hits.push((band.intersect(list), target));
                 }
@@ -236,7 +236,7 @@ fn draw_current_row(
     (list, band): (Rect, Rect),
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let status = app.git.status.as_ref();
     let total = status.map_or(0, |s| s.entries.len());
     let quiet = total == 0;
@@ -350,7 +350,7 @@ fn draw_repository_row(
     quiet: bool,
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let target = CommitTarget::OtherRepository(repo);
     let hovered = app.pointer.hover == Hover::Commit(target);
     if quiet {
@@ -414,7 +414,7 @@ fn draw_branch_sync(
     (state, target): (&crate::app::git::location_picker::PlaceState, CommitTarget),
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let cy = band.y + COMMIT_ROW / 2.0;
     if let Some(head) = &state.head {
         let on = app.pointer.hover == Hover::Commit(target);
@@ -445,7 +445,7 @@ fn draw_quiet_group(
     (list, band): (Rect, Rect),
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let target = CommitTarget::QuietRepositories;
     shade_hovered(app, frame, (list, band), target);
     let (count, any_changed) = app.quiet_repositories();
@@ -468,7 +468,7 @@ fn draw_other_checkbox(
     state: Option<bool>,
     list: Rect,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let border = p.text_dim.alpha(0.55);
     icons::checkbox(frame, at, state, p.accent, border, p.text_on_accent, list);
 }
@@ -487,13 +487,26 @@ fn draw_other_group(
     (repo, group): (usize, OtherGroup),
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let staging = app.git.commit.staging();
-    let count = |status: &Status| {
-        let entries = status.entries.iter();
-        entries.filter(|e| group.holds(e, staging)).count()
-    };
-    let count = app.other_status(repo, |_, status| count(status));
+    let summary = app.other_status(repo, |_, status| {
+        let mut count = 0usize;
+        let (mut added, mut removed) = (0usize, 0usize);
+        let check_stats = group != OtherGroup::Untracked;
+        for entry in status.entries.iter().filter(|e| group.holds(e, staging)) {
+            count += 1;
+            if check_stats
+                && let Some((a, r)) =
+                    file_line_stats(status, entry, staging, group == OtherGroup::Staged)
+            {
+                added += a;
+                removed += r;
+            }
+        }
+        let stats = (added > 0 || removed > 0).then_some((added, removed));
+        (count, stats)
+    });
+    let (count, stats) = summary.unwrap_or((0, None));
     let row = CommitTarget::OtherGroup(repo, group);
     let actions = other_group_actions(repo, group, staging);
     let hovered = app.pointer.hover == Hover::Commit(row)
@@ -502,12 +515,9 @@ fn draw_other_group(
         let shade = Rect::new(band.x, band.y + 1.0, band.w, band.h - 2.0);
         frame.rect_clipped(shade, RADIUS_ROW, app.palette.hover, list);
     }
-    let count = count.unwrap_or(0).to_string();
+    let count = count.to_string();
+    let tail = count_tail(app, frame, &count);
     draw_count_pill(app, frame, band, &count, list);
-    if hovered {
-        let strip = actions_home(band, actions.len(), count_tail(app, frame, &count));
-        draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
-    }
     let cy = band.y + COMMIT_ROW / 2.0;
     let arrow = band.x + ARROW + INDENT;
     let open = !app.other_folded(repo, Some(group));
@@ -524,15 +534,23 @@ fn draw_other_group(
             CommitTarget::OtherGroupFiles(repo, group),
         ));
     }
-    ui_text_small(
-        frame,
-        app,
-        check + ICON,
-        band,
-        group.title(),
-        p.text_muted,
-        list,
-    );
+    let title = group.title();
+    let title_x = check + ICON;
+    ui_text_small(frame, app, title_x, band, title, p.text_muted, list);
+    if hovered {
+        let strip = actions_home(band, actions.len(), tail);
+        draw_row_actions(app, frame, (strip, actions), list, hits);
+    } else {
+        let title_w = frame.measure(Font::ui(app.fonts.ui_small), title);
+        if let Some(stat) = LineStatLayout::place(
+            app,
+            frame,
+            stats,
+            (title_x, title_w, stat_right(band, tail)),
+        ) {
+            stat.draw(app, frame, band, 1.0, list);
+        }
+    }
     hits.push((band.intersect(list), row));
 }
 
@@ -548,7 +566,7 @@ fn draw_other_file(
     (repo, entry, side, depth): (usize, usize, Option<bool>, usize),
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let read = |root: &Path, status: &Status| {
         let entry = status.entries.get(entry)?;
         let name = entry.path.file_name()?.to_string_lossy().into_owned();
@@ -559,6 +577,7 @@ fn draw_other_file(
             Some(false) => entry.unstaged.unwrap_or(entry.shown()),
             None => entry.shown(),
         };
+        let stats = file_line_stats(status, entry, side.is_some(), side == Some(true));
         let fixed = entry.conflicted();
         let selected = (app.git.commit.other_selected.as_ref())
             .is_some_and(|(r, path)| r == root && *path == entry.path);
@@ -566,12 +585,14 @@ fn draw_other_file(
             name,
             dir.unwrap_or_default(),
             change,
+            stats,
             entry.is_dir,
             fixed,
             selected,
         ))
     };
-    let Some((name, dir, change, is_dir, fixed, selected)) = app.other_status(repo, read).flatten()
+    let Some((name, dir, change, stats, is_dir, fixed, selected)) =
+        app.other_status(repo, read).flatten()
     else {
         return;
     };
@@ -591,7 +612,7 @@ fn draw_other_file(
     }
     let strip = hovered.then(|| actions_home(band, actions.len(), 0.0));
     if let Some(strip) = strip {
-        draw_row_actions(app, frame, (strip, actions), (list, false), Some(hits));
+        draw_row_actions(app, frame, (strip, actions), list, hits);
     }
     let cy = band.y + COMMIT_ROW / 2.0;
     // 缩进一层，与当前仓库平铺时的文件行同列：勾选式下前面是勾选框，暂存区视图中那一列没有。
@@ -616,6 +637,18 @@ fn draw_other_file(
     let letter = change.letter().to_string();
     let letter_w = frame.measure(Font::ui(app.fonts.ui_small), &letter);
     let letter_x = band.right() - END_CENTER - letter_w / 2.0;
+    let stat = strip
+        .is_none()
+        .then(|| {
+            let min_room = frame
+                .measure(Font::ui(app.fonts.ui), &name)
+                .min(STAT_NAME_MIN);
+            LineStatLayout::place(app, frame, stats, (text_x, min_room, stat_right(band, 0.0)))
+        })
+        .flatten();
+    if let Some(stat) = &stat {
+        stat.draw(app, frame, band, 1.0, list);
+    }
     ui_text_small(
         frame,
         app,
@@ -625,7 +658,11 @@ fn draw_other_file(
         git_color(p, change),
         list,
     );
-    let text_end = strip.map_or(letter_x - 8.0, |s| s.first.x - 4.0);
+    let text_end = match (strip, &stat) {
+        (Some(s), _) => s.first.x - 4.0,
+        (None, Some(stat)) => stat.text_end(),
+        (None, None) => letter_x - 8.0,
+    };
     let clip = Rect::new(list.x, band.y, text_end - list.x, COMMIT_ROW).intersect(list);
     let room = (text_end - text_x).max(0.0);
     let dir = (app.git.commit.flat() && !dir.is_empty()).then_some(dir.as_str());

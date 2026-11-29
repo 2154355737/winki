@@ -504,10 +504,10 @@ fn wide_tables_spread_into_the_margins() {
         assert!(
             laid.blocks
                 .iter()
-                .all(|(_, block)| block.scrolls.is_empty())
+                .all(|entry| entry.block.scrolls.is_empty())
         );
         let rect = (laid.blocks.iter())
-            .flat_map(|(_, block)| &block.items)
+            .flat_map(|entry| &entry.block.items)
             .find_map(|item| match item {
                 Item::Table { rect, .. } => Some(*rect),
                 _ => None,
@@ -575,7 +575,7 @@ fn shoot_wide_tables_in_the_margins() {
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
         let (mut app, dir) = live_doc(&format!("md-margins-{theme}"), &text);
-        app.palette = crate::theme::Palette::for_dark(dark);
+        app.palette = Arc::clone(&app.themes.list(dark)[0].palette);
         app.config.markdown_line_numbers = Some(false);
         app.toggle_sidebar();
         settle(&mut app);

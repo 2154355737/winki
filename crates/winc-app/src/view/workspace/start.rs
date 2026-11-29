@@ -2,6 +2,8 @@
 //! 只显示「首次设置」：语言、外观、主题和可选模块，点击后立即生效，点击「完成」后换回开始操作
 //! 和最近目录。
 
+use std::sync::Arc;
+
 use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
@@ -112,7 +114,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制开始操作和最近目录，整体下移 `rise`（逻辑像素），并登记各行的点击区域。
 fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
-    let p = app.palette;
+    let p = &*app.palette;
     let editor = app.layout.editor;
     let recent = app.state.recent.len().min(MAX_SHOWN);
 
@@ -258,7 +260,9 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     use crate::keymap::Module;
     use winc_config::ThemeChoice;
 
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+
+    let p = &*palette;
     let clip = app.layout.editor;
     // 标题块的高度（逻辑像素）：应用名 34、说明 20，再留 2 的间隔。
     let title_h = 56.0;
@@ -312,7 +316,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         (row, alpha, icon)
     };
     let named = |app: &App, frame: &mut Frame<'_>, row: Rect, name: &str| {
-        ui_text(frame, app, row.x + 36.0, row, name, p.text, clip);
+        ui_text(frame, app, row.x + 36.0, row, name, p.text, clip)
     };
 
     let (row, alpha, icon) = line(app, 0);
@@ -338,18 +342,19 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
 
     let (row, alpha, icon) = line(app, 1);
     frame.with_opacity(alpha, |frame| {
-        named(app, frame, row, t!("workspace-start-theme"));
+        let label_end = named(app, frame, row, t!("workspace-start-theme"));
         icons::sidebar(frame, icon, true, p.text_muted, clip);
-        let theme = crate::theme::themes(p.dark)[app.theme_slot(p.dark)].name();
-        draw_dropdown(app, frame, row, theme, StartAction::Theme);
+        let themes = Arc::clone(&app.themes);
+        let theme = themes.list(p.dark)[app.theme_slot(p.dark)].name();
+        draw_dropdown(app, frame, row, label_end, theme, StartAction::Theme);
     });
 
     let (row, alpha, icon) = line(app, 2);
     frame.with_opacity(alpha, |frame| {
-        named(app, frame, row, t!("settings-language"));
+        let label_end = named(app, frame, row, t!("settings-language"));
         icons::globe(frame, icon, 1.0, p.text_muted, clip);
         let language = crate::layout::locale_label(app.config.language.unwrap_or_default());
-        draw_dropdown(app, frame, row, language, StartAction::Language);
+        draw_dropdown(app, frame, row, label_end, language, StartAction::Language);
     });
 
     let (row, alpha, icon) = line(app, 3);
@@ -404,7 +409,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
 fn draw_setup_keys(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     use crate::keymap::Preset;
 
-    let p = app.palette;
+    let p = &*app.palette;
     let clip = app.layout.editor;
     let sources: Vec<String> = (app.setup.sources.iter()).map(|s| s.name.clone()).collect();
     let title_h = 56.0;
@@ -488,20 +493,30 @@ fn draw_setup_keys(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
 /// 对齐的文字后跟一对上下小箭头，悬停时铺悬停底色。
 ///
 /// 箭头的右端与其他行的控件对齐，悬停底色因此比其他控件向右多出一段。
-fn draw_dropdown(app: &mut App, frame: &mut Frame<'_>, row: Rect, text: &str, action: StartAction) {
+fn draw_dropdown(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    row: Rect,
+    label_end: f32,
+    text: &str,
+    action: StartAction,
+) {
     use crate::theme::SETTINGS_GLYPH_PAD;
     let clip = app.layout.editor;
-    let text_w = frame.measure(Font::ui(app.fonts.ui), text);
+    let right = row.right() - 6.0 + SETTINGS_GLYPH_PAD - 1.0;
     // 文字左边留 10，文字之后的 16 是箭头和间隔，再加右边的边距。
-    let width = (10.0 + text_w + 16.0 + SETTINGS_GLYPH_PAD).round();
+    let padding = 10.0 + 16.0 + SETTINGS_GLYPH_PAD;
+    let room = (right - label_end - 8.0 - padding).max(0.0);
+    let text = truncate_end(frame, text, app.fonts.ui, room);
+    let width = (padding + frame.measure(Font::ui(app.fonts.ui), &text)).round();
     let control = Rect::new(
-        row.right() - 6.0 + SETTINGS_GLYPH_PAD - 1.0 - width,
+        right - width,
         (row.y + (row.h - DROPDOWN_H) / 2.0).round(),
         width,
         DROPDOWN_H,
     );
     let hovered = app.pointer.hover == Hover::Start(action);
-    crate::view::controls::popup_value(app, frame, control, text, false, hovered, clip);
+    crate::view::controls::popup_value(app, frame, control, &text, false, hovered, clip);
     app.hits.start.push((control, action));
 }
 
@@ -516,7 +531,7 @@ fn draw_segments(
     options: &[(&str, bool, StartAction)],
     slide: Option<(usize, crate::app::animation::Clock)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let clip = app.layout.editor;
     let size = app.fonts.ui_small;
     let widest = (options.iter())
@@ -592,7 +607,7 @@ fn draw_switch(
         Some((sliding, clock)) if sliding == setting => clock.between(1.0 - end, end),
         _ => end,
     };
-    crate::view::controls::switch(frame, app.palette, track, t, clip);
+    crate::view::controls::switch(frame, &app.palette, track, t, clip);
     // 点击区域比开关大一圈，便于点中。
     app.hits
         .start
@@ -602,7 +617,7 @@ fn draw_switch(
 /// 绘制一段的小标题，返回其下方内容起始位置的 y 坐标。
 fn section_title(app: &App, frame: &mut Frame<'_>, text: &str, x: f32, y: f32, w: f32) -> f32 {
     let rect = Rect::new(x + 10.0, y, w, SECTION_TITLE);
-    let p = app.palette;
+    let p = &*app.palette;
     ui_text_small(
         frame,
         app,
@@ -629,7 +644,7 @@ fn draw_row_bg(app: &App, frame: &mut Frame<'_>, row: Rect, action: StartAction)
 
 /// 绘制操作行前面的图标，与欢迎页上同一操作的图标相同。
 fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let (cx, cy) = (row.x + 18.0, icon_center_y(app, row, app.fonts.ui));
     let clip = app.layout.editor;
     let color = p.text_muted;

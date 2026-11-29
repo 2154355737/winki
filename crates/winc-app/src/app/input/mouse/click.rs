@@ -189,17 +189,24 @@ impl App {
         }
 
         // 点在预览以外：预览的选区和焦点不要了（`click_markdown` 再拿回来）。拖预览的滚动条不算。
-        let target = self.target_at(x, y);
+        let target = match self.target_at(x, y) {
+            // 无文档时仅将编辑区的空白点击交给编辑区，以便移回键盘焦点。
+            Target::None if self.editor.active.is_none() && l.editor.contains(x, y) => {
+                Target::Editor
+            }
+            target => target,
+        };
         let keeps_preview = matches!(
             target,
             Target::MarkdownText(_)
+                | Target::MarkdownHandle(_)
                 | Target::Scrollbar(Scrollbar::Markdown | Scrollbar::MarkdownTable, _)
         );
         if !keeps_preview && self.preview.markdown.focused {
             self.preview.markdown.focused = false;
             self.preview.markdown.selection = None;
         }
-        // 分栏的表格同理：点在表格（含其滚动条）以外时键盘交回左侧。
+        // 分栏的表格同理：点在表格（含其滚动条）以外时键盘焦点回到源代码。
         let keeps_table = matches!(
             target,
             Target::Table | Target::Scrollbar(Scrollbar::Table | Scrollbar::TableHorizontal, _)
@@ -212,8 +219,9 @@ impl App {
         // 分支：快速打开面板开着时点其他位置关掉快速打开面板，正在输入名字时点其他位置
         // 先提交名字。
         match target {
-            Target::Blocked | Target::None => {}
-            Target::NoticeButton => self.run_notice_action(),
+            Target::Blocked | Target::Notice(_) | Target::None => {}
+            Target::NoticeButton(id) => self.run_notice_action(id),
+            Target::NoticeClose(id) => self.close_notice(id),
             Target::Change(target) => self.press_change(target),
             Target::Merge(target) => self.press_merge(target),
             Target::Conflict(action) => self.resolve_conflict(action),
@@ -266,9 +274,11 @@ impl App {
             Target::TabList => self.open_tab_list_menu(),
             Target::Preview(mode) => self.choose_preview_mode(mode),
             Target::Browser => self.open_in_browser(),
+            Target::RunFile => self.run_active_file(),
             Target::MarkdownLink(link) => self.open_markdown_link(link),
             Target::MarkdownToc(target) => self.press_toc(target),
             Target::MarkdownText(_) => self.click_markdown(x, y),
+            Target::MarkdownHandle(element) => self.start_markdown_drag(element, y),
             Target::ImageHandle => {
                 if let Some(image) = self.image_handle_at(x, y) {
                     self.start_image_resize(image, x);
@@ -296,6 +306,7 @@ impl App {
             Target::Scrollbar(bar, grab) => self.grab_scrollbar(bar, grab),
             Target::Minimap => self.press_minimap(y),
             Target::Crumb(index) => self.open_crumb_menu(index),
+            Target::StatusMessage => {}
             Target::Status(item) => self.open_status_menu(item),
             Target::TitleBar => self.click_title_bar(x, y),
             Target::WindowControl(control) => self.pointer.control_pressed = Some(control),
@@ -315,6 +326,7 @@ impl App {
                     };
                 }
             }
+            Target::Diff(crate::app::DiffTarget::Split) => self.press_diff_split(x, y),
             Target::Diff(target) => self.press_diff(target),
             Target::Combined(target) => self.press_combined(target),
             Target::CombinedBody => {}
@@ -500,7 +512,11 @@ impl App {
             Target::SplitDivider => {
                 self.pointer.drag = Drag::SplitDivider {
                     start_x: x,
-                    start_left: self.layout.editor.w,
+                    start_left: if self.layout.split.x < self.layout.editor.x {
+                        self.layout.split.w
+                    } else {
+                        self.layout.editor.w
+                    },
                 };
             }
             Target::OutlineDivider => {
@@ -560,8 +576,11 @@ impl App {
         }
     }
 
-    /// 处理顶栏空白处的点击：拖动窗口；双击时按系统设置缩放或最小化窗口。
+    /// 处理顶栏空白处的点击：拖动窗口；双击时按系统设置缩放或最小化窗口。全屏时都不做。
     fn click_title_bar(&mut self, x: f32, y: f32) {
+        if self.window.fullscreen {
+            return;
+        }
         if self.title_bar_pressed(x, y) && self.title_bar_zooms_at(x) {
             self.title_bar_double_click();
         } else if let Some(window) = &self.window.handle {

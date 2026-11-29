@@ -3,12 +3,15 @@
 //! 尺寸常量的单位均为逻辑像素。[`Palette`] 保存一套配色，[`ViewFonts`] 保存运行期的字号和行高；
 //! 文件类型图标的记号和颜色由 [`file_kind`] 按文件名给出。
 
+mod custom;
 mod kinds;
+mod list;
 mod palettes;
 mod veil;
 mod winc;
 
 pub use kinds::*;
+pub use list::*;
 pub use palettes::*;
 pub use veil::*;
 pub use winc::*;
@@ -23,9 +26,10 @@ use winc_syntax::TokenKind;
 
 use crate::icons::FileGlyph;
 
-/// 一套配色，深色（[`DARK`]）和浅色（[`LIGHT`]）各有一个实例。
+/// 一套界面配色，通过 `dark` 区分深色和浅色。
 ///
 /// 颜色字段按用途分组：底色、线条与阴影、文字、交互状态、编辑区、语法高亮。
+#[derive(Debug, Clone, PartialEq)]
 pub struct Palette {
     /// 是否为深色配色。
     pub dark: bool,
@@ -81,7 +85,7 @@ pub struct Palette {
     pub error: Color,
     /// 不算出错但需要留意的提醒（例如工具未安装），比 `error` 温和。
     pub warning: Color,
-    /// 状态栏中提示文字的颜色；与 `warning` 同色，不算出错。
+    /// 状态栏中临时消息的颜色：与正文同色。
     pub status_message: Color,
 
     // 交互状态
@@ -189,7 +193,7 @@ pub struct Palette {
 }
 
 /// 差异里一种改动的三层颜色，都是不透明的柔和色，长时间看也不刺眼。
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DiffShade {
     /// 改动的行和中间带子的底色。
     pub line: Color,
@@ -300,6 +304,7 @@ const BADGES_LIGHT: [(Color, Color); BADGE_COLORS] = [
 ];
 
 /// 一套主题的基本颜色。
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Tokens {
     /// 是否为深色主题；决定后续层次是叠白还是叠黑。
     dark: bool,
@@ -417,7 +422,7 @@ impl Palette {
             accent_fill: t.accent_fill,
             error: t.error,
             warning: t.warning,
-            status_message: t.warning,
+            status_message: t.text,
             hover: ink.alpha(if dark { 0.05 } else { 0.045 }),
             selected: if dark {
                 mix(t.accent_fill, t.card, 0.32)
@@ -742,7 +747,12 @@ pub const RADIUS_SELECTION: f32 = 4.0;
 // 编辑区内部
 /// 行号栏左右两侧的留白（逻辑像素）。
 pub const GUTTER_PADDING: f32 = 18.0;
-/// 文本区左侧的留白（逻辑像素）。
+/// 隐藏行号时文本区左侧的留白（逻辑像素，取自调参）：改动标记与行首文字之间留出间隔。
+pub const NARROW_TEXT_PAD: f32 = 2.0;
+/// 隐藏行号时改动标记栏的宽度（逻辑像素）：与 [`NARROW_TEXT_PAD`] 合计为 [`TAB_INSET`]，
+/// 文字的左边缘与第一个标签的左边缘对齐。
+pub const GUTTER_MARK_STRIP: f32 = TAB_INSET - NARROW_TEXT_PAD;
+/// 显示行号时文本区左侧的留白（逻辑像素）。
 pub const TEXT_PAD: f32 = 8.0;
 /// 滚动条可点击、可拖动区域的宽度（逻辑像素），从区域的右边缘（水平滚动条为下边缘）向内计算。
 pub const SCROLLBAR_HIT: f32 = 12.0;

@@ -62,9 +62,12 @@ pub struct Layout {
     /// 标签栏右端「在浏览器中打开」按钮（仅当前文件是网页时有）；没有时为空矩形，由
     /// `App::relayout` 放置。
     pub browser: Rect,
+    /// 标签栏右端「运行当前文件」按钮（仅当前文件能在终端中运行时有）；没有时为空矩形，由
+    /// `App::relayout` 放置。
+    pub run_file: Rect,
     /// 终端或日志标签在标签栏右端的「移至面板」按钮；当前标签不是两者时为空矩形。
     pub terminal_return: Rect,
-    /// 分栏预览时编辑区右半部分的预览区域（编辑区、文本区不含该区域）；不分栏时为空矩形。
+    /// 分栏模式下的预览区域，与源代码所在的编辑区分开。不分栏时为空矩形。
     pub split: Rect,
     /// 分栏预览时左右两半之间可拖动的范围，比分隔线两侧各宽出数个逻辑像素；不分栏时为空矩形。
     pub split_divider: Rect,
@@ -219,6 +222,7 @@ impl Layout {
             tabs,
             preview: Rect::default(),
             browser: Rect::default(),
+            run_file: Rect::default(),
             terminal_return: Rect::default(),
             split: Rect::default(),
             split_divider: Rect::default(),

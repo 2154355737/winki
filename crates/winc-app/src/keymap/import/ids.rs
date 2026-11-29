@@ -213,6 +213,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["CopyContentRootPath", "CopySourceRootPath"],
         &["copyRelativeFilePath"],
     ),
+    (CopyFileName, &["CopyFileName"], &[]),
     (CopyReference, &["CopyReference"], &[]),
     (CopyAbsoluteReference, &["CopyReference"], &[]),
     (RevealInFinder, &["RevealIn"], &["revealFileInOS"]),
@@ -493,6 +494,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["ResetIdeScaleAction"],
         &["workbench.action.zoomReset"],
     ),
+    (
+        ToggleFullScreen,
+        &["ToggleFullScreen"],
+        &["workbench.action.toggleFullScreen"],
+    ),
     (ToggleVimMode, &["VimPluginToggle"], &[]),
     (
         ToggleWordWrap,
@@ -553,6 +559,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["workbench.action.debug.stop"],
     ),
     (EditRunConfigurations, &["editRunConfigurations"], &[]),
+    (RunCurrentFile, &[], &["python.execInTerminal"]),
     (
         NewTerminal,
         &["Terminal.NewTab"],

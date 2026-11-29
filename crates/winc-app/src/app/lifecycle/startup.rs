@@ -13,6 +13,7 @@ impl App {
         bench: Bench,
         config: Config,
         fonts: FontSystem,
+        themes: Arc<Themes>,
     ) -> Self {
         // 启动时打开的目录在界面创建之前读入，此处补充设置文件树的显示方式。
         let compact = config.compact_folders != Some(false);
@@ -43,6 +44,9 @@ impl App {
         let panel_visible = editor.workspace.is_some();
         // 主题以配置为准；配置中没有时参考环境变量 `WINC_THEME`（见 `forced_theme`）。
         let theme_choice = config.theme.unwrap_or(ThemeChoice::Auto);
+        let dark = forced_theme(&theme_choice) != Some(Theme::Light);
+        let slot = super::appearance::configured_theme_slot(&config, &themes, dark);
+        let palette = Arc::clone(&themes.list(dark)[slot].palette);
         let vim = (config.vim_enabled == Some(true)).then(Box::default);
 
         Self {
@@ -62,7 +66,8 @@ impl App {
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),
-            palette: DARK_THEMES[0].palette,
+            palette,
+            themes,
             fonts,
             metrics,
             focus: Focus::Editor,
@@ -79,6 +84,7 @@ impl App {
                 control_pressed: None,
                 cursor_icon: CursorIcon::Default,
                 drag_scrolled_at: None,
+                text_drag_doc: None,
                 cursor_inside: false,
             },
             touch: Default::default(),
@@ -195,6 +201,7 @@ impl App {
                 saves: Default::default(),
                 loads: Default::default(),
                 file_work: Default::default(),
+                compares: Default::default(),
                 ordered: None,
             },
             history: crate::app::workspace::History {
@@ -221,7 +228,7 @@ impl App {
             ask_on_quit: Arc::new(AtomicBool::new(false)),
             deleted_told: HashSet::new(),
             auto_save_watch: Default::default(),
-            notice: Default::default(),
+            notices: Default::default(),
             frame: crate::app::lifecycle::FrameState {
                 renderer: None,
                 fonts: font_system,
@@ -375,6 +382,13 @@ impl App {
     /// 创建测试用的应用状态：没有事件循环，字体按 `config` 加载。
     pub(crate) fn for_test(editor: Editor, config: Config) -> Self {
         let fonts = FontSystem::new(&font_set(&config)).unwrap();
-        Self::new(editor, None, Bench::from_env(), config, fonts)
+        Self::new(
+            editor,
+            None,
+            Bench::from_env(),
+            config,
+            fonts,
+            Arc::new(Themes::built_in()),
+        )
     }
 }

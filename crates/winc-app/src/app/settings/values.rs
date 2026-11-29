@@ -3,6 +3,15 @@
 use super::*;
 
 impl App {
+    /// 返回「光标样式」设置项 `setting` 当前的选择：终端页的取终端设置，其余取编辑器设置。
+    pub(in crate::app) fn cursor_style_of(&self, setting: Setting) -> winc_config::CursorStyle {
+        if setting == Setting::TerminalCursorStyle {
+            self.terminal_cursor_style()
+        } else {
+            self.config.cursor_style.unwrap_or_default()
+        }
+    }
+
     /// 返回点击后弹出菜单的设置项 `setting` 显示的文字，以及是否写成淡色（没有选择时）。
     pub(crate) fn choice_text(&self, setting: Setting) -> (String, bool) {
         if setting == Setting::Language {
@@ -14,8 +23,8 @@ impl App {
         } else if setting == Setting::AutoSave {
             let choice = self.config.auto_save.unwrap_or_default();
             (crate::layout::auto_save_label(choice).to_owned(), false)
-        } else if setting == Setting::CursorStyle {
-            let choice = self.config.cursor_style.unwrap_or_default();
+        } else if matches!(setting, Setting::CursorStyle | Setting::TerminalCursorStyle) {
+            let choice = self.cursor_style_of(setting);
             (crate::layout::cursor_style_label(choice).to_owned(), false)
         } else if setting == Setting::SmoothCaret {
             let choice = self.config.smooth_caret_movement.unwrap_or_default();
@@ -60,6 +69,11 @@ impl App {
                 None => crate::app::MenuCommand::UsePlainText.label(),
             };
             (name.to_owned(), false)
+        } else if setting == Setting::SplitPreviewPosition {
+            let text = crate::layout::split_preview_position_label(
+                self.config.split_preview_left == Some(true),
+            );
+            (text.to_owned(), false)
         } else if setting == Setting::TextWidth {
             let choice = self.config.markdown_text_width.unwrap_or_default();
             (crate::layout::text_width_label(choice).to_owned(), false)
@@ -130,6 +144,7 @@ impl App {
         let modules = crate::layout::Modules {
             git: true,
             terminal: true,
+            remote: true,
         };
         let mut changed = Vec::new();
         for setting in Setting::all(&self.settings.listed, modules) {

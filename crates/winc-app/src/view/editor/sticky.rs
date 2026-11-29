@@ -26,12 +26,12 @@ pub(super) fn draw_sticky(app: &mut App, frame: &mut Frame<'_>, index: usize) {
         .collect();
 
     let app = &*app;
-    let p = app.palette;
+    let p = &*app.palette;
     let doc = &app.editor.documents[index];
     let text = doc.text();
     let tab_width = doc.tab_width(app.editor.tab_width);
     let language = doc.highlighter.language();
-    let origin_x = text_rect.x + TEXT_PAD - doc.scroll_x;
+    let origin_x = text_rect.x + app.text_pad() - doc.scroll_x;
     let gutter = Rect::new(layout.gutter.x, area.y, layout.gutter.w, area.h);
     let clip = Rect::new(text_rect.x, area.y, text_rect.w, area.h);
     let mut chars: Vec<char> = Vec::with_capacity(256);
@@ -41,7 +41,7 @@ pub(super) fn draw_sticky(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     draw_pinned_shadow(app, frame, area, &rows);
     draw_pinned_rows(app, frame, area, &rows, hovered, |frame, i, baseline| {
         let row = rows[i];
-        if app.config.line_numbers != Some(false) {
+        if app.line_numbers_shown() {
             let number = (row.line + 1).to_string();
             let number_x =
                 layout.gutter.right() - GUTTER_PADDING - number.len() as f32 * app.metrics.cell;
@@ -109,7 +109,7 @@ pub(in crate::view) fn draw_pinned_rows(
     hovered: impl Fn(&StickyRow) -> bool,
     mut content: impl FnMut(&mut Frame<'_>, usize, f32),
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let line_height = app.fonts.line_height;
     let (ascent, descent) = (app.metrics.mono.ascent, app.metrics.mono.descent);
     frame.within(area, |frame| {

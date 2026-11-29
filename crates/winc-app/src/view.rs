@@ -47,9 +47,7 @@ mod workspace;
 
 pub(crate) use editor::{LineTokens, MinimapRows, RulerCache};
 use fields::*;
-use overlays::{
-    draw_conflict, draw_goto, draw_live_notice, draw_notice_ghost, draw_picker, draw_search,
-};
+use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker, draw_search};
 use status::draw_status;
 use workspace::sidebar::{
     draw_sidebar, draw_sidebar_button, draw_tree_overflow, draw_tree_overflow_closing,
@@ -62,7 +60,7 @@ use workspace::top_bar::{draw_top_bar, draw_window_controls};
 /// `App::declare_base` 事先向渲染器声明，使其随窗口背景色一趟绘制（见 [`Frame::base`]）。
 /// 侧栏收起时其矩形位于窗口之外。
 pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
-    let (l, p) = (&app.layout, app.palette);
+    let (l, p) = (&app.layout, &*app.palette);
     [
         (l.sidebar, p.sidebar_bg),
         (l.top_bar, p.editor_bg),
@@ -101,7 +99,7 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
 
 /// 绘制窗格之间的分隔线；悬停或拖动时加深。
 fn draw_pane_dividers(app: &App, frame: &mut Frame<'_>) {
-    let p = app.palette;
+    let p = &*app.palette;
     for divider in &app.panes.dividers {
         let active = app.active_pane_divider() == Some(divider.index);
         let color = if active { p.accent } else { p.border };
@@ -151,9 +149,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let layout = app.layout;
     app.panels.tree.overflow = tree_overflow(app, frame);
     app.panels.global.overflow = workspace::panel::result_overflow(app, frame);
-    let before = app.git.commit.overflow.map(|o| o.row);
     app.git.commit.overflow = git::commit::commit_overflow(app, frame);
-    app.track_commit_actions(before);
 
     // 鼠标停在名称展开的行上并滚动文件树后，该位置对应的行可能不再展开名称；鼠标位于文件树
     // 范围之外时需要清除悬停状态。
@@ -292,16 +288,7 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
         let mut hits = std::mem::take(&mut app.hits.merge);
         app.hits.merge_card = git::merge::draw_merge_card(app, frame, top, &mut hits);
         app.hits.merge = hits;
-        (app.hits.notice_card, app.hits.notice_button) = match app.notice.text.as_deref() {
-            Some(message) => {
-                let (card, button) = draw_live_notice(app, frame, message);
-                (Some(card), button)
-            }
-            None => (None, None),
-        };
-        if let Some(ghost) = &app.notice.leaving {
-            draw_notice_ghost(app, frame, ghost);
-        }
+        app.hits.notices = draw_notice_stack(app, frame);
     });
     // 被裁掉的按钮和卡片不再遮挡侧栏或相邻窗格；冲突标记行已有的按钮保持各自范围。
     for (rect, _) in &mut app.hits.merge[merge_start..] {
@@ -314,8 +301,11 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
     app.hits.merge_card = app.hits.merge_card.map(|r| r.intersect(area));
-    app.hits.notice_card = app.hits.notice_card.map(|r| r.intersect(area));
-    app.hits.notice_button = app.hits.notice_button.map(|r| r.intersect(area));
+    for hit in &mut app.hits.notices {
+        hit.card = hit.card.intersect(area);
+        hit.button = hit.button.map(|r| r.intersect(area));
+        hit.close = hit.close.map(|r| r.intersect(area));
+    }
 }
 
 /// 绘制已打开的窗口内菜单和提示框；提示框覆盖在菜单之上。
@@ -331,7 +321,7 @@ fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
 /// 之前修整过。
 fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: bool) {
     let l = &app.layout;
-    let p = app.palette;
+    let p = &*app.palette;
 
     if sidebar && l.sidebar.right() > 0.0 {
         frame.round_surface_corners(l.sidebar, RADIUS_ISLAND, p.frame_bg);
@@ -386,7 +376,7 @@ fn draw_tree_drag(app: &App, frame: &mut Frame<'_>) {
         n => Cow::Owned(t!("workspace-tree-drag-items", count = n)),
     };
     let (card, icon_x, cy) = draw_drag_card(app, frame, name);
-    let p = app.palette;
+    let p = &*app.palette;
     if drag.kind == EntryKind::Dir {
         icons::folder(frame, (icon_x, (cy - 6.0).round()), false, p.folder, card);
     } else {
@@ -413,7 +403,7 @@ fn draw_tab_drag(app: &App, frame: &mut Frame<'_>) {
     if doc.terminal {
         icons::terminal(frame, (icon_x + 6.0, cy), app.palette.text_muted, card);
     } else {
-        draw_file_icon(frame, app.palette, (icon_x + 1.5, cy), &file, card);
+        draw_file_icon(frame, &app.palette, (icon_x + 1.5, cy), &file, card);
     }
 }
 
@@ -431,7 +421,7 @@ fn draw_drag_card(app: &App, frame: &mut Frame<'_>, name: Cow<'_, str>) -> (Rect
 
 /// 在鼠标右下方画拖动时的卡片和名称 `name`，不注明复制；返回值同 [`draw_drag_card`]。
 fn draw_move_card(app: &App, frame: &mut Frame<'_>, name: &str) -> (Rect, f32, f32) {
-    let p = app.palette;
+    let p = &*app.palette;
     let window = app.layout.window;
     let (x, y) = app.mouse();
     let w = frame.measure(Font::ui(app.fonts.ui), name) + 40.0;
@@ -549,7 +539,7 @@ fn field_box(
     focused: bool,
     error: bool,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let ring = if error {
         Some(p.error)
     } else if focused {
@@ -577,6 +567,26 @@ fn sidebar_span(app: &App) -> Rect {
     Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0))
 }
 
+/// 空状态说明和下面按钮之间的距离（逻辑像素）：比说明的两行之间宽，看得出按钮不是说明的一部分。
+const EMPTY_ACTION_GAP: f32 = 14.0;
+/// 空状态按钮文字两侧的留白（逻辑像素），和三栏合并底部操作栏的按钮一样。
+const EMPTY_ACTION_PAD: f32 = 12.0;
+
+/// 返回空状态说明下方一个按钮的位置：在 `top` 之下隔 [`EMPTY_ACTION_GAP`]，在 `area` 中水平
+/// 居中，宽度按文字加两侧留白且不超过 `area`；超出 `area` 的底部时返回 `None`。
+fn empty_action_rect(
+    app: &App,
+    frame: &mut Frame<'_>,
+    area: Rect,
+    top: f32,
+    label: &str,
+) -> Option<Rect> {
+    let w = (frame.measure(Font::ui(app.fonts.ui), label) + 2.0 * EMPTY_ACTION_PAD).min(area.w);
+    let x = (area.x + (area.w - w) / 2.0).round();
+    let rect = Rect::new(x, top + EMPTY_ACTION_GAP, w, SETTINGS_CONTROL_H);
+    (w > 0.0 && rect.bottom() <= area.bottom()).then_some(rect)
+}
+
 /// 绘制列表为空时（没有结果、没有更改、尚无提交）的说明文字。
 ///
 /// 标题一行使用正文字号和次要色，下方可附一行淡色小字作补充，放不下时按宽度折行。整块在 `span`（纵
@@ -593,7 +603,7 @@ fn draw_empty_state(
 ) -> f32 {
     // 每行高 22 逻辑像素：正文一行 20，两行之间留 2。
     const ROW: f32 = 22.0;
-    let p = app.palette;
+    let p = &*app.palette;
     let room = (area.w - 32.0).max(40.0);
     let mut lines = vec![(title, app.fonts.ui, p.text_muted)];
     if let Some(detail) = detail {
@@ -742,7 +752,7 @@ fn draw_action_button(
     enabled: bool,
     hovered: bool,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let hovered = enabled && hovered;
     let ink = match role {
         ButtonRole::Destructive => p.error,
@@ -766,7 +776,7 @@ fn draw_action_button(
 ///
 /// 勾选框的左边与 `row` 的左边对齐，名称跟在勾选框之后。
 fn draw_check_option(app: &App, frame: &mut Frame<'_>, row: Rect, text: &str, on: bool) -> f32 {
-    let p = app.palette;
+    let p = &*app.palette;
     let at = (row.x + 6.0, row.y + row.h / 2.0);
     let state = on.then_some(true);
     icons::checkbox(
@@ -822,7 +832,7 @@ fn draw_search_options(
     toggles: [(Rect, bool, bool); 3],
     clip: Rect,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
 
     for (i, (rect, on, hovered)) in toggles.into_iter().enumerate() {
         draw_toggle(frame, p, rect, clip, hovered, on);
@@ -938,7 +948,8 @@ fn draw_moving_card(
         return;
     };
     // 换页时旧的一页在新的一页之下淡出。
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     let scale = frame.scale();
     if let Some((clock, at, old)) = &app.card_fx(card).turning
         && !clock.done()
@@ -953,7 +964,7 @@ fn draw_moving_card(
     frame.capture_into(rect, &mut shot);
     frame.restore(&base, Color::hex(0).alpha(0.0));
     let curve = dialog_curve(true, clock);
-    blend_card(frame, app.palette, (rect, &shot), card.radius(), curve);
+    blend_card(frame, &app.palette, (rect, &shot), card.radius(), curve);
     let fx = app.card_fx(card);
     fx.shot = Some((rect, shot));
     fx.base = Some(base);
@@ -963,7 +974,8 @@ fn draw_moving_card(
 ///
 /// 窗口尺寸或缩放倍数变化后快照与当前画面不再对应，此时不绘制。
 fn draw_card_ghost(app: &mut App, frame: &mut Frame<'_>, card: Card) {
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     let scale = frame.scale();
     if let Some((clock, rect, shot)) = app.card_fx(card).closing()
         && shot.covers(rect, scale)
@@ -990,7 +1002,7 @@ fn draw_scrollbar(
     let look = app.scrollbar_look(area, owner, scroll, thumb.map(|_| track));
 
     if let Some(thumb) = thumb {
-        draw_thumb(frame, app.palette, thumb, look);
+        draw_thumb(frame, &app.palette, thumb, look);
     }
     look
 }
@@ -1160,7 +1172,7 @@ fn fade_down(frame: &mut Frame<'_>, rect: Rect, color: Color) {
 
 /// 在 `row` 的右端垂直居中绘制快捷键的圆角键帽。
 fn draw_keycap(app: &App, frame: &mut Frame<'_>, row: Rect, key: &str, clip: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let key_w = frame.measure(Font::ui(app.fonts.ui_small), key);
     let h = 20.0;
     let chip = Rect::new(

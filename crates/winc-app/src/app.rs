@@ -16,6 +16,8 @@ pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
 pub(crate) mod scroll;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+mod selected;
 mod settings;
 pub(crate) mod setup;
 #[cfg(test)]
@@ -65,7 +67,8 @@ pub(crate) use lifecycle::backup::{
     Prepared, prepare_restore, restore_at_launch, restore_prepared,
 };
 pub use lifecycle::closing::{CloseRequest, SaveChoice, SavePrompt};
-pub use lifecycle::notice::{NoticeAction, NoticeGhost, NoticeKind};
+pub(crate) use lifecycle::notice::NoticeHit;
+pub use lifecycle::notice::{Notice, NoticeAction, NoticeKey, NoticeKind};
 pub use lifecycle::title_bar::WindowControl;
 pub(crate) use lifecycle::title_bar::resize_cursor;
 pub(crate) use lifecycle::wallpaper::Layer as WallpaperLayer;
@@ -140,6 +143,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
+    Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
     /// 全局搜索产生了新结果，或已搜索完成。
@@ -164,6 +169,9 @@ pub enum UserEvent {
     /// 需要重新计算布局并重绘。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     TrafficLightsMoved,
+    /// 窗口外观变化后重新摆放红绿灯。
+    #[cfg(target_os = "macos")]
+    RepositionTrafficLights,
     /// 询问是否将应用移到「应用程序」文件夹（见 `crate::macos::install`）；在窗口显示后处理，
     /// 提示框依附于窗口。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -190,6 +198,8 @@ pub enum UserEvent {
     /// X11、Wayland 上系统的深浅色外观变了，交给每个窗口（见 `crate::color_scheme`）。
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     SystemThemeChanged(Theme),
+    /// 后台重新读取了用户主题目录：主题列表和读取中遇到的问题。
+    ThemesLoaded(Box<(Themes, Vec<String>)>),
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MenuCommand(isize),
@@ -311,6 +321,8 @@ pub enum UserEvent {
     RemoteListed,
     /// 后台为目录菜单读好了一个远端目录。
     FolderListed,
+    /// 后台为链接地址的补全读好了一个目录。
+    LinkFolderListed,
     /// 后台启动好了对一个目录的监视，或者没能启动。
     WatcherStarted,
     /// 到远端主机的连接意外中断。
@@ -397,6 +409,8 @@ pub enum UserEvent {
     Wrapped,
     /// 当前文档与剪贴板、已保存的版本的比较已在后台完成。
     Compared,
+    /// 文件树中两个文件的比较已在后台完成。
+    FilesCompared,
     /// 确认框上确认了全部替换；参数为弹出确认框时结果列表中的匹配总数。
     ReplaceAllConfirmed(usize),
 }
@@ -560,6 +574,8 @@ pub enum Hover {
     Preview(winc_editor::PreviewMode),
     /// 标签栏右端「在浏览器中打开」。
     Browser,
+    /// 标签栏右端「运行当前文件」。
+    RunFile,
     /// Markdown 预览里的链接（`MarkdownPreview::links` 的序号）。
     MarkdownLink(usize),
     /// 链接地址补全列表的第几行。
@@ -622,6 +638,8 @@ pub enum Hover {
     Crumb(usize),
     /// 状态栏右侧可点击的一项（缩进、行尾）。
     Status(StatusItem),
+    /// 状态栏中被截短的消息。
+    StatusMessage,
     /// 编辑区顶部钉住的一层，参数是层级。
     Sticky(usize),
     /// 编辑区行号栏：显示可折叠行的箭头。
@@ -634,8 +652,12 @@ pub enum Hover {
     LongLine(usize),
     /// 滚动条的可点击区域。
     Scrollbar(Scrollbar),
-    /// 提示条上的按钮。
-    NoticeButton,
+    /// 提示条，参数是提示的编号。
+    Notice(u64),
+    /// 提示条上的按钮，参数是提示的编号。
+    NoticeButton(u64),
+    /// 提示条上的关闭按钮，参数是提示的编号。
+    NoticeClose(u64),
     /// 冲突卡片上的按钮。
     ConflictButton(ConflictAction),
     /// 差异标签中的可点击目标。
@@ -677,8 +699,10 @@ impl Hover {
                         | StatusItem::Terminal
                         | StatusItem::GitPanel
                         | StatusItem::Remote
+                        | StatusItem::Notices
                         | StatusItem::Settings
                 )
+                | Hover::StatusMessage
                 | Hover::TreeMore
                 | Hover::GitPanel(
                     git::panel::PanelHit::ToEditor
@@ -692,6 +716,7 @@ impl Hover {
                 | Hover::TabList
                 | Hover::Preview(_)
                 | Hover::Browser
+                | Hover::RunFile
                 | Hover::ViewTab(_)
                 | Hover::Outline(OutlineTarget::FoldAll)
                 | Hover::MarkdownToc(preview::markdown::TocTarget::Pin)
@@ -699,12 +724,15 @@ impl Hover {
                 | Hover::MarkdownLinkText(_)
                 | Hover::Search(_)
                 | Hover::Panel(
-                    PanelButton::Tool(_)
+                    PanelButton::OpenFolder
+                        | PanelButton::Tool(_)
                         | PanelButton::Details
                         | PanelButton::Expand
                         | PanelButton::Case
                         | PanelButton::Word
                         | PanelButton::Regex
+                        | PanelButton::Ignored
+                        | PanelButton::OpenOnly
                         | PanelButton::ReplaceAll
                 )
                 | Hover::RowAction(..)
@@ -848,6 +876,8 @@ enum Drag {
     Hex,
     /// 在 Markdown 预览中拖选文字（`App::drag_markdown`）。
     MarkdownText,
+    /// 拖动 Markdown 预览中块的把手，调整块在原文中的先后（`App::drag_markdown_block`）。
+    MarkdownBlock,
     /// 拖动预览中图片的把手调整大小（`App::drag_image_resize`）。
     ImageResize,
     /// 在表格中拖选单元格（`App::drag_table`）。
@@ -909,6 +939,11 @@ enum Drag {
         start_x: f32,
         start_width: f32,
     },
+    /// 拖动并排差异的连接带，记录拖动基准的横坐标和左侧文字区宽度（逻辑像素）。
+    DiffSplit {
+        start_x: f32,
+        start_left: f32,
+    },
     /// 拖动日志列表里作者一列的左边缘：按下时的横坐标、作者一列当时的宽度。
     LogColumn {
         start_x: f32,
@@ -946,6 +981,21 @@ enum Drag {
         unit: diff::SelectUnit,
         origin: (usize, usize),
     },
+}
+
+impl Drag {
+    /// 是否为编辑区中的文本拖动：拖选、按行或列选择、添加选区、拖动文字。
+    fn on_text(self) -> bool {
+        matches!(
+            self,
+            Drag::Select { .. }
+                | Drag::SelectLine { .. }
+                | Drag::Columns { .. }
+                | Drag::ColumnClick { .. }
+                | Drag::AddSelect { .. }
+                | Drag::MoveText { .. }
+        )
+    }
 }
 
 /// 一次鼠标按下的记录，用于识别连击。
@@ -1024,8 +1074,10 @@ pub struct App {
     pub opened_terminal: Option<PathBuf>,
 
     // 外观
+    /// 同一进程内各窗口共享的主题列表。
+    pub(crate) themes: Arc<Themes>,
     /// 当前主题的颜色。
-    pub palette: &'static Palette,
+    pub palette: Arc<Palette>,
     /// 界面字体和等宽字体的字体、字号。
     pub fonts: ViewFonts,
     /// 各字体的行高、基线等尺寸和字符格的宽度（逻辑像素），随字体设置和缩放比例更新。
@@ -1142,8 +1194,8 @@ pub struct App {
     deleted_told: HashSet<DocumentId>,
     /// 自动保存的时机：焦点是否离开编辑区，停止输入后何时保存。
     auto_save_watch: workspace::files::AutoSaveWatch,
-    /// 右上角提示条的状态。
-    pub notice: lifecycle::notice::Notice,
+    /// 右上角的提示栈。
+    pub notices: lifecycle::notice::Notices,
 
     // 窗口和事件循环
     /// 帧的绘制与呈现：渲染器、下一帧的安排和测量。
@@ -1161,6 +1213,18 @@ impl App {
     pub(crate) fn request_redraw(&mut self) {
         self.frame.dirty = true;
         self.fetch_tree();
+    }
+
+    /// 测试用：本帧是否有重绘请求。
+    #[cfg(test)]
+    pub(crate) fn frame_dirty(&self) -> bool {
+        self.frame.dirty
+    }
+
+    /// 测试用：清除重绘请求，便于观察后续操作是否再次请求。
+    #[cfg(test)]
+    pub(crate) fn clear_frame_dirty(&mut self) {
+        self.frame.dirty = false;
     }
 
     /// 在后台线程上执行 `job`，完成后发送事件 `done` 唤醒界面线程处理结果（[`App::finished`]）。
@@ -1256,6 +1320,7 @@ impl App {
             UserEvent::RemoteConnected => self.poll_remote(),
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),
+            UserEvent::LinkFolderListed => self.poll_link_folders(),
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),
@@ -1275,6 +1340,7 @@ impl App {
             UserEvent::Replaced => self.poll_replace_all(),
             UserEvent::Wrapped => self.poll_wraps(),
             UserEvent::Compared => self.poll_compares(),
+            UserEvent::FilesCompared => self.poll_file_compares(),
             other => debug_assert!(false, "{other:?} 不是后台任务做完的事件"),
         }
     }
@@ -1363,6 +1429,7 @@ impl App {
         self.cancel_tree_drag();
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();
+        self.cancel_markdown_block_drag();
         self.pointer.drag = Drag::None;
         self.pointer.close_pressed = None;
         self.pointer.control_pressed = None;
@@ -1375,21 +1442,20 @@ impl App {
 
     /// 在每帧绘制之前推进搜索：继续搜索一个时间片；等待中的跳转已有结果时执行跳转，并按
     /// 搜索结果过滤行。
-    fn advance_search(&mut self) {
+    pub(in crate::app) fn advance_search(&mut self) {
         // 查找条关闭时也可能有等待中的跳转：⌘G、F3 在大文件中一个时间片内没有搜到下一处；
         // Vim 层的查找在查找条关闭时同样高亮匹配。
         let searching =
             self.bars.find.open || self.bars.find.pending_jump.is_some() || self.vim_highlights();
         if searching && let Some((id, _)) = self.update_diff_find() {
-            // 记录的跳转只对当时的文档有效，切换标签后作废。
-            match self.bars.find.pending_jump {
-                Some((pending, pos, backwards)) if pending == id => {
-                    self.jump_to_match(pos, backwards);
-                }
-                Some(_) => self.bars.find.pending_jump = None,
-                None => {}
-            }
+            self.advance_find_jump(id);
             self.apply_line_filter();
+            self.follow_find_viewport();
+            return;
+        }
+        if searching && self.advance_editable_diff_find() {
+            self.apply_line_filter();
+            self.follow_find_viewport();
             return;
         }
         // 焦点在预览上时查找预览的文字。
@@ -1403,19 +1469,15 @@ impl App {
             Some(doc) if searching => {
                 self.bars.search.update(doc);
 
-                // 记录的跳转只对当时的文档有效，切换标签后作废。
-                match self.bars.find.pending_jump {
-                    Some((id, pos, backwards)) if id == doc.id => {
-                        self.jump_to_match(pos, backwards);
-                    }
-                    Some(_) => self.bars.find.pending_jump = None,
-                    None => {}
-                }
+                self.advance_find_jump(doc.id);
             }
             // 标签全部关闭时，等待中的跳转作废；否则会一直按「尚未搜完」处理，每帧都继续绘制。
             None => self.bars.find.pending_jump = None,
             Some(_) => {}
         }
         self.apply_line_filter();
+        if searching {
+            self.follow_find_viewport();
+        }
     }
 }

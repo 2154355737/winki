@@ -990,10 +990,10 @@ fn bells_and_notifications_reach_the_user() {
             body: "完成".into(),
         },
     );
-    assert_eq!(app.notice.text.as_deref(), Some("构建：完成"));
+    assert_eq!(app.notices.text(), Some("构建：完成"));
 
     // 窗口不在前台：回到窗口时再提示。
-    app.notice.text = None;
+    app.notices.clear();
     app.window.focused = false;
     event(
         &mut app,
@@ -1003,9 +1003,9 @@ fn bells_and_notifications_reach_the_user() {
             body: "测试通过".into(),
         },
     );
-    assert_eq!(app.notice.text, None);
+    assert!(app.notices.is_empty());
     app.terminal_window_focused();
-    assert_eq!(app.notice.text.as_deref(), Some("测试通过"));
+    assert_eq!(app.notices.text(), Some("测试通过"));
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1045,7 +1045,7 @@ fn notices_and_cards_stay_in_the_maximized_terminal() {
     assert_eq!((area.x, area.right()), (content.x, content.right()));
     assert!(area.y > content.y && area.bottom() == content.bottom());
     let (card, buttons) = app.hits.conflict_card.clone().unwrap();
-    let notice = app.hits.notice_card.unwrap();
+    let notice = app.hits.notices[0].card;
     for rect in [card, notice] {
         assert!(
             rect.x > area.x && rect.right() < area.right() && rect.y > area.y,

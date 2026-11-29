@@ -35,7 +35,7 @@ const COVER_FADE: f32 = 20.0;
 /// 名字和快捷键。有未提交的改动时「提交」那一段右上角是一个强调色的小圆点。
 /// 侧栏收起、动画途中超出侧栏的部分不绘制。
 pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
-    let p = app.palette;
+    let p = &*app.palette;
     let clip = app.layout.sidebar;
     let tabs = app.sidebar_tabs();
     let (Some(first), Some(last)) = (tabs.first(), tabs.last()) else {
@@ -137,6 +137,15 @@ fn draw_change_dot(frame: &mut Frame<'_>, p: &Palette, button: Rect, ring: Color
 
 /// 绘制全局搜索面板，返回有焦点的输入框的光标矩形（供输入法候选框定位）。
 pub(super) fn draw_panel(app: &mut App, frame: &mut Frame<'_>) -> Option<Rect> {
+    if app.editor.workspace.is_none() {
+        let panel = app.panel_rect();
+        let top = app.layout.sidebar_header.bottom();
+        let area = Rect::new(panel.x, top, panel.w, (panel.bottom() - top).max(0.0));
+        let hovered = app.pointer.hover == Hover::Panel(PanelButton::OpenFolder);
+        app.hits.search_open_folder =
+            no_folder::draw_open_folder(app, frame, (area, sidebar_span(app)), hovered);
+        return None;
+    }
     app.sync_result_rows();
     // 查找、替换输入框随内容长高：先按框的宽度折好行（宽度和高度无关），框的高度按行数定，
     // 绘制时继续使用折好的行。
@@ -183,7 +192,7 @@ pub(super) fn draw_panel(app: &mut App, frame: &mut Frame<'_>) -> Option<Rect> {
 
 /// 绘制面板第一行右端的工具按钮（左边是共用的项目和分支）。
 fn draw_panel_header(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
-    let p = app.palette;
+    let p = &*app.palette;
     let header = parts.header;
 
     let has_results = !app.panels.global.engine.results.is_empty();
@@ -233,7 +242,7 @@ fn draw_panel_inputs(
     [query, replace, include, exclude]: &mut [TextField; 4],
     (query_wrap, replace_wrap): (AreaWrap, AreaWrap),
 ) -> Option<Rect> {
-    let p = app.palette;
+    let p = &*app.palette;
     let g = &app.panels.global;
     let panel = app.panel_rect();
     let hovered = |button| app.pointer.hover == Hover::Panel(button);
@@ -298,6 +307,7 @@ fn draw_panel_inputs(
     let button = parts.details;
     let active = g.details_open
         || g.include_ignored
+        || g.open_only
         || !g.include.text().is_empty()
         || !g.exclude.text().is_empty();
     draw_button(
@@ -380,11 +390,12 @@ fn draw_panel_inputs(
                     draw_field_box(app, frame, rect, focused, error);
                     let title_x = rect.x - 8.0 + PANEL_LEFT;
                     let end = ui_text_small(frame, app, title_x, rect, title, p.text_muted, rect);
-                    // 「排除」的右端让给「也搜索被忽略的文件」开关。
+                    // 两个输入框的右端各让给一个开关：「仅在打开的文件中搜索」「也搜索被忽略的
+                    // 文件」。
                     let right = if focus == Focus::GlobalExclude {
                         parts.ignored_toggle.x - 2.0
                     } else {
-                        rect.right() - 6.0
+                        parts.open_toggle.x - 2.0
                     };
                     let area = Rect::new(end + 8.0, rect.y, (right - end - 8.0).max(0.0), rect.h);
                     let c = draw_bar_field(app, frame, area, field, placeholder, focused);
@@ -395,6 +406,11 @@ fn draw_panel_inputs(
                 draw_button(frame, p, button, panel, hovered(PanelButton::Ignored), on);
                 let color = if on { p.accent } else { p.text_muted };
                 icons::ignored_files(frame, center(button), color, panel);
+                let button = parts.open_toggle;
+                let on = g.open_only;
+                draw_button(frame, p, button, panel, hovered(PanelButton::OpenOnly), on);
+                let color = if on { p.accent } else { p.text_muted };
+                icons::open_files(frame, center(button), color, panel);
                 caret
             })
         });
@@ -419,7 +435,7 @@ fn draw_summary(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
     if parts.summary.h <= 0.0 {
         return;
     }
-    let p = app.palette;
+    let p = &*app.palette;
     let g = &app.panels.global;
     let engine = &g.engine;
     let row = parts.summary;
@@ -485,10 +501,10 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
             frame,
             (area, sidebar_span(app)),
             t!("workspace-search-no-results"),
-            Some(if app.panels.global.include_ignored {
-                t!("workspace-search-no-results-hint")
-            } else {
-                t!("workspace-search-no-results-hint-ignored")
+            Some(match &app.panels.global {
+                g if g.open_only => t!("workspace-search-no-results-hint-open"),
+                g if g.include_ignored => t!("workspace-search-no-results-hint"),
+                _ => t!("workspace-search-no-results-hint-ignored"),
             }),
         );
         return;
@@ -586,7 +602,7 @@ fn draw_result_row(
     kind: ResultRow,
     row: Rect,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let area = cx.area;
     let is_selected = cx.selected == Some(kind);
     let hovered = index.is_some_and(
@@ -688,7 +704,7 @@ fn draw_file_row(
     f: usize,
     (end, moved): (&RowEnd, Option<(Option<Rect>, Rect)>),
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let file = &app.panels.global.engine.results[f];
     let collapsed = app.panels.global.collapsed.contains(&file.path);
     let cy = icon_center_y(app, row, app.fonts.ui);
@@ -750,7 +766,7 @@ fn draw_match_row(
     end: &RowEnd,
     replacing: bool,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let found = &app.panels.global.engine.results[f].matches[m];
     // 右端的行号（不用打开就知道在哪一行）在定宽的一栏里右对齐，末位和文件行匹配数的末位
     // 对齐；文本让出整栏，行号几位都不影响文本。
@@ -956,6 +972,16 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             };
             Some((rect, label))
         }
+        Hover::Status(item @ crate::app::StatusItem::Notices) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            let label = with_key(
+                t!("workspace-tip-missed-notices"),
+                Some(Action::RecentNotices),
+            );
+            Some((rect, label))
+        }
+        // 状态栏中被截短的消息：提示全文。
+        Hover::StatusMessage => Some((app.hits.status_message?, app.status_text()?.into_owned())),
         Hover::Status(item @ crate::app::StatusItem::Terminal) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let label = if app.terminal.open {
@@ -1409,6 +1435,10 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::Panel(PanelButton::Ignored) => Some((
             app.panel_parts().ignored_toggle,
             t!("workspace-search-include-ignored").to_owned(),
+        )),
+        Hover::Panel(PanelButton::OpenOnly) => Some((
+            app.panel_parts().open_toggle,
+            t!("workspace-search-open-only").to_owned(),
         )),
         Hover::Panel(PanelButton::Details) => {
             let label = if app.panels.global.details_open {

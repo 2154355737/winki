@@ -159,8 +159,13 @@ pub fn without_local_only(menu: Vec<MenuEntry>, terminal: bool, mounted: bool) -
 ///
 /// `kind` 是右键点中的那一项的类型，`None` 表示空白处（根目录）：根目录不能改名、删除，
 /// 也没有相对路径。「在目录中查找」只对目录和根目录出现。`remote` 表示这一项在远端主机上，
-/// 此时可以下载到本机。
-pub fn tree_menu(kind: Option<EntryKind>, can_paste: bool, remote: bool) -> Vec<MenuEntry> {
+/// 此时可以下载到本机；`image` 表示这一项是图片文件，此时可以复制图片。
+pub fn tree_menu(
+    kind: Option<EntryKind>,
+    can_paste: bool,
+    remote: bool,
+    image: bool,
+) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
 
@@ -174,6 +179,9 @@ pub fn tree_menu(kind: Option<EntryKind>, can_paste: bool, remote: bool) -> Vec<
     if kind.is_some() {
         menu.extend([Item(Cut, true), Item(Copy, true)]);
     }
+    if image && kind == Some(EntryKind::File) {
+        menu.push(Item(CopyImage, true));
+    }
     menu.push(Item(Paste, can_paste));
     if remote && kind.is_some() {
         menu.push(Item(Download, true));
@@ -181,11 +189,29 @@ pub fn tree_menu(kind: Option<EntryKind>, can_paste: bool, remote: bool) -> Vec<
     menu.push(Separator);
     menu.push(Item(CopyPath, true));
     if kind.is_some() {
-        menu.push(Item(CopyRelativePath, true));
+        menu.extend([Item(CopyRelativePath, true), Item(CopyFileName, true)]);
         if kind == Some(EntryKind::File) {
             menu.push(Item(CopyAsPrompt, true));
         }
         menu.extend([Separator, Item(Rename, true), Item(Delete, true)]);
+    }
+    menu
+}
+
+/// 返回提交视图中仓库标题行的菜单项，同文件树中目录的这几项：在文件管理器中显示、在终端中
+/// 打开、复制路径，以及 `relative`（仓库不是打开的目录本身，有相对路径）时的复制相对路径。
+pub fn repository_menu(relative: bool) -> Vec<MenuEntry> {
+    use MenuCommand::*;
+    use MenuEntry::{Item, Separator};
+
+    let mut menu = vec![
+        Item(Reveal, true),
+        Item(OpenInTerminal, true),
+        Separator,
+        Item(CopyPath, true),
+    ];
+    if relative {
+        menu.push(Item(CopyRelativePath, true));
     }
     menu
 }
@@ -212,6 +238,7 @@ pub fn tree_selection_menu(files: usize, remote: bool) -> Vec<MenuEntry> {
         Separator,
         Item(CopyPath, true),
         Item(CopyRelativePath, true),
+        Item(CopyFileName, true),
     ]);
     if files > 0 {
         menu.push(Item(CopyAsPrompt, true));
@@ -252,6 +279,7 @@ pub fn tab_menu(
         Separator,
         Item(CopyPath, has_path),
         Item(CopyRelativePath, in_workspace),
+        Item(CopyFileName, has_path),
         Separator,
         Item(Reveal, has_path),
         Item(RevealInTree, in_workspace),
@@ -395,7 +423,7 @@ fn ref_submenus(
 }
 
 /// 日志详情里一个改动文件的右键菜单：显示这次的差异、打开工作区里的文件、显示文件历史，
-/// 在文件树、文件管理器中显示，复制路径。
+/// 在文件树、文件管理器中显示，复制路径、相对路径和文件名。
 ///
 /// `exists` 为 `false`（文件已不在磁盘上）时，打开、定位的几项灰显。`in_workspace` 表示
 /// 文件在打开的目录里。
@@ -414,6 +442,7 @@ pub fn log_file_menu(exists: bool, in_workspace: bool) -> Vec<MenuEntry> {
         Separator,
         Item(CopyPath, true),
         Item(CopyRelativePath, in_workspace),
+        Item(CopyFileName, true),
     ]
 }
 
@@ -438,7 +467,7 @@ pub fn form_base_menu(branches: &[winc_editor::git::Branch]) -> Vec<MenuEntry> {
 }
 
 /// 返回提交视图里一个文件的菜单项：显示差异、打开文件，回滚、储藏、加入 `.gitignore`，在文件
-/// 树中显示、在文件管理器中显示，复制路径。
+/// 树中显示、在文件管理器中显示，复制路径、相对路径和文件名。
 ///
 /// `exists` 表示文件还在磁盘上，删掉的文件不能打开、不能在文件管理器中显示；`in_workspace`
 /// 表示它在打开的目录里。`ignore` 是可以加入 `.gitignore` 的各种范围，只有未跟踪的文件才有；
@@ -469,12 +498,13 @@ pub fn commit_file_menu(
         Separator,
         Item(CopyPath, true),
         Item(CopyRelativePath, in_workspace),
+        Item(CopyFileName, true),
     ]);
     menu
 }
 
 /// 返回提交视图里选中了多个文件、右键点在其中一个上时的菜单项：打开（`any_exists`：有还在
-/// 磁盘上的）、暂存、取消暂存、回滚、储藏、复制路径、复制相对路径，都作用于选中的各个文件。
+/// 磁盘上的）、暂存、取消暂存、回滚、储藏、复制路径、相对路径和文件名，都作用于选中的各个文件。
 pub fn commit_selection_menu(any_exists: bool) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
@@ -490,16 +520,18 @@ pub fn commit_selection_menu(any_exists: bool) -> Vec<MenuEntry> {
         Separator,
         Item(CopyPath, true),
         Item(CopyRelativePath, true),
+        Item(CopyFileName, true),
     ]
 }
 
-/// 返回全局搜索结果里一行的菜单项：打开（目录行没有）；目录、文件行是复制路径、复制相对路径、
+/// 返回全局搜索结果里一行的菜单项：打开（目录行没有）；目录、文件行是复制路径、相对路径、文件名和
 /// 在文件树中显示，匹配行是复制这一行的文字；最后是替换（`replace`：替换输入展开着）和从结果中
 /// 移除。
 ///
-/// `file` 表示右键点着的是目录或文件行，`dir` 表示是目录行（以树形显示时）。结果都来自打开的
-/// 目录，因此相对路径、在文件树中显示总是可用。
-pub fn search_result_menu(file: bool, dir: bool, replace: bool) -> Vec<MenuEntry> {
+/// `row` 是（`file`，`dir`，`named`）：`file` 表示右键点着的是目录或文件行，`dir` 表示是目录行
+/// （以树形显示时），`named` 表示这一行有路径（未命名文档的文件行没有，不列出与路径有关的项）。
+/// 有路径的结果都来自打开的文件，相对路径、在文件树中显示总是可用。
+pub fn search_result_menu((file, dir, named): (bool, bool, bool), replace: bool) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
 
@@ -507,17 +539,18 @@ pub fn search_result_menu(file: bool, dir: bool, replace: bool) -> Vec<MenuEntry
     if !dir {
         menu.extend([Item(OpenFiles, true), Separator]);
     }
-    if file {
-        menu.extend([
+    match (file, named) {
+        (true, true) => menu.extend([
             Item(CopyPath, true),
             Item(CopyRelativePath, true),
+            Item(CopyFileName, true),
             Separator,
             Item(RevealInTree, true),
-        ]);
-    } else {
-        menu.push(Item(Copy, true));
+            Separator,
+        ]),
+        (true, false) => {}
+        (false, _) => menu.extend([Item(Copy, true), Separator]),
     }
-    menu.push(Separator);
     if replace {
         menu.push(Item(ReplaceResult(file), true));
     }

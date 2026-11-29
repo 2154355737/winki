@@ -214,7 +214,20 @@ pub fn gear(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect)
 
 /// 运行（三角形），约 9×11。
 pub fn play(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
-    draw(frame, Icon::Play, center, 13.0, RING_STROKE, color, clip);
+    play_scaled(frame, center, 1.0, color, clip);
+}
+
+/// 同 [`play`]，图形按比例 `k` 缩放，线宽不变；出现、消失的动画中 `k` 逐渐变化。
+pub fn play_scaled(frame: &mut Frame<'_>, center: (f32, f32), k: f32, color: Color, clip: Rect) {
+    draw(
+        frame,
+        Icon::Play,
+        center,
+        13.0 * k,
+        RING_STROKE,
+        color,
+        clip,
+    );
 }
 
 /// 停止（方形），10×10。

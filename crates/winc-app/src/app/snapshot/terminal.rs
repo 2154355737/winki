@@ -2,6 +2,7 @@
 //! 选字和复制、查找、绘制结果，以及（手动运行的）连上真实的辅助进程执行命令。
 
 mod blocks;
+mod cursor;
 mod editor;
 mod find;
 mod groups;
@@ -206,6 +207,23 @@ fn the_terminal_has_its_own_font_size_and_zoom() {
     assert_eq!(app.fonts.terminal, code);
 
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn clicking_the_empty_welcome_area_returns_focus_to_the_editor() {
+    use_vscode_keys();
+    let mut app = blank_app(false);
+    show_terminal(&mut app, "$ ");
+    paint(&mut app);
+
+    assert!(app.editor.active.is_none());
+    assert_eq!(app.focus, Focus::Terminal);
+
+    let editor = app.layout.editor;
+    click(&mut app, (editor.x + 40.0, editor.y + editor.h / 2.0));
+    assert_eq!(app.focus, Focus::Editor);
+    assert!(press(&mut app, &["cmd"], Char(',')));
+    assert!(app.settings.open);
 }
 
 #[test]

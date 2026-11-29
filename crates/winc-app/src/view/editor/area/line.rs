@@ -136,12 +136,17 @@ impl Screen<'_> {
             prefix: std::cell::OnceCell::new(),
         };
 
-        self.draw_number(frame, &row, number);
+        let line_numbers = self.app.line_numbers_shown();
+        if line_numbers {
+            self.draw_number(frame, &row, number);
+        }
         self.draw_change_marks(frame, &row);
         self.draw_blame(frame, &row);
-        self.draw_bookmark(frame, &row);
-        self.draw_http_run(frame, &row, http_hits);
-        self.draw_fold_arrow(frame, &row);
+        if line_numbers {
+            self.draw_bookmark(frame, &row);
+            self.draw_http_run(frame, &row, http_hits);
+            self.draw_fold_arrow(frame, &row);
+        }
         self.draw_guides(frame, &row, guide_indent);
         self.draw_marks(frame, &row);
 
@@ -248,7 +253,7 @@ impl Screen<'_> {
                 .active_guide
                 .as_ref()
                 .is_some_and(|(at, lines)| *at == level && lines.contains(&row.line));
-            let p = self.app.palette;
+            let p = &*self.app.palette;
             let color = if active {
                 p.indent_guide_active
             } else {
@@ -260,7 +265,7 @@ impl Screen<'_> {
 
     /// 绘制查找结果、光标所在词的其他出现和配对的括号。
     fn draw_marks(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
-        let (app, p, lh, text_rect) = (self.app, self.app.palette, self.lh, self.text_rect);
+        let (app, p, lh, text_rect) = (self.app, &*self.app.palette, self.lh, self.text_rect);
         let (line_start, line_end) = (row.line_start, row.line_end);
         let shown = row.shown_cols();
         if self.show_matches {
@@ -273,6 +278,9 @@ impl Screen<'_> {
                 line_start + shown.end
             };
             for &(start, end) in app.bars.search.matches_in(line_start + shown.start, to) {
+                if start == end && start > line_start + shown.end {
+                    continue;
+                }
                 let color = if current == Some((start, end)) {
                     p.search_current
                 } else {
@@ -483,7 +491,7 @@ impl Screen<'_> {
         cells: usize,
         (folded_hits, long_hits): (&mut LineHits, &mut LineHits),
     ) {
-        let (app, p, text_rect) = (self.app, self.app.palette, self.text_rect);
+        let (app, p, text_rect) = (self.app, &*self.app.palette, self.text_rect);
         let origin_x = row.x0;
         // 最后一段的 y 坐标和基线。
         let tail_y = row.y + (row.breaks.rows() - 1) as f32 * self.lh;

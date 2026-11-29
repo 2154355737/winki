@@ -27,6 +27,7 @@ pub enum Action {
     ExportSettings,
     ImportSettings,
     ReleaseNotes,
+    RecentNotices,
     KeyboardShortcuts,
     RecordKeys,
 
@@ -75,6 +76,8 @@ pub enum Action {
     CloseWindow,
     CopyPath,
     CopyRelativePath,
+    /// 复制当前文件（焦点在文件树、搜索结果时为选中的那一项）的文件名。
+    CopyFileName,
     CopyReference,
     CopyAbsoluteReference,
     RevealInFinder,
@@ -269,6 +272,8 @@ pub enum Action {
     ZoomIn,
     ZoomOut,
     ResetZoom,
+    /// 进入或退出窗口全屏。
+    ToggleFullScreen,
     ThemeAuto,
     ThemeLight,
     ThemeDark,
@@ -368,6 +373,8 @@ pub enum Action {
     EnableTerminal,
     /// 运行当前选中的配置；运行中时重新运行。
     RunConfiguration,
+    /// 在终端中运行当前标签的文件（见 `App::run_active_file`）。
+    RunCurrentFile,
     /// 停止当前选中的配置。
     StopConfiguration,
     /// 打开运行配置文件。
@@ -491,6 +498,7 @@ impl Action {
             ExportSettings => t!("cmd-export-settings"),
             ImportSettings => t!("cmd-import-settings"),
             ReleaseNotes => t!("cmd-release-notes"),
+            RecentNotices => t!("cmd-recent-notices"),
             KeyboardShortcuts => t!("cmd-keyboard-shortcuts"),
             RecordKeys => t!("cmd-record-keys"),
             NewFile => t!("cmd-new-file"),
@@ -533,6 +541,7 @@ impl Action {
             CloseWindow => t!("cmd-close-window"),
             CopyPath => t!("cmd-copy-path"),
             CopyRelativePath => t!("cmd-copy-relative-path"),
+            CopyFileName => t!("cmd-copy-file-name"),
             CopyReference => t!("cmd-copy-reference"),
             CopyAbsoluteReference => t!("cmd-copy-absolute-reference"),
             RevealInFinder => crate::system::reveal_label(),
@@ -694,6 +703,7 @@ impl Action {
             ZoomIn => t!("cmd-zoom-in"),
             ZoomOut => t!("cmd-zoom-out"),
             ResetZoom => t!("cmd-reset-zoom"),
+            ToggleFullScreen => t!("cmd-toggle-full-screen"),
             ThemeAuto => t!("cmd-theme-auto"),
             ThemeLight => t!("cmd-theme-light"),
             ThemeDark => t!("cmd-theme-dark"),
@@ -750,6 +760,7 @@ impl Action {
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
+            RunCurrentFile => t!("cmd-run-current-file"),
             SendHttpRequest => t!("cmd-send-http-request"),
             StopConfiguration => t!("cmd-stop-configuration"),
             EditRunConfigurations => t!("cmd-edit-run-configurations"),
@@ -828,6 +839,7 @@ impl Action {
             | ExportSettings
             | ImportSettings
             | ReleaseNotes
+            | RecentNotices
             | KeyboardShortcuts
             | RecordKeys
             | InstallShellCommand
@@ -837,7 +849,7 @@ impl Action {
             | CloseAllTabs | ReopenClosed | NextTab | PreviousTab | FocusTab1 | FocusTab2
             | FocusTab3 | FocusTab4 | FocusTab5 | FocusTab6 | FocusTab7 | FocusTab8 | FocusTab9
             | SwitchTab | SwitchTabBack | CloseFolder | CloseWindow | CopyPath
-            | CopyRelativePath | RevealInFinder | CopyActivePath | CopyKeyPath
+            | CopyRelativePath | CopyFileName | RevealInFinder | CopyActivePath | CopyKeyPath
             | RevealActiveFile | RevealActiveInTree | OpenInTerminal | Quit => Group::File,
             NewWindow | OpenRecent | CopyReference | CopyAbsoluteReference => Group::File,
             Undo
@@ -971,6 +983,7 @@ impl Action {
             | ZoomIn
             | ZoomOut
             | ResetZoom
+            | ToggleFullScreen
             | ThemeAuto
             | ThemeLight
             | ThemeDark
@@ -1030,6 +1043,7 @@ impl Action {
             | ToggleTerminalPanel
             | EnableTerminal
             | RunConfiguration
+            | RunCurrentFile
             | StopConfiguration
             | EditRunConfigurations
             | SendHttpRequest
@@ -1246,6 +1260,7 @@ impl Action {
             Action::ToggleTerminal
             | Action::ToggleTerminalPanel
             | Action::RunConfiguration
+            | Action::RunCurrentFile
             | Action::StopConfiguration
             | Action::EditRunConfigurations
             | Action::ClearTerminal

@@ -1,6 +1,6 @@
 //! 全屏查看 mermaid 图的绘制。
 //!
-//! 图覆盖编辑区（分栏时包括右侧的预览）并居中显示。每个缩放倍数都重新排版而不是缩放位图，
+//! 图覆盖编辑区（分栏时包括预览）并居中显示。每个缩放倍数都重新排版而不是缩放位图，
 //! 文字和线条在任何倍数下都保持清晰。右上角是缩放和关闭的工具栏；交互见
 //! `app::preview::markdown`。
 
@@ -32,16 +32,13 @@ const MARGIN: f32 = INSET + BUTTON + PAD * 2.0;
 /// 距离，不再提高可读性。
 const FIT_MAX: f32 = 2.0;
 
-/// 返回全屏查看的查看区域：编辑区，分栏时包括右侧的预览。
+/// 返回全屏查看的查看区域：编辑区，分栏时包括预览。
 fn view_area(app: &App) -> Rect {
     let l = app.layout;
     if l.split.w > 0.0 {
-        Rect::new(
-            l.editor.x,
-            l.editor.y,
-            l.split.right() - l.editor.x,
-            l.editor.h,
-        )
+        let left = l.editor.x.min(l.split.x);
+        let right = l.editor.right().max(l.split.right());
+        Rect::new(left, l.editor.y, right - left, l.editor.h)
     } else {
         l.editor
     }
@@ -59,7 +56,8 @@ pub(in crate::view) fn draw_diagram_view(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
     let area = view_area(app);
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     frame.surface(area, p.editor_bg);
 
     let base = body_size(app);
@@ -87,7 +85,7 @@ fn lay_out(
     base: f32,
     area: Rect,
 ) -> DiagramView {
-    let p = app.palette;
+    let p = &*app.palette;
     let room = (
         (area.w - MARGIN * 2.0).max(1.0),
         (area.h - MARGIN * 2.0).max(1.0),
@@ -152,7 +150,7 @@ fn lay_diagram(
     narrow: bool,
     base: f32,
 ) -> Option<(Vec<Item>, f32, f32)> {
-    let p = app.palette;
+    let p = &*app.palette;
     let images = HashMap::new();
     let toggled = HashSet::new();
     let mut memo = Memo::default();

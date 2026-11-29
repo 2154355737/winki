@@ -58,6 +58,8 @@ impl App {
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         if let Some(window) = &self.window.handle {
             window.set_theme(forced_theme(&choice));
+            #[cfg(target_os = "macos")]
+            self.defer_traffic_lights();
         }
 
         let current = if self.palette.dark {
@@ -84,33 +86,48 @@ impl App {
 
     /// 系统的外观变成了 `theme`：没有固定主题且深浅不同时跟随。
     pub(crate) fn system_theme_changed(&mut self, theme: Theme) {
+        #[cfg(target_os = "macos")]
+        self.defer_traffic_lights();
         if forced_theme(&self.theme_choice).is_none() && self.palette.dark != (theme == Theme::Dark)
         {
             self.set_theme(theme);
         }
     }
 
-    /// 深色（`dark`）或浅色外观时用的主题在列表（[`crate::theme::themes`]）里的位置。
+    /// `AppKit` 可能在外观通知返回后重设标题栏高度，下一轮事件再摆放按钮。
+    #[cfg(target_os = "macos")]
+    fn defer_traffic_lights(&self) {
+        if let Some(proxy) = &self.link.proxy {
+            let _ = proxy.send_event(UserEvent::RepositionTrafficLights);
+        }
+    }
+
+    /// 深色（`dark`）或浅色外观时用的主题在列表中的位置。
     pub(crate) fn theme_slot(&self, dark: bool) -> usize {
-        let id = if dark {
-            &self.config.dark_theme
-        } else {
-            &self.config.light_theme
-        };
-        crate::theme::theme_index(dark, id.as_deref())
+        configured_theme_slot(&self.config, &self.themes, dark)
     }
 
     /// 深色（`dark`）或浅色外观时用的主题。
-    pub(crate) fn theme_palette(&self, dark: bool) -> &'static Palette {
-        crate::theme::themes(dark)[self.theme_slot(dark)].palette
+    pub(crate) fn theme_palette(&self, dark: bool) -> Arc<Palette> {
+        Arc::clone(&self.themes.list(dark)[self.theme_slot(dark)].palette)
     }
 
-    /// 切到 `theme`：换成对应的主题，终端跟着换配色，并重新摆放标题栏按钮。
+    /// 切到 `theme` 对应的主题，终端跟着换配色。
     pub(in crate::app) fn set_theme(&mut self, theme: Theme) {
-        self.palette = self.theme_palette(theme == Theme::Dark);
+        let palette = self.theme_palette(theme == Theme::Dark);
+        self.set_theme_palette(palette);
+    }
+
+    fn set_theme_palette(&mut self, palette: Arc<Palette>) {
+        self.palette = palette;
         // 系统标题栏的深浅。
         #[cfg(all(unix, not(target_os = "macos")))]
         if let Some(window) = &self.window.handle {
+            let theme = if self.palette.dark {
+                Theme::Dark
+            } else {
+                Theme::Light
+            };
             window.set_theme(Some(theme));
         }
         self.terminal_theme_changed();
@@ -119,8 +136,39 @@ impl App {
             renderer.set_background(self.palette.frame_bg);
         }
 
-        self.place_traffic_lights();
         self.request_redraw();
+    }
+
+    /// 替换共享主题列表，清除指向旧列表的界面状态并更新当前配色。
+    pub(crate) fn reload_themes(&mut self, themes: Arc<Themes>) {
+        use crate::app::input::context_menu::MenuTarget;
+
+        self.themes = themes;
+        if matches!(self.settings.hover, Some(SettingsPart::NamedTheme(..))) {
+            self.settings.hover = None;
+        }
+        if self.settings.open {
+            let (_, max) = self.settings_scroll_area();
+            self.settings.scroll = self.settings.scroll.min(max);
+        }
+        self.settings.cache = None;
+        self.settings.scroll_base = None;
+        if self.overlays.context_menu.as_ref().is_some_and(|menu| {
+            matches!(
+                menu.target,
+                MenuTarget::NamedTheme(_) | MenuTarget::ThemeFile(..)
+            )
+        }) {
+            self.dismiss_popup();
+            self.overlays.context_menu = None;
+            self.overlays.menu_button = None;
+        }
+        let palette = self.theme_palette(self.palette.dark);
+        if self.palette != palette {
+            self.set_theme_palette(palette);
+        } else {
+            self.request_redraw();
+        }
     }
 
     /// 按配置重新加载字体并刷新度量。
@@ -274,4 +322,14 @@ pub(in crate::app) fn forced_theme(choice: &ThemeChoice) -> Option<Theme> {
             _ => None,
         },
     }
+}
+
+/// 返回配置中指定的主题在对应外观列表中的位置。
+pub(super) fn configured_theme_slot(config: &Config, themes: &Themes, dark: bool) -> usize {
+    let id = if dark {
+        &config.dark_theme
+    } else {
+        &config.light_theme
+    };
+    themes.index(dark, id.as_deref())
 }

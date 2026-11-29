@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 
 use winc_i18n::t;
-use winc_syntax::{LineState, TokenKind, highlight_line};
+use winc_syntax::{LineState, TokenKind, highlight_text};
 
 use super::*;
 use crate::app::editor::definition::{Place, Places, PlacesKind};
@@ -126,7 +126,7 @@ fn slid(rect: Rect, above: bool, away: f32) -> Rect {
 
 /// 绘制位置浮窗的内容（标题行、分隔线、结果列表和底栏），返回筛选文字的光标矩形。
 fn draw_places(app: &App, frame: &mut Frame<'_>, rect: Rect, view: &PlacesView) -> Option<Rect> {
-    let p = app.palette;
+    let p = &*app.palette;
     let parts = PickerParts::places(rect);
     draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
 
@@ -175,7 +175,7 @@ fn draw_header(
     parts: &PickerParts,
     view: &PlacesView,
 ) -> Option<Rect> {
-    let (p, bar, places) = (app.palette, parts.bar, view.places);
+    let (p, bar, places) = (&*app.palette, parts.bar, view.places);
 
     // 数量按用法计（同一行的几处合并成一项，但都算上）；筛选时显示「剩下的 / 全部」。
     let weight = |place: &Place| place.marks.len().max(1);
@@ -247,7 +247,7 @@ pub(in crate::view) fn draw_rows(
     parts: &PickerParts,
     view: &PlacesView,
 ) {
-    let (p, list, scroll) = (app.palette, parts.list, drawn_scroll(view.scroll));
+    let (p, list, scroll) = (&*app.palette, parts.list, drawn_scroll(view.scroll));
     let rows: Vec<(usize, &Place)> = parts
         .visible(scroll, view.hits.len())
         .filter_map(|i| Some((i, view.places.items.get(*view.hits.get(i)?)?)))
@@ -353,11 +353,11 @@ pub(in crate::view) fn draw_code_from(
 ) -> LineState {
     let chars: Vec<char> = place.preview.chars().collect();
     let mut tokens = Vec::new();
-    let next = highlight_line(language, &chars, state, &mut tokens);
+    let next = highlight_text(language, &place.preview, state, &mut tokens);
     if area.w <= 0.0 {
         return next;
     }
-    let p = app.palette;
+    let p = &*app.palette;
 
     let cell = app.metrics.cell;
     let fit = (area.w / cell).floor() as usize;

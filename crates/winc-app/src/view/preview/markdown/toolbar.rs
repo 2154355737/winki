@@ -61,7 +61,7 @@ pub(in crate::view) fn draw_selection_toolbar(app: &mut App, frame: &mut Frame<'
         return;
     }
     let card = Rect::new(x, y.round(), w, h);
-    let p = app.palette;
+    let p = &*app.palette;
     crate::view::draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
     let active = app.active_tools();
     let mut x = card.x + GAP;

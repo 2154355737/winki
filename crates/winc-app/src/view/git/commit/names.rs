@@ -3,10 +3,11 @@
 use super::*;
 
 /// 改动行 `row` 名字过渡状态的键（见 [`CommitName`]）；组标题行没有名字，不会用到。
-pub(super) fn name_key(status: &Status, row: &CommitRow) -> CommitName {
-    match row {
+pub(super) fn name_key(status: &Status, rows: &CommitRows, row: usize) -> CommitName {
+    match &rows[row] {
         CommitRow::Dir { group, dir, .. } => CommitName::Dir(*group, dir.clone()),
         CommitRow::File { index, .. } => CommitName::File(
+            rows.group_of(row),
             status
                 .entries
                 .get(*index)
@@ -32,7 +33,7 @@ pub(super) fn full_parts(text: &RowText) -> Vec<Cow<'_, str>> {
 pub(super) fn row_top(app: &App, rows: &CommitRows, row: usize, list: Rect) -> f32 {
     match app.commit_sticky(rows).iter().find(|s| s.row == row) {
         Some(s) => s.rect.y,
-        None => list.y + row as f32 * COMMIT_ROW - app.commit_block_scroll(),
+        None => list.y + row as f32 * COMMIT_ROW - drawn_scroll(app.commit_block_scroll()),
     }
 }
 
@@ -83,7 +84,7 @@ pub(super) fn draw_dir_parts<S: AsRef<str>>(
     alpha: impl Fn(usize) -> f32,
     clip: Rect,
 ) -> f32 {
-    let p = app.palette;
+    let p = &*app.palette;
     let size = app.fonts.ui;
     let separator = p.text.alpha(p.text.a * CHAIN_SEPARATOR);
     let slash = frame.measure(Font::ui(size), "/");
@@ -170,7 +171,7 @@ pub(super) fn draw_file_parts<S: AsRef<str>>(
     (color, alpha): (Color, impl Fn(usize) -> f32),
     clip: Rect,
 ) -> f32 {
-    let p = app.palette;
+    let p = &*app.palette;
     let mut x = x;
     for (k, part) in parts.iter().enumerate() {
         let (size, ink, start) = if k == 0 {

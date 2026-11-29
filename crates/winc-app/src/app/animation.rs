@@ -68,6 +68,12 @@ pub(super) const SWITCH_SLIDE: Duration = TAB_SLIDE;
 pub(super) const POPUP_IN: Duration = Duration::from_millis(150);
 /// 位置浮窗消失的动画时长（取自调参）：短于 [`POPUP_IN`]，浮窗在原位置淡出。
 pub(super) const POPUP_OUT: Duration = Duration::from_millis(110);
+/// 拖动预览中的块时浮层抬起（阴影加深、上移）的时长（取自调参）：短于 [`TREE_ANIMATION`]，
+/// 按下后浮层立即与原位置分开，不推迟拖动的反馈。
+pub(crate) const BLOCK_LIFT: Duration = Duration::from_millis(120);
+/// 拖动放下后各块、各列表项滑到新位置的时长（取自调参）：长于 [`MARKDOWN_MOTION`]，
+/// 移动距离可达数屏，过短时难以分辨被移动的内容去了哪里。
+pub(crate) const DROP_SLIDE: Duration = Duration::from_millis(200);
 /// 可编辑的预览重排后各块滑到新位置、新显示的标记淡入的时长，取 [`TREE_ANIMATION`]。
 pub(crate) const MARKDOWN_MOTION: Duration = TREE_ANIMATION;
 /// PDF 预览与图片预览缩放、PDF 缩略图栏滑入滑出的时长，取 [`TREE_ANIMATION`]。
@@ -374,7 +380,6 @@ impl App {
         self.git.commit.names.settle();
         self.panels.global.names.settle();
         settle(&mut self.git.commit.shift, |s| s.clock);
-        settle(&mut self.git.commit.actions_slide, |s| s.1);
         settle(&mut self.git.context_row.motion, |m| m.1);
         settle(&mut self.git.commit.motion, |m| m.clock);
         settle(&mut self.git.log.branches_motion, |m| m.1);
@@ -428,10 +433,7 @@ impl App {
             self.git.branch.finished = None;
         }
         settle(&mut self.overlays.picker.places_out, |g| g.clock);
-        if self.notice.entering.is_some_and(|c| c.done()) {
-            self.notice.entering = None;
-        }
-        settle(&mut self.notice.leaving, |g| g.clock);
+        self.notices.settle();
         settle(&mut self.diff.fade, |f| f.clock);
         if self.diff.pulse.is_some_and(|c| c.done()) {
             self.diff.pulse = None;
@@ -509,7 +511,6 @@ impl App {
             || self.panels.tree.labels.moving()
             || self.git.commit.names.moving()
             || self.panels.global.names.moving()
-            || self.git.commit.actions_slide.is_some()
             || self.git.commit.shift.is_some()
             || self.git.commit.motion.is_some()
             || self.git.log.branches_motion.is_some()
@@ -563,9 +564,7 @@ impl App {
             || self.overlays.picker.fold.is_some()
             || self.overlays.picker.places_in.is_some()
             || self.overlays.picker.places_out.is_some()
-            || self.notice.entering.is_some()
-            || self.notice.leaving.is_some()
-            || (self.notice.action.as_ref()).is_some_and(|action| action.in_progress())
+            || self.notices.animating()
             || self.diff.fade.is_some()
             || self.diff.pulse.is_some()
             || self.panels.sidebar.view_slide.is_some()
@@ -594,6 +593,14 @@ impl App {
             || self.motion.tool_fold.moving()
             || self.scrollbars_animating()
             || self.preview.markdown.motion.is_some()
+            || self.preview.markdown.drag.item_motion.is_some()
+            || self
+                .preview
+                .markdown
+                .drag
+                .session
+                .as_ref()
+                .is_some_and(crate::app::preview::markdown::drag::BlockDrag::animating)
             || self.status.motion.moving()
             || self.overlays.tooltip.leaving.is_some()
             || self.tooltip_fading_in()

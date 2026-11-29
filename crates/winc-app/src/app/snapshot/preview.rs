@@ -6,6 +6,8 @@ use winc_editor::PreviewMode;
 use super::*;
 
 mod blank_lines;
+mod drag;
+mod drag_drop;
 mod epub;
 mod images;
 mod latex;
@@ -17,7 +19,9 @@ mod pdf;
 #[cfg(any(target_os = "macos", windows))]
 mod pdf_places;
 mod reading;
+mod split_position;
 mod tables;
+mod vim;
 mod writing;
 
 /// 覆盖常用 Markdown 写法的 README 样本。

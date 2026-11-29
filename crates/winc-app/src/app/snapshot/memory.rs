@@ -70,11 +70,24 @@ impl Steps {
 /// 打开文件、启用 Git 模块、绘制两帧。
 ///
 /// `fonts` 是同一进程内已有窗口的字体与字形缓存：第二个窗口复用这一份，与真实新开窗口的行为相同。
-fn build_window(steps: &mut Steps, root: &Path, file: &Path, fonts: Option<FontSystem>) -> App {
+fn build_window(
+    steps: &mut Steps,
+    root: &Path,
+    file: &Path,
+    fonts: Option<FontSystem>,
+    themes: Arc<Themes>,
+) -> App {
     let config = Config::default();
     let fonts = fonts.unwrap_or_else(|| FontSystem::new(&font_set(&config)).unwrap());
     steps.mark("字体（第二个窗口复用第一个窗口的）");
-    let mut app = App::new(Editor::default(), None, Bench::from_env(), config, fonts);
+    let mut app = App::new(
+        Editor::default(),
+        None,
+        Bench::from_env(),
+        config,
+        fonts,
+        themes,
+    );
     steps.mark("App::new（空的界面状态）");
 
     // 整窗画面单独测量：真实窗口的画面是 IOSurface，显示中的一块 16 MB，不在窗口之间共用。
@@ -140,9 +153,15 @@ fn measure_window_memory() {
     let mut steps = Steps::new();
     steps.mark("测试进程起点");
 
-    let first = build_window(&mut steps, &root, &file, None);
+    let first = build_window(&mut steps, &root, &file, None, Arc::new(Themes::built_in()));
     steps.mark("—— 第一个窗口建好");
-    let second = build_window(&mut steps, &root, &file, Some(first.fonts()));
+    let second = build_window(
+        &mut steps,
+        &root,
+        &file,
+        Some(first.fonts()),
+        Arc::clone(&first.themes),
+    );
     steps.mark("—— 第二个窗口建好");
     drop(first);
     steps.mark("关掉第一个窗口");
