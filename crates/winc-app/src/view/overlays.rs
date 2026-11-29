@@ -1304,18 +1304,20 @@ fn draw_lsp_offer(app: &App, frame: &mut Frame<'_>, notice: &Notice, bottom: f32
     let line_h = (size * LINE_HEIGHT_RATIO).round();
     let labels = [t!("lsp-not-now"), t!("lsp-enable")];
     let widths = labels.map(|label| frame.measure(font, label) + 16.0);
-    let buttons_w = widths[0] + BUTTON_GAP + widths[1];
+    // 左按钮的文字与正文左边对齐，右按钮贴卡片右边，两者之间至少留两个按钮间距。
+    let later_x = NOTICE_TEXT_X - 8.0;
+    let buttons_w = later_x + widths[0] + 2.0 * BUTTON_GAP + widths[1] + 8.0;
     let text_w = notice
         .text
         .lines()
         .map(|text| frame.measure(font, text))
         .fold(0.0, f32::max);
-    // 左侧留给图标，文字右边留 16，按钮左右各留 8。
+    // 左侧留给图标，文字右边留 16。
     let pad = NOTICE_TEXT_X + 16.0;
     let height = NOTICE_H + line_h * notice.text.lines().count() as f32;
     let width = (text_w + pad)
         .min(LSP_OFFER_MAX_W)
-        .max(buttons_w + 16.0)
+        .max(buttons_w)
         .min((area.w - 2.0 * NOTICE_MARGIN).max(0.0));
     let card = Rect::new(
         area.right() - NOTICE_MARGIN - width,
@@ -1339,12 +1341,7 @@ fn draw_lsp_offer(app: &App, frame: &mut Frame<'_>, notice: &Notice, bottom: f32
     }
     let y = card.bottom() - (NOTICE_H + BUTTON_SMALL) / 2.0;
     let enable = Rect::new(card.right() - 8.0 - widths[1], y, widths[1], BUTTON_SMALL);
-    let later = Rect::new(
-        enable.x - BUTTON_GAP - widths[0],
-        y,
-        widths[0],
-        BUTTON_SMALL,
-    );
+    let later = Rect::new(card.x + later_x, y, widths[0], BUTTON_SMALL);
     for (button, label, target) in [
         (later, labels[0], Hover::NoticeClose(notice.id)),
         (enable, labels[1], Hover::NoticeButton(notice.id)),
