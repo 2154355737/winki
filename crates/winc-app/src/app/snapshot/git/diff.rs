@@ -5,6 +5,7 @@ use super::*;
 mod edit;
 mod open;
 mod side;
+mod split;
 
 #[test]
 fn readonly_diff_folds_code_and_jumps_between_brackets() {
@@ -169,7 +170,7 @@ fn expanded_diff_pins_the_enclosing_scopes_for_each_version() {
     let doc = app.editor.active().unwrap();
     let before = doc.scroll_line;
     let view = doc.diff.as_deref().unwrap();
-    let parts = diff_parts(app.layout.editor, view, app.metrics.cell);
+    let parts = app.diff_parts(view);
     let visible = f64::from(parts.body.h / app.fonts.line_height);
     let top = view.side_scroll(RIGHT, before, visible).floor() as usize;
     let line = view.line_at(RIGHT, top).unwrap();
@@ -253,7 +254,7 @@ fn sticky_worktree_diff(name: &str) -> (App, std::path::PathBuf) {
 fn right_row_below_top(app: &App, line: usize) -> f64 {
     let doc = app.editor.active().unwrap();
     let view = doc.diff.as_deref().unwrap();
-    let parts = diff_parts(app.layout.editor, view, app.metrics.cell);
+    let parts = app.diff_parts(view);
     let visible = f64::from(parts.body.h / app.fonts.line_height);
     view.row_of(RIGHT, line) as f64 - view.side_scroll(RIGHT, doc.scroll_line, visible)
 }
@@ -271,7 +272,7 @@ fn worktree_source(app: &mut App) -> &mut winc_editor::Document {
 fn scroll_right_line_to_top(app: &mut App, line: usize) {
     let parts = {
         let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-        diff_parts(app.layout.editor, view, app.metrics.cell)
+        app.diff_parts(view)
     };
     let visible = f64::from(parts.body.h / app.fonts.line_height);
     let doc = app.editor.active_mut().unwrap();
@@ -393,7 +394,7 @@ fn shoot_git_diff() {
         // 光标放在右侧第一处改动上。
         paint(&mut app);
         let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-        let parts = crate::app::diff_parts(app.layout.editor, view, app.metrics.cell);
+        let parts = app.diff_parts(view);
         let lh = app.fonts.line_height;
         click(
             &mut app,
@@ -604,10 +605,9 @@ fn find_in_a_commit_diff_searches_the_selected_snapshot() {
     assert!(!app.bars.find.replace_open);
     app.close_search();
 
-    let doc = app.editor.active_mut().unwrap();
-    doc.scroll_line = 0.0;
-    let view = doc.diff.as_deref().unwrap();
-    let parts = crate::app::diff_parts(app.layout.editor, view, app.metrics.cell);
+    app.editor.active_mut().unwrap().scroll_line = 0.0;
+    let view = app.editor.active().unwrap().diff.as_deref().unwrap();
+    let parts = app.diff_parts(view);
     let point = (
         parts.panes[LEFT].text.x + crate::app::diff::DIFF_TEXT_PAD + app.metrics.cell,
         parts.body.y + 4.0,
@@ -739,11 +739,7 @@ fn stepping_through_changes_marks_each_one_and_walks_the_files() {
 
     // 点击差异后不再标记。
     paint(&mut app);
-    let parts = crate::app::diff_parts(
-        app.layout.editor,
-        app.editor.active().unwrap().diff.as_deref().unwrap(),
-        app.metrics.cell,
-    );
+    let parts = app.diff_parts(app.editor.active().unwrap().diff.as_deref().unwrap());
     click(
         &mut app,
         (parts.panes[0].text.x + 20.0, parts.body.y + 30.0),
@@ -1134,7 +1130,7 @@ fn word_wrap_applies_to_the_diff_view() {
             unreachable!();
         };
         let indent = view.breaks(RIGHT, line).indent as f32;
-        let parts = crate::app::diff_parts(app.layout.editor, view, app.metrics.cell);
+        let parts = app.diff_parts(view);
         let lh = app.fonts.line_height;
         let scroll = view.side_scroll(RIGHT, 0.0, f64::from(parts.body.h / lh));
         let x = parts.panes[RIGHT].text.x + DIFF_TEXT_PAD + indent * app.metrics.cell;
@@ -1157,7 +1153,7 @@ fn word_wrap_applies_to_the_diff_view() {
         })
         .unwrap();
     let breaks = view(&app).breaks(RIGHT, line);
-    let parts = crate::app::diff_parts(app.layout.editor, view(&app), app.metrics.cell);
+    let parts = app.diff_parts(view(&app));
     let visible = f64::from(parts.body.h / app.fonts.line_height);
     let scroll = view(&app).side_scroll(RIGHT, 0.0, visible);
     let y = parts.body.y + ((row as f64 - scroll) as f32 + 0.5) * app.fonts.line_height;
@@ -1200,7 +1196,7 @@ fn toggling_word_wrap_keeps_the_top_line_of_the_diff_in_place() {
     fn top(app: &App) -> (usize, usize, f64) {
         let doc = app.editor.active().unwrap();
         let view = doc.diff.as_deref().unwrap();
-        let parts = crate::app::diff_parts(app.layout.editor, view, app.metrics.cell);
+        let parts = app.diff_parts(view);
         let visible = f64::from(parts.body.h / app.fonts.line_height);
         let row = view.side_scroll(RIGHT, doc.scroll_line, visible);
         let SideRow::Line { line, part, .. } = view.rows[RIGHT][row as usize] else {

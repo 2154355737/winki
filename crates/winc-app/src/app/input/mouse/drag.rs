@@ -239,6 +239,10 @@ impl App {
                 start_x,
                 start_width,
             } => self.drag_log_files_edge(x, (start_x, start_width)),
+            Drag::DiffSplit {
+                start_x,
+                start_left,
+            } => self.drag_diff_split(x, start_x, start_left),
             Drag::LogBranches {
                 start_x,
                 start_width,
