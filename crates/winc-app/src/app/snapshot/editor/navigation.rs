@@ -752,6 +752,45 @@ fn shortcuts_come_from_the_keymap() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 两段组合键的第一段按下后，焦点不变的点击不影响等待；点击移走焦点后等待作废，提示撤下，
+/// 后续按键按原来的含义处理。
+#[test]
+fn a_pending_chord_ends_when_focus_moves() {
+    crate::app::snapshot::use_vscode_keys();
+    use crate::keymap::KeyCode::{self, Char};
+
+    let dir = navigation_folder("chord-focus");
+    let mut app = app_with(&dir, false);
+    app.open_path(&dir.join("main.py"));
+    app.show_files();
+    app.focus = Focus::Editor;
+    paint(&mut app);
+
+    let editor = app.layout.editor;
+    press(&mut app, &["cmd"], Char('k'));
+    super::click(&mut app, (editor.x + editor.w / 2.0, editor.y + 40.0));
+    paint(&mut app);
+    assert_eq!(app.focus, Focus::Editor);
+    assert!(app.pending_chord.is_some());
+    press(&mut app, &[], KeyCode::Escape);
+
+    press(&mut app, &["cmd"], Char('k'));
+    let tree = app.layout.tree;
+    super::click(&mut app, (tree.x + 20.0, tree.bottom() - 6.0));
+    paint(&mut app);
+    assert_eq!(app.focus, Focus::Tree);
+    assert!(app.pending_chord.is_none());
+    assert_eq!(app.status.message, None);
+
+    // 焦点由命令移走、尚未重新布局时，下一次按键同样不作为第二段。
+    press(&mut app, &["cmd"], Char('k'));
+    app.focus = Focus::Editor;
+    assert!(!press(&mut app, &[], Char('x')));
+    assert!(app.pending_chord.is_none());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn editing_commands_from_keys_and_the_palette() {
     crate::app::snapshot::use_vscode_keys();
