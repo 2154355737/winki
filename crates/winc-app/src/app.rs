@@ -4,6 +4,8 @@
 //! `view/` 读取这些状态绘制一帧。事件从 `winit` 的事件循环进入，经 `keyboard`、`mouse` 转成
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod accessibility;
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;

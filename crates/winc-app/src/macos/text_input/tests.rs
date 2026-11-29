@@ -1,23 +1,13 @@
 //! `text_input` 的测试：在模拟内容视图的类上替换方法，核对输入法在按键以外提交后复位输入状态、
 //! 按键中提交后只有带 `⌘` 或 `⌃` 的按键复位，以及发出的 `AppKit` 消息与声明一致。
 
-use objc2::encode::{Encode, Encoding, RefEncode};
+use objc2::encode::Encode;
 use objc2::rc::autoreleasepool;
 use objc2::runtime::ClassBuilder;
 
 use super::*;
 use crate::macos::files::ns_string;
 use crate::macos::tests::method_encoding;
-
-// SAFETY: `NSRange` 与 `<Foundation/NSRange.h>` 的声明布局相同：两个 `NSUInteger`。
-unsafe impl Encode for NSRange {
-    const ENCODING: Encoding = Encoding::Struct("_NSRange", &[usize::ENCODING, usize::ENCODING]);
-}
-
-// SAFETY: 指向 `NSRange` 的指针按指针编码。
-unsafe impl RefEncode for NSRange {
-    const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
-}
 
 thread_local! {
     /// 模拟视图是否有标记文本。

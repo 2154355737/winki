@@ -14,14 +14,6 @@ use winit::keyboard::Key;
 use super::files::rust_string;
 use super::*;
 
-/// `NSRange`（`<Foundation/NSRange.h>`）。
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct NSRange {
-    location: usize,
-    length: usize,
-}
-
 type InsertText = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, NSRange);
 type KeyDown = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
 type DoCommand = extern "C-unwind" fn(*mut AnyObject, Sel, Sel);

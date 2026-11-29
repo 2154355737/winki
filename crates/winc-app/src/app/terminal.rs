@@ -53,9 +53,11 @@ pub(crate) use editor::shell_quote;
 pub(crate) use find::{FIND_OPTIONS_MIN, FindPart, TermFind};
 pub(crate) use link::TermLink;
 pub(crate) use pointer::BlockHit;
-#[cfg(all(test, unix))]
-pub(crate) use tab::{Point, Selection, Unit};
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use tab::Point;
 pub(crate) use tab::{SETTLE, TabEnd, TermSplit, TermTab, ViewRow};
+#[cfg(all(test, unix))]
+pub(crate) use tab::{Selection, Unit};
 
 /// 面板在下面时的默认高度（逻辑像素，含标签栏）。
 pub(crate) const DEFAULT_HEIGHT: f32 = 242.0;
