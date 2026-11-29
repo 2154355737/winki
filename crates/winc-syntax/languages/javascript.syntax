@@ -1,0 +1,77 @@
+# JavaScript
+language javascript
+name JavaScript
+metadata rust-table
+extensions js mjs cjs jsx
+interpreters node nodejs deno bun
+comment line //
+comment block /* */
+
+keywords keyword
+  async await break case catch class const continue debugger default delete do else export
+  extends finally for from function if import in instanceof let new of return static super
+  switch this throw try typeof var void while with yield
+keywords builtin
+  true false null undefined NaN Infinity console window document Promise
+
+role word capitalized -> type
+role word before ( -> function
+
+mode code
+  @js-code
+
+fragment js-code
+  @spaces
+  @c-comments
+  /"[^"\\]*"/                 string                  # 没有转义的字符串整个匹配
+  /'[^'\\]*'/                 string
+  /"/                         string push double
+  /'/                         string push single
+  /`/                         string push template
+  # 前一个 token 是值时 `/` 是除号，否则开始正则字面量。
+  /\/(?:[^\/\\\[]|\\.|\[(?:[^\]\\]|\\.)*\])+\/[a-z]*/   string if-not-value
+  # `if (…)` 等条件的右括号之后是值的开头，`/` 开始正则字面量。
+  /(?:if|while|for|with)\b/   keyword push condition-keyword
+  /@[A-Za-z_$][A-Za-z0-9_$.]*/   decorator
+  /\{/                        text open
+  /\}/                        text close value
+  @numbers
+  @dot-numbers
+  /[A-Za-z_$][A-Za-z0-9_$]*/  word
+
+mode condition-keyword fallthrough eol-pop
+  @spaces
+  /\(/                        text switch condition
+
+mode condition
+  /\(/                        text open
+  /\)/                        text close not-value
+  @js-code
+
+# 模板字符串中的插值：配对的 `}` 回到字符串。
+mode interpolation
+  /\}/                        string close
+  @js-code
+
+mode double kind string eol-pop
+  /[^"\\]+/                   string
+  @js-escapes
+  /"/                         string pop
+
+mode single kind string eol-pop
+  /[^'\\]+/                   string
+  @js-escapes
+  /'/                         string pop
+
+# 模板字符串：`${` 进入代码，与之配对的 `}` 回到字符串。
+mode template kind string
+  /[^`\\$]+/                  string
+  /\\(?:.|$)/                 escape
+  /\$\{/                      string push interpolation
+  /`/                         string pop
+
+mode block-comment kind comment
+  @c-block-comment
+
+fragment js-escapes
+  /\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|.|$)/   escape

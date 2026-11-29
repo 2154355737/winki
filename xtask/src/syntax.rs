@@ -1,0 +1,236 @@
+//! `cargo xtask syntax`：编译 `crates/winc-syntax/languages/` 中的语言定义。
+//!
+//! 写出 `src/dfa/rules.bin`（规则数据）与 `src/lang/generated.rs`（新语言的文件类型与注释符）。
+//! `--check` 只检查定义能否编译、生成的文件是否最新；`--bless` 之后重写各语言的高亮快照。
+
+mod compile;
+mod parse;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use parse::{Def, Item};
+
+/// 语言定义所在的目录。
+pub fn languages_dir() -> PathBuf {
+    crate::root().join("crates/winc-syntax/languages")
+}
+
+/// 定义与共用片段。
+type Loaded = (Vec<Def>, HashMap<String, Vec<Item>>);
+
+/// 读取全部定义并处理继承，按 id 排序。
+pub fn load(dir: &Path) -> Result<Loaded, String> {
+    let mut shared = HashMap::new();
+    let mut defs = Vec::new();
+    let shared_dir = dir.join("shared");
+    for entry in read_dir(&shared_dir)? {
+        let def = parse::parse(&entry)?;
+        shared.extend(def.fragments);
+    }
+    for entry in read_dir(dir)? {
+        defs.push(parse::parse(&entry)?);
+    }
+    defs.sort_by(|a, b| a.id.cmp(&b.id));
+    let by_id: HashMap<String, Def> = defs.iter().map(|d| (d.id.clone(), d.clone())).collect();
+    let defs = defs
+        .iter()
+        .map(|d| resolve(d, &by_id, 0))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((defs, shared))
+}
+
+/// 列出目录中的 `.syntax` 文件，按名字排序。
+fn read_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "syntax"))
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+/// 处理 `extends`：先取父语言的全部内容，再加上本语言的。
+///
+/// 同名模式中本语言的规则排在父语言的之前；关键字组与角色规则追加，片段可以覆盖。
+fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, String> {
+    let Some(parent) = &def.extends else {
+        return Ok(def.clone());
+    };
+    if depth > 4 {
+        return Err(format!(
+            "{}: `extends` nests too deeply",
+            def.file.display()
+        ));
+    }
+    let parent = all.get(parent).ok_or_else(|| {
+        format!(
+            "{}: unknown language `{parent}` in `extends`",
+            def.file.display()
+        )
+    })?;
+    let mut out = resolve(parent, all, depth + 1)?;
+    out.file = def.file.clone();
+    out.id = def.id.clone();
+    out.extends = None;
+    if !def.name.is_empty() {
+        out.name = def.name.clone();
+    }
+    out.extensions = def.extensions.clone();
+    out.files = def.files.clone();
+    out.prefixes = def.prefixes.clone();
+    out.interpreters = def.interpreters.clone();
+    out.table_metadata = def.table_metadata;
+    out.sparse = def.sparse;
+    for (kind, _, replace) in &def.keywords {
+        if *replace {
+            out.keywords.retain(|(k, ..)| k != kind);
+        }
+    }
+    out.keywords.extend(def.keywords.iter().cloned());
+    let mut roles = def.roles.clone();
+    roles.extend(out.roles);
+    out.roles = roles;
+    out.fragments.extend(def.fragments.clone());
+    for mode in &def.modes {
+        match out.modes.iter_mut().find(|m| m.name == mode.name) {
+            Some(m) => {
+                let mut items = mode.items.clone();
+                items.append(&mut m.items);
+                m.items = items;
+                if !mode.options.is_empty() {
+                    m.options = mode.options.clone();
+                }
+            }
+            None => out.modes.push(mode.clone()),
+        }
+    }
+    Ok(out)
+}
+
+/// 生成 `generated.rs`：编译后语言的下标，以及元数据不在 Rust 语言表中的新语言。
+fn generated(defs: &[Def]) -> String {
+    let mut s = String::from(
+        "//! 由 `cargo xtask syntax` 根据 `languages/` 中的定义生成，不要手动修改。\n\n\
+         use super::{BASE, Language};\n\n",
+    );
+    let constant = |id: &str| id.to_ascii_uppercase().replace('-', "_");
+    for (i, d) in defs.iter().enumerate() {
+        s.push_str(&format!(
+            "/// `{}` 在编译后规则中的下标。\npub(crate) const {}: u8 = {i};\n",
+            d.id,
+            constant(&d.id)
+        ));
+    }
+    let list = |v: &[String]| {
+        v.iter()
+            .map(|x| format!("{x:?}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut new = Vec::new();
+    for d in defs.iter().filter(|d| !d.table_metadata) {
+        let name = format!("{}_LANGUAGE", constant(&d.id));
+        let blocks = d
+            .block_comments
+            .iter()
+            .map(|(a, b)| format!("({a:?}, {b:?})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        s.push_str(&format!(
+            "\n/// {}。\npub(crate) static {name}: Language = Language {{\n    id: {:?},\n    name: {:?},\n    \
+             extensions: &[{}],\n    file_names: &[{}],\n    name_prefixes: &[{}],\n    interpreters: &[{}],\n    \
+             ignore_case: {},\n    line_comments: &[{}],\n    block_comments: &[{blocks}],\n    \
+             nested_comments: {},\n    indent_after: &['{{', '(', '['],\n    compiled: Some({}),\n    ..BASE\n}};\n",
+            d.name,
+            d.id,
+            d.name,
+            list(&d.extensions),
+            list(&d.files),
+            list(&d.prefixes),
+            list(&d.interpreters),
+            d.ignore_case,
+            list(&d.line_comments),
+            d.nested_comments,
+            constant(&d.id),
+        ));
+        new.push(name);
+    }
+    s.push_str(&format!(
+        "\n/// 元数据由定义文件生成的语言，排在 Rust 语言表之后识别。\npub(crate) static LANGUAGES: &[&Language] = &[{}];\n",
+        new.iter().map(|n| format!("&{n}")).collect::<Vec<_>>().join(", ")
+    ));
+    s
+}
+
+/// 执行 `cargo xtask syntax [--check] [--bless] [--report]`。
+pub fn run(args: &[String]) -> Result<bool, String> {
+    let check = args.iter().any(|a| a == "--check");
+    let bless = args.iter().any(|a| a == "--bless");
+    let report = args.iter().any(|a| a == "--report");
+    let dir = languages_dir();
+    let (defs, shared) = load(&dir)?;
+    let (blob, stats) = compile::compile(&defs, &shared)?;
+    let code = generated(&defs);
+    let crate_dir = dir.parent().unwrap_or(&dir).to_owned();
+    let blob_path = crate_dir.join("src/dfa/rules.bin");
+    let code_path = crate_dir.join("src/lang/generated.rs");
+    if report {
+        let total: usize = stats.iter().map(|s| s.total_bytes).sum();
+        for s in &stats {
+            println!(
+                "{:<12} modes {:>2}  rules {:>3}  keywords {:>3}  dfa {:>6} B (dense {:>6}, sparse {:>6})  added {:>6} B",
+                s.id,
+                s.modes,
+                s.rules,
+                s.keywords,
+                s.dfa_bytes,
+                s.dense_bytes,
+                s.sparse_bytes,
+                s.total_bytes
+            );
+        }
+        println!(
+            "all {} languages: {} B (file {} B)",
+            stats.len(),
+            total,
+            blob.len()
+        );
+    }
+    if check {
+        let current = std::fs::read(&blob_path).unwrap_or_default() == blob
+            && std::fs::read_to_string(&code_path).unwrap_or_default() == code;
+        if !current {
+            return Err("生成的规则不是最新的，请运行 `cargo xtask syntax`".to_owned());
+        }
+        return Ok(true);
+    }
+    std::fs::write(&blob_path, &blob).map_err(|e| e.to_string())?;
+    std::fs::write(&code_path, &code).map_err(|e| e.to_string())?;
+    println!(
+        "{}（{} 种语言，{} 字节）",
+        blob_path.display(),
+        defs.len(),
+        blob.len()
+    );
+    if bless {
+        let status = Command::new(env!("CARGO"))
+            .args(["test", "-p", "winc-syntax", "--lib", "dfa::tests"])
+            .env("WINC_SYNTAX_BLESS", "1")
+            .status()
+            .map_err(|e| e.to_string())?;
+        return Ok(status.success());
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    /// 全部定义都能编译，且仓库中生成的文件是最新的。
+    #[test]
+    fn definitions_compile_and_generated_files_are_current() {
+        assert_eq!(super::run(&["--check".to_owned()]), Ok(true));
+    }
+}

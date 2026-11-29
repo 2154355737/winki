@@ -317,6 +317,7 @@ pub(super) static IGNORE: Language = Language {
 ///
 /// 后面紧跟 `:` 的字符串是键，不限于行首（`[{"a": 1}]`）。
 pub(super) static JSON: Language = Language {
+    compiled: Some(super::generated::JSON),
     id: "json",
     name: "JSON",
     extensions: &[
@@ -756,6 +757,7 @@ pub(super) static SQL: Language = Language {
 
 /// Markdown（GFM）的规则；HTML 注释可以跨行。
 pub(super) static MARKDOWN: Language = Language {
+    compiled: Some(super::generated::MARKDOWN),
     id: "markdown",
     name: "Markdown",
     extensions: &["md", "markdown", "mdown", "mkd", "mkdn"],

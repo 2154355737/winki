@@ -6,6 +6,7 @@
 mod code;
 mod config;
 mod data;
+mod generated;
 mod script;
 
 use code::*;
@@ -32,6 +33,8 @@ pub struct Language {
     ///
     /// 解释器名去掉路径和末尾的版本号（`/usr/bin/python3.12` 为 `python`），`env` 取其后的参数。
     pub interpreters: &'static [&'static str],
+    /// 编译后规则中的下标；为 `None` 时按本结构的规则表分析。
+    pub compiled: Option<u8>,
     /// 关键字表。
     pub keywords: &'static [&'static str],
     /// 内置常量和类型名，按 [`crate::TokenKind::Builtin`] 着色，与关键字颜色不同。
@@ -510,6 +513,7 @@ impl Language {
 
 /// 各语言共用的默认规则：全部关闭，各语言用 `..BASE` 覆盖需要的字段。
 const BASE: Language = Language {
+    compiled: None,
     id: "text",
     name: "Plain Text",
     extensions: &[],
@@ -673,14 +677,25 @@ static ALL: &[&Language] = &[
 
 /// 返回支持高亮的全部语言（不含纯文本），顺序与识别时一致。
 pub fn languages() -> &'static [&'static Language] {
-    ALL
+    static COMBINED: std::sync::LazyLock<Vec<&'static Language>> =
+        std::sync::LazyLock::new(|| ALL.iter().chain(generated::LANGUAGES).copied().collect());
+    &COMBINED
+}
+
+/// 返回 `language` 在 [`languages`] 中的下标。
+pub(crate) fn index_of(language: &Language) -> Option<u8> {
+    let index = languages()
+        .iter()
+        .position(|l| std::ptr::eq(*l, language))?;
+    u8::try_from(index).ok()
 }
 
 /// 按 id 或状态栏上显示的名字查找语言，不区分大小写（例如 `json`、`JSON`、`c++`）。
 ///
 /// 纯文本不在查找范围内；找不到时返回 `None`。
 pub fn find(key: &str) -> Option<&'static Language> {
-    ALL.iter()
+    languages()
+        .iter()
         .find(|l| l.id.eq_ignore_ascii_case(key) || l.name.eq_ignore_ascii_case(key))
         .copied()
 }
@@ -692,7 +707,7 @@ pub fn by_id(id: &str) -> Option<&'static Language> {
     if id == PLAIN.id {
         return Some(&PLAIN);
     }
-    ALL.iter().find(|l| l.id == id).copied()
+    languages().iter().find(|l| l.id == id).copied()
 }
 
 /// 返回 HTML 中内嵌代码使用的语言：`script` 为真时是 `<script>` 的内容（TypeScript，兼容
@@ -737,24 +752,29 @@ pub(crate) fn fence_language(info: &str) -> Option<u8> {
             let language = detect(&format!("x.{word}"));
             (!std::ptr::eq(language, &PLAIN)).then_some(language)
         })?;
-    let index = ALL.iter().position(|l| std::ptr::eq(*l, language))?;
+    let index = languages()
+        .iter()
+        .position(|l| std::ptr::eq(*l, language))?;
     u8::try_from(index).ok()
 }
 
 /// 返回 [`languages`] 中下标为 `index` 的语言；超出范围时返回 `None`。
 pub(crate) fn language_at(index: u8) -> Option<&'static Language> {
-    ALL.get(usize::from(index)).copied()
+    languages().get(usize::from(index)).copied()
 }
 
 /// 按文件名识别语言，依次匹配完整文件名、文件名开头和扩展名（不区分大小写）。
 ///
 /// 都认不出时返回纯文本的规则。
 pub fn detect(file_name: &str) -> &'static Language {
-    if let Some(language) = ALL.iter().find(|l| l.file_names.contains(&file_name)) {
+    if let Some(language) = languages()
+        .iter()
+        .find(|l| l.file_names.contains(&file_name))
+    {
         return language;
     }
 
-    if let Some(language) = ALL
+    if let Some(language) = languages()
         .iter()
         .find(|l| l.name_prefixes.iter().any(|p| file_name.starts_with(p)))
     {
@@ -766,7 +786,7 @@ pub fn detect(file_name: &str) -> &'static Language {
         .map(|(_, ext)| ext.to_ascii_lowercase());
 
     if let Some(extension) = extension {
-        if let Some(language) = ALL
+        if let Some(language) = languages()
             .iter()
             .find(|l| l.extensions.contains(&extension.as_str()))
         {
@@ -805,7 +825,10 @@ fn shebang(line: &str) -> Option<&'static Language> {
         program = words.find(|w| !w.starts_with('-'))?;
     }
     let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    ALL.iter().find(|l| l.interpreters.contains(&name)).copied()
+    languages()
+        .iter()
+        .find(|l| l.interpreters.contains(&name))
+        .copied()
 }
 
 #[cfg(test)]

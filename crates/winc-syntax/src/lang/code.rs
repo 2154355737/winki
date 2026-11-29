@@ -80,6 +80,7 @@ pub(super) static PYTHON: Language = Language {
 /// Rust 的规则。
 pub(super) static RUST: Language = Language {
     id: "rust",
+    compiled: Some(super::generated::RUST),
     name: "Rust",
     nested_comments: true,
     hash_attributes: true,
@@ -107,6 +108,7 @@ pub(super) static RUST: Language = Language {
 
 /// JavaScript 的规则。
 pub(super) static JAVASCRIPT: Language = Language {
+    compiled: Some(super::generated::JAVASCRIPT),
     id: "javascript",
     name: "JavaScript",
     name_chars: &['$'],
@@ -188,6 +190,7 @@ pub(super) static JAVASCRIPT: Language = Language {
 /// `module`、`global` 是 TypeScript 的上下文关键字，但在 `CommonJS` 代码中多用作标识符，
 /// 因此不列入关键字表。
 pub(super) static TYPESCRIPT: Language = Language {
+    compiled: Some(super::generated::TYPESCRIPT),
     id: "typescript",
     name: "TypeScript",
     interpreters: &["ts-node", "tsx"],
@@ -288,6 +291,8 @@ pub(super) static ARKTS: Language = Language {
     extensions: &["ets"],
     interpreters: &[],
     keywords: &ARKTS_KEYWORDS,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..TYPESCRIPT
 };
 
@@ -297,6 +302,8 @@ pub(super) static WXS: Language = Language {
     name: "WXS",
     interpreters: &[],
     extensions: &["wxs"],
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..JAVASCRIPT
 };
 

@@ -112,6 +112,8 @@ pub enum LineState {
         /// 被插值打断的外层字符串。
         outer: [u8; MAX_CARRIED],
     },
+    /// 编译型规则的模式栈，值是驻留表中的编号（见 `dfa` 模块）。
+    Compiled(u16),
 }
 
 impl LineState {
@@ -135,6 +137,7 @@ impl LineState {
     pub fn is_quoted(self) -> bool {
         match self {
             LineState::Normal | LineState::Start => false,
+            LineState::Compiled(_) => crate::dfa::is_quoted(self),
             LineState::Frontmatter { inner } => !matches!(expand(inner), LineState::Normal),
             LineState::Interpolation { top, .. } => top != 0,
             _ => true,
@@ -573,6 +576,27 @@ pub fn highlight_line(
     state: LineState,
     tokens: &mut Vec<Token>,
 ) -> LineState {
+    if let Some(index) = language.compiled.filter(|&i| crate::dfa::available(i)) {
+        thread_local! {
+            static LINE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+        }
+        return LINE.with_borrow_mut(|line| {
+            line.clear();
+            line.extend(chars);
+            crate::dfa::highlight(index, line, state, tokens)
+        });
+    }
+    legacy_highlight_line(language, chars, state, tokens)
+}
+
+/// 按 [`Language`] 的规则表分析一行，不使用编译后的规则。
+#[doc(hidden)]
+pub fn legacy_highlight_line(
+    language: &Language,
+    chars: &[char],
+    state: LineState,
+    tokens: &mut Vec<Token>,
+) -> LineState {
     tokens.clear();
     Lexer::new(language, chars, Some(tokens), 0).run(state)
 }
@@ -581,6 +605,15 @@ pub fn highlight_line(
 ///
 /// 调用方不需要 token 时用它代替 [`highlight_line`]，省去 token 的生成与内存分配。
 pub(crate) fn scan_line(language: &Language, chars: &[char], state: LineState) -> LineState {
+    if let Some(index) = language.compiled.filter(|&i| crate::dfa::available(i)) {
+        let line: String = chars.iter().collect();
+        return crate::dfa::scan(index, &line, state);
+    }
+    legacy_scan_line(language, chars, state)
+}
+
+/// 同 [`scan_line`]，不使用编译后的规则。
+pub(crate) fn legacy_scan_line(language: &Language, chars: &[char], state: LineState) -> LineState {
     Lexer::new(language, chars, None, 0).run(state)
 }
 

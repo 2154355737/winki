@@ -4,6 +4,7 @@
 //! 本 crate 不依赖绘制与主题：token 只标出类别，颜色由 `winc-app` 决定。
 
 pub mod columns;
+mod dfa;
 mod lang;
 mod lexer;
 
@@ -18,6 +19,18 @@ pub use lang::{
     by_id, detect, detect_with_first_line, find, languages,
 };
 pub use lexer::{LineState, Token, TokenKind, highlight_line};
+
+/// 编译后规则数据的格式，供 `xtask` 编译语言定义时使用。
+#[doc(hidden)]
+pub use dfa::format as dfa_format;
+#[doc(hidden)]
+pub use lexer::legacy_highlight_line;
+
+/// 只推算下一行开头的状态（测量用）。
+#[doc(hidden)]
+pub fn scan_line_str(language: &Language, line: &str, state: LineState) -> LineState {
+    scan(language, &mut Vec::new(), line, state)
+}
 
 /// 一个文档的高亮状态：每行行首的词法状态缓存。
 ///
@@ -164,6 +177,12 @@ impl Highlighter {
 /// `chars` 是复用的字符缓冲，只取行首的 `MAX_LINE_CHARS` 个字符。超过该长度的行只扫描开头，
 /// 此时直接返回 `state`，避免截断位置落在字符串或块注释中间时后续整个文件都按字符串着色。
 fn scan(language: &Language, chars: &mut Vec<char>, line: &str, state: LineState) -> LineState {
+    if let Some(index) = language.compiled.filter(|&i| dfa::available(i)) {
+        if line.len() > MAX_LINE_CHARS && line.chars().nth(MAX_LINE_CHARS).is_some() {
+            return state;
+        }
+        return dfa::scan(index, line, state);
+    }
     chars.clear();
     let mut all = line.chars();
     chars.extend(all.by_ref().take(MAX_LINE_CHARS));

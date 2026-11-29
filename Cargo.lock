@@ -3499,6 +3499,8 @@ dependencies = [
 name = "winc-syntax"
 version = "0.0.0"
 dependencies = [
+ "memchr",
+ "regex-automata",
  "ropey",
  "winc-core",
 ]
@@ -3967,8 +3969,10 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "png",
+ "regex-automata",
  "winc-config",
  "winc-preview",
+ "winc-syntax",
  "winc-version",
  "winc-vim",
 ]

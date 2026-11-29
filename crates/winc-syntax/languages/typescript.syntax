@@ -1,0 +1,17 @@
+# TypeScript：在 JavaScript 之上增加类型相关的关键字。
+language typescript
+name TypeScript
+extends javascript
+metadata rust-table
+extensions ts tsx mts cts
+interpreters ts-node tsx
+
+keywords keyword replace
+  abstract accessor as asserts async await break case catch class const continue debugger
+  declare default delete do else enum export extends finally for from function if implements
+  import in infer instanceof interface is keyof let namespace new of override private protected
+  public readonly return satisfies static super switch this throw try type typeof unique using
+  var void while yield
+keywords builtin replace
+  true false null undefined string number boolean any unknown never object Promise Array
+  Record console bigint symbol

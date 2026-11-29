@@ -11,6 +11,8 @@ homepage.workspace = true
 [dependencies]
 winc-core.workspace = true
 ropey.workspace = true
+regex-automata.workspace = true
+memchr.workspace = true
 
 [lints]
 workspace = true

@@ -20,6 +20,8 @@
 //! cargo xtask test             只测和 HEAD 相比改动涉及的 crate，测完清理过时的目标文件
 //!     [--all] [--base 提交] [-- 测试名过滤等 cargo test 参数]
 //! cargo xtask tidy             删除 target/debug/deps 中没有程序引用的 .rcgu.o
+//! cargo xtask syntax [--check] [--bless] [--report]
+//!                              编译语言定义；--bless 同时重写高亮快照
 //! cargo xtask vim-fixtures     用本机的 vim 9.1 执行 Vim 模式的对照用例，写入录制文件
 //!     [--check] [--full]        --check 只比较不写入；--full 把全部组合录制到 target 下
 //!     [--vim 路径]              默认使用 /usr/bin/vim
@@ -41,6 +43,7 @@ mod linux_baseline;
 mod samples;
 mod server;
 mod sparkle;
+mod syntax;
 mod vim;
 
 fn main() -> ExitCode {
@@ -73,6 +76,7 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         Some("tidy") => dev::tidy().map(|()| true),
         Some("vim-fixtures") => vim::fixtures(&args[1..]),
+        Some("syntax") => syntax::run(&args[1..]),
         Some("bench") => {
             // 至少测一次，否则没有样本可排序、无法取出中位数。
             let runs = args
