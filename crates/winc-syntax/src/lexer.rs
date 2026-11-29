@@ -125,6 +125,7 @@ impl LineState {
             }
             LineState::Embedded { script: false, .. } => crate::lang::find("css"),
             LineState::Fence { language, .. } => crate::lang::language_at(language),
+            LineState::Compiled(_) => crate::dfa::embedded_language(self),
             _ => None,
         }
     }

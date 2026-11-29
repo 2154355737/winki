@@ -23,6 +23,7 @@ mode code
   /b?"[^"\\]*"/               string                  # 没有转义的字符串整个匹配
   /b?"/                       string push string
   /b?'(?:[^'\\\x80-\xff]|[\xc0-\xff][\x80-\xbf]+|\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|.))'/  string
+  /'static\b/                 keyword lead 1          # `'static` 中的关键字
   /'[A-Za-z_][A-Za-z0-9_]*/   text                    # 生命周期与标签
   /#!?\[[A-Za-z_][A-Za-z0-9_:]*/  decorator          # 属性的开头与路径
   /[A-Za-z_][A-Za-z0-9_]*![(\[{]/ function ahead 2  # 宏调用：只有名字着色

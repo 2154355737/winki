@@ -1,11 +1,13 @@
   1 | // A Typst document
     | ^^^^^^^^^^^^^^^^^^^ comment
   2 | #let title = "Paper"
-    | ^^^^ keyword
+    | ^ keyword
+    |  ^^^ keyword
     |      ^^^^^ variable
     |              ^^^^^^^ string
   3 | #set text(size: 11pt, font: "New Computer Modern")
-    | ^^^^ keyword
+    | ^ keyword
+    |  ^^^ keyword
     |      ^^^^ variable
     |                 ^^^^ number
     |                             ^^^^^^^^^^^^^^^^^^^^^ string
@@ -31,7 +33,8 @@
     |              ^ keyword
     |                    ^^^^^^^^^^^^^^^^^^^ string
  11 | #if x > 0 { "positive" } else [non-positive]
-    | ^^^ keyword
+    | ^ keyword
+    |  ^^ keyword
     |         ^ number
     |             ^^^^^^^^^^ string
     |                          ^^^^ keyword

@@ -54,6 +54,7 @@ static MAKE_KEYWORDS: [&str; SHELL_KEYWORDS.len() + MAKE_DIRECTIVES.len()] =
 
 /// Shell 的规则。
 pub(super) static SHELL: Language = Language {
+    compiled: Some(super::generated::SHELL),
     id: "shell",
     name: "Shell",
     extensions: &["sh", "bash", "zsh", "ksh", "ash"],
@@ -144,6 +145,8 @@ pub(super) static FISH: Language = Language {
     ],
     single_quote_escapes: true,
     heredocs: Heredocs::None,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..SHELL
 };
 
@@ -156,6 +159,8 @@ pub(super) static DOCKERFILE: Language = Language {
     name_prefixes: &["Dockerfile.", "Containerfile."],
     interpreters: &[],
     keywords: &DOCKERFILE_KEYWORDS,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..SHELL
 };
 
@@ -179,6 +184,8 @@ pub(super) static MAKEFILE: Language = Language {
     key_separators: &[':'],
     // 规则下的命令行必须以制表符开头，以空格开头时 make 报「missing separator」。
     indent_unit: "\t",
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..SHELL
 };
 
@@ -381,6 +388,7 @@ pub(super) static HTTP: Language = Language {
 
 /// HTML 的规则：标签、属性与字符实体，`<script>`、`<style>` 的内容按内嵌语言着色。
 pub(super) static HTML: Language = Language {
+    compiled: Some(super::generated::HTML),
     id: "html",
     name: "HTML",
     // 自定义元素（`my-widget`）、`data-` 属性和 id 中的 `-`。
@@ -431,6 +439,8 @@ pub(super) static XML: Language = Language {
         "kml",
     ],
     markup: Markup::Xml,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 
@@ -439,11 +449,14 @@ pub(super) static SVG: Language = Language {
     id: "svg",
     name: "SVG",
     extensions: &["svg"],
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 
 /// Vue 单文件组件的规则，其余字段沿用 HTML。
 pub(super) static VUE: Language = Language {
+    compiled: Some(super::generated::VUE),
     id: "vue",
     name: "Vue",
     extensions: &["vue"],
@@ -455,6 +468,8 @@ pub(super) static SVELTE: Language = Language {
     id: "svelte",
     name: "Svelte",
     extensions: &["svelte"],
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 
@@ -464,6 +479,8 @@ pub(super) static ASTRO: Language = Language {
     name: "Astro",
     extensions: &["astro"],
     frontmatter: true,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 
@@ -477,6 +494,8 @@ pub(super) static LIQUID: Language = Language {
     extensions: &["liquid"],
     block_comments: &[("{% comment %}", "{% endcomment %}"), ("<!--", "-->")],
     template_tags: true,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 
@@ -488,6 +507,8 @@ pub(super) static NUNJUCKS: Language = Language {
     extensions: &["njk", "nunjucks"],
     block_comments: &[("{#", "#}"), ("<!--", "-->")],
     template_tags: true,
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 
@@ -516,6 +537,8 @@ pub(super) static WXML: Language = Language {
     name: "WXML",
     extensions: &["wxml"],
     script_tags: &["script", "wxs"],
+    // 继承规则表，但尚未改用编译型规则。
+    compiled: None,
     ..HTML
 };
 

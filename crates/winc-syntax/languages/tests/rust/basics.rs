@@ -3,6 +3,7 @@
 pub struct Point<'a> { name: &'a str, x: f64 }
 
 fn main() {
+    let s: &'static str = "x";
     let raw = r#"a "quoted" \n raw"#;
     let s = "tab\there \u{1F600} end";
     let c = '❯';

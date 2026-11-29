@@ -70,7 +70,7 @@ property variable tag attribute heading emphasis strong link inserted deleted wa
 | `ahead N` | 匹配末尾 N 个字节只用于判断，不属于本 token |
 | `lead-space` | 开头的空白不着色 |
 | `if-value` / `if-not-value` | 只在前一个 token 是值或不是值时使用（区分正则与除号） |
-| `value` / `not-value` | 指定本 token 是否算作值 |
+| `value` / `not-value` | 指定本 token 是否算作值；与 `close` 合用时 `not-value` 只在退出模式时生效 |
 
 **模式的选项**：`kind 类别`（没有规则匹配的字符）、`eol-pop`（行尾退出）、`until-delim`
 （`line`、`indent`）、`fallthrough`（没有规则匹配时不消耗字符，退回上一层）。

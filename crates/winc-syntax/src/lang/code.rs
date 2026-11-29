@@ -194,7 +194,8 @@ pub(super) static TYPESCRIPT: Language = Language {
     id: "typescript",
     name: "TypeScript",
     interpreters: &["ts-node", "tsx"],
-    extensions: &["ts", "tsx", "mts", "cts"],
+    // `.tsx` 由带 JSX 的 TSX 识别（见 `languages/tsx.syntax`）。
+    extensions: &["ts", "mts", "cts"],
     keywords: &[
         "abstract",
         "accessor",

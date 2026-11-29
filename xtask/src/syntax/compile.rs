@@ -148,6 +148,8 @@ struct Rule {
     target: String,
     /// 匹配末尾不属于本 token 的字节数。
     ahead: u8,
+    /// 匹配开头按普通文本着色的字节数。
+    lead: u8,
     /// 仅在前一个 token 是值（`Some(true)`）或不是值（`Some(false)`）时使用。
     when: Option<bool>,
 }
@@ -219,6 +221,7 @@ fn language(
         let mut flags = 0;
         let mut mode_kind = 0;
         let mut base = u16::MAX;
+        let mut close = None;
         let mut options = mode.options.iter();
         while let Some(o) = options.next() {
             match o.as_str() {
@@ -233,6 +236,14 @@ fn language(
                 "line" => flags |= mode_flags::DELIM_LINE,
                 "indent" => flags |= mode_flags::DELIM_INDENT,
                 "fallthrough" => flags |= mode_flags::FALLTHROUGH,
+                "close" => {
+                    let k = options
+                        .next()
+                        .ok_or_else(|| format!("{}: `close` needs a kind", mode.at))?;
+                    close = Some(kind(k, &mode.at)?);
+                }
+                // 继承时整体替换父语言的同名模式，在读取定义时已处理。
+                "replace" => {}
                 "base" => {
                     let b = options
                         .next()
@@ -259,6 +270,7 @@ fn language(
             };
         meta.u8(variants.len() as u8);
         meta.u16(base);
+        meta.u8(close.unwrap_or(mode_kind));
         for &value in variants {
             let chosen: Vec<usize> = (first..rules.len())
                 .filter(|&i| rules[i].when.is_none_or(|w| w == value))
@@ -271,10 +283,15 @@ fn language(
                 .iter()
                 .map(|&i| defs[i - first].at.as_str())
                 .collect();
-            let bytes = build(&patterns, &ats, def.sparse, &mode.at)?;
+            // 只在前一个 token 是值（或不是值）时可用的规则之外没有别的规则时，这一种情况不匹配。
+            let bytes = if patterns.is_empty() {
+                Vec::new()
+            } else {
+                stats.sparse_bytes += build(&patterns, &ats, true, &mode.at)?.len();
+                stats.dense_bytes += build(&patterns, &ats, false, &mode.at)?.len();
+                build(&patterns, &ats, def.sparse, &mode.at)?
+            };
             stats.dfa_bytes += bytes.len();
-            stats.sparse_bytes += build(&patterns, &ats, true, &mode.at)?.len();
-            stats.dense_bytes += build(&patterns, &ats, false, &mode.at)?.len();
             let (at, len) = add(pool, &bytes, true);
             meta.u32(at);
             meta.u32(len);
@@ -295,9 +312,16 @@ fn language(
         put_str(meta, pool, &r.template);
         put_str(meta, pool, &r.target);
         meta.u8(r.ahead);
+        meta.u8(r.lead);
     }
 
-    // 关键字散列表：容量是二的幂，至少为关键字数的两倍，线性探测。
+    stats.keywords = keywords(def, pool, meta)?;
+    roles(def, pool, meta)?;
+    Ok(stats)
+}
+
+/// 写出关键字散列表，返回关键字数：容量是二的幂，至少为关键字数的两倍，线性探测。
+fn keywords(def: &Def, pool: &mut Pool, meta: &mut Writer) -> Result<usize, String> {
     let mut words: Vec<(String, u8)> = Vec::new();
     for (k, list, _) in &def.keywords {
         let code = kind(k, &def.id)?;
@@ -312,7 +336,6 @@ fn language(
             }
         }
     }
-    stats.keywords = words.len();
     let cap = if words.is_empty() {
         0
     } else {
@@ -341,6 +364,11 @@ fn language(
         }
     }
 
+    Ok(words.len())
+}
+
+/// 写出角色推断规则。
+fn roles(def: &Def, pool: &mut Pool, meta: &mut Writer) -> Result<(), String> {
     meta.u32(def.roles.len() as u32);
     for r in &def.roles {
         meta.u8(kind(&r.from, &r.at)?);
@@ -354,7 +382,7 @@ fn language(
         put_str(meta, pool, &set.join("\0"));
         meta.u8(kind(&r.to, &r.at)?);
     }
-    Ok(stats)
+    Ok(())
 }
 
 /// 检查 `base` 引用的模式存在且没有循环，层数不超过 8。
@@ -395,6 +423,7 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
         template: String::new(),
         target: String::new(),
         ahead: 0,
+        lead: 0,
         when: None,
     };
     let mut it = r.actions.iter();
@@ -442,6 +471,11 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
             "if-not-value" => out.when = Some(false),
             "delim-line" => out.flags |= rule_flags::DELIM_LINE,
             "lead-space" => out.flags |= rule_flags::LEAD_SPACE,
+            "next-line" => out.flags |= rule_flags::NEXT_LINE,
+            "lead" => {
+                let n = it.next().and_then(|n| n.parse().ok());
+                out.lead = n.ok_or_else(|| format!("{}: `lead` needs a byte count", r.at))?;
+            }
             "ahead" => {
                 let n = it.next().and_then(|n| n.parse().ok());
                 out.ahead = n.ok_or_else(|| format!("{}: `ahead` needs a byte count", r.at))?;

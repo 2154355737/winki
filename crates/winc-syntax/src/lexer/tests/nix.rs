@@ -176,16 +176,12 @@ fn nix_multiline_interpolation_counts_braces() {
     assert_eq!(lines[2].1, LineState::Normal);
 }
 
-/// Markdown 代码块的内层状态放不下插值的嵌套，退回外层的字符串，字符串收尾后恢复。
+/// Markdown 代码块中跨行的插值：插值结束、字符串收尾之后，后面的代码按 Nix 着色。
 #[test]
-fn nix_multiline_interpolation_in_markdown_fence_falls_back_to_string() {
+fn nix_multiline_interpolation_in_markdown_fence() {
     let lines = lex_lines("a.md", &["```nix", r#"a = "${f ["#, r#"]}";"#, "x = 1;"]);
-    let inner = |state| match state {
-        LineState::Fence { inner, .. } => inner,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(expand(inner(lines[1].1)), LineState::DoubleQuote);
-    assert_eq!(expand(inner(lines[2].1)), LineState::Normal);
+    assert!(lines[1].1.is_quoted());
+    assert_eq!(lines[2].1.embedded_language().map(|l| l.id), Some("nix"));
     assert_eq!(lines[3].0, vec![("1".into(), TokenKind::Number)]);
 }
 

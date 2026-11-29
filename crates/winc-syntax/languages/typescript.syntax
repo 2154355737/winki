@@ -3,7 +3,7 @@ language typescript
 name TypeScript
 extends javascript
 metadata rust-table
-extensions ts tsx mts cts
+extensions ts mts cts
 interpreters ts-node tsx
 
 keywords keyword replace
@@ -15,3 +15,6 @@ keywords keyword replace
 keywords builtin replace
   true false null undefined string number boolean any unknown never object Promise Array
   Record console bigint symbol
+
+# TypeScript 中 `<` 是类型参数或类型断言，没有 JSX。
+mode code replace base js

@@ -54,7 +54,8 @@ fn read_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// 处理 `extends`：先取父语言的全部内容，再加上本语言的。
 ///
-/// 同名模式中本语言的规则排在父语言的之前；关键字组与角色规则追加，片段可以覆盖。
+/// 同名模式中本语言的规则排在父语言的之前，带 `replace` 的模式整体替换父语言的；关键字组与
+/// 角色规则追加，片段可以覆盖。
 fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, String> {
     let Some(parent) = &def.extends else {
         return Ok(def.clone());
@@ -96,6 +97,8 @@ fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, S
     out.fragments.extend(def.fragments.clone());
     for mode in &def.modes {
         match out.modes.iter_mut().find(|m| m.name == mode.name) {
+            // `replace`：整体替换父语言的同名模式（例如去掉父语言起始模式中的规则）。
+            Some(m) if mode.options.iter().any(|o| o == "replace") => *m = mode.clone(),
             Some(m) => {
                 let mut items = mode.items.clone();
                 items.append(&mut m.items);
@@ -175,6 +178,26 @@ fn generated(defs: &[Def]) -> String {
     s
 }
 
+/// 用 rustfmt 排版生成的代码，使其与 `cargo fmt` 的结果一致；rustfmt 不可用时原样返回。
+fn rustfmt(code: String) -> String {
+    use std::io::Write;
+    let child = Command::new("rustfmt")
+        .args(["--edition", "2024", "--emit", "stdout"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        return code;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(code.as_bytes());
+    }
+    match child.wait_with_output() {
+        Ok(out) if out.status.success() => String::from_utf8(out.stdout).unwrap_or(code),
+        _ => code,
+    }
+}
+
 /// 执行 `cargo xtask syntax [--check] [--bless] [--report]`。
 pub fn run(args: &[String]) -> Result<bool, String> {
     let check = args.iter().any(|a| a == "--check");
@@ -183,7 +206,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let dir = languages_dir();
     let (defs, shared) = load(&dir)?;
     let (blob, stats) = compile::compile(&defs, &shared)?;
-    let code = generated(&defs);
+    let code = rustfmt(generated(&defs));
     let crate_dir = dir.parent().unwrap_or(&dir).to_owned();
     let blob_path = crate_dir.join("src/dfa/rules.bin");
     let code_path = crate_dir.join("src/lang/generated.rs");

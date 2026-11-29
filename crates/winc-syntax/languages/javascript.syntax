@@ -17,7 +17,12 @@ keywords builtin
 role word capitalized -> type
 role word before ( -> function
 
-mode code
+# 起始模式：值的位置上的 `<` 开始 JSX 元素，其余规则在 `js` 模式中，嵌入的代码共用。
+mode code base js
+  /<<=?|<=/                   text not-value          # 位移与比较运算符不开始 JSX
+  /</                         text if-not-value push jsx-open
+
+mode js
   @js-code
 
 fragment js-code
@@ -73,3 +78,34 @@ mode block-comment kind comment
 
 fragment js-escapes
   /\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|.|$)/   escape
+
+# JSX：`<` 之后是标签名；`<>` 是片段。
+mode jsx-open fallthrough
+  /[A-Za-z_$][A-Za-z0-9_$.:-]*/   tag switch jsx-tag
+  />/                         text switch jsx-children
+
+# 标签内的属性；属性值中的 `{…}` 是代码。
+mode jsx-tag
+  @spaces
+  @c-comments
+  /\/>/                       text pop
+  />/                         text switch jsx-children
+  /[A-Za-z_$][A-Za-z0-9_$:.-]*/   attribute
+  /"[^"]*"|'[^']*'/           string
+  /\{/                        text push jsx-expression
+
+# 元素的内容是正文，其中的引号是标点；`</…>` 结束元素。
+mode jsx-children
+  /<\//                       text switch jsx-close
+  /<[A-Za-z_$>]/              text ahead 1 push jsx-open
+  /\{/                        text push jsx-expression
+  /&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9a-fA-F]+);/   escape
+  /[^<{&]+/                   text
+
+mode jsx-close
+  @spaces
+  /[A-Za-z_$][A-Za-z0-9_$.:-]*/   tag
+  />/                         text pop
+
+mode jsx-expression base code
+  /\}/                        text close

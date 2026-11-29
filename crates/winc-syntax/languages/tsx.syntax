@@ -1,0 +1,9 @@
+# TSX：带 JSX 的 TypeScript。
+language tsx
+name TSX
+extends typescript
+extensions tsx
+
+mode code replace base js
+  /<<=?|<=/                   text not-value
+  /</                         text if-not-value push jsx-open

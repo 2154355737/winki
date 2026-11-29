@@ -8,7 +8,7 @@ use crate::TokenKind;
 /// 数据开头的标记。
 pub const MAGIC: &[u8; 4] = b"WSYN";
 /// 格式版本；读取时版本不同即视为没有编译后的规则。
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// 规则的类别：前三项是引擎内部使用的类别，其余与 [`TokenKind`] 一一对应。
 pub const KINDS: &[(&str, Option<TokenKind>)] = &[
@@ -76,6 +76,8 @@ pub mod rule_flags {
     pub const DELIM_LINE: u8 = 8;
     /// 匹配开头的空格与制表符按普通文本着色（缩进的列表标记）。
     pub const LEAD_SPACE: u8 = 16;
+    /// 进入的模式从下一行开始生效（here 文档的内容从开始标记的下一行起）。
+    pub const NEXT_LINE: u8 = 32;
 }
 
 /// 模式的标志位。

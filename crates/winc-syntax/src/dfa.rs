@@ -35,6 +35,8 @@ static LANGS: [OnceLock<Option<Lang>>; 64] = [const { OnceLock::new() }; 64];
 
 /// 匹配引擎：稠密表速度优先，稀疏表体积优先；运行时编译的引擎以后也在这里接入。
 enum Matcher {
+    /// 没有规则：前一个 token 是否为值决定可用的规则时，其中一种情况可能没有规则。
+    Never,
     /// 稠密表及其起始状态（见 [`Starts`]）。
     Dense(dense::DFA<&'static [u32]>, Starts),
     /// 稀疏表及其起始状态。
@@ -61,6 +63,7 @@ impl Matcher {
     /// 从 `at` 处锚定匹配，返回匹配的终点与规则下标。
     fn find(&self, input: &Input<'_>) -> Option<(usize, usize)> {
         match self {
+            Matcher::Never => None,
             Matcher::Dense(dfa, starts) => step(dfa, *starts, input),
             Matcher::Sparse(dfa, starts) => step(dfa, *starts, input),
         }
@@ -113,6 +116,8 @@ struct Variant {
 struct Mode {
     /// 没有规则匹配的字符的类别。
     kind: u8,
+    /// 独占一行的结束定界符的类别（here 文档的结束标记）。
+    close: u8,
     /// [`mode_flags`] 中的标志。
     flags: u8,
     /// 本模式自己的规则：`[0]` 用于前一个 token 不是值时，`[1]` 用于是值时；不区分时只有
@@ -125,6 +130,11 @@ struct Mode {
 }
 
 impl Mode {
+    /// 本模式或其基础模式是否有规则。
+    fn has_rules(&self) -> bool {
+        !self.variants.is_empty() || self.base.is_some()
+    }
+
     /// 依次在本模式与各层基础模式中锚定匹配，返回匹配的终点与规则下标。
     fn find(&self, lang: &Lang, input: &Input<'_>, value: bool) -> Option<(usize, u16)> {
         let mut layer = self;
@@ -160,6 +170,8 @@ struct Rule {
     target: &'static str,
     /// 匹配末尾只用于判断、不属于本 token 的字节数（固定长度的后文）。
     ahead: u8,
+    /// 匹配开头按普通文本着色的字节数（标签名之前的 `<`、`</`）。
+    lead: u8,
 }
 
 /// 角色推断的一条规则。
@@ -248,6 +260,7 @@ fn load(at: usize) -> Option<Lang> {
             template: r.str(),
             target: r.str(),
             ahead: r.u8(),
+            lead: r.u8(),
         })
         .collect();
     let slots = r.u32() as usize;
@@ -276,10 +289,13 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     let _name = r.str();
     let (kind, flags, dense, count) = (r.u8(), r.u8(), r.u8(), r.u8());
     let base = Some(r.u16()).filter(|&b| b != u16::MAX);
+    let close = r.u8();
     let mut variants = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
         let bytes = r.slice();
-        let matcher = if dense != 0 {
+        let matcher = if bytes.is_empty() {
+            Matcher::Never
+        } else if dense != 0 {
             let dfa = dense::DFA::from_bytes(bytes).ok()?.0;
             let starts = starts(&dfa);
             Matcher::Dense(dfa, starts)
@@ -293,6 +309,7 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     }
     Some(Mode {
         kind,
+        close,
         flags,
         conditional: variants.len() > 1,
         variants,
@@ -424,6 +441,8 @@ struct Stack {
     frames: [Frame; Stack::MAX],
     /// 层数。
     len: usize,
+    /// 从下一行起进入的模式（见 [`rule_flags::NEXT_LINE`]），在行尾加到栈上。
+    pending: Option<Frame>,
 }
 
 impl Stack {
@@ -441,6 +460,7 @@ impl Stack {
         Self {
             frames: [root; Self::MAX],
             len: 1,
+            pending: None,
         }
     }
 
@@ -574,11 +594,10 @@ pub(crate) fn highlight(
     tokens: &mut Vec<Token>,
 ) -> LineState {
     thread_local! {
-        /// 本行的 token 与非 ASCII 行的字节到字符偏移表，按行复用。
-        static BUFFERS: RefCell<(Vec<Raw>, Vec<u32>)> =
-            const { RefCell::new((Vec::new(), Vec::new())) };
+        /// 本行的 token，按行复用。
+        static RAW: RefCell<Vec<Raw>> = const { RefCell::new(Vec::new()) };
     }
-    BUFFERS.with_borrow_mut(|(raw, offsets)| {
+    RAW.with_borrow_mut(|raw| {
         raw.clear();
         let next = run(index, line, state, Some(raw));
         // 嵌入的代码按各自语言的角色规则推断。
@@ -587,22 +606,46 @@ pub(crate) fn highlight(
                 infer_roles(lang, line.as_bytes(), part);
             }
         }
-        emit(line, raw, offsets, tokens);
+        emit(line, raw, tokens);
         // 超长行之后不长期保留大的缓冲。
-        if raw.capacity() > 4096 || offsets.capacity() > 16384 {
+        if raw.capacity() > 1 << 16 {
             *raw = Vec::new();
-            *offsets = Vec::new();
         }
         next
     })
 }
 
-/// 判断 `state` 是否停在字符串或注释中。
+/// 返回行首所在嵌入代码的语言；`<style>` 按 CSS（注释的写法以 CSS 为准）。
+pub(crate) fn embedded_language(state: LineState) -> Option<&'static Language> {
+    let stack = Stack::decode(0, state);
+    let (at, ..) = stack.barrier()?;
+    let language = match *stack.frames[..stack.len].get(at + 1)? {
+        Frame::Mode { lang, .. } => language_of(lang)?,
+        Frame::Legacy { lang, .. } => crate::lang::language_at(lang)?,
+        Frame::Barrier { .. } => return None,
+    };
+    match language.id {
+        "scss" => crate::lang::find("css"),
+        _ => Some(language),
+    }
+}
+
+/// 返回第 `index` 种编译后的语言对应的 [`Language`]。
+fn language_of(index: u8) -> Option<&'static Language> {
+    (crate::lang::languages().iter())
+        .find(|l| l.compiled == Some(index))
+        .copied()
+}
+
+/// 判断 `state` 是否停在字符串、注释或嵌入的代码（代码块、`<script>`）中。
 pub(crate) fn is_quoted(state: LineState) -> bool {
     let LineState::Compiled(_) = state else {
         return false;
     };
     let stack = Stack::decode(0, state);
+    if stack.barrier().is_some() {
+        return true;
+    }
     match stack.top() {
         Frame::Mode { lang: l, mode, .. } => lang(l)
             .and_then(|l| l.modes.get(usize::from(mode)))
@@ -612,74 +655,96 @@ pub(crate) fn is_quoted(state: LineState) -> bool {
     }
 }
 
+/// 分析一行时的状态。
+struct Scan<'a, 'o> {
+    /// 这一行的字节。
+    bytes: &'a [u8],
+    /// 接收 token 的缓冲；为 `None` 时只推算状态。
+    out: Option<&'o mut Vec<Raw>>,
+    /// 本行内进入的模式各自第一个 token 的下标，退出时把其间的 token 记为一组。
+    groups: Vec<usize>,
+    /// 前一个有意义的 token 是否为值。
+    value: bool,
+    /// 模式栈。
+    stack: Stack,
+}
+
+/// 记下一个 token；只推算状态时不记。
+///
+/// `kind` 是类别与是否为不是关键字的标识符，`lang` 是产生 token 的编译后语言。
+fn push_raw(
+    out: &mut Option<&mut Vec<Raw>>,
+    (start, end): (usize, usize),
+    kind: (u8, bool),
+    lang: u8,
+) {
+    if let Some(out) = out.as_deref_mut()
+        && end > start
+    {
+        out.push(Raw {
+            start: start as u32,
+            end: end as u32,
+            kind: kind.0,
+            word: kind.1,
+            group: u32::MAX,
+            lang,
+        });
+    }
+}
+
 /// 分析一行，`out` 为 `None` 时只推算状态。
-fn run(index: u8, line: &str, state: LineState, mut out: Option<&mut Vec<Raw>>) -> LineState {
+fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> LineState {
     let bytes = line.as_bytes();
     let len = bytes.len();
-    let mut stack = Stack::decode(index, state);
-    let mut pos = 0;
-    let mut value = false;
-    // 本行内进入的模式各自第一个 token 的下标，退出时把其间的 token 记为一组。
-    let mut groups: Vec<usize> = Vec::new();
-    let push = |out: &mut Option<&mut Vec<Raw>>, start: usize, end: usize, kind: u8, word, lang| {
-        if let Some(out) = out.as_deref_mut()
-            && end > start
-        {
-            out.push(Raw {
-                start: start as u32,
-                end: end as u32,
-                kind,
-                word,
-                group: u32::MAX,
-                lang,
-            });
-        }
+    let mut scan = Scan {
+        bytes,
+        out,
+        groups: Vec::new(),
+        value: false,
+        stack: Stack::decode(index, state),
     };
+    let mut pos = 0;
 
     // 独占一行的定界符结束嵌入代码（代码块的围栏）。
-    if let Some((at, id, true, kind)) = stack.barrier()
+    if let Some((at, id, true, kind)) = scan.stack.barrier()
         && closes_fence(bytes, &delim(id))
     {
-        push(&mut out, 0, len, kind, false, index);
-        stack.len = at;
+        push_raw(&mut scan.out, (0, len), (kind, false), index);
+        scan.stack.len = at;
         pos = len;
     }
 
     while pos < len {
-        let top = stack.top();
         let mut limit = len;
-        if stack.len > 1
-            && let Some((at, id, false, _)) = stack.barrier()
+        if scan.stack.len > 1
+            && let Some((at, id, false, _)) = scan.stack.barrier()
         {
             limit = memchr::memmem::find(&bytes[pos..], &delim(id)).map_or(len, |f| pos + f);
             if limit == pos {
                 // 嵌入代码在这里结束，回到边界之下的模式。
-                stack.len = at;
+                scan.stack.len = at;
                 continue;
             }
         }
-        match top {
-            Frame::Barrier { .. } => {
-                stack.len -= 1;
-                continue;
-            }
+        match scan.stack.top() {
+            Frame::Barrier { .. } => scan.stack.len -= 1,
             Frame::Legacy { lang: l, state } => {
-                let end = legacy(
+                let slice = &line[pos..limit];
+                legacy(
                     l,
-                    &line[pos..limit],
+                    slice,
                     state,
-                    &mut stack,
-                    out.as_deref_mut(),
+                    &mut scan.stack,
+                    scan.out.as_deref_mut(),
                     pos,
                 );
-                if end == len && limit == len {
+                if limit == len {
                     break;
                 }
-                if let Some((at, ..)) = stack.barrier() {
-                    stack.len = at;
+                if let Some((at, ..)) = scan.stack.barrier() {
+                    scan.stack.len = at;
                 }
                 pos = limit;
-                continue;
             }
             Frame::Mode {
                 lang: l,
@@ -688,84 +753,125 @@ fn run(index: u8, line: &str, state: LineState, mut out: Option<&mut Vec<Raw>>) 
                 ..
             } => {
                 let Some(lang) = lang(l) else {
-                    stack.len = 1;
+                    scan.stack.len = 1;
                     break;
                 };
                 let mode = &lang.modes[usize::from(mode)];
-                if mode.flags & mode_flags::UNTIL_DELIM != 0 {
-                    let (d, depth) = (delim(d), stack.len);
-                    pos = until_delim(bytes, pos, limit, &d, mode, &mut stack, |s, e| {
-                        push(&mut out, s, e, mode.kind, false, l)
-                    });
-                    group(&mut groups, out.as_deref_mut(), depth, stack.len);
+                if mode.flags & mode_flags::UNTIL_DELIM != 0
+                    && let Some(next) = scan.delimited(l, mode, d, pos, limit)
+                {
+                    pos = next;
                     continue;
                 }
-                // 在同一模式中连续匹配，直到规则改变模式栈或到达本段末尾。
-                let classify = out.is_some() || mode.conditional;
-                let mut input = Input::new(bytes).range(pos..limit).anchored(Anchored::Yes);
-                while pos < limit {
-                    input.set_start(pos);
-                    match mode.find(lang, &input, value) {
-                        Some((end, rule)) => {
-                            let rule = &lang.rules[usize::from(rule)];
-                            let end = if usize::from(rule.ahead) < end - pos {
-                                end - usize::from(rule.ahead)
-                            } else {
-                                end
-                            };
-                            let (mut kind, mut word) = (rule.kind, false);
-                            if kind == WORD && classify {
-                                kind = keyword(lang, &bytes[pos..end]);
-                                word = kind == WORD;
-                            }
-                            let start = if rule.flags & rule_flags::LEAD_SPACE != 0 {
-                                end - bytes[pos..end].trim_ascii_start().len()
-                            } else {
-                                pos
-                            };
-                            push(&mut out, start, end, kind, word, l);
-                            if rule.flags & rule_flags::VALUE != 0 {
-                                value = true;
-                            } else if rule.flags & rule_flags::NOT_VALUE != 0 {
-                                value = false;
-                            } else if kind != SKIP {
-                                value = is_value(kind);
-                            }
-                            if rule.action != action::NONE {
-                                let depth = stack.len;
-                                act(lang, l, rule, &bytes[pos..end], &mut stack);
-                                group(&mut groups, out.as_deref_mut(), depth, stack.len);
-                                pos = end;
-                                break;
-                            }
-                            pos = end;
-                        }
-                        _ if mode.flags & mode_flags::FALLTHROUGH != 0 && stack.len > 1 => {
-                            let before = stack.len;
-                            stack.pop();
-                            if stack.len < before {
-                                break;
-                            }
-                            let width = utf8_width(bytes[pos]).min(len - pos);
-                            push(&mut out, pos, pos + width, mode.kind, false, l);
-                            pos += width;
-                        }
-                        _ => {
-                            let width = utf8_width(bytes[pos]).min(len - pos);
-                            let b = bytes[pos];
-                            if !b.is_ascii_whitespace() {
-                                value = matches!(b, b')' | b']' | b'}');
-                            }
-                            push(&mut out, pos, pos + width, mode.kind, false, l);
-                            pos += width;
-                        }
-                    }
-                }
+                pos = scan.rules(lang, l, mode, pos, limit);
             }
         }
     }
+    end_of_line(scan.stack)
+}
 
-    // 行尾结束只在一行内有效的模式。
+impl Scan<'_, '_> {
+    /// 处理延续到动态定界符的模式，返回处理到的位置；带规则的 here 文档不是结束行时返回
+    /// `None`，这一行交给规则分析。
+    fn delimited(&mut self, l: u8, mode: &Mode, d: u16, pos: usize, limit: usize) -> Option<usize> {
+        let (d, depth) = (delim(d), self.stack.len);
+        let line_rules = mode.flags & mode_flags::DELIM_LINE != 0 && mode.has_rules();
+        if line_rules && pos > 0 {
+            return None;
+        }
+        let out = &mut self.out;
+        let next = until_delim(
+            self.bytes,
+            pos,
+            limit,
+            &d,
+            mode,
+            &mut self.stack,
+            |s, e, k| push_raw(out, (s, e), (k, false), l),
+        );
+        group(
+            &mut self.groups,
+            self.out.as_deref_mut(),
+            depth,
+            self.stack.len,
+        );
+        (!line_rules || self.stack.len < depth).then_some(next)
+    }
+
+    /// 在同一模式中连续匹配，直到规则改变模式栈或到达本段末尾，返回处理到的位置。
+    fn rules(&mut self, lang: &Lang, l: u8, mode: &Mode, mut pos: usize, limit: usize) -> usize {
+        let bytes = self.bytes;
+        let classify = self.out.is_some() || mode.conditional;
+        let mut input = Input::new(bytes).range(pos..limit).anchored(Anchored::Yes);
+        while pos < limit {
+            input.set_start(pos);
+            let Some((end, rule)) = mode.find(lang, &input, self.value) else {
+                if mode.flags & mode_flags::FALLTHROUGH != 0 && self.stack.len > 1 {
+                    let before = self.stack.len;
+                    self.stack.pop();
+                    if self.stack.len < before {
+                        return pos;
+                    }
+                }
+                let (b, width) = (bytes[pos], utf8_width(bytes[pos]).min(bytes.len() - pos));
+                if !b.is_ascii_whitespace() {
+                    self.value = matches!(b, b')' | b']' | b'}');
+                }
+                push_raw(&mut self.out, (pos, pos + width), (mode.kind, false), l);
+                pos += width;
+                continue;
+            };
+            let rule = &lang.rules[usize::from(rule)];
+            let ahead = usize::from(rule.ahead);
+            let end = if ahead < end - pos { end - ahead } else { end };
+            let (mut kind, mut word) = (rule.kind, false);
+            if kind == WORD && classify {
+                kind = keyword(lang, &bytes[pos..end]);
+                word = kind == WORD;
+            }
+            let start = if rule.flags & rule_flags::LEAD_SPACE != 0 {
+                end - bytes[pos..end].trim_ascii_start().len()
+            } else {
+                (pos + usize::from(rule.lead)).min(end)
+            };
+            push_raw(&mut self.out, (start, end), (kind, word), l);
+            self.update_value(rule, kind, bytes[end - 1]);
+            let matched = &bytes[pos..end];
+            pos = end;
+            if rule.action != action::NONE {
+                let depth = self.stack.len;
+                act(lang, l, rule, matched, &mut self.stack);
+                group(
+                    &mut self.groups,
+                    self.out.as_deref_mut(),
+                    depth,
+                    self.stack.len,
+                );
+                return pos;
+            }
+        }
+        pos
+    }
+
+    /// 按本 token 更新「前一个 token 是否为值」，`last` 是 token 的最后一个字节。
+    fn update_value(&mut self, rule: &Rule, kind: u8, last: u8) {
+        // `close` 的 `not-value` 只在退出模式时生效（`if (…)` 的右括号）。
+        let pops = rule.action == action::CLOSE
+            && matches!(self.stack.top(), Frame::Mode { count: 0, .. });
+        let not_value =
+            rule.flags & rule_flags::NOT_VALUE != 0 && (rule.action != action::CLOSE || pops);
+        if rule.flags & rule_flags::VALUE != 0 {
+            self.value = true;
+        } else if not_value {
+            self.value = false;
+        } else if kind != SKIP {
+            self.value = is_value(kind) || matches!(last, b')' | b']' | b'}');
+        }
+    }
+}
+
+/// 在行尾结束只在一行内有效的模式，加上从下一行起进入的模式，返回下一行行首的状态。
+fn end_of_line(mut stack: Stack) -> LineState {
     while let Frame::Mode { lang: l, mode, .. } = stack.top()
         && stack.len > 1
         && lang(l)
@@ -776,6 +882,9 @@ fn run(index: u8, line: &str, state: LineState, mut out: Option<&mut Vec<Raw>>) 
         if stack.len == before {
             break;
         }
+    }
+    if let Some(frame) = stack.pending.take() {
+        stack.push(frame);
     }
     stack.encode()
 }
@@ -790,8 +899,11 @@ fn group(groups: &mut Vec<usize>, out: Option<&mut Vec<Raw>>, before: usize, aft
     } else if after < before
         && let Some(start) = groups.pop()
     {
+        // 内层的组已有编号，保留最内层的归属。
         for t in &mut out[start..] {
-            t.group = start as u32;
+            if t.group == u32::MAX {
+                t.group = start as u32;
+            }
         }
     }
 }
@@ -804,29 +916,32 @@ fn until_delim(
     d: &[u8],
     mode: &Mode,
     stack: &mut Stack,
-    mut push: impl FnMut(usize, usize),
+    mut push: impl FnMut(usize, usize, u8),
 ) -> usize {
     if mode.flags & mode_flags::DELIM_LINE != 0 {
         let line = &bytes[pos..limit];
-        let line = if mode.flags & mode_flags::DELIM_INDENT != 0 {
+        let trimmed = if mode.flags & mode_flags::DELIM_INDENT != 0 {
             line.trim_ascii_start()
         } else {
             line
         };
-        push(pos, limit);
-        if pos == 0 && line.trim_ascii_end() == d {
+        if pos == 0 && trimmed.trim_ascii_end() == d {
+            let at = limit - trimmed.len();
+            push(at, at + d.len(), mode.close);
             stack.len -= 1;
+        } else if !mode.has_rules() {
+            push(pos, limit, mode.kind);
         }
         return limit;
     }
     match memchr::memmem::find(&bytes[pos..limit], d) {
         Some(f) if !d.is_empty() => {
-            push(pos, pos + f + d.len());
+            push(pos, pos + f + d.len(), mode.kind);
             stack.len -= 1;
             pos + f + d.len()
         }
         _ => {
-            push(pos, limit);
+            push(pos, limit, mode.kind);
             limit
         }
     }
@@ -869,7 +984,11 @@ fn act(lang: &Lang, index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
             if let Frame::Mode { delim, .. } = &mut frame {
                 *delim = make_delim();
             }
-            stack.push(frame);
+            if rule.flags & rule_flags::NEXT_LINE != 0 {
+                stack.pending = Some(frame);
+            } else {
+                stack.push(frame);
+            }
         }
         action::POP => stack.pop(),
         action::SWITCH => {
@@ -937,7 +1056,7 @@ fn info_language(text: &[u8]) -> Option<&'static Language> {
     crate::lang::language_at(index)
 }
 
-/// 用尚未改用编译型规则的语言分析 `slice`，返回本行处理到的位置。
+/// 用尚未改用编译型规则的语言分析 `slice`，`base` 是 `slice` 在本行中的字节偏移。
 fn legacy(
     l: u8,
     slice: &str,
@@ -945,7 +1064,7 @@ fn legacy(
     stack: &mut Stack,
     out: Option<&mut Vec<Raw>>,
     base: usize,
-) -> usize {
+) {
     let end = base + slice.len();
     let Some(language) = crate::lang::language_at(l) else {
         let kind = stack.barrier().map_or(TEXT, |b| b.3);
@@ -962,7 +1081,7 @@ fn legacy(
                 lang: u8::MAX,
             });
         }
-        return end;
+        return;
     };
     thread_local! {
         static BUFFERS: RefCell<(Vec<char>, Vec<Token>, Vec<usize>)> =
@@ -994,7 +1113,6 @@ fn legacy(
         lang: l,
         state: next,
     };
-    end
 }
 
 /// 判断独占一行的 `line` 是否结束以 `fence` 开始的代码块。
@@ -1084,6 +1202,8 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
         };
         let from = if first.word { WORD } else { first.kind };
         if lang.role_kinds & (1 << from) == 0 {
+            // 整组不适用时，组内的 token 各自推断。
+            inside = inside.max(j);
             i += 1;
             continue;
         }
@@ -1133,26 +1253,31 @@ fn in_set(set: &str, text: &[u8]) -> bool {
     set.split('\0').any(|s| s.as_bytes() == text)
 }
 
-/// 把字节范围的 token 换成字符偏移的 [`Token`]，合并相邻的同类 token，丢弃普通文本。
-fn emit(line: &str, raw: &[Raw], offsets: &mut Vec<u32>, tokens: &mut Vec<Token>) {
+/// 把字节范围的 token 换成字符偏移的 [`Token`]，合并同一字面量中相邻的段，丢弃普通文本。
+fn emit(line: &str, raw: &[Raw], tokens: &mut Vec<Token>) {
     tokens.clear();
     if line.is_ascii() {
         emit_tokens(raw, tokens, |b| b as usize);
         return;
     }
-    offsets.clear();
-    offsets.resize(line.len() + 1, 0);
-    let mut n = 0;
-    for (i, c) in line.char_indices() {
-        offsets[i..i + c.len_utf8()].fill(n);
-        n += 1;
-    }
-    offsets[line.len()] = n;
-    emit_tokens(raw, tokens, |b| offsets[b as usize] as usize);
+    // token 的边界按位置递增，从上一个边界起数到下一个边界之间的字符（不计 UTF-8 后续字节）。
+    let bytes = line.as_bytes();
+    let (mut byte, mut chars) = (0, 0);
+    emit_tokens(raw, tokens, |b| {
+        let b = b as usize;
+        if b >= byte {
+            chars += bytes[byte..b].iter().filter(|&&c| c & 0xC0 != 0x80).count();
+        } else {
+            chars -= bytes[b..byte].iter().filter(|&&c| c & 0xC0 != 0x80).count();
+        }
+        byte = b;
+        chars
+    });
 }
 
 /// 按 `at` 换算位置，写出合并后的 token。
-fn emit_tokens(raw: &[Raw], tokens: &mut Vec<Token>, at: impl Fn(u32) -> usize) {
+fn emit_tokens(raw: &[Raw], tokens: &mut Vec<Token>, mut at: impl FnMut(u32) -> usize) {
+    let mut group = u32::MAX;
     for t in raw {
         let Some(Some(kind)) = KINDS.get(usize::from(t.kind)).map(|k| k.1) else {
             continue;
@@ -1161,10 +1286,15 @@ fn emit_tokens(raw: &[Raw], tokens: &mut Vec<Token>, at: impl Fn(u32) -> usize) 
             continue;
         }
         let (start, end) = (at(t.start), at(t.end));
+        // 相邻的字符串段与注释段合成一个 token；其他类别只合并同一组中的段（`${PATH}`），
+        // 相邻的转义序列逐个保留。
+        let joins = matches!(kind, TokenKind::String | TokenKind::Comment)
+            || (kind != TokenKind::Escape && t.group != u32::MAX && group == t.group);
         match tokens.last_mut() {
-            Some(last) if last.kind == kind && last.end == start => last.end = end,
+            Some(last) if joins && last.kind == kind && last.end == start => last.end = end,
             _ => tokens.push(Token { start, end, kind }),
         }
+        group = t.group;
     }
 }
 
