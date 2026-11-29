@@ -3,6 +3,134 @@
 use super::*;
 
 #[test]
+fn custom_themes_apply_at_startup_and_wrap_in_settings() {
+    let dir = std::env::temp_dir().join(format!("winc-theme-grid-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (mode, dark) in [("light", false), ("dark", true)] {
+        for i in 0..24 {
+            let id = format!("{mode}-{i:02}");
+            let name = if i == 23 {
+                id.repeat(40)
+            } else {
+                format!("Custom {id}")
+            };
+            let text =
+                format!(r##"{{"dark":{dark},"name":"{name}","colors":{{"frame":"#123456"}}}}"##);
+            std::fs::write(dir.join(format!("{id}.json")), text).unwrap();
+        }
+    }
+    let (themes, problems) = Themes::load(Some(&dir));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+    let themes = Rc::new(themes);
+
+    for (mode, dark, setting) in [
+        ("light", false, Setting::LightTheme),
+        ("dark", true, Setting::DarkTheme),
+    ] {
+        let (config, problems) = Config::parse(&format!(
+            r#"{{"theme":"{mode}","lightTheme":"light-00","darkTheme":"dark-00"}}"#
+        ));
+        assert!(problems.is_empty(), "{problems:?}");
+        let fonts = FontSystem::new(&font_set(&config)).unwrap();
+        let mut app = App::new(
+            Editor::default(),
+            None,
+            Bench::from_env(),
+            config,
+            fonts,
+            Rc::clone(&themes),
+        );
+        let list = themes.list(dark);
+        let first_id = format!("{mode}-00");
+        let first = themes.index(dark, Some(&first_id));
+        assert_eq!(list[first].id, first_id);
+        assert!(Rc::ptr_eq(&app.palette, &list[first].palette));
+        assert_eq!(app.palette.frame_bg, Color::hex(0x123456));
+        app.frame.renderer = Some(offscreen(&app, SIZE, SCALE));
+        app.measure_fonts();
+        paint(&mut app);
+
+        app.open_settings();
+        app.settings.motion = None;
+        app.settings_show_page(SettingsPage::Appearance);
+        let layout = app.settings_layout();
+        let [row, next] = layout
+            .rows
+            .windows(2)
+            .find(|rows| rows[0].setting == setting)
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        let last = list.len() - 1;
+        let last_tile = theme_tile(row.control, last);
+        assert!(last_tile.y > theme_tile(row.control, first).y);
+        assert!(last_tile.bottom() <= row.row.bottom());
+        assert!(row.row.bottom() <= next.row.y);
+        assert!(layout.max_scroll() > 0.0);
+
+        for i in 0..list.len() {
+            let part = SettingsPart::NamedTheme(dark, i);
+            let (_, y) = settings_point(&app, part);
+            let middle = layout.body.y + layout.body.h / 2.0;
+            app.settings_scroll_by(middle - y);
+            let (x, y) = settings_point(&app, part);
+            assert_eq!(app.settings_part_at(x, y), Some(part), "{mode} {i}");
+        }
+        paint(&mut app);
+        let (x, y) = settings_point(&app, SettingsPart::NamedTheme(dark, last));
+        click(&mut app, (x, y));
+        let id = if dark {
+            &app.config.dark_theme
+        } else {
+            &app.config.light_theme
+        };
+        assert_eq!(id.as_deref(), Some(list[last].id.as_ref()));
+        assert!(Rc::ptr_eq(&app.palette, &list[last].palette));
+
+        app.settings_step(false);
+        assert_eq!(app.theme_slot(dark), last - 1);
+        app.settings_step(true);
+        app.settings_step(true);
+        assert_eq!(app.theme_slot(dark), last);
+        assert!(Rc::ptr_eq(&app.palette, &list[last].palette));
+        let (x, y) = settings_point(&app, SettingsPart::NamedTheme(dark, last));
+        assert_eq!(
+            app.settings_part_at(x, y),
+            Some(SettingsPart::NamedTheme(dark, last))
+        );
+
+        app.close_settings();
+        app.settings.motion = None;
+        app.state.setup_pending = true;
+        paint(&mut app);
+        let (control, _) = app
+            .hits
+            .start
+            .iter()
+            .find(|(_, action)| *action == StartAction::Theme)
+            .unwrap();
+        assert!(control.x >= app.layout.editor.x);
+        let at = (control.x + control.w / 2.0, control.y + control.h / 2.0);
+        click(&mut app, at);
+        assert_eq!(
+            app.overlays.context_menu.as_ref().unwrap().target,
+            MenuTarget::NamedTheme(dark)
+        );
+        let expected: Vec<_> = (0..list.len())
+            .map(|i| (MenuCommand::NamedTheme(dark, i), true))
+            .collect();
+        assert_eq!(menu_commands(&app), expected);
+        let command = MenuCommand::NamedTheme(dark, first);
+        assert_eq!(app.menu_label(command).title, format!("Custom {first_id}"));
+        app.run_menu_command(command);
+        assert!(Rc::ptr_eq(&app.palette, &list[first].palette));
+    }
+}
+
+#[test]
 fn font_size_keys_change_the_editor_font_size_and_reset() {
     let dir = search_folder("zoom");
     let mut app = app_with(&dir, false);

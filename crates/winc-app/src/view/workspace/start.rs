@@ -316,7 +316,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         (row, alpha, icon)
     };
     let named = |app: &App, frame: &mut Frame<'_>, row: Rect, name: &str| {
-        ui_text(frame, app, row.x + 36.0, row, name, p.text, clip);
+        ui_text(frame, app, row.x + 36.0, row, name, p.text, clip)
     };
 
     let (row, alpha, icon) = line(app, 0);
@@ -342,19 +342,19 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
 
     let (row, alpha, icon) = line(app, 1);
     frame.with_opacity(alpha, |frame| {
-        named(app, frame, row, t!("workspace-start-theme"));
+        let label_end = named(app, frame, row, t!("workspace-start-theme"));
         icons::sidebar(frame, icon, true, p.text_muted, clip);
         let themes = Rc::clone(&app.themes);
         let theme = themes.list(p.dark)[app.theme_slot(p.dark)].name();
-        draw_dropdown(app, frame, row, theme, StartAction::Theme);
+        draw_dropdown(app, frame, row, label_end, theme, StartAction::Theme);
     });
 
     let (row, alpha, icon) = line(app, 2);
     frame.with_opacity(alpha, |frame| {
-        named(app, frame, row, t!("settings-language"));
+        let label_end = named(app, frame, row, t!("settings-language"));
         icons::globe(frame, icon, 1.0, p.text_muted, clip);
         let language = crate::layout::locale_label(app.config.language.unwrap_or_default());
-        draw_dropdown(app, frame, row, language, StartAction::Language);
+        draw_dropdown(app, frame, row, label_end, language, StartAction::Language);
     });
 
     let (row, alpha, icon) = line(app, 3);
@@ -493,20 +493,30 @@ fn draw_setup_keys(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
 /// 对齐的文字后跟一对上下小箭头，悬停时铺悬停底色。
 ///
 /// 箭头的右端与其他行的控件对齐，悬停底色因此比其他控件向右多出一段。
-fn draw_dropdown(app: &mut App, frame: &mut Frame<'_>, row: Rect, text: &str, action: StartAction) {
+fn draw_dropdown(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    row: Rect,
+    label_end: f32,
+    text: &str,
+    action: StartAction,
+) {
     use crate::theme::SETTINGS_GLYPH_PAD;
     let clip = app.layout.editor;
-    let text_w = frame.measure(Font::ui(app.fonts.ui), text);
+    let right = row.right() - 6.0 + SETTINGS_GLYPH_PAD - 1.0;
     // 文字左边留 10，文字之后的 16 是箭头和间隔，再加右边的边距。
-    let width = (10.0 + text_w + 16.0 + SETTINGS_GLYPH_PAD).round();
+    let padding = 10.0 + 16.0 + SETTINGS_GLYPH_PAD;
+    let room = (right - label_end - 8.0 - padding).max(0.0);
+    let text = truncate_end(frame, text, app.fonts.ui, room);
+    let width = (padding + frame.measure(Font::ui(app.fonts.ui), &text)).round();
     let control = Rect::new(
-        row.right() - 6.0 + SETTINGS_GLYPH_PAD - 1.0 - width,
+        right - width,
         (row.y + (row.h - DROPDOWN_H) / 2.0).round(),
         width,
         DROPDOWN_H,
     );
     let hovered = app.pointer.hover == Hover::Start(action);
-    crate::view::controls::popup_value(app, frame, control, text, false, hovered, clip);
+    crate::view::controls::popup_value(app, frame, control, &text, false, hovered, clip);
     app.hits.start.push((control, action));
 }
 

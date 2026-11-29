@@ -956,6 +956,9 @@ fn draw_theme_grid(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rec
     let chosen = app.theme_slot(dark);
     for (i, theme) in app.themes.list(dark).iter().enumerate() {
         let tile = theme_tile(row.control, i);
+        if tile.inset(-2.5, -2.5).intersect(clip).h <= 0.0 {
+            continue;
+        }
         let thumb = theme_thumb(tile);
         let selected = chosen == i;
         let hovered = app.settings.hover == Some(SettingsPart::NamedTheme(dark, i));
@@ -981,9 +984,10 @@ fn draw_theme_grid(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rec
 
         let name = Rect::new(tile.x, thumb.bottom() + 4.0, tile.w, tile.h - thumb.h - 4.0);
         let color = if selected { p.text } else { p.text_muted };
-        let w = frame.measure(Font::ui(app.fonts.ui_small), theme.name());
+        let label = truncate_end(frame, theme.name(), app.fonts.ui_small, name.w);
+        let w = frame.measure(Font::ui(app.fonts.ui_small), &label);
         let x = (name.x + (name.w - w) / 2.0).round();
-        ui_text_small(frame, app, x, name, theme.name(), color, clip);
+        ui_text_small(frame, app, x, name, &label, color, name.intersect(clip));
     }
 }
 

@@ -25,7 +25,7 @@ use super::editor::format::{task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
 use crate::keymap::{self, Os, Stroke};
-use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView};
+use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView, theme_tile};
 
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
@@ -666,11 +666,17 @@ impl App {
         let Some(row) = layout.row(self.settings.selected) else {
             return;
         };
+        let rect = if row.setting.control() == SettingControl::ThemeList {
+            let dark = row.setting == Setting::DarkTheme;
+            theme_tile(row.control, self.theme_slot(dark))
+        } else {
+            row.row
+        };
 
         // 行的位置已减去滚动量，先换算回内容坐标再比较；上方多露出 `SETTINGS_GROUP_GAP`，
         // 使分组的上沿可见。
-        let top = row.row.y - layout.body.y + self.settings.scroll - SETTINGS_GROUP_GAP;
-        let bottom = row.row.bottom() - layout.body.y + self.settings.scroll;
+        let top = rect.y - layout.body.y + self.settings.scroll - SETTINGS_GROUP_GAP;
+        let bottom = rect.bottom() - layout.body.y + self.settings.scroll;
 
         let scroll = scroll_to_show(self.settings.scroll, top, bottom, layout.body.h);
         self.settings.scroll = scroll.clamp(0.0, layout.max_scroll());
@@ -713,6 +719,7 @@ impl App {
                     current.saturating_sub(1)
                 };
                 self.set_named_theme(dark, next);
+                self.settings_scroll_into_view();
             }
             SettingControl::Themes => {
                 let current = THEME_CHOICES

@@ -104,12 +104,7 @@ impl App {
 
     /// 深色（`dark`）或浅色外观时用的主题在列表中的位置。
     pub(crate) fn theme_slot(&self, dark: bool) -> usize {
-        let id = if dark {
-            &self.config.dark_theme
-        } else {
-            &self.config.light_theme
-        };
-        self.themes.index(dark, id.as_deref())
+        configured_theme_slot(&self.config, &self.themes, dark)
     }
 
     /// 深色（`dark`）或浅色外观时用的主题。
@@ -285,4 +280,14 @@ pub(in crate::app) fn forced_theme(choice: &ThemeChoice) -> Option<Theme> {
             _ => None,
         },
     }
+}
+
+/// 返回配置中指定的主题在对应外观列表中的位置。
+pub(super) fn configured_theme_slot(config: &Config, themes: &Themes, dark: bool) -> usize {
+    let id = if dark {
+        &config.dark_theme
+    } else {
+        &config.light_theme
+    };
+    themes.index(dark, id.as_deref())
 }

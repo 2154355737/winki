@@ -129,6 +129,9 @@ pub fn run() {
     let (config, mut problems) = Config::load();
     set_locale(config.language.unwrap_or_default().resolve());
     problems.extend(keymap::install_from(&config));
+    let (themes, theme_problems) = theme::Themes::load(winc_config::themes_dir().as_deref());
+    let themes = Rc::new(themes);
+    problems.extend(theme_problems);
     for problem in &problems {
         eprintln!("winc: {problem}");
     }
@@ -266,7 +269,6 @@ pub fn run() {
 
     // 设置页的改动写回该路径；无法计算路径（没有 HOME）时只修改内存中的配置。
     let config_path = winc_config::config_path();
-    let themes = Rc::new(theme::Themes::built_in());
     // 临时打开（`--wait`、`-`）和测量时只有这一个窗口：不记现场、不备份，新窗口没有可记录的状态。
     let template = (!args.one_off() && !silent).then(|| winc::Template {
         config_path: config_path.clone(),

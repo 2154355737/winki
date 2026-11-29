@@ -9,6 +9,9 @@ config-project-invalid-json = Not a valid JSON object; ignored
 config-project-unsupported-key = Project settings support only format; ignored { $key }
 
 config-custom-theme-invalid-json = The theme file isn’t valid JSON and was ignored
+config-custom-theme-read-failed = Couldn’t read this path ({ $error }), so it was ignored
+config-custom-theme-invalid-id = The theme filename isn’t valid UTF-8, so it was ignored
+config-custom-theme-built-in-id = This filename matches a built-in theme ID, so the file was ignored
 config-custom-theme-root-not-object = The top level of the theme file should be an object, so the file was ignored
 config-custom-theme-unknown-base = There is no built-in theme “{ $value }” for base, so it was ignored
 config-custom-theme-invalid-color = { $name } should be a color in #RRGGBB or #RGB format, so it was ignored

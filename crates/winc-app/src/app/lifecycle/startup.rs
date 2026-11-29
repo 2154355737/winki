@@ -44,6 +44,9 @@ impl App {
         let panel_visible = editor.workspace.is_some();
         // 主题以配置为准；配置中没有时参考环境变量 `WINC_THEME`（见 `forced_theme`）。
         let theme_choice = config.theme.unwrap_or(ThemeChoice::Auto);
+        let dark = forced_theme(&theme_choice) != Some(Theme::Light);
+        let slot = super::appearance::configured_theme_slot(&config, &themes, dark);
+        let palette = Rc::clone(&themes.list(dark)[slot].palette);
         let vim = (config.vim_enabled == Some(true)).then(Box::default);
 
         Self {
@@ -63,7 +66,7 @@ impl App {
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),
-            palette: Rc::clone(&themes.list(true)[0].palette),
+            palette,
             themes,
             fonts,
             metrics,

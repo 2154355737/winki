@@ -3,7 +3,6 @@
 //! 尺寸常量的单位均为逻辑像素。[`Palette`] 保存一套配色，[`ViewFonts`] 保存运行期的字号和行高；
 //! 文件类型图标的记号和颜色由 [`file_kind`] 按文件名给出。
 
-#[cfg_attr(not(test), expect(dead_code, reason = "供用户主题加载使用"))]
 mod custom;
 mod kinds;
 mod list;

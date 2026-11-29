@@ -1,6 +1,9 @@
 //! 按外观分组的主题列表。
 
 use std::borrow::Cow;
+use std::fs;
+use std::io;
+use std::path::Path;
 use std::rc::Rc;
 
 use winc_i18n::t;
@@ -14,12 +17,15 @@ pub struct ThemeEntry {
     pub id: Cow<'static, str>,
     /// 主题的配色。
     pub palette: Rc<Palette>,
+    display_name: Option<String>,
 }
 
 impl ThemeEntry {
     /// 返回设置里显示的主题名。
     pub fn name(&self) -> &str {
-        BuiltIn::by_id(&self.id).map_or(self.id.as_ref(), |theme| (theme.name)())
+        self.display_name.as_deref().unwrap_or_else(|| {
+            BuiltIn::by_id(&self.id).map_or(self.id.as_ref(), |theme| (theme.name)())
+        })
     }
 }
 
@@ -146,9 +152,98 @@ impl Themes {
             list.push(ThemeEntry {
                 id: Cow::Borrowed(theme.id),
                 palette: Rc::new(theme.palette.clone()),
+                display_name: None,
             });
         }
         themes
+    }
+
+    /// 读取主题目录中的 JSON 文件，在每组内置主题之后按标识追加用户主题。
+    ///
+    /// 目录不存在时只返回内置主题。读取及解析问题随列表返回。
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "只访问本机：用户主题存放在本机的配置目录"
+    )]
+    pub fn load(dir: Option<&Path>) -> (Self, Vec<String>) {
+        let mut themes = Self::built_in();
+        let mut problems = Vec::new();
+        let Some(dir) = dir else {
+            return (themes, problems);
+        };
+        let read_problem = |path: &Path, error: io::Error| {
+            let message = t!("config-custom-theme-read-failed", error = error.to_string());
+            format!("{}: {message}", path.display())
+        };
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return (themes, problems),
+            Err(error) => return (themes, vec![read_problem(dir, error)]),
+        };
+        let mut custom = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    problems.push(read_problem(dir, error));
+                    continue;
+                }
+            };
+            let path = entry.path();
+            if path.extension() != Some("json".as_ref()) {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(kind) if kind.is_file() => {}
+                Ok(_) => continue,
+                Err(error) => {
+                    problems.push(read_problem(&path, error));
+                    continue;
+                }
+            }
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                let message = t!("config-custom-theme-invalid-id");
+                problems.push(format!("{}: {message}", path.display()));
+                continue;
+            };
+            if BuiltIn::by_id(id).is_some() {
+                let message = t!("config-custom-theme-built-in-id");
+                problems.push(format!("{}: {message}", path.display()));
+                continue;
+            }
+            let text = match fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) => {
+                    problems.push(read_problem(&path, error));
+                    continue;
+                }
+            };
+            match super::custom::parse_theme(id, &text) {
+                Ok((theme, warnings)) => {
+                    problems.extend(
+                        warnings
+                            .into_iter()
+                            .map(|warning| format!("{}: {warning}", path.display())),
+                    );
+                    custom.push(theme);
+                }
+                Err(message) => problems.push(format!("{}: {message}", path.display())),
+            }
+        }
+        custom.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        for theme in custom {
+            let list = if theme.dark {
+                &mut themes.dark
+            } else {
+                &mut themes.light
+            };
+            list.push(ThemeEntry {
+                id: Cow::Owned(theme.id),
+                palette: Rc::new(theme.palette),
+                display_name: Some(theme.name),
+            });
+        }
+        (themes, problems)
     }
 
     /// 返回对应外观的主题列表。
@@ -160,5 +255,75 @@ impl Themes {
     pub fn index(&self, dark: bool, id: Option<&str>) -> usize {
         id.and_then(|id| self.list(dark).iter().position(|theme| theme.id == id))
             .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("winc-themes-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn ids(themes: &Themes, dark: bool) -> Vec<&str> {
+        themes
+            .list(dark)
+            .iter()
+            .map(|entry| entry.id.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn a_missing_theme_directory_keeps_the_built_ins() {
+        let dir = test_dir("missing");
+        let (themes, problems) = Themes::load(Some(&dir.join("missing")));
+        fs::remove_dir_all(dir).unwrap();
+        let built_in = Themes::built_in();
+        assert_eq!(ids(&themes, false), ids(&built_in, false));
+        assert_eq!(ids(&themes, true), ids(&built_in, true));
+        assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn user_themes_follow_the_built_ins_in_id_order() {
+        let dir = test_dir("mixed");
+        for (file, text) in [
+            ("light-extra.json", "{}"),
+            ("light.json", r#"{"name":"Custom light"}"#),
+            ("dark-extra.json", r#"{"dark":true}"#),
+            ("dark.json", r#"{"dark":true}"#),
+            ("broken.json", "{"),
+            ("ember.json", "{}"),
+            ("ignored.txt", "{"),
+        ] {
+            fs::write(dir.join(file), text).unwrap();
+        }
+        let subdir = dir.join("nested.json");
+        fs::create_dir(&subdir).unwrap();
+        fs::write(subdir.join("nested.json"), "{}").unwrap();
+        let (themes, problems) = Themes::load(Some(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+
+        let built_in = Themes::built_in();
+        let mut light = ids(&built_in, false);
+        light.extend(["light", "light-extra"]);
+        let mut dark = ids(&built_in, true);
+        dark.extend(["dark", "dark-extra"]);
+        assert_eq!(ids(&themes, false), light);
+        assert_eq!(ids(&themes, true), dark);
+        assert_eq!(
+            themes.list(false)[themes.index(false, Some("light"))].name(),
+            "Custom light"
+        );
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        for file in ["broken.json", "ember.json"] {
+            let prefix = format!("{}: ", dir.join(file).display());
+            assert!(problems.iter().any(|problem| problem.starts_with(&prefix)));
+        }
     }
 }
