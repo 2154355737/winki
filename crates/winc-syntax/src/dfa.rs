@@ -203,6 +203,8 @@ struct Lang {
     keywords: (usize, usize),
     /// 关键字是否不区分大小写。
     ignore_case: bool,
+    /// 每行是否都从起始模式开始（没有跨行的结构），只推算状态时不必分析。
+    line_local: bool,
     /// 角色推断规则。
     roles: Vec<Role>,
     /// 有角色规则的类别（[`KINDS`] 的下标）的位集，其他 token 不必逐条比较规则。
@@ -292,6 +294,7 @@ fn load(at: usize) -> Option<Lang> {
         rules,
         keywords,
         ignore_case: flags & 1 != 0,
+        line_local: flags & 2 != 0,
         role_kinds: roles.iter().fold(0, |m: u32, r: &Role| m | 1 << r.from),
         roles,
         first_line,
@@ -615,6 +618,9 @@ struct Raw {
 
 /// 只推算下一行开头的状态。
 pub(crate) fn scan(index: u8, line: &str, state: LineState) -> LineState {
+    if state == LineState::Normal && lang(index).is_some_and(|l| l.line_local) {
+        return LineState::Normal;
+    }
     run(index, line, state, None)
 }
 

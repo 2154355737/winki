@@ -215,6 +215,7 @@ fn language(
         .collect();
     check_bases(def, &names)?;
     put_str(meta, pool, &def.id);
+    let flags_at = meta.bytes.len();
     meta.u32(u32::from(def.ignore_case));
     let first_line = match &def.first_line {
         Some(name) => *names.get(name.as_str()).ok_or_else(|| {
@@ -336,6 +337,18 @@ fn language(
         }
     }
     stats.rules = rules.len();
+    // 起始模式之外的模式都在行尾退出、没有从下一行开始的模式与嵌入时，每行都从起始模式开始。
+    let line_local = def.modes[1..]
+        .iter()
+        .all(|m| m.options.iter().any(|o| o == "eol-pop"))
+        && def.first_line.is_none()
+        && rules.iter().all(|r| {
+            r.flags & rule_flags::NEXT_LINE == 0
+                && !matches!(r.action, action::EMBED | action::EMBED_INFO)
+        });
+    if line_local {
+        meta.patch(flags_at, u32::from(def.ignore_case) | 2);
+    }
     meta.u32(rules.len() as u32);
     for r in &rules {
         meta.u8(r.kind);
