@@ -141,7 +141,8 @@ impl Cx<'_, '_> {
         // 一行的长度无限增长。
         if let Some(language) = language.filter(|_| chars.len() <= winc_syntax::MAX_LINE_CHARS) {
             let mut tokens = Vec::new();
-            *state = winc_syntax::highlight_line(language, &chars, *state, &mut tokens);
+            // 制表符与替换制表符的空格各占一个字符，token 的字符偏移与 `chars` 一致。
+            *state = winc_syntax::highlight_text(language, line, *state, &mut tokens);
             for token in &tokens {
                 let color = (self.token)(token.kind);
                 for c in &mut colors[token.start.min(chars.len())..token.end.min(chars.len())] {

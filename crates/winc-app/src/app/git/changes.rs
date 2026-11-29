@@ -342,9 +342,10 @@ impl App {
         let mut state = state.unwrap_or_default();
         let mut lines = Vec::new();
         for (i, line) in old.split_inclusive('\n').take(PREVIEW_LINES).enumerate() {
-            let chars: Vec<char> = line.trim_end_matches(['\n', '\r']).chars().collect();
+            let line = line.trim_end_matches(['\n', '\r']);
             let mut tokens = Vec::new();
-            state = winc_syntax::highlight_line(language, &chars, state, &mut tokens);
+            state = winc_syntax::highlight_text(language, line, state, &mut tokens);
+            let chars: Vec<char> = line.chars().collect();
             let words = marks
                 .as_ref()
                 .and_then(|m| m.old.get(i).cloned())
