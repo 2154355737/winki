@@ -1,0 +1,67 @@
+//! JSON 编解码测试，覆盖转义、数组遍历和格式校验。
+
+use super::*;
+
+/// 验证普通字符串借用原文，带转义的 Unicode 字符串可往返编解码。
+#[test]
+fn borrowed_strings_and_escaped_unicode_round_trip() {
+    assert!(matches!(
+        Value::parse(r#""汉字🙂""#).unwrap().string(),
+        Some(Cow::Borrowed("汉字🙂"))
+    ));
+    let value = Value::parse(r#""\ud83d\ude42\u4e2d\"\\\/\b\f\n\r\t\u0000""#).unwrap();
+    let expected = "🙂中\"\\/\u{8}\u{c}\n\r\t\0";
+    assert_eq!(value.string().as_deref(), Some(expected));
+    let mut output = String::new();
+    string(&mut output, expected);
+    assert_eq!(
+        Value::parse(&output).unwrap().string().as_deref(),
+        Some(expected)
+    );
+}
+
+/// 验证逐项读取大型数组中的对象和数值。
+#[test]
+fn large_arrays_iterate_numbers_and_objects() {
+    let mut output = String::from("[");
+    for i in 0..10_000 {
+        if i > 0 {
+            output.push(',');
+        }
+        write!(output, r#"{{"number":{i},"name":"样例"}}"#).unwrap();
+    }
+    output.push(']');
+    let items = Value::parse(&output).unwrap().array().unwrap();
+    assert_eq!(
+        items
+            .map(|item| item.field("number").unwrap().number::<usize>().unwrap())
+            .sum::<usize>(),
+        49_995_000
+    );
+    assert!(Value::parse("[-0, 1.25e-2, 3E+1, true, false, null]").is_some());
+}
+
+/// 验证非法数值、字符串和容器被拒绝，嵌套过深时停止解析。
+#[test]
+fn rejects_invalid_json_and_excessive_nesting() {
+    for input in [
+        "01",
+        "-.7",
+        "1.",
+        "1e+",
+        "[1,]",
+        "{\"a\":1,}",
+        "{1:2}",
+        r#""\uD83D""#,
+        r#""\uD83D\u1111""#,
+        r#""\uDE42""#,
+        r#""\🙂""#,
+        "\"\n\"",
+        "true false",
+        "\u{c}1",
+    ] {
+        assert!(Value::parse(input).is_none(), "{input:?}");
+    }
+    let deep = format!("{}0{}", "[".repeat(129), "]".repeat(129));
+    assert!(Value::parse(&deep).is_none());
+}

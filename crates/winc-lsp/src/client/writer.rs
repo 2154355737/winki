@@ -1,0 +1,564 @@
+//! 发送协议消息并管理进程。单独收集标准错误并检查时限，使阻塞写入不会妨碍关闭进程。
+
+use std::fmt::Write as _;
+use std::io::{BufWriter, Write};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+
+use crate::transport::{self, Process};
+use crate::{SyncKind, file_uri, json};
+
+use super::*;
+
+/// 全文同步合并相邻改动的等待时间（120 毫秒）。
+///
+/// 在此期间收到同一文档的新版本时，用它替换待发送的快照。等待越长，序列化次数越少，
+/// 但服务器看到新内容的时间也越晚。查询、保存和关闭文档前会先发送待同步的全文。
+const DEBOUNCE: Duration = Duration::from_millis(120);
+/// 检查标准错误、请求时限和进程状态的最长轮询间隔（50 毫秒）。
+///
+/// 缩短间隔会使日志和超时更快反映到应用，也会使空闲线程更频繁地醒来。握手就要到期时提前检查。
+const COLLECT_INTERVAL: Duration = Duration::from_millis(50);
+
+/// 启动服务器及读取、收集线程，然后在当前线程写入消息并等待后台回收进程。
+///
+/// # Errors
+///
+/// 准备或启动进程、创建线程、传输消息或关闭连接失败时返回错误。
+pub(super) fn process(
+    root: PathBuf,
+    command: impl FnOnce() -> io::Result<Command>,
+    send: Sender<Input>,
+    recv: &Receiver<Input>,
+    shared: &Arc<Shared>,
+) -> io::Result<()> {
+    let uri = file_uri(&root).ok_or_else(|| io::Error::other("Invalid language server root"))?;
+    let folder = folder(&root, &uri);
+    let initialize = initialize(&uri, &folder);
+    if lock(&shared.state).stopping {
+        return Ok(());
+    }
+    let mut command = command()?;
+    if lock(&shared.state).stopping {
+        return Ok(());
+    }
+    let mut process = Process::spawn(command.current_dir(root))?;
+    let stdin = process
+        .0
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("Missing server stdin"))?;
+    let stdout = process
+        .0
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("Missing server stdout"))?;
+    let stderr = process
+        .0
+        .stderr
+        .take()
+        .ok_or_else(|| io::Error::other("Missing server stderr"))?;
+    transport::prepare_stderr(&stderr)?;
+
+    let read_shared = Arc::clone(shared);
+    let read_send = send.clone();
+    let reader = std::thread::Builder::new()
+        .name("winc-lsp-reader".into())
+        .spawn(move || {
+            let result = reader::run(stdout, &read_send, &read_shared, &folder);
+            let _ = read_send.send(Input::Closed(result));
+        })?;
+    let collect_shared = Arc::clone(shared);
+    let (done, finished) = mpsc::channel();
+    let collector = std::thread::Builder::new()
+        .name("winc-lsp-stderr".into())
+        .spawn(move || collect(process, stderr, &send, &finished, &collect_shared))?;
+
+    let result = run(BufWriter::new(stdin), &initialize, recv, shared);
+    let _ = done.send(result.is_ok());
+    let collected = collector
+        .join()
+        .map_err(|_| io::Error::other("Language server collector failed"))?;
+    if reader.is_finished() {
+        let _ = reader.join();
+    }
+    collected.and(result)
+}
+
+/// 读取有限的标准错误输出，同时检查普通请求、握手时限以及进程退出状态。
+///
+/// `finished` 通知写入线程是否正常结束。握手到期或写入失败时终止并回收进程。
+fn collect(
+    mut process: Process,
+    mut stderr: std::process::ChildStderr,
+    send: &Sender<Input>,
+    finished: &Receiver<bool>,
+    shared: &Shared,
+) -> io::Result<()> {
+    let mut reading = true;
+    let mut buffer = [0; 8 << 10];
+    let mut done = false;
+    loop {
+        let now = Instant::now();
+        shared.expire(send, now);
+        let deadline = lock(&shared.state).deadline;
+        if deadline.is_some_and(|until| until <= now) {
+            process.kill();
+            let _ = process.0.wait();
+            return stop_collector(
+                send,
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Language server lifecycle timed out",
+                ),
+            );
+        }
+
+        // 每轮限制读取次数，以免持续输出掩盖请求和关闭的时限。
+        for _ in 0..8 {
+            if !reading {
+                break;
+            }
+            match transport::read_stderr(&mut stderr, &mut buffer) {
+                Ok(0) => reading = false,
+                Ok(n) => {
+                    let mut log = lock(&shared.log);
+                    let excess = (log.len() + n).saturating_sub(LOG_BYTES);
+                    log.drain(..excess);
+                    log.extend(&buffer[..n]);
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => reading = false,
+            }
+        }
+
+        match process.0.try_wait() {
+            Ok(Some(status)) => {
+                // 标准输出中可能还有已写完的消息，先由读取线程处理。
+                if !done && finished.recv_timeout(Duration::from_millis(200)).is_err() {
+                    let _ = send.send(Input::Closed(Ok(())));
+                }
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(format!(
+                        "Language server exited with {status}"
+                    )))
+                };
+            }
+            Ok(None) => {}
+            Err(error) => return stop_collector(send, error),
+        }
+        let wait = deadline.map_or(COLLECT_INTERVAL, |until| {
+            COLLECT_INTERVAL.min(until.saturating_duration_since(now))
+        });
+        if done {
+            std::thread::sleep(wait);
+        } else {
+            match finished.recv_timeout(wait) {
+                Ok(true) => done = true,
+                Ok(false) | Err(RecvTimeoutError::Disconnected) => {
+                    process.kill();
+                    let _ = process.0.wait();
+                    return Ok(());
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+}
+
+/// 把收集线程的错误传给写入线程，并保留原错误供线程结束时返回。
+fn stop_collector(send: &Sender<Input>, error: io::Error) -> io::Result<()> {
+    let _ = send.send(Input::Closed(Err(io::Error::new(
+        error.kind(),
+        error.to_string(),
+    ))));
+    Err(error)
+}
+
+/// 等待合并相邻改动的一次全文同步。
+struct FullChange {
+    /// 全文快照对应的协议文档版本。
+    version: i32,
+    /// 当前待发送的全文快照。
+    text: Rope,
+    /// 没有后续改动时发送快照的时刻。
+    deadline: Instant,
+}
+
+/// 执行初始化和关闭握手，处理操作通道中的消息，并按时发送已合并的全文改动。
+///
+/// # Errors
+///
+/// 握手失败、服务器提前关闭标准输出或传输错误时返回错误。
+pub(super) fn run(
+    mut output: impl Write,
+    initialize: &str,
+    recv: &Receiver<Input>,
+    shared: &Shared,
+) -> io::Result<()> {
+    transport::write(&mut output, initialize)?;
+    let mut caps: Option<Capabilities> = None;
+    let mut full = HashMap::<String, FullChange>::new();
+    let mut stopping = false;
+    let mut exit_sent = false;
+    let mut out = String::new();
+    loop {
+        let now = Instant::now();
+        for (uri, change) in full.extract_if(|_, change| change.deadline <= now) {
+            write_full(&mut output, &mut out, &uri, change)?;
+        }
+        let input = if let Some(deadline) = full.values().map(|c| c.deadline).min() {
+            match recv.recv_timeout(deadline.saturating_duration_since(now)) {
+                Ok(input) => input,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+        } else {
+            match recv.recv() {
+                Ok(input) => input,
+                Err(_) => return Ok(()),
+            }
+        };
+
+        out.clear();
+        match input {
+            Input::Closed(result) => {
+                result?;
+                return if exit_sent {
+                    Ok(())
+                } else {
+                    Err(io::Error::other("Language server closed its output"))
+                };
+            }
+            Input::Initialized(result) if caps.is_none() => {
+                let ready = result.map_err(io::Error::other)?;
+                transport::write(
+                    &mut output,
+                    r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+                )?;
+                {
+                    let mut state = lock(&shared.state);
+                    state.resolve = ready
+                        .completion
+                        .as_ref()
+                        .is_some_and(|options| options.resolve);
+                    if !state.stopping {
+                        state.deadline = None;
+                    }
+                }
+                if stopping {
+                    out.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#);
+                } else {
+                    shared.push(Event::Ready(ready.clone()));
+                }
+                caps = Some(ready);
+            }
+            Input::Shutdown if !stopping => {
+                stopping = true;
+                full.clear();
+                if caps.is_some() {
+                    out.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#);
+                }
+            }
+            Input::ShutdownReply(result) if stopping && caps.is_some() && !exit_sent => {
+                result.map_err(io::Error::other)?;
+                out.push_str(r#"{"jsonrpc":"2.0","method":"exit"}"#);
+                exit_sent = true;
+            }
+            Input::Reply(reply) if !exit_sent => out = reply,
+            Input::Cancel(id) if !stopping => {
+                let _ = write!(
+                    out,
+                    r#"{{"jsonrpc":"2.0","method":"$/cancelRequest","params":{{"id":{id}}}}}"#
+                );
+            }
+            Input::Request { id, request } if !stopping => {
+                let supported = caps.as_ref().is_some_and(|caps| supports(caps, &request));
+                let mut state = lock(&shared.state);
+                if supported {
+                    let Some(pending) = state.pending.get_mut(&id) else {
+                        continue;
+                    };
+                    pending.sent = true;
+                    let uri = pending.uri.clone();
+                    drop(state);
+                    if let Some(change) = full.remove(&uri) {
+                        write_full(&mut output, &mut out, &uri, change)?;
+                        out.clear();
+                    }
+                    encode_request(&mut out, id, &uri, request);
+                } else if let Some(pending) = state.pending.remove(&id) {
+                    drop(state);
+                    shared.push(pending.response(id, Err(RequestError::Unsupported)));
+                }
+            }
+            input if !stopping => {
+                if let Some(caps) = &caps {
+                    sync(input, caps, &mut full, &mut output, &mut out)?;
+                }
+            }
+            _ => {}
+        }
+        if !out.is_empty() {
+            transport::write(&mut output, &out)?;
+        }
+    }
+}
+
+/// 判断协商结果是否允许发送该请求。补全详情还需要候选的原始字段。
+fn supports(caps: &Capabilities, request: &Request) -> bool {
+    match request {
+        Request::Hover(_) => caps.hover,
+        Request::Definition(_) => caps.definition,
+        Request::References { .. } => caps.references,
+        Request::Completion { .. } => caps.completion.is_some(),
+        Request::Resolve(item) => {
+            item.original.is_some()
+                && caps
+                    .completion
+                    .as_ref()
+                    .is_some_and(|options| options.resolve)
+        }
+    }
+}
+
+/// 按协商的方式处理文档通知。输出缓冲区保留本次要发送的消息。
+///
+/// 保存或关闭文档之前，直接写出该文档待发送的全文，保持服务器接收的版本顺序。
+fn sync(
+    input: Input,
+    caps: &Capabilities,
+    full: &mut HashMap<String, FullChange>,
+    output: &mut impl Write,
+    out: &mut String,
+) -> io::Result<()> {
+    match input {
+        Input::Open {
+            uri,
+            language,
+            version,
+            text,
+        } if caps.sync.open_close => {
+            out.push_str(r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"#);
+            json::string(out, &uri);
+            out.push_str(r#","languageId":"#);
+            json::string(out, &language);
+            let _ = write!(out, r#","version":{version},"text":"#);
+            rope(out, &text);
+            out.push_str("}}}");
+        }
+        Input::Change {
+            uri,
+            version,
+            changes,
+        } => match (caps.sync.change, changes) {
+            (SyncKind::Full, DocumentChanges::Full(text)) => {
+                full.insert(
+                    uri,
+                    FullChange {
+                        version,
+                        text,
+                        deadline: Instant::now() + DEBOUNCE,
+                    },
+                );
+            }
+            (SyncKind::Incremental, DocumentChanges::Full(text)) => {
+                change_start(out, &uri, version);
+                out.push_str(r#"{"text":"#);
+                rope(out, &text);
+                out.push_str("}]}}");
+            }
+            (SyncKind::Incremental, DocumentChanges::Incremental(changes))
+                if !changes.is_empty() =>
+            {
+                change_start(out, &uri, version);
+                for (index, change) in changes.into_iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(r#"{"range":{"start":"#);
+                    position(out, change.range.start);
+                    out.push_str(r#","end":"#);
+                    position(out, change.range.end);
+                    out.push_str(r#"},"text":"#);
+                    json::string(out, &change.text);
+                    out.push('}');
+                }
+                out.push_str("]}}");
+            }
+            _ => {}
+        },
+        Input::Save { uri, text } => {
+            if let Some(change) = full.remove(&uri) {
+                write_full(output, out, &uri, change)?;
+                out.clear();
+            }
+            if let Some(include_text) = caps.sync.save {
+                document(out, "textDocument/didSave", &uri, None);
+                if let Some(text) = text.filter(|_| include_text) {
+                    out.push_str(r#","text":"#);
+                    rope(out, &text);
+                }
+                out.push_str("}}");
+            }
+        }
+        Input::Close(uri) => {
+            if let Some(change) = full.remove(&uri) {
+                write_full(output, out, &uri, change)?;
+                out.clear();
+            }
+            if caps.sync.open_close {
+                document(out, "textDocument/didClose", &uri, None);
+                out.push_str("}}");
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// 复用 `out` 编码并立即发送一条带全文的变更通知。
+fn write_full(
+    output: &mut impl Write,
+    out: &mut String,
+    uri: &str,
+    change: FullChange,
+) -> io::Result<()> {
+    out.clear();
+    change_start(out, uri, change.version);
+    out.push_str(r#"{"text":"#);
+    rope(out, &change.text);
+    out.push_str("}]}}");
+    transport::write(output, out)
+}
+
+/// 追加文档变更通知的开头，写至改动数组的左方括号。
+fn change_start(out: &mut String, uri: &str, version: i32) {
+    out.push_str(
+        r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"#,
+    );
+    json::string(out, uri);
+    let _ = write!(out, r#","version":{version}}},"contentChanges":["#);
+}
+
+/// 追加带文档 URI 的消息开头。请求附带 `id`，参数对象留待调用方补全。
+fn document(out: &mut String, method: &str, uri: &str, id: Option<RequestId>) {
+    out.push_str(r#"{"jsonrpc":"2.0","#);
+    if let Some(id) = id {
+        let _ = write!(out, r#""id":{id},"#);
+    }
+    let _ = write!(
+        out,
+        r#""method":"{method}","params":{{"textDocument":{{"uri":"#
+    );
+    json::string(out, uri);
+    out.push('}');
+}
+
+/// 将文档请求及其参数追加到输出缓冲区。补全详情请求保留候选的原始字段。
+fn encode_request(out: &mut String, id: RequestId, uri: &str, request: Request) {
+    let (method, pos) = match &request {
+        Request::Hover(pos) => ("textDocument/hover", *pos),
+        Request::Definition(pos) => ("textDocument/definition", *pos),
+        Request::References { position, .. } => ("textDocument/references", *position),
+        Request::Completion { position, .. } => ("textDocument/completion", *position),
+        Request::Resolve(item) => {
+            if let Some(item) = &item.original {
+                let _ = write!(
+                    out,
+                    r#"{{"jsonrpc":"2.0","id":{id},"method":"completionItem/resolve","params":{}}}"#,
+                    &item.message[item.range.clone()]
+                );
+            }
+            return;
+        }
+    };
+    document(out, method, uri, Some(id));
+    out.push_str(r#","position":"#);
+    position(out, pos);
+    match request {
+        Request::References {
+            include_declaration,
+            ..
+        } => {
+            let _ = write!(
+                out,
+                r#","context":{{"includeDeclaration":{include_declaration}}}"#
+            );
+        }
+        Request::Completion { trigger, .. } => {
+            let kind = match &trigger {
+                CompletionTrigger::Invoked => 1,
+                CompletionTrigger::Character(_) => 2,
+                CompletionTrigger::Incomplete => 3,
+            };
+            let _ = write!(out, r#","context":{{"triggerKind":{kind}"#);
+            if let CompletionTrigger::Character(character) = trigger {
+                out.push_str(r#","triggerCharacter":"#);
+                json::string(out, &character);
+            }
+            out.push('}');
+        }
+        _ => {}
+    }
+    out.push_str("}}");
+}
+
+/// 向输出缓冲区追加一个协议行列位置。
+fn position(out: &mut String, pos: Position) {
+    let _ = write!(
+        out,
+        r#"{{"line":{},"character":{}}}"#,
+        pos.line, pos.character
+    );
+}
+
+/// 按块将全文追加为 JSON 字符串，避免先把全文复制到另一个字符串。
+fn rope(out: &mut String, text: &Rope) {
+    out.reserve(text.len_bytes() + 2);
+    out.push('"');
+    for chunk in text.chunks() {
+        json::escape(out, chunk);
+    }
+    out.push('"');
+}
+
+/// 将根目录的 URI 和显示名编码成工作区目录对象。
+fn folder(root: &Path, uri: &str) -> String {
+    let mut out = String::from(r#"{"uri":"#);
+    json::string(&mut out, uri);
+    out.push_str(r#","name":"#);
+    json::string(
+        &mut out,
+        &root
+            .file_name()
+            .unwrap_or(root.as_os_str())
+            .to_string_lossy(),
+    );
+    out.push('}');
+    out
+}
+
+/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能。
+pub(super) fn initialize(uri: &str, folder: &str) -> String {
+    let mut out = format!(
+        r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"processId":{},"rootUri":"#,
+        std::process::id()
+    );
+    json::string(&mut out, uri);
+    let _ = write!(out, r#","workspaceFolders":[{folder}]"#);
+    out.push_str(concat!(
+        r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
+        r#""workspace":{"workspaceFolders":true,"configuration":true},"#,
+        r#""window":{"workDoneProgress":true},"#,
+        r#""textDocument":{"publishDiagnostics":{"versionSupport":true},"#,
+        r#""definition":{"linkSupport":true},"#,
+        r#""hover":{"contentFormat":["markdown","plaintext"]},"#,
+        r#""completion":{"contextSupport":true,"completionItem":{"insertReplaceSupport":true,"#,
+        r#""documentationFormat":["markdown","plaintext"],"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]}}}}}}}"#,
+    ));
+    out
+}

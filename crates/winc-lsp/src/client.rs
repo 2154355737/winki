@@ -1,0 +1,498 @@
+//! 客户端句柄、请求表与后台事件的交接。
+
+mod reader;
+mod writer;
+
+use std::collections::{HashMap, VecDeque};
+use std::io;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use ropey::Rope;
+
+use crate::{
+    Capabilities, Change, Completion, CompletionItem, CompletionTrigger, Diagnostics, Hover,
+    Location, LogMessage, Position, Progress, RpcError,
+};
+
+/// 初始化握手的最长等待时间（15 秒）。
+///
+/// 首次启动可能需要取得登录环境并加载服务器。保留这段时间供启动使用，同时限制失去响应时的等待。
+const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(15);
+/// 关闭握手的最长等待时间（3 秒）。
+///
+/// 服务器可在此期间结束工作并退出。时限到达后终止进程，避免关闭应用时长时间保留失去响应的服务器。
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+/// 每台服务器保留的标准错误上限（64 KiB）。
+///
+/// 保留最近的输出供排查启动和运行问题。持续输出时移除最早的字节，使日志内存不随运行时间增长。
+const LOG_BYTES: usize = 64 << 10;
+
+/// 客户端为协议请求分配的标识。
+pub type RequestId = i32;
+
+/// 一次文档变更要传给服务器的内容。
+#[derive(Debug)]
+pub enum DocumentChanges {
+    /// 按实际编辑顺序排列的增量修改。
+    Incremental(Vec<Change>),
+    /// 当前版本的全文，由后台线程编码。
+    Full(Rope),
+}
+
+/// 应用可发起的文档请求。
+#[derive(Debug)]
+pub enum Request {
+    /// 查询位置处的悬停说明。
+    Hover(Position),
+    /// 查找位置处符号的定义。
+    Definition(Position),
+    /// 查找位置处符号的引用。
+    References {
+        /// 查询位置。
+        position: Position,
+        /// 是否也查找声明。
+        include_declaration: bool,
+    },
+    /// 请求补全候选。
+    Completion {
+        /// 查询位置。
+        position: Position,
+        /// 请求原因。
+        trigger: CompletionTrigger,
+    },
+    /// 获取已返回候选的详情。
+    Resolve(Box<CompletionItem>),
+}
+
+/// 文档请求的结果。
+#[derive(Debug)]
+pub enum Response {
+    /// 悬停内容，服务器没有内容时为空。
+    Hover(Option<Hover>),
+    /// 定义位置。
+    Definition(Vec<Location>),
+    /// 引用位置。
+    References(Vec<Location>),
+    /// 补全候选，服务器没有候选时为空。
+    Completion(Option<Completion>),
+    /// 补全候选的附加信息。
+    Resolved(Box<CompletionItem>),
+}
+
+/// 请求未成功完成的原因。
+#[derive(Debug)]
+pub enum RequestError {
+    /// 服务器返回的错误。
+    Server(RpcError),
+    /// 响应不符合请求的类型。
+    InvalidResponse,
+    /// 在限定时间内没有收到响应。
+    Timeout,
+    /// 当前服务器不支持该请求。
+    Unsupported,
+    /// 连接已关闭。
+    Closed,
+}
+
+/// 服务器传给应用的事件。
+#[derive(Debug)]
+pub enum Event {
+    /// 已发送初始化确认，应用可以打开文档和发起请求。
+    Ready(Capabilities),
+    /// 一个 URI 的最新诊断。
+    Diagnostics(Diagnostics),
+    /// 工作进度。
+    Progress(Progress),
+    /// 服务器的日志或提示。
+    Log(LogMessage),
+    /// 客户端请求的结果。
+    Response {
+        /// 请求标识。
+        id: RequestId,
+        /// 发起请求的文档 URI。
+        uri: String,
+        /// 发起请求时应用给出的编辑器版本号。
+        revision: u64,
+        /// 返回结果。
+        result: Result<Response, RequestError>,
+    },
+    /// 连接已结束。
+    Stopped {
+        /// 发生启动、通信或关闭错误时的说明。
+        error: Option<String>,
+    },
+}
+
+/// 一台服务器的非阻塞操作句柄。关闭或释放句柄时，后台线程负责回收进程。
+pub struct Client {
+    /// 界面句柄与后台线程共用的状态。
+    shared: Arc<Shared>,
+    /// 向写入线程提交操作的通道。
+    send: Sender<Input>,
+    /// 下一条普通请求的标识。0 和 1 分别保留给初始化和关闭握手。
+    next_id: RequestId,
+}
+
+impl Client {
+    /// 在后台准备并启动命令，以根目录为工作目录。每组待取事件只调用一次唤醒回调。
+    ///
+    /// 命令在后台准备，可在其中解析登录环境与查找程序。根目录必须为本机绝对路径。
+    ///
+    /// # Errors
+    ///
+    /// 创建后台线程失败时返回错误。命令准备或启动失败通过停止事件返回。
+    pub fn start(
+        root: PathBuf,
+        command: impl FnOnce() -> io::Result<Command> + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let (client, recv) = Self::channel(wake);
+        let shared = Arc::clone(&client.shared);
+        let send = client.send.clone();
+        std::thread::Builder::new()
+            .name("winc-lsp-writer".into())
+            .spawn(move || {
+                let result = writer::process(root, command, send, &recv, &shared);
+                shared.finish(result.err().map(|error| error.to_string()));
+            })?;
+        Ok(client)
+    }
+
+    /// 建立操作通道和共用状态，此时尚未启动后台线程。
+    fn channel(wake: impl Fn() + Send + Sync + 'static) -> (Self, mpsc::Receiver<Input>) {
+        let (send, recv) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            inbox: Mutex::default(),
+            waking: AtomicBool::new(false),
+            wake: Box::new(wake),
+            state: Mutex::new(State {
+                deadline: Some(Instant::now() + INITIALIZE_TIMEOUT),
+                ..State::default()
+            }),
+            log: Mutex::default(),
+        });
+        (
+            Self {
+                shared,
+                send,
+                next_id: 2,
+            },
+            recv,
+        )
+    }
+
+    /// 处理唤醒时取走待处理的事件，并允许下一批事件再次唤醒应用。
+    pub fn drain(&self) -> Vec<Event> {
+        let batch = {
+            let mut inbox = lock(&self.shared.inbox);
+            self.shared.waking.store(false, Ordering::Relaxed);
+            std::mem::take(&mut *inbox)
+        };
+        let mut events = batch.events;
+        events.extend(batch.diagnostics.into_values().map(Event::Diagnostics));
+        events
+    }
+
+    /// 返回目前保留的标准错误末尾。无效的 UTF-8 字节以替代字符显示。
+    pub fn stderr(&self) -> String {
+        let bytes: Vec<_> = lock(&self.shared.log).iter().copied().collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// 排入文档打开通知。应在收到就绪事件后调用。
+    pub fn did_open(&self, uri: String, language: String, version: i32, text: Rope) {
+        let _ = self.send.send(Input::Open {
+            uri,
+            language,
+            version,
+            text,
+        });
+    }
+
+    /// 排入变更通知。仅支持全文同步的服务器收到防抖后的最新版本。
+    pub fn did_change(&self, uri: String, version: i32, changes: DocumentChanges) {
+        let _ = self.send.send(Input::Change {
+            uri,
+            version,
+            changes,
+        });
+    }
+
+    /// 排入保存通知。协商要求附带全文时，调用方应提供保存的文本快照。
+    pub fn did_save(&self, uri: String, text: Option<Rope>) {
+        let _ = self.send.send(Input::Save { uri, text });
+    }
+
+    /// 排入关闭通知。
+    pub fn did_close(&self, uri: String) {
+        let _ = self.send.send(Input::Close(uri));
+    }
+
+    /// 发起文档请求。连接已关闭或正在关闭时返回空值。
+    ///
+    /// 请求时的编辑器版本号随响应返回，供调用方丢弃版本已经落后的结果。
+    pub fn request(
+        &mut self,
+        uri: String,
+        revision: u64,
+        request: Request,
+        timeout: Duration,
+    ) -> Option<RequestId> {
+        let id = self.next_id;
+        self.next_id = id.checked_add(1)?;
+        let deadline = Instant::now().checked_add(timeout)?;
+        let pending = Pending {
+            uri,
+            revision,
+            deadline,
+            kind: request.kind(),
+            sent: false,
+        };
+        let mut state = lock(&self.shared.state);
+        if state.stopping || state.finished {
+            return None;
+        }
+        state.pending.insert(id, pending);
+        if self.send.send(Input::Request { id, request }).is_err() {
+            state.pending.remove(&id);
+            return None;
+        }
+        Some(id)
+    }
+
+    /// 取消请求并丢弃之后到达的响应。已取出的响应由调用方按标识判断是否仍可使用。
+    pub fn cancel(&self, id: RequestId) {
+        if lock(&self.shared.state)
+            .pending
+            .remove(&id)
+            .is_some_and(|pending| pending.sent)
+        {
+            let _ = self.send.send(Input::Cancel(id));
+        }
+    }
+
+    /// 发起关闭握手。服务器在时限内没有退出时，后台线程会终止进程。
+    pub fn shutdown(&self) {
+        let mut state = lock(&self.shared.state);
+        if !state.stopping && !state.finished {
+            state.stopping = true;
+            let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
+            state.deadline = Some(state.deadline.map_or(deadline, |old| old.min(deadline)));
+            let _ = self.send.send(Input::Shutdown);
+        }
+    }
+}
+
+impl Drop for Client {
+    /// 释放句柄时发起关闭，由后台线程回收进程。
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// 读取线程解码响应时使用的请求类型。
+#[derive(Clone, Copy)]
+enum ResponseKind {
+    /// 悬停说明。
+    Hover,
+    /// 定义位置。
+    Definition,
+    /// 引用位置。
+    References,
+    /// 补全列表。
+    Completion,
+    /// 补全候选详情。
+    Resolved,
+}
+
+impl Request {
+    /// 返回解码这类请求的响应所需的类型。
+    fn kind(&self) -> ResponseKind {
+        match self {
+            Self::Hover(_) => ResponseKind::Hover,
+            Self::Definition(_) => ResponseKind::Definition,
+            Self::References { .. } => ResponseKind::References,
+            Self::Completion { .. } => ResponseKind::Completion,
+            Self::Resolve(_) => ResponseKind::Resolved,
+        }
+    }
+}
+
+/// 一条尚未结束的普通请求。
+struct Pending {
+    /// 发起请求的文档 URI。
+    uri: String,
+    /// 发起请求时的编辑器版本号。
+    revision: u64,
+    /// 从请求排入通道时算起的截止时刻。
+    deadline: Instant,
+    /// 用于解码响应的类型。
+    kind: ResponseKind,
+    /// 写入线程是否已取出请求准备发送。
+    sent: bool,
+}
+
+impl Pending {
+    /// 将请求的文档和版本信息与结果一并交给应用。
+    fn response(self, id: RequestId, result: Result<Response, RequestError>) -> Event {
+        Event::Response {
+            id,
+            uri: self.uri,
+            revision: self.revision,
+            result,
+        }
+    }
+}
+
+/// 客户端与工作线程共同维护的连接状态。
+#[derive(Default)]
+struct State {
+    /// 尚未响应、取消或超时的普通请求，按协议标识索引。
+    pending: HashMap<RequestId, Pending>,
+    /// 初始化或关闭握手的截止时刻。就绪期间没有握手时限。
+    deadline: Option<Instant>,
+    /// 应用是否已发起关闭。
+    stopping: bool,
+    /// 后台工作是否已结束。
+    finished: bool,
+    /// 服务器是否支持获取补全候选详情。
+    resolve: bool,
+}
+
+/// 等待应用取走的一批服务器事件。
+#[derive(Default)]
+struct Inbox {
+    /// 按入队次序排列的非诊断事件。
+    events: Vec<Event>,
+    /// 每个文档 URI 最近一次发布的诊断。
+    diagnostics: HashMap<String, Diagnostics>,
+}
+
+/// 句柄和后台线程共用的事件、连接状态及日志。
+struct Shared {
+    /// 等待派发给应用的事件。
+    inbox: Mutex<Inbox>,
+    /// 本批事件是否已安排唤醒。在持有收件队列锁时读写。
+    waking: AtomicBool,
+    /// 通知应用取走事件的回调，在释放队列锁后调用。
+    wake: Box<dyn Fn() + Send + Sync>,
+    /// 请求表与连接的生命周期状态。
+    state: Mutex<State>,
+    /// 服务器标准错误的最近一段原始字节。
+    log: Mutex<VecDeque<u8>>,
+}
+
+impl Shared {
+    /// 入队一条事件。诊断按 URI 替换，本批仅在首次入队时安排唤醒。
+    fn push(&self, event: Event) {
+        let (wake, superseded) = {
+            let mut inbox = lock(&self.inbox);
+            let superseded = match event {
+                Event::Diagnostics(diagnostics) => inbox
+                    .diagnostics
+                    .insert(diagnostics.uri.clone(), diagnostics),
+                event => {
+                    inbox.events.push(event);
+                    None
+                }
+            };
+            (!self.waking.swap(true, Ordering::Relaxed), superseded)
+        };
+        drop(superseded);
+        if wake {
+            (self.wake)();
+        }
+    }
+
+    /// 移出所有到期的请求，为已由写入线程取出的请求排入取消通知，并报告超时。
+    fn expire(&self, send: &Sender<Input>, now: Instant) {
+        let expired: Vec<_> = lock(&self.state)
+            .pending
+            .extract_if(|_, p| p.deadline <= now)
+            .collect();
+        for (id, pending) in expired {
+            if pending.sent {
+                let _ = send.send(Input::Cancel(id));
+            }
+            self.push(pending.response(id, Err(RequestError::Timeout)));
+        }
+    }
+
+    /// 标记连接结束，为未完成的请求报告连接关闭，再发出停止事件。
+    fn finish(&self, error: Option<String>) {
+        let pending = {
+            let mut state = lock(&self.state);
+            state.finished = true;
+            std::mem::take(&mut state.pending)
+        };
+        for (id, pending) in pending {
+            self.push(pending.response(id, Err(RequestError::Closed)));
+        }
+        self.push(Event::Stopped { error });
+    }
+}
+
+/// 应用及读取、收集线程交给写入线程的操作。
+enum Input {
+    /// 打开文档。
+    Open {
+        /// 文档 URI。
+        uri: String,
+        /// 文档的协议语言标识。
+        language: String,
+        /// 协议文档版本。
+        version: i32,
+        /// 打开时的全文快照。
+        text: Rope,
+    },
+    /// 更新文档内容。
+    Change {
+        /// 文档 URI。
+        uri: String,
+        /// 协议文档版本。
+        version: i32,
+        /// 按顺序发送的编辑或整份文本快照。
+        changes: DocumentChanges,
+    },
+    /// 通知文档已保存。
+    Save {
+        /// 文档 URI。
+        uri: String,
+        /// 保存时的文本快照。可按协商结果省略。
+        text: Option<Rope>,
+    },
+    /// 关闭指定 URI 的文档。
+    Close(String),
+    /// 发出已登记的文档请求。
+    Request {
+        /// 操作通道中的请求标识。
+        id: RequestId,
+        /// 请求的方法和参数。
+        request: Request,
+    },
+    /// 按协议请求标识发送取消通知。
+    Cancel(RequestId),
+    /// 开始关闭握手。
+    Shutdown,
+    /// 初始化响应解出的服务器能力或错误说明。
+    Initialized(Result<Capabilities, String>),
+    /// 关闭响应的确认或错误说明。
+    ShutdownReply(Result<(), String>),
+    /// 要发回服务器的请求响应，已编码为 JSON。
+    Reply(String),
+    /// 读取结束或收集线程发现连接无法继续。
+    Closed(io::Result<()>),
+}
+
+/// 取得互斥锁。锁中毒时仍取出受保护的状态，以便继续清理。
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,157 @@
+//! 读取服务器输出，区分请求、通知与响应，并解码为客户端事件。
+
+use std::fmt::Write as _;
+use std::io::{self, BufReader, Read};
+
+use crate::json::Value;
+use crate::{protocol, transport};
+
+use super::*;
+
+/// 逐帧处理服务器的标准输出。应答经通道交给写入线程，通知和文档请求的结果交给应用。
+///
+/// # Errors
+///
+/// 读取失败、消息帧不完整或正文无法解码为 UTF-8 JSON 时返回错误。
+pub(super) fn run(
+    stdout: impl Read,
+    send: &Sender<Input>,
+    shared: &Shared,
+    folder: &str,
+) -> io::Result<()> {
+    let mut stdout = BufReader::new(stdout);
+    let mut body = Vec::new();
+    while transport::read(&mut stdout, &mut body)? {
+        let message = std::str::from_utf8(&body).map_err(io::Error::other)?;
+        let value = Value::parse(message).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid JSON from language server",
+            )
+        })?;
+        if value.field("jsonrpc").and_then(Value::string).as_deref() != Some("2.0") {
+            continue;
+        }
+        let id = value.field("id");
+        if let Some(method) = value.field("method").and_then(Value::string) {
+            let params = value.field("params").unwrap_or(Value("null"));
+            if let Some(id) = id {
+                if id.0.starts_with('"') || id.number::<i32>().is_some() {
+                    let _ = send.send(Input::Reply(answer(id, &method, params, folder)));
+                }
+            } else {
+                let event = match method.as_ref() {
+                    "textDocument/publishDiagnostics" => {
+                        protocol::diagnostics(params).map(Event::Diagnostics)
+                    }
+                    "$/progress" => protocol::progress(params).map(Event::Progress),
+                    "window/logMessage" => protocol::log(params, false).map(Event::Log),
+                    "window/showMessage" => protocol::log(params, true).map(Event::Log),
+                    _ => None,
+                };
+                if let Some(event) = event {
+                    shared.push(event);
+                }
+            }
+        } else if let Some(id) = id.and_then(Value::number::<RequestId>) {
+            let result = value.field("result");
+            let error = value.field("error").and_then(protocol::error);
+            match id {
+                0 => {
+                    let result = match error {
+                        Some(error) => Err(error.message),
+                        None => result
+                            .and_then(protocol::capabilities)
+                            .ok_or_else(|| "Invalid language server capabilities".to_owned()),
+                    };
+                    let _ = send.send(Input::Initialized(result));
+                }
+                1 => {
+                    let result = if let Some(error) = error {
+                        Err(error.message)
+                    } else if result.is_some_and(Value::is_null) {
+                        Ok(())
+                    } else {
+                        Err("Invalid language server shutdown response".to_owned())
+                    };
+                    let _ = send.send(Input::ShutdownReply(result));
+                }
+                _ => {
+                    let (kind, resolve, deadline) = {
+                        let state = lock(&shared.state);
+                        let Some(pending) = state.pending.get(&id).filter(|pending| pending.sent)
+                        else {
+                            continue;
+                        };
+                        (pending.kind, state.resolve, pending.deadline)
+                    };
+                    let result = if deadline <= Instant::now() {
+                        Err(RequestError::Timeout)
+                    } else if let Some(error) = error {
+                        Err(RequestError::Server(error))
+                    } else {
+                        result
+                            .and_then(|value| decode(value, kind, resolve))
+                            .ok_or(RequestError::InvalidResponse)
+                    };
+                    let pending = lock(&shared.state).pending.remove(&id);
+                    if let Some(pending) = pending {
+                        shared.push(pending.response(id, result));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 按原请求类型解码响应。服务器支持获取补全详情时，共享补全列表的原始 JSON。
+fn decode(value: Value<'_>, kind: ResponseKind, resolve: bool) -> Option<Response> {
+    Some(match kind {
+        ResponseKind::Hover if value.is_null() => Response::Hover(None),
+        ResponseKind::Hover => Response::Hover(Some(protocol::hover(value)?)),
+        ResponseKind::Definition => Response::Definition(protocol::locations(value)?),
+        ResponseKind::References => Response::References(protocol::locations(value)?),
+        ResponseKind::Completion if value.is_null() => Response::Completion(None),
+        ResponseKind::Completion if resolve => {
+            let original: Arc<str> = Arc::from(value.0);
+            Response::Completion(Some(protocol::completion(
+                Value(&original),
+                Some(&original),
+            )?))
+        }
+        ResponseKind::Completion => Response::Completion(Some(protocol::completion(value, None)?)),
+        ResponseKind::Resolved => {
+            Response::Resolved(Box::new(protocol::completion_item(value, None)?))
+        }
+    })
+}
+
+/// 以原始请求标识构造响应。配置查询的每一项返回 `null`，未知方法返回方法不存在错误。
+fn answer(id: Value<'_>, method: &str, params: Value<'_>, folder: &str) -> String {
+    let mut reply = format!(r#"{{"jsonrpc":"2.0","id":{},"#, id.0);
+    match method {
+        "workspace/configuration" => {
+            if let Some(items) = params.field("items").and_then(Value::array) {
+                reply.push_str(r#""result":["#);
+                for (index, _) in items.enumerate() {
+                    if index > 0 {
+                        reply.push(',');
+                    }
+                    reply.push_str("null");
+                }
+                reply.push_str("]}");
+            } else {
+                reply.push_str(r#""error":{"code":-32602,"message":"Invalid params"}}"#);
+            }
+        }
+        "window/workDoneProgress/create" | "client/registerCapability" => {
+            reply.push_str(r#""result":null}"#);
+        }
+        "workspace/workspaceFolders" => {
+            let _ = write!(reply, r#""result":[{folder}]}}"#);
+        }
+        _ => reply.push_str(r#""error":{"code":-32601,"message":"Method not found"}}"#),
+    }
+    reply
+}
