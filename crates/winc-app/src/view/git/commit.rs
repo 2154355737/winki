@@ -69,11 +69,6 @@ const AMEND_CHECK: f32 = 7.0;
 const AMEND_TEXT: f32 = 21.0;
 /// 「修改上次提交」文字右边可点击的宽度（逻辑像素）。
 const AMEND_END: f32 = 6.0;
-/// 没有更改时空状态和下面「推送」「拉取」按钮之间的距离（逻辑像素）：比说明的两行之间宽，
-/// 看得出按钮不是说明的一部分。
-const NEXT_GAP: f32 = 14.0;
-/// 「推送」「拉取」按钮文字两侧的留白（逻辑像素），和三栏合并底部操作栏的按钮一样。
-const NEXT_PAD: f32 = 12.0;
 
 /// 绘制提交视图，返回提交信息里光标的矩形（窗口坐标，逻辑像素），供输入法定位候选框。
 pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Option<Rect> {
@@ -226,16 +221,9 @@ fn draw_empty(
     let Some(label) = label else {
         return;
     };
-    let w = (frame.measure(Font::ui(app.fonts.ui), &label) + 2.0 * NEXT_PAD).min(list.w);
-    let rect = Rect::new(
-        (list.x + (list.w - w) / 2.0).round(),
-        bottom + NEXT_GAP,
-        w,
-        SETTINGS_CONTROL_H,
-    );
-    if rect.bottom() > list.bottom() {
+    let Some(rect) = empty_action_rect(app, frame, list, bottom, &label) else {
         return;
-    }
+    };
     let enabled = app.git.branch.running.is_none();
     let hovered = app.pointer.hover == Hover::Commit(CommitTarget::NextStep);
     draw_action_button(
@@ -278,12 +266,9 @@ fn draw_no_repository(
     ];
     let enabled = app.git.branch.running.is_none();
     for (target, label, role) in buttons {
-        let w = (frame.measure(Font::ui(app.fonts.ui), label) + 2.0 * NEXT_PAD).min(list.w);
-        let x = (list.x + (list.w - w) / 2.0).round();
-        let rect = Rect::new(x, top + NEXT_GAP, w, SETTINGS_CONTROL_H);
-        if rect.bottom() > list.bottom() {
+        let Some(rect) = empty_action_rect(app, frame, list, top, label) else {
             return;
-        }
+        };
         let hovered = app.pointer.hover == Hover::Commit(target);
         draw_action_button(app, frame, rect, label, role, enabled, hovered);
         if enabled {

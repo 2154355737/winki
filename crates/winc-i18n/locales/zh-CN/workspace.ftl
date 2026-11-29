@@ -112,6 +112,7 @@ workspace-search-scope-directory = 目录
 workspace-search-dock-button = 在底部显示
 workspace-search-dock-tab = 搜索
 workspace-search-empty = 输入要查找的文字
+workspace-search-no-folder = 打开目录后可在文件中查找
 workspace-search-hint-select = 选择
 workspace-search-hint-open = 打开
 workspace-search-summary = { $files } 个文件中有 { $total }{ $more } 个结果
