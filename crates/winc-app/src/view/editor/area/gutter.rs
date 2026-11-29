@@ -44,7 +44,7 @@ impl Screen<'_> {
     pub(super) fn draw_change_marks(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
         let (app, p, gutter, lh) = (self.app, self.app.palette, self.gutter, self.lh);
         let (line, y, hunks) = (row.line, row.y, self.hunks);
-        let line_numbers = app.config.line_numbers != Some(false);
+        let line_numbers = app.line_numbers_shown();
         let mark_x = mark_x(gutter, line_numbers);
         // 隐藏行号时允许高亮的删除三角伸入左侧文字留白，裁切边界止于文字起点。
         let clip = if line_numbers {

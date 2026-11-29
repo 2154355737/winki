@@ -132,7 +132,7 @@ fn narrow_gutter_marks_are_drawn_and_clickable_with_or_without_blame() {
         let blame_w = app.blame_width();
         assert_eq!(blame_w > 0.0, blame);
         let l = app.layout;
-        assert_eq!(l.gutter.w, blame_w + 5.0);
+        assert_eq!(l.gutter.w, blame_w + crate::theme::GUTTER_MARK_STRIP);
         let strip_left = l.gutter.x + blame_w;
         assert_eq!(crate::app::mark_x(l.gutter, false), strip_left + 1.0);
         let x = strip_left + 2.0;

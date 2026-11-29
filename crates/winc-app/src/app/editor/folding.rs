@@ -201,7 +201,7 @@ impl App {
     ///
     /// 显示行号且该行是块的首行或已折叠时返回行号，其他情况返回 `None`。
     pub(in crate::app) fn fold_at(&mut self, x: f32, y: f32) -> Option<usize> {
-        if self.config.line_numbers == Some(false) {
+        if !self.line_numbers_shown() {
             return None;
         }
         let gutter = self.layout.gutter;

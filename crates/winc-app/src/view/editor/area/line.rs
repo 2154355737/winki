@@ -136,7 +136,7 @@ impl Screen<'_> {
             prefix: std::cell::OnceCell::new(),
         };
 
-        let line_numbers = self.app.config.line_numbers != Some(false);
+        let line_numbers = self.app.line_numbers_shown();
         if line_numbers {
             self.draw_number(frame, &row, number);
         }

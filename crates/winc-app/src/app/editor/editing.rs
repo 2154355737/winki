@@ -40,7 +40,7 @@ impl App {
     ///
     /// 隐藏行号时只保留改动标记栏。开启逐行追溯时，两种布局都计入追溯栏的宽度。
     pub(in crate::app) fn gutter_width(&self) -> f32 {
-        if self.config.line_numbers == Some(false) {
+        if !self.line_numbers_shown() {
             return GUTTER_MARK_STRIP + self.blame_width();
         }
         let digits = self.line_count().max(1).ilog10() as usize + 1;
@@ -48,9 +48,14 @@ impl App {
         numbers + 2.0 * GUTTER_PADDING + self.blame_width()
     }
 
-    /// 返回当前行号设置下文本区左侧的留白（逻辑像素），供绘制和坐标换算共用。
+    /// 是否在编辑区左侧显示行号。隐藏时行号栏只保留改动标记栏，不画折叠箭头和书签。
+    pub(crate) fn line_numbers_shown(&self) -> bool {
+        self.config.line_numbers != Some(false)
+    }
+
+    /// 返回文本区左侧的留白（逻辑像素），随是否显示行号变化，绘制和坐标换算共用。
     pub(crate) fn text_pad(&self) -> f32 {
-        if self.config.line_numbers == Some(false) {
+        if !self.line_numbers_shown() {
             NARROW_TEXT_PAD
         } else {
             TEXT_PAD

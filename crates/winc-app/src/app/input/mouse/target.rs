@@ -645,7 +645,7 @@ impl App {
         if let Some(hunk) = self.change_mark_at(x, y) {
             return Target::ChangeMark(hunk);
         }
-        if self.config.line_numbers != Some(false)
+        if self.line_numbers_shown()
             && let Some(line) = hit(&self.hits.http_runs, x, y)
         {
             return Target::HttpRun(line);

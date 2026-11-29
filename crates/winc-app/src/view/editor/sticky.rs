@@ -41,7 +41,7 @@ pub(super) fn draw_sticky(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     draw_pinned_shadow(app, frame, area, &rows);
     draw_pinned_rows(app, frame, area, &rows, hovered, |frame, i, baseline| {
         let row = rows[i];
-        if app.config.line_numbers != Some(false) {
+        if app.line_numbers_shown() {
             let number = (row.line + 1).to_string();
             let number_x =
                 layout.gutter.right() - GUTTER_PADDING - number.len() as f32 * app.metrics.cell;

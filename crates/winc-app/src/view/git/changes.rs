@@ -52,7 +52,7 @@ pub(in crate::view) fn draw_change_popup(app: &mut App, frame: &mut Frame<'_>) {
     let (text_rect, gutter) = (app.layout.text, app.layout.gutter);
     // 卡片中的行号和文字分别与编辑区的行号和文字对齐。
     let code_x = text_rect.x + app.text_pad();
-    let number_right = (app.config.line_numbers != Some(false)).then(|| fold_column(gutter).x);
+    let number_right = app.line_numbers_shown().then(|| fold_column(gutter).x);
     let shown = preview.lines.len();
     let more = preview.more;
 

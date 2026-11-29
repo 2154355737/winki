@@ -742,10 +742,10 @@ pub const RADIUS_SELECTION: f32 = 4.0;
 // 编辑区内部
 /// 行号栏左右两侧的留白（逻辑像素）。
 pub const GUTTER_PADDING: f32 = 18.0;
-/// 隐藏行号时文本区左侧的留白（逻辑像素）。
+/// 隐藏行号时文本区左侧的留白（逻辑像素，取自调参）：改动标记与行首文字之间留出间隔。
 pub const NARROW_TEXT_PAD: f32 = 2.0;
-/// 隐藏行号时的改动标记栏宽度（逻辑像素）。与 `NARROW_TEXT_PAD` 合计为 `TAB_INSET`，
-/// 使文字的左边缘与第一个标签的左边缘对齐。
+/// 隐藏行号时改动标记栏的宽度（逻辑像素）：与 [`NARROW_TEXT_PAD`] 合计为 [`TAB_INSET`]，
+/// 文字的左边缘与第一个标签的左边缘对齐。
 pub const GUTTER_MARK_STRIP: f32 = TAB_INSET - NARROW_TEXT_PAD;
 /// 显示行号时文本区左侧的留白（逻辑像素）。
 pub const TEXT_PAD: f32 = 8.0;

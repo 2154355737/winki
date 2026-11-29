@@ -36,7 +36,7 @@ pub(crate) const MARK_W: f32 = 3.0;
 ///
 /// 取自调参：宽于色条以便点中，且不延伸到右侧的折叠箭头。
 const MARK_HIT_W: f32 = 7.0;
-/// 隐藏行号时改动标记距标记栏左边缘的距离（逻辑像素）。
+/// 隐藏行号时改动标记距标记栏左边缘的距离（逻辑像素，取自调参）：加粗的标记仍在标记栏内。
 const NARROW_MARK_INSET: f32 = 1.0;
 
 /// 返回改动标记的左边界（逻辑像素），以折叠列或独立标记栏为基准。
@@ -479,7 +479,7 @@ impl App {
             return None;
         }
         let l = self.layout;
-        let hit = if self.config.line_numbers == Some(false) {
+        let hit = if !self.line_numbers_shown() {
             l.gutter.right() - GUTTER_MARK_STRIP..l.text.x + self.text_pad()
         } else {
             let left = mark_x(l.gutter, true) - 2.0;

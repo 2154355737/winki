@@ -452,7 +452,7 @@ impl App {
             max_scroll: self.max_scroll_line(),
             cell: self.metrics.cell,
             scroll_off: self.vim_scroll_off(),
-            numbers: self.config.line_numbers != Some(false),
+            numbers: self.line_numbers_shown(),
             whitespace: self.config.render_whitespace == Some(winc_config::RenderWhitespace::All),
             relative: self.vim_relative(),
         }
