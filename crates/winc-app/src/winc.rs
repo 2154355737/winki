@@ -193,6 +193,8 @@ pub struct Shared {
     pub wallpaper: RefCell<std::rc::Weak<crate::app::WallpaperLayer>>,
     /// 各窗口的系统窗口；窗口增减时刷新。查询光标下是哪个窗口时用。
     windows: RefCell<Vec<(WindowKey, Weak<Window>)>>,
+    /// 进程是否以失败状态退出（见 [`Shared::fail_on_exit`]）。
+    failed: Cell<bool>,
     /// 测试中代替系统的查询：光标下最上层的窗口；为 `None` 时照常查询（测试中没有系统窗口）。
     #[cfg(test)]
     pub cursor_window: Cell<Option<WindowKey>>,
@@ -209,6 +211,16 @@ fn real_path(path: &Path) -> PathBuf {
 }
 
 impl Shared {
+    /// 记下事件循环结束后进程以失败状态退出，例如 `--wait` 没有可等的标签。
+    pub fn fail_on_exit(&self) {
+        self.failed.set(true);
+    }
+
+    /// 事件循环结束后进程是否以失败状态退出（见 [`Shared::fail_on_exit`]）。
+    pub fn fails_on_exit(&self) -> bool {
+        self.failed.get()
+    }
+
     /// 除 `except` 以外开着目录 `folder` 的窗口。
     ///
     /// 窗口记着的是打开时给的路径；写法不同时按真实路径比较（经过符号链接打开的、macOS 上
@@ -355,6 +367,11 @@ pub struct Winc {
 }
 
 impl Winc {
+    /// 事件循环结束后进程是否以失败状态退出（见 [`Shared::fail_on_exit`]）。
+    pub fn fails_on_exit(&self) -> bool {
+        self.shared.fails_on_exit()
+    }
+
     /// 创建还没有窗口的应用；`proxy` 是事件循环的代理（测试中为 `None`），`template` 是新建
     /// 窗口用的（没有时不能新建窗口）。
     pub fn new(proxy: Option<EventLoopProxy<Envelope>>, template: Option<Template>) -> Winc {

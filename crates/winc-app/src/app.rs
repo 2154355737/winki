@@ -314,6 +314,8 @@ pub enum UserEvent {
     RemoteListed,
     /// 后台为目录菜单读好了一个远端目录。
     FolderListed,
+    /// 后台为链接地址的补全读好了一个目录。
+    LinkFolderListed,
     /// 后台启动好了对一个目录的监视，或者没能启动。
     WatcherStarted,
     /// 到远端主机的连接意外中断。
@@ -400,6 +402,8 @@ pub enum UserEvent {
     Wrapped,
     /// 当前文档与剪贴板、已保存的版本的比较已在后台完成。
     Compared,
+    /// 文件树中两个文件的比较已在后台完成。
+    FilesCompared,
     /// 确认框上确认了全部替换；参数为弹出确认框时结果列表中的匹配总数。
     ReplaceAllConfirmed(usize),
 }
@@ -1288,6 +1292,7 @@ impl App {
             UserEvent::RemoteConnected => self.poll_remote(),
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),
+            UserEvent::LinkFolderListed => self.poll_link_folders(),
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),
@@ -1307,6 +1312,7 @@ impl App {
             UserEvent::Replaced => self.poll_replace_all(),
             UserEvent::Wrapped => self.poll_wraps(),
             UserEvent::Compared => self.poll_compares(),
+            UserEvent::FilesCompared => self.poll_file_compares(),
             other => debug_assert!(false, "{other:?} 不是后台任务做完的事件"),
         }
     }

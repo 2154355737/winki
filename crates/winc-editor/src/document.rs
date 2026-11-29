@@ -599,6 +599,9 @@ pub struct Document {
     /// 用户通过「通过编码重新打开」选的编码：之后从磁盘重新读取时按它解码，不再识别编码，也不
     /// 再判断是否二进制。
     chosen: Option<Encoding>,
+    /// 语言是否经 [`Document::choose_language`] 指定，而不是按文件名识别：为真时现场和备份记下
+    /// 该语言，下次启动时恢复。
+    language_chosen: bool,
     /// 按 Unicode 转义读入时各行原来的写法：保存时未修改的行按它写回。
     escape_origin: Option<std::sync::Arc<charset::EscapeOrigin>>,
 }
@@ -690,6 +693,7 @@ impl Document {
             pending_hex: false,
             pending_new: false,
             chosen: None,
+            language_chosen: false,
             escape_origin: None,
         }
     }
@@ -1261,6 +1265,7 @@ impl Document {
             .take(SHEBANG_CHARS)
             .collect();
         self.choose_language(winc_syntax::detect_with_first_line(file_name, &first_line));
+        self.language_chosen = false;
     }
 
     /// 改用状态栏中选择的语言 `language`：重建高亮状态，并使按内容缓存的结果失效，见
@@ -1269,6 +1274,7 @@ impl Document {
     /// 文件重命名或另存为之后按新文件名重新识别。
     /// 预览或分栏中的文档换成预览方式不同的语言时先回到源代码。
     pub fn choose_language(&mut self, language: &'static winc_syntax::Language) {
+        self.language_chosen = true;
         if self.preview_mode() != PreviewMode::Source
             && PreviewKind::of(language) != self.preview_kind()
         {
@@ -1280,6 +1286,11 @@ impl Document {
         self.revision += 1;
         self.columns = None;
         self.follow_unicode_escapes();
+    }
+
+    /// 返回经 [`Document::choose_language`] 指定的语言；语言按文件名识别时返回 `None`。
+    pub fn chosen_language(&self) -> Option<&'static winc_syntax::Language> {
+        self.language_chosen.then(|| self.highlighter.language())
     }
 
     /// 标签上显示的名字：输出标签用 `title`，否则用文件名；未命名文档用 `untitled_name`，没有

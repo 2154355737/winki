@@ -815,6 +815,7 @@ impl App {
 
         if let Some((track, scroll, content)) = self.terminal_scrollbar()
             && track.contains(x, y)
+            && self.terminal_shown_at(x, y)
             && x >= track.right() - SCROLLBAR_HIT
         {
             let thumb = scrollbar_thumb(track, scroll, content)?;

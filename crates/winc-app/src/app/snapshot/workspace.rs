@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod chosen;
 pub(super) mod folders;
 #[cfg(unix)]
 mod links;

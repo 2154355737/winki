@@ -367,6 +367,35 @@ fn remote_paths_are_shown_in_the_remote_spelling() {
     );
 }
 
+/// 恢复现场时记下选过编码的尚未读取的标签，读取时按该编码解码，读好后仍记着该编码；选 UTF-8 的
+/// `.properties` 显示原文的转义。
+#[test]
+fn pending_tabs_read_with_a_restored_encoding() {
+    let dir = crate::test_util::scratch("pending-encoding");
+    let gbk = Encoding::Legacy(encoding_rs::GBK);
+    let short = dir.join("short.txt");
+    std::fs::write(&short, gbk.encode("中文").unwrap()).unwrap();
+    let properties = dir.join("app.properties");
+    std::fs::write(&properties, "hi=\\u4F60\n").unwrap();
+
+    let mut editor = Editor::default();
+    for (path, encoding, text) in [
+        (&short, gbk, "中文"),
+        (&properties, Encoding::Utf8, "hi=\\u4F60\n"),
+    ] {
+        let index = editor.open_pending(path);
+        editor.documents[index].restore_chosen_encoding(encoding);
+        assert!(editor.load(index));
+        let doc = &editor.documents[index];
+        assert_eq!(
+            (doc.encoding, doc.chosen_encoding()),
+            (encoding, Some(encoding))
+        );
+        assert_eq!(doc.text_range(0, usize::MAX).unwrap(), text);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 大文件从十六进制视图按 UTF-8 切回文本后，文件变化时仍然重新读取，不因为「选过 UTF-8」而按
 /// 只能整个读入内存的方式读。
 #[test]
