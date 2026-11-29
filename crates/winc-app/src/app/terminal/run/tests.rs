@@ -337,9 +337,9 @@ fn virtual_environments_run_relative_to_the_script() {
         );
     }
 
-    let path = root.join("tools/ci/run.py");
+    let path = Path::new("/code/my project/tools/ci/run.py");
     let python = || Python::Venv(".venv", 2);
-    let config = script_config(&path, root, ShellKind::Posix, (false, false), python).unwrap();
+    let config = script_config(path, root, ShellKind::Posix, (false, false), python).unwrap();
     assert_eq!(config.cwd.as_deref(), Some("tools/ci"));
     let (launch, _) = run_launch(&config, root, Some("/bin/zsh"), false, Vec::new());
     let line = "../../.venv/bin/python '/code/my project/tools/ci/run.py'";
