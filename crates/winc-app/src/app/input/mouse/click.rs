@@ -323,6 +323,7 @@ impl App {
                     };
                 }
             }
+            Target::Diff(crate::app::DiffTarget::Split) => self.press_diff_split(x, y),
             Target::Diff(target) => self.press_diff(target),
             Target::Combined(target) => self.press_combined(target),
             Target::CombinedBody => {}

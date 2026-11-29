@@ -71,9 +71,6 @@ pub(super) const POPUP_OUT: Duration = Duration::from_millis(110);
 /// 拖动预览中的块时浮层抬起（阴影加深、上移）的时长（取自调参）：短于 [`TREE_ANIMATION`]，
 /// 按下后浮层立即与原位置分开，不推迟拖动的反馈。
 pub(crate) const BLOCK_LIFT: Duration = Duration::from_millis(120);
-/// 拖动预览中的块时插入位置指示线滑到新位置的时长（取自调参）：指针连续越过几个块时，
-/// 指示线在下一次换位置之前到位。
-pub(crate) const BLOCK_SLIDE: Duration = Duration::from_millis(110);
 /// 拖动放下后各块、各列表项滑到新位置的时长（取自调参）：长于 [`MARKDOWN_MOTION`]，
 /// 移动距离可达数屏，过短时难以分辨被移动的内容去了哪里。
 pub(crate) const DROP_SLIDE: Duration = Duration::from_millis(200);

@@ -293,7 +293,7 @@ impl App {
         let y = text.y + (row - doc.scroll_line) as f32 * self.fonts.line_height;
         let (line, col) = doc.text().pos_to_line_col(pos);
         let cell = doc.col_to_cell(line, col, self.editor.active_tab_width());
-        let x = text.x + TEXT_PAD - doc.scroll_x + cell as f32 * self.metrics.cell;
+        let x = text.x + self.text_pad() - doc.scroll_x + cell as f32 * self.metrics.cell;
         Some((x, y))
     }
 

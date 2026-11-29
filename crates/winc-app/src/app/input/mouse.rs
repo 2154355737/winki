@@ -81,6 +81,7 @@ impl App {
             self.cancel_markdown_block_drag();
         }
         let was_scrollbar = matches!(self.pointer.drag, Drag::Scrollbar { .. });
+        let was_diff_split = matches!(self.pointer.drag, Drag::DiffSplit { .. });
         let was_divider = matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
@@ -115,7 +116,11 @@ impl App {
         if was_divider {
             self.request_redraw();
         }
-        if was_scrollbar || was_tab || was_block {
+        // 松开连接带后重绘，去掉拖动时的强调色竖线。
+        if was_diff_split {
+            self.request_redraw();
+        }
+        if was_scrollbar || was_tab || was_block || was_diff_split {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
