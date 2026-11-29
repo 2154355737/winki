@@ -1249,6 +1249,7 @@ fn the_git_page_is_listed_only_when_the_module_is_on() {
         Setting::GitOpenWorktree,
         Setting::GitLogPlacement,
         Setting::GitScanDepth,
+        Setting::GitTrustAllRepositories,
         Setting::GitStagingArea,
         Setting::GitTree,
         Setting::GitLineCounts,

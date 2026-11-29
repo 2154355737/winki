@@ -783,6 +783,7 @@ const GIT: &[Field] = &[
     bool_field!("enabled", git_enabled),
     bool_field!("confirmPush", git_confirm_push),
     bool_field!("rememberCredentials", git_remember_credentials),
+    bool_field!("trustAllRepositories", git_trust_all_repositories),
     bool_field!("inlineBlame", git_inline_blame),
     bool_field!("commitHistory", git_commit_history),
     bool_field!("lineCounts", git_line_counts),

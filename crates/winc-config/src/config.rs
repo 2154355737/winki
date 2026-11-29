@@ -298,6 +298,9 @@ pub struct Config {
     pub git_confirm_push: Option<bool>,
     /// 是否允许把通过验证的 HTTP(S) 密码保存在系统的凭据存储中，默认为是；关闭时清除已保存的。
     pub git_remember_credentials: Option<bool>,
+    /// 是否信任所有仓库的配置，默认为否：仓库配置中有会让 `git` 运行命令的设置或钩子时，
+    /// 先询问用户是否信任。
+    pub git_trust_all_repositories: Option<bool>,
     /// 联网的命令（`git`、检查更新、网络图片）是否跟随系统的代理设置，默认为是；环境里已有代理
     /// 变量或 `git` 自己配置了代理时以它们为准。
     pub system_proxy: Option<bool>,

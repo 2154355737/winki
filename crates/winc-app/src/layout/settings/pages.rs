@@ -293,6 +293,7 @@ impl SettingsPage {
                         S::GitOpenWorktree,
                         S::GitLogPlacement,
                         S::GitScanDepth,
+                        S::GitTrustAllRepositories,
                     ],
                 ),
                 group(

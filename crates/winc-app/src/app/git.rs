@@ -974,7 +974,15 @@ impl App {
     ) {
         let (tool, shell) = (self.git.tool.clone(), self.format.formatter.shell().clone());
         let program = self.config.git_path.clone();
-        self.spawn_blocking_then(done, move || work(tool.resolve(&shell, program.as_deref())));
+        // 共用的 `git` 只在这里取得：按当前设置决定是否信任所有仓库，各副本共用该状态。
+        let trust_all = self.config.git_trust_all_repositories == Some(true);
+        self.spawn_blocking_then(done, move || {
+            let git = tool.resolve(&shell, program.as_deref());
+            if let Ok(git) = &git {
+                git.trust_all(trust_all);
+            }
+            work(git)
+        });
     }
 
     /// 接收后台刷新的结果；成功时同时更新已打开的 Git 差异。
@@ -1213,6 +1221,15 @@ impl App {
         if let Some(risks) = risks {
             self.ask_git_trust(root, &risks);
         }
+    }
+
+    /// 「信任所有仓库」改变后按新的设置使用各仓库的配置：读取状态时是否运行仓库配置的命令随之
+    /// 改变，重新读取。
+    pub(in crate::app) fn git_trust_all_changed(&mut self) {
+        if let Some(git) = self.git.tool.get() {
+            git.trust_all(self.config.git_trust_all_repositories == Some(true));
+        }
+        self.git_refresh();
     }
 
     /// 处理提示框中对是否信任仓库 `root` 配置的回答。
