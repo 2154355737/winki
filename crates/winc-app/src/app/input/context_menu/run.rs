@@ -230,7 +230,7 @@ impl App {
             }
             MenuTarget::NamedTheme(_) => {
                 if let MenuCommand::NamedTheme(dark, i) = command
-                    && i < crate::theme::themes(dark).len()
+                    && i < self.themes.list(dark).len()
                 {
                     self.set_named_theme(dark, i);
                 }
@@ -431,6 +431,15 @@ impl App {
                 MenuCommand::KeymapPreset(preset) => self.set_keymap_preset(preset),
                 MenuCommand::ImportKeymap(i) => self.import_keymap(i),
                 MenuCommand::ResetAllShortcuts => self.reset_all_shortcuts(),
+                _ => {}
+            },
+            MenuTarget::ThemeFile(dark, index) => match command {
+                MenuCommand::EditTheme => self.edit_theme(dark, index),
+                MenuCommand::Reveal => {
+                    if let Some(path) = self.theme_file(dark, index) {
+                        self.reveal_in_file_manager(&path);
+                    }
+                }
                 _ => {}
             },
             MenuTarget::Shortcut(action) => match command {

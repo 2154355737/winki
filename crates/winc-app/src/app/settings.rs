@@ -10,6 +10,7 @@ pub(super) mod shortcuts;
 mod stepper;
 mod switches;
 mod transfer;
+mod user_themes;
 mod values;
 
 use stepper::step;
@@ -25,7 +26,7 @@ use super::editor::format::{task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
 use crate::keymap::{self, Os, Stroke};
-use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView};
+use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView, theme_tile};
 
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
@@ -307,7 +308,7 @@ impl App {
         if let Some(&(setting, _)) = reset {
             return Some(SettingsPart::Reset(setting));
         }
-        match layout.part_at(x, y)? {
+        match layout.part_at(x, y, &self.themes)? {
             // 版本号和链接只有文字那一块可点，与悬停底色一致。
             part @ (SettingsPart::Copy(setting) | SettingsPart::Link(setting)) => {
                 let area = self.settings_value_area(&layout, setting)?;
@@ -436,7 +437,7 @@ impl App {
             scroll: self.settings.scroll,
             offset: self.settings.offset,
         };
-        SettingsLayout::compute(self.layout.window, &view, measure)
+        SettingsLayout::compute(self.layout.window, &view, &self.themes, measure)
     }
 
     /// 是否在显示搜索结果：分类栏顶部的搜索框不为空白。
@@ -666,11 +667,17 @@ impl App {
         let Some(row) = layout.row(self.settings.selected) else {
             return;
         };
+        let rect = if row.setting.control() == SettingControl::ThemeList {
+            let dark = row.setting == Setting::DarkTheme;
+            theme_tile(row.control, self.theme_slot(dark))
+        } else {
+            row.row
+        };
 
         // 行的位置已减去滚动量，先换算回内容坐标再比较；上方多露出 `SETTINGS_GROUP_GAP`，
         // 使分组的上沿可见。
-        let top = row.row.y - layout.body.y + self.settings.scroll - SETTINGS_GROUP_GAP;
-        let bottom = row.row.bottom() - layout.body.y + self.settings.scroll;
+        let top = rect.y - layout.body.y + self.settings.scroll - SETTINGS_GROUP_GAP;
+        let bottom = rect.bottom() - layout.body.y + self.settings.scroll;
 
         let scroll = scroll_to_show(self.settings.scroll, top, bottom, layout.body.h);
         self.settings.scroll = scroll.clamp(0.0, layout.max_scroll());
@@ -708,11 +715,12 @@ impl App {
                 let current = self.theme_slot(dark);
                 // 到两端后停止，不绕回。
                 let next = if forward {
-                    (current + 1).min(crate::theme::themes(dark).len() - 1)
+                    (current + 1).min(self.themes.list(dark).len() - 1)
                 } else {
                     current.saturating_sub(1)
                 };
                 self.set_named_theme(dark, next);
+                self.settings_scroll_into_view();
             }
             SettingControl::Themes => {
                 let current = THEME_CHOICES
@@ -1167,12 +1175,11 @@ impl App {
     ///
     /// 外观固定为另一种时切过去，选中后立刻生效；跟随系统时只换该外观的主题，当前不是那种外观时
     /// 在状态栏说明它何时生效。
-    ///
-    /// # Panics
-    ///
-    /// `index` 超出该外观主题列表的范围时 panic。
     pub(super) fn set_named_theme(&mut self, dark: bool, index: usize) {
-        let id = crate::theme::themes(dark)[index].id.to_owned();
+        let Some(entry) = self.themes.list(dark).get(index) else {
+            return;
+        };
+        let id = entry.id.to_string();
         if dark {
             self.config.dark_theme = Some(id);
         } else {

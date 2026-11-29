@@ -5,6 +5,8 @@
 //! 送回的按发出它的窗口（[`WindowKey`]），属于整个应用的事件交给当前窗口。每处理完一个事件，
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
+mod theme_watch;
+
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -25,6 +27,7 @@ use crate::app::{App, UserEvent, font_set};
 use crate::bench::Bench;
 use crate::cli::Target;
 use crate::instance::{AppLock, Listener};
+use crate::theme::Themes;
 
 /// 窗口在本进程里的编号：建 [`App`] 时就定下（那时系统窗口还没建，没有 [`WindowId`]），
 /// 后台任务送回的事件靠它找回自己的窗口。
@@ -297,7 +300,7 @@ impl Shared {
     }
 }
 
-/// 新建窗口用的、整个进程一样的东西：配置和状态文件的位置、备份目录。
+/// 新建窗口使用的共享状态：配置和状态文件的位置、备份目录及主题列表。
 ///
 /// 临时打开（`--wait`、`-`）和测量时没有，不能新建窗口。
 #[derive(Debug, Clone)]
@@ -308,6 +311,8 @@ pub struct Template {
     pub state_path: Option<PathBuf>,
     /// 未保存内容的备份目录。
     pub backup_root: Option<PathBuf>,
+    /// 各窗口共享的主题列表。
+    pub(crate) themes: Arc<Themes>,
 }
 
 /// 一个窗口和本层为它记下的东西。
@@ -357,6 +362,10 @@ pub struct Winc {
     shared: Rc<Shared>,
     /// 新建窗口用的配置和文件位置；不能新建窗口时为 `None`。
     template: Option<Template>,
+    /// 用户主题目录的监视；不能新建窗口或无法监视时为 `None`。
+    theme_watcher: Option<theme_watch::ThemeWatcher>,
+    /// 上一次读取主题目录时的问题，内容不变时不重复提示。
+    theme_problems: Vec<String>,
     /// 正在进行的退出：当前在问的窗口和还没问的窗口；没有在退出时为 `None`。
     quitting: Option<Quitting>,
     /// 在整个应用的套接字上等之后启动的 `winc` 交来的目录和文件（见 `instance`）；另一个
@@ -383,6 +392,8 @@ impl Winc {
             next_key: 0,
             shared: Rc::default(),
             template,
+            theme_watcher: None,
+            theme_problems: Vec::new(),
             quitting: None,
             launches: None,
             dragged_over: None,
@@ -1029,7 +1040,7 @@ impl Winc {
         let mut editor = Editor::default();
         editor.tab_width = config.tab_width.unwrap_or(editor.tab_width);
         let (key, proxy) = self.reserve();
-        let mut app = App::new(editor, proxy, Bench::off(), config, fonts);
+        let mut app = App::new(editor, proxy, Bench::off(), config, fonts, template.themes);
         app.watch_git_output();
         app.store.config_path = template.config_path;
         // 新窗口从文件读状态：先等其他窗口提交的修改写完。
@@ -1120,6 +1131,10 @@ impl ApplicationHandler<Envelope> for Winc {
                 for slot in &mut self.windows {
                     slot.app.system_theme_changed(theme);
                 }
+            }
+            UserEvent::ThemesLoaded(loaded) => {
+                let (themes, problems) = *loaded;
+                self.apply_theme_reload(themes, problems);
             }
             // 连接由各窗口共用，每个窗口都处理。
             UserEvent::RemoteShells => {

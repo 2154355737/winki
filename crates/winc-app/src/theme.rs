@@ -3,12 +3,15 @@
 //! 尺寸常量的单位均为逻辑像素。[`Palette`] 保存一套配色，[`ViewFonts`] 保存运行期的字号和行高；
 //! 文件类型图标的记号和颜色由 [`file_kind`] 按文件名给出。
 
+mod custom;
 mod kinds;
+mod list;
 mod palettes;
 mod veil;
 mod winc;
 
 pub use kinds::*;
+pub use list::*;
 pub use palettes::*;
 pub use veil::*;
 pub use winc::*;
@@ -23,9 +26,10 @@ use winc_syntax::TokenKind;
 
 use crate::icons::FileGlyph;
 
-/// 一套配色，深色（[`DARK`]）和浅色（[`LIGHT`]）各有一个实例。
+/// 一套界面配色，通过 `dark` 区分深色和浅色。
 ///
 /// 颜色字段按用途分组：底色、线条与阴影、文字、交互状态、编辑区、语法高亮。
+#[derive(Debug, Clone, PartialEq)]
 pub struct Palette {
     /// 是否为深色配色。
     pub dark: bool,
@@ -189,7 +193,7 @@ pub struct Palette {
 }
 
 /// 差异里一种改动的三层颜色，都是不透明的柔和色，长时间看也不刺眼。
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DiffShade {
     /// 改动的行和中间带子的底色。
     pub line: Color,
@@ -300,6 +304,7 @@ const BADGES_LIGHT: [(Color, Color); BADGE_COLORS] = [
 ];
 
 /// 一套主题的基本颜色。
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Tokens {
     /// 是否为深色主题；决定后续层次是叠白还是叠黑。
     dark: bool,

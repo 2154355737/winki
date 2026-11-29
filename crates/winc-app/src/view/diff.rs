@@ -75,7 +75,7 @@ fn draw_fade(
     }
     let left = 1.0 - fade.clock.linear();
     let alpha = left * left;
-    let shade = kind_shade(app.palette, fade.kind);
+    let shade = kind_shade(&app.palette, fade.kind);
     let shade = DiffShade {
         line: shade.line.alpha(alpha),
         word: shade.word.alpha(alpha),
@@ -243,7 +243,7 @@ fn draw_banner(
     let Some(banner) = &view.banner else {
         return;
     };
-    let p = app.palette;
+    let p = &*app.palette;
     let bar = parts.banner;
     frame.surface(bar, p.sidebar_bg);
     frame.rect(
@@ -330,7 +330,7 @@ fn draw_header(
     scroll: f64,
     hits: &mut Vec<(Rect, DiffTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let header = parts.header;
     frame.surface(header, p.editor_bg);
     frame.rect(
@@ -698,7 +698,7 @@ fn draw_pane_rules(
     parts: &DiffParts,
     ends: [f32; 2],
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let body = parts.body;
     let rule = p.separator.alpha(p.separator.a * 0.7);
     for (side, x) in [
@@ -725,7 +725,7 @@ fn draw_line_number(
     number.clear();
     let _ = write!(number, "{}", line + 1);
     let x = pane.number_end - number.chars().count() as f32 * app.metrics.cell;
-    let p = app.palette;
+    let p = &*app.palette;
     frame.text(
         Font::mono(app.fonts.code),
         (x, baseline),
@@ -748,7 +748,7 @@ fn draw_body(
     edit: &EditState,
     hits: &mut Vec<(Rect, DiffTarget)>,
 ) -> Vec<DrawnRow> {
-    let p = app.palette;
+    let p = &*app.palette;
     let lh = app.fonts.line_height;
     let body = parts.body;
     let (ascent, descent) = (app.metrics.mono.ascent, app.metrics.mono.descent);
@@ -1430,7 +1430,7 @@ fn draw_overview(
     parts: &DiffParts,
     index: usize,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let doc = &app.editor.documents[index];
     let scroll = (doc.scroll_line * f64::from(app.fonts.line_height)) as f32;
     let owner = doc.id.0;
@@ -1472,7 +1472,7 @@ fn draw_overview(
         let bar = bars.thumb(side, scroll_x);
         let look = app.scrollbar_look(area, owner, scroll_x, bar.map(|(track, _)| track));
         if let Some((_, thumb)) = bar {
-            draw_thumb(frame, p, thumb, look);
+            draw_thumb(frame, &app.palette, thumb, look);
         }
     }
 }

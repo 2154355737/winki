@@ -483,9 +483,10 @@ fn shoot_themes() {
             "    pub fn clear(&mut self) {\n        self.users.clear();\n    }\n",
             "",
         );
+    let themes = Themes::built_in();
     for dark in [false, true] {
-        for theme in crate::theme::themes(dark) {
-            let name = theme.id;
+        for theme in themes.list(dark) {
+            let name = theme.id.as_ref();
             let dir = search_folder(&format!("theme-{name}"));
             std::fs::write(dir.join("src/main.rs"), BEFORE).unwrap();
             if !make_repo(&dir) {

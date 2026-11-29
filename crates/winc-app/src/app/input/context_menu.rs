@@ -173,6 +173,8 @@ pub enum MenuCommand {
     ImportKeymap(usize),
     /// 「快捷键」页：恢复全部命令的默认快捷键。
     ResetAllShortcuts,
+    /// 「外观」页：在编辑区打开用户主题的文件。
+    EditTheme,
     /// 在文件树中显示并选中该文件。
     RevealInTree,
     /// 标签列表：切换到指定标签，参数为 `documents` 的下标。
@@ -660,6 +662,7 @@ impl MenuCommand {
             MenuCommand::ShortcutReset => t!("menu-shortcut-reset"),
             MenuCommand::KeymapPreset(preset) => preset.title(),
             MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
+            MenuCommand::EditTheme => t!("menu-edit-theme"),
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
@@ -674,7 +677,8 @@ impl MenuCommand {
             | MenuCommand::DefaultShell(Some(_))
             | MenuCommand::Zoom(_)
             | MenuCommand::TerminalDock
-            | MenuCommand::OpenRecentInNewWindow(_) => "",
+            | MenuCommand::OpenRecentInNewWindow(_)
+            | MenuCommand::NamedTheme(..) => "",
             MenuCommand::DefaultShell(None) => t!("settings-terminal-shell-default"),
             MenuCommand::DefaultShellCustom => t!("settings-terminal-shell-custom"),
             MenuCommand::SplitPreviewPosition(left) => {
@@ -867,9 +871,6 @@ impl MenuCommand {
             MenuCommand::Locale(i) => winc_i18n::LocaleChoice::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::locale_label(choice)),
-            MenuCommand::NamedTheme(dark, i) => crate::theme::themes(dark)
-                .get(i)
-                .map_or("", |theme| theme.name()),
             MenuCommand::FontDefault => t!("settings-font-default"),
             MenuCommand::Font(i) | MenuCommand::FallbackFont(i) => cpui_render::installed_fonts()
                 .get(i)
@@ -1134,6 +1135,8 @@ pub enum MenuTarget {
     ReadOnly(DocumentId),
     /// 「快捷键」页中一个命令的一行。
     Shortcut(Action),
+    /// 「外观」页中深色（`true`）或浅色主题列表里第几个用户主题的缩略图。
+    ThemeFile(bool, usize),
     /// 「快捷键」页「键位方案」一行的值。
     Keymap,
     /// 状态栏中一个文档的语言。

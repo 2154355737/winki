@@ -137,8 +137,15 @@ impl SettingsPage {
                 }
                 vec![
                     group(t!("settings-group-theme"), vec![S::Theme]),
-                    group(t!("settings-light-theme"), vec![S::LightTheme]),
-                    group(t!("settings-dark-theme"), vec![S::DarkTheme]),
+                    // 两组下面各有「新建主题」，以该组选中的主题为起点。
+                    group(
+                        t!("settings-light-theme"),
+                        vec![S::LightTheme, S::NewTheme(false)],
+                    ),
+                    group(
+                        t!("settings-dark-theme"),
+                        vec![S::DarkTheme, S::NewTheme(true)],
+                    ),
                     group(
                         t!("settings-group-font"),
                         vec![S::UiFont, S::UiSize, S::FontWeight],

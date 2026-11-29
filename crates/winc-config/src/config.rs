@@ -1122,6 +1122,13 @@ pub fn config_path() -> Option<PathBuf> {
     Some(dir.join("config.json"))
 }
 
+/// 返回用户主题目录的路径，无法确定用户配置目录时返回 `None`。
+///
+/// 主题存放在 [`config_path`] 对应目录下的 `themes` 子目录中，便携版使用便携数据目录。
+pub fn themes_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("themes"))
+}
+
 /// 返回项目配置文件的路径：`root`（打开的目录）下的 `.winc/config.json`。
 pub(crate) fn project_config_path(root: &Path) -> PathBuf {
     root.join(".winc").join("config.json")

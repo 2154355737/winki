@@ -138,7 +138,7 @@ pub(super) fn make_room(numbers: f32, (left, width): (f32, f32), right: f32) -> 
 /// 把手画在正文左侧的留白中，与单元的第一行对齐（见 [`drag::gutter`]）。插入位置框填在兄弟
 /// 单元让出的空位中（见 [`drag::BlockDrag::slot`]）；放置位置不改变顺序时不画。
 pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let (mx, my) = app.mouse();
     let md = &app.preview.markdown;
     let Some(laid) = md.layout.as_ref() else {

@@ -56,7 +56,8 @@ pub(in crate::view) fn draw_diagram_view(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
     let area = view_area(app);
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     frame.surface(area, p.editor_bg);
 
     let base = body_size(app);
@@ -84,7 +85,7 @@ fn lay_out(
     base: f32,
     area: Rect,
 ) -> DiagramView {
-    let p = app.palette;
+    let p = &*app.palette;
     let room = (
         (area.w - MARGIN * 2.0).max(1.0),
         (area.h - MARGIN * 2.0).max(1.0),
@@ -149,7 +150,7 @@ fn lay_diagram(
     narrow: bool,
     base: f32,
 ) -> Option<(Vec<Item>, f32, f32)> {
-    let p = app.palette;
+    let p = &*app.palette;
     let images = HashMap::new();
     let toggled = HashSet::new();
     let mut memo = Memo::default();

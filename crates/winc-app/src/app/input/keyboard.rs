@@ -35,15 +35,26 @@ const CHORD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 pub(crate) struct PendingChord {
     /// 已按下的第一段。
     first: Stroke,
+    /// 按下第一段时的焦点；焦点移走后等待作废。
+    focus: Focus,
     /// 等待作废的时刻。
     until: Instant,
 }
 
 impl PendingChord {
-    /// 创建从现在起等待第二段的组合键，第一段为 `first`。
-    pub(crate) fn new(first: Stroke) -> Self {
+    /// 创建从现在起等待第二段的组合键，第一段为 `first`，焦点在 `focus`。
+    pub(crate) fn new(first: Stroke, focus: Focus) -> Self {
         let until = Instant::now() + CHORD_TIMEOUT;
-        Self { first, until }
+        Self {
+            first,
+            focus,
+            until,
+        }
+    }
+
+    /// 等待是否仍然有效：未超时，焦点仍在按下第一段时的位置。
+    fn holds(&self, focus: Focus) -> bool {
+        self.focus == focus && Instant::now() < self.until
     }
 }
 
@@ -243,20 +254,49 @@ impl App {
         !matches!(lookup, Lookup::None)
     }
 
-    /// 是否已作为快捷键处理按键 `stroke`。
-    ///
-    /// 是快捷键则执行并返回 `true`；是两步组合键的第一步则等待第二步，同样返回 `true`。
-    /// 不是快捷键时返回 `false`，按键交给焦点所在的部件。
     /// 放弃等待中的两段组合键，撤下状态栏的提示；没有在等待时不做任何事。
     ///
     /// 窗口失去焦点时调用：第二段不会再来，等待留到回来以后会吞掉第一次按键。
     pub(in crate::app) fn cancel_chord(&mut self) {
         if self.pending_chord.take().is_some() {
-            self.status.message = None;
             self.request_redraw();
         }
     }
 
+    /// 等待第二段时状态栏显示的提示；没有在等待时返回 `None`。
+    ///
+    /// 提示由等待状态决定，不占用临时消息，等待期间的其他消息不会将其覆盖。
+    pub(crate) fn chord_hint(&self) -> Option<String> {
+        let key = self.pending_chord?.first.label(Os::CURRENT);
+        Some(winc_i18n::t!("cmd-chord-pending", key = key))
+    }
+
+    /// 等待第二段超时时放弃等待，撤下提示；返回下一次需要检查的时刻，没有在等待时返回 `None`。
+    pub(in crate::app) fn chord_tick(&mut self, now: Instant) -> Option<Instant> {
+        let until = self.pending_chord?.until;
+        if now < until {
+            return Some(until);
+        }
+        self.cancel_chord();
+        None
+    }
+
+    /// 焦点已离开按下第一段时的位置时放弃等待中的两段组合键。
+    ///
+    /// 点击、命令面板或菜单移走焦点后，后续按键属于新的位置，不再作为第二段。
+    pub(in crate::app) fn drop_moved_chord(&mut self) {
+        if self
+            .pending_chord
+            .is_some_and(|chord| chord.focus != self.focus)
+        {
+            self.cancel_chord();
+        }
+    }
+
+    /// 是否已作为快捷键处理按键 `stroke`。
+    ///
+    /// 是快捷键则执行并返回 `true`；是两步组合键的第一步则等待第二步，同样返回 `true`。
+    /// 不是快捷键时返回 `false`，按键交给焦点所在的部件。
     pub(in crate::app) fn on_shortcut(&mut self, stroke: Stroke) -> bool {
         let table = keymap::current();
 
@@ -270,10 +310,10 @@ impl App {
         }
 
         if let Some(chord) = self.pending_chord.take() {
-            self.status.message = None;
+            self.request_redraw();
             // 等待已经作废：这次按键按原来的含义处理。
             let first = chord.first;
-            if Instant::now() >= chord.until {
+            if !chord.holds(self.focus) {
                 return self.on_shortcut(stroke);
             }
             if stroke.key == keymap::KeyCode::Escape {
@@ -314,13 +354,11 @@ impl App {
                 .into_iter()
                 .any(|a| self.run_action(self.keyboard_action(a))),
             Lookup::Chord => {
-                let chord = PendingChord::new(stroke);
-                let until = chord.until;
-                self.pending_chord = Some(chord);
-                let key = stroke.label(Os::CURRENT);
-                // 状态栏的提示保留到第二段到来或等待作废。
-                self.status.message = Some(winc_i18n::t!("cmd-chord-pending", key = key));
-                self.status.until = Some(until);
+                // 状态栏的提示（见 `chord_hint`）保留到第二段到来或等待作废；此前的消息属于上一次
+                // 操作，不在等待结束后再次出现。
+                self.status.message = None;
+                self.status.until = None;
+                self.pending_chord = Some(PendingChord::new(stroke, self.focus));
                 self.request_redraw();
                 true
             }
