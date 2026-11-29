@@ -12,6 +12,7 @@ mod rename;
 mod semantic;
 mod settings;
 mod signature;
+mod symbols;
 mod workspace;
 
 use std::collections::HashMap;
@@ -136,6 +137,8 @@ pub(crate) struct Manager {
     rename: Option<rename::RenameInput>,
     /// 语义标记的查询和文档缓存。
     semantic: semantic::Semantic,
+    /// 供符号列表、大纲与粘滞滚动共用的缓存。
+    symbols: symbols::Symbols,
 }
 
 impl Manager {

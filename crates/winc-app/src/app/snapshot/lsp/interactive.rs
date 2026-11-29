@@ -227,6 +227,19 @@ fn lsp_semantic_tokens_refresh_using_delta() {
     finish_server_fixture(app, dir);
 }
 
+/// 确认符号列表和粘滞滚动共用同一份服务器符号缓存。
+#[test]
+fn lsp_symbols_feed_the_picker_and_sticky_ranges() {
+    let (mut app, dir, _) = ready("lsp-symbols");
+    show_symbols(&mut app);
+    let doc = app.editor.active().unwrap();
+    let scopes = app.lsp_sticky(doc, &[1, 2], false, 2).unwrap();
+    assert_eq!(scopes.len(), 1);
+    assert_eq!(scopes[0].start, 0);
+    assert_eq!(scopes[0].end, Some(2));
+    finish_server_fixture(app, dir);
+}
+
 /// 截取带有代码和普通说明的悬停提示。
 #[test]
 #[ignore = "截图，手动运行"]
@@ -310,6 +323,22 @@ fn snapshot_lsp_semantic_highlighting() {
     finish_server_fixture(app, dir);
 }
 
+/// 截取服务器提供的符号列表和大纲。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_document_symbols() {
+    let (mut app, dir, _) = ready("shot-lsp-symbols");
+    show_symbols(&mut app);
+    shoot(&mut app, "lsp-document-symbols");
+    app.close_picker();
+    app.show_outline();
+    app.sync_outline(Instant::now() + Duration::from_secs(1));
+    shoot(&mut app, "lsp-outline-symbols");
+    crate::app::scroll::set_scroll_line(app.editor.active_mut().unwrap(), 1.25);
+    shoot(&mut app, "lsp-sticky-symbols");
+    finish_server_fixture(app, dir);
+}
+
 /// 输入左括号并等到签名可绘制。
 fn open_signature(app: &mut App) {
     app.jump_to(1, 0, 0);
@@ -331,6 +360,18 @@ fn show_actions(app: &mut App) {
 fn open_rename(app: &mut App) {
     app.show_lsp_rename();
     wait_for(app, App::lsp_renaming);
+}
+
+/// 打开现有符号列表，并等到服务器返回结果。
+fn show_symbols(app: &mut App) {
+    app.open_symbols();
+    wait_for(app, |app| {
+        app.overlays.picker.symbols.as_ref().is_some_and(|list| {
+            list.items
+                .first()
+                .is_some_and(|item| item.name == "Server symbol")
+        })
+    });
 }
 
 /// 返回当前可见行的第一个语义标记类别。

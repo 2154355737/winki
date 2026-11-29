@@ -32,6 +32,8 @@ pub(super) enum Lane {
     Rename,
     /// 完整语义标记及增量。
     SemanticFull,
+    /// 当前文档的符号。
+    Symbols,
     /// 可见范围的语义标记。
     SemanticRange,
 }
@@ -58,6 +60,8 @@ pub(super) enum Feature {
     PrepareRename,
     /// 更新完整语义标记。
     SemanticFull,
+    /// 当前文档的符号。
+    Symbols,
     /// 更新指定的可见行。
     SemanticRange(std::ops::Range<usize>),
     /// 查找定义或引用，失败时执行文本查找。
@@ -82,6 +86,7 @@ impl Feature {
             Self::ResolveAction => Lane::ResolveAction,
             Self::PrepareRename | Self::Rename => Lane::Rename,
             Self::SemanticFull => Lane::SemanticFull,
+            Self::Symbols => Lane::Symbols,
             Self::SemanticRange(_) => Lane::SemanticRange,
         }
     }
@@ -116,6 +121,7 @@ impl App {
     /// 清除已分离文档的查询缓存和当前可见界面。
     pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
         self.forget_semantic(id);
+        self.forget_symbols(id);
         if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
             self.lsp.hover = Default::default();
             self.lsp.signature = Default::default();
@@ -123,6 +129,8 @@ impl App {
             self.dismiss_lsp_completion();
             self.lsp.completion = Default::default();
             self.cancel_lsp_rename();
+            self.caches.sticky_cache = None;
+            self.outline_source_changed();
         }
     }
 
@@ -137,12 +145,20 @@ impl App {
         let completion = caps.completion.is_some();
         let actions = caps.interactive.code_actions;
         let semantic = caps.interactive.semantic.is_some();
+        let symbols = caps.interactive.symbols;
         let a = hover.then(|| self.lsp_hover_tick(now)).flatten();
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
         let c = completion.then(|| self.lsp_completion_tick(now)).flatten();
         let d = actions.then(|| self.lsp_action_tick(now)).flatten();
         let e = semantic.then(|| self.lsp_semantic_tick(now)).flatten();
-        a.into_iter().chain(b).chain(c).chain(d).chain(e).min()
+        let f = symbols.then(|| self.lsp_symbols_tick(now)).flatten();
+        a.into_iter()
+            .chain(b)
+            .chain(c)
+            .chain(d)
+            .chain(e)
+            .chain(f)
+            .min()
     }
 
     /// 返回当前文档实际关联的已就绪服务器能力。
@@ -228,6 +244,12 @@ impl App {
         pending: Pending,
         result: Result<Response, RequestError>,
     ) {
+        if matches!(&pending.feature, Feature::Symbols) {
+            if let Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) = result {
+                self.accept_lsp_symbols(pending.doc, pending.revision, pending.encoding, symbols);
+            }
+            return;
+        }
         let viewport = match &pending.feature {
             Feature::SemanticFull => Some(None),
             Feature::SemanticRange(range) => Some(Some(range.clone())),
@@ -255,7 +277,7 @@ impl App {
             return;
         }
         match pending.feature {
-            Feature::SemanticFull | Feature::SemanticRange(_) => unreachable!(),
+            Feature::SemanticFull | Feature::SemanticRange(_) | Feature::Symbols => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {
                     Ok(Response::Interactive(InteractiveResponse::PrepareRename(target))) => target,
