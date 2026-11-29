@@ -7,7 +7,7 @@
   4 |   "version": 1.25e2,
     |   ^^^^^^^^^ property
     |              ^^^^^^ number
-  5 |   "escaped \"key\"": [true, false, null, "aA"]
+  5 |   "escaped \"key\"": [true, false, null, "aA"],
     |   ^^^^^^^^^ property
     |            ^^ escape
     |              ^^^ property
@@ -17,4 +17,8 @@
     |                             ^^^^^ builtin
     |                                    ^^^^ builtin
     |                                          ^^^^ string
-  6 | }
+  6 |   "nested":{"inner":1}
+    |   ^^^^^^^^ property
+    |             ^^^^^^^ property
+    |                     ^ number
+  7 | }

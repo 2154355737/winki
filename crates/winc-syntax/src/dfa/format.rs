@@ -96,7 +96,7 @@ pub mod mode_flags {
 pub mod role {
     /// 前一个有意义的 token 的文字在集合中。
     pub const AFTER: u8 = 0;
-    /// 后一个有意义的 token 的文字在集合中。
+    /// 后一个有意义的 token 的文字以集合中的某一项开头。
     pub const BEFORE: u8 = 1;
     /// 首字母是大写字母。
     pub const CAPITALIZED: u8 = 2;

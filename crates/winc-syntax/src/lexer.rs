@@ -589,6 +589,28 @@ pub fn highlight_line(
     legacy_highlight_line(language, chars, state, tokens)
 }
 
+/// 同 [`highlight_line`]，输入是这一行的 UTF-8 文本；token 的范围仍是字符偏移。
+///
+/// 编译型规则按字节匹配；调用方持有文本时使用本函数，省去字符与 UTF-8 之间的转换。
+pub fn highlight_text(
+    language: &Language,
+    line: &str,
+    state: LineState,
+    tokens: &mut Vec<Token>,
+) -> LineState {
+    if let Some(index) = language.compiled.filter(|&i| crate::dfa::available(i)) {
+        return crate::dfa::highlight(index, line, state, tokens);
+    }
+    thread_local! {
+        static CHARS: std::cell::RefCell<Vec<char>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    CHARS.with_borrow_mut(|chars| {
+        chars.clear();
+        chars.extend(line.chars());
+        legacy_highlight_line(language, chars, state, tokens)
+    })
+}
+
 /// 按 [`Language`] 的规则表分析一行，不使用编译后的规则。
 #[doc(hidden)]
 pub fn legacy_highlight_line(

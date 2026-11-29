@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 
 use winc_i18n::t;
-use winc_syntax::{LineState, TokenKind, highlight_line};
+use winc_syntax::{LineState, TokenKind, highlight_text};
 
 use super::*;
 use crate::app::editor::definition::{Place, Places, PlacesKind};
@@ -353,7 +353,7 @@ pub(in crate::view) fn draw_code_from(
 ) -> LineState {
     let chars: Vec<char> = place.preview.chars().collect();
     let mut tokens = Vec::new();
-    let next = highlight_line(language, &chars, state, &mut tokens);
+    let next = highlight_text(language, &place.preview, state, &mut tokens);
     if area.w <= 0.0 {
         return next;
     }

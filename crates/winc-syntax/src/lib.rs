@@ -18,7 +18,7 @@ pub use lang::{
     BlockEscapes, BlockString, Heredocs, Interpolation, Language, Markup, RawStrings, Variables,
     by_id, detect, detect_with_first_line, find, languages,
 };
-pub use lexer::{LineState, Token, TokenKind, highlight_line};
+pub use lexer::{LineState, Token, TokenKind, highlight_line, highlight_text};
 
 /// 编译后规则数据的格式，供 `xtask` 编译语言定义时使用。
 #[doc(hidden)]

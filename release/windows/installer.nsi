@@ -63,6 +63,7 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
 ; Registry keys ignore case; upper case gives the "JSON File" name the shell shows for a type.
 ; The second argument names the type's document icon in the icons folder (release/windows/icons).
 !macro ForEachFileType Action
+  !insertmacro ${Action} ASD code
   !insertmacro ${Action} ASH script
   !insertmacro ${Action} ASTRO markup
   !insertmacro ${Action} ATOM markup
@@ -74,6 +75,7 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
   !insertmacro ${Action} CC c
   !insertmacro ${Action} CFG config
   !insertmacro ${Action} CJS javascript
+  !insertmacro ${Action} CL code
   !insertmacro ${Action} CLJ code
   !insertmacro ${Action} CLJC code
   !insertmacro ${Action} CLJS code
@@ -151,7 +153,9 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
   !insertmacro ${Action} KTS code
   !insertmacro ${Action} LESS style
   !insertmacro ${Action} LIQUID markup
+  !insertmacro ${Action} LISP code
   !insertmacro ${Action} LOG text
+  !insertmacro ${Action} LSP code
   !insertmacro ${Action} LTX markup
   !insertmacro ${Action} LUA code
   !insertmacro ${Action} LUAU code
@@ -235,6 +239,7 @@ LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
   !insertmacro ${Action} TSV table
   !insertmacro ${Action} TSX typescript
   !insertmacro ${Action} TXT text
+  !insertmacro ${Action} TYP code
   !insertmacro ${Action} VBPROJ markup
   !insertmacro ${Action} VCXPROJ markup
   !insertmacro ${Action} VUE markup

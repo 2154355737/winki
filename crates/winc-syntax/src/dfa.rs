@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use regex_automata::dfa::{Automaton, dense, sparse};
+use regex_automata::util::primitives::StateID;
+use regex_automata::util::start;
 use regex_automata::{Anchored, Input};
 
 use crate::lang::Language;
@@ -33,37 +35,59 @@ static LANGS: [OnceLock<Option<Lang>>; 64] = [const { OnceLock::new() }; 64];
 
 /// 匹配引擎：稠密表速度优先，稀疏表体积优先；运行时编译的引擎以后也在这里接入。
 enum Matcher {
-    /// 稠密表。
-    Dense(dense::DFA<&'static [u32]>),
-    /// 稀疏表。
-    Sparse(sparse::DFA<&'static [u8]>),
+    /// 稠密表及其起始状态（见 [`Starts`]）。
+    Dense(dense::DFA<&'static [u32]>, Starts),
+    /// 稀疏表及其起始状态。
+    Sparse(sparse::DFA<&'static [u8]>, Starts),
+}
+
+/// 按前一个字节的类别预先求出的起始状态：行首、单词字符之后、其他字节之后。
+///
+/// 规则只用到行首与单词边界两种前文，三种类别足以确定起始状态。
+type Starts = Option<[StateID; 3]>;
+
+/// 求出 `dfa` 的三种起始状态；无法求出时为 `None`，匹配时按前文逐次计算。
+fn starts(dfa: &impl Automaton) -> Starts {
+    let at = |behind| {
+        let config = start::Config::new()
+            .anchored(Anchored::Yes)
+            .look_behind(behind);
+        dfa.start_state(&config).ok()
+    };
+    Some([at(None)?, at(Some(b'a'))?, at(Some(b' '))?])
 }
 
 impl Matcher {
     /// 从 `at` 处锚定匹配，返回匹配的终点与规则下标。
     fn find(&self, input: &Input<'_>) -> Option<(usize, usize)> {
         match self {
-            Matcher::Dense(dfa) => step(dfa, input),
-            Matcher::Sparse(dfa) => step(dfa, input),
+            Matcher::Dense(dfa, starts) => step(dfa, *starts, input),
+            Matcher::Sparse(dfa, starts) => step(dfa, *starts, input),
         }
     }
 }
 
 /// 逐字节推进 DFA，记下最后一次匹配；到达死状态即停止。
 ///
-/// DFA 的匹配状态比匹配的终点晚一个字节出现，因此进入匹配状态时记下的是当前字节之前的位置。
-fn step(dfa: &impl Automaton, input: &Input<'_>) -> Option<(usize, usize)> {
+/// DFA 的匹配状态比匹配的终点晚一个字节出现，因此进入匹配状态时记下的是当前字节之前的位置；
+/// 规则下标在结束时由最后的匹配状态求出。
+fn step(dfa: &impl Automaton, starts: Starts, input: &Input<'_>) -> Option<(usize, usize)> {
     let hay = input.haystack();
     let (start, end) = (input.start(), input.end());
-    let mut sid = dfa.start_state_forward(input).ok()?;
+    let mut sid = match (starts, start.checked_sub(1).map(|i| hay[i])) {
+        (Some(s), None) => s[0],
+        (Some(s), Some(b)) if b.is_ascii_alphanumeric() || b == b'_' => s[1],
+        (Some(s), Some(_)) => s[2],
+        (None, _) => dfa.start_state_forward(input).ok()?,
+    };
     let mut last = None;
     for (at, &b) in hay[start..end].iter().enumerate() {
         sid = dfa.next_state(sid, b);
         if dfa.is_special_state(sid) {
             if dfa.is_match_state(sid) {
-                last = Some((start + at, dfa.match_pattern(sid, 0).as_usize()));
+                last = Some((start + at, sid));
             } else if dfa.is_dead_state(sid) || dfa.is_quit_state(sid) {
-                return last;
+                return last.map(|(at, sid)| (at, dfa.match_pattern(sid, 0).as_usize()));
             }
         }
     }
@@ -72,9 +96,9 @@ fn step(dfa: &impl Automaton, input: &Input<'_>) -> Option<(usize, usize)> {
         None => dfa.next_eoi_state(sid),
     };
     if dfa.is_match_state(sid) {
-        last = Some((end, dfa.match_pattern(sid, 0).as_usize()));
+        last = Some((end, sid));
     }
-    last
+    last.map(|(at, sid)| (at, dfa.match_pattern(sid, 0).as_usize()))
 }
 
 /// 一个模式的一种匹配变体：前一个 token 是值或不是值时可用的规则不同。
@@ -163,6 +187,8 @@ struct Lang {
     ignore_case: bool,
     /// 角色推断规则。
     roles: Vec<Role>,
+    /// 有角色规则的类别（[`KINDS`] 的下标）的位集，其他 token 不必逐条比较规则。
+    role_kinds: u32,
 }
 
 /// 返回数据中语言的个数与各语言元数据的偏移；数据缺失或版本不符时为空。
@@ -227,7 +253,7 @@ fn load(at: usize) -> Option<Lang> {
     let slots = r.u32() as usize;
     let keywords = (r.at, slots);
     r.at += slots * 9;
-    let roles = (0..r.u32())
+    let roles: Vec<Role> = (0..r.u32())
         .map(|_| Role {
             from: r.u8(),
             cond: r.u8(),
@@ -240,6 +266,7 @@ fn load(at: usize) -> Option<Lang> {
         rules,
         keywords,
         ignore_case: flags & 1 != 0,
+        role_kinds: roles.iter().fold(0, |m: u32, r: &Role| m | 1 << r.from),
         roles,
     })
 }
@@ -253,9 +280,13 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     for _ in 0..count {
         let bytes = r.slice();
         let matcher = if dense != 0 {
-            Matcher::Dense(dense::DFA::from_bytes(bytes).ok()?.0)
+            let dfa = dense::DFA::from_bytes(bytes).ok()?.0;
+            let starts = starts(&dfa);
+            Matcher::Dense(dfa, starts)
         } else {
-            Matcher::Sparse(sparse::DFA::from_bytes(bytes).ok()?.0)
+            let dfa = sparse::DFA::from_bytes(bytes).ok()?.0;
+            let starts = starts(&dfa);
+            Matcher::Sparse(dfa, starts)
         };
         let map = (0..r.u32()).map(|_| r.u16()).collect();
         variants.push(Variant { matcher, map });
@@ -313,11 +344,43 @@ struct Interner {
     /// 编号到模式栈。
     stacks: Vec<Box<[Frame]>>,
     /// 模式栈到编号。
-    stack_ids: HashMap<Box<[Frame]>, u16>,
+    stack_ids: HashMap<Box<[Frame]>, u16, Fnv>,
     /// 编号到定界符（编号从 1 起）。
     delims: Vec<Box<[u8]>>,
     /// 定界符到编号。
-    delim_ids: HashMap<Box<[u8]>, u16>,
+    delim_ids: HashMap<Box<[u8]>, u16, Fnv>,
+}
+
+/// 驻留表使用的散列：键很短，用 FNV-1a 代替默认的抗碰撞散列。
+#[derive(Default, Clone, Copy)]
+struct Fnv;
+
+impl std::hash::BuildHasher for Fnv {
+    type Hasher = FnvHasher;
+
+    fn build_hasher(&self) -> FnvHasher {
+        FnvHasher(0xCBF2_9CE4_8422_2325)
+    }
+}
+
+/// FNV-1a 散列的状态。
+struct FnvHasher(u64);
+
+impl std::hash::Hasher for FnvHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3);
+        }
+    }
+}
+
+thread_local! {
+    /// 本线程最近一次展开或驻留的模式栈及其编号。
+    static LAST: RefCell<Option<(u16, Stack)>> = const { RefCell::new(None) };
 }
 
 /// 全部文档共用的驻留表；只增不减，内容由文档中出现过的跨行结构决定。
@@ -384,14 +447,21 @@ impl Stack {
     /// 把行首状态展开成模式栈。
     fn decode(lang: u8, state: LineState) -> Self {
         let mut stack = Self::root(lang);
-        if let LineState::Compiled(id) = state {
-            interned(|i| {
-                if let Some(frames) = i.stacks.get(usize::from(id)) {
-                    stack.len = frames.len().min(Self::MAX);
-                    stack.frames[..stack.len].copy_from_slice(&frames[..stack.len]);
-                }
-            });
+        let LineState::Compiled(id) = state else {
+            return stack;
+        };
+        // 连续的行多半处在同一结构中，先查本线程最近一次的结果，避免加锁。
+        if let Some(cached) = LAST.with_borrow(|last| last.as_ref().filter(|l| l.0 == id).cloned())
+        {
+            return cached.1;
         }
+        interned(|i| {
+            if let Some(frames) = i.stacks.get(usize::from(id)) {
+                stack.len = frames.len().min(Self::MAX);
+                stack.frames[..stack.len].copy_from_slice(&frames[..stack.len]);
+            }
+        });
+        LAST.set(Some((id, stack.clone())));
         stack
     }
 
@@ -410,7 +480,15 @@ impl Stack {
             return LineState::Normal;
         }
         let frames = &self.frames[..self.len];
-        interned(|i| {
+        let cached = LAST.with_borrow(|last| {
+            last.as_ref()
+                .filter(|l| l.1.frames[..l.1.len] == *frames)
+                .map(|l| l.0)
+        });
+        if let Some(id) = cached {
+            return LineState::Compiled(id);
+        }
+        let state = interned(|i| {
             if let Some(&id) = i.stack_ids.get(frames) {
                 return LineState::Compiled(id);
             }
@@ -420,7 +498,11 @@ impl Stack {
             i.stacks.push(frames.into());
             i.stack_ids.insert(frames.into(), id);
             LineState::Compiled(id)
-        })
+        });
+        if let LineState::Compiled(id) = state {
+            LAST.set(Some((id, self.clone())));
+        }
+        state
     }
 
     /// 返回最上层。
@@ -492,14 +574,12 @@ pub(crate) fn highlight(
     tokens: &mut Vec<Token>,
 ) -> LineState {
     thread_local! {
-        static RAW: RefCell<Vec<Raw>> = const { RefCell::new(Vec::new()) };
+        /// 本行的 token 与非 ASCII 行的字节到字符偏移表，按行复用。
+        static BUFFERS: RefCell<(Vec<Raw>, Vec<u32>)> =
+            const { RefCell::new((Vec::new(), Vec::new())) };
     }
-    RAW.with_borrow_mut(|raw| {
+    BUFFERS.with_borrow_mut(|(raw, offsets)| {
         raw.clear();
-        // 超长行之后不长期保留大的缓冲。
-        if raw.capacity() > 4096 {
-            *raw = Vec::new();
-        }
         let next = run(index, line, state, Some(raw));
         // 嵌入的代码按各自语言的角色规则推断。
         for part in raw.chunk_by_mut(|a, b| a.lang == b.lang) {
@@ -507,7 +587,12 @@ pub(crate) fn highlight(
                 infer_roles(lang, line.as_bytes(), part);
             }
         }
-        emit(line, raw, tokens);
+        emit(line, raw, offsets, tokens);
+        // 超长行之后不长期保留大的缓冲。
+        if raw.capacity() > 4096 || offsets.capacity() > 16384 {
+            *raw = Vec::new();
+            *offsets = Vec::new();
+        }
         next
     })
 }
@@ -879,30 +964,32 @@ fn legacy(
         }
         return end;
     };
-    let chars: Vec<char> = slice.chars().collect();
-    let next = match out {
-        Some(out) => {
-            let mut tokens = Vec::new();
-            let next = crate::lexer::legacy_highlight_line(language, &chars, state, &mut tokens);
-            let offsets: Vec<usize> = slice
-                .char_indices()
-                .map(|(i, _)| i)
-                .chain([slice.len()])
-                .collect();
-            for t in tokens {
-                out.push(Raw {
-                    start: (base + offsets[t.start]) as u32,
-                    end: (base + offsets[t.end]) as u32,
-                    kind: kind_code(t.kind),
-                    word: false,
-                    group: u32::MAX,
-                    lang: u8::MAX,
-                });
-            }
-            next
+    thread_local! {
+        static BUFFERS: RefCell<(Vec<char>, Vec<Token>, Vec<usize>)> =
+            const { RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
+    }
+    let next = BUFFERS.with_borrow_mut(|(chars, tokens, offsets)| {
+        chars.clear();
+        chars.extend(slice.chars());
+        let Some(out) = out else {
+            return crate::lexer::legacy_scan_line(language, chars, state);
+        };
+        let next = crate::lexer::legacy_highlight_line(language, chars, state, tokens);
+        offsets.clear();
+        offsets.extend(slice.char_indices().map(|(i, _)| i));
+        offsets.push(slice.len());
+        for t in tokens.iter() {
+            out.push(Raw {
+                start: (base + offsets[t.start]) as u32,
+                end: (base + offsets[t.end]) as u32,
+                kind: kind_code(t.kind),
+                word: false,
+                group: u32::MAX,
+                lang: u8::MAX,
+            });
         }
-        None => crate::lexer::legacy_scan_line(language, &chars, state),
-    };
+        next
+    });
     stack.frames[stack.len - 1] = Frame::Legacy {
         lang: l,
         state: next,
@@ -996,6 +1083,10 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
                 .count()
         };
         let from = if first.word { WORD } else { first.kind };
+        if lang.role_kinds & (1 << from) == 0 {
+            i += 1;
+            continue;
+        }
         let mut applied = false;
         for role in lang.roles.iter().filter(|r| r.from == from) {
             let ok = match role.cond {
@@ -1004,10 +1095,11 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
                     .rev()
                     .find(|t| significant(t))
                     .is_some_and(|p| in_set(role.set, text(p))),
-                role::BEFORE => raw[j..]
-                    .iter()
-                    .find(|t| significant(t))
-                    .is_some_and(|n| in_set(role.set, text(n))),
+                // 后一个 token 可能是连在一起的标点（`:{`），按开头比较。
+                role::BEFORE => raw[j..].iter().find(|t| significant(t)).is_some_and(|n| {
+                    let next = text(n);
+                    role.set.split('\0').any(|s| next.starts_with(s.as_bytes()))
+                }),
                 role::CAPITALIZED => {
                     let w = text(&first);
                     w.first().is_some_and(u8::is_ascii_uppercase)
@@ -1042,33 +1134,21 @@ fn in_set(set: &str, text: &[u8]) -> bool {
 }
 
 /// 把字节范围的 token 换成字符偏移的 [`Token`]，合并相邻的同类 token，丢弃普通文本。
-fn emit(line: &str, raw: &[Raw], tokens: &mut Vec<Token>) {
+fn emit(line: &str, raw: &[Raw], offsets: &mut Vec<u32>, tokens: &mut Vec<Token>) {
     tokens.clear();
-    thread_local! {
-        static OFFSETS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    if line.is_ascii() {
+        emit_tokens(raw, tokens, |b| b as usize);
+        return;
     }
-    let ascii = line.is_ascii();
-    OFFSETS.with_borrow_mut(|offsets| {
-        if !ascii {
-            offsets.clear();
-            offsets.resize(line.len() + 1, 0);
-            for (n, (i, c)) in line.char_indices().enumerate() {
-                offsets[i..i + c.len_utf8()].fill(n as u32);
-            }
-            offsets[line.len()] = line.chars().count() as u32;
-        }
-        let at = |b: u32| {
-            if ascii {
-                b as usize
-            } else {
-                offsets[b as usize] as usize
-            }
-        };
-        emit_tokens(raw, tokens, at);
-        if offsets.capacity() > 16384 {
-            *offsets = Vec::new();
-        }
-    });
+    offsets.clear();
+    offsets.resize(line.len() + 1, 0);
+    let mut n = 0;
+    for (i, c) in line.char_indices() {
+        offsets[i..i + c.len_utf8()].fill(n);
+        n += 1;
+    }
+    offsets[line.len()] = n;
+    emit_tokens(raw, tokens, |b| offsets[b as usize] as usize);
 }
 
 /// 按 `at` 换算位置，写出合并后的 token。
