@@ -155,6 +155,112 @@ fn all_changes_line_up_file_by_file() {
     assert!(folded(&app).iter().all(|f| *f));
 }
 
+/// 差异的命令在「未提交的更改」上与差异标签相同：切换单栏视图作用于各段，焦点在提交列表时 F7
+/// 照样跳到更改，回滚的是光标或选区所在的那一处改动，与视口露出的是哪一处无关。
+#[test]
+fn diff_commands_act_on_the_combined_tab() {
+    use crate::keymap::{KeyCode, Mods, Stroke};
+    let Some((mut app, root)) = git_app("git-combined-commands", true) else {
+        return;
+    };
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    let main = section_of(&app, "src/main.rs");
+    let unified = view(&app, main).is_unified();
+    assert!(app.run_action(Action::ToggleDiffLayout));
+    assert_eq!(view(&app, main).is_unified(), !unified);
+    assert!(app.run_action(Action::ToggleDiffLayout));
+
+    app.focus = Focus::CommitList;
+    let f7 = Stroke {
+        key: KeyCode::F(7),
+        mods: Mods::NONE,
+    };
+    assert!(app.on_shortcut(f7));
+    assert!(app.combined_focus().is_some());
+    assert_eq!(app.focus, Focus::CommitList);
+
+    // 再跳到第二处（删去的一行），只读光标停在那里；视口回到顶部，露出的是第一处。
+    assert!(app.on_shortcut(f7));
+    app.set_active_scroll(0.0);
+    paint(&mut app);
+    assert!(app.run_action(Action::GitRevertChange));
+    let text = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+    assert!(text.contains("let value_50 = 50;\n"));
+    assert!(text.contains("let value_5 = 500;\n"));
+
+    // 点进右侧放下光标，在右侧的文档里选中第一处那一整行：终点在下一行行首，不算那一行。
+    app.set_active_scroll(0.0);
+    paint(&mut app);
+    let (area, _) = app.combined_section_area(main).unwrap();
+    let parts = crate::app::diff_parts(
+        area,
+        view(&app, main),
+        app.metrics.cell,
+        app.diff.split_share,
+    );
+    let pane = parts.panes[RIGHT].text;
+    let at = (pane.x + 8.0, pane.y + app.fonts.line_height / 2.0);
+    click(&mut app, at);
+    assert!(view(&app, main).editing);
+    let path = winc_editor::canonical_path(&root.join("src/main.rs"));
+    let source = (app.editor.documents.iter_mut())
+        .find(|d| d.path.as_deref() == Some(path.as_path()))
+        .unwrap();
+    let (from, to) = (source.text().line_start(5), source.text().line_start(6));
+    source.selection = winc_core::Selection::new(from, to);
+    assert!(app.run_action(Action::GitRevertChange));
+    let source = (app.editor.documents.iter())
+        .find(|d| d.path.as_deref() == Some(path.as_path()))
+        .unwrap();
+    let line = source.text_range(source.text().line_start(5), source.text().line_start(6));
+    assert_eq!(line.as_deref(), Some("let value_5 = 5;\n"));
+}
+
+/// 查找条不遮住「未提交的更改」的工具栏和段头，拆分窗格后也是。
+#[test]
+fn the_find_bar_leaves_the_combined_toolbar_alone() {
+    let Some((mut app, _root)) = git_app("git-combined-find-bar", true) else {
+        return;
+    };
+    assert!(app.run_action(Action::GitShowAllChanges));
+    assert!(app.run_action(Action::Find));
+    let check = |app: &mut App| {
+        paint(app);
+        assert!(app.bars.find.open);
+        for target in [CombinedHit::Next, CombinedHit::Header(0)] {
+            let (rect, _) = (app.hits.combined.iter())
+                .find(|(_, h)| *h == target)
+                .unwrap();
+            let overlap = rect.intersect(app.layout.search);
+            assert!(overlap.w <= 0.0 || overlap.h <= 0.0, "{target:?}");
+        }
+    };
+    check(&mut app);
+    app.run_action(Action::SplitRight);
+    assert!(app.run_action(Action::GitShowAllChanges));
+    assert!(app.editor.panes.is_split());
+    check(&mut app);
+}
+
+/// 有一段文件过大不能断行时，开启自动换行提示文件过大，同差异标签。
+#[test]
+fn word_wrap_notice_reports_a_section_too_large_to_wrap() {
+    let Some((mut app, root)) = git_app("git-combined-wrap-large", true) else {
+        return;
+    };
+    let lines = winc_editor::diff_view::WRAP_LINES;
+    std::fs::write(root.join("src/huge.rs"), "x\n".repeat(lines)).unwrap();
+    app.git_refresh();
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    app.settings_toggle(Setting::WordWrap);
+    assert_eq!(
+        app.status.message.as_deref(),
+        Some("文件过大，无法自动换行")
+    );
+}
+
 /// 第 `i` 段的差异（借用 `app` 的另一份写法，方便在可变借用之后再取）。
 fn view_of(app: &App, i: usize) -> &winc_editor::diff_view::DiffView {
     view(app, i)
@@ -193,6 +299,46 @@ fn find_walks_matches_across_files() {
     paint(&mut app);
     app.find_next(false);
     assert_eq!(selected(&app), [section_of(&app, "src/big_2.rs")]);
+}
+
+/// 「只显示匹配的行」和「选择所有查找结果」同差异标签一样不可用，查找和滚动位置不变；在别的标签
+/// 开启的筛选在这里关闭时也不滚动。
+#[test]
+fn find_options_leave_combined_find_alone() {
+    let Some((mut app, root)) = git_app("git-combined-find-options", true) else {
+        return;
+    };
+    add_big_files(&root);
+    app.git_refresh();
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    assert!(app.run_action(Action::Find));
+    app.bars.find.input.set_text("line_30 ");
+    app.bars.search.query = "line_30 ".into();
+    app.search_changed();
+    paint(&mut app);
+    let state = |app: &App| {
+        let search = &app.bars.search;
+        let found = (search.current_match(), search.total_matches());
+        (found, scroll(app), app.focus)
+    };
+    let before = state(&app);
+    app.run_action(Action::FilterLines);
+    assert!(!app.bars.find.filter_lines);
+    assert!(!app.run_action(Action::SelectAllMatches));
+    paint(&mut app);
+    assert_eq!(state(&app), before);
+
+    app.open_path(&root.join("src/main.rs"));
+    paint(&mut app);
+    app.run_action(Action::FilterLines);
+    assert!(app.bars.find.filter_lines);
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    let at = scroll(&app);
+    assert!(at > 0.0);
+    app.close_search();
+    assert_eq!(scroll(&app), at);
 }
 
 /// 跟着更新：新出现的文件加一段，编辑器里还没保存的修改重新比较那一段；段头先列出来，看得见的
