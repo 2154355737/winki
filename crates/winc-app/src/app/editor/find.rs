@@ -427,54 +427,15 @@ impl App {
         }
     }
 
-    /// 按当前查找目标的视口更新匹配窗口，等待中的跳转优先。
-    pub(in crate::app) fn follow_find_viewport(&mut self, preview: bool) {
-        if self.bars.find.pending_jump.is_some()
-            || !self.bars.search.is_complete()
-            || !self.bars.search.exceeds_match_limit()
-        {
+    /// 让匹配窗口覆盖上一帧绘制过的文字，等待中的跳转优先。
+    pub(in crate::app) fn follow_find_viewport(&mut self) {
+        // 每帧都取出，使范围只来自上一帧的绘制。
+        let Some((from, to)) = self.bars.search.take_queried_range() else {
             return;
-        }
-        let range = if self.combined_active() {
-            self.combined_find_range()
-        } else if preview || self.markdown_live() {
-            crate::view::preview::markdown::find_range(self, preview)
-        } else if self.diff_active() {
-            self.diff_find_range()
-        } else {
-            self.editor_find_range()
         };
-        if let Some((from, to)) = range {
+        if self.bars.find.pending_jump.is_none() {
             self.bars.search.follow_visible_range(from, to);
         }
-    }
-
-    /// 将可见显示行及水平滚动范围换算为文档字符范围。
-    fn editor_find_range(&self) -> Option<(usize, usize)> {
-        let doc = self.editor.active()?;
-        let text = doc.text();
-        let area = self.layout.text;
-        let lh = self.fonts.line_height;
-        let top = crate::layout::drawn_scroll_line(doc.scroll_line, lh).max(0.0);
-        let first = top.floor() as usize;
-        let end = ((top + f64::from(area.h / lh)).ceil() as usize).min(doc.row_count());
-        let tab = self.editor.active_tab_width();
-        let origin = self.text_pad() - doc.scroll_x;
-        let left = ((-origin) / self.metrics.cell).floor().max(0.0) as usize;
-        let right = ((area.w - origin) / self.metrics.cell).ceil().max(0.0) as usize;
-        (first..end)
-            .map(|row| {
-                let at = |cell| {
-                    if doc.is_wrapping() {
-                        doc.pos_in_row(row, cell, tab)
-                    } else {
-                        let line = doc.line_of_row(row);
-                        text.line_col_to_pos(line, doc.cell_to_col(line, cell, tab))
-                    }
-                };
-                (at(left), at(right))
-            })
-            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
     }
 
     /// 选中从 `pos`（字符偏移）起的下一个匹配，`backwards` 为 `true` 时反向查找。

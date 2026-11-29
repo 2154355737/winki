@@ -34,56 +34,6 @@ use winc_typeset::Item;
 use crate::app::preview::markdown::laid::*;
 use crate::layout::drawn_scroll;
 
-/// 返回预览中可见文字在查找目标里的字符范围。
-pub(crate) fn find_range(app: &App, preview: bool) -> Option<(usize, usize)> {
-    let md = &app.preview.markdown;
-    let laid = md.layout.as_ref()?;
-    let source = if preview {
-        None
-    } else {
-        Some(app.editor.active()?.text().rope()?)
-    };
-    let scroll = md.scroll().min((md.height - md.area.h).max(0.0)) - laid.pad;
-    let first = laid
-        .tops
-        .partition_point(|&top| top <= scroll)
-        .saturating_sub(1);
-    let end = laid.tops.partition_point(|&top| top <= scroll + md.area.h);
-    let mut shown = Vec::new();
-    let mut range: Option<(usize, usize)> = None;
-    for i in first..end {
-        let top = laid.tops[i];
-        let block = &laid.blocks[i].block;
-        block.visible(scroll - top, scroll + md.area.h - top, &mut shown);
-        for &item in &shown {
-            let Item::Text {
-                text,
-                span: Some(span),
-                ..
-            } = &block.items[item as usize]
-            else {
-                continue;
-            };
-            let (from, to) = if let Some(rope) = source {
-                let base = laid.ranges[i].start;
-                let (Some(from), Some(to)) = (
-                    span.source_of(text, 0),
-                    span.source_of(text, span.advances.len()),
-                ) else {
-                    continue;
-                };
-                let at = |byte: usize| rope.byte_to_char((base + byte).min(rope.len_bytes()));
-                (at(from), at(to))
-            } else {
-                let from = laid.starts[i] + span.start;
-                (from, from + span.advances.len())
-            };
-            range = Some(range.map_or((from, to), |(a, b)| (a.min(from), b.max(to))));
-        }
-    }
-    range
-}
-
 /// 为这一帧登记 `items` 中的图片：被拖动的块原位置不绘制，浮动卡片仍使用图片的像素。
 fn note_images(
     items: &[Item],

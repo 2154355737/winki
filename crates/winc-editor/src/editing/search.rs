@@ -5,6 +5,7 @@
 
 pub(crate) use winc_search::{Matcher, Options, Pattern, count_chars, joined, unescape};
 
+use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -90,6 +91,8 @@ pub struct Search {
     base: usize,
     /// 匹配的位置范围（`char` 偏移，左闭右开），按位置排序、互不重叠。
     matches: Vec<(usize, usize)>,
+    /// 上次取出之后经 [`Self::matches_in`] 查询过的位置范围的并集，即绘制过的范围。
+    queried: Cell<Option<(usize, usize)>>,
     /// 已找到的匹配总数。
     total: usize,
     /// 正向回绕等待窗口起点时，用第一处匹配完成原请求。
@@ -195,6 +198,10 @@ impl Search {
     ///
     /// 位于范围两端的空匹配也计入。
     pub fn matches_in(&self, from: usize, to: usize) -> &[(usize, usize)] {
+        let queried = self.queried.get();
+        self.queried.set(Some(
+            queried.map_or((from, to), |(a, b)| (a.min(from), b.max(to))),
+        ));
         let start = self
             .matches
             .partition_point(|&(begin, end)| end < from || (end == from && begin != end));
@@ -602,6 +609,13 @@ impl Search {
         if self.resume.is_some() || self.exceeds_match_limit() {
             self.joined_text = Some(joined);
         }
+    }
+
+    /// 取出并清空上次取出之后查询过的位置范围（见 [`Self::matches_in`]）。
+    ///
+    /// 绘制只为看得见的文字查询匹配，因此每帧取出一次即得到上一帧可见的范围。
+    pub fn take_queried_range(&self) -> Option<(usize, usize)> {
+        self.queried.take()
     }
 
     /// 在计数结束后，让窗口覆盖可见的字符范围。

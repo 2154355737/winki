@@ -1443,12 +1443,12 @@ impl App {
         if searching && let Some((id, _)) = self.update_diff_find() {
             self.advance_find_jump(id);
             self.apply_line_filter();
-            self.follow_find_viewport(false);
+            self.follow_find_viewport();
             return;
         }
         if searching && self.advance_editable_diff_find() {
             self.apply_line_filter();
-            self.follow_find_viewport(false);
+            self.follow_find_viewport();
             return;
         }
         // 焦点在预览上时查找预览的文字。
@@ -1470,7 +1470,7 @@ impl App {
         }
         self.apply_line_filter();
         if searching {
-            self.follow_find_viewport(preview);
+            self.follow_find_viewport();
         }
     }
 }

@@ -81,21 +81,6 @@ impl App {
         true
     }
 
-    /// 返回当前差异正文对应的查找范围。
-    pub(in crate::app) fn diff_find_range(&self) -> Option<(usize, usize)> {
-        let doc = self.editor.active()?;
-        let view = doc.diff.as_deref()?;
-        let side = self
-            .bars
-            .search
-            .snapshot_side(doc)
-            .or_else(|| view.new.path.as_ref().map(|_| RIGHT))?;
-        let parts = self.diff_parts(view);
-        let pos =
-            crate::layout::drawn_scroll_line(doc.scroll_line, self.fonts.line_height).max(0.0);
-        crate::view::diff::visible_find_range(self, view, &parts, (pos, doc.scroll_x), side)
-    }
-
     /// 选中第 `side` 侧位置 `start..end`（字符偏移）的匹配并滚动到可见位置；匹配位于折叠的
     /// 未改动段内时先展开该段。
     pub(in crate::app) fn reveal_diff_match(&mut self, side: usize, start: usize, end: usize) {

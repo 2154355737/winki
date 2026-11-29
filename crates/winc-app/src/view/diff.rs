@@ -11,7 +11,6 @@ mod code_fold;
 pub(super) mod combined;
 mod files;
 mod find;
-pub(crate) use find::visible_find_range;
 mod split;
 mod sticky;
 

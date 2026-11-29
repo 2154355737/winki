@@ -68,31 +68,6 @@ impl App {
         Some((side, start))
     }
 
-    /// 返回露出的各段在连接快照中的字符范围。
-    pub(in crate::app) fn combined_find_range(&self) -> Option<(usize, usize)> {
-        let tab = self.combined_tab()?;
-        let starts = self.combined_starts();
-        let x = self.editor.document(tab.doc)?.scroll_x;
-        tab.find
-            .as_ref()?
-            .parts
-            .iter()
-            .filter_map(|&(i, side, base)| {
-                let (area, pos, shown) = self.section_frame_in(&starts, i)?;
-                let Body::Ready(view) = &tab.sections[i].body else {
-                    return None;
-                };
-                if !shown {
-                    return None;
-                }
-                let parts = super::diff_parts(area, view, self.metrics.cell, self.diff.split_share);
-                let (from, to) =
-                    crate::view::diff::visible_find_range(self, view, &parts, (pos, x), side)?;
-                Some((base + from, base + to))
-            })
-            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
-    }
-
     /// 选中查找快照中 `start..end` 处的匹配：展开它所在的段和折叠的未更改内容，标为选区，看不见
     /// 时滚到视口上部三分之一处。
     pub(in crate::app) fn combined_reveal_match(&mut self, start: usize, end: usize) {
