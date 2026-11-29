@@ -790,7 +790,8 @@ impl App {
             MenuTarget::SearchResult(path, m) => {
                 let g = &self.panels.global;
                 let dir = m.is_none() && !g.engine.results.iter().any(|f| &f.path == path);
-                search_result_menu(m.is_none(), dir, g.replace_open)
+                let named = winc_editor::untitled_id(path).is_none();
+                search_result_menu((m.is_none(), dir, named), g.replace_open)
             }
             MenuTarget::CommitMore => self.commit_more_menu(),
             MenuTarget::StashRow(i) => {
