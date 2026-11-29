@@ -237,6 +237,7 @@ impl Action {
             NextProblem => "Go to Next Problem",
             PreviousProblem => "Go to Previous Problem",
             LspHover => "Show Language Server Hover",
+            LspComplete => "Trigger Language Server Completion",
             LspCodeActions => "Show Code Actions",
             NextDifference => "Go to Next Difference",
             PreviousDifference => "Go to Previous Difference",

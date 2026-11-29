@@ -2,6 +2,7 @@
 
 mod actions;
 mod commands;
+mod completion;
 mod edits;
 mod features;
 pub(crate) mod hover;
@@ -125,6 +126,8 @@ pub(crate) struct Manager {
     hover: hover::HoverState,
     /// 当前调用的签名帮助。
     signature: signature::SignatureState,
+    /// 语言服务的补全查询及候选。
+    completion: completion::CompletionState,
     /// 光标处可执行的代码操作。
     actions: actions::Actions,
 }

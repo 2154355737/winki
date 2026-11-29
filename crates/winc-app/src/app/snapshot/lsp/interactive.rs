@@ -1,8 +1,10 @@
 //! 交互请求通过真实管道的应用测试和手动截图。
 
 use winc_editor::Command;
+use winit::keyboard::NamedKey;
 
 use super::*;
+use crate::app::preview::markdown::suggest::Hit;
 
 /// 等到语言服务器完成初始化和文档登记。
 fn ready(name: &str) -> (App, PathBuf, PathBuf) {
@@ -53,6 +55,37 @@ fn lsp_navigation_falls_back_when_empty() {
     wait_for(&mut app, |app| {
         app.editor.active().unwrap().selection.from() == 3
     });
+    finish_server_fixture(app, dir);
+}
+
+/// 确认完整补全在继续输入时本地筛选，接受候选后一次撤销全部修改。
+#[test]
+fn lsp_completion_filters_locally_and_undoes_as_one_edit() {
+    let (mut app, dir, trace) = ready("lsp-completion");
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    app.run(Command::Insert("l".into()));
+    idle(&mut app);
+    assert_eq!(app.preview.markdown.suggest.hits.len(), 1);
+    assert_eq!(
+        methods(&trace)
+            .iter()
+            .filter(|method| *method == "textDocument/completion")
+            .count(),
+        1
+    );
+    paint(&mut app);
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    wait_for(&mut app, |app| {
+        text(app).starts_with("// imported\nfn mainland(")
+    });
+    assert!(
+        methods(&trace)
+            .iter()
+            .any(|method| method == "completionItem/resolve")
+    );
+    app.run(Command::Undo);
+    assert!(text(&app).starts_with("fn mainl("));
     finish_server_fixture(app, dir);
 }
 
@@ -133,6 +166,22 @@ fn snapshot_lsp_hover() {
     app.show_lsp_hover();
     wait_for(&mut app, |app| app.lsp_hover_card().is_some());
     shoot(&mut app, "lsp-hover");
+    finish_server_fixture(app, dir);
+}
+
+/// 截取带类别图标和签名说明的补全卡片。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_completion() {
+    let (mut app, dir, _) = ready("shot-lsp-completion");
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| {
+        matches!(
+            app.preview.markdown.suggest.hits.first(),
+            Some(Hit::LanguageServer(..))
+        )
+    });
+    shoot(&mut app, "lsp-completion");
     finish_server_fixture(app, dir);
 }
 

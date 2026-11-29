@@ -416,6 +416,7 @@ pub(super) const IDEA: &[PresetRow] = &[
     row(NextProblem, Editor, &["f8"], &["f8"]),
     row(PreviousProblem, Editor, &["shift+f8"], &["shift+f8"]),
     row(LspHover, Editor, &["alt+shift+h"], &["alt+shift+h"]),
+    row(LspComplete, Editor, &["ctrl+space"], &["ctrl+space"]),
     row(NextDifference, Editor, &["f7"], &["f7"]),
     row(PreviousDifference, Editor, &["shift+f7"], &["shift+f7"]),
     row(
@@ -787,6 +788,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(NextProblem, Editor, &["f8"], &["f8"]),
     row(PreviousProblem, Editor, &["shift+f8"], &["shift+f8"]),
     row(LspHover, Editor, &["alt+shift+h"], &["alt+shift+h"]),
+    row(LspComplete, Editor, &["ctrl+space"], &["ctrl+space"]),
     row(NextDifference, Editor, &["f7", "alt+f5"], &["f7", "alt+f5"]),
     row(
         PreviousDifference,

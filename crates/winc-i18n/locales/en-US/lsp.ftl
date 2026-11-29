@@ -38,6 +38,7 @@ lsp-settings-python = Python Language Servers
 lsp-settings-overrides = Configured Language Servers
 lsp-format-failed = The language server could not format this text.
 lsp-hover = Show Language Server Hover
+lsp-complete = Trigger Language Server Completion
 lsp-code-actions = Show Code Actions
 lsp-no-actions = No code actions at this position.
 lsp-edit-failed = The language server edit could not be applied.

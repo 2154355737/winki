@@ -323,6 +323,7 @@ pub const ACTIONS: &[Action] = {
         NextProblem,
         PreviousProblem,
         LspHover,
+        LspComplete,
         LspCodeActions,
         NextDifference,
         PreviousDifference,

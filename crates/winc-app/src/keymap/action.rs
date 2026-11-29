@@ -308,6 +308,8 @@ pub enum Action {
     PreviousProblem,
     /// 显示光标处的语言服务说明。
     LspHover,
+    /// 请求语言服务补全。
+    LspComplete,
     /// 显示光标处的代码操作。
     LspCodeActions,
     NextDifference,
@@ -737,6 +739,7 @@ impl Action {
             NextProblem => t!("lsp-next"),
             PreviousProblem => t!("lsp-previous"),
             LspHover => t!("lsp-hover"),
+            LspComplete => t!("lsp-complete"),
             LspCodeActions => t!("lsp-code-actions"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
@@ -1037,6 +1040,7 @@ impl Action {
             | NextProblem
             | PreviousProblem
             | LspHover
+            | LspComplete
             | LspCodeActions
             | NextDifference
             | PreviousDifference

@@ -22,6 +22,8 @@ pub(super) enum Lane {
     Hover,
     /// 查询当前调用的签名。
     Signature,
+    /// 查询文本补全候选。
+    Completion,
     /// 光标处可用的代码操作。
     Actions,
     /// 延迟解析单项操作。
@@ -36,6 +38,10 @@ pub(super) enum Feature {
     Hover,
     /// 查询当前调用的签名。
     Signature,
+    /// 查询文本补全候选。
+    Completion,
+    /// 获取已接受候选的附加修改。
+    ResolveCompletion(Box<completion::Choice>),
     /// 光标处可用的代码操作。
     Actions,
     /// 延迟解析单项操作。
@@ -57,6 +63,7 @@ impl Feature {
             Self::Format => Lane::Format,
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
+            Self::Completion | Self::ResolveCompletion(_) => Lane::Completion,
             Self::Actions => Lane::Actions,
             Self::ResolveAction => Lane::ResolveAction,
         }
@@ -95,6 +102,8 @@ impl App {
             self.lsp.hover = Default::default();
             self.lsp.signature = Default::default();
             self.lsp.actions = Default::default();
+            self.dismiss_lsp_completion();
+            self.lsp.completion = Default::default();
         }
     }
 
@@ -106,11 +115,13 @@ impl App {
         let caps = self.lsp_caps()?;
         let hover = caps.hover;
         let signature = caps.interactive.signature.is_some();
+        let completion = caps.completion.is_some();
         let actions = caps.interactive.code_actions;
         let a = hover.then(|| self.lsp_hover_tick(now)).flatten();
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
+        let c = completion.then(|| self.lsp_completion_tick(now)).flatten();
         let d = actions.then(|| self.lsp_action_tick(now)).flatten();
-        a.into_iter().chain(b).chain(d).min()
+        a.into_iter().chain(b).chain(c).chain(d).min()
     }
 
     /// 返回当前文档实际关联的已就绪服务器能力。
@@ -219,6 +230,21 @@ impl App {
                 } else {
                     self.hint_at_name(t!("lsp-edit-failed"));
                 }
+            }
+
+            Feature::ResolveCompletion(choice) => {
+                let resolved = match result {
+                    Ok(Response::Resolved(item)) => Some(*item),
+                    _ => None,
+                };
+                self.finish_lsp_completion(*choice, resolved);
+            }
+            Feature::Completion => {
+                let list = match result {
+                    Ok(Response::Completion(list)) => list,
+                    _ => None,
+                };
+                self.lsp_completion_result(pending.encoding, list);
             }
 
             Feature::Signature => {

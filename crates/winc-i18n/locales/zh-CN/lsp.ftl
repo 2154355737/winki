@@ -38,6 +38,7 @@ lsp-settings-python = Python 语言服务器
 lsp-settings-overrides = 自定义语言服务器
 lsp-format-failed = 语言服务器无法格式化此文本。
 lsp-hover = 显示语言服务说明
+lsp-complete = 触发语言服务补全
 lsp-code-actions = 显示代码操作
 lsp-no-actions = 此位置没有可用的代码操作。
 lsp-edit-failed = 无法应用语言服务器返回的修改。

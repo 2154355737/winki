@@ -40,6 +40,7 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             },
             Hit::Entry(name, ..) => (name.clone(), String::new()),
             Hit::Heading(level, text, _) => (text.clone(), format!("H{level}")),
+            Hit::LanguageServer(_, label, detail, _) => (label.clone(), detail.clone()),
             Hit::Command(command) => {
                 let key = command.action().and_then(crate::keymap::shortcut);
                 (command.label().to_owned(), key.unwrap_or_default())
@@ -110,6 +111,17 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             Some(Hit::Command(command)) => {
                 let center = (column + ICON / 2.0, cy);
                 crate::icons::writing(frame, center, command.glyph(), dim, clip);
+            }
+            Some(Hit::LanguageServer(_, _, _, kind)) => {
+                use crate::icons::SymbolGlyph as G;
+                let glyph = match kind {
+                    Some(2..=4) => G::Cube,
+                    Some(7 | 8 | 13 | 22 | 25) => G::Card,
+                    Some(9) => G::Braces,
+                    Some(1) => G::Text,
+                    _ => G::Field,
+                };
+                icons::symbol(frame, (column, cy - 7.5), glyph, dim, clip);
             }
             // 目录在选中的一行上与文字同色：目录的颜色与选中的底色相近。
             Some(Hit::Entry(.., true)) => {
