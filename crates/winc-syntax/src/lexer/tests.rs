@@ -189,7 +189,7 @@ fn types_and_macros() {
 #[test]
 fn python_docstring_spans_lines() {
     let (_, next) = lex("a.py", "    \"\"\"文档开始", LineState::Normal);
-    assert_eq!(next, LineState::TripleDouble);
+    assert!(next.is_quoted());
     let (tokens, next) = lex("a.py", "结束\"\"\" + x", next);
     assert_eq!(tokens[0], ("结束\"\"\"".into(), TokenKind::String));
     assert_eq!(next, LineState::Normal);
@@ -1024,35 +1024,29 @@ fn string_interpolation_by_language() {
 fn language_specific_strings_and_comments() {
     // Lua 的长字符串与长注释。
     let (_, next) = lex("a.lua", "local s = [==[a", LineState::Normal);
-    assert_eq!(next, LineState::LongString(2));
+    assert!(next.is_quoted());
     let (_, next) = lex("a.lua", "]] ]==] --[[ c", next);
-    assert_eq!(next, LineState::LongComment(0));
+    assert!(next.is_quoted());
     // CMake 的括号注释。
     let (_, next) = lex("a.cmake", "#[=====[.rst:", LineState::Normal);
-    assert_eq!(next, LineState::LongComment(5));
+    assert!(next.is_quoted());
     // Ruby、Perl 的块注释只在行首开始和结束。
     let (_, next) = lex("a.rb", "=begin", LineState::Normal);
-    assert_eq!(next, LineState::BlockComment { index: 0, depth: 1 });
+    assert!(next.is_quoted());
     let (_, next) = lex("a.rb", " =end", next);
-    assert_eq!(next, LineState::BlockComment { index: 0, depth: 1 });
+    assert!(next.is_quoted());
     let (_, next) = lex("a.rb", "=end", next);
     assert_eq!(next, LineState::Normal);
     // Ruby 的 here 文档：结束标记之后可以紧跟方法调用；`a << b` 是运算符。
     let (_, next) = lex("a.rb", "sql = <<~SQL.strip", LineState::Normal);
-    assert!(matches!(next, LineState::Heredoc(_)));
+    assert!(next.is_quoted());
     let (_, next) = lex("a.rb", "  SQL", next);
     assert_eq!(next, LineState::Normal);
     let (_, next) = lex("a.rb", "arr << item", LineState::Normal);
     assert_eq!(next, LineState::Normal);
     // Ruby 的百分号字面量可以跨行，内部括号配对。
     let (_, next) = lex("a.rb", "re = %r{a{2}", LineState::Normal);
-    assert_eq!(
-        next,
-        LineState::Percent {
-            open: b'{',
-            depth: 1
-        }
-    );
+    assert!(next.is_quoted());
     let (_, next) = lex("a.rb", "}x", next);
     assert_eq!(next, LineState::Normal);
     assert_eq!(
@@ -1074,7 +1068,7 @@ fn language_specific_strings_and_comments() {
         ["`\""]
     );
     let (_, next) = lex("a.ps1", "$h = @\"", LineState::Normal);
-    assert_eq!(next, LineState::BlockString(0));
+    assert!(next.is_quoted());
     // C# 的逐字字符串：`""` 是引号，反斜杠不转义。
     assert_eq!(
         texts(
@@ -1091,7 +1085,7 @@ fn language_specific_strings_and_comments() {
         [r"\\line"]
     );
     let (_, next) = lex("a.hs", "{- a {- b -}", LineState::Normal);
-    assert_eq!(next, LineState::BlockComment { index: 0, depth: 1 });
+    assert!(next.is_quoted());
     assert_eq!(
         texts(
             "a.bat",

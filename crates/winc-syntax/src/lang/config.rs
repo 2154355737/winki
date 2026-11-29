@@ -18,6 +18,7 @@ const DOLLAR_BRACE: Interpolation = Interpolation {
 /// 中展开变量和 `$(…)` 子表达式，单引号字符串中 `''` 表示一个单引号；`@"…"@`、`@'…'@` 是 here
 /// 字符串；`<# … #>` 是块注释。
 pub(super) static POWERSHELL: Language = Language {
+    compiled: Some(super::generated::POWERSHELL),
     id: "powershell",
     name: "PowerShell",
     name_chars: &['-'],
@@ -101,6 +102,7 @@ pub(super) static POWERSHELL: Language = Language {
 /// 命令不区分大小写；`REM` 和 `:` 开始注释；转义字符是 `^`；变量写作 `%name%`、`!name!` 等形式，
 /// 包括 `%1` 和 `%%i`。
 pub(super) static BATCH: Language = Language {
+    compiled: Some(super::generated::BATCH),
     id: "batch",
     name: "Batch",
     extensions: &["bat", "cmd"],
@@ -148,6 +150,7 @@ pub(super) static BATCH: Language = Language {
 /// 命令名不区分大小写；`[[…]]` 形式的括号参数与引号参数可以跨行，`#[[ … ]]` 是括号注释；变量是
 /// `${VAR}` 和 `$ENV{VAR}`。
 pub(super) static CMAKE: Language = Language {
+    compiled: Some(super::generated::CMAKE),
     id: "cmake",
     name: "CMake",
     extensions: &["cmake"],
@@ -327,6 +330,7 @@ pub(super) static GRAPHQL: Language = Language {
 ///
 /// 依据 Nix 语言参考：缩进字符串以 `'''`、`''$`、`''\` 转义；名字中可以有 `'` 和 `-`。
 pub(super) static NIX: Language = Language {
+    compiled: Some(super::generated::NIX),
     id: "nix",
     name: "Nix",
     extensions: &["nix"],

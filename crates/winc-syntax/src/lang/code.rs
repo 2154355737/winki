@@ -9,6 +9,7 @@ use super::*;
 
 /// Python 的规则。
 pub(super) static PYTHON: Language = Language {
+    compiled: Some(super::generated::PYTHON),
     id: "python",
     name: "Python",
     // f 字符串中的 `{…}` 是代码，`{{` 是字面的花括号；r 字符串中不识别转义序列。

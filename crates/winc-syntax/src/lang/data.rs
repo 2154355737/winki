@@ -109,8 +109,7 @@ pub(super) static SHELL: Language = Language {
 ///
 /// fish 不兼容 POSIX：语句以 `end` 结束，没有 here 文档；单引号内 `\'` 和 `\\` 是转义。
 pub(super) static FISH: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::FISH),
     id: "fish",
     name: "Fish",
     extensions: &["fish"],
@@ -152,8 +151,7 @@ pub(super) static FISH: Language = Language {
 
 /// Dockerfile 的规则，其余字段沿用 Shell。
 pub(super) static DOCKERFILE: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::DOCKERFILE),
     id: "dockerfile",
     name: "Dockerfile",
     extensions: &["dockerfile"],
@@ -166,8 +164,7 @@ pub(super) static DOCKERFILE: Language = Language {
 
 /// Makefile 的规则，其余字段沿用 Shell。
 pub(super) static MAKEFILE: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::MAKEFILE),
     id: "makefile",
     name: "Makefile",
     name_chars: &['-'],
@@ -621,6 +618,7 @@ pub(super) static WXSS: Language = Language {
 /// 标识符。关键字取 SQL 标准与常见方言共有的部分；`first`、`last`、`row`、`range` 这类常用作列名
 /// 的非保留字不列入。
 pub(super) static SQL: Language = Language {
+    compiled: Some(super::generated::SQL),
     id: "sql",
     name: "SQL",
     extensions: &["sql"],
@@ -808,6 +806,7 @@ pub(super) static MARKDOWN: Language = Language {
 /// LaTeX 的规则：`\name` 是命令，`%` 开始注释（`\%` 是转义），`$…$`、`$$…$$`、`\[…\]`、
 /// `\(…\)` 是数学公式，按字符串着色。
 pub(super) static LATEX: Language = Language {
+    compiled: Some(super::generated::LATEX),
     id: "latex",
     name: "LaTeX",
     extensions: &["tex", "ltx", "sty", "cls", "dtx"],

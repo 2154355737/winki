@@ -996,12 +996,18 @@ fn act(lang: &Lang, index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
         } else {
             trim(text, rule.trim.as_bytes())
         };
+        // 模板中的 `$` 代入捕获的部分，`\$` 与 `\\` 是字面的 `$` 与 `\`。
         let mut d = Vec::with_capacity(rule.template.len() + captured.len());
-        for &b in rule.template.as_bytes() {
-            if b == b'$' {
-                d.extend_from_slice(captured);
-            } else {
-                d.push(b);
+        let mut bytes = rule.template.bytes();
+        while let Some(b) = bytes.next() {
+            match b {
+                b'$' => d.extend_from_slice(captured),
+                b'\\' => match bytes.next() {
+                    Some(next @ (b'$' | b'\\')) => d.push(next),
+                    Some(next) => d.extend_from_slice(&[b, next]),
+                    None => d.push(b),
+                },
+                _ => d.push(b),
             }
         }
         delim_id(&d)
@@ -1018,8 +1024,9 @@ fn act(lang: &Lang, index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
             if let Frame::Mode { delim, .. } = &mut frame {
                 *delim = make_delim();
             }
+            // 一行有多个 here 文档时，下一行起是第一个的内容。
             if rule.flags & rule_flags::NEXT_LINE != 0 {
-                stack.pending = Some(frame);
+                stack.pending.get_or_insert(frame);
             } else {
                 stack.push(frame);
             }

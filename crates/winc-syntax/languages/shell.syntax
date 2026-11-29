@@ -37,7 +37,7 @@ mode code
   /\$\(/                                       text push substitution
   @variables
   /\\./                                        text      # 转义的字符（`\"` 不开始字符串）
-  /[0-9]+\b/                                   number
+  @code-numbers
   /[A-Za-z_][A-Za-z0-9_-]*/                    word
 
 fragment variables

@@ -157,6 +157,7 @@ pub(super) static CSHARP: Language = Language {
 /// 依据 PHP 手册：关键字和内置常量不区分大小写；`$name` 是变量，双引号字符串和 here 文档中展开
 /// 变量，单引号字符串和 nowdoc（`<<<'EOT'`）中不展开；`#[…]` 是属性，其余 `#` 开始注释。
 pub(super) static PHP: Language = Language {
+    compiled: Some(super::generated::PHP),
     id: "php",
     name: "PHP",
     name_sigils: &['$'],
@@ -253,6 +254,7 @@ pub(super) static PHP: Language = Language {
 /// `#{…}` 插值只在双引号字符串中；`@x`、`@@x`、`$x` 是变量，`:name` 是符号；`=begin`、`=end`
 /// 只在行首开始和结束注释。
 pub(super) static RUBY: Language = Language {
+    compiled: Some(super::generated::RUBY),
     id: "ruby",
     name: "Ruby",
     name_sigils: &['@', '$'],
@@ -352,6 +354,7 @@ pub(super) static RUBY: Language = Language {
 
 /// Lua 的规则：`--` 开始注释，`[[…]]` 是长字符串，`--[[…]]` 是长注释。
 pub(super) static LUA: Language = Language {
+    compiled: Some(super::generated::LUA),
     id: "lua",
     name: "Lua",
     extensions: &["lua", "luau", "rockspec"],
@@ -406,6 +409,7 @@ pub(super) static LUA: Language = Language {
 /// `$x` 是变量，双引号字符串中展开；POD 文档（`=pod`、`=head1` 等，到 `=cut` 为止）只在行首
 /// 开始和结束。
 pub(super) static PERL: Language = Language {
+    compiled: Some(super::generated::PERL),
     id: "perl",
     name: "Perl",
     extensions: &["pl", "pm", "t", "psgi", "pod"],
@@ -479,6 +483,7 @@ pub(super) static PERL: Language = Language {
 
 /// R 的规则；反引号括起的是标识符，按字符串着色。
 pub(super) static R: Language = Language {
+    compiled: Some(super::generated::R),
     id: "r",
     name: "R",
     extensions: &["r", "rprofile"],
@@ -712,6 +717,7 @@ pub(super) static ZIG: Language = Language {
 
 /// Haskell 的规则：`--` 开始注释，`{- … -}` 是可以嵌套的块注释（包括 `{-# … #-}` 编译指示）。
 pub(super) static HASKELL: Language = Language {
+    compiled: Some(super::generated::HASKELL),
     id: "haskell",
     name: "Haskell",
     name_chars: &['\''],
@@ -764,6 +770,7 @@ pub(super) static HASKELL: Language = Language {
 /// Elixir 的规则：`#{…}` 插值，`"""` 文档字符串，`:name` 是原子，`@doc` 这类模块属性按装饰器
 /// 着色。
 pub(super) static ELIXIR: Language = Language {
+    compiled: Some(super::generated::ELIXIR),
     id: "elixir",
     name: "Elixir",
     name_suffixes: &['?', '!'],
@@ -829,6 +836,7 @@ pub(super) static ELIXIR: Language = Language {
 
 /// Erlang 的规则：`%` 开始注释，单引号括起的是原子。
 pub(super) static ERLANG: Language = Language {
+    compiled: Some(super::generated::ERLANG),
     id: "erlang",
     name: "Erlang",
     extensions: &["erl", "hrl", "escript"],
@@ -849,6 +857,7 @@ pub(super) static ERLANG: Language = Language {
 /// Julia 的规则：`#=` … `=#` 是可以嵌套的块注释，字符串中的 `$(…)`、`$name` 是插值，`@time`
 /// 这类宏调用按装饰器着色。
 pub(super) static JULIA: Language = Language {
+    compiled: Some(super::generated::JULIA),
     id: "julia",
     name: "Julia",
     extensions: &["jl"],
@@ -916,6 +925,7 @@ pub(super) static JULIA: Language = Language {
 ///
 /// 函数调用写作 `(f x)`，不按 `f(` 识别函数名。
 pub(super) static CLOJURE: Language = Language {
+    compiled: Some(super::generated::CLOJURE),
     id: "clojure",
     name: "Clojure",
     name_chars: &['-', '*', '!', '?', '<', '>', '=', '+'],
@@ -971,6 +981,7 @@ pub(super) static CLOJURE: Language = Language {
 
 /// OCaml 的规则：`(* … *)` 是可以嵌套的块注释，没有行注释。
 pub(super) static OCAML: Language = Language {
+    compiled: Some(super::generated::OCAML),
     id: "ocaml",
     name: "OCaml",
     name_chars: &['\''],
@@ -1038,6 +1049,7 @@ pub(super) static OCAML: Language = Language {
 
 /// F# 的规则：`//` 和可以嵌套的 `(* … *)` 注释，`$"…{x}…"` 插值字符串，`#if` 这类指令。
 pub(super) static FSHARP: Language = Language {
+    compiled: Some(super::generated::FSHARP),
     id: "fsharp",
     name: "F#",
     name_chars: &['\''],

@@ -21,9 +21,12 @@ fragment variables-dollar
   /\$\{[^}]*\}/                               variable
   /\$[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z_][A-Za-z0-9_]*)?(?:\{[^}]*\})?/   variable
 
-# 字符串中的 `$name`、`${name}`。
+# 字符串中的变量，写法与代码中相同。
 fragment string-variables-dollar
-  /\$\{[^}]*\}/                               variable
+  @variables-dollar
+
+# 字符串中只按名字识别的 `$name`（`${…}` 是插值）。
+fragment string-variables-instrings
   /\$[A-Za-z_][A-Za-z0-9_]*/                  variable
 
 # Ruby 的实例变量、类变量与全局变量，以及特殊全局变量（`$!`、`$1`）。
@@ -61,11 +64,11 @@ fragment string-variables-make
 
 # here 文档（Ruby、Perl、HCL）：`<<~EOS`、`<<-EOS` 的结束行可以缩进，带引号的结束标记不展开变量。
 fragment heredocs-compact
-  /<<[-~]'[A-Za-z_][A-Za-z0-9_]*'/            keyword push heredoc-literal-indented next-line delim "<-~'" "$"
-  /<<[-~]"[A-Za-z_][A-Za-z0-9_]*"/            keyword push heredoc-indented next-line delim "<-~\"" "$"
+  /<<[-~]'[^'\n]+'/                          keyword push heredoc-literal-indented next-line delim "<-~'" "$"
+  /<<[-~]"[^"\n]+"/                          keyword push heredoc-indented next-line delim "<-~\"" "$"
   /<<[-~][A-Za-z_][A-Za-z0-9_]*/              keyword push heredoc-indented next-line delim "<-~" "$"
-  /<<'[A-Za-z_][A-Za-z0-9_]*'/                keyword push heredoc-literal next-line delim "<'" "$"
-  /<<"[A-Za-z_][A-Za-z0-9_]*"/                keyword push heredoc next-line delim "<\"" "$"
+  /<<'[^'\n]+'/                              keyword push heredoc-literal next-line delim "<'" "$"
+  /<<"[^"\n]+"/                              keyword push heredoc next-line delim "<\"" "$"
   /<<[A-Za-z_][A-Za-z0-9_]*/                  keyword push heredoc next-line delim "<" "$"
 
 # PHP 的 heredoc 与 nowdoc：结束标记可以缩进，之后可以紧跟 `;`、`,`、`)`。
