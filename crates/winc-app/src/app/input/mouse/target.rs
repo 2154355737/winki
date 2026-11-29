@@ -309,6 +309,7 @@ impl App {
             Target::RulerChange(hunk) => Hover::RulerChange(hunk),
             Target::Crumb(index) => Hover::Crumb(index),
             Target::Status(item) => Hover::Status(item),
+            Target::StatusMessage => Hover::StatusMessage,
             Target::Tree(row) => row.map_or(Hover::None, Hover::TreeRow),
             Target::Placeholder(action) => Hover::Placeholder(action),
             Target::Diff(target) => Hover::Diff(target),
@@ -560,6 +561,9 @@ impl App {
         }
         if let Some(item) = hit(&self.hits.status, x, y) {
             return Target::Status(item);
+        }
+        if self.hits.status_message.is_some_and(|r| r.contains(x, y)) {
+            return Target::StatusMessage;
         }
         // 终端面板位于右侧时，其标签栏和分隔间距位于顶栏所在的行，需要先于「按下拖动窗口」判断。
         if l.terminal_divider.contains(x, y) {
@@ -1303,6 +1307,8 @@ pub(super) enum Target {
     Crumb(usize),
     /// 状态栏右侧的一项。
     Status(crate::app::StatusItem),
+    /// 状态栏中被截短的消息：悬停时提示全文，点击时不做任何操作。
+    StatusMessage,
     /// 顶栏空白处，按下后拖动窗口。
     TitleBar,
     /// 应用绘制的标题栏上的窗口按钮。

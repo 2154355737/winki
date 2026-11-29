@@ -66,6 +66,8 @@ pub struct Hits {
     /// 各条提示及其按钮的位置，绘制时记录；提示条浮在编辑区上方，点击、悬停和右键不穿透到
     /// 下方的文字。
     pub(crate) notices: Vec<crate::app::NoticeHit>,
+    /// 状态栏中被截短的消息的位置，悬停时提示全文；消息完整显示时为 `None`。
+    pub(crate) status_message: Option<Rect>,
     /// 跳转条或 Vim 命令行的位置，绘制时记录。跳转条按前台的布局只绘制一次，其他窗格不能按
     /// 自身的编辑区推算它的位置。
     pub(crate) prompt_bar: Option<Rect>,
@@ -163,6 +165,7 @@ impl Hits {
             changes,
             changes_card,
             notices,
+            status_message,
             prompt_bar,
             markdown_links,
             markdown_images,
@@ -221,6 +224,7 @@ impl Hits {
         changes.clear();
         *changes_card = None;
         notices.clear();
+        *status_message = None;
         *prompt_bar = None;
         markdown_links.clear();
         markdown_images.clear();

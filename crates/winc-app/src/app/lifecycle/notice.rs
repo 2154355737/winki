@@ -3,6 +3,8 @@
 //! 右上角的提示按栈排列（见 [`stack`]）：多条提示同时显示，各自到期；正在进行的事情以来源
 //! （[`NoticeKey`]）显示常驻的提示，由来源更新和撤下。
 
+use std::borrow::Cow;
+
 use winc_i18n::t;
 
 use super::*;
@@ -92,8 +94,20 @@ impl NoticeAction {
     }
 }
 
-/// 状态栏消息（由 [`App::flash`] 设置）显示的时间（4 秒）。
+/// 状态栏消息（由 [`App::flash`] 设置）至少显示的时间（4 秒）。
 pub(in crate::app) const FLASH_DURATION: Duration = Duration::from_secs(4);
+
+/// 状态栏消息最长显示的时间（10 秒）：再长的消息也不长时间占用状态栏。
+const FLASH_LONGEST: Duration = Duration::from_secs(10);
+
+/// 状态栏消息中每个非 ASCII 字符（汉字）所需的阅读时间（200 毫秒）。
+///
+/// 按常见的中文阅读速度（每秒约 5 字）估算；ASCII 字符按英文的阅读速度（每秒约 15 个字母）
+/// 估算，见 [`FLASH_PER_ASCII`]。
+const FLASH_PER_CHAR: Duration = Duration::from_millis(200);
+
+/// 状态栏消息中每个 ASCII 字符所需的阅读时间（70 毫秒，每秒约 15 个字母）。
+const FLASH_PER_ASCII: Duration = Duration::from_millis(70);
 
 /// 编辑区右上角提示条显示的时间（5 秒）。
 const NOTICE_DURATION: Duration = Duration::from_secs(5);
@@ -102,7 +116,7 @@ const NOTICE_DURATION: Duration = Duration::from_secs(5);
 const NOTICE_ACTION_DURATION: Duration = Duration::from_secs(10);
 
 impl App {
-    /// 在状态栏显示一条临时消息，显示时间为 [`FLASH_DURATION`]，用于操作结果和一般提示。
+    /// 在状态栏显示一条临时消息，用于操作结果和一般提示；显示时间见 [`flash_duration`]。
     ///
     /// 隐藏状态栏时改用右上角的提示（[`App::notify`]），否则这条消息看不到。
     pub(crate) fn flash(&mut self, message: impl Into<String>) {
@@ -116,9 +130,29 @@ impl App {
             });
             return;
         }
-        self.status.message = Some(message.into());
-        self.status.until = Some(Instant::now() + FLASH_DURATION);
+        let message = message.into();
+        self.status.until = Some(Instant::now() + flash_duration(&message));
+        self.status.message = Some(message);
         self.request_redraw();
+    }
+
+    /// 返回状态栏左侧显示的消息：等待两段组合键的第二段时显示其提示，其次是临时消息，最后是
+    /// 正在进行的事情（格式化、发送请求）。
+    ///
+    /// 组合键和正在进行的事情由各自的状态决定，结束时消息随之消失，不会被临时消息覆盖后丢失。
+    pub(crate) fn status_text(&self) -> Option<Cow<'_, str>> {
+        if let Some(hint) = self.chord_hint() {
+            return Some(Cow::Owned(hint));
+        }
+        if let Some(message) = &self.status.message {
+            return Some(Cow::Borrowed(message));
+        }
+        let format = self.format_in_progress().map(|task| match task {
+            winc_editor::format::Task::Format => t!("workspace-status-formatting"),
+            winc_editor::format::Task::Fix => t!("workspace-status-fixing"),
+        });
+        let busy = format.or_else(|| self.http_busy().then(|| t!("editor-http-sending")));
+        busy.map(Cow::Borrowed)
     }
 
     /// 清除 [`App::flash`] 显示的消息：状态已经变化，消息不再成立时调用。
@@ -274,6 +308,21 @@ impl App {
         }
         self.request_redraw();
     }
+}
+
+/// 返回状态栏消息 `message` 显示的时间：按阅读所需的时间计，不短于 [`FLASH_DURATION`]，
+/// 不长于 [`FLASH_LONGEST`]。
+fn flash_duration(message: &str) -> Duration {
+    let reading: Duration = (message.chars())
+        .map(|c| {
+            if c.is_ascii() {
+                FLASH_PER_ASCII
+            } else {
+                FLASH_PER_CHAR
+            }
+        })
+        .sum();
+    reading.clamp(FLASH_DURATION, FLASH_LONGEST)
 }
 
 /// 一条提示在本帧的位置，绘制时记录。

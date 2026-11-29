@@ -575,6 +575,36 @@ fn long_crumbs_fold_to_keep_the_message() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 临时消息按长度决定显示的时间，有上下限；放不下时截短，悬停时提示全文。
+#[test]
+fn status_messages_last_by_length_and_show_in_full_on_hover() {
+    use std::time::Instant;
+    let dir = sample_folder("status-message-length");
+    let mut app = app_with(&dir.join("src/main.rs"), false);
+    let shown_for = |app: &mut App, message: &str| {
+        let now = Instant::now();
+        app.flash(message);
+        app.status.until.unwrap().duration_since(now)
+    };
+    assert_eq!(shown_for(&mut app, "已复制路径").as_secs(), 4);
+    let long = "已将「main.rs」中的三处修改合并到当前分支，并保留了工作区中尚未提交的更改";
+    let secs = shown_for(&mut app, long).as_secs_f32();
+    assert!((7.0..10.0).contains(&secs), "{secs}");
+    assert_eq!(shown_for(&mut app, &long.repeat(4)).as_secs(), 10);
+
+    // 完整显示的消息不提示；截短的消息悬停时提示全文。
+    app.flash("已复制路径");
+    paint(&mut app);
+    assert_eq!(app.hits.status_message, None);
+    app.flash(long.repeat(4));
+    paint(&mut app);
+    let rect = app.hits.status_message.expect("消息被截短");
+    app.on_mouse_move(rect.x + 10.0, rect.y + rect.h / 2.0);
+    assert_eq!(app.pointer.hover, Hover::StatusMessage);
+    assert!(app.pointer.hover.has_tooltip());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 点击状态栏上的光标位置打开转到行的输入条，悬停时提示命令名。
 #[test]
 fn clicking_the_position_opens_go_to_line() {

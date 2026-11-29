@@ -634,6 +634,8 @@ pub enum Hover {
     Crumb(usize),
     /// 状态栏右侧可点击的一项（缩进、行尾）。
     Status(StatusItem),
+    /// 状态栏中被截短的消息。
+    StatusMessage,
     /// 编辑区顶部钉住的一层，参数是层级。
     Sticky(usize),
     /// 编辑区行号栏：显示可折叠行的箭头。
@@ -695,6 +697,7 @@ impl Hover {
                         | StatusItem::Remote
                         | StatusItem::Settings
                 )
+                | Hover::StatusMessage
                 | Hover::TreeMore
                 | Hover::GitPanel(
                     git::panel::PanelHit::ToEditor

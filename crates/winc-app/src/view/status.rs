@@ -699,13 +699,8 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let size = app.fonts.ui_small;
     let half = left.w / 2.0;
     let vim = app.vim_status();
-    let progress = app.format_in_progress().map(|task| match task {
-        winc_editor::format::Task::Format => t!("workspace-status-formatting"),
-        winc_editor::format::Task::Fix => t!("workspace-status-fixing"),
-    });
-    // 等待两段组合键的第二段时，提示优先于其他消息。
-    let message = app.chord_hint().or_else(|| app.status.message.clone());
-    let message = message.as_deref().or(progress);
+    let message = app.status_text().map(std::borrow::Cow::into_owned);
+    let message = message.as_deref();
     let mut reserved = 0.0;
     if let Some(vim) = &vim {
         reserved += frame.measure(Font::ui(size), vim) + 16.0;
@@ -789,13 +784,17 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         x = ui_text_small(frame, app, x, bar, &vim, p.text, left) + 16.0;
     }
 
-    // 消息放不下时从中间截短；可用宽度不超过 `MIN_TEXT` 时不显示。
+    // 消息放不下时从中间截短，悬停时提示全文；可用宽度不超过 `MIN_TEXT` 时不显示。
     let room = left.right() - x;
+    app.hits.status_message = None;
     if let Some(message) = message
         && room > MIN_TEXT
     {
-        let message = ellipsize(frame, message, app.fonts.ui_small, room);
-        ui_text_small(frame, app, x, bar, &message, p.status_message, left);
+        let shown = ellipsize(frame, message, app.fonts.ui_small, room);
+        let end = ui_text_small(frame, app, x, bar, &shown, p.status_message, left);
+        if shown != message {
+            app.hits.status_message = Some(Rect::new(x, bar.y, end - x, bar.h));
+        }
     }
 
     app.status.motion = motion;
