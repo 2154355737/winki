@@ -129,10 +129,6 @@ pub fn run() {
     let (config, mut problems) = Config::load();
     set_locale(config.language.unwrap_or_default().resolve());
     problems.extend(keymap::install_from(&config));
-    let themes_dir = winc_config::themes_dir();
-    let (themes, theme_problems) = theme::Themes::load(themes_dir.as_deref());
-    let themes = Rc::new(themes);
-    problems.extend(theme_problems);
     for problem in &problems {
         eprintln!("winc: {problem}");
     }
@@ -179,6 +175,13 @@ pub fn run() {
     // 从终端启动时窗口进程转到后台，命令立即返回。
     if !bench.silent() && shell_command::detach(&args, &tokens) {
         std::process::exit(i32::from(failed));
+    }
+
+    let themes_dir = winc_config::themes_dir();
+    let (themes, theme_problems) = theme::Themes::load(themes_dir.as_deref());
+    let themes = Rc::new(themes);
+    for problem in &theme_problems {
+        eprintln!("winc: {problem}");
     }
 
     let opened = open_targets(&mut editor, &args);
