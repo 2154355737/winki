@@ -84,15 +84,32 @@ fn step(dfa: &impl Automaton, starts: Starts, input: &Input<'_>) -> Option<(usiz
         (None, _) => dfa.start_state_forward(input).ok()?,
     };
     let mut last = None;
-    for (at, &b) in hay[start..end].iter().enumerate() {
-        sid = dfa.next_state(sid, b);
+    let mut at = start;
+    while at < end {
+        sid = dfa.next_state(sid, hay[at]);
         if dfa.is_special_state(sid) {
             if dfa.is_match_state(sid) {
-                last = Some((start + at, sid));
+                last = Some((at, sid));
             } else if dfa.is_dead_state(sid) || dfa.is_quit_state(sid) {
                 return last.map(|(at, sid)| (at, dfa.match_pattern(sid, 0).as_usize()));
             }
+            // 加速状态只在少数几个字节上离开（注释、字符串的内容），直接找到下一个这样的字节。
+            if dfa.is_accel_state(sid) {
+                let rest = &hay[at + 1..end];
+                let skip = match *dfa.accelerator(sid) {
+                    [a] => memchr::memchr(a, rest),
+                    [a, b] => memchr::memchr2(a, b, rest),
+                    [a, b, c] => memchr::memchr3(a, b, c, rest),
+                    _ => Some(0),
+                };
+                // 跳过的字节停在同一状态；找不到时到本段末尾。
+                at += skip.unwrap_or(rest.len());
+                if dfa.is_match_state(sid) {
+                    last = Some((at, sid));
+                }
+            }
         }
+        at += 1;
     }
     sid = match hay.get(end) {
         Some(&b) => dfa.next_state(sid, b),
@@ -173,9 +190,9 @@ struct Rule {
     /// 匹配开头按普通文本着色的字节数（标签名之前的 `<`、`</`）。
     lead: u8,
     /// 匹配开头按普通文本着色的部分（行首的缩进与列表标记），为 `None` 时没有。
-    lead_re: Option<Matcher>,
+    lead_re: Option<Box<Matcher>>,
     /// 规则本身（不含之前与之后的部分），用于找出 token 的终点；为 `None` 时 token 到匹配末尾。
-    body_re: Option<Matcher>,
+    body_re: Option<Box<Matcher>>,
     /// 类别为 [`WORD`] 的规则中，不是关键字的标识符的类别（选择器中的元素名按标签着色）。
     fallback: u8,
 }
@@ -201,6 +218,8 @@ struct Lang {
     /// 关键字散列表在数据中的位置与槽数；每槽 9 字节（文字的偏移、长度与类别），查找时读取数据，
     /// 不复制。
     keywords: (usize, usize),
+    /// 关键字长度（1 到 63）与首字节的位集，查表之前先排除大多数标识符。
+    keyword_filter: ([u64; 4], u64),
     /// 关键字是否不区分大小写。
     ignore_case: bool,
     /// 每行是否都从起始模式开始（没有跨行的结构），只推算状态时不必分析。
@@ -262,6 +281,7 @@ fn load(at: usize) -> Option<Lang> {
         }
         modes[i].conditional |= conditional;
     }
+    let dense_parts = flags & 4 != 0;
     let rules = (0..r.u32())
         .map(|_| Rule {
             kind: r.u8(),
@@ -273,13 +293,21 @@ fn load(at: usize) -> Option<Lang> {
             target: r.str(),
             ahead: r.u8(),
             lead: r.u8(),
-            lead_re: sparse_matcher(r.slice()),
-            body_re: sparse_matcher(r.slice()),
+            lead_re: part_matcher(r.slice(), dense_parts).map(Box::new),
+            body_re: part_matcher(r.slice(), dense_parts).map(Box::new),
             fallback: r.u8(),
         })
         .collect();
     let slots = r.u32() as usize;
     let keywords = (r.at, slots);
+    let mut keyword_filter = ([0u64; 4], 0u64);
+    for slot in 0..slots {
+        let word = Reader::new(&BLOB.bytes, r.at + slot * 9).slice();
+        if let Some(&first) = word.first() {
+            keyword_filter.0[usize::from(first >> 6)] |= 1 << (first & 63);
+            keyword_filter.1 |= 1 << word.len().min(63);
+        }
+    }
     r.at += slots * 9;
     let roles: Vec<Role> = (0..r.u32())
         .map(|_| Role {
@@ -293,6 +321,7 @@ fn load(at: usize) -> Option<Lang> {
         modes,
         rules,
         keywords,
+        keyword_filter,
         ignore_case: flags & 1 != 0,
         line_local: flags & 2 != 0,
         role_kinds: roles.iter().fold(0, |m: u32, r: &Role| m | 1 << r.from),
@@ -356,9 +385,18 @@ fn unpack(packed: &'static [u8]) -> Option<&'static [u8]> {
     (n == len).then_some(&*out)
 }
 
-/// 读取规则中的稀疏 DFA；数据为空时为 `None`。
-fn sparse_matcher(bytes: &'static [u8]) -> Option<Matcher> {
-    let dfa = sparse::DFA::from_bytes(unpack(bytes)?).ok()?.0;
+/// 读取规则的前文或规则本身的 DFA（`dense` 为真时是稠密表）；数据为空或损坏时为 `None`。
+fn part_matcher(bytes: &'static [u8], dense: bool) -> Option<Matcher> {
+    let bytes = unpack(bytes)?;
+    if bytes.is_empty() {
+        return None;
+    }
+    if dense {
+        let dfa = dense::DFA::from_bytes(bytes).ok()?.0;
+        let starts = starts(&dfa);
+        return Some(Matcher::Dense(dfa, starts));
+    }
+    let dfa = sparse::DFA::from_bytes(bytes).ok()?.0;
     let starts = starts(&dfa);
     Some(Matcher::Sparse(dfa, starts))
 }
@@ -752,8 +790,10 @@ fn push_raw(
     kind: (u8, bool),
     lang: u8,
 ) {
+    // 空白不着色，也不参与角色推断，不必记下。
     if let Some(out) = out.as_deref_mut()
         && end > start
+        && kind.0 != SKIP
     {
         out.push(Raw {
             start: start as u32,
@@ -789,12 +829,22 @@ fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> L
         pos = len;
     }
 
+    // 最近一次查找的嵌入边界（栈中的位置）与其定界符在本行中的位置；位置之前的部分不必重找。
+    let mut found: Option<(usize, u16, usize)> = None;
     while pos < len {
         let mut limit = len;
         if scan.stack.len > 1
             && let Some((at, id, false, ..)) = scan.stack.barrier()
         {
-            limit = memchr::memmem::find(&bytes[pos..], &delim(id)).map_or(len, |f| pos + f);
+            limit = match found {
+                Some((b, d, f)) if (b, d) == (at, id) && f >= pos => f,
+                _ => {
+                    let f =
+                        memchr::memmem::find(&bytes[pos..], &delim(id)).map_or(len, |f| pos + f);
+                    found = Some((at, id, f));
+                    f
+                }
+            };
             if limit == pos {
                 // 嵌入代码在这里结束，回到边界之下的模式。
                 scan.stack.len = at;
@@ -1238,7 +1288,21 @@ fn is_value(kind: u8) -> bool {
 /// 在关键字表中查找标识符，不是关键字时返回 [`WORD`]。
 fn keyword(lang: &Lang, word: &[u8]) -> u8 {
     let (at, slots) = lang.keywords;
-    if slots == 0 || word.len() > 64 {
+    let (firsts, lengths) = lang.keyword_filter;
+    let Some(&first) = word.first() else {
+        return WORD;
+    };
+    // 不区分大小写时按小写比较，首字节两种写法都算。
+    let first = if lang.ignore_case {
+        first.to_ascii_lowercase()
+    } else {
+        first
+    };
+    if slots == 0
+        || word.len() > 63
+        || lengths & (1 << word.len()) == 0
+        || firsts[usize::from(first >> 6)] & (1 << (first & 63)) == 0
+    {
         return WORD;
     }
     let mut buf = [0u8; 64];

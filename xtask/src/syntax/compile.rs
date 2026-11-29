@@ -356,9 +356,9 @@ fn language(
             r.flags & rule_flags::NEXT_LINE == 0
                 && !matches!(r.action, action::EMBED | action::EMBED_INFO)
         });
-    if line_local {
-        meta.patch(flags_at, u32::from(def.ignore_case) | 2);
-    }
+    // 第 2 位：每行从起始模式开始；第 3 位：规则的前文与本身也用稠密表。
+    let flags = u32::from(def.ignore_case) | u32::from(line_local) << 1 | u32::from(def.dense) << 2;
+    meta.patch(flags_at, flags);
     meta.u32(rules.len() as u32);
     for r in &rules {
         meta.u8(r.kind);
@@ -374,7 +374,7 @@ fn language(
         let parts = r.lead_re.is_some() || r.ahead_re.is_some();
         for part in [r.lead_re.as_deref(), parts.then_some(r.body.0.as_str())] {
             let bytes = match part {
-                Some(re) => build_part(re, &r.body.1)?,
+                Some(re) => build_part(re, &r.body.1, def.dense)?,
                 None => Vec::new(),
             };
             let (at, len) = add(pool, &pack(&bytes), true);
@@ -593,7 +593,7 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
 }
 
 /// 编译规则的前文或规则本身（稀疏表）；前文可以匹配空文本。
-fn build_part(re: &str, at: &str) -> Result<Vec<u8>, String> {
+fn build_part(re: &str, at: &str, dense: bool) -> Result<Vec<u8>, String> {
     let dfa = dense::Builder::new()
         .configure(
             dense::Config::new()
@@ -604,6 +604,9 @@ fn build_part(re: &str, at: &str) -> Result<Vec<u8>, String> {
         .syntax(syntax::Config::new().unicode(false).utf8(false))
         .build(re)
         .map_err(|e| format!("{at}: regex /{re}/ cannot be compiled to a DFA: {e}"))?;
+    if dense {
+        return Ok(dfa.to_bytes_little_endian().0);
+    }
     let sparse = dfa.to_sparse().map_err(|e| format!("{at}: {e}"))?;
     Ok(sparse.to_bytes_little_endian())
 }
