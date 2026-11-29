@@ -27,7 +27,6 @@ impl ThemeEntry {
 pub(super) struct BuiltIn {
     id: &'static str,
     pub(super) tokens: Tokens,
-    #[cfg_attr(not(test), expect(dead_code, reason = "供用户主题构建使用"))]
     adjust: Option<fn(Palette) -> Palette>,
     pub(super) palette: &'static Palette,
     name: fn() -> &'static str,
@@ -55,8 +54,15 @@ impl BuiltIn {
         BUILT_INS.iter().find(|theme| theme.id == id)
     }
 
+    /// 返回对应外观的首个内置主题。
+    pub(super) fn default_for(dark: bool) -> &'static Self {
+        BUILT_INS
+            .iter()
+            .find(|theme| theme.tokens.dark == dark)
+            .expect("每种外观都应包含内置主题")
+    }
+
     /// 从给定的基本颜色生成配色，再应用此主题的调整。
-    #[cfg_attr(not(test), expect(dead_code, reason = "供用户主题构建使用"))]
     pub(super) fn build(&self, tokens: Tokens) -> Palette {
         let palette = Palette::build(tokens);
         match self.adjust {

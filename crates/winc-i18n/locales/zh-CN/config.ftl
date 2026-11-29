@@ -8,6 +8,11 @@ config-project-read-failed = 无法读取（{ $error }），已忽略
 config-project-invalid-json = 不是有效的 JSON 对象，已忽略
 config-project-unsupported-key = 项目设置仅支持 format，已忽略 { $key }
 
+config-custom-theme-invalid-json = 主题文件不是有效的 JSON，已忽略
+config-custom-theme-root-not-object = 主题文件的顶层应为对象，已忽略
+config-custom-theme-unknown-base = base 中的内置主题「{ $value }」不存在，已忽略
+config-custom-theme-invalid-color = { $name } 应为 #RRGGBB 或 #RGB 格式的颜色，已忽略
+
 ## 运行配置（.winc/run.json）。
 
 config-run-read-failed = 无法读取（{ $error }），已忽略
