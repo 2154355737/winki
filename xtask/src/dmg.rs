@@ -77,8 +77,9 @@ pub fn app(target: Option<&str>, prebuilt: bool) -> Result<(PathBuf, String), St
     .map_err(io)?;
     std::fs::write(contents.join("PkgInfo"), "APPL????").map_err(io)?;
     write_services_menu(&contents.join("Resources"))?;
-    // 远端的服务进程是 Linux 的程序，不是本应用的可执行代码：放在 Resources 中，由应用的签名
-    // 一并封存。没有构建过（`cargo xtask server`）时不带，这个应用包不能连接远端主机。
+    // 远端的服务进程不是本应用的一部分：放在 Resources 中，由应用的签名一并封存。macOS 的程序
+    // 由链接器连同签名一起产出，上传到那台主机后直接运行。没有构建过（`cargo xtask server`）时
+    // 不带，这个应用包不能连接远端主机。
     let mut servers = 0;
     for (_, name) in crate::server::PROGRAMS {
         let built = crate::server::dir().join(name);
