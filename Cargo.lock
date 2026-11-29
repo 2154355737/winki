@@ -3421,6 +3421,7 @@ dependencies = [
  "winc-config",
  "winc-core",
  "winc-i18n",
+ "winc-lsp",
  "winc-preview",
  "winc-search",
  "winc-syntax",

@@ -12,13 +12,13 @@ pub(super) const RUST_EDITION: &str = "{rust-edition}";
 
 /// 把命令按空白拆成参数列表，不经过 shell。
 ///
-/// 单引号内的字符原样保留；双引号内 `\"` 和 `\\` 是转义；引号之外、位于参数开头的 `~/`
+/// 单引号内的字符原样保留。双引号内 `\"` 和 `\\` 是转义。引号之外、位于参数开头的 `~/`
 /// 替换为 `home`（`home` 为 `None` 时保留 `~`）。
 ///
 /// # Errors
 ///
 /// 单引号或双引号没有配对时返回错误说明。
-pub(super) fn split(command: &str, home: Option<&Path>) -> Result<Vec<String>, String> {
+pub(in crate::tools) fn split(command: &str, home: Option<&Path>) -> Result<Vec<String>, String> {
     let mut args = Vec::new();
     let mut current: Option<String> = None;
     let mut chars = command.chars().peekable();

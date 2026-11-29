@@ -45,6 +45,7 @@ pub mod editorconfig;
 mod edits;
 pub mod encoding;
 mod indentation;
+pub(crate) mod lsp;
 mod parked;
 pub(crate) use parked::Parked;
 pub(crate) mod large;
@@ -540,6 +541,8 @@ pub struct Document {
     pub reading: Option<Reading>,
     /// 文本每变化一次加 1，搜索结果等缓存据此判断是否失效。
     pub revision: u64,
+    /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
+    pub(crate) lsp: Option<Box<lsp::Attached>>,
     /// 滚动位置的首行（行，从 0 起，可以是小数，用于平滑滚动）。
     pub scroll_line: f64,
     /// 横向滚动的偏移（像素）。
@@ -668,6 +671,7 @@ impl Document {
             untitled_name: None,
             reading: None,
             revision: 0,
+            lsp: None,
             scroll_line: 0.0,
             scroll_x: 0.0,
             extra: Default::default(),
@@ -1399,6 +1403,7 @@ impl Document {
             whole: &mut self.whole,
             marks: &mut self.marks,
             parked: &mut self.parked,
+            lsp: &mut self.lsp,
         });
         self.selection = transaction.after.clamped(self.text.end_pos());
         let extra = transaction.extra_after.clone();

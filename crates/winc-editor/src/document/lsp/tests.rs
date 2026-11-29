@@ -1,0 +1,268 @@
+//! 文档增量同步、全文重载及诊断位置跟踪的测试。
+
+use super::*;
+use crate::{Command, DocumentId, Encoding};
+use winc_core::Selection;
+use winc_core::text::EditBuffer;
+use winc_lsp::{Position, Severity};
+
+/// 创建含给定文本和本机路径的测试文档。
+fn document(text: &str) -> Document {
+    let mut doc = Document::from_text(DocumentId(1), text);
+    doc.path = Some(std::env::current_dir().unwrap().join("test.rs"));
+    doc
+}
+
+/// 取走并重放增量改动，确认独立的文本副本与文档一致。
+fn apply_changes(doc: &mut Document, shadow: &mut Rope, encoding: PositionEncoding) -> Vec<Change> {
+    let Some(DocumentChanges::Incremental(changes)) = doc.drain_lsp_changes() else {
+        panic!("expected incremental changes");
+    };
+    for change in &changes {
+        let range = encoding.char_range(shadow, change.range).unwrap();
+        shadow.replace(range.start, range.len(), &change.text);
+    }
+    assert_eq!(doc.text.rope(), Some(&*shadow));
+    assert!(doc.drain_lsp_changes().is_none());
+    changes
+}
+
+/// 验证多光标替换及撤销、重做均可按 UTF-16 在副本上重放。
+#[test]
+fn multi_cursor_edits_undo_and_redo_keep_a_utf16_shadow_in_sync() {
+    let initial = "中🙂a\r\n文🦀b\r\n尾";
+    let mut doc = document(initial);
+    let encoding = PositionEncoding::Utf16;
+    let mut shadow = doc.attach_lsp(encoding, SyncKind::Incremental).unwrap();
+    doc.set_selections(vec![Selection::new(1, 2), Selection::new(6, 7)], 1);
+    doc.execute(Command::Insert("新🙂".into()), 10, 4);
+    let changes = apply_changes(&mut doc, &mut shadow, encoding);
+    assert_eq!(changes.len(), 2);
+    for change in changes {
+        assert_eq!(change.range.start.character, 1);
+        assert_eq!(change.range.end.character, 3);
+    }
+    assert_eq!(shadow, "中新🙂a\r\n文新🙂b\r\n尾");
+    doc.execute(Command::Undo, 10, 4);
+    apply_changes(&mut doc, &mut shadow, encoding);
+    assert_eq!(shadow, initial);
+    doc.execute(Command::Redo, 10, 4);
+    apply_changes(&mut doc, &mut shadow, encoding);
+    assert_eq!(shadow, "中新🙂a\r\n文新🙂b\r\n尾");
+}
+
+/// 验证连续改动的 UTF-32 坐标各自取自该次改动之前的文本。
+#[test]
+fn consecutive_utf32_edits_use_each_intermediate_text() {
+    let mut doc = document("🙂a\r\n中");
+    let encoding = PositionEncoding::Utf32;
+    let mut shadow = doc.attach_lsp(encoding, SyncKind::Incremental).unwrap();
+    doc.selection = Selection::point(1);
+    doc.execute(Command::Insert("语".into()), 10, 4);
+    doc.execute(Command::Insert("🙂".into()), 10, 4);
+    let changes = apply_changes(&mut doc, &mut shadow, encoding);
+    assert_eq!(
+        changes[0].range.start,
+        Position {
+            line: 0,
+            character: 1
+        }
+    );
+    assert_eq!(
+        changes[1].range.start,
+        Position {
+            line: 0,
+            character: 2
+        }
+    );
+    assert_eq!(shadow, "🙂语🙂a\r\n中");
+}
+
+/// 验证全文同步和跨 CRLF 内部边界的编辑均返回当前快照。
+#[test]
+fn full_sync_and_crlf_boundary_fallback_use_current_snapshot() {
+    let mut doc = document("a\r\nb");
+    let encoding = PositionEncoding::Utf16;
+    let original = doc.attach_lsp(encoding, SyncKind::Incremental).unwrap();
+    let selection = Selection::point(2);
+    let change = winc_core::Change {
+        start: 2,
+        removed: String::new(),
+        inserted: "新".into(),
+    };
+    doc.apply(winc_core::Transaction::new(
+        vec![change],
+        selection,
+        selection,
+        winc_core::EditKind::Typing,
+    ));
+    let Some(DocumentChanges::Full(text)) = doc.drain_lsp_changes() else {
+        panic!("expected a full snapshot");
+    };
+    assert_eq!(text, "a\r新\nb");
+    assert_eq!(original, "a\r\nb");
+
+    doc.attach_lsp(encoding, SyncKind::Full).unwrap();
+    doc.selection = Selection::point(0);
+    doc.execute(Command::Insert("头".into()), 10, 4);
+    let Some(DocumentChanges::Full(text)) = doc.drain_lsp_changes() else {
+        panic!("expected full synchronisation");
+    };
+    assert_eq!(text, "头a\r新\nb");
+    assert!(doc.drain_lsp_changes().is_none());
+    doc.detach_lsp();
+    doc.execute(Command::Insert("x".into()), 10, 4);
+    assert!(doc.drain_lsp_changes().is_none());
+}
+
+/// 验证重读磁盘内容后以全文替换待发送的改动，并清除旧版本的诊断。
+#[test]
+fn reload_supersedes_pending_edits_and_diagnostics() {
+    let dir = crate::test_util::scratch("lsp-reload");
+    let path = dir.join("test.rs");
+    std::fs::write(&path, "🙂old\r\n").unwrap();
+    let mut doc = document("🙂old\r\n");
+    doc.path = Some(path.clone());
+    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::Incremental)
+        .unwrap();
+    doc.execute(Command::Insert("edit".into()), 10, 4);
+    let previous = doc.revision;
+    assert!(doc.set_lsp_diagnostics(previous, vec![item(0, 0, 0, 4, "old")]));
+    std::fs::write(&path, "新🙂\r\n").unwrap();
+    doc.reopen_with_encoding(Encoding::Utf8).unwrap();
+    let Some(DocumentChanges::Full(text)) = doc.drain_lsp_changes() else {
+        panic!("expected a reload snapshot");
+    };
+    assert_eq!(text, "新🙂\r\n");
+    assert_eq!(doc.lsp_diagnostics(0..3).count(), 0);
+    assert!(!doc.set_lsp_diagnostics(previous, Vec::new()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 构造带指定范围和说明的警告。
+fn item(line: usize, start: usize, last: usize, end: usize, message: &str) -> Diagnostic {
+    Diagnostic {
+        range: winc_lsp::Range {
+            start: Position {
+                line,
+                character: start,
+            },
+            end: Position {
+                line: last,
+                character: end,
+            },
+        },
+        severity: Some(Severity::Warning),
+        message: message.into(),
+        source: None,
+        code: None,
+    }
+}
+
+/// 验证诊断随编辑移动，可见行查询包含跨行范围及文档末尾的空范围。
+#[test]
+fn diagnostics_shift_and_visible_queries_keep_overlapping_and_empty_ranges() {
+    let mut doc = document("🙂a\r\n中文\r\nend");
+    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::Incremental)
+        .unwrap();
+    let rev = doc.revision;
+    assert!(doc.set_lsp_diagnostics(
+        rev,
+        vec![
+            item(2, 3, 2, 3, "eof"),
+            item(1, 0, 1, 2, "middle"),
+            item(0, 2, 2, 1, "spans"),
+            item(0, 0, 0, 2, "first"),
+            item(0, 1, 0, 2, "invalid"),
+        ]
+    ));
+    let visible = |doc: &Document, lines| {
+        doc.lsp_diagnostics(lines)
+            .map(|(range, item)| (range, item.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        visible(&doc, 1..2),
+        [(1..9, "spans".into()), (4..6, "middle".into())]
+    );
+    assert_eq!(
+        visible(&doc, 2..3),
+        [(1..9, "spans".into()), (11..11, "eof".into())]
+    );
+    assert!(visible(&doc, 3..4).is_empty());
+
+    doc.selection = Selection::point(0);
+    doc.execute(Command::Insert("前".into()), 10, 4);
+    assert!(!doc.set_lsp_diagnostics(rev, Vec::new()));
+    assert_eq!(
+        visible(&doc, 1..2),
+        [(2..10, "spans".into()), (5..7, "middle".into())]
+    );
+    doc.selection = Selection::new(4, 10);
+    doc.execute(Command::Backspace { word: false }, 10, 4);
+    assert_eq!(doc.text.rope().unwrap(), &Rope::from_str("前🙂a\rnd"));
+    assert_eq!(
+        visible(&doc, 1..2),
+        [(4..4, "middle".into()), (6..6, "eof".into())]
+    );
+    assert_eq!(
+        visible(&doc, 0..1),
+        [(1..2, "first".into()), (2..4, "spans".into())]
+    );
+}
+
+/// 比较端点索引和逐项移动的结果，覆盖多次交叠编辑及范围查询。
+#[test]
+fn diagnostic_endpoint_index_matches_sequential_shifts() {
+    let mut expected: Vec<_> = (0..170)
+        .map(|i| {
+            let start = i * 3 % 113;
+            (start..start + (i * 17 % 33), i.to_string())
+        })
+        .collect();
+    expected.sort_by_key(|(range, _)| range.start);
+    let mut diagnostics = Diagnostics::new(
+        expected
+            .iter()
+            .map(|(range, message)| (range.clone(), item(0, 0, 0, 0, message))),
+    );
+    for (start, end, replacement) in [
+        (0, 0, "abc"),
+        (18, 47, ""),
+        (19, 19, "文🙂"),
+        (20, 29, "短"),
+        (1, 32, ""),
+        (0, 0, "head"),
+    ] {
+        diagnostics.edit(start, end, replacement);
+        let delta = replacement.chars().count() as isize - (end - start) as isize;
+        let shift = |point: usize| {
+            if point < start {
+                point
+            } else if point < end {
+                start
+            } else {
+                point.saturating_add_signed(delta)
+            }
+        };
+        for (range, _) in &mut expected {
+            *range = shift(range.start)..shift(range.end);
+        }
+        for from in (0..130).step_by(7) {
+            let to = from + 5;
+            let actual: Vec<_> = diagnostics
+                .intersect(from, to, false)
+                .map(|(range, item)| (range, &item.message))
+                .collect();
+            let expected: Vec<_> = expected
+                .iter()
+                .filter(|(range, _)| {
+                    range.start < to
+                        && (range.end > from || (range.is_empty() && range.start == from))
+                })
+                .map(|(range, message)| (range.clone(), message))
+                .collect();
+            assert_eq!(actual, expected);
+        }
+    }
+}

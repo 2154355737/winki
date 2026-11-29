@@ -937,6 +937,7 @@ impl Document {
             self.readonly |= kind != Some(PreviewKind::Markdown);
         }
         self.text = loaded.text;
+        self.reset_lsp_text();
         self.whole.forget();
         self.clear_folds();
         self.encoding = loaded.encoding;

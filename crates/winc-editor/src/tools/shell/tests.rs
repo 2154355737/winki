@@ -110,3 +110,59 @@ fn the_listing_answers_like_a_search_of_the_path() {
     // 尚未取到环境时不知道，也不等待。
     assert_eq!(Shell::default().peek("prettier"), None);
 }
+
+/// 验证语言服务器命令复用格式化工具的环境，且自定义命令优先。
+#[cfg(unix)]
+#[test]
+fn lsp_commands_use_formatter_environment_and_override_arguments() {
+    let root = scratch("lsp-command");
+    let bin = root.join("bin");
+    let pyright = fake_tool(&bin, "pyright-langserver", "cat");
+    let preferred = fake_tool(&bin, "basedpyright-langserver", "cat");
+    let custom = fake_tool(&root.join("custom tools"), "server", "cat");
+    let shell = Shell::with_vars(vec![
+        ("PATH".into(), std::env::join_paths([bin]).unwrap()),
+        ("WINC_LSP_TEST".into(), "value".into()),
+    ]);
+    let command = shell.lsp_command("python", &root, None).unwrap();
+    assert_eq!(command.get_program(), preferred);
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["--stdio"]);
+    std::fs::remove_file(preferred).unwrap();
+    assert_eq!(
+        shell
+            .lsp_command("python", &root, None)
+            .unwrap()
+            .get_program(),
+        pyright
+    );
+
+    let command = shell
+        .lsp_command(
+            "python",
+            &root,
+            Some(r#""custom tools/server" "--flag value""#),
+        )
+        .unwrap();
+    assert_eq!(command.get_program(), custom);
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["--flag value"]);
+    assert!(
+        command
+            .get_envs()
+            .any(|(name, value)| name == "WINC_LSP_TEST" && value == Some(OsStr::new("value")))
+    );
+    assert_eq!(
+        shell
+            .lsp_command("python", &root, Some("'"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidInput
+    );
+    assert_eq!(
+        shell
+            .lsp_command("python", &root, Some("./missing"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::NotFound
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

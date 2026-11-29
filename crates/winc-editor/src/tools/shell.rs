@@ -141,6 +141,62 @@ impl Shell {
             .env("NO_COLOR", "1");
         command
     }
+
+    /// 在后台准备语言服务器的命令，使用格式化工具的命令语法和登录环境。
+    ///
+    /// 未指定命令时，按语言的内置顺序在 `PATH` 中查找。相对程序路径以项目根目录为基准。
+    ///
+    /// # Errors
+    ///
+    /// 根目录无效、命令无法解析或找不到程序时返回错误。
+    pub fn lsp_command(
+        &self,
+        language: &str,
+        root: &Path,
+        configured: Option<&str>,
+    ) -> std::io::Result<Command> {
+        use std::io::Error;
+        if !root.is_absolute() || winc_backend::is_remote(root) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "Invalid language server root",
+            ));
+        }
+        if let Some(configured) = configured {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let args = super::format::command::split(configured, home.as_deref())
+                .map_err(|message| Error::new(ErrorKind::InvalidInput, message))?;
+            let (name, args) = args
+                .split_first()
+                .filter(|(name, _)| !name.is_empty())
+                .ok_or_else(|| {
+                    Error::new(ErrorKind::InvalidInput, "Empty language server command")
+                })?;
+            let path = Path::new(name);
+            let program = if name.contains('/') || (cfg!(windows) && name.contains('\\')) {
+                let path = root.join(path);
+                (!winc_backend::is_remote(&path) && is_executable(&path)).then_some(path)
+            } else {
+                self.find(name)
+            };
+            let path =
+                program.ok_or_else(|| Error::new(ErrorKind::NotFound, name.as_str().to_owned()))?;
+            let mut command = self.command(&path);
+            command.args(args);
+            return Ok(command);
+        }
+        for server in winc_lsp::servers_for(language) {
+            if let Some(path) = self.find(server.name) {
+                let mut command = self.command(&path);
+                command.args(server.args);
+                return Ok(command);
+            }
+        }
+        Err(Error::new(
+            ErrorKind::NotFound,
+            format!("No language server found for {language}"),
+        ))
+    }
 }
 
 /// 返回环境 `vars` 中 `PATH` 的值。

@@ -54,6 +54,8 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-config",
             "winc-core",
             "winc-i18n",
+            // 编辑器使用协议位置、诊断和文档同步类型。
+            "winc-lsp",
             "winc-preview",
             "winc-search",
             "winc-syntax",
