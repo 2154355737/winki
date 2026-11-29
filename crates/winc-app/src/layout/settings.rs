@@ -246,6 +246,8 @@ pub enum Setting {
     GitConfirmPush,
     /// 允许记住 HTTP(S) 密码（`git.rememberCredentials`）。
     GitRememberCredentials,
+    /// 信任所有仓库的配置（`git.trustAllRepositories`）。
+    GitTrustAllRepositories,
     /// 光标所在行末尾的追溯提示（`git.inlineBlame`）。
     GitInlineBlame,
     /// 提交视图中的提交历史（`git.commitHistory`）。
@@ -422,7 +424,7 @@ impl Setting {
                 SettingsPage::Git
             }
             S::GitCommitHistory | S::GitLineCounts => SettingsPage::Git,
-            S::GitRememberCredentials => SettingsPage::Git,
+            S::GitRememberCredentials | S::GitTrustAllRepositories => SettingsPage::Git,
             S::GitGenerateCommitMessage => SettingsPage::Git,
             S::AiBaseUrl | S::AiApiKey | S::AiProtocol | S::AiModel | S::AiTimeout => {
                 SettingsPage::Ai
@@ -533,6 +535,7 @@ impl Setting {
             S::GitModule => "git.enabled",
             S::GitConfirmPush => "git.confirmPush",
             S::GitRememberCredentials => "git.rememberCredentials",
+            S::GitTrustAllRepositories => "git.trustAllRepositories",
             S::GitInlineBlame => "git.inlineBlame",
             S::GitCommitHistory => "git.commitHistory",
             S::GitLineCounts => "git.lineCounts",
@@ -666,6 +669,7 @@ impl Setting {
             Setting::GitModule => "Git",
             Setting::GitConfirmPush => t!("settings-git-confirm-push"),
             Setting::GitRememberCredentials => t!("settings-git-remember-credentials"),
+            Setting::GitTrustAllRepositories => t!("settings-git-trust-all"),
             Setting::SystemProxy => t!("settings-system-proxy"),
             Setting::GitInlineBlame => t!("settings-git-inline-blame"),
             Setting::GitCommitHistory => t!("settings-git-commit-history"),
@@ -792,6 +796,7 @@ impl Setting {
             Setting::ImportSettings => Some(t!("settings-import-desc")),
             Setting::GitConfirmPush => Some(t!("settings-git-confirm-push-desc")),
             Setting::GitRememberCredentials => Some(t!("settings-git-remember-credentials-desc")),
+            Setting::GitTrustAllRepositories => Some(t!("settings-git-trust-all-desc")),
             Setting::SystemProxy => Some(t!("settings-system-proxy-desc")),
             Setting::GitInlineBlame => Some(t!("settings-git-inline-blame-desc")),
             Setting::GitCommitHistory => Some(t!("settings-git-commit-history-desc")),
@@ -897,6 +902,7 @@ impl Setting {
             | Setting::GitModule
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials
+            | Setting::GitTrustAllRepositories
             | Setting::SystemProxy
             | Setting::GitInlineBlame
             | Setting::GitCommitHistory

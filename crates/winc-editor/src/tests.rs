@@ -236,6 +236,110 @@ fn open_deduplicates_by_canonical_path() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn reopening_a_file_keeps_the_spelling_it_was_opened_through() {
+    let dir = crate::test_util::scratch("open-file-link");
+    let target = dir.join("a.txt");
+    let link = dir.join("b.txt");
+    std::fs::write(&target, "x").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let mut editor = Editor::default();
+    let index = editor.open_tab(&link);
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&target));
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    assert!(editor.load(index));
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&target));
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    let id = editor.documents[index].id;
+
+    // 文件内的跳转以文档路径重新打开：仍是同一个标签，选用的写法不变。
+    assert_eq!(editor.open_tab(&target), index);
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    assert_eq!(editor.documents[index].id, id);
+    assert_eq!(editor.documents.len(), 1);
+
+    // 用户选择了文档路径本身的那一项：改用文档路径；再选链接时改回链接。
+    editor.choose_spelling(&target);
+    assert_eq!(editor.documents[index].opened_path, None);
+    editor.choose_spelling(&link);
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    editor.choose_spelling(&target);
+    assert_eq!(editor.open_tab(&link), index);
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn choosing_a_spelling_ignores_files_that_are_not_open() {
+    let dir = crate::test_util::scratch("choose-unopened");
+    let (target, other) = (dir.join("a.txt"), dir.join("c.txt"));
+    let link = dir.join("b.txt");
+    std::fs::write(&target, "x").unwrap();
+    std::fs::write(&other, "y").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let mut editor = Editor::default();
+    let index = editor.open_tab(&other);
+    editor.choose_spelling(&link);
+    assert_eq!(editor.documents.len(), 1);
+    assert_eq!(editor.documents[index].opened_path, None);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn renaming_the_link_a_file_was_opened_through_follows_it() {
+    let dir = crate::test_util::scratch("moved-file-link");
+    let target = dir.join("a.txt");
+    std::fs::create_dir_all(dir.join("links")).unwrap();
+    let link = dir.join("links/b.txt");
+    std::fs::write(&target, "x").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let mut editor = Editor::default();
+    let index = editor.open(&link);
+
+    let renamed = dir.join("links/c.txt");
+    std::fs::rename(&link, &renamed).unwrap();
+    editor.moved(&link, &renamed);
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&target));
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&renamed));
+
+    // 所在的目录改名：写法位于该目录之下，同样跟随。
+    let moved = dir.join("moved");
+    std::fs::rename(dir.join("links"), &moved).unwrap();
+    editor.moved(&dir.join("links"), &moved);
+    assert_eq!(
+        editor.documents[index].opened_path,
+        Some(moved.join("c.txt"))
+    );
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_as_forgets_the_spelling_a_file_was_opened_through() {
+    let dir = crate::test_util::scratch("save-as-file-link");
+    let target = dir.join("a.txt");
+    let link = dir.join("b.txt");
+    std::fs::write(&target, "x").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let mut editor = Editor::default();
+    let index = editor.open(&link);
+
+    let copy = dir.join("copy.txt");
+    editor.documents[index].save_as(copy.clone()).unwrap();
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&copy));
+    assert_eq!(editor.documents[index].opened_path, None);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn unopenable_files_get_a_placeholder_tab() {
     let dir = crate::test_util::scratch("placeholder");

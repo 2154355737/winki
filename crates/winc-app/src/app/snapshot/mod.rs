@@ -32,6 +32,7 @@ mod pictures;
 mod preview;
 #[cfg(unix)]
 mod remote;
+mod selected;
 mod settings;
 mod shots;
 mod status;

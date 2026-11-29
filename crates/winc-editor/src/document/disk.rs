@@ -284,6 +284,7 @@ impl Document {
     /// 另存为：换成新路径（语言按新文件名重新识别）并保存。
     ///
     /// 保存失败时文档仍对应原来的路径（语言、`.editorconfig` 也恢复），不会指向一个没有写成的文件。
+    /// 保存成功后不再保留打开时选用的写法（[`Document::opened_path`]）。
     ///
     /// # Errors
     ///
@@ -306,6 +307,8 @@ impl Document {
             ) = before;
             self.revision += 1;
             self.columns = None;
+        } else {
+            self.opened_path = None;
         }
         result
     }

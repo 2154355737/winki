@@ -52,7 +52,7 @@ pub use workspace::copying::Copying;
 pub use workspace::picker::{FileIndex, IndexedFile, MAX_RESULTS as PICKER_MAX_RESULTS};
 pub use workspace::project_search::{
     FileResult, LineMatch, MAX_RESULTS, MAX_THREADS as MAX_SEARCH_THREADS, ProjectSearch, Query,
-    ReplacePreview, replace_in_document, replace_in_file,
+    ReplacePreview, Untitled, replace_in_document, replace_in_file, untitled_id, untitled_key,
 };
 pub use workspace::prompt::{
     MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt, prompt_folder_paths,
@@ -223,18 +223,39 @@ impl Editor {
     /// 为 `path` 创建一个尚未读取的标签（[`Document::pending`]），不切换过去，返回标签序号。
     ///
     /// 用于恢复会话：切换到该标签时再读取文件。与已打开文档相同时返回已有标签，比较方法同
-    /// [`Self::open_tab`]。
+    /// [`Self::open_tab`]。`path` 与文档路径的写法不同时记入 [`Document::opened_path`]；
+    /// 以文档路径本身打开已有标签时保留原有记录，见 [`Self::choose_spelling`]。
     pub fn open_pending(&mut self, path: &Path) -> usize {
         let canonical = self.document_path(path);
+        let opened_path = (path != canonical).then(|| path.to_path_buf());
         if let Some(index) = self
             .documents
             .iter()
             .position(|d| d.path.as_deref() == Some(canonical.as_path()))
         {
+            // 文件内的跳转、导航等以文档路径重新打开，不改变用户打开文件时选用的写法。
+            if opened_path.is_some() {
+                self.documents[index].opened_path = opened_path;
+            }
             return self.bring(index);
         }
         let id = self.allocate_id();
-        self.insert_tab(Document::pending(id, canonical))
+        let mut doc = Document::pending(id, canonical);
+        doc.opened_path = opened_path;
+        self.insert_tab(doc)
+    }
+
+    /// 把 `path` 记为对应的已打开文档在文件树中的写法（[`Document::opened_path`]），用于用户在
+    /// 文件树或快速打开中选择了 `path` 这一项时；对应的文档尚未打开时不做事。
+    ///
+    /// 与 [`Self::open_pending`] 不同，`path` 就是文档路径时清除原有记录。访问文件系统，
+    /// 耗时同 [`Self::document_path`]。
+    pub fn choose_spelling(&mut self, path: &Path) {
+        let canonical = self.document_path(path);
+        let found = (self.documents.iter_mut()).find(|d| d.path.as_ref() == Some(&canonical));
+        if let Some(doc) = found {
+            doc.opened_path = (path != canonical).then(|| path.to_path_buf());
+        }
     }
 
     /// 第 `index` 个标签尚未读取（[`Document::pending`]）时在当前线程读入文件，返回是否已读取。
@@ -658,8 +679,11 @@ impl Editor {
 
     /// 同步磁盘上 `from` 到 `to` 的改名（文件或目录）。
     ///
-    /// 路径位于 `from` 之下的已打开文档，以及未打开文件的书签，都改用 `to` 之下的新路径。
+    /// 路径位于 `from` 之下的已打开文档，以及未打开文件的书签，都改用 `to` 之下的新路径；
+    /// 文档在文件树中的写法（[`Document::opened_path`]）位于 `from` 之下时同样改用新路径。
     pub fn moved(&mut self, from: &Path, to: &Path) {
+        // `opened_path` 是文件树中的写法，直接与 `from`、`to` 比较。
+        let (tree_from, tree_to) = (from, to);
         // 文件树中的路径不解析符号链接，已打开文档的路径是 `document_path` 的写法（例如 `docs`
         // 是符号链接时，文档路径位于链接目标目录内）；两者换成同一写法后再做前缀比较。`from` 在
         // 磁盘上已不存在，`canonical_path` 会改为规范化 `from` 所在的目录。
@@ -667,6 +691,10 @@ impl Editor {
         for doc in &mut self.documents {
             if let Some(path) = doc.path.as_deref().and_then(|p| rebase(p, &from, &to)) {
                 doc.moved_to(path);
+            }
+            let opened = doc.opened_path.as_deref();
+            if let Some(path) = opened.and_then(|p| rebase(p, tree_from, tree_to)) {
+                doc.opened_path = (doc.path.as_ref() != Some(&path)).then_some(path);
             }
         }
         let moved: Vec<(PathBuf, PathBuf)> = self
@@ -882,6 +910,9 @@ impl LoadedFile {
 /// 否则新内容会命中旧内容的缓存。用户设置的只读、选择的语言、窗口的列对齐设置随标签保留。
 fn replace_document(slot: &mut Document, mut fresh: Document) {
     fresh.revision += slot.revision + 1;
+    if fresh.path == slot.path {
+        fresh.opened_path = slot.opened_path.take();
+    }
     if let Some(language) = slot.chosen_language() {
         fresh.choose_language(language);
     }

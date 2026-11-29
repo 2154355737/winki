@@ -277,6 +277,7 @@ cmd-toggle-terminal = Focus or Hide Terminal
 cmd-toggle-terminal-panel = Terminal: Show or Hide Panel
 cmd-enable-terminal = Terminal: Enable Built-in Terminal
 cmd-run-configuration = Run Current Configuration
+cmd-run-current-file = Run Current File
 cmd-stop-configuration = Stop Current Configuration
 cmd-edit-run-configurations = Edit Run Configurations
 cmd-send-http-request = Send Request

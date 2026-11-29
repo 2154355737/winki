@@ -688,6 +688,12 @@ impl App {
                     docs.iter().any(|d| !d.is_dirty()),
                 );
                 let doc = &docs[index];
+                if path.is_some_and(|path| self.can_run_script(path)) {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::RunScript, true),
+                    ]);
+                }
                 if doc.terminal {
                     menu.extend([
                         MenuEntry::Separator,
@@ -790,7 +796,8 @@ impl App {
             MenuTarget::SearchResult(path, m) => {
                 let g = &self.panels.global;
                 let dir = m.is_none() && !g.engine.results.iter().any(|f| &f.path == path);
-                search_result_menu(m.is_none(), dir, g.replace_open)
+                let named = winc_editor::untitled_id(path).is_none();
+                search_result_menu((m.is_none(), dir, named), g.replace_open)
             }
             MenuTarget::CommitMore => self.commit_more_menu(),
             MenuTarget::StashRow(i) => {

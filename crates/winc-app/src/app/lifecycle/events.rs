@@ -115,6 +115,7 @@ impl ApplicationHandler<UserEvent> for App {
         {
             crate::macos::keep_title_bar_drags(&window);
             crate::macos::hook_text_input(&window);
+            crate::macos::expose_selection(&window);
         }
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
         // 画好，提交后解除遮蔽（见 `App::redraw`）。
@@ -469,6 +470,8 @@ impl App {
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
+            #[cfg(target_os = "macos")]
+            self.withdraw_selection();
             // Vim 的历史与大写标记随之写入状态文件，进程意外中止时不丢失本次运行的内容。
             self.vim_persist();
             self.drop_drags();
@@ -758,6 +761,9 @@ impl App {
         earliest(&mut wake, self.auto_save_tick(now));
         let copying = self.copy_tick(now);
         earliest(&mut wake, copying);
+        if self.git_trust_due() {
+            self.check_git_trust();
+        }
 
         // 鼠标在标题指示条上停留满 `TOC_HOVER_DELAY`：展开标题列表。
         if let Some(since) = self.preview.markdown.toc_rest

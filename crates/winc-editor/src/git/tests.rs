@@ -865,6 +865,12 @@ fn untrusted_repository_commands_do_not_run() {
             .is_some_and(|r| r.items.contains(&"hooks/pre-commit".to_owned()))
     );
 
+    // 信任所有仓库时不再要求确认；关闭后恢复。
+    git.trust_all(true);
+    assert!(git.untrusted(&root).is_none() && git.known_untrusted(&root).is_none());
+    git.trust_all(false);
+    assert!(git.known_untrusted(&root).is_some());
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

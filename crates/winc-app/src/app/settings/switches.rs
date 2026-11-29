@@ -52,6 +52,9 @@ impl App {
             Setting::GitModule => self.git_enabled(),
             Setting::GitConfirmPush => self.config.git_confirm_push != Some(false),
             Setting::GitRememberCredentials => self.config.git_remember_credentials != Some(false),
+            Setting::GitTrustAllRepositories => {
+                self.config.git_trust_all_repositories == Some(true)
+            }
             Setting::SystemProxy => self.config.system_proxy != Some(false),
             Setting::GitInlineBlame => self.config.git_inline_blame != Some(false),
             Setting::GitCommitHistory => self.config.git_commit_history == Some(true),
@@ -160,6 +163,7 @@ impl App {
                     crate::app::git::question::forget_credentials();
                 }
             }
+            Setting::GitTrustAllRepositories => self.config.git_trust_all_repositories = Some(on),
             Setting::GitTree if on == self.git.commit.flat() => self.toggle_commit_layout(),
             Setting::GitTree => {}
             Setting::SystemProxy => {
@@ -244,6 +248,9 @@ impl App {
         }
         if setting == Setting::GitModule {
             self.git_folder_changed();
+        }
+        if setting == Setting::GitTrustAllRepositories {
+            self.git_trust_all_changed();
         }
         if setting == Setting::RemoteModule && !on {
             self.stop_remote();

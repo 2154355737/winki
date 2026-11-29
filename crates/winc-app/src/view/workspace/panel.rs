@@ -307,6 +307,7 @@ fn draw_panel_inputs(
     let button = parts.details;
     let active = g.details_open
         || g.include_ignored
+        || g.open_only
         || !g.include.text().is_empty()
         || !g.exclude.text().is_empty();
     draw_button(
@@ -389,11 +390,12 @@ fn draw_panel_inputs(
                     draw_field_box(app, frame, rect, focused, error);
                     let title_x = rect.x - 8.0 + PANEL_LEFT;
                     let end = ui_text_small(frame, app, title_x, rect, title, p.text_muted, rect);
-                    // 「排除」的右端让给「也搜索被忽略的文件」开关。
+                    // 两个输入框的右端各让给一个开关：「仅在打开的文件中搜索」「也搜索被忽略的
+                    // 文件」。
                     let right = if focus == Focus::GlobalExclude {
                         parts.ignored_toggle.x - 2.0
                     } else {
-                        rect.right() - 6.0
+                        parts.open_toggle.x - 2.0
                     };
                     let area = Rect::new(end + 8.0, rect.y, (right - end - 8.0).max(0.0), rect.h);
                     let c = draw_bar_field(app, frame, area, field, placeholder, focused);
@@ -404,6 +406,11 @@ fn draw_panel_inputs(
                 draw_button(frame, p, button, panel, hovered(PanelButton::Ignored), on);
                 let color = if on { p.accent } else { p.text_muted };
                 icons::ignored_files(frame, center(button), color, panel);
+                let button = parts.open_toggle;
+                let on = g.open_only;
+                draw_button(frame, p, button, panel, hovered(PanelButton::OpenOnly), on);
+                let color = if on { p.accent } else { p.text_muted };
+                icons::open_files(frame, center(button), color, panel);
                 caret
             })
         });
@@ -494,10 +501,10 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
             frame,
             (area, sidebar_span(app)),
             t!("workspace-search-no-results"),
-            Some(if app.panels.global.include_ignored {
-                t!("workspace-search-no-results-hint")
-            } else {
-                t!("workspace-search-no-results-hint-ignored")
+            Some(match &app.panels.global {
+                g if g.open_only => t!("workspace-search-no-results-hint-open"),
+                g if g.include_ignored => t!("workspace-search-no-results-hint"),
+                _ => t!("workspace-search-no-results-hint-ignored"),
             }),
         );
         return;
@@ -1428,6 +1435,10 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::Panel(PanelButton::Ignored) => Some((
             app.panel_parts().ignored_toggle,
             t!("workspace-search-include-ignored").to_owned(),
+        )),
+        Hover::Panel(PanelButton::OpenOnly) => Some((
+            app.panel_parts().open_toggle,
+            t!("workspace-search-open-only").to_owned(),
         )),
         Hover::Panel(PanelButton::Details) => {
             let label = if app.panels.global.details_open {

@@ -511,8 +511,12 @@ fn draw_context(
     // 跳过的几行也要着色一遍，得到第一行显示的行首状态。
     let (language, _) = app.place_highlight(&place.path, place.line);
     let mut state = (lines[..skip].iter()).fold(state, |state, text| {
-        let chars: Vec<char> = text.replace('\t', "    ").chars().collect();
-        winc_syntax::highlight_line(language, &chars, state, &mut Vec::new())
+        winc_syntax::highlight_text(
+            language,
+            &text.replace('\t', "    "),
+            state,
+            &mut Vec::new(),
+        )
     });
     let (first, lines) = (first + skip, &lines[skip..]);
     let (size, cell) = (app.fonts.code, app.metrics.cell);

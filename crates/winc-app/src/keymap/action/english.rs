@@ -277,6 +277,7 @@ impl Action {
             ToggleTerminalPanel => "Terminal: Toggle Panel",
             EnableTerminal => "Terminal: Enable Built-in Terminal",
             RunConfiguration => "Run Configuration",
+            RunCurrentFile => "Run Current File",
             StopConfiguration => "Stop Configuration",
             EditRunConfigurations => "Edit Run Configurations",
             SendHttpRequest => "Rest Client: Send Request",

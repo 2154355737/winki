@@ -7,6 +7,7 @@
 // 范围：本模块及其全部子模块；每个 `unsafe` 块都有 `// SAFETY:` 说明。
 #![allow(unsafe_code)] // Objective-C 消息发送和运行时
 
+mod accessibility;
 mod app_menu;
 mod dialogs;
 mod display_link;
@@ -38,6 +39,7 @@ pub use drag::dragging_out;
 pub use files::{default_browser, move_to_trash};
 pub use folder_menu::{FolderItem, on_folder_menu, popup_folder_menu};
 // 测试中由 `App` 上的字段代替剪贴板，不使用这两个函数。
+pub use accessibility::{SelectedText, expose_selection, publish_selection};
 #[cfg_attr(test, allow(unused_imports))]
 pub use pasteboard::{pasteboard_has_image, pasteboard_png};
 pub use recent_documents::sync_recent_documents;
@@ -64,6 +66,26 @@ use objc2::{class, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
+
+/// `NSRange`（`<Foundation/NSRange.h>`）：起点和长度。
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NSRange {
+    location: usize,
+    length: usize,
+}
+
+// SAFETY: `NSRange` 与 `<Foundation/NSRange.h>` 的声明布局相同：两个 `NSUInteger`。
+unsafe impl objc2::encode::Encode for NSRange {
+    const ENCODING: objc2::encode::Encoding =
+        objc2::encode::Encoding::Struct("_NSRange", &[usize::ENCODING, usize::ENCODING]);
+}
+
+// SAFETY: 指向 `NSRange` 的指针按指针编码。
+unsafe impl objc2::encode::RefEncode for NSRange {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&<Self as objc2::encode::Encode>::ENCODING);
+}
 
 /// 返回 `winit` 窗口的内容视图（`NSView`），不是 `AppKit` 窗口时返回 `None`。
 fn ns_view(window: &Window) -> Option<&AnyObject> {

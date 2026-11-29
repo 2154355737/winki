@@ -1,8 +1,9 @@
 //! PDF 预览的绘制：各页从上到下居中排列，按显示宽度渲染，位图与物理像素一一对应。
 //!
-//! 页面的位置由 `PdfPreview::lay_out` 排出；只请求视口内和视口上下各半屏范围内的页（见
-//! `App::request_pdf_pages`），尚未渲染的页显示白色底，渲染失败的页在页面中央显示原因。缩放后
-//! 新尺寸的位图渲染完成之前，先把旧位图缩放显示。左侧是缩略图栏，右下角是自动隐藏的工具栏。
+//! 页面的位置由 `PdfPreview::lay_out` 排出；只请求视口内和视口上下各半屏范围内的页，离视口中线近的
+//! 先渲染（见 `App::request_pdf_pages`）。尚未渲染的页有缩略图时先放大显示缩略图，否则显示白色底；
+//! 渲染失败的页在页面中央显示原因。缩放后新尺寸的位图渲染完成之前，先把旧位图缩放显示。左侧是
+//! 缩略图栏，右下角是自动隐藏的工具栏。
 
 use cpui_render::{Font, Frame, Rect};
 
@@ -59,6 +60,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         body.h / 2.0
     };
 
+    // 要渲染的页和它离视口中线的距离（逻辑像素，页面跨过中线时为 0）：停下滚动时先渲染看得见的
+    // 页，视口外预取的页随后。
+    let middle = body.y + body.h / 2.0;
     let mut wanted = Vec::new();
     let mut current = 0;
     for (i, rect) in rects.iter().enumerate() {
@@ -69,7 +73,8 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         let px = |v: f32| (v * scale).round().max(1.0) as u32;
         // 请求的是最终倍数下的大小；缩放过渡期间本帧显示的大小与它不同。
         let (w, h) = (px(rect.w * ratio), px(rect.h * ratio));
-        wanted.push((i, w, h));
+        let distance = (top - middle).max(middle - (top + rect.h)).max(0.0);
+        wanted.push((distance, (i, w, h)));
         if top <= body.y + body.h / 2.0 {
             current = i;
         }
@@ -96,10 +101,15 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
             None => {
                 if let Some(reason) = app.preview.pdf.failed.get(&(i, w)) {
                     draw_failure(app, frame, page.intersect(body), reason);
+                } else if let Some(thumb) = app.preview.pdf.thumbs.get(&i) {
+                    // 缩略图栏已有这一页：渲染完成前先放大显示，不显示白色底。
+                    frame.pixels_scaled(page, thumb.width, thumb.height, &thumb.rgba, body);
                 }
             }
         }
     }
+    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let wanted: Vec<(usize, u32, u32)> = wanted.into_iter().map(|(_, page)| page).collect();
     let thumbs = if shown > 0.0 {
         let strip = Rect::new(body.x - STRIP_WIDTH, area.y, STRIP_WIDTH, area.h);
         let visible = Rect::new(area.x, area.y, shown, area.h);

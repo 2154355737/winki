@@ -426,6 +426,7 @@ impl App {
         self.place_terminal_return();
         self.place_preview_button();
         self.place_browser_button();
+        self.place_run_button();
         self.place_split();
         self.place_merge_panes();
         self.place_minimap();
@@ -479,24 +480,34 @@ impl App {
     /// 当前文件是网页（`App::browser_page`）时，在标签栏右端留出「在浏览器中打开」按钮，标签栏
     /// 让出该处；出现、消失的动画同预览切换。
     fn place_browser_button(&mut self) {
-        let share = self
-            .motion
-            .module_fx
-            .browser
-            .share(self.browser_page().is_some());
+        let fx = &self.motion.module_fx;
+        let share = fx.browser.share(self.browser_page().is_some());
+        self.layout.browser = self.take_tab_button(share);
+    }
+
+    /// 当前文件能在终端中运行（`App::may_run_active_file`）时，在标签栏右端留出「运行当前文件」
+    /// 按钮，标签栏让出该处；出现、消失的动画同预览切换。
+    fn place_run_button(&mut self) {
+        let fx = &self.motion.module_fx;
+        let share = fx.run_file.share(self.may_run_active_file());
+        self.layout.run_file = self.take_tab_button(share);
+    }
+
+    /// 在标签栏右端按出现的比例 `share`（0 到 1）留出一个按钮，标签栏让出该处，返回按钮的位置；
+    /// 按钮不显示或标签栏过窄时返回空矩形。
+    fn take_tab_button(&mut self, share: f32) -> Rect {
         let l = &mut self.layout;
-        l.browser = Rect::default();
         if share <= 0.0 || l.tabs.w < BUTTON * 4.0 {
-            return;
+            return Rect::default();
         }
         let (tabs, w) = (l.tabs, BUTTON * share);
-        l.browser = Rect::new(
+        l.tabs.w -= (BUTTON + TAB_GAP) * share;
+        Rect::new(
             tabs.right() - w,
             tabs.y + (tabs.h - BUTTON) / 2.0,
             w,
             BUTTON,
-        );
-        l.tabs.w -= (BUTTON + TAB_GAP) * share;
+        )
     }
 
     /// 分栏预览中间的分隔线是否正被悬停或拖动。
@@ -871,6 +882,10 @@ impl App {
         // 因此不能直接置 `dirty`，否则绘制频率会远高于刷新率。
         self.schedule_frame(started);
         self.update_ime_area();
+        #[cfg(target_os = "macos")]
+        self.publish_selection();
+        #[cfg(target_os = "linux")]
+        self.share_primary_selection();
         self.after_terminal_frame();
         self.frame.presented += 1;
 
@@ -1035,6 +1050,12 @@ pub struct WindowState {
     /// 关闭时窗口处于全屏：退出全屏完成后再隐藏（见 `App::hide_window`）。
     #[cfg(target_os = "macos")]
     pub(in crate::app) hide_after_fullscreen: bool,
+    /// 已公开给辅助功能接口的选区（见 `App::publish_selection`）；尚未公开或已撤下时为 `None`。
+    #[cfg(target_os = "macos")]
+    pub(in crate::app) published: Option<crate::app::selected::Picked>,
+    /// 最近一次写入 PRIMARY 选区的选区（见 `App::share_primary_selection`）；尚未写入时为 `None`。
+    #[cfg(any(target_os = "linux", test))]
+    pub(in crate::app) primary: Option<crate::app::selected::Picked>,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     #[cfg(windows)]
     pub(in crate::app) cloaked: bool,
@@ -1056,6 +1077,10 @@ impl Default for WindowState {
             minimized: false,
             #[cfg(target_os = "macos")]
             hide_after_fullscreen: false,
+            #[cfg(target_os = "macos")]
+            published: None,
+            #[cfg(any(target_os = "linux", test))]
+            primary: None,
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
