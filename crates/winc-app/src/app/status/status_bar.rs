@@ -26,6 +26,8 @@ pub enum StatusItem {
     Encoding,
     /// 文档的语言：手动改用别的语言（没保存过的文件选了语言才能格式化），或按文件名重新识别。
     Language,
+    /// 当前文档的语言服务器状态及菜单。
+    Lsp,
     /// 当前的仓库或工作树（有多个位置时才有）：点击弹出系统菜单切换。
     Worktree,
     /// Git 的当前分支：点击弹出系统菜单切换。
@@ -102,6 +104,7 @@ impl App {
             (StatusItem::LineEnding, Some(id)) => MenuTarget::LineEnding(id),
             (StatusItem::Encoding, Some(id)) => MenuTarget::Encoding(id),
             (StatusItem::Language, Some(id)) => MenuTarget::Language(id),
+            (StatusItem::Lsp, Some(id)) => MenuTarget::Lsp(id),
             (StatusItem::ReadOnly, Some(id)) => MenuTarget::ReadOnly(id),
             (
                 StatusItem::Position
@@ -243,6 +246,7 @@ impl App {
         match doc.finish_reopen_with_encoding(read) {
             Ok(true) => {
                 let damaged = doc.encoding == Encoding::Lossy;
+                self.sync_lsp_documents();
                 if self.editor.active().is_some_and(|d| d.id == id) {
                     self.caches.sticky_cache = None;
                     self.relayout();

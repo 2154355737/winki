@@ -518,6 +518,17 @@ impl App {
             }
             ToggleMinimap => self.settings_toggle(crate::layout::Setting::Minimap),
             // 差异标签里在两侧的改动之间跳；普通文件里在行号栏标出的改动之间跳。
+            StartLanguageServer | StopLanguageServer | RestartLanguageServer => {
+                let Some(id) = self.editor.active().map(|doc| doc.id) else {
+                    return false;
+                };
+                let command = match action {
+                    StartLanguageServer => crate::app::MenuCommand::LspStart,
+                    StopLanguageServer => crate::app::MenuCommand::LspStop,
+                    _ => crate::app::MenuCommand::LspRestart,
+                };
+                self.run_lsp_command(command, id);
+            }
             NextDifference | PreviousDifference => {
                 let forward = action == NextDifference;
                 if self.combined_active() {

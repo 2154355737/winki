@@ -12,6 +12,7 @@ pub(crate) mod git;
 pub(crate) mod hits;
 mod input;
 mod lifecycle;
+pub(crate) mod lsp;
 pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
@@ -143,6 +144,11 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// 语言服务器有事件等待本窗口处理。
+    Lsp(u64),
+    /// 后台完成服务器查找、项目估算或进程采样。
+    LspTask(Box<lsp::Background>),
+
     /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
     Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
@@ -700,6 +706,7 @@ impl Hover {
                         | StatusItem::GitPanel
                         | StatusItem::Remote
                         | StatusItem::Notices
+                        | StatusItem::Lsp
                         | StatusItem::Settings
                 )
                 | Hover::StatusMessage
@@ -1054,6 +1061,8 @@ pub struct App {
     // 编辑器、配置和历史
     /// 打开的文档、工作区、光标和选区。
     pub editor: Editor,
+    /// 本窗口的语言服务器和文档同步状态。
+    pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。

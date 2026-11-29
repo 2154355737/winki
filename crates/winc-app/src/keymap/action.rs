@@ -296,6 +296,12 @@ pub enum Action {
     ToggleReadOnly,
     /// 把窗口里的全部标签设为只读或恢复。
     ToggleReadOnlyAll,
+    /// 启动当前文档的语言服务器。
+    StartLanguageServer,
+    /// 停止当前文档的语言服务器。
+    StopLanguageServer,
+    /// 重启当前文档的语言服务器。
+    RestartLanguageServer,
     NextDifference,
     PreviousDifference,
     /// 差异里的下一个文件。
@@ -717,6 +723,9 @@ impl Action {
             ToggleLineNumbers => t!("cmd-toggle-line-numbers"),
             ToggleStatusBar => t!("cmd-toggle-status-bar"),
             ToggleWhitespace => t!("cmd-toggle-whitespace"),
+            StartLanguageServer => t!("lsp-start"),
+            StopLanguageServer => t!("lsp-stop"),
+            RestartLanguageServer => t!("lsp-restart"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
@@ -1010,6 +1019,9 @@ impl Action {
             | TogglePreview
             | ToggleReadOnly
             | ToggleReadOnlyAll
+            | StartLanguageServer
+            | StopLanguageServer
+            | RestartLanguageServer
             | NextDifference
             | PreviousDifference
             | NextDiffFile

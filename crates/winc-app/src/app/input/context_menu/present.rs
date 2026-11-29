@@ -532,6 +532,11 @@ impl App {
                 if self.link_at_caret().is_some() {
                     menu.insert(0, MenuEntry::Item(MenuCommand::OpenLink, true));
                 }
+                let lsp = self.lsp_menu(*id, false);
+                if !lsp.is_empty() {
+                    menu.push(MenuEntry::Separator);
+                    menu.extend(lsp);
+                }
                 // Git 模块开着、文件在仓库里：最后是所选代码的历史和「逐行追溯」开关。
                 if doc.path.as_deref().is_some_and(|p| self.in_repo(p)) {
                     let history = Action::GitSelectionHistory;
@@ -843,6 +848,7 @@ impl App {
             MenuTarget::TabList => (0..self.editor.tab_count())
                 .map(|i| MenuEntry::Item(MenuCommand::ShowTab(i), true))
                 .collect(),
+            MenuTarget::Lsp(id) => self.lsp_menu(*id, true),
             MenuTarget::LatexProblems => {
                 let rc = [
                     MenuEntry::Separator,

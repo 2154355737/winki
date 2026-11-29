@@ -778,6 +778,7 @@ impl App {
 
     /// 绘制一帧之前推进动画、滚动和预览，并重新排版。
     pub(in crate::app) fn prepare_frame(&mut self) {
+        self.track_lsp();
         self.vim_sync();
         self.settle_animations();
         self.advance_wheel_glide();

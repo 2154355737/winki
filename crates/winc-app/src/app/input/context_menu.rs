@@ -181,6 +181,14 @@ pub enum MenuCommand {
     ShowTab(usize),
     /// LaTeX 编译的错误列表：打开出错的文件并跳到那一行，参数为第几个错误。
     LatexProblem(usize),
+    /// 启动当前文档的语言服务器。
+    LspStart,
+    /// 停止当前文档的语言服务器。
+    LspStop,
+    /// 重新启动当前文档的语言服务器。
+    LspRestart,
+    /// 显示服务器日志。
+    LspLog,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -668,6 +676,10 @@ impl MenuCommand {
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
+            MenuCommand::LspStart => t!("lsp-start"),
+            MenuCommand::LspStop => t!("lsp-stop"),
+            MenuCommand::LspRestart => t!("lsp-restart"),
+            MenuCommand::LspLog => t!("lsp-log"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
@@ -1167,6 +1179,8 @@ pub enum MenuTarget {
     NewTab,
     /// LaTeX 预览右上角的错误数弹出的错误列表。
     LatexProblems,
+    /// 状态栏中的语言服务器菜单。
+    Lsp(DocumentId),
     /// 终端面板标签栏上的运行配置列表。
     RunConfigs,
     /// 终端面板标签栏上可选的 shell。

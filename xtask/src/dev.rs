@@ -37,6 +37,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "winc-core",
             "winc-editor",
             "winc-emoji",
+            "winc-lsp",
             "winc-i18n",
             "winc-preview",
             "winc-pty",

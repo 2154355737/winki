@@ -503,6 +503,8 @@ impl App {
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
             UserEvent::Definitions => self.poll_definitions(),
+            UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
+            UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::FilesChanged => self.files_changed(),
             UserEvent::GitQuestion => self.poll_git_questions(),
             UserEvent::RemoteQuestion => self.poll_remote_questions(),

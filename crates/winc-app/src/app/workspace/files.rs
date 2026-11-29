@@ -376,6 +376,7 @@ impl App {
     /// `⌘P` 的文件表只更新 `from` 和 `to` 这两项；全局搜索结果重新搜索。
     pub(in crate::app) fn paths_moved(&mut self, from: &Path, to: &Path) {
         self.editor.moved(from, to);
+        self.lsp_documents_changed();
         let relocate = |path: &mut PathBuf| {
             if let Ok(rest) = path.strip_prefix(from) {
                 *path = if rest.as_os_str().is_empty() {
@@ -1076,6 +1077,7 @@ impl App {
                 }
                 self.blame_saved(id);
                 self.latex_saved(id);
+                self.lsp_saved(id);
                 self.run_file_saved(id);
                 if saved_as {
                     if let Some((other, _)) = other {

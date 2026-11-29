@@ -7,7 +7,7 @@ fn right_clicking_the_text_offers_format_cut_copy_paste() {
     use MenuCommand::{
         AddBookmark, CompareSelectionWithClipboard, CompareWithClipboard, CompareWithSaved, Copy,
         CopyReference, Cut, FindReferences, Fix, Format, FormatSelection, GoToDefinition,
-        ListBookmarks, Paste, RemoveBookmark,
+        ListBookmarks, LspRestart, LspStart, LspStop, Paste, RemoveBookmark,
     };
 
     let dir = search_folder("editor-menu");
@@ -50,7 +50,10 @@ fn right_clicking_the_text_offers_format_cut_copy_paste() {
             (Cut, true),
             (Copy, true),
             (Paste, true),
-            (CopyReference, true)
+            (CopyReference, true),
+            (LspStart, true),
+            (LspStop, false),
+            (LspRestart, false),
         ]
     );
     assert_eq!(selection(&app), (20, 26));

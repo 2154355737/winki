@@ -612,7 +612,9 @@ impl Winc {
         if self.windows.iter().all(|slot| slot.app.window.hidden) {
             return;
         }
-        self.windows.retain(|slot| !slot.app.window.hidden);
+        // 隐藏的窗口继续接收关闭握手的结果，直至子进程回收。
+        self.windows
+            .retain(|slot| !slot.app.window.hidden || slot.app.lsp_running());
     }
 
     /// 推进退出流程：有窗口请求退出（⌘Q，`Closing::quit_requested`）时逐个请求其他窗口退出，
@@ -682,7 +684,10 @@ impl Winc {
                     slot.is_some_and(|slot| slot.app.unsaved_on_quit() != *unsaved)
                 });
                 let Some(edited) = edited else {
-                    return true;
+                    for slot in &mut self.windows {
+                        slot.app.stop_all_lsp();
+                    }
+                    return self.windows.iter().all(|slot| !slot.app.lsp_running());
                 };
                 let (key, _) = quitting.agreed.remove(edited);
                 if let Some(slot) = self.windows.iter_mut().find(|slot| slot.key == key) {

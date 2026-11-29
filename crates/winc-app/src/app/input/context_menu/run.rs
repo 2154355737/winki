@@ -519,6 +519,9 @@ impl App {
                     self.activate_tab(i);
                 }
             }
+            MenuTarget::Lsp(id) => {
+                self.run_lsp_command(command, id);
+            }
             MenuTarget::LatexProblems => match command {
                 MenuCommand::LatexProblem(i) => self.show_latex_problem(i),
                 MenuCommand::LatexRunRc => self.ask_skipped_latex_rc(),
@@ -677,6 +680,9 @@ impl App {
     }
 
     fn run_editor_command(&mut self, command: MenuCommand, id: DocumentId) {
+        if self.run_lsp_command(command, id) {
+            return;
+        }
         if self.editor.active().map(|d| d.id) != Some(id) {
             return;
         }

@@ -51,6 +51,7 @@ const DOCUMENT: &[StatusKey] = &[
     StatusKey::Encoding,
     StatusKey::Indent,
     StatusKey::Language,
+    StatusKey::Lsp,
 ];
 
 /// 图片预览组的项，按从左到右的顺序。
@@ -601,6 +602,9 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
             (StatusKey::Position, position, Some(StatusItem::Position)),
             (StatusKey::Encoding, hex, Some(StatusItem::Encoding)),
         ];
+    }
+    if let Some(label) = app.lsp_status() {
+        items.push((StatusKey::Lsp, label, Some(StatusItem::Lsp)));
     }
     draw_group(
         frame,
