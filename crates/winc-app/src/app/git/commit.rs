@@ -268,8 +268,10 @@ pub(crate) struct CommitRows {
     /// 各组、各目录下面的文件（`Status::entries` 的下标）：一组、一个目录（收起的也算）下面的
     /// 文件在这里连成一段，它里面的目录是其中的一小段。
     members: Vec<usize>,
-    /// 每个文件在各组中可见的行号，按状态下标索引。
-    file_rows: HashMap<usize, [Option<usize>; CommitGroup::COUNT]>,
+    /// 各组标题行的行号和组，按行的顺序。
+    heads: Vec<(usize, CommitGroup)>,
+    /// 每个文件在各组里的行号，按 `Status::entries` 的下标排；所在的组或目录收起时为 `None`。
+    file_rows: Vec<[Option<usize>; CommitGroup::COUNT]>,
     /// 每组的文件在 `members` 里的那一段（下标是 `CommitGroup as usize`）。
     groups: [Range<usize>; CommitGroup::COUNT],
     /// 列表里每个目录行的文件在 `members` 里的那一段：下标同上，键是相对仓库根目录的目录。
@@ -295,10 +297,11 @@ impl CommitRows {
 
     /// 返回第 `row` 行所在的组：该行或它之前最近的组标题行；没有这一行时为 `None`。
     pub fn group_of(&self, row: usize) -> Option<CommitGroup> {
-        self.rows.get(..=row)?.iter().rev().find_map(|r| match r {
-            CommitRow::Group(group) => Some(*group),
-            _ => None,
-        })
+        if row >= self.rows.len() {
+            return None;
+        }
+        let at = self.heads.partition_point(|&(head, _)| head <= row);
+        at.checked_sub(1).map(|i| self.heads[i].1)
     }
 
     /// 组 `group` 里的文件（`Status::entries` 的下标）。
@@ -339,11 +342,20 @@ impl CommitRows {
             .or_insert_with(compute)
     }
 
+    /// 排组 `group` 的标题行。
+    fn push_group(&mut self, group: CommitGroup) {
+        self.heads.push((self.rows.len(), group));
+        self.rows.push(CommitRow::Group(group));
+    }
+
     /// 排下一层已经排好序的文件 `files`（下标、相对路径）：每个一行，深 `depth` 层。
     fn push_files(&mut self, files: &[(usize, &Path)], group: CommitGroup, depth: usize) {
         self.members.extend(files.iter().map(|&(index, _)| index));
         for &(index, _) in files {
-            self.file_rows.entry(index).or_default()[group.index()] = Some(self.rows.len());
+            if self.file_rows.len() <= index {
+                self.file_rows.resize(index + 1, [None; CommitGroup::COUNT]);
+            }
+            self.file_rows[index][group.index()] = Some(self.rows.len());
             self.rows.push(CommitRow::File { index, depth });
         }
     }

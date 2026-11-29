@@ -867,3 +867,58 @@ fn a_partly_staged_files_changes_row_keeps_its_own_hover_and_selection() {
     assert_eq!(pixel(&app, at(rows[0])), staged_background);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn command_clicking_the_other_row_of_a_partly_staged_file_moves_the_selection() {
+    let Some((mut app, root)) = git_app("git-staging-command-click", false) else {
+        return;
+    };
+    let file = root.join("notes.txt");
+    let other = root.join("src/main.rs");
+    std::fs::write(&file, "staged\n").unwrap();
+    std::fs::write(&other, "fn main() {}\n// changed\n").unwrap();
+    app.git_refresh();
+    app.stage_paths(std::slice::from_ref(&file), true);
+    std::fs::write(&file, "staged\nunstaged\n").unwrap();
+    app.git_refresh();
+    app.git.commit.set_staging(true);
+    app.git.commit.set_flat(true);
+    app.run_action(Action::ShowCommit);
+    paint(&mut app);
+    let index = (app.git.status.as_ref().unwrap().entries.iter())
+        .position(|e| e.path == file)
+        .unwrap();
+    let mut rows: Vec<_> = (app.hits.commit.iter())
+        .filter_map(|&(r, t)| (t == CommitTarget::File(index)).then_some(r))
+        .collect();
+    rows.sort_by(|a, b| a.y.total_cmp(&b.y));
+    rows.dedup_by(|a, b| a.y == b.y);
+    let [staged, changes] = rows[..] else {
+        panic!("expected two file rows: {rows:?}");
+    };
+    let at = |r: Rect| (r.x + 12.0, r.y + r.h / 2.0);
+    let selected = |app: &App, r: Rect| near(pixel(app, at(r)), app.palette.selected);
+    let command_click = |app: &mut App, r: Rect| {
+        app.pointer.modifiers = command_modifiers();
+        app.pointer.last_click = None;
+        click(app, at(r));
+        app.pointer.modifiers = Default::default();
+        paint(app);
+    };
+
+    // 选中暂存的那一行后 ⌘ 单击更改的那一行：文件仍在选区里，选中移到更改的那一行。
+    click(&mut app, at(staged));
+    paint(&mut app);
+    assert!(selected(&app, staged));
+    command_click(&mut app, changes);
+    assert!(app.commit_is_selected(&file));
+    assert!(selected(&app, changes));
+    assert!(!selected(&app, staged));
+
+    // 再次 ⌘ 单击显示为选中的那一行：移出选区。
+    command_click(&mut app, changes);
+    assert!(!app.commit_is_selected(&file));
+    assert!(!selected(&app, changes));
+    assert!(!selected(&app, staged));
+    let _ = std::fs::remove_dir_all(root);
+}

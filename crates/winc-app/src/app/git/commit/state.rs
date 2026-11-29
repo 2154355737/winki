@@ -352,7 +352,7 @@ impl CommitState {
             if files.is_empty() {
                 continue;
             }
-            out.rows.push(CommitRow::Group(group));
+            out.push_group(group);
             let start = out.members.len();
             if self.collapsed[group.index()] {
                 out.members.extend(files.iter().map(|&(index, _)| index));

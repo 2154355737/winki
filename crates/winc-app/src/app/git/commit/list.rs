@@ -5,10 +5,9 @@ use crate::app::ScrollTarget;
 use crate::app::git::DiffKind;
 use crate::layout::drawn_scroll;
 
-/// 改动列表中悬停行的文件名溢出信息。
+/// 改动列表中鼠标停着的那一行写全名时的溢出信息。
 ///
-/// 名称放不下时，悬停行身会显示全名，隐藏按钮、状态字母和增删行数。超出侧栏的部分绘制在编辑区
-/// 之上。
+/// 名字放不下时写全名，隐藏行尾的按钮、状态字母和增删行数；超出侧栏的部分绘制在编辑区之上。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct CommitOverflow {
     /// 列表里的第几行（[`App::commit_rows`] 的下标）。
@@ -24,7 +23,7 @@ pub(crate) struct CommitOverflow {
 impl CommitRows {
     /// 返回文件在首选组中的可见行，该组不可见时取第一行。
     fn file_row(&self, index: usize, preferred: Option<CommitGroup>) -> Option<usize> {
-        let rows = self.file_rows.get(&index)?;
+        let rows = self.file_rows.get(index)?;
         preferred
             .and_then(|group| rows[group.index()])
             .or_else(|| rows.iter().flatten().copied().min())
@@ -115,6 +114,7 @@ impl App {
             .map(|group| (path.to_path_buf(), group));
     }
 
+    /// 文件 `path` 显示为选中时所在的组：当前行是它时取当前行的组，否则取选区里记下的组。
     fn commit_preferred_group(&self, path: &Path) -> Option<CommitGroup> {
         let commit = &self.git.commit;
         commit
@@ -325,6 +325,17 @@ impl App {
                 .is_some()
     }
 
+    /// 文件 `path` 显示为选中的那一行；不在选区里或看不见时为 `None`。
+    fn commit_selected_row(&self, path: &Path) -> Option<usize> {
+        if !self.commit_is_selected(path) {
+            return None;
+        }
+        let index = (self.git.status.as_ref()?.entries.iter()).position(|e| e.path == path)?;
+        self.commit_rows()
+            .file_row(index, self.commit_preferred_group(path))
+    }
+
+    /// 开始多选：原来只选中一个文件时，先把它连同所在的组放进选区。
     fn begin_commit_multi_selection(&mut self) {
         if self.git.commit.marked.is_empty()
             && let Some(current) = self.git.commit.selected.clone()
@@ -335,12 +346,16 @@ impl App {
     }
 
     /// 把 `path` 加入或移出选区（⌘ 单击），记下点击的文件所在的组。
+    ///
+    /// 部分暂存的文件有两行：点的不是显示为选中的那一行时，选中移到点的这一行，不移出选区。
     pub(super) fn toggle_commit_selected(&mut self, path: PathBuf, row: Option<usize>) {
         self.begin_commit_multi_selection();
+        let shown = self.commit_selected_row(&path);
+        let moved = row.is_some() && shown.is_some() && shown != row;
         self.set_commit_cursor(&path, row);
         let group = self.commit_preferred_group(&path);
         let commit = &mut self.git.commit;
-        if commit.marked.remove(&path).is_none() {
+        if moved || commit.marked.remove(&path).is_none() {
             commit.marked.insert(path.clone(), group);
         }
         commit.selected = Some(path.clone());

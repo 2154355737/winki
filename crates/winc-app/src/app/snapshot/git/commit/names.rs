@@ -408,7 +408,7 @@ fn hovering_a_long_change_name_shows_it_in_full_without_buttons() {
     // 未悬停时名称截短，没有伸出的部分。
     assert!(app.git.commit.overflow.is_none());
 
-    // 悬停行身时全名伸出侧栏，行尾按钮隐藏。
+    // 鼠标停在名字上时全名伸出侧栏，行尾按钮隐藏。
     app.on_mouse_move(list.x + 120.0, y);
     paint(&mut app);
     let overflow = app.git.commit.overflow.expect("long name spills");
@@ -524,7 +524,7 @@ fn a_long_change_name_slides_out_and_back_like_the_file_tree() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 名称在侧栏内放得下但会占用按钮位置时，悬停行身只隐藏按钮，名称宽度不变。
+/// 名字在侧栏内放得下但会占用按钮位置时，鼠标停在名字上只隐藏按钮，名字宽度不变。
 /// 原先已截断的名称仍从截断处展开。
 #[test]
 fn names_that_only_make_room_for_buttons_keep_their_width_on_hover() {

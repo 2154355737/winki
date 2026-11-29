@@ -107,7 +107,7 @@ fn staging_under_a_stationary_pointer_keeps_the_next_plus_at_home() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// 长文件名和目录名在行身悬停时展开，移到加号的原位时立即收起。
+/// 长文件名和目录名在鼠标停在名字上时展开，移到加号的原位时立即收起。
 #[test]
 fn long_file_and_directory_names_collapse_at_the_home_plus() {
     let Some((mut app, root)) = git_app("git-home-plus-long-names", false) else {

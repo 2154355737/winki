@@ -56,7 +56,7 @@ pub(in crate::view) fn commit_overflow(app: &App, frame: &mut Frame<'_>) -> Opti
     let text_end = match row_actions(app, &rows, row) {
         Some(targets) => {
             let home = actions_home(band, targets.len(), 0.0);
-            // 按钮原位以鼠标坐标判断，上一帧的命中目标可能仍是行身。
+            // 按钮原位按鼠标坐标判断：命中区域是上一帧的，鼠标可能刚从名字移过来。
             if (0..home.count).any(|i| home.rect(i).contains(mouse_x, mouse_y)) {
                 return None;
             }
