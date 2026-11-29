@@ -21,6 +21,7 @@ mod pdf_places;
 mod reading;
 mod split_position;
 mod tables;
+mod vim;
 mod writing;
 
 /// 覆盖常用 Markdown 写法的 README 样本。

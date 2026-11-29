@@ -469,6 +469,8 @@ impl App {
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
+            // Vim 的历史与大写标记随之写入状态文件，进程意外中止时不丢失本次运行的内容。
+            self.vim_persist();
             self.drop_drags();
         }
 

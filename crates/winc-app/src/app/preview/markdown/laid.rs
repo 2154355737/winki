@@ -924,6 +924,12 @@ impl Laid {
         interpolate(&self.sync_points(total), y, true)
     }
 
+    /// 返回离 [`Laid::caret_point`] 坐标中的点 `(x, y)` 最近的字在原文中的位置（字节偏移）。
+    pub(crate) fn source_near(&self, x: f32, y: f32) -> Option<usize> {
+        let hit = hit_in(self, x, y - self.pad)?;
+        Some(self.ranges.get(hit.block)?.start + hit.source.unwrap_or(0))
+    }
+
     /// 原文第 `source` 个字节在预览上的位置（见 [`point_of`]），按上一次的结果缓存。
     pub(crate) fn caret_point(&self, source: usize) -> Option<Point> {
         if let Some((at, point)) = self.caret.get()
@@ -1076,7 +1082,11 @@ pub(crate) fn table_cell(
 pub(crate) fn hit(app: &App, x: f32, y: f32) -> Option<Hit> {
     let laid = app.preview.markdown.layout.as_ref()?;
     let origin = app.preview.markdown.area.y + laid.pad - app.preview.markdown.scroll();
-    let (x, y) = (x - laid.left, y - origin);
+    hit_in(laid, x - laid.left, y - origin)
+}
+
+/// 返回预览内容中 `(x, y)` 处最近的字（`x` 相对 [`Laid::left`]，`y` 相对内容顶部的留白之下）。
+fn hit_in(laid: &Laid, x: f32, y: f32) -> Option<Hit> {
     let mut best: Option<((f32, f32), Hit)> = None;
     // 只看鼠标所在的块和上下各一块。
     let i = laid.tops.partition_point(|&t| t <= y).saturating_sub(1);
