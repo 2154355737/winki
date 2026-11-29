@@ -319,6 +319,7 @@ const EDITOR: &[Field] = &[
             Some(Json::String(value.to_owned()))
         },
     },
+    bool_field!("cursorBlinking", cursor_blinking),
     bool_field!("diffInline", diff_inline),
     bool_field!("diffCollapseUnchanged", diff_collapse_unchanged),
     bool_field!("lineNumbers", line_numbers),
