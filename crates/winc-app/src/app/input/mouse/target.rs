@@ -646,7 +646,9 @@ impl App {
         if let Some(hunk) = self.change_mark_at(x, y) {
             return Target::ChangeMark(hunk);
         }
-        if let Some(line) = hit(&self.hits.http_runs, x, y) {
+        if self.line_numbers_shown()
+            && let Some(line) = hit(&self.hits.http_runs, x, y)
+        {
             return Target::HttpRun(line);
         }
         if self.editor.active.is_some()

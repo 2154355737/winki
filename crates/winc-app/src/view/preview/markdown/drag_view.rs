@@ -1,4 +1,4 @@
-//! Markdown 预览中的拖动绘制：把手、插入位置指示线、浮动卡片，以及拖动对正文绘制的影响。
+//! Markdown 预览中的拖动绘制：把手、插入位置框、浮动卡片，以及拖动对正文绘制的影响。
 
 use std::ops::Range;
 
@@ -9,8 +9,11 @@ use crate::app::preview::markdown::drag::{self, Element, ItemSlide};
 /// 浮动卡片在内容左右两侧的留白（逻辑像素，取自调参）：略大于纵向留白 [`drag::CARD_PAD_Y`]，
 /// 卡片边缘不贴着文字。
 const CARD_PAD_X: f32 = 8.0;
-/// 浮动卡片的圆角半径（逻辑像素），等于左右留白，圆角不切入内容。
-const CARD_RADIUS: f32 = CARD_PAD_X;
+/// 浮动卡片的圆角半径（逻辑像素，取自调参）：圆角在对角线方向只向内收进约 0.3 倍半径，
+/// 不切入四周留白以内的内容。
+const CARD_RADIUS: f32 = 10.0;
+/// 浮动卡片底色的不透明度（取自调参）：卡片下的正文隐约可见，显出卡片浮在正文之上。
+const CARD_ALPHA: f32 = 0.94;
 /// 刚按下时浮层和把手的不透明度（取自调参）：抬起过程中升到 1，原位置的内容不被突然盖住。
 const PRESSED_OPACITY: f32 = 0.55;
 /// 把手圆点的直径和圆点之间的间距（逻辑像素，取自调参）：两列三行的圆点放进 [`drag::HANDLE`]
@@ -19,8 +22,14 @@ const DOT: f32 = 1.8;
 const DOT_GAP: f32 = 3.0;
 /// 列表项浮层内容在上下各收进的距离（逻辑像素，取自调参）：相邻项的字形顶部不露进卡片。
 const ITEM_INSET: f32 = 2.0;
-/// 插入位置指示线左端圆点的直径（逻辑像素），约为指示线粗细的 2.5 倍，从线上能分辨出来。
-const INDICATOR_DOT: f32 = 5.0;
+/// 插入位置框的圆角半径（逻辑像素，取自调参）：框没有留白，略小于浮动卡片的圆角。
+const SLOT_RADIUS: f32 = 8.0;
+/// 浮动卡片边框和插入位置框虚线的线宽（逻辑像素，取自调参）。
+const OUTLINE: f32 = 1.25;
+/// 插入位置框虚线一个周期内线段和间隔的长度（逻辑像素，取自调参）；实际长度按整圈放下
+/// 整数个周期微调，起点与终点处的线段和间隔不变形。
+const DASH: f32 = 4.0;
+const DASH_GAP: f32 = 3.0;
 
 /// 一帧中拖动对正文绘制的影响：原位置不绘制的块、让位偏移和被拖动的列表项。
 pub(super) struct DragPaint {
@@ -124,10 +133,10 @@ pub(super) fn make_room(numbers: f32, (left, width): (f32, f32), right: f32) -> 
     (left + gutter, (width - overflow).max(1.0).floor())
 }
 
-/// 绘制指针所指单元的拖动把手，以及拖动中的插入位置指示线和浮动卡片。
+/// 绘制指针所指单元的拖动把手，以及拖动中的插入位置框和浮动卡片。
 ///
-/// 把手画在正文左侧的留白中，与单元的第一行对齐（见 [`drag::gutter`]）。插入位置指示线在
-/// 最近的边界处，换位置时滑过去；放置位置不改变顺序时不画。
+/// 把手画在正文左侧的留白中，与单元的第一行对齐（见 [`drag::gutter`]）。插入位置框填在兄弟
+/// 单元让出的空位中（见 [`drag::BlockDrag::slot`]）；放置位置不改变顺序时不画。
 pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let p = app.palette;
     let (mx, my) = app.mouse();
@@ -159,15 +168,18 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
     };
     let origin = area.y + laid.pad - drawn_scroll(md.scroll());
     let lifted = drag.lifted();
-    // 先画指示线，浮层盖住中间一段，两侧露出的线仍指出落点；抬起时淡入。
-    if drag.indicator.is_some() {
-        let y = (origin + drag.boundary()).round();
-        let (line, dot) = (drag::INDICATOR, INDICATOR_DOT);
+    // 先画插入位置框，浮动卡片经过时盖在框上；抬起时淡入。
+    let (y, height) = drag.slot();
+    if drag.effective && height >= 1.0 {
+        let slot = Rect::new(
+            laid.left,
+            (origin + y).round(),
+            laid.width(),
+            height.round(),
+        );
         frame.with_opacity(lifted, |frame| {
-            let bar = Rect::new(laid.left, y - line / 2.0, laid.width(), line);
-            frame.rect_clipped(bar, line / 2.0, p.accent, area);
-            let end = Rect::new(laid.left - dot, y - dot / 2.0, dot, dot);
-            frame.rect_clipped(end, dot / 2.0, p.accent, area);
+            frame.rect_clipped(slot, SLOT_RADIUS, p.accent.alpha(0.055), area);
+            dashed_frame(frame, slot, SLOT_RADIUS, p.accent.alpha(0.65), area);
         });
     }
     let top = drag.card_top(area, my);
@@ -213,7 +225,7 @@ struct CardView {
     item: bool,
 }
 
-/// 绘制浮动卡片：阴影、边框、底色、左侧强调条和内容。
+/// 绘制浮动卡片：阴影、边框、底色和内容。
 fn draw_drag_card(
     frame: &mut Frame<'_>,
     p: &Palette,
@@ -229,12 +241,8 @@ fn draw_drag_card(
         view.width + pad_x * 2.0,
         view.height + pad_y * 2.0,
     );
-    frame.shadow(card, CARD_RADIUS, 14.0, 4.0, p.shadow.alpha(0.22), None);
-    let border = card.inset(-1.0, -1.0);
-    frame.rect_clipped(border, CARD_RADIUS + 1.0, p.border.alpha(0.8), area);
-    frame.rect_clipped(card, CARD_RADIUS, p.editor_bg, area);
-    let accent = Rect::new(card.x, card.y + pad_y, 2.0, (card.h - pad_y * 2.0).max(0.0));
-    frame.rect_clipped(accent, 1.0, p.accent.alpha(0.55), area);
+    frame.shadow(card, CARD_RADIUS, 24.0, 8.0, p.shadow.alpha(0.24), None);
+    frame.rect_clipped(card, CARD_RADIUS, p.editor_bg.alpha(CARD_ALPHA), area);
     let Some(entry) = laid.blocks.get(view.block) else {
         return;
     };
@@ -248,6 +256,8 @@ fn draw_drag_card(
     );
     let origin = (view.left, view.top - view.offset);
     draw_card_items(frame, p, &md.images, &entry.block.items, origin, content);
+    let outline = Stroke::rounded_rect(card, CARD_RADIUS.min(card.h / 2.0));
+    frame.stroke(&outline, OUTLINE, p.accent.alpha(0.45), area);
 }
 
 /// 以 `(left, top)` 为块的左上角绘制浮动卡片中的 `items`，裁剪到 `clip`。
@@ -316,6 +326,62 @@ fn draw_card_items(
             Item::Check { rect, checked, .. } => draw_check(frame, p, at(rect), *checked, clip),
             _ => {}
         }
+    }
+}
+
+/// 沿 `rect` 的圆角边框画一圈虚线，所有线段一次提交。
+///
+/// 线段两端是圆头，画出的长度扣除线宽，看到的线段和间隔接近 [`DASH`]、[`DASH_GAP`]。
+fn dashed_frame(frame: &mut Frame<'_>, rect: Rect, radius: f32, color: Color, clip: Rect) {
+    let radius = radius.min(rect.w / 2.0).min(rect.h / 2.0).max(0.0);
+    let sides = Stroke::rounded_rect(rect, radius);
+    let lengths = sides.map(stroke_length);
+    let total: f32 = lengths.iter().sum();
+    let period = total / (total / (DASH + DASH_GAP)).round().max(1.0);
+    let dash = period * DASH / (DASH + DASH_GAP) - OUTLINE;
+    let mut dashes = Vec::new();
+    // 每条边与各线段重叠的部分各画一段；跨过边与圆角交界的线段分两段画，圆头相接。
+    let mut start = 0.0;
+    for (side, length) in sides.into_iter().zip(lengths) {
+        let end = start + length;
+        let mut at = (start / period).floor() * period;
+        while length > 0.0 && at < end {
+            let (from, to) = (at.max(start), (at + dash).min(end));
+            if to > from {
+                dashes.extend(stroke_part(
+                    side,
+                    (from - start) / length,
+                    (to - start) / length,
+                ));
+            }
+            at += period;
+        }
+        start = end;
+    }
+    frame.stroke(&dashes, OUTLINE, color, clip);
+}
+
+/// 返回直线段或圆弧的长度（逻辑像素）；其他图形返回 0。
+fn stroke_length(stroke: Stroke) -> f32 {
+    match stroke {
+        Stroke::Line(x0, y0, x1, y1) => (x1 - x0).hypot(y1 - y0),
+        Stroke::Arc(_, _, r, from, to) => r * (to - from),
+        _ => 0.0,
+    }
+}
+
+/// 返回直线段或圆弧上从比例 `from` 到 `to`（0 到 1）的一段；其他图形返回 `None`。
+fn stroke_part(stroke: Stroke, from: f32, to: f32) -> Option<Stroke> {
+    let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    match stroke {
+        Stroke::Line(x0, y0, x1, y1) => Some(Stroke::Line(
+            lerp(x0, x1, from),
+            lerp(y0, y1, from),
+            lerp(x0, x1, to),
+            lerp(y0, y1, to),
+        )),
+        Stroke::Arc(x, y, r, a, b) => Some(Stroke::Arc(x, y, r, lerp(a, b, from), lerp(a, b, to))),
+        _ => None,
     }
 }
 
