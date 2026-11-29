@@ -52,7 +52,7 @@ pub use workspace::copying::Copying;
 pub use workspace::picker::{FileIndex, IndexedFile, MAX_RESULTS as PICKER_MAX_RESULTS};
 pub use workspace::project_search::{
     FileResult, LineMatch, MAX_RESULTS, MAX_THREADS as MAX_SEARCH_THREADS, ProjectSearch, Query,
-    ReplacePreview, replace_in_document, replace_in_file,
+    ReplacePreview, Untitled, replace_in_document, replace_in_file, untitled_id, untitled_key,
 };
 pub use workspace::prompt::{MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt};
 pub use workspace::tree::{
