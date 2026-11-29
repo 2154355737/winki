@@ -26,3 +26,5 @@ lsp-enable = 启用
 lsp-not-now = 暂不启用
 lsp-memory-mb = 预计占用约 { $size } MB 内存
 lsp-memory-gb = 预计占用约 { $size } GB 内存
+lsp-next = 转到下一个问题
+lsp-previous = 转到上一个问题

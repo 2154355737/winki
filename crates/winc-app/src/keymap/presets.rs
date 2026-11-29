@@ -413,6 +413,8 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["ctrl+shift+alt+c"],
     ),
     row(HighlightWord, Editor, &["shift+cmd+f7"], &["ctrl+shift+f7"]),
+    row(NextProblem, Editor, &["f8"], &["f8"]),
+    row(PreviousProblem, Editor, &["shift+f8"], &["shift+f8"]),
     row(NextDifference, Editor, &["f7"], &["f7"]),
     row(PreviousDifference, Editor, &["shift+f7"], &["shift+f7"]),
     row(
@@ -780,6 +782,8 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(ReplaceInFiles, Global, &["shift+cmd+h"], &["ctrl+shift+h"]),
     row(NextResult, Global, &["f4"], &["f4"]),
     row(PreviousResult, Global, &["shift+f4"], &["shift+f4"]),
+    row(NextProblem, Editor, &["f8"], &["f8"]),
+    row(PreviousProblem, Editor, &["shift+f8"], &["shift+f8"]),
     row(NextDifference, Editor, &["f7", "alt+f5"], &["f7", "alt+f5"]),
     row(
         PreviousDifference,

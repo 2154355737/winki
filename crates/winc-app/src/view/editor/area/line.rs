@@ -35,6 +35,7 @@ impl Screen<'_> {
             folded_hits,
             long_hits,
             http_hits,
+            lsp_hits,
             ime_cursor,
             caret,
         } = scratch;
@@ -180,6 +181,9 @@ impl Screen<'_> {
         self.draw_whitespace(frame, &row);
         let cells = self.draw_content(frame, &row, tokens);
         self.draw_line_ending(frame, &row);
+        if self.doc.lsp_attached() {
+            self.draw_lsp_diagnostics(frame, &row, lsp_hits);
+        }
         self.draw_tail(frame, &row, cells, (folded_hits, long_hits));
         self.draw_carets(frame, &row, ime_cursor, caret);
     }
@@ -732,3 +736,60 @@ pub(in crate::view::editor) fn active_guide(
 
 #[cfg(test)]
 mod tests;
+
+impl Screen<'_> {
+    /// 只查询本行的诊断，沿当前断行和显示列绘制波浪下划线，在行号栏绘制最严重一条的问题圆点，并
+    /// 记录两者的命中区域。
+    ///
+    /// 范围为空的诊断至少绘制一笔波浪线（[`CURLY_STEP`]）。隐藏行号或本行有书签时不绘制圆点。
+    fn draw_lsp_diagnostics(
+        &self,
+        frame: &mut Frame<'_>,
+        row: &Row<'_>,
+        hits: &mut Vec<(Rect, String)>,
+    ) {
+        use winc_lsp::Severity;
+        let p = &*self.app.palette;
+        let mut gutter: Option<(u8, Color, &str)> = None;
+        for (range, diagnostic) in self.doc.lsp_diagnostics(row.line..row.line + 1) {
+            let (priority, color) = match diagnostic.severity {
+                Some(Severity::Error) => (3, p.error),
+                Some(Severity::Warning) | None => (2, p.warning),
+                Some(Severity::Information) => (1, p.accent),
+                Some(Severity::Hint) => (0, p.text_muted),
+            };
+            if gutter.is_none_or(|(old, _, _)| priority > old) {
+                gutter = Some((priority, color, &diagnostic.message));
+            }
+            let start = range.start.max(row.line_start);
+            let end = range.end.min(row.line_end);
+            if start > end {
+                continue;
+            }
+            self.spans(row, start, end, &mut |y, a, b| {
+                let b = b.max(a + CURLY_STEP);
+                let left = a.max(self.text_rect.x);
+                let right = b.min(self.text_rect.right());
+                if left >= right || y >= self.text_rect.bottom() || y + self.lh <= self.text_rect.y
+                {
+                    return;
+                }
+                let line_y = underline_rect(a, b, y, self.lh).y;
+                draw_curly_underline(frame, (a, b), line_y, color, self.text_rect);
+                let top = y.max(self.text_rect.y);
+                let bottom = (y + self.lh).min(self.text_rect.bottom());
+                hits.push((
+                    Rect::new(left, top, right - left, bottom - top),
+                    diagnostic.message.clone(),
+                ));
+            });
+        }
+        if let Some((_, color, message)) = gutter
+            && self.app.line_numbers_shown()
+            && !self.doc.bookmarks().contains(row.line)
+        {
+            let slot = self.draw_problem_dot(frame, row, color);
+            hits.push((slot, message.to_owned()));
+        }
+    }
+}

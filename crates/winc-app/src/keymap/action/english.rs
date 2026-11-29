@@ -234,6 +234,8 @@ impl Action {
             StartLanguageServer => "Start Language Server",
             StopLanguageServer => "Stop Language Server",
             RestartLanguageServer => "Restart Language Server",
+            NextProblem => "Go to Next Problem",
+            PreviousProblem => "Go to Previous Problem",
             NextDifference => "Go to Next Difference",
             PreviousDifference => "Go to Previous Difference",
             NextDiffFile => "Go to Next File in Diff",

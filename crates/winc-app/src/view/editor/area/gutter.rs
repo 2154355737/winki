@@ -1,11 +1,11 @@
-//! 一行在行号栏里的部分：行号、Git 改动标记、逐行追溯、书签、`.http` 文件发送请求的按钮和
-//! 折叠箭头。
+//! 一行在行号栏里的部分：行号、Git 改动标记、逐行追溯、书签和问题圆点、`.http` 文件发送请求的
+//! 按钮和折叠箭头。
 
 use winc_i18n::t;
 
 use super::*;
 
-/// LaTeX 编译出错的行在行号栏里画的红点的直径（逻辑像素）。
+/// 行号栏里问题圆点的直径（逻辑像素）：LaTeX 编译出错的行和带语言服务器诊断的行。
 const PROBLEM_DOT: f32 = 6.0;
 
 impl Screen<'_> {
@@ -114,18 +114,40 @@ impl Screen<'_> {
 
     /// 书签绘制在行号左侧的空白处（开着逐行追溯时在那一栏右边），没有书签时画 LaTeX 的错误红点。
     pub(super) fn draw_bookmark(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
-        let gutter = self.gutter;
-        let center = (
-            gutter.x + self.blame_w + GUTTER_PADDING / 2.0 + 1.0,
-            row.gutter_y + self.lh / 2.0,
-        );
         if self.doc.bookmarks().contains(row.line) {
-            icons::bookmark(frame, center, self.app.palette.accent, gutter);
+            let center = self.bookmark_center(row);
+            icons::bookmark(frame, center, self.app.palette.accent, self.gutter);
         } else if self.problems.binary_search(&row.line).is_ok() {
-            let r = PROBLEM_DOT / 2.0;
-            let dot = Rect::new(center.0 - r, center.1 - r, PROBLEM_DOT, PROBLEM_DOT);
-            frame.rect_clipped(dot, r, self.app.palette.error, gutter);
+            self.draw_problem_dot(frame, row, self.app.palette.error);
         }
+    }
+
+    /// 返回本行书签的中心：行号左侧的空白处，开着逐行追溯时在那一栏右边。
+    fn bookmark_center(&self, row: &Row<'_>) -> (f32, f32) {
+        (
+            self.gutter.x + self.blame_w + GUTTER_PADDING / 2.0 + 1.0,
+            row.gutter_y + self.lh / 2.0,
+        )
+    }
+
+    /// 在书签的位置绘制颜色为 `color`、直径为 [`PROBLEM_DOT`] 的问题圆点，返回圆点所在的一格
+    /// （宽 [`GUTTER_PADDING`]、高一行），供悬停时显示说明。
+    pub(super) fn draw_problem_dot(
+        &self,
+        frame: &mut Frame<'_>,
+        row: &Row<'_>,
+        color: Color,
+    ) -> Rect {
+        let center = self.bookmark_center(row);
+        let r = PROBLEM_DOT / 2.0;
+        let dot = Rect::new(center.0 - r, center.1 - r, PROBLEM_DOT, PROBLEM_DOT);
+        frame.rect_clipped(dot, r, color, self.gutter);
+        Rect::new(
+            self.gutter.x + self.blame_w,
+            row.gutter_y,
+            GUTTER_PADDING,
+            self.lh,
+        )
     }
 
     /// `.http` 文件中请求行的发送按钮，位于书签的位置（该行有书签时不画），位置记入 `hits`。

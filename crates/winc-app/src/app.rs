@@ -600,6 +600,8 @@ pub enum Hover {
     LatexStatus,
     /// 行号栏里 LaTeX 编译出错的红点，参数是行（从 0 起）。
     LatexProblem(usize),
+    /// 悬停在诊断的波浪线或行号标记上。
+    LspDiagnostic(usize),
     Search(SearchButton),
     TreeRow(usize),
     /// 标签序号，以及是否悬停在该标签的关闭按钮上。
@@ -820,6 +822,7 @@ impl Hover {
                 | Hover::Merge(git::merge::MergeTarget::Previous | git::merge::MergeTarget::Next)
                 | Hover::LatexStatus
                 | Hover::LatexProblem(_)
+                | Hover::LspDiagnostic(_)
         )
     }
 }
@@ -1424,7 +1427,9 @@ impl App {
             self.leave_tooltip();
         }
         self.pointer.hover = hover;
-        self.overlays.tooltip.since = hover.has_tooltip().then(Instant::now);
+        let dismissed =
+            self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
+        self.overlays.tooltip.since = (hover.has_tooltip() && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
         self.request_redraw();

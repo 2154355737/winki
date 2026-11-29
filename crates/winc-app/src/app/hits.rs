@@ -7,6 +7,8 @@ use super::*;
 /// 本帧绘制时记录的可点击范围与位置。
 #[derive(Default)]
 pub struct Hits {
+    /// 可见诊断的命中范围和提示内容。
+    pub(crate) lsp_diagnostics: Vec<(Rect, String)>,
     /// 开始页上可点击的区域，绘制时记录。
     ///
     /// 同一位置有两个区域时（最近列表的一行及其 ✕），✕ 排在前面。
@@ -138,6 +140,7 @@ impl Hits {
     /// 字段在此逐个列出：新增字段而未在此处理时无法通过编译。
     pub(crate) fn clear(&mut self) {
         let Hits {
+            lsp_diagnostics,
             start,
             placeholder,
             folded,
@@ -192,6 +195,7 @@ impl Hits {
             tab_switch,
             http_runs,
         } = self;
+        lsp_diagnostics.clear();
         *markdown_numbers = 0.0;
         start.clear();
         *suggest_card = None;

@@ -26,3 +26,5 @@ lsp-enable = Enable
 lsp-not-now = Not now
 lsp-memory-mb = Estimated memory: about { $size } MB
 lsp-memory-gb = Estimated memory: about { $size } GB
+lsp-next = Go to Next Problem
+lsp-previous = Go to Previous Problem

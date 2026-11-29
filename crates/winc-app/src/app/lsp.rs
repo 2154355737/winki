@@ -1,6 +1,7 @@
 //! 窗口内的语言服务器会话，处理文档关联与后台协议事件。
 
 mod commands;
+mod navigation;
 mod prompt;
 
 use std::collections::HashMap;

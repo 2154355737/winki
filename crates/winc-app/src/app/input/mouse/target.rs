@@ -327,6 +327,15 @@ impl App {
             Target::LongLine(line) => Hover::LongLine(line),
             Target::Blame(line) => Hover::Blame(line),
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
+            Target::Editor | Target::Gutter
+                if let Some(index) = self
+                    .hits
+                    .lsp_diagnostics
+                    .iter()
+                    .position(|(rect, _)| rect.contains(x, y)) =>
+            {
+                Hover::LspDiagnostic(index)
+            }
             Target::Gutter => Hover::Gutter,
             Target::TerminalDivider => Hover::TerminalDivider,
             Target::GitPanel(hit) => Hover::GitPanel(hit),

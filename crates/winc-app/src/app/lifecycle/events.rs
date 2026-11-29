@@ -372,7 +372,11 @@ impl ApplicationHandler<UserEvent> for App {
                 self.set_occluded(occluded);
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                self.pointer.modifiers = modifiers.state();
+                let state = modifiers.state();
+                if !state.difference(self.pointer.modifiers).is_empty() {
+                    self.dismiss_lsp_tooltip();
+                }
+                self.pointer.modifiers = state;
                 let pressed = winit::keyboard::ModifiersKeyState::Pressed;
                 self.pointer.option_side = (
                     modifiers.lalt_state() == pressed,

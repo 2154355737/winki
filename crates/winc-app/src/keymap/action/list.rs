@@ -320,6 +320,8 @@ pub const ACTIONS: &[Action] = {
         StartLanguageServer,
         StopLanguageServer,
         RestartLanguageServer,
+        NextProblem,
+        PreviousProblem,
         NextDifference,
         PreviousDifference,
         NextDiffFile,

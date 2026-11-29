@@ -302,6 +302,10 @@ pub enum Action {
     StopLanguageServer,
     /// 重启当前文档的语言服务器。
     RestartLanguageServer,
+    /// 跳到当前文档的下一处诊断。
+    NextProblem,
+    /// 跳到当前文档的上一处诊断。
+    PreviousProblem,
     NextDifference,
     PreviousDifference,
     /// 差异里的下一个文件。
@@ -726,6 +730,8 @@ impl Action {
             StartLanguageServer => t!("lsp-start"),
             StopLanguageServer => t!("lsp-stop"),
             RestartLanguageServer => t!("lsp-restart"),
+            NextProblem => t!("lsp-next"),
+            PreviousProblem => t!("lsp-previous"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
@@ -1022,6 +1028,8 @@ impl Action {
             | StartLanguageServer
             | StopLanguageServer
             | RestartLanguageServer
+            | NextProblem
+            | PreviousProblem
             | NextDifference
             | PreviousDifference
             | NextDiffFile

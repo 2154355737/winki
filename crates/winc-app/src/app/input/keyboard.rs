@@ -70,6 +70,7 @@ impl App {
         if event.state != ElementState::Pressed {
             return;
         }
+        self.dismiss_lsp_tooltip();
         // 按键后不再显示格式工具栏，鼠标重新选中时再显示。
         self.preview.markdown.toolbar = None;
 
@@ -1327,6 +1328,9 @@ impl App {
     /// 组字中的文本（`Preedit`）和其中的光标暂存起来用于显示；提交的文本（`Commit`）插入焦点
     /// 所在的编辑区或输入框。
     pub(in crate::app) fn on_ime(&mut self, ime: Ime) {
+        if matches!(ime, Ime::Preedit(..) | Ime::Commit(_)) {
+            self.dismiss_lsp_tooltip();
+        }
         // 输入法每次启用时清除此前告知的候选窗位置（Wayland 上窗口获得键盘焦点即重新启用），
         // 下一帧重新告知。
         if matches!(ime, Ime::Enabled) {
