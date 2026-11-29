@@ -55,10 +55,17 @@ jobs:
         run: |
           cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           cargo xtask icons "target/$TARGET/release/bundle/icons"
-      # The remote server runs on Linux hosts whatever system this package is for. It is static and
-      # has no C code, so the linker bundled with Rust builds every architecture on any runner.
-      - name: Compile remote server
-        run: cargo xtask server
+      # Both the Linux and the macOS remote servers ship in every package: they are built once by
+      # the remote-servers job, because a macOS one needs Apple's SDK and a runner for one platform
+      # cannot build the other's.
+      - name: Download remote servers
+        uses: actions/download-artifact@v8
+        with:
+          name: remote-servers
+          path: target/remote-server
+      # Downloading does not keep the mode: the packaging scripts copy the servers with `install`.
+      - name: Restore executable bits
+        run: chmod +x target/remote-server/winc-server-*
       - name: Bundle app
         # The external provider receives an ad-hoc app; local Apple signing is
         # completed here before either final container is assembled.

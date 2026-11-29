@@ -45,9 +45,49 @@ jobs:
     with:
       release-tag: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
+  remote-servers:
+    name: Remote servers
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: aarch64-apple-darwin
+          source-sha: ${{ needs.prepare.outputs.source-sha }}
+      # One job builds every remote server, because a package cannot build the others' targets:
+      # the Linux ones are static and need only Rust's linker, the macOS one needs Apple's SDK.
+      - name: Compile remote servers
+        run: cargo xtask server
+      - name: Check the remote servers
+        run: |
+          for binary in target/remote-server/winc-server-Linux-x86_64 target/remote-server/winc-server-Linux-aarch64; do
+            # ELF: cross-built for Linux and only uploaded to hosts.
+            file -b "$binary" | grep -q '^ELF 64-bit'
+          done
+          darwin=target/remote-server/winc-server-Darwin-arm64
+          file -b "$darwin" | grep -q 'Mach-O 64-bit executable arm64'
+          # An empty input ends the server at once; a killed or failed process would not exit 0.
+          "$darwin" </dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: remote-servers
+          path: target/remote-server/winc-server-*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
   macos-arm64:
     name: macOS arm64
-    needs: prepare
+    needs: [prepare, remote-servers]
     uses: ./.github/workflows/release-macos.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -56,7 +96,7 @@ jobs:
 
   macos-x64:
     name: macOS x64
-    needs: prepare
+    needs: [prepare, remote-servers]
     uses: ./.github/workflows/release-macos.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -65,7 +105,7 @@ jobs:
 
   linux-x64:
     name: Linux x64
-    needs: prepare
+    needs: [prepare, remote-servers]
     uses: ./.github/workflows/release-linux.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -74,7 +114,7 @@ jobs:
 
   linux-arm64:
     name: Linux arm64
-    needs: prepare
+    needs: [prepare, remote-servers]
     uses: ./.github/workflows/release-linux.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -83,7 +123,7 @@ jobs:
 
   windows-x64:
     name: Windows x64
-    needs: prepare
+    needs: [prepare, remote-servers]
     permissions:
       contents: read
       id-token: write

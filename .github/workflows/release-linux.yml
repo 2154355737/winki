@@ -53,10 +53,17 @@ jobs:
           bash release/linux/baseline.sh cargo xtask icons "target/$TARGET/release/bundle/icons"
       - name: Verify glibc baseline
         run: bash release/linux/verify-baseline.sh "target/$TARGET/release/winc" "target/$TARGET/release/winc-pty"
-      # The remote server runs on Linux hosts whatever system this package is for. It is static and
-      # has no C code, so the linker bundled with Rust builds every architecture on any runner.
-      - name: Compile remote server
-        run: bash release/linux/baseline.sh cargo xtask server
+      # Both the Linux and the macOS remote servers ship in every package: they are built once by
+      # the remote-servers job, because a macOS one needs Apple's SDK and a runner for one platform
+      # cannot build the other's.
+      - name: Download remote servers
+        uses: actions/download-artifact@v8
+        with:
+          name: remote-servers
+          path: target/remote-server
+      # Downloading does not keep the mode: the packaging scripts copy the servers with `install`.
+      - name: Restore executable bits
+        run: chmod +x target/remote-server/winc-server-*
       # Arch Linux itself is x86_64 only.
       - name: Bundle and verify Arch package
         if: inputs.arch == 'x64'
@@ -93,6 +100,7 @@ jobs:
           test -d "$workdir/squashfs-root/usr/lib"
           test -f "$workdir/squashfs-root/usr/lib/winc/winc-server-Linux-x86_64"
           test -f "$workdir/squashfs-root/usr/lib/winc/winc-server-Linux-aarch64"
+          test -f "$workdir/squashfs-root/usr/lib/winc/winc-server-Darwin-arm64"
           if find "$workdir/squashfs-root/usr/lib" -name 'libwayland*' -print -quit | grep -q .; then
             echo "::error::AppImage still bundles Wayland libraries"
             exit 1
@@ -105,6 +113,7 @@ jobs:
           grep -q ./usr/bin/winc "$RUNNER_TEMP/deb-contents"
           grep -q ./usr/lib/winc/winc-server-Linux-x86_64 "$RUNNER_TEMP/deb-contents"
           grep -q ./usr/lib/winc/winc-server-Linux-aarch64 "$RUNNER_TEMP/deb-contents"
+          grep -q ./usr/lib/winc/winc-server-Darwin-arm64 "$RUNNER_TEMP/deb-contents"
       - name: Stage release assets
         run: |
           node release/common/collect-assets.mjs --platform "$PLATFORM" \
