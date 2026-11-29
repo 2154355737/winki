@@ -293,6 +293,8 @@ pub enum Setting {
     TerminalModule,
     /// 远程模块的开关。
     RemoteModule,
+    /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
+    RemoteRememberPasswords,
     /// 资源管理器的右键菜单（Windows），记在注册表里。
     ExplorerMenu,
     /// 把 Winc 列为各文件类型的候选程序（Windows 上由安装程序装在当前用户之下时）。
@@ -342,102 +344,6 @@ impl Setting {
                     .collect(),
             })
             .collect()
-    }
-
-    /// 返回该设置项所在的页。
-    pub fn page(self) -> SettingsPage {
-        use Setting as S;
-        match self {
-            S::Language | S::RestoreFolder | S::NewFileOnStartup | S::RestoreWindow => {
-                SettingsPage::General
-            }
-            S::AutoSave | S::HotExit | S::ConfirmClose | S::QuitOnLastWindowClose => {
-                SettingsPage::General
-            }
-            S::CheckUpdates | S::SystemProxy => SettingsPage::General,
-            S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
-                SettingsPage::Appearance
-            }
-            S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
-                SettingsPage::Appearance
-            }
-            S::BackgroundImage | S::BackgroundFit | S::BackgroundOpacity | S::NewTheme(_) => {
-                SettingsPage::Appearance
-            }
-            S::EditorFont | S::EditorSize | S::EditorFontWeight | S::TabWidth => {
-                SettingsPage::Editor
-            }
-            S::EditorLigatures => SettingsPage::Editor,
-            S::LineNumbers | S::WordWrap | S::EditorRulers => SettingsPage::Editor,
-            S::AlignColumns => SettingsPage::Editor,
-            S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
-                SettingsPage::Editor
-            }
-            S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
-            S::CursorBlinking | S::DragAndDrop => SettingsPage::Editor,
-            S::FullTabNames => SettingsPage::Files,
-            S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
-                SettingsPage::Editor
-            }
-            S::VimRelativeNumber | S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
-            S::PreviewOnClick | S::DropFolder | S::CompactFolders | S::Outline | S::FindInFiles => {
-                SettingsPage::Files
-            }
-            S::AutoReveal => SettingsPage::Files,
-            S::MarkdownFont
-            | S::MarkdownSize
-            | S::TextWidth
-            | S::MarkdownLineNumbers
-            | S::MarkdownDrag => SettingsPage::Markdown,
-            S::RemoteImages | S::MarkdownShortcuts | S::MarkdownFocus | S::MarkdownTypewriter => {
-                SettingsPage::Markdown
-            }
-            S::MarkdownSelectionToolbar | S::LatexPath | S::SplitPreviewPosition => {
-                SettingsPage::Markdown
-            }
-            S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
-                SettingsPage::Format
-            }
-            S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
-            S::TerminalShell | S::TerminalPosition | S::TerminalTabPosition | S::TerminalFont => {
-                SettingsPage::Terminal
-            }
-            S::TerminalSize | S::TerminalFontWeight | S::TerminalCopyOnSelect => {
-                SettingsPage::Terminal
-            }
-            S::TerminalRightClick | S::TerminalCursorStyle | S::TerminalCursorBlinking => {
-                SettingsPage::Terminal
-            }
-            S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
-                SettingsPage::Terminal
-            }
-            S::TerminalApplicationPriority | S::TerminalOptionAsMeta => SettingsPage::Terminal,
-            S::GitPath
-            | S::GitOpenWorktree
-            | S::GitLogPlacement
-            | S::GitStagingArea
-            | S::GitTree
-            | S::DiffInline
-            | S::DiffCollapse => SettingsPage::Git,
-            S::GitCombinedDiff | S::GitScanDepth => SettingsPage::Git,
-            S::GitInlineBlame | S::GitPullMode | S::GitConfirmPush | S::GitAutoFetch => {
-                SettingsPage::Git
-            }
-            S::GitCommitHistory | S::GitLineCounts => SettingsPage::Git,
-            S::GitRememberCredentials | S::GitTrustAllRepositories => SettingsPage::Git,
-            S::GitGenerateCommitMessage => SettingsPage::Git,
-            S::AiBaseUrl | S::AiApiKey | S::AiProtocol | S::AiModel | S::AiTimeout => {
-                SettingsPage::Ai
-            }
-            S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
-            S::ExportSettings | S::ImportSettings => SettingsPage::General,
-            S::GitModule | S::TerminalModule | S::RemoteModule => SettingsPage::Modules,
-            S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
-                SettingsPage::About
-            }
-            S::Community | S::License => SettingsPage::About,
-            S::Keymap | S::KeyMatches | S::KeySearch => SettingsPage::Keys,
-        }
     }
 
     /// 返回该设置项在配置文件中的名字（节名加键名，如 `editor.size`）；不是配置文件中单独
@@ -555,6 +461,7 @@ impl Setting {
             S::AiTimeout => "ai.timeout",
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
+            S::RemoteRememberPasswords => "remote.rememberPasswords",
             S::GitTree | S::FormatCommand(_) | S::FixCommand(_) | S::AddLanguage => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
@@ -692,6 +599,7 @@ impl Setting {
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
+            Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::ExplorerMenu => t!("settings-explorer-menu"),
             Setting::FileAssociations => t!("settings-file-associations"),
             Setting::ExportSettings => t!("settings-export"),
@@ -790,6 +698,7 @@ impl Setting {
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
+            Setting::RemoteRememberPasswords => Some(t!("settings-remote-remember-passwords-desc")),
             Setting::ExplorerMenu => Some(t!("settings-explorer-menu-desc")),
             Setting::FileAssociations => Some(t!("settings-file-associations-desc")),
             Setting::ExportSettings => Some(t!("settings-export-desc")),
@@ -916,6 +825,7 @@ impl Setting {
             | Setting::FileAssociations
             | Setting::TerminalModule
             | Setting::RemoteModule
+            | Setting::RemoteRememberPasswords
             | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
@@ -1109,6 +1019,8 @@ pub struct SettingsView<'a> {
     pub terminal: f32,
     /// 分类栏中「Git」一项的显示比例，同 [`Self::terminal`]。
     pub git: f32,
+    /// 分类栏中「远程」一项的显示比例，同 [`Self::terminal`]。
+    pub remote: f32,
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
     pub editing: Option<Setting>,
     /// 正文的滚动量（像素）。
@@ -1243,6 +1155,7 @@ impl SettingsLayout {
             listed,
             terminal,
             git,
+            remote,
             editing,
             scroll,
             offset,
@@ -1251,8 +1164,8 @@ impl SettingsLayout {
         let card = settings_card(window, offset);
 
         let nav = Rect::new(card.x, card.y, SETTINGS_NAV_W.min(card.w), card.h);
-        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「Git」「终端」两项的高度按显示比例
-        // 收放，下方各项随之滑动。
+        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「Git」「终端」「远程」三项的高度按显示
+        // 比例收放，下方各项随之滑动。
         let search = Rect::new(
             nav.x + 8.0,
             card.y + (SETTINGS_HEADER - SETTINGS_CONTROL_H) / 2.0,
@@ -1266,6 +1179,7 @@ impl SettingsLayout {
                 let share = match page {
                     SettingsPage::Terminal => terminal,
                     SettingsPage::Git => git,
+                    SettingsPage::Remote => remote,
                     _ => 1.0,
                 };
                 let h = SETTINGS_NAV_ROW * share;
@@ -1304,6 +1218,7 @@ impl SettingsLayout {
             let modules = Modules {
                 git: git > 0.0,
                 terminal: terminal > 0.0,
+                remote: remote > 0.0,
             };
             search_sections(query, listed, modules)
         } else {
