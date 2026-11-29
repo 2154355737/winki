@@ -131,6 +131,36 @@ fn custom_themes_apply_at_startup_and_wrap_in_settings() {
 }
 
 #[test]
+fn theme_reload_clears_hover_and_closes_the_old_theme_menu() {
+    use crate::app::input::context_menu::MenuTarget;
+
+    let root = sample_folder("theme-reload-settings");
+    let dir = root.join("themes");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("custom.json"), r#"{"dark":true}"#).unwrap();
+    let (themes, problems) = Themes::load(Some(&dir));
+    assert!(problems.is_empty());
+    let mut app = blank_app(true);
+    app.reload_themes(Rc::new(themes));
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Appearance);
+    let index = app.themes.list(true).len() - 1;
+    app.open_context_menu(MenuTarget::NamedTheme(true), (0.0, 0.0));
+    assert!(app.popup().is_some());
+    app.settings.hover = Some(SettingsPart::NamedTheme(true, index));
+    app.settings.scroll = f32::MAX;
+
+    app.reload_themes(Rc::new(Themes::built_in()));
+    assert!(app.settings.open);
+    assert!(app.settings.hover.is_none());
+    assert!(app.overlays.context_menu.is_none());
+    assert!(app.settings.scroll <= app.settings_layout().max_scroll());
+    app.set_named_theme(true, index);
+    assert!(app.config.dark_theme.is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn font_size_keys_change_the_editor_font_size_and_reset() {
     let dir = search_folder("zoom");
     let mut app = app_with(&dir, false);

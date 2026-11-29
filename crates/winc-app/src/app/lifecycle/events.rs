@@ -609,7 +609,8 @@ impl App {
             | UserEvent::UpdateFound(_)
             | UserEvent::UpdateTick
             | UserEvent::UpdateState(_)
-            | UserEvent::SystemThemeChanged(_) => {}
+            | UserEvent::SystemThemeChanged(_)
+            | UserEvent::ThemeFilesLoaded => {}
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {
                 self.open_folder_in(&path, new_window, never_ask);

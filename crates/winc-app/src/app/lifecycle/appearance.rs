@@ -114,10 +114,20 @@ impl App {
 
     /// 切到 `theme` 对应的主题，终端跟着换配色。
     pub(in crate::app) fn set_theme(&mut self, theme: Theme) {
-        self.palette = self.theme_palette(theme == Theme::Dark);
+        let palette = self.theme_palette(theme == Theme::Dark);
+        self.set_theme_palette(palette);
+    }
+
+    fn set_theme_palette(&mut self, palette: Rc<Palette>) {
+        self.palette = palette;
         // 系统标题栏的深浅。
         #[cfg(all(unix, not(target_os = "macos")))]
         if let Some(window) = &self.window.handle {
+            let theme = if self.palette.dark {
+                Theme::Dark
+            } else {
+                Theme::Light
+            };
             window.set_theme(Some(theme));
         }
         self.terminal_theme_changed();
@@ -127,6 +137,38 @@ impl App {
         }
 
         self.request_redraw();
+    }
+
+    /// 替换共享主题列表，清除指向旧列表的界面状态并更新当前配色。
+    pub(crate) fn reload_themes(&mut self, themes: Rc<Themes>) {
+        use crate::app::input::context_menu::MenuTarget;
+
+        self.themes = themes;
+        if matches!(self.settings.hover, Some(SettingsPart::NamedTheme(..))) {
+            self.settings.hover = None;
+        }
+        if self.settings.open {
+            let (_, max) = self.settings_scroll_area();
+            self.settings.scroll = self.settings.scroll.min(max);
+        }
+        self.settings.cache = None;
+        self.settings.scroll_base = None;
+        if self
+            .overlays
+            .context_menu
+            .as_ref()
+            .is_some_and(|menu| matches!(menu.target, MenuTarget::NamedTheme(_)))
+        {
+            self.dismiss_popup();
+            self.overlays.context_menu = None;
+            self.overlays.menu_button = None;
+        }
+        let palette = self.theme_palette(self.palette.dark);
+        if self.palette != palette {
+            self.set_theme_palette(palette);
+        } else {
+            self.request_redraw();
+        }
     }
 
     /// 按配置重新加载字体并刷新度量。

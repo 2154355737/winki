@@ -26,6 +26,7 @@ winc-version.workspace = true
 winit.workspace = true
 ropey.workspace = true
 arboard.workspace = true
+notify.workspace = true
 unicode-segmentation.workspace = true
 
 # 全局分配器（large_alloc.rs，仅 macOS）的 mmap、munmap，测量（bench.rs）的 getrusage。

@@ -11,16 +11,16 @@ use winc_i18n::t;
 use super::*;
 
 /// 主题的配置标识及其共享配色。
-#[derive(Debug)]
-pub struct ThemeEntry {
+#[derive(Debug, PartialEq)]
+pub struct ThemeEntry<P = Rc<Palette>> {
     /// 配置文件中的主题 id（如 `winc-night`）。
     pub id: Cow<'static, str>,
     /// 主题的配色。
-    pub palette: Rc<Palette>,
+    pub palette: P,
     display_name: Option<String>,
 }
 
-impl ThemeEntry {
+impl<P> ThemeEntry<P> {
     /// 返回设置里显示的主题名。
     pub fn name(&self) -> &str {
         self.display_name.as_deref().unwrap_or_else(|| {
@@ -130,15 +130,22 @@ static BUILT_INS: [BuiltIn; 16] = [
 ];
 
 /// 浅色和深色主题的有序列表，每组的首项为默认主题。
-#[derive(Debug)]
-pub struct Themes {
-    light: Vec<ThemeEntry>,
-    dark: Vec<ThemeEntry>,
+#[derive(Debug, PartialEq)]
+pub struct Themes<P = Rc<Palette>> {
+    light: Vec<ThemeEntry<P>>,
+    dark: Vec<ThemeEntry<P>>,
 }
 
+#[cfg(test)]
 impl Themes {
     /// 构建内置主题列表。每组先列出 Winc 系列，最后列出为背景图设计的「幕」系列。
     pub fn built_in() -> Self {
+        Self::built_in_with_palettes()
+    }
+}
+
+impl<P: From<Palette>> Themes<P> {
+    fn built_in_with_palettes() -> Self {
         let mut themes = Self {
             light: Vec::new(),
             dark: Vec::new(),
@@ -151,7 +158,7 @@ impl Themes {
             };
             list.push(ThemeEntry {
                 id: Cow::Borrowed(theme.id),
-                palette: Rc::new(theme.palette.clone()),
+                palette: theme.palette.clone().into(),
                 display_name: None,
             });
         }
@@ -166,7 +173,7 @@ impl Themes {
         reason = "只访问本机：用户主题存放在本机的配置目录"
     )]
     pub fn load(dir: Option<&Path>) -> (Self, Vec<String>) {
-        let mut themes = Self::built_in();
+        let mut themes = Self::built_in_with_palettes();
         let mut problems = Vec::new();
         let Some(dir) = dir else {
             return (themes, problems);
@@ -239,15 +246,17 @@ impl Themes {
             };
             list.push(ThemeEntry {
                 id: Cow::Owned(theme.id),
-                palette: Rc::new(theme.palette),
+                palette: theme.palette.into(),
                 display_name: Some(theme.name),
             });
         }
         (themes, problems)
     }
+}
 
+impl<P> Themes<P> {
     /// 返回对应外观的主题列表。
-    pub fn list(&self, dark: bool) -> &[ThemeEntry] {
+    pub fn list(&self, dark: bool) -> &[ThemeEntry<P>] {
         if dark { &self.dark } else { &self.light }
     }
 
@@ -255,6 +264,26 @@ impl Themes {
     pub fn index(&self, dark: bool, id: Option<&str>) -> usize {
         id.and_then(|id| self.list(dark).iter().position(|theme| theme.id == id))
             .unwrap_or(0)
+    }
+}
+
+impl Themes<Palette> {
+    /// 将后台加载的配色转换成窗口可共享的引用。
+    pub(crate) fn into_shared(self) -> Themes {
+        let share = |entries: Vec<ThemeEntry<Palette>>| {
+            entries
+                .into_iter()
+                .map(|entry| ThemeEntry {
+                    id: entry.id,
+                    palette: Rc::new(entry.palette),
+                    display_name: entry.display_name,
+                })
+                .collect()
+        };
+        Themes {
+            light: share(self.light),
+            dark: share(self.dark),
+        }
     }
 }
 

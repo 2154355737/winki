@@ -129,7 +129,8 @@ pub fn run() {
     let (config, mut problems) = Config::load();
     set_locale(config.language.unwrap_or_default().resolve());
     problems.extend(keymap::install_from(&config));
-    let (themes, theme_problems) = theme::Themes::load(winc_config::themes_dir().as_deref());
+    let themes_dir = winc_config::themes_dir();
+    let (themes, theme_problems) = theme::Themes::load(themes_dir.as_deref());
     let themes = Rc::new(themes);
     problems.extend(theme_problems);
     for problem in &problems {
@@ -277,6 +278,7 @@ pub fn run() {
         themes: Rc::clone(&themes),
     });
     let mut winc = Winc::new(Some(event_loop.create_proxy()), template);
+    winc.watch_themes(themes_dir);
     let (key, proxy) = winc.reserve();
     // 字体在建窗口之前加载，界面状态一开始就按真实的字体度量排版。
     let fonts = match cpui_render::FontSystem::new(&app::font_set(&config)) {

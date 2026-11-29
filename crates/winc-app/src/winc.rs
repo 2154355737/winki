@@ -5,6 +5,8 @@
 //! 送回的按发出它的窗口（[`WindowKey`]），属于整个应用的事件交给当前窗口。每处理完一个事件，
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
+mod theme_watch;
+
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -360,6 +362,8 @@ pub struct Winc {
     shared: Rc<Shared>,
     /// 新建窗口用的配置和文件位置；不能新建窗口时为 `None`。
     template: Option<Template>,
+    theme_watcher: Option<theme_watch::ThemeWatcher>,
+    theme_problems: Vec<String>,
     /// 正在进行的退出：当前在问的窗口和还没问的窗口；没有在退出时为 `None`。
     quitting: Option<Quitting>,
     /// 在整个应用的套接字上等之后启动的 `winc` 交来的目录和文件（见 `instance`）；另一个
@@ -386,6 +390,8 @@ impl Winc {
             next_key: 0,
             shared: Rc::default(),
             template,
+            theme_watcher: None,
+            theme_problems: Vec::new(),
             quitting: None,
             launches: None,
             dragged_over: None,
@@ -1124,6 +1130,7 @@ impl ApplicationHandler<Envelope> for Winc {
                     slot.app.system_theme_changed(theme);
                 }
             }
+            UserEvent::ThemeFilesLoaded => self.take_theme_reload(),
             // 连接由各窗口共用，每个窗口都处理。
             UserEvent::RemoteShells => {
                 for slot in &mut self.windows {

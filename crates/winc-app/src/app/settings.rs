@@ -1174,12 +1174,11 @@ impl App {
     ///
     /// 外观固定为另一种时切过去，选中后立刻生效；跟随系统时只换该外观的主题，当前不是那种外观时
     /// 在状态栏说明它何时生效。
-    ///
-    /// # Panics
-    ///
-    /// `index` 超出该外观主题列表的范围时 panic。
     pub(super) fn set_named_theme(&mut self, dark: bool, index: usize) {
-        let id = self.themes.list(dark)[index].id.to_string();
+        let Some(entry) = self.themes.list(dark).get(index) else {
+            return;
+        };
+        let id = entry.id.to_string();
         if dark {
             self.config.dark_theme = Some(id);
         } else {

@@ -135,7 +135,7 @@ impl App {
     /// 冲突、未保存等需要用户注意的情况。
     ///
     /// 出错消息统一写成「无法……：原因」。
-    pub(in crate::app) fn notify(&mut self, kind: NoticeKind, message: impl Into<String>) {
+    pub(crate) fn notify(&mut self, kind: NoticeKind, message: impl Into<String>) {
         // 换一条消息时重新播放入场动画；同一条消息再来一次只延长显示时间，不重新播放。
         let message = message.into();
         if self.notice.text.as_deref() != Some(message.as_str()) || self.notice.kind != kind {
