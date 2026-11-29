@@ -15,7 +15,9 @@ use winc_preview::svg;
 
 use crate::app::{App, UserEvent};
 
+mod copy;
 mod viewport;
+pub(crate) use copy::is_picture_file;
 pub(crate) use viewport::PictureView;
 
 /// 后台完成的加载任务：文档、任务依据的文档版本号（`revision`）、加载结果。
@@ -40,6 +42,9 @@ pub(crate) struct ImageJobs {
     drawing: Option<Drawing>,
     split_sender: mpsc::Sender<Done>,
     split_done: mpsc::Receiver<Done>,
+    copied_sender: mpsc::Sender<copy::Copied>,
+    /// 后台完成的复制图片，见 [`App::copy_shown_picture`]。
+    copied: mpsc::Receiver<copy::Copied>,
     /// 最近显示过的两个标签：当前标签和它之前的那一个。
     ///
     /// 其余标签解码好的图在后台释放；保留前一个，两张图之间来回切换时不必重新解码。
@@ -70,6 +75,7 @@ impl Default for ImageJobs {
         let (sender, receiver) = mpsc::channel();
         let (rendered_sender, rendered) = mpsc::channel();
         let (split_sender, split_done) = mpsc::channel();
+        let (copied_sender, copied) = mpsc::channel();
         Self {
             sender,
             receiver,
@@ -79,6 +85,8 @@ impl Default for ImageJobs {
             drawing: None,
             split_sender,
             split_done,
+            copied_sender,
+            copied,
             shown: [None; 2],
         }
     }
@@ -336,6 +344,7 @@ impl App {
         if self.editor.panes.is_split() {
             self.request_redraw();
         }
+        self.poll_copied_images();
         self.poll_markdown();
         self.poll_pdf();
         self.poll_tables();

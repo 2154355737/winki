@@ -10,7 +10,7 @@ mod theme_watch;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
@@ -178,6 +178,9 @@ pub struct Shared {
     ///
     /// 在一个窗口里复制、到另一个窗口里粘贴也要认得，所以各窗口共用。
     pub remote_copy: RefCell<Option<RemoteCopy>>,
+    /// 剪贴板的写入序号（见 `Clipboard::share_writes`）：在一个窗口中复制的内容使其他窗口中
+    /// 尚未完成的复制图片失效，所以各窗口共用。
+    pub clipboard_writes: Arc<AtomicU64>,
     /// 最近一次连接时在后台读好的远端项目文件；界面线程上不读取远端文件（见
     /// `App::folder_target`）。
     ///
@@ -472,6 +475,7 @@ impl Winc {
         app.link.key = Some(key);
         app.link.shared = Rc::clone(&self.shared);
         app.ask_on_quit = Arc::clone(&self.shared.ask_on_quit);
+        (app.clipboard).share_writes(Arc::clone(&self.shared.clipboard_writes));
         self.active.get_or_insert(key);
         let config_rev = app.store.config_rev;
         self.windows.push(Slot {

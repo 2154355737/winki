@@ -41,7 +41,7 @@ pub use folder_menu::{FolderItem, on_folder_menu, popup_folder_menu};
 // 测试中由 `App` 上的字段代替剪贴板，不使用这两个函数。
 pub use accessibility::{SelectedText, expose_selection, publish_selection};
 #[cfg_attr(test, allow(unused_imports))]
-pub use pasteboard::{pasteboard_has_image, pasteboard_png};
+pub use pasteboard::{pasteboard_has_image, pasteboard_png, set_pasteboard_png};
 pub use recent_documents::sync_recent_documents;
 pub use text_input::{hook_text_input, with_inserted_text};
 pub use updates::{check as check_for_updates, start as start_updates};
