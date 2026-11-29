@@ -182,9 +182,7 @@ pub fn tree_menu(kind: Option<EntryKind>, can_paste: bool, remote: bool) -> Vec<
     menu.push(Item(CopyPath, true));
     if kind.is_some() {
         menu.extend([Item(CopyRelativePath, true), Item(CopyFileName, true)]);
-        if kind == Some(EntryKind::File) {
-            menu.push(Item(CopyAsPrompt, true));
-        }
+        menu.push(Item(CopyAsPrompt, true));
         menu.extend([Separator, Item(Rename, true), Item(Delete, true)]);
     }
     menu
@@ -214,9 +212,7 @@ pub fn tree_selection_menu(files: usize, remote: bool) -> Vec<MenuEntry> {
         Item(CopyRelativePath, true),
         Item(CopyFileName, true),
     ]);
-    if files > 0 {
-        menu.push(Item(CopyAsPrompt, true));
-    }
+    menu.push(Item(CopyAsPrompt, true));
     menu.extend([Separator, Item(Delete, true)]);
     menu
 }

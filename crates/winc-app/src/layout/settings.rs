@@ -273,6 +273,14 @@ pub enum Setting {
     DropFolder,
     /// 「在文件中查找」打开在侧栏还是对话框中。
     FindInFiles,
+    /// 复制为提示词：包含的文件后缀。
+    CopyPromptIncludeExtensions,
+    /// 复制为提示词：排除的文件后缀。
+    CopyPromptExcludeExtensions,
+    /// 复制为提示词：包含的目录名。
+    CopyPromptIncludeFolders,
+    /// 复制为提示词：排除的目录名。
+    CopyPromptExcludeFolders,
     /// `git` 程序的路径（`git.path`）；未设置时在 `PATH` 里查找。
     GitPath,
     /// 是否在提交视图中用模型生成提交信息（`git.generateCommitMessage`）。
@@ -381,7 +389,11 @@ impl Setting {
             S::PreviewOnClick | S::DropFolder | S::CompactFolders | S::Outline | S::FindInFiles => {
                 SettingsPage::Files
             }
-            S::AutoReveal => SettingsPage::Files,
+            S::AutoReveal
+            | S::CopyPromptIncludeExtensions
+            | S::CopyPromptExcludeExtensions
+            | S::CopyPromptIncludeFolders
+            | S::CopyPromptExcludeFolders => SettingsPage::Files,
             S::MarkdownFont
             | S::MarkdownSize
             | S::TextWidth
@@ -481,6 +493,10 @@ impl Setting {
             S::RestoreWindow => "editor.restoreWindow",
             S::SmoothScrolling => "editor.smoothScrolling",
             S::DropFolder => "editor.dropFolder",
+            S::CopyPromptIncludeExtensions => "tree.copyPromptIncludeExtensions",
+            S::CopyPromptExcludeExtensions => "tree.copyPromptExcludeExtensions",
+            S::CopyPromptIncludeFolders => "tree.copyPromptIncludeFolders",
+            S::CopyPromptExcludeFolders => "tree.copyPromptExcludeFolders",
             S::FindInFiles => "editor.findInFiles",
             S::VimMode => "vim.enabled",
             S::VimClipboard => "vim.clipboard",
@@ -590,6 +606,10 @@ impl Setting {
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
             Setting::DropFolder => t!("settings-drop-folder"),
+            Setting::CopyPromptIncludeExtensions => t!("settings-copy-prompt-include-extensions"),
+            Setting::CopyPromptExcludeExtensions => t!("settings-copy-prompt-exclude-extensions"),
+            Setting::CopyPromptIncludeFolders => t!("settings-copy-prompt-include-folders"),
+            Setting::CopyPromptExcludeFolders => t!("settings-copy-prompt-exclude-folders"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
             Setting::CursorStyle | Setting::TerminalCursorStyle => t!("settings-cursor-style"),
@@ -733,6 +753,18 @@ impl Setting {
             Setting::DetectLanguageOnPaste => Some(t!("settings-detect-language-on-paste-desc")),
             Setting::DragAndDrop => Some(t!("settings-drag-and-drop-desc")),
             Setting::DropFolder => Some(t!("settings-drop-folder-desc")),
+            Setting::CopyPromptIncludeExtensions => {
+                Some(t!("settings-copy-prompt-include-extensions-desc"))
+            }
+            Setting::CopyPromptExcludeExtensions => {
+                Some(t!("settings-copy-prompt-exclude-extensions-desc"))
+            }
+            Setting::CopyPromptIncludeFolders => {
+                Some(t!("settings-copy-prompt-include-folders-desc"))
+            }
+            Setting::CopyPromptExcludeFolders => {
+                Some(t!("settings-copy-prompt-exclude-folders-desc"))
+            }
             Setting::FindInFiles => Some(t!("settings-find-in-files-desc")),
             Setting::StickyScroll => Some(t!("settings-sticky-scroll-desc")),
             Setting::VimMode => Some(t!("settings-vim-mode-desc")),
@@ -922,6 +954,10 @@ impl Setting {
             | Setting::GitPath
             | Setting::LatexPath
             | Setting::EditorRulers
+            | Setting::CopyPromptIncludeExtensions
+            | Setting::CopyPromptExcludeExtensions
+            | Setting::CopyPromptIncludeFolders
+            | Setting::CopyPromptExcludeFolders
             | Setting::AiBaseUrl
             | Setting::AiModel
             | Setting::AiApiKey => SettingControl::Command,
@@ -974,6 +1010,18 @@ impl Setting {
             self,
             Setting::GitPath | Setting::LatexPath | Setting::EditorRulers
         ) || self.is_ai_text()
+            || self.is_copy_prompt_filter()
+    }
+
+    /// 是否为「复制为提示词」的过滤设置。
+    pub fn is_copy_prompt_filter(self) -> bool {
+        matches!(
+            self,
+            Self::CopyPromptIncludeExtensions
+                | Self::CopyPromptExcludeExtensions
+                | Self::CopyPromptIncludeFolders
+                | Self::CopyPromptExcludeFolders
+        )
     }
 
     /// 是否为调用模型的一项文本设置：接口地址、模型名或密钥。

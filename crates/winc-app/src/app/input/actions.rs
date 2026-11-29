@@ -198,6 +198,7 @@ impl App {
                     None => self.flash(winc_i18n::t!("cmd-no-selected-file")),
                 }
             }
+            CopyAsPrompt => self.copy_as_prompt(self.tree_targets()),
             CopyKeyPath => self.copy_key_path(),
             CopyReference => self.copy_reference(false),
             CopyAbsoluteReference => self.copy_reference(true),
@@ -657,6 +658,14 @@ impl App {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,
+            Action::CopyAsPrompt => {
+                return self.focus == Focus::Tree
+                    && self
+                        .editor
+                        .workspace
+                        .as_ref()
+                        .is_some_and(|ws| ws.current_path().is_some());
+            }
             Action::MoveTerminalToEditor
                 if self.terminal.editor_at(self.terminal.group_at).is_some()
                     || self.terminal.tab().is_none() =>

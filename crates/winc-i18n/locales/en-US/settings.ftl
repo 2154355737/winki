@@ -473,3 +473,14 @@ settings-imported-ignored = { $count ->
 }
 settings-import-invalid = “{ $name }” isn’t a valid settings file
 settings-import-failed = Couldn’t import settings: { $error }
+
+settings-group-copy-prompt = Copy as Prompt
+settings-copy-prompt-unset = Not set
+settings-copy-prompt-include-extensions = Include File Suffixes
+settings-copy-prompt-include-extensions-desc = Comma-separated, for example .rs, .toml. Leave empty to allow any suffix.
+settings-copy-prompt-exclude-extensions = Exclude File Suffixes
+settings-copy-prompt-exclude-extensions-desc = Comma-separated, for example .o, .min.js. Exclusions take precedence.
+settings-copy-prompt-include-folders = Include Folder Names
+settings-copy-prompt-include-folders-desc = Comma-separated folder names, for example src, tests. Nested matches include their contents. Leave empty for all folders.
+settings-copy-prompt-exclude-folders = Exclude Folder Names
+settings-copy-prompt-exclude-folders-desc = Exact, case-sensitive folder names, for example target, dist, node_modules. Excluded folders and .git are not scanned.

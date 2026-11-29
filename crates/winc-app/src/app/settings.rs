@@ -825,6 +825,17 @@ impl App {
         }
     }
 
+    /// 返回「复制为提示词」的过滤设置。
+    pub(crate) fn copy_prompt_filter(&self, setting: Setting) -> &Option<String> {
+        match setting {
+            Setting::CopyPromptIncludeExtensions => &self.config.copy_prompt_include_extensions,
+            Setting::CopyPromptExcludeExtensions => &self.config.copy_prompt_exclude_extensions,
+            Setting::CopyPromptIncludeFolders => &self.config.copy_prompt_include_folders,
+            Setting::CopyPromptExcludeFolders => &self.config.copy_prompt_exclude_folders,
+            _ => unreachable!("expected a prompt filter setting"),
+        }
+    }
+
     /// 开始编辑字体名或格式化命令：输入框中是当前的设置并全选，直接键入即替换。
     pub(super) fn settings_start_editing(&mut self, setting: Setting) {
         if matches!(&self.settings.editing, Some((s, _)) if *s == setting) {
@@ -840,6 +851,7 @@ impl App {
             None if setting == Setting::GitPath => self.config.git_path.clone(),
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
+            None if setting.is_copy_prompt_filter() => self.copy_prompt_filter(setting).clone(),
             None if setting.is_ai_text() => ai_text(&mut self.config, setting).clone(),
             None => self.font_setting(setting).clone(),
         };
@@ -981,6 +993,32 @@ impl App {
                 self.set_latex_path(value);
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
+            None if setting.is_copy_prompt_filter() => {
+                self.settings.editing = None;
+                self.settings.editing_original = None;
+                self.settings.error = None;
+                self.focus = Focus::Settings;
+                let field = match setting {
+                    Setting::CopyPromptIncludeExtensions => {
+                        &mut self.config.copy_prompt_include_extensions
+                    }
+                    Setting::CopyPromptExcludeExtensions => {
+                        &mut self.config.copy_prompt_exclude_extensions
+                    }
+                    Setting::CopyPromptIncludeFolders => {
+                        &mut self.config.copy_prompt_include_folders
+                    }
+                    Setting::CopyPromptExcludeFolders => {
+                        &mut self.config.copy_prompt_exclude_folders
+                    }
+                    _ => unreachable!("expected a prompt filter setting"),
+                };
+                if *field != value {
+                    *field = value;
+                    self.save_config();
+                }
+                self.request_redraw();
+            }
             None if setting.is_ai_text() => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;

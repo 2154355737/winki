@@ -122,12 +122,15 @@ fn tree_menu_copies_selected_files_as_prompt() {
         "没有可复制的文件时说明原因"
     );
     right_click(&mut app, folder_at);
+    assert!(menu_commands(&app).contains(&(MenuCommand::CopyAsPrompt, true)));
+    app.run_menu_command(MenuCommand::CopyAsPrompt);
     assert!(
-        !menu_commands(&app)
-            .iter()
-            .any(|(c, _)| *c == MenuCommand::CopyAsPrompt)
+        app.clipboard
+            .copied
+            .as_deref()
+            .unwrap()
+            .starts_with("File: src/main.rs\n")
     );
-    app.overlays.context_menu = None;
 
     click_row_with(&mut app, text, ModifiersState::empty());
     click_row_with(&mut app, binary, command_modifiers());
@@ -153,6 +156,87 @@ fn tree_menu_copies_selected_files_as_prompt() {
     assert_eq!(
         app.clipboard.copied.as_deref(),
         Some("File: short.rs\n```rs\n// edited\nfn main() {}\n```\n\n")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn copy_as_prompt_applies_suffix_and_folder_filters_to_a_collapsed_selection() {
+    let dir = sample_folder("tree-copy-prompt-filters");
+    let selected = dir.join("src");
+    for (name, contents) in [
+        ("lib/z.RS", "kept"),
+        ("lib/generated.min.js", "excluded by suffix"),
+        ("lib/readme.md", "not included by suffix"),
+        ("lib/target/compiled.rs", "excluded by folder"),
+        ("outer/examples/demo.rs", "kept under nested include"),
+        ("stray.rs", "not included by folder"),
+        (".git/config.rs", "git metadata"),
+    ] {
+        let path = selected.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&dir, selected.join("lib/loop")).unwrap();
+
+    let mut app = app_with(&dir, false);
+    for (setting, text) in [
+        (Setting::CopyPromptIncludeExtensions, "rs，.js, .min.js"),
+        (Setting::CopyPromptExcludeExtensions, ".min.js"),
+        (Setting::CopyPromptIncludeFolders, "lib, examples, target"),
+        (Setting::CopyPromptExcludeFolders, "target, .git"),
+    ] {
+        assert_eq!(setting.page(), SettingsPage::Files);
+        app.settings_start_editing(setting);
+        app.settings.editing.as_mut().unwrap().1.set_text(text);
+        app.settings_commit_field();
+        assert_eq!(app.copy_prompt_filter(setting).as_deref(), Some(text));
+    }
+
+    paint(&mut app);
+    let folder_at = tree_row_center(&app, row_of(&app, "src"));
+    right_click(&mut app, folder_at);
+    assert!(menu_commands(&app).contains(&(MenuCommand::CopyAsPrompt, true)));
+    app.run_menu_command(MenuCommand::CopyAsPrompt);
+    let copied = app.clipboard.copied.clone().unwrap();
+    assert_eq!(
+        copied
+            .lines()
+            .filter(|line| line.starts_with("File: "))
+            .collect::<Vec<_>>(),
+        ["File: src/lib/z.RS", "File: src/outer/examples/demo.rs"],
+    );
+
+    // Explicit selections follow the same filters, including excluded ancestors.
+    app.copy_as_prompt(vec![selected.join("lib/target/compiled.rs")]);
+    assert_eq!(app.clipboard.copied.as_deref(), Some(copied.as_str()));
+    assert_eq!(app.notice.kind, NoticeKind::Warning);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn copy_as_prompt_limits_matching_files_without_replacing_clipboard() {
+    let dir = sample_folder("tree-copy-prompt-limits");
+    let selected = dir.join("src");
+    let mut app = app_with(&dir, false);
+    app.set_clipboard("previous".into(), false);
+    for i in 0..=winc_editor::MAX_PROMPT_FILES {
+        std::fs::write(selected.join(format!("{i}.o")), "generated").unwrap();
+    }
+
+    app.copy_as_prompt(vec![selected.clone()]);
+    assert_eq!(app.clipboard.copied.as_deref(), Some("previous"));
+    assert_eq!(app.notice.kind, NoticeKind::Warning);
+
+    app.config.copy_prompt_exclude_extensions = Some("o".into());
+    app.copy_as_prompt(vec![selected]);
+    assert!(
+        app.clipboard
+            .copied
+            .as_deref()
+            .unwrap()
+            .starts_with("File: src/main.rs\n")
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }

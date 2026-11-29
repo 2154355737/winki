@@ -386,7 +386,7 @@ impl App {
     }
 }
 
-/// 返回命令 `action` 在键位表 `table` 中的生效范围；没有键时为所有区域。
+/// 返回命令 `action` 在键位表 `table` 中的生效范围；没有键时使用该命令的默认范围。
 fn action_scopes(table: &[keymap::Binding], action: Action) -> Vec<keymap::When> {
     let mut scopes: Vec<keymap::When> = Vec::new();
     for b in table.iter().filter(|b| b.action == action) {
@@ -395,7 +395,7 @@ fn action_scopes(table: &[keymap::Binding], action: Action) -> Vec<keymap::When>
         }
     }
     if scopes.is_empty() {
-        scopes.push(keymap::When::Global);
+        scopes.push(action.unbound_scope());
     }
     scopes
 }
