@@ -702,7 +702,8 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         winc_editor::format::Task::Format => t!("workspace-status-formatting"),
         winc_editor::format::Task::Fix => t!("workspace-status-fixing"),
     });
-    let message = app.status.message.clone();
+    // 等待两段组合键的第二段时，提示优先于其他消息。
+    let message = app.chord_hint().or_else(|| app.status.message.clone());
     let message = message.as_deref().or(progress);
     let mut reserved = 0.0;
     if let Some(vim) = &vim {

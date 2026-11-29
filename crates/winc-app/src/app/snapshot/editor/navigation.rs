@@ -682,13 +682,7 @@ fn shortcuts_come_from_the_keymap() {
     // 两段组合键：按下第一段后在状态栏提示等待第二段，`⌘K ⌘S` 打开设置中的「快捷键」页。
     assert!(press(&mut app, &["cmd"], Char('k')));
     assert!(app.pending_chord.is_some());
-    assert!(
-        app.status
-            .message
-            .as_deref()
-            .unwrap()
-            .contains("请按第二个键")
-    );
+    assert!(app.chord_hint().unwrap().contains("请按第二个键"));
     assert!(press(&mut app, &["cmd"], Char('s')));
     assert!(app.pending_chord.is_none());
     assert!(app.settings.open);
@@ -780,13 +774,44 @@ fn a_pending_chord_ends_when_focus_moves() {
     paint(&mut app);
     assert_eq!(app.focus, Focus::Tree);
     assert!(app.pending_chord.is_none());
-    assert_eq!(app.status.message, None);
+    assert_eq!(app.chord_hint(), None);
 
     // 焦点由命令移走、尚未重新布局时，下一次按键同样不作为第二段。
     press(&mut app, &["cmd"], Char('k'));
     app.focus = Focus::Editor;
     assert!(!press(&mut app, &[], Char('x')));
     assert!(app.pending_chord.is_none());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 等待第二段期间出现的其他消息不覆盖提示，等待结束后显示该消息；超时后放弃等待并撤下提示。
+#[test]
+fn the_chord_hint_stays_until_the_chord_ends() {
+    crate::app::snapshot::use_vscode_keys();
+    use crate::keymap::KeyCode::{self, Char};
+
+    let dir = navigation_folder("chord-hint");
+    let mut app = app_with(&dir, false);
+    app.open_path(&dir.join("main.py"));
+    app.focus = Focus::Editor;
+
+    press(&mut app, &["cmd"], Char('k'));
+    app.flash("saved");
+    assert!(app.chord_hint().unwrap().contains("请按第二个键"));
+    press(&mut app, &[], KeyCode::Escape);
+    assert_eq!(app.chord_hint(), None);
+    assert_eq!(app.status.message.as_deref(), Some("saved"));
+
+    press(&mut app, &["cmd"], Char('k'));
+    let now = std::time::Instant::now();
+    assert!(app.chord_tick(now).is_some());
+    assert_eq!(
+        app.chord_tick(now + std::time::Duration::from_secs(6)),
+        None
+    );
+    assert!(app.pending_chord.is_none());
+    assert_eq!(app.chord_hint(), None);
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
