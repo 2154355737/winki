@@ -98,9 +98,11 @@ impl App {
         if !doc.edits_text() {
             return false;
         }
-        // 通常按时间片分段查找；此处需要全部结果，因此一次查找完毕。
+        // 选区只使用前 `MAX_MATCHES` 处匹配，达到上限即可结束等待。
         self.bars.search.update(doc);
-        while !self.bars.search.is_complete() {
+        while !self.bars.search.is_complete()
+            && self.bars.search.matches().len() < winc_editor::MAX_MATCHES
+        {
             self.bars.search.update(doc);
         }
         let matches = self.bars.search.matches();
@@ -113,7 +115,7 @@ impl App {
         let all = matches.iter().map(|&(a, b)| Selection::new(a, b)).collect();
         doc.record_cursors();
         doc.set_selections(all, primary);
-        if self.bars.search.is_truncated() {
+        if self.bars.search.exceeds_match_limit() || !self.bars.search.is_complete() {
             let count = winc_editor::MAX_MATCHES;
             self.flash(t!("editor-too-many-matches", count = count));
         }

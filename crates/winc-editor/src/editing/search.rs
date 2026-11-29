@@ -1,7 +1,6 @@
 //! 文件内查找与替换：纯文本或正则，可选区分大小写、全字匹配。
 //!
-//! 搜索按时间片分段进行，每次 `update` 最多耗时 `SLICE`，长文件不会阻塞界面；结果按位置排序，
-//! 匹配数达到 [`MAX_MATCHES`] 后停止搜索并标记结果不完整。
+//! 单行搜索按时间片推进，跨行搜索一次完成。结果按位置排序，达到 [`MAX_MATCHES`] 后只累计总数。
 
 pub(crate) use winc_search::{Matcher, Options, Pattern, count_chars, joined, unescape};
 
@@ -10,12 +9,11 @@ use std::time::{Duration, Instant};
 
 use winc_core::{Change, EditKind, Lines, Selection, Transaction};
 use winc_i18n::t;
+use winc_search::JoinedCursor;
 
 use crate::document::{Document, DocumentId};
 
-/// 最多记录的匹配数（处）。
-///
-/// 达到该数量时计数显示为「10000+」，跳转只在这些匹配之间循环。
+/// 最多保存的匹配范围数（处），总数继续累计。
 pub const MAX_MATCHES: usize = 10_000;
 /// 单次 `update` 的搜索时间上限（毫秒）。
 ///
@@ -84,6 +82,8 @@ pub struct Search {
     pub current: Option<usize>,
     /// 匹配的位置范围（`char` 偏移，左闭右开），按位置排序、互不重叠。
     matches: Vec<(usize, usize)>,
+    /// 已找到的匹配总数。
+    total: usize,
     /// 有匹配的行号，升序、不重复。
     lines: Vec<usize>,
     /// 结果所属的文档及其版本；与本次相同时不重新搜索。
@@ -136,7 +136,7 @@ impl Search {
             .snapshot_side
     }
 
-    /// 返回全部匹配的位置范围（`char` 偏移），按起点排序、互不重叠。
+    /// 返回已保存的匹配范围（`char` 偏移），按起点排序、互不重叠。
     pub fn matches(&self) -> &[(usize, usize)] {
         &self.matches
     }
@@ -164,9 +164,14 @@ impl Search {
         self.current.and_then(|i| self.matches.get(i).copied())
     }
 
-    /// 是否因为达到 [`MAX_MATCHES`] 而截断，此时结果不完整。
-    pub fn is_truncated(&self) -> bool {
-        self.matches.len() >= MAX_MATCHES
+    /// 返回目前找到的匹配总数。
+    pub fn total_matches(&self) -> usize {
+        self.total
+    }
+
+    /// 匹配总数是否超过保存上限。
+    pub fn exceeds_match_limit(&self) -> bool {
+        self.total > MAX_MATCHES
     }
 
     /// 是否有行因正则回溯过多而放弃查找，此时结果可能不全：计数是下限，不能全部替换。
@@ -181,14 +186,13 @@ impl Search {
 
     /// 返回已搜索范围的行数上界：行号（从 0 起）小于该值的行都已搜索过。
     ///
-    /// 搜索完成时为 `usize::MAX`；因达到 [`MAX_MATCHES`] 而停止时，为最后一个匹配所在行的下一行，
-    /// 之后的行不算已搜索。
+    /// 前 `MAX_MATCHES` 处匹配已经找到时，以上限处匹配的末行为界。
+    /// 否则以搜索断点为界，搜索完成时为 `usize::MAX`。
     pub fn searched_lines(&self) -> usize {
-        match self.resume {
-            Some(resume) => resume.line,
-            None if self.is_truncated() => self.lines.last().map_or(0, |&l| l + 1),
-            None => usize::MAX,
+        if self.matches.len() == MAX_MATCHES {
+            return self.lines.last().map_or(0, |&line| line + 1);
         }
+        self.resume.map_or(usize::MAX, |resume| resume.line)
     }
 
     /// 是否由 `doc` 的当前内容搜索得到：文档标识与 `revision` 都相同，且不是差异快照的结果。
@@ -259,7 +263,13 @@ impl Search {
     ///
     /// `kept` 为 0 时同 [`Self::restart`]。
     fn restart_from(&mut self, kept: usize, doc: &Document) {
-        let line = kept.min(self.searched_lines());
+        // 达到保存上限的行可能还有未保存的匹配，因此从该行重新计数。
+        let limit = if self.matches.len() == MAX_MATCHES {
+            self.lines.last().copied().unwrap_or(0)
+        } else {
+            self.searched_lines()
+        };
+        let line = kept.min(limit);
         let text = doc.text();
         if line == 0 || line >= text.line_count() {
             self.restart();
@@ -272,13 +282,14 @@ impl Search {
         self.lines.truncate(lines);
         self.gave_up = self.gave_up.filter(|&l| l < line);
         self.current = None;
-        // 留下的匹配已达到上限：与搜到上限时相同，不再继续搜索。
-        self.resume = (matches < MAX_MATCHES).then_some(Resume { line, pos });
+        self.total = matches;
+        self.resume = Some(Resume { line, pos });
     }
 
     /// 清空结果，下次 [`Self::update`] 从第 0 行开始搜索。
     fn restart(&mut self) {
         self.matches.clear();
+        self.total = 0;
         self.lines.clear();
         self.gave_up = None;
         self.current = None;
@@ -336,7 +347,12 @@ impl Search {
         let (Some(from), Some(matcher)) = (self.resume.take(), &self.matcher) else {
             return;
         };
-        let (matches, lines, gave_up) = (&mut self.matches, &mut self.lines, &mut self.gave_up);
+        let (matches, lines, total, gave_up) = (
+            &mut self.matches,
+            &mut self.lines,
+            &mut self.total,
+            &mut self.gave_up,
+        );
 
         // 跨行查找需要整篇文本，一次搜完。大文件按需从磁盘读取，无法取得整篇文本，因此不支持。
         if matcher.is_multiline() {
@@ -345,18 +361,19 @@ impl Search {
                 return;
             }
             let (joined, starts) = joined(text);
-            matcher.scan_joined(&joined, &starts, |m| {
-                matches.push(m.range);
-                for line in m.line..=m.last {
-                    if lines.last().is_none_or(|&l| l < line) {
-                        lines.push(line);
+            let mut cursor = JoinedCursor::default();
+            let _ = matcher.find_all(&joined, |s, e| {
+                if *total < MAX_MATCHES {
+                    let m = cursor.match_at(&joined, &starts, s, e);
+                    matches.push(m.range);
+                    for line in m.line..=m.last {
+                        if lines.last().is_none_or(|&l| l < line) {
+                            lines.push(line);
+                        }
                     }
                 }
-                if matches.len() >= MAX_MATCHES {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
+                *total += 1;
+                ControlFlow::Continue(())
             });
             if matcher.take_gave_up() {
                 *gave_up = Some(0);
@@ -365,7 +382,7 @@ impl Search {
         }
 
         let started = Instant::now();
-        let (mut count, mut bytes, mut full, mut paused_at) = (0, 0, false, 0);
+        let (mut count, mut bytes, mut paused_at) = (0, 0, 0);
 
         let stopped = text.visit_lines(from.line, usize::MAX, |index, start, line| {
             count += 1;
@@ -379,21 +396,29 @@ impl Search {
             }
             bytes += line.len();
 
-            let flow = matcher.scan(index, start, line, matches, lines, MAX_MATCHES);
+            let (mut byte, mut pos) = (0, start);
+            let _ = matcher.find_all(line, |s, e| {
+                if *total < MAX_MATCHES {
+                    let begin = pos + count_chars(&line.as_bytes()[byte..s]);
+                    (byte, pos) = (e, begin + count_chars(&line.as_bytes()[s..e]));
+                    matches.push((begin, pos));
+                    if lines.last() != Some(&index) {
+                        lines.push(index);
+                    }
+                }
+                *total += 1;
+                ControlFlow::Continue(())
+            });
             if matcher.take_gave_up() {
                 gave_up.get_or_insert(index);
             }
-            full = flow.is_break();
-            flow
+            ControlFlow::Continue(())
         });
 
-        self.resume = match stopped {
-            Some(line) if !full => Some(Resume {
-                line,
-                pos: paused_at,
-            }),
-            _ => None,
-        };
+        self.resume = stopped.map(|line| Resume {
+            line,
+            pos: paused_at,
+        });
     }
 
     /// 返回沿指定方向从选区继续查找的起点。正向查找从当前空匹配处前进一个字符。
@@ -589,7 +614,7 @@ impl Search {
     ///
     /// # Errors
     ///
-    /// 文档只读、搜索尚未完成、匹配数达到 [`MAX_MATCHES`]，或被替换的文字超过复制上限而无法取出时，
+    /// 文档只读、搜索尚未完成、匹配数超过 [`MAX_MATCHES`]，或被替换的文字超过复制上限而无法取出时，
     /// 返回错误说明。
     pub fn replace_all(&mut self, doc: &mut Document) -> Result<usize, &'static str> {
         if let Some(reason) = doc.readonly_reason() {
@@ -602,7 +627,7 @@ impl Search {
             return Err(t!("editor-replace-all-pending"));
         }
 
-        if self.is_truncated() {
+        if self.exceeds_match_limit() {
             return Err(t!("editor-replace-all-too-many"));
         }
 

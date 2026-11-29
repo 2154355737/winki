@@ -116,8 +116,11 @@ fn zero_width_mode_changes_recompile_the_search() {
 fn no_early_wrap_while_incomplete() {
     let mut search = query("x");
     search.matches = vec![(10, 11), (50, 51)];
+    search.total = 2;
     search.resume = Some(Resume { line: 3, pos: 60 });
 
+    assert_eq!(search.total_matches(), 2);
+    assert!(!search.is_complete());
     assert_eq!(search.next_from(20, false), Some((50, 51)));
     assert_eq!(search.next_from(55, false), None);
     assert_eq!(search.next_from(55, true), Some((50, 51)));
@@ -386,18 +389,35 @@ fn search_all(search: &mut Search, doc: &Document) {
 }
 
 #[test]
-fn line_start_matches_stop_at_the_cap_on_a_16_mib_document() {
-    let line = format!("{}\n", "x".repeat(1023));
-    let text = line.repeat(16 * 1024);
+fn line_start_matches_count_beyond_the_cap() {
+    let line = "x\n";
+    let text = line.repeat(29_999);
     let doc = Document::from_text(DocumentId(1), &text);
     let mut search = query("^");
     search.regex = true;
     search_all(&mut search, &doc);
     assert_eq!(search.matches().len(), MAX_MATCHES);
-    assert!(search.is_truncated());
+    assert!(search.exceeds_match_limit());
     assert_eq!(search.searched_lines(), MAX_MATCHES);
+    assert_eq!(search.total_matches(), 30_000);
     let last = (MAX_MATCHES - 1) * line.len();
     assert_eq!(search.matches().last(), Some(&(last, last)));
+}
+
+#[test]
+fn joined_matches_count_beyond_the_cap() {
+    let text = "中\r\nx\n".repeat(MAX_MATCHES * 2);
+    let mut doc = Document::from_text(DocumentId(1), &text);
+    let mut search = query("中\nx");
+    search_all(&mut search, &doc);
+    assert_eq!(search.total_matches(), MAX_MATCHES * 2);
+    assert_eq!(search.matches().len(), MAX_MATCHES);
+    assert_eq!(search.matches()[MAX_MATCHES - 1], (49_995, 49_999));
+    assert_eq!(search.searched_lines(), MAX_MATCHES * 2);
+    assert_eq!(
+        search.replace_all(&mut doc),
+        Err(t!("editor-replace-all-too-many"))
+    );
 }
 
 #[test]
@@ -425,19 +445,18 @@ fn edits_keep_the_matches_above_them() {
 }
 
 #[test]
-fn edits_below_a_truncated_search_resume_where_it_stopped() {
-    // 结果达到上限就停：停下之后、改动之前的行没有搜过，继续搜索时不能跳过。
+fn edits_below_the_saved_matches_update_the_count() {
+    // 保存的范围用完后，改动仍需更新匹配总数。
     let text = "x\n".repeat(MAX_MATCHES + 50);
     let mut doc = Document::from_text(DocumentId(1), &text);
     let mut search = query("x");
     search_all(&mut search, &doc);
-    assert!(search.is_truncated());
+    assert!(search.exceeds_match_limit());
     let at = doc.text().line_start(MAX_MATCHES + 40);
     doc.set_selections(vec![Selection::point(at)], 0);
     doc.execute(Command::Insert("y".into()), 10, 4);
-    search.update(&doc);
-    assert_eq!(search.searched_lines(), MAX_MATCHES);
     search_all(&mut search, &doc);
+    assert_eq!(search.searched_lines(), MAX_MATCHES);
     let mut fresh = query("x");
     search_all(&mut fresh, &doc);
     assert_eq!(search.matches(), fresh.matches());
@@ -454,7 +473,7 @@ fn regex_backtracking_limits_are_reported() {
     search.update(&doc);
     assert!(search.is_complete());
     assert_eq!(search.matches(), &[(43, 46)]);
-    assert!(search.gave_up() && !search.is_truncated());
+    assert!(search.gave_up() && !search.exceeds_match_limit());
     search.replacement = "x".into();
     assert_eq!(
         search.replace_all(&mut doc),
