@@ -129,7 +129,7 @@ pub(super) fn make_room(numbers: f32, (left, width): (f32, f32), right: f32) -> 
 /// 把手画在正文左侧的留白中，与单元的第一行对齐（见 [`drag::gutter`]）。插入位置指示线在
 /// 最近的边界处，换位置时滑过去；放置位置不改变顺序时不画。
 pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let (mx, my) = app.mouse();
     let md = &app.preview.markdown;
     let Some(laid) = md.layout.as_ref() else {

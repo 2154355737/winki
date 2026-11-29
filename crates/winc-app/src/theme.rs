@@ -23,9 +23,10 @@ use winc_syntax::TokenKind;
 
 use crate::icons::FileGlyph;
 
-/// 一套配色，深色（[`DARK`]）和浅色（[`LIGHT`]）各有一个实例。
+/// 一套界面配色，通过 `dark` 区分深色和浅色。
 ///
 /// 颜色字段按用途分组：底色、线条与阴影、文字、交互状态、编辑区、语法高亮。
+#[derive(Clone)]
 pub struct Palette {
     /// 是否为深色配色。
     pub dark: bool,

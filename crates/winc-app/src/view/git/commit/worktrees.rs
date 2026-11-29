@@ -34,7 +34,7 @@ pub(super) fn draw_worktrees(
     let Some(area) = parts.worktrees else {
         return;
     };
-    let p = app.palette;
+    let p = &*app.palette;
     let clip = app.layout.sidebar.intersect(area);
     let line = Rect::new(area.x, area.y, area.w, 1.0);
     frame.rect_clipped(line, 0.0, p.separator, clip);

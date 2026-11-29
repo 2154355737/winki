@@ -67,7 +67,7 @@ pub(super) fn draw_arrow(
     };
     let target = DiffTarget::CodeFold(side, line);
     let mark = Rect::new(x, y, pad, lh);
-    let p = app.palette;
+    let p = &*app.palette;
     let color = if app.pointer.hover == Hover::Diff(target) {
         p.text_muted
     } else {
@@ -92,7 +92,7 @@ pub(super) fn draw_ellipsis(
     clip: Rect,
     hits: &mut Vec<(Rect, DiffTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let lh = app.fonts.line_height;
     let chip = Rect::new(x, y + 3.0, 22.0, lh - 6.0);
     let target = DiffTarget::CodeFold(side, line);

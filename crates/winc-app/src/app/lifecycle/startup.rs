@@ -62,7 +62,7 @@ impl App {
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),
-            palette: DARK_THEMES[0].palette,
+            palette: shared_palette(true, 0),
             fonts,
             metrics,
             focus: Focus::Editor,

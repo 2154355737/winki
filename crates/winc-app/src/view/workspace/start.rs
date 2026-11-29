@@ -112,7 +112,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制开始操作和最近目录，整体下移 `rise`（逻辑像素），并登记各行的点击区域。
 fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
-    let p = app.palette;
+    let p = &*app.palette;
     let editor = app.layout.editor;
     let recent = app.state.recent.len().min(MAX_SHOWN);
 
@@ -258,7 +258,9 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     use crate::keymap::Module;
     use winc_config::ThemeChoice;
 
-    let p = app.palette;
+    let palette = std::rc::Rc::clone(&app.palette);
+
+    let p = &*palette;
     let clip = app.layout.editor;
     // 标题块的高度（逻辑像素）：应用名 34、说明 20，再留 2 的间隔。
     let title_h = 56.0;
@@ -404,7 +406,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
 fn draw_setup_keys(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     use crate::keymap::Preset;
 
-    let p = app.palette;
+    let p = &*app.palette;
     let clip = app.layout.editor;
     let sources: Vec<String> = (app.setup.sources.iter()).map(|s| s.name.clone()).collect();
     let title_h = 56.0;
@@ -516,7 +518,7 @@ fn draw_segments(
     options: &[(&str, bool, StartAction)],
     slide: Option<(usize, crate::app::animation::Clock)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let clip = app.layout.editor;
     let size = app.fonts.ui_small;
     let widest = (options.iter())
@@ -592,7 +594,7 @@ fn draw_switch(
         Some((sliding, clock)) if sliding == setting => clock.between(1.0 - end, end),
         _ => end,
     };
-    crate::view::controls::switch(frame, app.palette, track, t, clip);
+    crate::view::controls::switch(frame, &app.palette, track, t, clip);
     // 点击区域比开关大一圈，便于点中。
     app.hits
         .start
@@ -602,7 +604,7 @@ fn draw_switch(
 /// 绘制一段的小标题，返回其下方内容起始位置的 y 坐标。
 fn section_title(app: &App, frame: &mut Frame<'_>, text: &str, x: f32, y: f32, w: f32) -> f32 {
     let rect = Rect::new(x + 10.0, y, w, SECTION_TITLE);
-    let p = app.palette;
+    let p = &*app.palette;
     ui_text_small(
         frame,
         app,
@@ -629,7 +631,7 @@ fn draw_row_bg(app: &App, frame: &mut Frame<'_>, row: Rect, action: StartAction)
 
 /// 绘制操作行前面的图标，与欢迎页上同一操作的图标相同。
 fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let (cx, cy) = (row.x + 18.0, icon_center_y(app, row, app.fonts.ui));
     let clip = app.layout.editor;
     let color = p.text_muted;

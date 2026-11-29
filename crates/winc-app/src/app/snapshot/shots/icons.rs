@@ -161,9 +161,9 @@ impl Counter {
     std::fs::write(&file, code).unwrap();
 
     for dark in [false, true] {
-        for theme in crate::theme::themes(dark) {
+        for (index, theme) in crate::theme::themes(dark).iter().enumerate() {
             let mut app = app_with(&file, dark);
-            app.palette = theme.palette;
+            app.palette = shared_palette(dark, index);
             app.frame
                 .renderer
                 .as_mut()

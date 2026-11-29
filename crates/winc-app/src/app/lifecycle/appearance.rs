@@ -113,8 +113,8 @@ impl App {
     }
 
     /// 深色（`dark`）或浅色外观时用的主题。
-    pub(crate) fn theme_palette(&self, dark: bool) -> &'static Palette {
-        crate::theme::themes(dark)[self.theme_slot(dark)].palette
+    pub(crate) fn theme_palette(&self, dark: bool) -> Rc<Palette> {
+        shared_palette(dark, self.theme_slot(dark))
     }
 
     /// 切到 `theme` 对应的主题，终端跟着换配色。

@@ -1,5 +1,7 @@
 //! 内置的几套配色，以及设置里按深色、浅色列出的主题。
 
+use std::rc::Rc;
+
 use winc_i18n::t;
 
 use super::*;
@@ -491,6 +493,19 @@ pub static DARK_THEMES: [ThemeEntry; 8] = [
 /// 深色（`dark`）或浅色主题的列表。
 pub fn themes(dark: bool) -> &'static [ThemeEntry] {
     if dark { &DARK_THEMES } else { &LIGHT_THEMES }
+}
+
+/// 返回指定位置的内置配色，同一线程重复选用时共享实例。
+pub(crate) fn shared_palette(dark: bool, index: usize) -> Rc<Palette> {
+    thread_local! {
+        static LIGHT: [Rc<Palette>; LIGHT_THEMES.len()] =
+            LIGHT_THEMES.each_ref().map(|entry| Rc::new(entry.palette.clone()));
+        static DARK: [Rc<Palette>; DARK_THEMES.len()] =
+            DARK_THEMES.each_ref().map(|entry| Rc::new(entry.palette.clone()));
+    }
+
+    let palettes = if dark { &DARK } else { &LIGHT };
+    palettes.with(|palettes| Rc::clone(&palettes[index]))
 }
 
 /// 名为 `id` 的深色（`dark`）或浅色主题在列表里的位置；没写或不认识时是默认的（0）。

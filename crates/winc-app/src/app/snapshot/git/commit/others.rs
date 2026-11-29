@@ -151,10 +151,7 @@ fn other_repository_names_fade_like_current_names() {
         app.git.commit.set_flat(true);
         app.state.commit_all_repositories = Some(true);
         // 去掉当前仓库卡片的色差，直接对比两行的文字和渐隐像素。
-        app.palette = Box::leak(Box::new(Palette {
-            accent: app.palette.sidebar_bg,
-            ..*app.palette
-        }));
+        Rc::make_mut(&mut app.palette).accent = app.palette.sidebar_bg;
         let index = app
             .git
             .status

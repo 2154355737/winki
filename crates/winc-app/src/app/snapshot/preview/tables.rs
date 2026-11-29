@@ -575,7 +575,7 @@ fn shoot_wide_tables_in_the_margins() {
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
         let (mut app, dir) = live_doc(&format!("md-margins-{theme}"), &text);
-        app.palette = crate::theme::Palette::for_dark(dark);
+        app.palette = shared_palette(dark, 0);
         app.config.markdown_line_numbers = Some(false);
         app.toggle_sidebar();
         settle(&mut app);
