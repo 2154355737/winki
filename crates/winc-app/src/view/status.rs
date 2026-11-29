@@ -29,6 +29,8 @@ const LOCK_INK: f32 = 12.0;
 const HISTORY_INK: f32 = 13.0;
 /// 见 [`GEAR_INK`]。
 const BOX_INK: f32 = 16.0;
+/// 提示种类图标的墨迹宽度（逻辑像素），与图标的绘制大小 11×11 相同。
+const MARK_INK: f32 = 11.0;
 
 /// 路径中一段的底色在文字两侧各超出的宽度（逻辑像素）。
 ///
@@ -441,6 +443,8 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
 
+    draw_missed_notices(app, frame, bar, &mut right, &mut status_hits);
+
     // 只读开关位于远程按钮左侧；文档因自身的状态而只读时不显示。
     if let Some(doc) = shown.filter(|doc| doc.can_lock()) {
         let item = StatusItem::ReadOnly;
@@ -851,6 +855,34 @@ fn icon_slot(bar: Rect, right: &mut f32, ink: f32, share: f32) -> (Rect, (f32, f
     let w = icons::SIDEBAR_WIDTH + 2.0 * CRUMB_PAD;
     let pill = Rect::new(cx - w / 2.0, bar.y + 4.0, w, bar.h - 8.0);
     (pill, (cx, bar.y + bar.h / 2.0))
+}
+
+/// 绘制错过提示的提醒：有未经查看即收起的警告或出错时排在终端、Git 面板和远程按钮的左边，
+/// 图标为其中最严重的种类；出现、消失的方式与终端开关相同。`right` 是左边剩下的右沿，画完后左移。
+fn draw_missed_notices(
+    app: &App,
+    frame: &mut Frame<'_>,
+    bar: Rect,
+    right: &mut f32,
+    hits: &mut Vec<(Rect, StatusItem)>,
+) {
+    let missed = app.notices.missed();
+    let share = app.motion.module_fx.notices.share(missed.is_some());
+    if share <= 0.0 {
+        return;
+    }
+    let opacity = app.motion.module_fx.notices.opacity(missed.is_some());
+    let item = StatusItem::Notices;
+    let (pill, center) = icon_slot(bar, right, MARK_INK, share);
+    let hovered = missed.is_some() && app.pointer.hover == Hover::Status(item);
+    frame.with_opacity(opacity, |frame| {
+        draw_button(frame, &app.palette, pill, bar, hovered, false);
+        let kind = missed.unwrap_or(crate::app::NoticeKind::Warning);
+        super::overlays::draw_kind_icon(app, frame, kind, center, bar);
+    });
+    if missed.is_some() {
+        hits.push((pill, item));
+    }
 }
 
 /// 绘制状态栏上 Git 面板的开关：日志在 Git 面板中时位于终端开关左边，面板显示着时图标亮，否则

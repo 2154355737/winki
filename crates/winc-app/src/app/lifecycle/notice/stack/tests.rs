@@ -128,3 +128,53 @@ fn taking_the_action_removes_the_notice() {
     assert_eq!(notices.take_action(id), Some(NoticeAction::GitOutput));
     assert!(notices.get(id).is_none());
 }
+
+#[test]
+fn timed_notices_enter_the_history_once() {
+    let now = Instant::now();
+    let mut notices = Notices::default();
+    let busy = Posted {
+        key: Some(NoticeKey::Copy),
+        action: Some(NoticeAction::CancelCopy),
+        ..posted("copying", None)
+    };
+    notices.post(busy, now, None, None);
+    notices.post(posted("saved", Some(5)), now, None, None);
+    notices.post(posted("saved", Some(5)), now, None, None);
+    notices.post(posted("failed", Some(5)), now, None, None);
+    let logged: Vec<&str> = notices.history().iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(logged, ["failed", "saved"]);
+
+    for i in 0..HISTORY_LEN + 5 {
+        notices.post(posted(&i.to_string(), Some(5)), now, None, None);
+    }
+    assert_eq!(notices.history().len(), HISTORY_LEN);
+    assert_eq!(notices.history()[0].text, (HISTORY_LEN + 4).to_string());
+}
+
+#[test]
+fn unseen_warnings_and_errors_are_missed_until_reviewed() {
+    let now = Instant::now();
+    let later = now + Duration::from_secs(60);
+    let kinded = |kind, text: &str| Posted {
+        kind,
+        ..posted(text, Some(5))
+    };
+    let mut notices = Notices::default();
+    // 一般的信息到期不算错过；关闭的、指针停留过的警告不算错过。
+    notices.post(kinded(NoticeKind::Info, "copied"), now, None, None);
+    let closed = notices.post(kinded(NoticeKind::Warning, "closed"), now, None, None);
+    notices.close(closed, None);
+    notices.post(kinded(NoticeKind::Warning, "seen"), now, None, None);
+    notices.hold(now);
+    notices.expire(later, None);
+    assert_eq!(notices.missed(), None);
+
+    // 未经查看即到期：记下最严重的种类。
+    notices.post(kinded(NoticeKind::Error, "failed"), now, None, None);
+    notices.post(kinded(NoticeKind::Warning, "partial"), now, None, None);
+    notices.expire(later, None);
+    assert_eq!(notices.missed(), Some(NoticeKind::Error));
+    notices.reviewed();
+    assert_eq!(notices.missed(), None);
+}

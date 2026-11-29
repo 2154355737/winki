@@ -349,6 +349,9 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
         } else if app_mut.overlays.picker.languages {
             let count = winc_syntax::languages().len();
             t!("workspace-picker-languages", count = count)
+        } else if app_mut.overlays.picker.notices {
+            let count = app_mut.notices.history().len();
+            t!("workspace-picker-notices", count = count)
         } else if app_mut.picker_lists_commands() {
             t!(
                 "workspace-picker-commands",
@@ -382,6 +385,8 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
         t!("workspace-picker-folders-placeholder")
     } else if app.overlays.picker.languages {
         t!("workspace-picker-languages-placeholder")
+    } else if app.overlays.picker.notices {
+        t!("workspace-picker-notices-placeholder")
     } else if app.overlays.picker.remote.is_some() {
         match app.remote_picker_host() {
             Some(_) => t!("workspace-picker-remote-folders-placeholder"),
@@ -435,6 +440,10 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
     }
     if app.overlays.picker.languages {
         draw_language_rows(app, frame, &parts);
+        return;
+    }
+    if app.overlays.picker.notices {
+        draw_notice_rows(app, frame, &parts);
         return;
     }
     if app.picker_lists_commands() {
@@ -838,6 +847,72 @@ fn draw_language_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     }
 }
 
+/// 绘制最近的提示：每行开头是提示种类的图标，消息中命中查询的字标出，右侧淡色写出显示的时间。
+fn draw_notice_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
+    let p = &*app.palette;
+    let list = parts.list;
+    if app.overlays.picker.hits.is_empty() {
+        let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
+        let message = match app.notices.history().is_empty() {
+            true => t!("workspace-picker-no-notices"),
+            false => t!("workspace-picker-no-matching-notices"),
+        };
+        ui_text(
+            frame,
+            app,
+            list.x + PICKER_TEXT_X,
+            row,
+            message,
+            p.text_dim,
+            list,
+        );
+        return;
+    }
+    let now = std::time::Instant::now();
+    let scroll = drawn_scroll(app.overlays.picker.scroll);
+    for i in parts.visible(scroll, app.overlays.picker.hits.len()) {
+        let Some(logged) = app.notices.history().get(app.overlays.picker.hits[i]) else {
+            continue;
+        };
+        let row = parts.row(i, scroll);
+        let clip = row.intersect(list);
+        draw_pick_row(app, frame, row, i, clip);
+        let icon = (
+            row.x + PICKER_ICON_X + icons::FILE_WIDTH / 2.0,
+            icon_center_y(app, row, app.fonts.ui),
+        );
+        draw_kind_icon(app, frame, logged.kind, icon, clip);
+        let ago = logged.ago(now);
+        let right = row.right() - 14.0 - frame.measure(Font::ui(app.fonts.ui_small), &ago);
+        ui_text_small(frame, app, right, row, &ago, p.text_dim, clip);
+        let room = (right - 16.0 - row.x - PICKER_TEXT_X).max(0.0);
+        let text = ellipsize(frame, &logged.text, app.fonts.ui, room);
+        let marked = match text.len() == logged.text.len() {
+            true => app.notice_history_matched(i),
+            false => Vec::new(),
+        };
+        let at = (row.x + PICKER_TEXT_X, row);
+        marked_label(frame, app, app.fonts.ui, at, &text, &marked, p.text, clip);
+    }
+}
+
+/// 在 `center` 处绘制提示种类 `kind` 的图标：信息、完成、警告、出错各用其颜色。
+pub(super) fn draw_kind_icon(
+    app: &App,
+    frame: &mut Frame<'_>,
+    kind: NoticeKind,
+    center: (f32, f32),
+    clip: Rect,
+) {
+    let p = &*app.palette;
+    match kind {
+        NoticeKind::Info => icons::info(frame, center, p.accent, clip),
+        NoticeKind::Done => icons::done(frame, center, p.git_added, clip),
+        NoticeKind::Warning => icons::warning(frame, center, p.warning, clip),
+        NoticeKind::Error => icons::error(frame, center, p.error, clip),
+    }
+}
+
 /// 绘制当前文档的符号列表：名称，其后是淡色的上级符号（所属的类型或标题），右侧是淡色的符号种类。
 fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     let p = &*app.palette;
@@ -1156,14 +1231,10 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
         rect.x + NOTICE_ICON_X,
         text_icon_center_y(app, rect, size, &message),
     );
-    match notice.kind {
-        _ if notice.busy() => {
-            icons::refresh_turned(frame, icon, icons::spin_turn(), p.text_muted, rect);
-        }
-        NoticeKind::Info => icons::info(frame, icon, p.accent, rect),
-        NoticeKind::Done => icons::done(frame, icon, p.git_added, rect),
-        NoticeKind::Warning => icons::warning(frame, icon, p.warning, rect),
-        NoticeKind::Error => icons::error(frame, icon, p.error, rect),
+    if notice.busy() {
+        icons::refresh_turned(frame, icon, icons::spin_turn(), p.text_muted, rect);
+    } else {
+        draw_kind_icon(app, frame, notice.kind, icon, rect);
     }
     ui_text(
         frame,

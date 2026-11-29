@@ -1,7 +1,8 @@
 //! 提示条：编辑区右上角的提示、状态栏的临时消息，以及提示条上的按钮。
 //!
 //! 右上角的提示按栈排列（见 [`stack`]）：多条提示同时显示，各自到期；正在进行的事情以来源
-//! （[`NoticeKey`]）显示常驻的提示，由来源更新和撤下。
+//! （[`NoticeKey`]）显示常驻的提示，由来源更新和撤下。显示过的提示可在快速打开面板中查看（见
+//! `history`）。
 
 use std::borrow::Cow;
 
@@ -9,10 +10,11 @@ use winc_i18n::t;
 
 use super::*;
 
+mod history;
 pub(in crate::app) mod stack;
 
 use stack::Posted;
-pub use stack::{Notice, NoticeKey, Notices};
+pub use stack::{Logged, Notice, NoticeKey, Notices};
 
 /// 点击提示条按钮后执行的操作。
 #[derive(Debug, Clone, PartialEq)]
@@ -274,9 +276,13 @@ impl App {
 
     /// 执行编号为 `id` 的提示上按钮对应的操作，并收起该提示。
     pub(in crate::app) fn run_notice_action(&mut self, id: u64) {
-        let Some(action) = self.notices.take_action(id) else {
-            return;
-        };
+        if let Some(action) = self.notices.take_action(id) {
+            self.perform_notice_action(action);
+        }
+    }
+
+    /// 执行提示上的按钮 `action` 对应的操作。
+    fn perform_notice_action(&mut self, action: NoticeAction) {
         match action {
             NoticeAction::ShowOutput(text) => {
                 self.editor

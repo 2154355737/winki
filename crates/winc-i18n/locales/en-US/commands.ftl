@@ -13,6 +13,7 @@ cmd-settings = Settings
 cmd-export-settings = Export Settings…
 cmd-import-settings = Import Settings…
 cmd-release-notes = Release Notes
+cmd-recent-notices = Recent Notices
 cmd-keyboard-shortcuts = Keyboard Shortcuts
 cmd-record-keys = Record Keys
 cmd-new-file = New File

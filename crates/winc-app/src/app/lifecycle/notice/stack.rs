@@ -2,8 +2,10 @@
 //!
 //! 新提示排在最上面。带来源（[`NoticeKey`]）的提示同一来源只有一条，更新时原地替换文字；
 //! 没有来源的提示与已显示的某条种类、文字和按钮均相同时只延长那一条的期限。同时显示的提示超过
-//! [`MAX_SHOWN`] 条时，最早的一条有期限的提示提前收起。时刻和动画时钟由调用方传入。
+//! [`MAX_SHOWN`] 条时，最早的一条有期限的提示提前收起。没有来源的提示记入历史；警告和出错
+//! 未经查看即收起时记为错过。时刻和动画时钟由调用方传入。
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::{NoticeAction, NoticeKind};
@@ -14,6 +16,9 @@ use crate::app::animation::Clock;
 /// 取自调参：每条高 36 逻辑像素，3 条连同间距约占 130 逻辑像素，不遮住编辑区上部的大半；
 /// 常驻的提示（正在进行的事情）不计入上限，不被提前收起。
 pub(super) const MAX_SHOWN: usize = 3;
+
+/// 历史中保留的提示最多的条数（50 条）：只保留本窗口最近的提示，更早的移除。
+const HISTORY_LEN: usize = 50;
 
 /// 指针停在提示上时，每条有期限的提示至少还保留的时间（2 秒）。
 ///
@@ -52,6 +57,8 @@ pub struct Notice {
     pub entering: Option<Clock>,
     /// 收起时淡出的动画；正在显示的提示为 `None`。
     pub leaving: Option<Clock>,
+    /// 指针是否在提示上停留过。
+    seen: bool,
 }
 
 impl Notice {
@@ -80,6 +87,19 @@ pub(in crate::app) struct Posted {
     pub life: Option<Duration>,
 }
 
+/// 历史中的一条提示。
+#[derive(Debug, Clone)]
+pub struct Logged {
+    /// 提示的种类。
+    pub kind: NoticeKind,
+    /// 提示的消息。
+    pub text: String,
+    /// 提示条上的按钮。
+    pub action: Option<NoticeAction>,
+    /// 显示的时刻。
+    pub at: Instant,
+}
+
 /// 右上角的提示栈，排在前面的在上面（较新）。
 #[derive(Default)]
 pub struct Notices {
@@ -87,6 +107,10 @@ pub struct Notices {
     cards: Vec<Notice>,
     /// 下一条提示的编号。
     next_id: u64,
+    /// 显示过的没有来源的提示，较新的在前。
+    history: VecDeque<Logged>,
+    /// 未经查看即收起的提示中最严重的种类（警告或出错）；查看历史后清除。
+    missed: Option<NoticeKind>,
 }
 
 impl Notices {
@@ -122,6 +146,15 @@ impl Notices {
             card.until = until;
             return card.id;
         }
+        if posted.key.is_none() && posted.life.is_some() {
+            self.history.push_front(Logged {
+                kind: posted.kind,
+                text: posted.text.clone(),
+                action: posted.action.clone(),
+                at: now,
+            });
+            self.history.truncate(HISTORY_LEN);
+        }
         let id = self.next_id;
         self.next_id += 1;
         self.cards.insert(
@@ -135,6 +168,7 @@ impl Notices {
                 until,
                 entering: enter,
                 leaving: None,
+                seen: false,
             },
         );
         let timed = |card: &Notice| card.live() && card.until.is_some();
@@ -142,7 +176,7 @@ impl Notices {
         if shown > MAX_SHOWN
             && let Some(oldest) = self.cards.iter().rposition(timed)
         {
-            self.leave(oldest, leave);
+            self.retire(oldest, leave);
         }
         id
     }
@@ -159,6 +193,18 @@ impl Notices {
                 self.cards.remove(index);
             }
         }
+    }
+
+    /// 收起未经用户处理的第 `index` 条提示（到期或被挤出）：警告和出错未经查看时记为错过。
+    fn retire(&mut self, index: usize, clock: Option<Clock>) {
+        let card = &self.cards[index];
+        if matches!(card.kind, NoticeKind::Warning | NoticeKind::Error) && !card.seen {
+            self.missed = Some(match self.missed {
+                Some(NoticeKind::Error) => NoticeKind::Error,
+                _ => card.kind,
+            });
+        }
+        self.leave(index, clock);
     }
 
     /// 收起编号为 `id` 的提示，`clock` 为淡出的时钟；返回是否找到了正在显示的这一条。
@@ -182,15 +228,16 @@ impl Notices {
         while let Some(index) = (self.cards.iter())
             .position(|card| card.live() && card.until.is_some_and(|until| now >= until))
         {
-            self.leave(index, clock);
+            self.retire(index, clock);
             changed = true;
         }
         changed
     }
 
-    /// 指针停在提示上：有期限的提示至少再保留 [`HOLD`]。
+    /// 指针停在提示上：有期限的提示至少再保留 [`HOLD`]，各条记为已查看。
     pub(in crate::app) fn hold(&mut self, now: Instant) {
         for card in &mut self.cards {
+            card.seen = true;
             if let Some(until) = &mut card.until {
                 *until = (*until).max(now + HOLD);
             }
@@ -217,6 +264,21 @@ impl Notices {
     /// 返回下一条提示到期的时刻；没有有期限的提示时返回 `None`。
     pub(in crate::app) fn next_due(&self) -> Option<Instant> {
         self.cards.iter().filter_map(|card| card.until).min()
+    }
+
+    /// 返回显示过的没有来源的提示，较新的在前。
+    pub(crate) fn history(&self) -> &VecDeque<Logged> {
+        &self.history
+    }
+
+    /// 返回未经查看即收起的提示中最严重的种类；没有错过的警告和出错时返回 `None`。
+    pub(crate) fn missed(&self) -> Option<NoticeKind> {
+        self.missed
+    }
+
+    /// 历史已经查看：清除错过的记录。
+    pub(in crate::app) fn reviewed(&mut self) {
+        self.missed = None;
     }
 
     /// 返回栈中的全部提示（包括正在淡出的），较新的在前。

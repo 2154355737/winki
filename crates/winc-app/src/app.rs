@@ -695,6 +695,7 @@ impl Hover {
                         | StatusItem::Terminal
                         | StatusItem::GitPanel
                         | StatusItem::Remote
+                        | StatusItem::Notices
                         | StatusItem::Settings
                 )
                 | Hover::StatusMessage

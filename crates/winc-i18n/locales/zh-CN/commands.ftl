@@ -13,6 +13,7 @@ cmd-settings = 设置
 cmd-export-settings = 导出设置…
 cmd-import-settings = 导入设置…
 cmd-release-notes = 更新日志
+cmd-recent-notices = 最近的提示
 cmd-keyboard-shortcuts = 快捷键
 cmd-record-keys = 录制按键
 cmd-new-file = 新建文件

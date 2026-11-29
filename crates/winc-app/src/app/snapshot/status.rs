@@ -493,14 +493,16 @@ fn notices_keep_their_kind() {
     assert!(app.notices.is_empty());
 
     app.config.status_bar = Some(false);
+    let logged = app.notices.history().len();
     app.flash("已复制路径");
     assert_eq!(app.notices.kind(), Some(NoticeKind::Info));
-    // 与状态栏中一样只有一条：新消息原地替换旧消息，清除时收起。
+    // 与状态栏中一样只有一条：新消息原地替换旧消息，清除时收起，不记入最近的提示。
     app.flash("已复制相对路径");
     assert_eq!(app.notices.cards().len(), 1);
     assert_eq!(app.notices.text(), Some("已复制相对路径"));
     app.clear_flash();
     assert!(app.notices.is_empty());
+    assert_eq!(app.notices.history().len(), logged);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
