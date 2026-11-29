@@ -49,8 +49,11 @@ fn each_view_answers_its_own_selection() {
     let text = |key: usize| {
         autoreleasepool(|_| {
             let string = selected_text(key as *mut AnyObject, sel!(accessibilitySelectedText));
-            // SAFETY: `selected_text` 返回自动释放的 NSString，在自动释放池内有效。
-            unsafe { rust_string(&*string) }.unwrap()
+            // SAFETY: `selected_text` 返回自动释放的 NSString 或空指针；`as_ref` 判空，非空时
+            // 在自动释放池内有效。
+            let string = unsafe { string.as_ref() }.expect("返回了 NSString");
+            // SAFETY: `string` 是有效的 NSString。
+            unsafe { rust_string(string) }.unwrap()
         })
     };
     let range =
