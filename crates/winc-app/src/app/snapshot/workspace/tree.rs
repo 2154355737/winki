@@ -585,6 +585,61 @@ fn click_tree_file(app: &mut App, root: &Path, name: &str, clicks: usize) {
     paint(app);
 }
 
+#[cfg(unix)]
+#[test]
+fn the_tree_reveals_the_spelling_used_to_open_a_file() {
+    let dir = sample_folder("symlink-reveal");
+    let target = dir.join("a.txt");
+    let link = dir.join("b.txt");
+    let other = dir.join("short.rs");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let mut app = app_with(&dir, false);
+    app.config.preview_on_click = Some(false);
+    paint(&mut app);
+    let selected = |app: &App| {
+        let ws = app.editor.workspace.as_ref().unwrap();
+        ws.selected_entry().map(|entry| entry.path.clone())
+    };
+
+    click_tree_file(&mut app, &dir, "b.txt", 1);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.path.as_deref(), Some(target.as_path()));
+    assert_eq!(selected(&app).as_ref(), Some(&link));
+    let id = doc.id;
+
+    app.open_path(&other);
+    assert_eq!(selected(&app).as_ref(), Some(&other));
+    app.activate_tab(app.editor.index_of(id).unwrap());
+    assert_eq!(selected(&app).as_ref(), Some(&link));
+
+    app.set_sidebar_view(SidebarView::Search);
+    app.editor.workspace.as_mut().unwrap().select(None);
+    app.set_sidebar_view(SidebarView::Files);
+    assert_eq!(selected(&app).as_ref(), Some(&link));
+
+    app.editor.workspace.as_mut().unwrap().select(None);
+    app.locate_active_in_tree();
+    assert_eq!(selected(&app).as_ref(), Some(&link));
+
+    let tabs = app.editor.tab_count();
+    click_tree_file(&mut app, &dir, "a.txt", 1);
+    assert_eq!(app.editor.active().unwrap().id, id);
+    assert_eq!(app.editor.tab_count(), tabs);
+    assert_eq!(selected(&app).as_ref(), Some(&target));
+    click_tree_file(&mut app, &dir, "b.txt", 1);
+    assert_eq!(app.editor.active().unwrap().id, id);
+    assert_eq!(selected(&app).as_ref(), Some(&link));
+
+    std::fs::remove_file(&link).unwrap();
+    app.locate_active_in_tree();
+    assert_eq!(selected(&app).as_ref(), Some(&target));
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    app.locate_active_in_tree();
+    assert_eq!(selected(&app).as_ref(), Some(&target));
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn single_clicks_preview_files_in_one_tab() {
     let dir = sample_folder("preview-click");

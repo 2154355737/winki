@@ -470,6 +470,8 @@ pub struct Document {
     pub id: DocumentId,
     /// 对应的磁盘文件；未命名文档和输出标签没有路径。
     pub path: Option<PathBuf>,
+    /// 最近一次打开此标签时给出的路径，与文档路径不同时记录，供文件树定位。
+    pub opened_path: Option<PathBuf>,
     /// 当前选区；`anchor` 与 `head` 相同时表示光标。
     ///
     /// 有多个光标时是其中的主选区，其余的见 `Document::extra`。
@@ -637,6 +639,7 @@ impl Document {
         Self {
             id,
             path: None,
+            opened_path: None,
             selection: Selection::default(),
             goal_cell: None,
             history: History::default(),

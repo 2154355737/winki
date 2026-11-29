@@ -236,6 +236,35 @@ fn open_deduplicates_by_canonical_path() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn reopening_a_file_remembers_the_latest_spelling() {
+    let dir = crate::test_util::scratch("open-file-link");
+    let target = dir.join("a.txt");
+    let link = dir.join("b.txt");
+    std::fs::write(&target, "x").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let mut editor = Editor::default();
+    let index = editor.open_tab(&link);
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&target));
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    assert!(editor.load(index));
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&target));
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    let id = editor.documents[index].id;
+
+    assert_eq!(editor.open_tab(&target), index);
+    assert_eq!(editor.documents[index].opened_path, None);
+    assert_eq!(editor.open_tab(&link), index);
+    assert_eq!(editor.documents[index].path.as_ref(), Some(&target));
+    assert_eq!(editor.documents[index].opened_path.as_ref(), Some(&link));
+    assert_eq!(editor.documents[index].id, id);
+    assert_eq!(editor.documents.len(), 1);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn unopenable_files_get_a_placeholder_tab() {
     let dir = crate::test_util::scratch("placeholder");

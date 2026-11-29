@@ -658,12 +658,19 @@ impl App {
         self.reveal_path(&path);
     }
 
-    /// 当前标签在文件树中对应的路径：文件的路径，差异标签对应的磁盘文件
-    /// （[`DiffView::disk_path`]）；都没有时返回 `None`。
+    /// 当前标签在文件树中对应的路径。打开时的路径仍在工作区内且指向该文档时优先使用，
+    /// 否则使用文档路径。差异标签使用对应的磁盘文件（[`DiffView::disk_path`]）。
     ///
     /// [`DiffView::disk_path`]: winc_editor::diff_view::DiffView::disk_path
     fn active_tree_path(&self) -> Option<PathBuf> {
         let doc = self.editor.active()?;
+        if let Some(path) = doc.opened_path.as_deref()
+            && let Some(ws) = &self.editor.workspace
+            && ws.folder_of(path).is_some()
+            && doc.path.as_ref() == Some(&self.editor.document_path(path))
+        {
+            return Some(path.to_path_buf());
+        }
         let disk = || doc.diff.as_deref().and_then(|view| view.disk_path());
         doc.path.as_deref().or_else(disk).map(Path::to_path_buf)
     }

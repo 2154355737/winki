@@ -224,15 +224,19 @@ impl Editor {
     /// [`Self::open_tab`]。
     pub fn open_pending(&mut self, path: &Path) -> usize {
         let canonical = self.document_path(path);
+        let opened_path = (path != canonical).then(|| path.to_path_buf());
         if let Some(index) = self
             .documents
             .iter()
             .position(|d| d.path.as_deref() == Some(canonical.as_path()))
         {
+            self.documents[index].opened_path = opened_path;
             return self.bring(index);
         }
         let id = self.allocate_id();
-        self.insert_tab(Document::pending(id, canonical))
+        let mut doc = Document::pending(id, canonical);
+        doc.opened_path = opened_path;
+        self.insert_tab(doc)
     }
 
     /// 第 `index` 个标签尚未读取（[`Document::pending`]）时在当前线程读入文件，返回是否已读取。
@@ -880,6 +884,9 @@ impl LoadedFile {
 /// 否则新内容会命中旧内容的缓存。用户设置的只读、选择的语言、窗口的列对齐设置随标签保留。
 fn replace_document(slot: &mut Document, mut fresh: Document) {
     fresh.revision += slot.revision + 1;
+    if fresh.path == slot.path {
+        fresh.opened_path = slot.opened_path.take();
+    }
     if let Some(language) = slot.chosen_language() {
         fresh.choose_language(language);
     }
