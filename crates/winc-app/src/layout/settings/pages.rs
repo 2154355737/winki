@@ -175,7 +175,13 @@ impl SettingsPage {
                 ),
                 group(
                     t!("settings-group-display"),
-                    vec![S::LineNumbers, S::EditorRulers, S::Minimap, S::StickyScroll],
+                    vec![
+                        S::LineNumbers,
+                        S::EditorRulers,
+                        S::Minimap,
+                        S::StickyScroll,
+                        S::UnsavedChanges,
+                    ],
                 ),
                 group(
                     t!("settings-group-text"),
@@ -426,6 +432,7 @@ impl Setting {
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
                 SettingsPage::Editor
             }
+            S::UnsavedChanges => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop => SettingsPage::Editor,
             S::FullTabNames => SettingsPage::Files,
