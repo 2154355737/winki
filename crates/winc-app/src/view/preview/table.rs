@@ -66,7 +66,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, index: usize, 
         return;
     };
 
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
 
     let p = &*palette;
     app.preview.table_layout.area = area;

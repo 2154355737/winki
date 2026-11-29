@@ -956,7 +956,7 @@ fn draw_moving_card(
         return;
     };
     // 换页时旧的一页在新的一页之下淡出。
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let scale = frame.scale();
     if let Some((clock, at, old)) = &app.card_fx(card).turning
@@ -982,7 +982,7 @@ fn draw_moving_card(
 ///
 /// 窗口尺寸或缩放倍数变化后快照与当前画面不再对应，此时不绘制。
 fn draw_card_ghost(app: &mut App, frame: &mut Frame<'_>, card: Card) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let scale = frame.scale();
     if let Some((clock, rect, shot)) = app.card_fx(card).closing()

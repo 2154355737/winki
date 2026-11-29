@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use winc_i18n::t;
 
@@ -12,15 +12,16 @@ use super::*;
 
 /// 主题的配置标识及其共享配色。
 #[derive(Debug, PartialEq)]
-pub struct ThemeEntry<P = Rc<Palette>> {
+pub struct ThemeEntry {
     /// 配置文件中的主题 id（如 `winc-night`）。
     pub id: Cow<'static, str>,
-    /// 主题的配色。
-    pub palette: P,
+    /// 主题的配色，各窗口共用。
+    pub palette: Arc<Palette>,
+    /// 用户主题文件中的 `name`；内置主题为 `None`，显示名随界面语言取译文。
     display_name: Option<String>,
 }
 
-impl<P> ThemeEntry<P> {
+impl ThemeEntry {
     /// 返回设置里显示的主题名。
     pub fn name(&self) -> &str {
         self.display_name.as_deref().unwrap_or_else(|| {
@@ -31,10 +32,15 @@ impl<P> ThemeEntry<P> {
 
 /// 内置主题的基本颜色、配色调整和显示名称。
 pub(super) struct BuiltIn {
+    /// 配置文件中的主题 id。
     id: &'static str,
+    /// 推算配色所用的基本颜色；用户主题以 `base` 继承时从这组颜色开始修改。
     pub(super) tokens: Tokens,
+    /// 推算之后对配色的调整；没有调整时为 `None`。
     adjust: Option<fn(Palette) -> Palette>,
+    /// 编译期算好的配色，等于 `tokens` 推算并调整的结果。
     pub(super) palette: &'static Palette,
+    /// 返回当前界面语言下的显示名。
     name: fn() -> &'static str,
 }
 
@@ -131,21 +137,16 @@ static BUILT_INS: [BuiltIn; 16] = [
 
 /// 浅色和深色主题的有序列表，每组的首项为默认主题。
 #[derive(Debug, PartialEq)]
-pub struct Themes<P = Rc<Palette>> {
-    light: Vec<ThemeEntry<P>>,
-    dark: Vec<ThemeEntry<P>>,
+pub struct Themes {
+    /// 浅色主题：内置主题在前，用户主题按 id 排在其后。
+    light: Vec<ThemeEntry>,
+    /// 深色主题，顺序同 `light`。
+    dark: Vec<ThemeEntry>,
 }
 
-#[cfg(test)]
 impl Themes {
     /// 构建内置主题列表。每组先列出 Winc 系列，最后列出为背景图设计的「幕」系列。
     pub fn built_in() -> Self {
-        Self::built_in_with_palettes()
-    }
-}
-
-impl<P: From<Palette>> Themes<P> {
-    fn built_in_with_palettes() -> Self {
         let mut themes = Self {
             light: Vec::new(),
             dark: Vec::new(),
@@ -158,7 +159,7 @@ impl<P: From<Palette>> Themes<P> {
             };
             list.push(ThemeEntry {
                 id: Cow::Borrowed(theme.id),
-                palette: theme.palette.clone().into(),
+                palette: Arc::new(theme.palette.clone()),
                 display_name: None,
             });
         }
@@ -173,7 +174,7 @@ impl<P: From<Palette>> Themes<P> {
         reason = "只访问本机：用户主题存放在本机的配置目录"
     )]
     pub fn load(dir: Option<&Path>) -> (Self, Vec<String>) {
-        let mut themes = Self::built_in_with_palettes();
+        let mut themes = Self::built_in();
         let mut problems = Vec::new();
         let Some(dir) = dir else {
             return (themes, problems);
@@ -246,17 +247,15 @@ impl<P: From<Palette>> Themes<P> {
             };
             list.push(ThemeEntry {
                 id: Cow::Owned(theme.id),
-                palette: theme.palette.into(),
+                palette: Arc::new(theme.palette),
                 display_name: Some(theme.name),
             });
         }
         (themes, problems)
     }
-}
 
-impl<P> Themes<P> {
     /// 返回对应外观的主题列表。
-    pub fn list(&self, dark: bool) -> &[ThemeEntry<P>] {
+    pub fn list(&self, dark: bool) -> &[ThemeEntry] {
         if dark { &self.dark } else { &self.light }
     }
 
@@ -264,26 +263,6 @@ impl<P> Themes<P> {
     pub fn index(&self, dark: bool, id: Option<&str>) -> usize {
         id.and_then(|id| self.list(dark).iter().position(|theme| theme.id == id))
             .unwrap_or(0)
-    }
-}
-
-impl Themes<Palette> {
-    /// 将后台加载的配色转换成窗口可共享的引用。
-    pub(crate) fn into_shared(self) -> Themes {
-        let share = |entries: Vec<ThemeEntry<Palette>>| {
-            entries
-                .into_iter()
-                .map(|entry| ThemeEntry {
-                    id: entry.id,
-                    palette: Rc::new(entry.palette),
-                    display_name: entry.display_name,
-                })
-                .collect()
-        };
-        Themes {
-            light: share(self.light),
-            dark: share(self.dark),
-        }
     }
 }
 

@@ -10,7 +10,7 @@ pub(super) fn draw_list(app: &mut App, frame: &mut Frame<'_>) {
     let Some(list) = app.terminal_tab_list() else {
         return;
     };
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let clip = list.intersect(app.layout.terminal);
     frame.rect_clipped(

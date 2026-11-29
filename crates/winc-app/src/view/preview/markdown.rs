@@ -113,7 +113,7 @@ fn draw_broken_links(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
 /// 排版结果和光标位置写回 `app.preview.markdown`，可点击范围记入 `app.hits`；
 /// 需要读取的图片记进请求，下一帧再画。
 pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     frame.surface(area, p.editor_bg);
     app.preview.markdown.area = area;
@@ -919,7 +919,7 @@ fn draw_toc(app: &mut App, frame: &mut Frame<'_>, area: Rect, pad: f32) {
     if headings.len() < 2 {
         return;
     }
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let scroll = drawn_scroll(app.preview.markdown.scroll());
     let max = (app.preview.markdown.height - area.h).max(0.0);

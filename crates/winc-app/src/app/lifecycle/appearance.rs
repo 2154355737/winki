@@ -108,8 +108,8 @@ impl App {
     }
 
     /// 深色（`dark`）或浅色外观时用的主题。
-    pub(crate) fn theme_palette(&self, dark: bool) -> Rc<Palette> {
-        Rc::clone(&self.themes.list(dark)[self.theme_slot(dark)].palette)
+    pub(crate) fn theme_palette(&self, dark: bool) -> Arc<Palette> {
+        Arc::clone(&self.themes.list(dark)[self.theme_slot(dark)].palette)
     }
 
     /// 切到 `theme` 对应的主题，终端跟着换配色。
@@ -118,7 +118,7 @@ impl App {
         self.set_theme_palette(palette);
     }
 
-    fn set_theme_palette(&mut self, palette: Rc<Palette>) {
+    fn set_theme_palette(&mut self, palette: Arc<Palette>) {
         self.palette = palette;
         // 系统标题栏的深浅。
         #[cfg(all(unix, not(target_os = "macos")))]
@@ -140,7 +140,7 @@ impl App {
     }
 
     /// 替换共享主题列表，清除指向旧列表的界面状态并更新当前配色。
-    pub(crate) fn reload_themes(&mut self, themes: Rc<Themes>) {
+    pub(crate) fn reload_themes(&mut self, themes: Arc<Themes>) {
         use crate::app::input::context_menu::MenuTarget;
 
         self.themes = themes;

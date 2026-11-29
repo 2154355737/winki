@@ -75,7 +75,7 @@ fn build_window(
     root: &Path,
     file: &Path,
     fonts: Option<FontSystem>,
-    themes: Rc<Themes>,
+    themes: Arc<Themes>,
 ) -> App {
     let config = Config::default();
     let fonts = fonts.unwrap_or_else(|| FontSystem::new(&font_set(&config)).unwrap());
@@ -153,14 +153,14 @@ fn measure_window_memory() {
     let mut steps = Steps::new();
     steps.mark("测试进程起点");
 
-    let first = build_window(&mut steps, &root, &file, None, Rc::new(Themes::built_in()));
+    let first = build_window(&mut steps, &root, &file, None, Arc::new(Themes::built_in()));
     steps.mark("—— 第一个窗口建好");
     let second = build_window(
         &mut steps,
         &root,
         &file,
         Some(first.fonts()),
-        Rc::clone(&first.themes),
+        Arc::clone(&first.themes),
     );
     steps.mark("—— 第二个窗口建好");
     drop(first);

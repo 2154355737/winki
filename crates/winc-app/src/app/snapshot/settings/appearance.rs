@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// 当前配色是否为 `dark` 外观列表中的第 `i` 个主题。
+pub(super) fn shows_theme(app: &App, dark: bool, i: usize) -> bool {
+    Arc::ptr_eq(&app.palette, &app.themes.list(dark)[i].palette)
+}
+
 #[test]
 fn custom_themes_apply_at_startup_and_wrap_in_settings() {
     let dir = std::env::temp_dir().join(format!("winc-theme-grid-{}", std::process::id()));
@@ -23,7 +28,7 @@ fn custom_themes_apply_at_startup_and_wrap_in_settings() {
     let (themes, problems) = Themes::load(Some(&dir));
     std::fs::remove_dir_all(dir).unwrap();
     assert!(problems.is_empty(), "{problems:?}");
-    let themes = Rc::new(themes);
+    let themes = Arc::new(themes);
 
     for (mode, dark, setting) in [
         ("light", false, Setting::LightTheme),
@@ -40,13 +45,13 @@ fn custom_themes_apply_at_startup_and_wrap_in_settings() {
             Bench::from_env(),
             config,
             fonts,
-            Rc::clone(&themes),
+            Arc::clone(&themes),
         );
         let list = themes.list(dark);
         let first_id = format!("{mode}-00");
         let first = themes.index(dark, Some(&first_id));
         assert_eq!(list[first].id, first_id);
-        assert!(Rc::ptr_eq(&app.palette, &list[first].palette));
+        assert!(Arc::ptr_eq(&app.palette, &list[first].palette));
         assert_eq!(app.palette.frame_bg, Color::hex(0x123456));
         app.frame.renderer = Some(offscreen(&app, SIZE, SCALE));
         app.measure_fonts();
@@ -88,14 +93,14 @@ fn custom_themes_apply_at_startup_and_wrap_in_settings() {
             &app.config.light_theme
         };
         assert_eq!(id.as_deref(), Some(list[last].id.as_ref()));
-        assert!(Rc::ptr_eq(&app.palette, &list[last].palette));
+        assert!(Arc::ptr_eq(&app.palette, &list[last].palette));
 
         app.settings_step(false);
         assert_eq!(app.theme_slot(dark), last - 1);
         app.settings_step(true);
         app.settings_step(true);
         assert_eq!(app.theme_slot(dark), last);
-        assert!(Rc::ptr_eq(&app.palette, &list[last].palette));
+        assert!(Arc::ptr_eq(&app.palette, &list[last].palette));
         let (x, y) = settings_point(&app, SettingsPart::NamedTheme(dark, last));
         assert_eq!(
             app.settings_part_at(x, y),
@@ -126,7 +131,7 @@ fn custom_themes_apply_at_startup_and_wrap_in_settings() {
         let command = MenuCommand::NamedTheme(dark, first);
         assert_eq!(app.menu_label(command).title, format!("Custom {first_id}"));
         app.run_menu_command(command);
-        assert!(Rc::ptr_eq(&app.palette, &list[first].palette));
+        assert!(Arc::ptr_eq(&app.palette, &list[first].palette));
     }
 }
 
@@ -141,7 +146,7 @@ fn theme_reload_clears_hover_and_closes_the_old_theme_menu() {
     let (themes, problems) = Themes::load(Some(&dir));
     assert!(problems.is_empty());
     let mut app = blank_app(true);
-    app.reload_themes(Rc::new(themes));
+    app.reload_themes(Arc::new(themes));
     app.open_settings();
     app.settings_show_page(SettingsPage::Appearance);
     let index = app.themes.list(true).len() - 1;
@@ -150,7 +155,7 @@ fn theme_reload_clears_hover_and_closes_the_old_theme_menu() {
     app.settings.hover = Some(SettingsPart::NamedTheme(true, index));
     app.settings.scroll = f32::MAX;
 
-    app.reload_themes(Rc::new(Themes::built_in()));
+    app.reload_themes(Arc::new(Themes::built_in()));
     assert!(app.settings.open);
     assert!(app.settings.hover.is_none());
     assert!(app.overlays.context_menu.is_none());

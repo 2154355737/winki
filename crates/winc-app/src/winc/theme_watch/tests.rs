@@ -44,12 +44,12 @@ fn theme_reload_updates_every_window_and_retains_the_configured_id() {
     fs::write(&config_path, config_text).unwrap();
     let custom =
         |colour| format!(r##"{{"dark":true,"name":"Custom","colors":{{"frame":"#{colour}"}}}}"##);
-    let themes = Rc::new(Themes::built_in());
+    let themes = Arc::new(Themes::built_in());
     let template = Template {
         state_path: None,
         config_path: Some(config_path.clone()),
         backup_root: None,
-        themes: Rc::clone(&themes),
+        themes: Arc::clone(&themes),
     };
     let mut winc = Winc::new(None, Some(template));
     let dark = winc.add_detached(App::for_test(
@@ -67,31 +67,34 @@ fn theme_reload_updates_every_window_and_retains_the_configured_id() {
             ..Config::default()
         },
     ));
-    let light_palette = Rc::clone(&winc.app(light).palette);
+    let light_palette = Arc::clone(&winc.app(light).palette);
     winc.app(dark).store.config_path = Some(config_path.clone());
     winc.app(dark).window.focused = false;
 
     let reload = |winc: &mut Winc| {
-        let (themes, problems) = Themes::<Palette>::load(Some(&dir));
-        winc.apply_theme_reload(themes.into_shared(), problems);
+        let (themes, problems) = Themes::load(Some(&dir));
+        winc.apply_theme_reload(themes, problems);
     };
     fs::write(&file, custom("123456")).unwrap();
     reload(&mut winc);
-    let loaded = Rc::clone(&winc.template.as_ref().unwrap().themes);
+    let loaded = Arc::clone(&winc.template.as_ref().unwrap().themes);
     assert_eq!(loaded.list(true).last().unwrap().name(), "Custom");
     for key in [dark, light] {
-        assert!(Rc::ptr_eq(&winc.app(key).themes, &loaded));
+        assert!(Arc::ptr_eq(&winc.app(key).themes, &loaded));
     }
     assert_eq!(
         winc.app(dark).palette.frame_bg,
         cpui_render::Color::hex(0x123456)
     );
-    assert!(Rc::ptr_eq(&winc.app(light).palette, &light_palette));
+    assert!(Arc::ptr_eq(&winc.app(light).palette, &light_palette));
 
     reload(&mut winc);
-    assert!(Rc::ptr_eq(&loaded, &winc.template.as_ref().unwrap().themes));
+    assert!(Arc::ptr_eq(
+        &loaded,
+        &winc.template.as_ref().unwrap().themes
+    ));
     for key in [dark, light] {
-        assert!(Rc::ptr_eq(&winc.app(key).themes, &loaded));
+        assert!(Arc::ptr_eq(&winc.app(key).themes, &loaded));
     }
 
     fs::write(&file, custom("654321")).unwrap();

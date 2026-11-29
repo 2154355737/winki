@@ -52,7 +52,7 @@ pub(super) fn draw_ghost(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制卡片内部：标题行、几行表单、选项和底部按钮。
 fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let Some(dialog) = &app.overlays.form_dialog else {
         return;
@@ -276,7 +276,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
 
 /// 绘制 `git`、`ssh` 的输入请求：标题行、说明文字、只读信息、输入框和底部按钮。
 fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let Some(dialog) = &app.overlays.form_dialog else {
         return;
@@ -744,7 +744,7 @@ fn draw_rebase(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
 
 /// 绘制克隆仓库的对话框：标题行、地址、位置和底部按钮。
 fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let Some(dialog) = &app.overlays.form_dialog else {
         return;

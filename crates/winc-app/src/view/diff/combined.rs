@@ -25,7 +25,7 @@ const NAME_MIN: f32 = 120.0;
 /// 绘制第 `index` 个文档（「未提交的更改」标签）。
 pub(in crate::view) fn draw_combined(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     let parts = app.combined_parts();
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let lh = app.fonts.line_height;
     let scroll = app.editor.documents[index].scroll_line.max(0.0);

@@ -56,7 +56,7 @@ mod x11;
 static ALLOC: large_alloc::LargeAlloc = large_alloc::LargeAlloc;
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use winc_core::Lines;
 
@@ -183,7 +183,7 @@ pub fn run() {
         let dir = themes_dir.clone();
         std::thread::Builder::new()
             .name("winc-themes-load".to_owned())
-            .spawn(move || theme::Themes::<theme::Palette>::load(dir.as_deref()))
+            .spawn(move || theme::Themes::load(dir.as_deref()))
     };
 
     let opened = open_targets(&mut editor, &args);
@@ -279,7 +279,7 @@ pub fn run() {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         Err(_) => theme::Themes::load(themes_dir.as_deref()),
     };
-    let themes = Rc::new(themes.into_shared());
+    let themes = Arc::new(themes);
     for problem in &theme_problems {
         eprintln!("winc: {problem}");
     }
@@ -291,7 +291,7 @@ pub fn run() {
         config_path: config_path.clone(),
         state_path: state_path.clone(),
         backup_root: backup_root.clone(),
-        themes: Rc::clone(&themes),
+        themes: Arc::clone(&themes),
     });
     let mut winc = Winc::new(Some(event_loop.create_proxy()), template);
     winc.watch_themes(themes_dir);

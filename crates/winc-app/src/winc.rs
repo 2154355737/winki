@@ -312,7 +312,7 @@ pub struct Template {
     /// 未保存内容的备份目录。
     pub backup_root: Option<PathBuf>,
     /// 各窗口共享的主题列表。
-    pub(crate) themes: Rc<Themes>,
+    pub(crate) themes: Arc<Themes>,
 }
 
 /// 一个窗口和本层为它记下的东西。
@@ -362,7 +362,9 @@ pub struct Winc {
     shared: Rc<Shared>,
     /// 新建窗口用的配置和文件位置；不能新建窗口时为 `None`。
     template: Option<Template>,
+    /// 用户主题目录的监视；不能新建窗口或无法监视时为 `None`。
     theme_watcher: Option<theme_watch::ThemeWatcher>,
+    /// 上一次读取主题目录时的问题，内容不变时不重复提示。
     theme_problems: Vec<String>,
     /// 正在进行的退出：当前在问的窗口和还没问的窗口；没有在退出时为 `None`。
     quitting: Option<Quitting>,
@@ -1130,7 +1132,10 @@ impl ApplicationHandler<Envelope> for Winc {
                     slot.app.system_theme_changed(theme);
                 }
             }
-            UserEvent::ThemeFilesLoaded => self.take_theme_reload(),
+            UserEvent::ThemesLoaded(loaded) => {
+                let (themes, problems) = *loaded;
+                self.apply_theme_reload(themes, problems);
+            }
             // 连接由各窗口共用，每个窗口都处理。
             UserEvent::RemoteShells => {
                 for slot in &mut self.windows {

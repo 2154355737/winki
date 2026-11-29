@@ -343,7 +343,7 @@ pub(in crate::view) fn update_tooltip(app: &App) -> Option<String> {
 /// 绘制状态栏，并更新路径段和右侧可点击项的命中区域（`StatusState::crumb_hits`、
 /// `StatusState::hits`）。
 pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let bar = app.layout.status;
     frame.surface(bar, p.frame_bg);

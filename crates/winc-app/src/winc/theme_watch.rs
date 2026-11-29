@@ -1,6 +1,5 @@
 //! 在后台合并主题目录的变化并读取配色，由事件循环更新各窗口。
 
-use std::sync::Mutex;
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -10,7 +9,6 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use super::*;
 use crate::app::NoticeKind;
-use crate::theme::Palette;
 
 /// 最后一条变化之后再等多久才读取主题目录（毫秒）。
 ///
@@ -18,22 +16,22 @@ use crate::theme::Palette;
 /// 再读取，一次保存只读取一遍，也不会读到写了一半的文件。取值远小于人能察觉的延迟。
 const SAVE_QUIET: Duration = Duration::from_millis(180);
 
-type Reload = (Themes<Palette>, Vec<String>);
-
+/// 监视用户主题目录的后台线程；变化平静 [`SAVE_QUIET`] 之后重新读取，结果经
+/// [`UserEvent::ThemesLoaded`] 交给事件循环。
 pub(super) struct ThemeWatcher {
+    /// 唤醒线程：目录有变化，或要求线程退出。
     wake: SyncSender<()>,
+    /// 是否要求线程退出。
     stopping: Arc<AtomicBool>,
+    /// 线程的句柄，结束监视时等待线程退出。
     worker: Option<JoinHandle<()>>,
-    pending: Arc<Mutex<Option<Reload>>>,
 }
 
 impl ThemeWatcher {
     fn start(dir: PathBuf, proxy: EventLoopProxy<Envelope>) -> std::io::Result<Self> {
         let (wake, changes) = mpsc::sync_channel(1);
         let stopping = Arc::new(AtomicBool::new(false));
-        let pending = Arc::new(Mutex::new(None));
         let stop = Arc::clone(&stopping);
-        let result = Arc::clone(&pending);
         let notify = wake.clone();
         let worker = thread::Builder::new()
             .name("winc-themes".to_owned())
@@ -75,9 +73,12 @@ impl ThemeWatcher {
                         if let Err(error) = update_watches(&mut watcher, &dir, &mut watched) {
                             eprintln!("winc: {error}");
                         }
-                        if !wake_reload(&proxy, &result, Themes::load(Some(&dir)))
-                            || changes.recv().is_err()
-                        {
+                        let loaded = Box::new(Themes::load(Some(&dir)));
+                        let event = Envelope {
+                            to: Recipient::Active,
+                            event: UserEvent::ThemesLoaded(loaded),
+                        };
+                        if proxy.send_event(event).is_err() || changes.recv().is_err() {
                             break;
                         }
                     }
@@ -91,12 +92,7 @@ impl ThemeWatcher {
             wake,
             stopping,
             worker: Some(worker),
-            pending,
         })
-    }
-
-    fn take(&self) -> Option<Reload> {
-        self.pending.lock().unwrap().take()
     }
 }
 
@@ -108,21 +104,6 @@ impl Drop for ThemeWatcher {
             let _ = worker.join();
         }
     }
-}
-
-fn wake_reload(
-    proxy: &EventLoopProxy<Envelope>,
-    pending: &Mutex<Option<Reload>>,
-    reload: Reload,
-) -> bool {
-    let wake = pending.lock().unwrap().replace(reload).is_none();
-    !wake
-        || proxy
-            .send_event(Envelope {
-                to: Recipient::Active,
-                event: UserEvent::ThemeFilesLoaded,
-            })
-            .is_ok()
 }
 
 fn theme_event(dir: &Path, event: &notify::Event) -> bool {
@@ -190,21 +171,16 @@ impl Winc {
         }
     }
 
-    pub(super) fn take_theme_reload(&mut self) {
-        if let Some((themes, problems)) = self.theme_watcher.as_ref().and_then(ThemeWatcher::take) {
-            self.apply_theme_reload(themes.into_shared(), problems);
-        }
-    }
-
+    /// 换用重新读取的主题列表：列表有变化时交给各窗口，问题与上一次不同时在当前窗口提示。
     pub(super) fn apply_theme_reload(&mut self, themes: Themes, mut problems: Vec<String>) {
         let Some(template) = self.template.as_mut() else {
             return;
         };
         if *template.themes != themes {
-            let themes = Rc::new(themes);
-            template.themes = Rc::clone(&themes);
+            let themes = Arc::new(themes);
+            template.themes = Arc::clone(&themes);
             for slot in &mut self.windows {
-                slot.app.reload_themes(Rc::clone(&themes));
+                slot.app.reload_themes(Arc::clone(&themes));
             }
         }
 

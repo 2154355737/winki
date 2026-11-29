@@ -383,27 +383,27 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
     app.settings_step(true);
     assert_eq!(app.config.light_theme.as_deref(), Some("winc-paper"));
     assert_eq!(app.theme_choice, ThemeChoice::Light);
-    assert!(Rc::ptr_eq(&app.palette, &app.themes.list(false)[1].palette));
+    assert!(appearance::shows_theme(&app, false, 1));
     app.settings_move(true);
     assert_eq!(app.settings.selected, Setting::DarkTheme);
     app.settings_step(true);
     assert_eq!(app.config.dark_theme.as_deref(), Some("winc-slate"));
     assert_eq!(app.theme_choice, ThemeChoice::Dark);
-    assert!(Rc::ptr_eq(&app.palette, &app.themes.list(true)[1].palette));
+    assert!(appearance::shows_theme(&app, true, 1));
     for _ in 0..10 {
         app.settings_step(true);
     }
-    let last = app.themes.list(true).last().unwrap();
-    assert!(Rc::ptr_eq(&app.palette, &last.palette));
+    let last = app.themes.list(true).len() - 1;
+    assert!(appearance::shows_theme(&app, true, last));
     // 跟随系统时只换那一种外观的主题，现在的配色不变。
     app.set_theme_choice(ThemeChoice::Auto);
-    let before = Rc::clone(&app.palette);
+    let before = Arc::clone(&app.palette);
     app.set_named_theme(!before.dark, 3);
-    assert!(Rc::ptr_eq(&app.palette, &before));
+    assert!(Arc::ptr_eq(&app.palette, &before));
     for _ in 0..10 {
         app.settings_step(false);
     }
-    assert!(Rc::ptr_eq(&app.palette, &app.themes.list(true)[0].palette));
+    assert!(appearance::shows_theme(&app, true, 0));
 
     // 编辑器字号（「编辑器」页的第二项）：→ 加 1；到达上限后不再变化，对应一侧的按钮变淡。
     app.settings_show_page(SettingsPage::Editor);
@@ -1375,7 +1375,7 @@ fn the_start_page_shows_only_first_time_setup_until_it_is_finished() {
     paint(&mut app);
     assert_eq!(app.theme_slot(true), 2);
     assert_eq!(app.config.light_theme, None);
-    assert!(Rc::ptr_eq(&app.palette, &app.themes.list(true)[2].palette));
+    assert!(appearance::shows_theme(&app, true, 2));
 
     // 语言：弹出设置中同一个「语言」菜单。
     pick(&mut app, StartAction::Language);

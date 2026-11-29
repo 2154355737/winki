@@ -19,7 +19,7 @@ pub(super) fn draw_editor_scrollbar(app: &mut App, frame: &mut Frame<'_>, index:
         occurrence_lines(app, index)
     };
 
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
 
     let (p, layout) = (&*palette, app.layout);
     let doc = &app.editor.documents[index];

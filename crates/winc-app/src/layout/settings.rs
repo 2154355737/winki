@@ -1464,10 +1464,8 @@ fn row_height(
 ) -> f32 {
     match setting.control() {
         SettingControl::ThemeList => {
-            let n = themes.list(setting == Setting::DarkTheme).len();
-            let rows = n.div_ceil(THEME_COLUMNS) as f32;
-            let tile = theme_tile_size((row.w - SETTINGS_INSET * 2.0).max(0.0));
-            rows * tile.1 + (rows - 1.0) * THEME_GRID_GAP + THEME_GRID_PAD * 2.0
+            let count = themes.list(setting == Setting::DarkTheme).len();
+            theme_grid_height(count, (row.w - SETTINGS_INSET * 2.0).max(0.0))
         }
         SettingControl::Command
             if setting != Setting::TerminalShell && !setting.is_text_field() =>

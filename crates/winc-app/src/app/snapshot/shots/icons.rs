@@ -164,7 +164,7 @@ impl Counter {
     for dark in [false, true] {
         for (index, theme) in themes.list(dark).iter().enumerate() {
             let mut app = app_with(&file, dark);
-            app.palette = Rc::clone(&app.themes.list(dark)[index].palette);
+            app.palette = Arc::clone(&app.themes.list(dark)[index].palette);
             app.frame
                 .renderer
                 .as_mut()

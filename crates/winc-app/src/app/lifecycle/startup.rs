@@ -13,7 +13,7 @@ impl App {
         bench: Bench,
         config: Config,
         fonts: FontSystem,
-        themes: Rc<Themes>,
+        themes: Arc<Themes>,
     ) -> Self {
         // 启动时打开的目录在界面创建之前读入，此处补充设置文件树的显示方式。
         let compact = config.compact_folders != Some(false);
@@ -46,7 +46,7 @@ impl App {
         let theme_choice = config.theme.unwrap_or(ThemeChoice::Auto);
         let dark = forced_theme(&theme_choice) != Some(Theme::Light);
         let slot = super::appearance::configured_theme_slot(&config, &themes, dark);
-        let palette = Rc::clone(&themes.list(dark)[slot].palette);
+        let palette = Arc::clone(&themes.list(dark)[slot].palette);
         let vim = (config.vim_enabled == Some(true)).then(Box::default);
 
         Self {
@@ -388,7 +388,7 @@ impl App {
             Bench::from_env(),
             config,
             fonts,
-            Rc::new(Themes::built_in()),
+            Arc::new(Themes::built_in()),
         )
     }
 }

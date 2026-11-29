@@ -8,10 +8,12 @@ config-project-read-failed = 无法读取（{ $error }），已忽略
 config-project-invalid-json = 不是有效的 JSON 对象，已忽略
 config-project-unsupported-key = 项目设置仅支持 format，已忽略 { $key }
 
+## 用户主题（themes/*.json）。
+
 config-custom-theme-invalid-json = 主题文件不是有效的 JSON，已忽略
-config-custom-theme-read-failed = 无法读取此路径（{ $error }），已忽略
-config-custom-theme-invalid-id = 主题文件名不是有效的 UTF-8，已忽略
-config-custom-theme-built-in-id = 文件名与内置主题的标识相同，已忽略
+config-custom-theme-read-failed = 无法读取（{ $error }），已忽略
+config-custom-theme-invalid-id = 文件名不是有效的 UTF-8，已忽略
+config-custom-theme-built-in-id = 文件名与内置主题的 id 相同，已忽略
 config-custom-theme-root-not-object = 主题文件的顶层应为对象，已忽略
 config-custom-theme-unknown-base = base 中的内置主题「{ $value }」不存在，已忽略
 config-custom-theme-invalid-color = { $name } 应为 #RRGGBB 或 #RGB 格式的颜色，已忽略

@@ -114,6 +114,13 @@ pub(super) fn theme_tile_size(width: f32) -> (f32, f32) {
     (w, (w * 0.625).round() + THEME_NAME_H)
 }
 
+/// 宽 `width` 的格子排下 `count` 张主题缩略图时整组的高度（逻辑像素），含上下的留白。
+pub(super) fn theme_grid_height(count: usize, width: f32) -> f32 {
+    let rows = count.div_ceil(THEME_COLUMNS) as f32;
+    let tile = theme_tile_size(width);
+    rows * tile.1 + (rows - 1.0) * THEME_GRID_GAP + THEME_GRID_PAD * 2.0
+}
+
 /// 返回主题格子 `control` 里第 `index` 张缩略图（从 0 起，连同下方一行名称）占的区域。
 pub fn theme_tile(control: Rect, index: usize) -> Rect {
     let (w, h) = theme_tile_size(control.w);

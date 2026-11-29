@@ -98,7 +98,7 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
     if card.h <= 0.0 || card.w <= 0.0 {
         return;
     }
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     frame.surface(card, p.editor_bg);
     // 「搜索」标签显示时整个面板都是搜索结果，标签栏是第一栏的。
@@ -249,7 +249,7 @@ fn draw_group(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
 
 /// 绘制当前终端标签的各个拆分：先画不在前台的，再画分隔线，最后画前台的。
 fn draw_panes(app: &mut App, frame: &mut Frame<'_>) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let focused = app.focus == Focus::Terminal && !app.panes.drawing_background;
     // 拆分过的标签：先画不在前台的终端，最后画前台的。
@@ -274,7 +274,7 @@ fn draw_panes(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制前台终端的内容：网格、命令块、选区、光标和滚动条。
 fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let card = app.terminal_content_card();
 
@@ -656,7 +656,7 @@ fn draw_sticky(
 /// 终端工具栏：横向模式左侧为标签，竖向模式左侧为运行配置；面板操作固定在右侧。
 fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     app.note_stop_button();
-    let palette = std::rc::Rc::clone(&app.palette);
+    let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let header = Rect::new(card.x, card.y, card.w, header_height(card));
     let y = card.y + (header.h - TAB_H) / 2.0;
