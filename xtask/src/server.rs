@@ -2,8 +2,9 @@
 //!
 //! 服务进程与安装包所在的系统无关：每个安装包都带上各个系统的程序，连接时按远端主机的系统上传
 //! 对应的一个。Linux 的目标静态链接 musl，不依赖远端的系统库；没有 C 代码，用 Rust 自带的链接器
-//! 即可在任何系统上构建。macOS 的两个目标要 Apple 的 SDK 才能链接，只能在 macOS 上构建，其他
-//! 系统跳过：发布时由一台 macOS 构建机统一产出，各个安装包取用同一份。
+//! 即可在任何系统上构建。macOS 的两个目标要 Apple 的 SDK 才能链接，只能在 macOS 上构建；Windows
+//! 的两个目标要 MSVC 的链接器，只能在 Windows 上构建；其他系统上跳过。发布时由 macOS 和 Windows
+//! 的构建机分别产出，各个安装包取用同一份。
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -12,12 +13,16 @@ use crate::{root, run};
 
 /// 各个架构的构建目标，以及程序在安装包中的文件名。
 ///
-/// 文件名的后缀是该系统上 `uname -s` 与 `uname -m` 的输出以 `-` 相连，连接时按它选取。
-pub const PROGRAMS: [(&str, &str); 4] = [
+/// 文件名的后缀是该系统上 `uname -s` 与 `uname -m` 的输出以 `-` 相连，连接时按它选取；Windows
+/// 主机上是 `Windows-` 加上架构（`x86_64`、`aarch64`），与 `uname` 无关。文件名不带 `.exe`：
+/// 上传到 Windows 主机时才加上。
+pub const PROGRAMS: [(&str, &str); 6] = [
     ("x86_64-unknown-linux-musl", "winc-server-Linux-x86_64"),
     ("aarch64-unknown-linux-musl", "winc-server-Linux-aarch64"),
     ("aarch64-apple-darwin", "winc-server-Darwin-arm64"),
     ("x86_64-apple-darwin", "winc-server-Darwin-x86_64"),
+    ("x86_64-pc-windows-msvc", "winc-server-Windows-x86_64"),
+    ("aarch64-pc-windows-msvc", "winc-server-Windows-aarch64"),
 ];
 
 /// 构建好的程序所在的目录，打包脚本从这里取用。
@@ -28,6 +33,11 @@ pub fn dir() -> PathBuf {
 /// 返回链接 `target` 是否只能在 macOS 上进行：链出 Mach-O 要用 Apple 的 SDK。
 fn needs_macos(target: &str) -> bool {
     target.ends_with("-apple-darwin")
+}
+
+/// 返回链接 `target` 是否只能在 Windows 上进行：要用 MSVC 的链接器和 Windows SDK。
+fn needs_windows(target: &str) -> bool {
+    target.ends_with("-windows-msvc")
 }
 
 /// 返回目标是静态链接的 musl：这类目标不经过系统的链接器，用 Rust 自带的那个。
@@ -73,6 +83,10 @@ pub fn build(only: &[String]) -> Result<PathBuf, String> {
             println!("跳过 {name}：链接 Mach-O 需要 Apple 的 SDK，只能在 macOS 上构建");
             continue;
         }
+        if needs_windows(target) && !cfg!(windows) {
+            println!("跳过 {name}：链接需要 MSVC，只能在 Windows 上构建");
+            continue;
+        }
         run(Command::new("rustup").args(["target", "add", target]))?;
         let mut command = Command::new(env!("CARGO"));
         command
@@ -83,10 +97,15 @@ pub fn build(only: &[String]) -> Result<PathBuf, String> {
             command.env(linker_env(target), "rust-lld");
         }
         run(&mut command)?;
+        let file = match needs_windows(target) {
+            true => "winc-server.exe",
+            false => "winc-server",
+        };
         let program = root()
             .join("target")
             .join(target)
-            .join("release/winc-server");
+            .join("release")
+            .join(file);
         std::fs::copy(&program, out.join(name))
             .map_err(|e| format!("无法复制 {}：{e}", program.display()))?;
         built += 1;
@@ -105,6 +124,8 @@ mod tests {
     fn the_macos_targets_need_an_apple_sdk() {
         assert!(needs_macos("aarch64-apple-darwin"));
         assert!(!needs_macos("aarch64-unknown-linux-musl"));
+        assert!(needs_windows("aarch64-pc-windows-msvc"));
+        assert!(!needs_windows("x86_64-apple-darwin"));
     }
 
     #[test]
@@ -136,8 +157,13 @@ mod tests {
             [
                 "winc-server-Linux-x86_64",
                 "winc-server-Linux-aarch64",
-                "winc-server-Darwin-arm64"
+                "winc-server-Darwin-arm64",
+                "winc-server-Windows-aarch64"
             ]
+        );
+        assert_eq!(
+            chosen(&["windows"]),
+            ["winc-server-Windows-x86_64", "winc-server-Windows-aarch64"]
         );
         assert!(chosen(&["nowhere"]).is_empty());
         assert_eq!(chosen(&[]).len(), PROGRAMS.len());

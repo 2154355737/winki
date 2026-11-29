@@ -86,9 +86,48 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  windows-servers:
+    name: Windows remote servers
+    needs: prepare
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: x86_64-pc-windows-msvc
+          source-sha: ${{ needs.prepare.outputs.source-sha }}
+      # The Windows servers need the MSVC linker, so only a Windows runner can build them.
+      - name: Compile remote servers
+        run: cargo xtask server windows
+      - name: Check the remote servers
+        run: |
+          for binary in target/remote-server/winc-server-Windows-x86_64 target/remote-server/winc-server-Windows-aarch64; do
+            # PE executables start with "MZ".
+            [ "$(head -c 2 "$binary")" = MZ ]
+          done
+          # Windows starts only files named .exe. An empty input ends the server at once; a killed
+          # or failed process would not exit 0.
+          cp target/remote-server/winc-server-Windows-x86_64 "$RUNNER_TEMP/winc-server.exe"
+          "$RUNNER_TEMP/winc-server.exe" </dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: remote-servers-windows
+          path: target/remote-server/winc-server-*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
   macos-arm64:
     name: macOS arm64
-    needs: [prepare, remote-servers]
+    needs: [prepare, remote-servers, windows-servers]
     uses: ./.github/workflows/release-macos.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -97,7 +136,7 @@ jobs:
 
   macos-x64:
     name: macOS x64
-    needs: [prepare, remote-servers]
+    needs: [prepare, remote-servers, windows-servers]
     uses: ./.github/workflows/release-macos.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -106,7 +145,7 @@ jobs:
 
   linux-x64:
     name: Linux x64
-    needs: [prepare, remote-servers]
+    needs: [prepare, remote-servers, windows-servers]
     uses: ./.github/workflows/release-linux.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -115,7 +154,7 @@ jobs:
 
   linux-arm64:
     name: Linux arm64
-    needs: [prepare, remote-servers]
+    needs: [prepare, remote-servers, windows-servers]
     uses: ./.github/workflows/release-linux.yml
     with:
       source-sha: ${{ needs.prepare.outputs.source-sha }}
@@ -124,7 +163,7 @@ jobs:
 
   windows-x64:
     name: Windows x64
-    needs: [prepare, remote-servers]
+    needs: [prepare, remote-servers, windows-servers]
     permissions:
       contents: read
       id-token: write

@@ -29,7 +29,9 @@ cp -a "$appdir/usr" "$deb/"
 # not on the PATH. Every host system ships in every package.
 servers=("$root/target/remote-server/winc-server-Linux-x86_64" "$root/target/remote-server/winc-server-Linux-aarch64"
   "$root/target/remote-server/winc-server-Darwin-arm64"
-  "$root/target/remote-server/winc-server-Darwin-x86_64")
+  "$root/target/remote-server/winc-server-Darwin-x86_64"
+  "$root/target/remote-server/winc-server-Windows-x86_64"
+  "$root/target/remote-server/winc-server-Windows-aarch64")
 install -Dm755 "${servers[@]}" -t "$deb/usr/lib/winc"
 # File manager context menus and the winc:// link handler belong to the installed package only: the
 # AppImage installs nothing.

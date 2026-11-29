@@ -3381,6 +3381,7 @@ name = "winc-backend"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3534,6 +3535,7 @@ name = "winc-watch"
 version = "0.0.0"
 dependencies = [
  "notify",
+ "winc-backend",
  "winc-config",
 ]
 

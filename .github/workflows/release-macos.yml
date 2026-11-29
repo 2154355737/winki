@@ -55,13 +55,14 @@ jobs:
         run: |
           cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           cargo xtask icons "target/$TARGET/release/bundle/icons"
-      # Both the Linux and the macOS remote servers ship in every package: they are built once by
-      # the remote-servers job, because a macOS one needs Apple's SDK and a runner for one platform
-      # cannot build the other's.
+      # The remote servers for every host system ship in every package. The remote-servers and
+      # windows-servers jobs build them once: the macOS ones need Apple's SDK, the Windows ones
+      # need MSVC, and a runner for one platform cannot build the others'.
       - name: Download remote servers
         uses: actions/download-artifact@v8
         with:
-          name: remote-servers
+          pattern: remote-servers*
+          merge-multiple: true
           path: target/remote-server
       # Artifacts do not keep file modes, and some packages copy the servers as they are.
       - name: Restore executable bits
