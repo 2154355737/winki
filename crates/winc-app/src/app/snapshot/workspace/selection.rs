@@ -228,7 +228,7 @@ fn copy_as_prompt_limits_matching_files_without_replacing_clipboard() {
 
     app.copy_as_prompt(vec![selected.clone()]);
     assert_eq!(app.clipboard.copied.as_deref(), Some("previous"));
-    assert_eq!(app.notice.kind, NoticeKind::Warning);
+    assert_eq!(app.notices.kind(), Some(NoticeKind::Warning));
 
     std::fs::write(dir.join(".gitignore"), "*.o\n").unwrap();
     app.copy_as_prompt(vec![selected]);
