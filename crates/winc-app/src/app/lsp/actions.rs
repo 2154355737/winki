@@ -293,9 +293,12 @@ impl App {
         let Some(caps) = self.lsp_caps() else {
             return Vec::new();
         };
-        [(MenuCommand::LspCodeActions, caps.interactive.code_actions)]
-            .into_iter()
-            .filter_map(|(command, enabled)| enabled.then_some(MenuEntry::Item(command, true)))
-            .collect()
+        [
+            (MenuCommand::LspCodeActions, caps.interactive.code_actions),
+            (MenuCommand::LspRename, caps.interactive.rename),
+        ]
+        .into_iter()
+        .filter_map(|(command, enabled)| enabled.then_some(MenuEntry::Item(command, true)))
+        .collect()
     }
 }

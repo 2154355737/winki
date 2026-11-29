@@ -521,6 +521,7 @@ impl App {
             LspHover => self.show_lsp_hover(),
             LspComplete => self.show_lsp_completion(),
             LspCodeActions => self.show_lsp_actions(),
+            LspRename => self.show_lsp_rename(),
             NextProblem | PreviousProblem => self.step_lsp_problem(action == NextProblem),
             StartLanguageServer | StopLanguageServer | RestartLanguageServer => {
                 let Some(id) = self.editor.active().map(|doc| doc.id) else {
@@ -705,6 +706,8 @@ impl App {
             }
             // 编辑提交说明只在日志里可用；其余位置同一个键执行其他命令。
             Action::GitRewordCommit if !self.log_focused() => return false,
+            // 日志中的 F2 只编辑提交说明，普通编辑区中的 F2 重命名符号。
+            Action::LspRename if self.log_focused() => return false,
             // Git 面板中的日志获得焦点时，编辑、查找文字的命令不作用于编辑区的文档；复制和查找
             // 按日志处理（复制提交号、筛选），日志自己的命令照常执行。
             _ if self.focus == Focus::GitPanel

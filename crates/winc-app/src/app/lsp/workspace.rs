@@ -9,6 +9,8 @@ use super::*;
 
 /// 一组编辑完成后要执行的操作。
 pub(super) enum AfterEdit {
+    /// 重命名修改本身就是全部操作。
+    Rename,
     /// 修改完成后可执行一个服务器命令。
     Action(Option<ServerCommand>),
     /// 将成功或失败发回服务器。

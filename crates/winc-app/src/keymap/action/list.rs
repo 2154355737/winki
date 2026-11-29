@@ -325,6 +325,7 @@ pub const ACTIONS: &[Action] = {
         LspHover,
         LspComplete,
         LspCodeActions,
+        LspRename,
         NextDifference,
         PreviousDifference,
         NextDiffFile,

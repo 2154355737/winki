@@ -41,4 +41,7 @@ lsp-hover = Show Language Server Hover
 lsp-complete = Trigger Language Server Completion
 lsp-code-actions = Show Code Actions
 lsp-no-actions = No code actions at this position.
+lsp-rename = Rename Symbol
+lsp-rename-placeholder = New name
+lsp-rename-unavailable = The language server cannot rename the symbol here.
 lsp-edit-failed = The language server edit could not be applied.

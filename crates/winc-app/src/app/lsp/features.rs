@@ -28,6 +28,8 @@ pub(super) enum Lane {
     Actions,
     /// 延迟解析单项操作。
     ResolveAction,
+    /// 验证和提交符号名称。
+    Rename,
 }
 
 /// 收到应答后要执行的操作。
@@ -46,6 +48,10 @@ pub(super) enum Feature {
     Actions,
     /// 延迟解析单项操作。
     ResolveAction,
+    /// 验证和提交符号名称。
+    Rename,
+    /// 查询名称的可编辑范围。
+    PrepareRename,
     /// 查找定义或引用，失败时执行文本查找。
     Navigate {
         /// 请求的是引用而非定义。
@@ -66,6 +72,7 @@ impl Feature {
             Self::Completion | Self::ResolveCompletion(_) => Lane::Completion,
             Self::Actions => Lane::Actions,
             Self::ResolveAction => Lane::ResolveAction,
+            Self::PrepareRename | Self::Rename => Lane::Rename,
         }
     }
 }
@@ -104,6 +111,7 @@ impl App {
             self.lsp.actions = Default::default();
             self.dismiss_lsp_completion();
             self.lsp.completion = Default::default();
+            self.cancel_lsp_rename();
         }
     }
 
@@ -215,6 +223,21 @@ impl App {
             return;
         }
         match pending.feature {
+            Feature::PrepareRename => {
+                let target = match result {
+                    Ok(Response::Interactive(InteractiveResponse::PrepareRename(target))) => target,
+                    _ => None,
+                };
+                self.lsp_rename_target(pending.encoding, target);
+            }
+            Feature::Rename => {
+                if let Ok(Response::Interactive(InteractiveResponse::Rename(Some(edit)))) = result {
+                    self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Rename);
+                } else {
+                    self.hint_at_name(t!("lsp-edit-failed"));
+                }
+            }
+
             Feature::Actions => {
                 let actions = match result {
                     Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => actions,

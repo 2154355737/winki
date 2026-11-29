@@ -239,6 +239,7 @@ impl Action {
             LspHover => "Show Language Server Hover",
             LspComplete => "Trigger Language Server Completion",
             LspCodeActions => "Show Code Actions",
+            LspRename => "Rename Symbol",
             NextDifference => "Go to Next Difference",
             PreviousDifference => "Go to Previous Difference",
             NextDiffFile => "Go to Next File in Diff",

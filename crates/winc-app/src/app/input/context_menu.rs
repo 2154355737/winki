@@ -201,6 +201,8 @@ pub enum MenuCommand {
     LspCodeActions,
     /// 执行服务器返回的一项代码操作。
     LspApplyAction(usize),
+    /// 为符号输入新名称。
+    LspRename,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -698,6 +700,7 @@ impl MenuCommand {
             | MenuCommand::LspProblemFile(_)
             | MenuCommand::LspApplyAction(_) => "",
             MenuCommand::LspCodeActions => t!("lsp-code-actions"),
+            MenuCommand::LspRename => t!("lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
@@ -1042,6 +1045,7 @@ impl MenuCommand {
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
             MenuCommand::LspCodeActions => Action::LspCodeActions,
+            MenuCommand::LspRename => Action::LspRename,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
             MenuCommand::Format => Action::Format,

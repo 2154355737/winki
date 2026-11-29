@@ -312,6 +312,8 @@ pub enum Action {
     LspComplete,
     /// 显示光标处的代码操作。
     LspCodeActions,
+    /// 重命名光标处的符号。
+    LspRename,
     NextDifference,
     PreviousDifference,
     /// 差异里的下一个文件。
@@ -741,6 +743,7 @@ impl Action {
             LspHover => t!("lsp-hover"),
             LspComplete => t!("lsp-complete"),
             LspCodeActions => t!("lsp-code-actions"),
+            LspRename => t!("lsp-rename"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
@@ -1042,6 +1045,7 @@ impl Action {
             | LspHover
             | LspComplete
             | LspCodeActions
+            | LspRename
             | NextDifference
             | PreviousDifference
             | NextDiffFile

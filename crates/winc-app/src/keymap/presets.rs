@@ -483,6 +483,7 @@ pub(super) const IDEA: &[PresetRow] = &[
     row(ShowCommit, Global, &["cmd+k"], &["ctrl+k"]),
     row(GitShowLog, Global, &["cmd+9"], &["alt+9"]),
     row(GitRewordCommit, Editor, &["f2"], &["f2"]),
+    row(LspRename, Editor, &["f2"], &["f2"]),
     row(LspCodeActions, Editor, &["cmd+."], &["ctrl+."]),
     row(GitGoToChildCommit, Editor, &["left"], &["left"]),
     row(GitGoToParentCommit, Editor, &["right"], &["right"]),
@@ -808,6 +809,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(ShowCommit, Global, &["ctrl+shift+g"], &["ctrl+shift+g"]),
     // 本方案没有这个命令；F2 是重命名，编辑提交说明与之相当。
     row(GitRewordCommit, Editor, &["f2"], &["f2"]),
+    row(LspRename, Editor, &["f2"], &["f2"]),
     row(LspCodeActions, Editor, &["cmd+."], &["ctrl+."]),
     // 本方案没有提交日志，转到子提交、父提交沿用 IDEA 方案的键。
     row(GitGoToChildCommit, Editor, &["left"], &["left"]),

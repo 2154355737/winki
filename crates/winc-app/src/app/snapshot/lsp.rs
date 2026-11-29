@@ -43,7 +43,7 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             fi
             common='"positionEncoding":"utf-16","definitionProvider":true,"referencesProvider":true'
             sync='"textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}'
-            edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true'
+            edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true,"renameProvider":{"prepareProvider":true}'
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
             cards='"hoverProvider":true,"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]}'
             send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards}}}"
@@ -81,6 +81,14 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             ;;
         *'"method":"textDocument/formatting"'*|*'"method":"textDocument/rangeFormatting"'*)
             reply '[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"pretty_main"}]'
+            ;;
+        *'"method":"textDocument/prepareRename"'*)
+            reply '{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"placeholder":"main"}'
+            ;;
+        *'"method":"textDocument/rename"'*)
+            other=${uri%/*}/a.txt
+            edit='[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"renamed"}]'
+            reply "{\"changes\":{\"$uri\":$edit,\"$other\":$edit}}"
             ;;
         *'"method":"textDocument/codeAction"'*)
             reply '[{"title":"Organize declarations","command":{"command":"sample.fix","title":"Organize declarations"}},{"title":"Replace name with a preferred form","isPreferred":true,"data":1}]'

@@ -199,8 +199,11 @@ fn no_two_bindings_fight_over_a_key() {
                 // 范围重叠时，前面那条的范围必须更小（优先匹配），且两者不能完全相同；
                 // 前一个执行不了时才执行后一个的除外。
                 let narrower = a.when.mask() & !b.when.mask() == 0 && a.when != b.when;
-                let fallback = (a.action, b.action)
-                    == (Action::RemoveSecondaryCursors, Action::ClearWordHighlights);
+                let fallback = matches!(
+                    (a.action, b.action),
+                    (Action::RemoveSecondaryCursors, Action::ClearWordHighlights)
+                        | (Action::GitRewordCommit, Action::LspRename)
+                );
                 assert!(
                     narrower || fallback || a.action == b.action,
                     "{os:?}: {} 同时是 {:?}（{:?}）和 {:?}（{:?}）",

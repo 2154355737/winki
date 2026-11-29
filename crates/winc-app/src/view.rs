@@ -32,6 +32,7 @@ mod diff;
 mod editor;
 mod fields;
 mod git;
+mod lsp;
 mod overlays;
 #[cfg(all(test, unix))]
 pub(crate) use overlays::NOTICE_TEXT_X;
@@ -234,6 +235,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     editor::hint::draw_name_hint(app, frame);
+    lsp::draw_rename(app, frame);
     workspace::tab_switch::draw(app, frame);
 
     draw_notices(app, frame);

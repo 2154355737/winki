@@ -11,6 +11,8 @@ pub struct Hits {
     pub(crate) lsp_diagnostics: Vec<(Rect, String)>,
     /// 快速修复灯泡的点击区域。
     pub(crate) lsp_actions: Option<Rect>,
+    /// 重命名输入框的点击区域。
+    pub(crate) lsp_rename: Option<Rect>,
     /// 开始页上可点击的区域，绘制时记录。
     ///
     /// 同一位置有两个区域时（最近列表的一行及其 ✕），✕ 排在前面。
@@ -144,6 +146,7 @@ impl Hits {
         let Hits {
             lsp_diagnostics,
             lsp_actions,
+            lsp_rename,
             start,
             placeholder,
             folded,
@@ -200,6 +203,7 @@ impl Hits {
         } = self;
         lsp_diagnostics.clear();
         *lsp_actions = None;
+        *lsp_rename = None;
         *markdown_numbers = 0.0;
         start.clear();
         *suggest_card = None;

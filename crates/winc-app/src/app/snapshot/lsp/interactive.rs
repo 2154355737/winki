@@ -132,6 +132,49 @@ fn lsp_code_actions_resolve_and_acknowledge_workspace_edits() {
     finish_server_fixture(app, dir);
 }
 
+/// 确认重命名同时修改已打开和未打开的文件，不写回磁盘。
+#[test]
+fn lsp_rename_opens_modified_files_without_saving() {
+    let (mut app, dir, trace) = ready("lsp-rename-symbol");
+    use_vscode_keys();
+    assert!(editor::navigation::press(
+        &mut app,
+        &[],
+        crate::keymap::KeyCode::F(2)
+    ));
+    wait_for(&mut app, App::lsp_renaming);
+    assert_eq!(app.lsp_rename_field().unwrap().text(), "main");
+    app.edit_field(|field| field.insert("renamed"));
+    app.submit_lsp_rename();
+    wait_for(&mut app, |app| text(app).starts_with("fn renamed("));
+    let other = app
+        .editor
+        .documents
+        .iter()
+        .find(|doc| doc.path.as_deref() == Some(dir.join("a.txt").as_path()))
+        .unwrap();
+    assert!(other.is_dirty());
+    assert!(
+        other
+            .text()
+            .rope()
+            .unwrap()
+            .to_string()
+            .starts_with("fn renamed(")
+    );
+    assert!(
+        std::fs::read_to_string(dir.join("a.txt"))
+            .unwrap()
+            .starts_with("fn main(")
+    );
+    assert!(
+        methods(&trace)
+            .iter()
+            .any(|method| method == "textDocument/prepareRename")
+    );
+    finish_server_fixture(app, dir);
+}
+
 /// 确认文档和范围格式化走现有命令，文档格式化修改可撤销。
 #[test]
 fn lsp_formatting_uses_the_normal_commands() {
@@ -208,6 +251,16 @@ fn snapshot_lsp_code_actions() {
     finish_server_fixture(app, dir);
 }
 
+/// 截取名称处预填原名的输入框。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_rename() {
+    let (mut app, dir, _) = ready("shot-lsp-rename");
+    open_rename(&mut app);
+    shoot(&mut app, "lsp-rename-inline");
+    finish_server_fixture(app, dir);
+}
+
 /// 截取服务器格式化后仍可编辑的文档。
 #[test]
 #[ignore = "截图，手动运行"]
@@ -234,6 +287,12 @@ fn open_signature(app: &mut App) {
 fn show_actions(app: &mut App) {
     app.show_lsp_actions();
     wait_for(app, |app| app.overlays.context_menu.is_some());
+}
+
+/// 通过实际命令请求准备重命名，并等到输入框打开。
+fn open_rename(app: &mut App) {
+    app.show_lsp_rename();
+    wait_for(app, App::lsp_renaming);
 }
 
 /// 返回当前测试文档的全文。

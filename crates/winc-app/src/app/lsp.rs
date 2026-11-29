@@ -8,6 +8,7 @@ mod features;
 pub(crate) mod hover;
 mod navigation;
 mod prompt;
+mod rename;
 mod settings;
 mod signature;
 mod workspace;
@@ -130,6 +131,8 @@ pub(crate) struct Manager {
     completion: completion::CompletionState,
     /// 光标处可执行的代码操作。
     actions: actions::Actions,
+    /// 正在编辑的新名称。
+    rename: Option<rename::RenameInput>,
 }
 
 impl Manager {

@@ -6,6 +6,9 @@ impl App {
     /// 返回 `Focus::Prompt` 对应的输入框：文件树中正在输入名字的那一行，或跳转条；都没有时
     /// 返回 `None`。
     fn prompt_field_mut(&mut self) -> Option<&mut TextField> {
+        if self.lsp_renaming() {
+            return self.lsp_rename_field();
+        }
         if let Some(entry) = &mut self.panels.name_input {
             return Some(&mut entry.field);
         }

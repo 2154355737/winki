@@ -755,6 +755,14 @@ impl App {
 
     /// 处理跳转条和文件树「输入名字」行中的按键。
     fn on_key_prompt(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
+        if self.lsp_renaming() {
+            match event.logical_key {
+                Key::Named(NamedKey::Escape) => self.cancel_lsp_rename(),
+                Key::Named(NamedKey::Enter) => self.submit_lsp_rename(),
+                _ => self.on_key_field(event, base, cmd),
+            }
+            return;
+        }
         let name_input = self.panels.name_input.is_some();
         // Vim 模式的命令行与查找：`Esc` 与在空的输入框中退格放弃输入，历史、补全与寄存器的
         // 插入由 `vim_prompt_key` 处理。

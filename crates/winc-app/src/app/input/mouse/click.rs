@@ -15,6 +15,15 @@ impl App {
             self.relayout();
         }
         let (x, y) = self.pointer.mouse;
+        if self.lsp_renaming() {
+            if button == MouseButton::Left
+                && self.hits.lsp_rename.is_some_and(|rect| rect.contains(x, y))
+            {
+                self.click_field(x, y);
+                return;
+            }
+            self.cancel_lsp_rename();
+        }
         if button == MouseButton::Left
             && self
                 .hits
