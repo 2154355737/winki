@@ -20,6 +20,7 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
     let (w, h) = match setting.control() {
         // 整行都可点击。
         SettingControl::Action | SettingControl::Search => return row,
+        SettingControl::Readout => (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H),
         // 与「外观」页同一组的模式分段控件同宽。
         SettingControl::Font => (segmented_width(), SETTINGS_CONTROL_H),
         SettingControl::Choice if setting == Setting::Language => {

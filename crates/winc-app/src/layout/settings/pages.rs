@@ -18,6 +18,8 @@ pub enum SettingsPage {
     Markdown,
     /// 格式化：保存时的格式化和修复，以及各语言的工具命令。
     Format,
+    /// 语言服务：内置服务器和配置的服务器命令及其查找结果。
+    LanguageServices,
     /// Git：Git 模块的选项；模块关闭时不列出。
     Git,
     /// 终端：默认 shell、面板位置、字体、字号、字重和终端行为。
@@ -44,13 +46,14 @@ pub struct Modules {
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 13] = [
+    pub const ALL: [SettingsPage; 14] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
         SettingsPage::Files,
         SettingsPage::Markdown,
         SettingsPage::Format,
+        SettingsPage::LanguageServices,
         SettingsPage::Git,
         SettingsPage::Terminal,
         SettingsPage::Remote,
@@ -79,6 +82,7 @@ impl SettingsPage {
             SettingsPage::Files => t!("settings-page-files"),
             SettingsPage::Markdown => t!("settings-page-markdown"),
             SettingsPage::Format => t!("settings-page-format"),
+            SettingsPage::LanguageServices => t!("settings-page-language-services"),
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
             SettingsPage::Remote => t!("settings-page-remote"),
@@ -375,6 +379,27 @@ impl SettingsPage {
                     ),
                 ]
             }
+            SettingsPage::LanguageServices => {
+                let servers = |python| {
+                    winc_lsp::SERVERS
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, server)| server.languages.contains(&"python") == python)
+                        .map(|(index, _)| S::LspServer(index))
+                        .collect()
+                };
+                let mut sections = vec![
+                    plain(servers(false)),
+                    group(t!("lsp-settings-python"), servers(true)),
+                ];
+                if !listed.lsp.is_empty() {
+                    sections.push(group(
+                        t!("lsp-settings-overrides"),
+                        listed.lsp.iter().copied().map(S::LspCommand).collect(),
+                    ));
+                }
+                sections
+            }
             SettingsPage::Keys => Vec::new(),
             SettingsPage::About => vec![
                 plain(vec![S::Version]),
@@ -459,6 +484,7 @@ impl Setting {
                 SettingsPage::Format
             }
             S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
+            S::LspServer(_) | S::LspCommand(_) => SettingsPage::LanguageServices,
             S::TerminalShell | S::TerminalPosition | S::TerminalTabPosition | S::TerminalFont => {
                 SettingsPage::Terminal
             }

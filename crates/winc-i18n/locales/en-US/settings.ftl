@@ -14,6 +14,7 @@ settings-page-editor = Editor
 settings-page-files = Files
 settings-page-markdown = Markdown
 settings-page-format = Formatting
+settings-page-language-services = Language Servers
 settings-page-git = Git
 settings-page-ai = AI
 settings-page-terminal = Terminal

@@ -14,6 +14,7 @@ settings-page-editor = 编辑器
 settings-page-files = 文件
 settings-page-markdown = Markdown
 settings-page-format = 格式化
+settings-page-language-services = 语言服务
 settings-page-git = Git
 settings-page-ai = AI
 settings-page-terminal = 终端

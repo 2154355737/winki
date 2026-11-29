@@ -209,6 +209,7 @@ fn draw_nav_row(
         SettingsPage::Files => icons::files(frame, icon, 1.0, p.text, layout.nav),
         SettingsPage::Markdown => icons::markdown(frame, icon, p.text, layout.nav),
         SettingsPage::Format => icons::format(frame, icon, p.text, layout.nav),
+        SettingsPage::LanguageServices => icons::server(frame, icon, p.text, layout.nav),
         SettingsPage::Git => icons::git(frame, icon, 1.0, p.text, layout.nav),
         SettingsPage::Terminal => icons::console(frame, icon, p.text, layout.nav),
         SettingsPage::Remote => icons::remote(frame, icon, p.text, layout.nav),
@@ -430,6 +431,15 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
     }
 
     match row.setting.control() {
+        // 状态与菜单的值同样用界面字号的淡色文字，右缘对齐组内分隔线的右端。
+        SettingControl::Readout => {
+            let status = app.lsp_setting_status(row.setting);
+            let text = ellipsize(frame, &status, app.fonts.ui, row.control.w);
+            let width = frame.measure(Font::ui(app.fonts.ui), &text);
+            let left = row.control.right() - width;
+            ui_text(frame, app, left, row.control, &text, p.text_muted, clip);
+            None
+        }
         SettingControl::Font => draw_field(app, frame, row, clip),
         // 程序路径、接口地址等填写的文本没有可选的菜单，始终绘制为输入框。
         SettingControl::Command if editing || row.setting.is_text_field() => {

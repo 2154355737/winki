@@ -228,6 +228,7 @@ impl App {
         self.format.formatter.forget_wsl();
         self.settings.tool_plans.restart(self.format_dir());
         self.refresh_format_rows(true);
+        self.refresh_lsp_settings();
         self.settings.integration = crate::shell_integration::read();
         self.refresh_changed_settings();
         // 列出字体要读取字体文件，先在后台读好，打开字体菜单时不必等待；「默认 Shell」菜单中的
@@ -749,7 +750,8 @@ impl App {
             | SettingControl::Search
             | SettingControl::Product
             | SettingControl::Link
-            | SettingControl::Button => {}
+            | SettingControl::Button
+            | SettingControl::Readout => {}
         }
     }
 
@@ -812,6 +814,7 @@ impl App {
         let setting = self.settings.selected;
 
         match setting.control() {
+            SettingControl::Readout => {}
             SettingControl::Font => self.settings_start_editing(setting),
             SettingControl::Switch => self.settings_toggle(setting),
             SettingControl::Command

@@ -41,6 +41,13 @@ impl App {
     pub(in crate::app) fn lsp_task(&mut self, task: Background) {
         match task {
             Background::Probe(probe) => self.lsp_probed(probe),
+            Background::Installed(rows) => {
+                self.lsp.installed = rows;
+                if self.settings.open {
+                    self.settings.cache = None;
+                    self.request_redraw();
+                }
+            }
             Background::Offer(key, estimate) => self.post_lsp_offer(key, estimate),
             Background::Peak(key, bytes) => {
                 let record = key.record();

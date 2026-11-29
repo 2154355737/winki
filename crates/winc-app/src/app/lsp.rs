@@ -3,6 +3,7 @@
 mod commands;
 mod navigation;
 mod prompt;
+mod settings;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -110,6 +111,8 @@ pub(crate) struct Manager {
     active: Option<DocumentId>,
     /// 打开问题菜单时固定的条目。
     problems: Vec<commands::Problem>,
+    /// 设置页最近一次查找各服务器命令的结果。
+    installed: Vec<(crate::layout::Setting, bool)>,
 }
 
 impl Manager {
@@ -700,4 +703,6 @@ pub enum Background {
     Offer(ServerKey, Option<u64>),
     /// 一次运行当前测得的峰值。
     Peak(ServerKey, u64),
+    /// 设置页的可执行文件查找结果。
+    Installed(Vec<(crate::layout::Setting, bool)>),
 }

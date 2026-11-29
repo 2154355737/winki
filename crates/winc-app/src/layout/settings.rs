@@ -25,6 +25,8 @@ pub struct Listed {
     pub format: Vec<&'static str>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
+    /// 配置覆盖的语言服务器命令按语言列出。
+    pub lsp: Vec<&'static str>,
     /// 「快捷键冲突」一组列出的键：与 `Ctrl` 组合、Vim 有命令、编辑区也有快捷键的字符；Vim 模式
     /// 关闭时为空，不列出这一组。
     pub vim_keys: Vec<char>,
@@ -204,6 +206,10 @@ pub enum Setting {
     SkipOnSave,
     /// 某种语言（语言 id）的格式化命令。
     FormatCommand(&'static str),
+    /// 内置语言服务器在服务器表中的下标。
+    LspServer(usize),
+    /// 配置覆盖的语言服务器命令，参数是语言标识。
+    LspCommand(&'static str),
     /// 某种语言（语言 id）的修复命令。
     FixCommand(&'static str),
     /// 格式化工具一组下面的「添加语言…」。
@@ -465,7 +471,12 @@ impl Setting {
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
-            S::GitTree | S::FormatCommand(_) | S::FixCommand(_) | S::AddLanguage => return None,
+            S::GitTree
+            | S::FormatCommand(_)
+            | S::FixCommand(_)
+            | S::AddLanguage
+            | S::LspServer(_)
+            | S::LspCommand(_) => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
@@ -557,7 +568,8 @@ impl Setting {
             Setting::FormatOnSave => t!("settings-format-on-save"),
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
-            Setting::FormatCommand(id) | Setting::FixCommand(id) => {
+            Setting::LspServer(i) => winc_lsp::SERVERS[i].name,
+            Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
             Setting::VimKey(c) => ctrl_label(c),
@@ -755,6 +767,7 @@ impl Setting {
     /// 返回设置项右侧的控件种类。
     pub fn control(self) -> SettingControl {
         match self {
+            Setting::LspServer(_) | Setting::LspCommand(_) => SettingControl::Readout,
             Setting::EditorFont
             | Setting::UiFont
             | Setting::TerminalFont
@@ -910,6 +923,8 @@ impl Setting {
 /// 设置项右边的控件种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingControl {
+    /// 右侧显示状态，无可修改控件。
+    Readout,
     /// 字体名输入框。
     Font,
     /// 加减数值。
@@ -1371,7 +1386,7 @@ impl SettingsLayout {
             SettingControl::Product => (ProductParts::new(row.row).version.contains(x, y))
                 .then_some(SettingsPart::Copy(row.setting)),
             SettingControl::Link => Some(SettingsPart::Link(row.setting)),
-            SettingControl::Search => None,
+            SettingControl::Search | SettingControl::Readout => None,
         }
     }
 }
