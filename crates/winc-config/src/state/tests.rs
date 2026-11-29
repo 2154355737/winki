@@ -71,6 +71,8 @@ fn an_unreadable_or_damaged_file_is_not_overwritten_with_an_empty_state() {
 
 fn sample() -> State {
     let mut state = State {
+        lsp_ignored: vec![PathBuf::from("/a/项目")],
+        lsp_memory: BTreeMap::from([("project-python".to_owned(), 81 << 20)]),
         recent: vec![PathBuf::from("/a/项目"), PathBuf::from("/b")],
         recent_files: vec![
             PathBuf::from("/a/项目/main.rs"),

@@ -51,6 +51,10 @@ impl State {
 /// 由程序维护的运行状态：最近目录、各目录的现场和项目工具选择。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct State {
+    /// 已关闭语言服务器启用提示的项目根目录。
+    pub lsp_ignored: Vec<PathBuf>,
+    /// 每个项目和服务器最近一次运行的峰值常驻内存（字节）。
+    pub lsp_memory: BTreeMap<String, u64>,
     /// 最近打开的目录，最新的在前，不重复。
     pub recent: Vec<PathBuf>,
     /// 最近打开的文件，最新的在前，不重复；所有窗口共用。
@@ -596,6 +600,20 @@ impl State {
         };
         // 旧文件和手工修改过的文件里，颜色可能缺失、重复或越界；读入后统一理顺。
         state.assign_badges();
+        state.lsp_ignored = root
+            .get("lspIgnored")
+            .and_then(Json::as_array)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Json::as_str)
+            .map(PathBuf::from)
+            .collect();
+        if let Some(items) = root.get("lspMemory").and_then(Json::as_object) {
+            state.lsp_memory = items
+                .iter()
+                .filter_map(|(key, bytes)| Some((key.clone(), bytes.as_str()?.parse().ok()?)))
+                .collect();
+        }
         for s in root
             .get("sessions")
             .and_then(Json::as_array)
@@ -755,6 +773,23 @@ impl State {
             Json::Array(self.recent.iter().map(path).collect()),
         )];
 
+        if !self.lsp_ignored.is_empty() {
+            fields.push((
+                "lspIgnored",
+                Json::Array(self.lsp_ignored.iter().map(path).collect()),
+            ));
+        }
+        if !self.lsp_memory.is_empty() {
+            fields.push((
+                "lspMemory",
+                Json::Object(
+                    self.lsp_memory
+                        .iter()
+                        .map(|(key, bytes)| (key.clone(), Json::String(bytes.to_string())))
+                        .collect(),
+                ),
+            ));
+        }
         if !self.recent_files.is_empty() {
             let files = self.recent_files.iter().map(path).collect();
             fields.push(("recentFiles", Json::Array(files)));
