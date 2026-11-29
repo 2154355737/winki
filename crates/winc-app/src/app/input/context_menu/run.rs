@@ -433,6 +433,15 @@ impl App {
                 MenuCommand::ResetAllShortcuts => self.reset_all_shortcuts(),
                 _ => {}
             },
+            MenuTarget::ThemeFile(dark, index) => match command {
+                MenuCommand::EditTheme => self.edit_theme(dark, index),
+                MenuCommand::Reveal => {
+                    if let Some(path) = self.theme_file(dark, index) {
+                        self.reveal_in_file_manager(&path);
+                    }
+                }
+                _ => {}
+            },
             MenuTarget::Shortcut(action) => match command {
                 MenuCommand::ShortcutChange => self.start_key_edit(action, false),
                 MenuCommand::ShortcutAdd => self.start_key_edit(action, true),

@@ -10,6 +10,7 @@ pub(super) mod shortcuts;
 mod stepper;
 mod switches;
 mod transfer;
+mod user_themes;
 mod values;
 
 use stepper::step;

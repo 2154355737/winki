@@ -208,6 +208,8 @@ pub enum Setting {
     AddLanguage,
     /// 修复工具一组下面的「添加语言…」。
     AddFixLanguage,
+    /// 深色（`true`）或浅色主题列表下面的「新建主题」。
+    NewTheme(bool),
     /// 新建终端时运行的 shell（`terminal.shell`）。
     TerminalShell,
     /// 终端面板的位置：编辑区下方或右侧。
@@ -357,7 +359,7 @@ impl Setting {
             S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
                 SettingsPage::Appearance
             }
-            S::BackgroundImage | S::BackgroundFit | S::BackgroundOpacity => {
+            S::BackgroundImage | S::BackgroundFit | S::BackgroundOpacity | S::NewTheme(_) => {
                 SettingsPage::Appearance
             }
             S::EditorFont | S::EditorSize | S::EditorFontWeight | S::TabWidth => {
@@ -555,7 +557,7 @@ impl Setting {
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
             S::Website | S::Repository | S::Community | S::License | S::KeySearch => return None,
-            S::Keymap | S::KeyMatches => return None,
+            S::Keymap | S::KeyMatches | S::NewTheme(_) => return None,
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
         })
@@ -646,6 +648,7 @@ impl Setting {
             }
             Setting::VimKey(c) => ctrl_label(c),
             Setting::AddLanguage | Setting::AddFixLanguage => t!("settings-add-language"),
+            Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
             Setting::TerminalTabPosition => t!("settings-terminal-tab-position"),
@@ -948,7 +951,9 @@ impl Setting {
             | Setting::GitPullMode
             | Setting::AiProtocol
             | Setting::Keymap => SettingControl::Choice,
-            Setting::AddLanguage | Setting::AddFixLanguage => SettingControl::Action,
+            Setting::AddLanguage | Setting::AddFixLanguage | Setting::NewTheme(_) => {
+                SettingControl::Action
+            }
             Setting::KeySearch => SettingControl::Search,
             Setting::Version => SettingControl::Product,
             Setting::ReleaseNotes
@@ -1435,12 +1440,7 @@ impl SettingsLayout {
             SettingControl::Themes => (0..THEME_CHOICES.len())
                 .find(|&i| theme_segment(row.control, i).contains(x, y))
                 .map(|i| SettingsPart::Theme(THEME_CHOICES[i].0)),
-            SettingControl::ThemeList => {
-                let dark = row.setting == Setting::DarkTheme;
-                (0..themes.list(dark).len())
-                    .find(|&i| theme_tile(row.control, i).contains(x, y))
-                    .map(|i| SettingsPart::NamedTheme(dark, i))
-            }
+            SettingControl::ThemeList => theme_part(row, themes, x, y),
             SettingControl::Product => (ProductParts::new(row.row).version.contains(x, y))
                 .then_some(SettingsPart::Copy(row.setting)),
             SettingControl::Link => Some(SettingsPart::Link(row.setting)),

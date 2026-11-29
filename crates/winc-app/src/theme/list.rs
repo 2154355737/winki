@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use winc_i18n::t;
@@ -19,9 +19,25 @@ pub struct ThemeEntry {
     pub palette: Arc<Palette>,
     /// 用户主题文件中的 `name`；内置主题为 `None`，显示名随界面语言取译文。
     display_name: Option<String>,
+    /// 推算配色所用的基本颜色，以此主题为起点新建主题时写进文件。
+    tokens: Tokens,
+    /// 推算后做调整的内置主题 id：内置主题是自身，用户主题是其 `base`。
+    base: &'static str,
+    /// 用户主题的文件；内置主题为 `None`。
+    path: Option<PathBuf>,
 }
 
 impl ThemeEntry {
+    /// 返回用户主题的文件；内置主题返回 `None`。
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// 返回以此主题为起点、显示名为 `name` 的新主题文件的内容。
+    pub fn template(&self, name: &str) -> String {
+        super::custom::theme_file(name, self.base, &self.tokens)
+    }
+
     /// 返回设置里显示的主题名。
     pub fn name(&self) -> &str {
         self.display_name.as_deref().unwrap_or_else(|| {
@@ -33,7 +49,7 @@ impl ThemeEntry {
 /// 内置主题的基本颜色、配色调整和显示名称。
 pub(super) struct BuiltIn {
     /// 配置文件中的主题 id。
-    id: &'static str,
+    pub(super) id: &'static str,
     /// 推算配色所用的基本颜色；用户主题以 `base` 继承时从这组颜色开始修改。
     pub(super) tokens: Tokens,
     /// 推算之后对配色的调整；没有调整时为 `None`。
@@ -161,6 +177,9 @@ impl Themes {
                 id: Cow::Borrowed(theme.id),
                 palette: Arc::new(theme.palette.clone()),
                 display_name: None,
+                tokens: theme.tokens,
+                base: theme.id,
+                path: None,
             });
         }
         themes
@@ -233,13 +252,13 @@ impl Themes {
                             .into_iter()
                             .map(|warning| format!("{}: {warning}", path.display())),
                     );
-                    custom.push(theme);
+                    custom.push((theme, path));
                 }
                 Err(message) => problems.push(format!("{}: {message}", path.display())),
             }
         }
-        custom.sort_unstable_by(|a, b| a.id.cmp(&b.id));
-        for theme in custom {
+        custom.sort_unstable_by(|(a, _), (b, _)| a.id.cmp(&b.id));
+        for (theme, path) in custom {
             let list = if theme.dark {
                 &mut themes.dark
             } else {
@@ -249,6 +268,9 @@ impl Themes {
                 id: Cow::Owned(theme.id),
                 palette: Arc::new(theme.palette),
                 display_name: Some(theme.name),
+                tokens: theme.tokens,
+                base: theme.base,
+                path: Some(path),
             });
         }
         (themes, problems)
@@ -259,10 +281,14 @@ impl Themes {
         if dark { &self.dark } else { &self.light }
     }
 
+    /// 返回 id 为 `id` 的主题在对应外观列表中的位置；没有时返回 `None`。
+    pub fn index_of(&self, dark: bool, id: &str) -> Option<usize> {
+        self.list(dark).iter().position(|theme| theme.id == id)
+    }
+
     /// 返回指定主题在列表中的位置。配置未指定或列表中没有该标识时返回 0。
     pub fn index(&self, dark: bool, id: Option<&str>) -> usize {
-        id.and_then(|id| self.list(dark).iter().position(|theme| theme.id == id))
-            .unwrap_or(0)
+        id.and_then(|id| self.index_of(dark, id)).unwrap_or(0)
     }
 }
 

@@ -375,8 +375,8 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
     app.settings_step(true);
     assert_eq!(app.config.language, None);
 
-    // 浅色主题（「外观」页中模式的下一项）：外观为深色时选一个浅色主题，外观随之切换。深色
-    // 主题：→ 换到下一个，外观回到深色；到头后不再变化。
+    // 浅色主题（「外观」页中模式的下一项）：外观为深色时选一个浅色主题，外观随之切换。隔着
+    // 「新建主题」是深色主题：→ 换到下一个，外观回到深色；到头后不再变化。
     app.settings_show_page(SettingsPage::Appearance);
     app.settings_move(true);
     assert_eq!(app.settings.selected, Setting::LightTheme);
@@ -384,6 +384,7 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
     assert_eq!(app.config.light_theme.as_deref(), Some("winc-paper"));
     assert_eq!(app.theme_choice, ThemeChoice::Light);
     assert!(appearance::shows_theme(&app, false, 1));
+    app.settings_move(true);
     app.settings_move(true);
     assert_eq!(app.settings.selected, Setting::DarkTheme);
     app.settings_step(true);

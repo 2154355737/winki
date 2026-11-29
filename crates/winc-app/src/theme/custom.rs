@@ -15,9 +15,63 @@ pub(super) struct UserTheme {
     pub(super) name: String,
     /// 是否为深色主题。
     pub(super) dark: bool,
+    /// 继承的内置主题 id；没写 `base` 时是同一外观的默认主题。
+    pub(super) base: &'static str,
+    /// 合并了文件中颜色之后的基本颜色。
+    pub(super) tokens: Tokens,
     /// 构建完成的配色。
     pub(super) palette: Palette,
 }
+
+/// `colors` 中单独一种颜色的键，顺序即新建主题文件中的顺序。
+const COLOR_KEYS: [&str; 11] = [
+    "frame",
+    "card",
+    "popup",
+    "text",
+    "textMuted",
+    "textDim",
+    "accent",
+    "accentFill",
+    "selection",
+    "error",
+    "warning",
+];
+/// `colors.gutter` 的键：普通行、光标所在行的行号。
+const GUTTER_KEYS: [&str; 2] = ["normal", "current"];
+/// `colors.git` 的键。
+const GIT_KEYS: [&str; 4] = ["modified", "added", "deleted", "conflict"];
+/// `colors.syntax` 的键，顺序同 `Tokens::syntax`。
+const SYNTAX_KEYS: [&str; 9] = [
+    "text",
+    "keyword",
+    "type",
+    "string",
+    "number",
+    "comment",
+    "function",
+    "decorator",
+    "property",
+];
+/// `colors.ansi` 的键，顺序同 `Tokens::ansi`。
+const ANSI_KEYS: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "brightBlack",
+    "brightRed",
+    "brightGreen",
+    "brightYellow",
+    "brightBlue",
+    "brightMagenta",
+    "brightCyan",
+    "brightWhite",
+];
 
 /// 解析用户主题，返回配色和被忽略的设置所对应的提示。
 ///
@@ -82,6 +136,8 @@ pub(super) fn parse_theme(id: &str, text: &str) -> Result<(UserTheme, Vec<String
             id: id.to_owned(),
             name: name.to_owned(),
             dark,
+            base: base.id,
+            tokens,
             palette,
         },
         problems,
@@ -95,77 +151,80 @@ fn apply_colors(tokens: &mut Tokens, value: &Json, problems: &mut Vec<String>) {
     };
     for (key, value) in fields {
         let path = format!("colors.{key}");
-        let mut apply = |target| apply_color(target, value, &path, problems);
         match key.as_str() {
-            "frame" => apply(&mut tokens.frame),
-            "card" => apply(&mut tokens.card),
-            "popup" => apply(&mut tokens.popup),
-            "text" => apply(&mut tokens.text),
-            "textMuted" => apply(&mut tokens.text_muted),
-            "textDim" => apply(&mut tokens.text_dim),
-            "accent" => apply(&mut tokens.accent),
-            "accentFill" => apply(&mut tokens.accent_fill),
-            "selection" => apply(&mut tokens.selection),
-            "error" => apply(&mut tokens.error),
-            "warning" => apply(&mut tokens.warning),
-            "gutter" => apply_group(
-                &mut tokens.gutter,
-                ["normal", "current"],
-                value,
-                &path,
-                problems,
-            ),
-            "git" => apply_group(
-                &mut tokens.git,
-                ["modified", "added", "deleted", "conflict"],
-                value,
-                &path,
-                problems,
-            ),
-            "syntax" => apply_group(
-                &mut tokens.syntax,
-                [
-                    "text",
-                    "keyword",
-                    "type",
-                    "string",
-                    "number",
-                    "comment",
-                    "function",
-                    "decorator",
-                    "property",
-                ],
-                value,
-                &path,
-                problems,
-            ),
-            "ansi" => apply_group(
-                &mut tokens.ansi,
-                [
-                    "black",
-                    "red",
-                    "green",
-                    "yellow",
-                    "blue",
-                    "magenta",
-                    "cyan",
-                    "white",
-                    "brightBlack",
-                    "brightRed",
-                    "brightGreen",
-                    "brightYellow",
-                    "brightBlue",
-                    "brightMagenta",
-                    "brightCyan",
-                    "brightWhite",
-                ],
-                value,
-                &path,
-                problems,
-            ),
-            _ => problems.push(t!("config-unknown-key", key = path)),
+            "gutter" => apply_group(&mut tokens.gutter, GUTTER_KEYS, value, &path, problems),
+            "git" => apply_group(&mut tokens.git, GIT_KEYS, value, &path, problems),
+            "syntax" => apply_group(&mut tokens.syntax, SYNTAX_KEYS, value, &path, problems),
+            "ansi" => apply_group(&mut tokens.ansi, ANSI_KEYS, value, &path, problems),
+            key => match color_mut(tokens, key) {
+                Some(target) => apply_color(target, value, &path, problems),
+                None => problems.push(t!("config-unknown-key", key = path)),
+            },
         }
     }
+}
+
+/// 返回 [`COLOR_KEYS`] 中的键对应的颜色。
+fn color_mut<'a>(tokens: &'a mut Tokens, key: &str) -> Option<&'a mut Color> {
+    Some(match key {
+        "frame" => &mut tokens.frame,
+        "card" => &mut tokens.card,
+        "popup" => &mut tokens.popup,
+        "text" => &mut tokens.text,
+        "textMuted" => &mut tokens.text_muted,
+        "textDim" => &mut tokens.text_dim,
+        "accent" => &mut tokens.accent,
+        "accentFill" => &mut tokens.accent_fill,
+        "selection" => &mut tokens.selection,
+        "error" => &mut tokens.error,
+        "warning" => &mut tokens.warning,
+        _ => return None,
+    })
+}
+
+/// 返回新建主题文件的内容：写出 `tokens` 的全部颜色，用户改哪种就改哪一行。
+///
+/// `base` 是推算后做调整的内置主题；颜色都已写出，`base` 只保留该主题对配色的调整。
+pub(super) fn theme_file(name: &str, base: &str, tokens: &Tokens) -> String {
+    let mut tokens = *tokens;
+    let hex = |color: Color| {
+        let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let (r, g, b) = (byte(color.r), byte(color.g), byte(color.b));
+        format!("\"#{r:02X}{g:02X}{b:02X}\"")
+    };
+    let group = |keys: &[&str], colors: &[Color]| {
+        let lines: Vec<String> = (keys.iter().zip(colors))
+            .map(|(key, &color)| format!("      \"{key}\": {}", hex(color)))
+            .collect();
+        format!("{{\n{}\n    }}", lines.join(",\n"))
+    };
+    let mut colors: Vec<String> = COLOR_KEYS
+        .iter()
+        .map(|key| {
+            let color = *color_mut(&mut tokens, key).expect("键与颜色一一对应");
+            format!("    \"{key}\": {}", hex(color))
+        })
+        .collect();
+    let groups: [(&str, &[&str], &[Color]); 4] = [
+        ("gutter", &GUTTER_KEYS, &tokens.gutter),
+        ("git", &GIT_KEYS, &tokens.git),
+        ("syntax", &SYNTAX_KEYS, &tokens.syntax),
+        ("ansi", &ANSI_KEYS, &tokens.ansi),
+    ];
+    for (key, keys, values) in groups {
+        colors.push(format!("    \"{key}\": {}", group(keys, values)));
+    }
+    let lines = [
+        "{".to_owned(),
+        format!("  // {}", t!("settings-theme-file-hint")),
+        format!("  \"name\": {},", Json::String(name.to_owned()).compact()),
+        format!("  \"base\": \"{base}\","),
+        format!("  \"dark\": {},", tokens.dark),
+        format!("  \"tintedTab\": {},", tokens.tinted_tab),
+        format!("  \"colors\": {{\n{}\n  }}", colors.join(",\n")),
+        "}\n".to_owned(),
+    ];
+    lines.join("\n")
 }
 
 fn apply_group<const N: usize>(
@@ -216,6 +275,18 @@ fn parse_color(text: &str) -> Option<Color> {
 mod tests {
     use super::*;
     use crate::theme::{EMBER, WINC_DAY, WINC_NIGHT};
+
+    #[test]
+    fn a_new_theme_file_reproduces_its_source_theme() {
+        let themes = crate::theme::Themes::built_in();
+        for entry in themes.list(false).iter().chain(themes.list(true)) {
+            let text = entry.template("名称 \"引号\"");
+            let (theme, problems) = parse_theme("copy", &text).unwrap();
+            assert!(problems.is_empty(), "{}: {problems:?}", entry.id);
+            assert_eq!(theme.name, "名称 \"引号\"");
+            assert_eq!(theme.palette, *entry.palette, "{}", entry.id);
+        }
+    }
 
     #[test]
     fn empty_theme_uses_light_defaults() {

@@ -304,7 +304,7 @@ const BADGES_LIGHT: [(Color, Color); BADGE_COLORS] = [
 ];
 
 /// 一套主题的基本颜色。
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Tokens {
     /// 是否为深色主题；决定后续层次是叠白还是叠黑。
     dark: bool,

@@ -70,6 +70,14 @@ impl App {
             self.open_context_menu(MenuTarget::Shortcut(action), (x, y));
             return;
         }
+        // 用户主题的缩略图：编辑文件、在文件管理器中显示；内置主题没有文件，没有菜单。
+        if self.settings.open
+            && let Some(SettingsPart::NamedTheme(dark, index)) = self.settings_part_at(x, y)
+            && self.theme_file(dark, index).is_some()
+        {
+            self.open_context_menu(MenuTarget::ThemeFile(dark, index), (x, y));
+            return;
+        }
         if self.settings.open
             || self.overlays.form_dialog.is_some()
             || self.overlays.picker.open
@@ -749,6 +757,10 @@ impl App {
                 let customized = !self.config.shortcuts.is_empty();
                 keymap_menu(self.settings.import_sources.len(), customized)
             }
+            MenuTarget::ThemeFile(..) => vec![
+                MenuEntry::Item(MenuCommand::EditTheme, true),
+                MenuEntry::Item(MenuCommand::Reveal, true),
+            ],
             &MenuTarget::Shortcut(action) => {
                 let has_keys = !self.current_keys(action).is_empty();
                 shortcut_menu(has_keys, self.shortcut_customized(action))

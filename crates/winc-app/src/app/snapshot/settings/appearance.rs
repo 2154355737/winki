@@ -823,3 +823,104 @@ fn scrolling_settings_over_a_background_image_looks_the_same() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// 新建主题时用于测试的配置目录：`config.json` 放在临时目录中，主题目录在它旁边。
+fn theme_app(name: &str) -> (App, PathBuf) {
+    let root = std::env::temp_dir().join(format!("winc-new-theme-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let config = root.join("config.json");
+    std::fs::write(&config, "{}").unwrap();
+    let mut app = blank_app(false);
+    app.store.config_path = Some(config);
+    (app, root)
+}
+
+/// 打开「外观」页，把 `part` 所在的一行滚到可见处后点击它。
+fn click_appearance(app: &mut App, part: SettingsPart) {
+    app.open_settings();
+    app.settings.motion = None;
+    app.settings_show_page(SettingsPage::Appearance);
+    if let SettingsPart::Action(setting) = part {
+        let layout = app.settings_layout();
+        let row = layout.row(setting).unwrap().row;
+        app.settings.scroll = (row.y - layout.body.y).clamp(0.0, layout.max_scroll());
+    }
+    paint(app);
+    let point = settings_point(app, part);
+    click(app, point);
+}
+
+#[test]
+fn a_new_theme_starts_from_the_current_one_and_opens_its_file() {
+    let (mut app, root) = theme_app("create");
+    // 「晴空」推算后另有调整：新主题写出全部基本颜色并继承它，配色与它相同。
+    let sky = app.themes.index_of(false, "sky").unwrap();
+    app.set_named_theme(false, sky);
+    let source = Arc::clone(&app.palette);
+    click_appearance(&mut app, SettingsPart::Action(Setting::NewTheme(false)));
+
+    let file = root.join("themes/my-theme.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    for key in [
+        "\"base\": \"sky\"",
+        "\"textMuted\"",
+        "\"brightWhite\"",
+        "\"conflict\"",
+    ] {
+        assert!(text.contains(key), "{key}\n{text}");
+    }
+    assert_eq!(app.config.light_theme.as_deref(), Some("my-theme"));
+    let index = app.themes.index_of(false, "my-theme").unwrap();
+    assert!(shows_theme(&app, false, index));
+    assert_eq!(*app.palette, *source);
+    assert!(!app.settings.open);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.path, Some(std::fs::canonicalize(&file).unwrap()));
+
+    // 再建一套：从刚选用的主题开始，文件名和显示名加上序号，不覆盖已有的文件。
+    click_appearance(&mut app, SettingsPart::Action(Setting::NewTheme(false)));
+    let second = app.themes.index_of(false, "my-theme-2").unwrap();
+    assert!(shows_theme(&app, false, second));
+    assert_eq!(app.themes.list(false)[second].name(), "我的主题 2");
+    assert_eq!(*app.palette, *source);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+
+    // 深色一组下面的按钮以深色主题为起点，新主题归入深色列表。
+    click_appearance(&mut app, SettingsPart::Action(Setting::NewTheme(true)));
+    assert!(app.themes.index_of(true, "my-theme-3").is_some());
+    assert_eq!(app.config.dark_theme.as_deref(), Some("my-theme-3"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn only_user_themes_have_a_menu_to_edit_their_file() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+
+    let (mut app, root) = theme_app("edit");
+    click_appearance(&mut app, SettingsPart::Action(Setting::NewTheme(false)));
+    let file = root.join("themes/my-theme.json");
+    // 切到另一个标签，之后看「编辑主题」能否切回主题文件。
+    app.new_file();
+
+    app.open_settings();
+    app.settings.motion = None;
+    app.settings_show_page(SettingsPage::Appearance);
+    paint(&mut app);
+    let (x, y) = settings_point(&app, SettingsPart::NamedTheme(false, 0));
+    app.context_click(x, y);
+    assert!(app.overlays.context_menu.is_none(), "内置主题没有文件");
+
+    let index = app.themes.index_of(false, "my-theme").unwrap();
+    let (x, y) = settings_point(&app, SettingsPart::NamedTheme(false, index));
+    app.context_click(x, y);
+    let menu = app.overlays.context_menu.as_ref().unwrap();
+    assert_eq!(menu.target, MenuTarget::ThemeFile(false, index));
+    let commands: Vec<_> = menu_commands(&app).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(commands, [MenuCommand::EditTheme, MenuCommand::Reveal]);
+    app.run_menu_command(MenuCommand::EditTheme);
+    assert!(!app.settings.open);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.path, Some(std::fs::canonicalize(&file).unwrap()));
+    std::fs::remove_dir_all(root).unwrap();
+}

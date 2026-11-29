@@ -153,12 +153,12 @@ impl App {
         }
         self.settings.cache = None;
         self.settings.scroll_base = None;
-        if self
-            .overlays
-            .context_menu
-            .as_ref()
-            .is_some_and(|menu| matches!(menu.target, MenuTarget::NamedTheme(_)))
-        {
+        if self.overlays.context_menu.as_ref().is_some_and(|menu| {
+            matches!(
+                menu.target,
+                MenuTarget::NamedTheme(_) | MenuTarget::ThemeFile(..)
+            )
+        }) {
             self.dismiss_popup();
             self.overlays.context_menu = None;
             self.overlays.menu_button = None;

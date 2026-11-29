@@ -459,6 +459,10 @@ impl App {
     /// 「添加语言…」的菜单列出还没有列出的语言；「排除的语言」的菜单列出已列出的语言
     /// （被排除的打勾）；某种语言的工具行的菜单列出该语言可用的格式化（修复）工具。
     pub(in crate::app) fn settings_open_menu(&mut self, setting: Setting) {
+        // 「新建主题」没有菜单，直接新建。
+        if let Setting::NewTheme(dark) = setting {
+            return self.new_theme(dark);
+        }
         let Some(row) = self.settings_layout().row(setting).copied() else {
             return;
         };
