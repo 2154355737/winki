@@ -64,6 +64,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     crumb_menus_on_a_remote_host_list_the_folder();
     features::features_work_in_a_remote_workspace();
     clipboard_images_pasted_into_a_remote_terminal_are_sent_there_first();
+    super::terminal::opens_from_an_ssh_pane_follow_its_host(loopback);
     #[cfg(target_os = "macos")]
     pdfs_on_a_remote_host_open_in_the_preview();
     ssh_arguments_open_the_project_and_file();

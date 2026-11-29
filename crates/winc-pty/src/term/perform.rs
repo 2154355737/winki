@@ -7,7 +7,9 @@ use std::fmt::Write as _;
 use vte::{Params, Perform};
 
 use super::{Dcs, Emulator, MAX_LINK_BYTES, Pos};
-use crate::protocol::{Attrs, Color, CommandMark, CursorShape, Event, Marks, Modes, Underline};
+use crate::protocol::{
+    Attrs, Color, CommandMark, CursorShape, Event, Marks, Modes, Underline, is_remote_open_path,
+};
 
 /// Kitty 键盘协议支持的标志位，只包含第 1 级「消除歧义」。
 const KEYBOARD_SUPPORTED: u8 = 0b1;
@@ -38,6 +40,8 @@ const MAX_NOTIFICATION: usize = 1024;
 ///
 /// 更长的地址不当作链接，避免为每个地址记录并发送一条事件。
 const MAX_LINK: usize = 2048;
+/// 打开请求的 OSC 内容上限（字节，32 KiB）。
+const MAX_OPEN: usize = 32 << 10;
 
 /// CSI 序列的参数，每个参数只取第一个子参数。
 ///
@@ -394,6 +398,7 @@ impl Perform for Emulator {
                 let body = join(params.get(3..).unwrap_or_default());
                 self.notify(title, body);
             }
+            b"777" if params.get(1) == Some(&&b"winc-open"[..]) => self.shell_open(params),
             b"10" | b"11" | b"12" if params.get(1) == Some(&&b"?"[..]) => {
                 let Some(theme) = self.theme else {
                     return;
@@ -745,6 +750,51 @@ impl Emulator {
             }
         }
         self.events.push(Event::Notify { title, body });
+    }
+
+    /// 校验 shell 集成的打开请求并记录事件。
+    fn shell_open(&mut self, params: &[&[u8]]) {
+        // 1. 核对请求的长度、字段数和会话随机数。
+        let [_, _, nonce, kind, line, col, encoded] = params else {
+            return;
+        };
+        if params.iter().map(|part| part.len()).sum::<usize>() + params.len() - 1 > MAX_OPEN
+            || !self.nonce.as_ref().is_some_and(|expected| {
+                !expected.is_empty() && nonce.strip_prefix(b"nonce=") == Some(expected.as_bytes())
+            })
+        {
+            return;
+        }
+
+        // 2. 解析类型和行列号。
+        let directory = match *kind {
+            b"file" => false,
+            b"dir" => true,
+            _ => return,
+        };
+        let number = |part: &[u8]| {
+            if !part.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            std::str::from_utf8(part).ok()?.parse::<u64>().ok()
+        };
+        let (Some(line), Some(col)) = (number(line), number(col)) else {
+            return;
+        };
+        if (directory && (line != 0 || col != 0)) || (line == 0 && col != 0) {
+            return;
+        }
+
+        // 3. 解码绝对路径，校验通过后发出打开事件。
+        let path = percent_decode(encoded);
+        if is_remote_open_path(&path) {
+            self.events.push(Event::Open {
+                path,
+                directory,
+                line,
+                col,
+            });
+        }
     }
 
     fn link_id(&mut self, uri: String) -> u16 {
