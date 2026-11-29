@@ -773,6 +773,7 @@ impl App {
             return;
         }
         let path = entry.path.clone();
+        self.editor.choose_spelling(&path);
         self.open_path(&path);
         if keep_focus {
             self.focus = Focus::Tree;
