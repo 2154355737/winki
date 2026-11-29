@@ -758,6 +758,9 @@ impl App {
         earliest(&mut wake, self.auto_save_tick(now));
         let copying = self.copy_tick(now);
         earliest(&mut wake, copying);
+        if self.git_trust_due() {
+            self.check_git_trust();
+        }
 
         // 鼠标在标题指示条上停留满 `TOC_HOVER_DELAY`：展开标题列表。
         if let Some(since) = self.preview.markdown.toc_rest

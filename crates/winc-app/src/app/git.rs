@@ -261,6 +261,9 @@ pub(crate) struct GitState {
     ///
     /// 用户选择不信任后本次运行不再询问，下次启动时重新询问。
     asked_trust: Vec<u64>,
+    /// 需要询问是否信任、但提示框未能弹出（窗口上已有其他提示框）；为 `true` 时由
+    /// [`App::tick`] 再次询问。
+    trust_due: bool,
     sender: Sender<Outcome>,
     receiver: Receiver<Outcome>,
     prepared: (Sender<Prepared>, Receiver<Prepared>),
@@ -360,6 +363,7 @@ impl Default for GitState {
             stepped: None,
             preview_seq: 0,
             asked_trust: Vec::new(),
+            trust_due: false,
             sender,
             receiver,
             commit: Default::default(),
@@ -1126,15 +1130,14 @@ impl App {
     ///
     /// 信任过相同配置时正常使用，否则询问用户一次。用户回答之前，读取状态时不运行这些命令，
     /// 修改仓库的操作被拒绝；被拒绝的操作的失败提示上可以再次确认（[`App::review_git_trust`]）。
-    fn check_git_trust(&mut self) {
+    /// 提示框未能弹出时记下，由 [`App::tick`] 在下一次事件时再次询问。
+    pub(in crate::app) fn check_git_trust(&mut self) {
+        self.git.trust_due = false;
         let (Some(root), Some(git)) = (self.git.root.clone(), self.git.tool.get()) else {
             return;
         };
-        // 状态读取成功时后台已检查过配置，`untrusted` 只读取检查结果，不在界面线程上运行 `git`。
-        if self.git.status.is_none() {
-            return;
-        }
-        let Some(risks) = git.untrusted(&root) else {
+        // 只读取后台读取状态时的检查结果，不在界面线程上运行 `git`。
+        let Some(risks) = git.known_untrusted(&root) else {
             return;
         };
         if self.state.trusted_repo(&root) == Some(risks.fingerprint) {
@@ -1144,21 +1147,26 @@ impl App {
         if self.git.asked_trust.contains(&risks.fingerprint) {
             return;
         }
-        // 窗口已有其他提示框时不显示，也不记录指纹，下次刷新时再询问。
+        // 窗口已有其他提示框时不显示，也不记录指纹，其他提示框关闭后再询问。
         if self.ask_git_trust(&root, &risks) {
             self.git.asked_trust.push(risks.fingerprint);
+        } else {
+            self.git.trust_due = true;
         }
+    }
+
+    /// 是否有未能弹出的信任询问在等待：等待时由 [`App::tick`] 再次调用
+    /// [`App::check_git_trust`]。
+    pub(in crate::app) fn git_trust_due(&self) -> bool {
+        self.git.trust_due && self.overlays.alert.is_none()
     }
 
     /// 询问用户是否信任仓库 `root` 检查出的配置 `risks`，返回是否显示了提示框。
     ///
-    /// 没有窗口或窗口已有其他提示框时不显示。回答见 [`App::answer_git_trust`]。
+    /// 窗口已有其他提示框时不显示。回答见 [`App::answer_git_trust`]。
     fn ask_git_trust(&mut self, root: &Path, risks: &winc_editor::git::Risks) -> bool {
         use crate::app::AlertButton;
 
-        if self.window.handle.is_none() {
-            return false;
-        }
         let name = winc_editor::display_name(root).into_owned();
         let message = t!("git-trust-confirm", name = name);
         let mut detail = t!("git-trust-confirm-detail").to_owned();
