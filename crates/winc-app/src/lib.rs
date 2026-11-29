@@ -177,12 +177,14 @@ pub fn run() {
         std::process::exit(i32::from(failed));
     }
 
+    // 在打开文件、恢复现场和建立事件循环的同时读取主题目录。
     let themes_dir = winc_config::themes_dir();
-    let (themes, theme_problems) = theme::Themes::load(themes_dir.as_deref());
-    let themes = Rc::new(themes);
-    for problem in &theme_problems {
-        eprintln!("winc: {problem}");
-    }
+    let theme_loader = {
+        let dir = themes_dir.clone();
+        std::thread::Builder::new()
+            .name("winc-themes-load".to_owned())
+            .spawn(move || theme::Themes::<theme::Palette>::load(dir.as_deref()))
+    };
 
     let opened = open_targets(&mut editor, &args);
     for problem in &opened.problems {
@@ -269,6 +271,17 @@ pub fn run() {
                 event: app::UserEvent::Opened(targets),
             });
         });
+    }
+
+    let (themes, theme_problems) = match theme_loader {
+        Ok(worker) => worker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(_) => theme::Themes::load(themes_dir.as_deref()),
+    };
+    let themes = Rc::new(themes.into_shared());
+    for problem in &theme_problems {
+        eprintln!("winc: {problem}");
     }
 
     // 设置页的改动写回该路径；无法计算路径（没有 HOME）时只修改内存中的配置。
