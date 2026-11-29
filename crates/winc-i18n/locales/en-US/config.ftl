@@ -8,6 +8,16 @@ config-project-read-failed = Couldn’t read ({ $error }); ignored
 config-project-invalid-json = Not a valid JSON object; ignored
 config-project-unsupported-key = Project settings support only format; ignored { $key }
 
+## 用户主题（themes/*.json）。
+
+config-custom-theme-invalid-json = The theme file isn’t valid JSON; ignored
+config-custom-theme-read-failed = Couldn’t read ({ $error }); ignored
+config-custom-theme-invalid-id = The file name isn’t valid UTF-8; ignored
+config-custom-theme-built-in-id = The file name is the ID of a built-in theme; ignored
+config-custom-theme-root-not-object = The top level of the theme file should be an object; ignored
+config-custom-theme-unknown-base = No built-in theme “{ $value }” for base; ignored
+config-custom-theme-invalid-color = { $name } should be a #RRGGBB or #RGB color; ignored
+
 ## 运行配置（.winc/run.json）。
 
 config-run-read-failed = Couldn’t read ({ $error }); ignored

@@ -165,7 +165,7 @@ pub(super) fn draw_row_actions(
     clip: Rect,
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     let (x, y) = app.mouse();
     for (i, &target) in actions.targets().iter().enumerate() {
         let rect = strip.rect(i);

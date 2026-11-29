@@ -412,6 +412,7 @@ fn other_windows_are_remembered_at_quit_and_reopened_at_launch() {
         config_path: None,
         state_path: Some(state_path.clone()),
         backup_root: None,
+        themes: Arc::new(Themes::built_in()),
     };
     let mut winc = Winc::new(None, Some(template.clone()));
     let a = winc.add_detached(app_with(&first, false));

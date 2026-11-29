@@ -18,7 +18,7 @@ pub(super) fn draw_source_numbers(app: &App, frame: &mut Frame<'_>, area: Rect, 
     let Some(rope) = doc.text().rope() else {
         return;
     };
-    let p = app.palette;
+    let p = &*app.palette;
     let size = app.fonts.code;
     let cell = frame.measure(Font::mono(size), "0");
     let right = laid.left - drag::NUMBER_GAP;
@@ -71,7 +71,7 @@ pub(super) fn draw_heading_folds(
     let folds = (app.editor.active()).and_then(|d| app.preview.markdown.folds.get(&d.id));
     let scroll = drawn_scroll(app.preview.markdown.scroll());
     let (mx, my) = app.mouse();
-    let p = app.palette;
+    let p = &*app.palette;
     let numbers = app.markdown_line_numbers_on() && app.markdown_live();
     let x = drag::fold_center(laid.left, numbers, laid.pad);
     let view = scroll - laid.pad;

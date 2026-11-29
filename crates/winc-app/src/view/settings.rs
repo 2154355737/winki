@@ -17,7 +17,6 @@ use crate::layout::{
     ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage, SettingsPart,
     StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb, theme_tile,
 };
-use crate::theme::themes;
 use winc_config::ThemeChoice;
 use winc_i18n::t;
 
@@ -44,7 +43,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
     // 遮罩颜色很淡，只略微压暗下层内容，卡片自身靠阴影浮起。遮罩铺满整个窗口（与动画途中相同），
     // 卡片移到哪里，下方都已压暗。
-    let p = app.palette;
+    let p = &*app.palette;
     frame.rect(app.layout.window, p.scrim_strong);
     // 开始滚动或拖动时保存已绘制的窗口和遮罩，期间不再重绘（`draw_scrolling`）。
     if app.settings.scrolled_at.is_some() && app.settings.scroll_base.is_none() {
@@ -68,7 +67,7 @@ pub(crate) fn draw_scrolling(app: &mut App, frame: &mut Frame<'_>) -> bool {
     frame.restore(&base, app.palette.scrim_strong.alpha(0.0));
     app.settings.scroll_base = Some(base);
     let layout = layout(app, frame);
-    super::draw_card_frame(frame, app.palette, layout.card, RADIUS_CARD);
+    super::draw_card_frame(frame, &app.palette, layout.card, RADIUS_CARD);
     draw_dialog(app, frame, &layout);
     true
 }
@@ -95,7 +94,7 @@ pub(crate) fn draw_cached(app: &mut App, frame: &mut Frame<'_>) -> bool {
 /// 绘制动画途中的一帧：恢复底下的窗口、压上淡入淡出的遮罩（一次绘制完成）；卡片当作一个图层叠
 /// 上去，与 `⌘P` 面板、输入条用同一套方式（`super::blend_card`、`dialog_curve`）。
 fn draw_motion(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
-    let p = app.palette;
+    let p = &*app.palette;
     let curve = match app.settings.motion {
         Some((opening, clock)) => crate::app::animation::dialog_curve(opening, clock),
         None => (1.0, 1.0),
@@ -110,7 +109,7 @@ fn draw_motion(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
 
 /// 绘制设置卡片：两栏、标题和当前页的内容。
 fn draw_dialog(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
-    let p = app.palette;
+    let p = &*app.palette;
 
     // 分为两栏：左侧用分组的底色，右侧用编辑区底色，中间不绘制分隔线。阴影和细边另行绘制。
     frame.rounded(layout.card, RADIUS_CARD, p.editor_bg);
@@ -139,7 +138,7 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
 /// 样式与「快捷键」页的搜索框相同：编辑区底色，有焦点时外圈为强调色，没有焦点时一圈细边，
 /// 左侧是放大镜图标。
 fn draw_search(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) -> Option<Rect> {
-    let p = app.palette;
+    let p = &*app.palette;
     let search = layout.search;
     let focused = app.focus == Focus::SettingsSearch;
     if focused {
@@ -190,7 +189,7 @@ fn draw_nav_row(
     row: Rect,
     full: Rect,
 ) {
-    let p = app.palette;
+    let p = &*app.palette;
     // 搜索时正文是各页的结果，不标出当前页。
     let current = page == layout.page && !layout.searching;
     let hovered = app.settings.hover == Some(SettingsPart::Page(page));
@@ -232,7 +231,7 @@ fn draw_nav_row(
 ///
 /// 标题下方不画分隔线：内容滚到标题下面时直接被裁去。
 fn draw_header(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
-    let p = app.palette;
+    let p = &*app.palette;
     let header = layout.header;
     let x = header.x + SETTINGS_PAD;
     let title = t!("settings-title");
@@ -256,7 +255,8 @@ fn draw_header(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
 ///
 /// 返回输入框内光标的矩形（供输入法候选框定位）。
 fn draw_body(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) -> Option<Rect> {
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     let body = layout.body;
 
     // 没有匹配的设置项：在正文顶部说明，与组内名称左对齐。
@@ -319,7 +319,8 @@ fn draw_body(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) -> O
 /// 用键盘移动时，选中的行铺一层圆角底色。分组下方的文字按钮（「添加语言…」）前有一个加号，
 /// 使用强调色，悬停时铺淡底色。返回正在编辑的输入框的光标矩形。
 fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) -> Option<Rect> {
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     let selected = app.settings.keyboard
         && app.settings.selected == row.setting
         && matches!(app.focus, Focus::Settings | Focus::Setting);
@@ -529,7 +530,7 @@ fn draw_reset(
     if !app.settings.changed.contains(&setting) {
         return;
     }
-    let p = app.palette;
+    let p = &*app.palette;
     let hovered = app.settings.hover == Some(SettingsPart::Reset(setting));
     let color = if hovered { p.accent } else { p.text_dim };
     let x = end + 10.0;
@@ -542,7 +543,7 @@ fn draw_reset(
 ///
 /// 悬停时只在内容处铺悬停底色（[`crate::layout::value_area`]），点击范围与之相同。
 fn draw_link(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let text = crate::layout::about_value(row.setting).unwrap_or_default();
     let text_w = frame.measure(Font::ui(app.fonts.ui), &text);
     let icon_w = crate::layout::LINK_ICON_W;
@@ -574,7 +575,8 @@ fn draw_link(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
 /// （[`App::track_about_logo`]）。版本号点击复制，悬停时只在文字处
 /// 铺悬停底色。
 fn draw_product(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
-    let p = app.palette;
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
     let parts = ProductParts::new(row.row);
     let size = (SETTINGS_LOGO * frame.scale()).round() as u32;
     let logo = parts.logo;
@@ -631,7 +633,7 @@ fn found_text(version: &str) -> String {
 /// `status::update_tooltip`）。
 pub(in crate::view) fn update_status(app: &App) -> (String, Color) {
     use crate::winc::UpdateState;
-    let p = app.palette;
+    let p = &*app.palette;
     match &*app.link.shared.update_state.borrow() {
         UpdateState::Off => (t!("settings-updates-off").to_owned(), p.text_muted),
         UpdateState::Idle => (t!("settings-updates-idle").to_owned(), p.text_muted),
@@ -677,7 +679,7 @@ fn two_lines(row: Rect) -> (Rect, Rect) {
 ///
 /// 空间不足时先截短前面的说明文本。
 fn draw_tool_detail(app: &mut App, frame: &mut Frame<'_>, setting: Setting, line: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let Some(row) = app.settings.tool_row(setting).cloned() else {
         return;
     };
@@ -722,7 +724,7 @@ fn draw_tool_detail(app: &mut App, frame: &mut Frame<'_>, setting: Setting, line
 ///
 /// 正在编辑时返回光标矩形，否则返回 `None`。
 fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) -> Option<Rect> {
-    let p = app.palette;
+    let p = &*app.palette;
     let rect = row.control;
     let editing = matches!(&app.settings.editing, Some((s, _)) if *s == row.setting);
     let hovered = app.settings.hover == Some(SettingsPart::Field(row.setting));
@@ -853,7 +855,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
 ///
 /// 刚切换时圆钮滑到另一侧，强调色随之淡入或淡出。
 fn draw_switch(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let track = row.control;
     let on = if app.switch_on(row.setting) { 1.0 } else { 0.0 };
     // 开启程度：0 为关闭，1 为开启，切换途中从原状态过渡到新状态。
@@ -868,7 +870,7 @@ fn draw_switch(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
 ///
 /// 按钮平时没有底色，悬停时才有；到达可调范围的上下限时，对应一侧的按钮变淡。
 fn draw_stepper(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let parts = StepperParts::new(row.control);
     let (value, at_min, at_max) = app.setting_value(row.setting);
 
@@ -907,7 +909,7 @@ fn draw_stepper(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
 /// 绘制「模式」：跟随系统、浅色、深色三段的分段控件，样式与顶栏的视图切换相同——一条底槽，
 /// 选中的那一段凸起，悬停的那一段铺浅色。
 fn draw_mode(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let track = row.control;
     // 凸起的那一段：换了模式时从原来那一段滑过来（宽度也跟着变），先绘制，字压在上面。
     let index = |choice: ThemeChoice| THEME_CHOICES.iter().position(|c| c.0 == choice);
@@ -949,11 +951,14 @@ fn draw_mode(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
 ///
 /// 选定的格子外圈是 2 像素的强调色，和缩略图之间隔一圈组底色；悬停的外圈是一道淡边。
 fn draw_theme_grid(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
-    let p = app.palette;
+    let p = &*app.palette;
     let dark = row.setting == Setting::DarkTheme;
     let chosen = app.theme_slot(dark);
-    for (i, theme) in themes(dark).iter().enumerate() {
+    for (i, theme) in app.themes.list(dark).iter().enumerate() {
         let tile = theme_tile(row.control, i);
+        if tile.inset(-2.5, -2.5).intersect(clip).h <= 0.0 {
+            continue;
+        }
         let thumb = theme_thumb(tile);
         let selected = chosen == i;
         let hovered = app.settings.hover == Some(SettingsPart::NamedTheme(dark, i));
@@ -973,15 +978,16 @@ fn draw_theme_grid(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rec
                 clip,
             );
         }
-        mini_window(frame, theme.palette, thumb, clip);
+        mini_window(frame, &theme.palette, thumb, clip);
         // 缩略图自带一圈很淡的边，和组底色相近的缩略图（深色放在深色上）也有清楚的轮廓。
         outline(frame, p.popup_border, thumb, THUMB_RADIUS, clip);
 
         let name = Rect::new(tile.x, thumb.bottom() + 4.0, tile.w, tile.h - thumb.h - 4.0);
         let color = if selected { p.text } else { p.text_muted };
-        let w = frame.measure(Font::ui(app.fonts.ui_small), theme.name());
+        let label = truncate_end(frame, theme.name(), app.fonts.ui_small, name.w);
+        let w = frame.measure(Font::ui(app.fonts.ui_small), &label);
         let x = (name.x + (name.w - w) / 2.0).round();
-        ui_text_small(frame, app, x, name, theme.name(), color, clip);
+        ui_text_small(frame, app, x, name, &label, color, name.intersect(clip));
     }
 }
 
