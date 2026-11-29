@@ -649,3 +649,36 @@ fn find_highlights_follow_scrolling_past_the_stored_matches() {
     assert_eq!(app.bars.search.matches().last(), Some(&(last, last + 1)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn find_highlights_stay_on_a_match_reached_past_the_stored_matches() {
+    let dir = sample_folder("find-jump-window");
+    let path = dir.join("many.txt");
+    std::fs::write(&path, "x\n".repeat(30_000)).unwrap();
+    let mut app = app_with(&path, false);
+    app.open_search(false);
+    app.bars.search.query = "x".into();
+    app.search_changed();
+    while !app.bars.search.is_complete() {
+        app.advance_search();
+    }
+    paint(&mut app);
+    let last = app.editor.active().unwrap().text().line_start(29_999);
+    assert!(app.bars.search.matches().last().unwrap().0 < last);
+
+    // 从第一处反向查找，回绕到窗口之外的最后一处。
+    app.find_next(true);
+    for _ in 0..1_000 {
+        app.advance_search();
+        if app.bars.find.pending_jump.is_none() && app.bars.search.is_complete() {
+            break;
+        }
+    }
+    assert_eq!(
+        app.editor.active().unwrap().selection.from(),
+        last,
+        "跳到最后一处"
+    );
+    assert_eq!(app.bars.search.matches().last(), Some(&(last, last + 1)));
+    let _ = std::fs::remove_dir_all(&dir);
+}

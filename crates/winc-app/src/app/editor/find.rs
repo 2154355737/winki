@@ -449,7 +449,12 @@ impl App {
             .editor
             .active()
             .and_then(|doc| self.bars.search.snapshot_side(doc));
-        match self.bars.search.next_from(pos, backwards) {
+        let found = self.bars.search.next_from(pos, backwards);
+        if found.is_some() {
+            // 跳转会移动视图，丢弃跳转前绘制过的范围，避免匹配窗口随即移回原来的位置。
+            self.bars.search.take_queried_range();
+        }
+        match found {
             Some((start, end)) if preview => self.select_in_markdown(start, end),
             Some((start, end)) if let Some(side) = side => self.reveal_diff_match(side, start, end),
             Some((start, end)) => self.reveal_match(start, end),
