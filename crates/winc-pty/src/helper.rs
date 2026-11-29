@@ -751,7 +751,7 @@ impl Helper {
     }
 }
 
-/// 发过帧以后查一次前台进程，变了就通知主程序。
+/// 发过帧以后查一次前台进程，变了就通知主程序，并在间隔之后再查，直到前后两次的结果相同。
 ///
 /// 离上次查询不到 [`PROCESS_INTERVAL`] 时先记下，到时间再查（`timeout` 按时醒来）：命令结束
 /// 以后没有新的输出，标签上的名字也要换回来。
@@ -772,6 +772,9 @@ fn check_process(id: u16, tab: &mut Tab, now: Instant, messages: &mut Vec<FromHe
         let name = found.1.clone();
         tab.process = Some(found);
         messages.push(FromHelper::Process { tab: id, name });
+        // 查到的可能是一串命令中途的一个（`sleep 0.1; cat` 的 `sleep`），之后的命令没有输出时
+        // 不会再发帧。
+        tab.process_due = true;
     }
 }
 
