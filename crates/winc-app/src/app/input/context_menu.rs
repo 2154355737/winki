@@ -600,6 +600,8 @@ pub enum MenuCommand {
     PastePlain,
     /// 在新标签中打开右键点击的本地图片。
     OpenImage,
+    /// 把图片的像素复制到剪贴板：图片预览、Markdown 预览中的图片、文件树中的图片文件。
+    CopyImage,
 }
 
 /// 行尾菜单中可列出的行尾；CR 只在文件原本就是 CR 时才列出。
@@ -880,6 +882,7 @@ impl MenuCommand {
             MenuCommand::BackgroundNone => t!("settings-background-none"),
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
+            MenuCommand::CopyImage => t!("menu-copy-image"),
             MenuCommand::ImageWidth(percent) => match percent {
                 25 => "25%",
                 50 => "50%",
@@ -1059,6 +1062,8 @@ pub enum MenuTarget {
     Tab(DocumentId),
     /// 编辑区中当前标签的文字。
     Editor(DocumentId),
+    /// 当前标签显示的图片（图片、SVG 的预览，含分栏预览右侧的 SVG）。
+    Picture,
     /// Markdown 预览（分栏右边，或只看预览时整个编辑区）。
     Markdown,
     /// 差异标签里的文字：`true` 是右侧（工作区，可以编辑），`false` 是左侧。

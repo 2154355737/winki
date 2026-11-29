@@ -121,6 +121,11 @@ impl App {
                 }
             }
             MenuTarget::Editor(id) => self.run_editor_command(command, id),
+            MenuTarget::Picture => {
+                if command == MenuCommand::CopyImage {
+                    self.copy_shown_picture();
+                }
+            }
             MenuTarget::Markdown => match command {
                 MenuCommand::Cut => self.copy(true),
                 MenuCommand::Copy => self.copy(false),
@@ -146,6 +151,11 @@ impl App {
                 MenuCommand::OpenImage => {
                     if let Some(path) = self.preview.markdown.menu_picture.take() {
                         self.open_path(&path);
+                    }
+                }
+                MenuCommand::CopyImage => {
+                    if let Some(path) = self.preview.markdown.menu_picture.take() {
+                        self.copy_image_file(path);
                     }
                 }
                 _ => {}
@@ -612,6 +622,7 @@ impl App {
             MenuCommand::Delete => self.ask_delete(&target),
             MenuCommand::Cut => self.cut_entries(std::slice::from_ref(&target)),
             MenuCommand::Copy => self.copy_entry(&target),
+            MenuCommand::CopyImage => self.copy_image_file(target),
             // 右键时已选中了那一行（空白处则取消选中），粘贴到的目录由选中的行决定。
             MenuCommand::Paste => self.paste_into_tree(),
             MenuCommand::Download => self.pick(Pick::Download(vec![target])),
