@@ -776,6 +776,23 @@ fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> L
                     pos = next;
                     continue;
                 }
+                if mode.flags & mode_flags::UNTIL_DEDENT != 0 && pos == 0 {
+                    // 缩进比开始处更深的行（以及空行）是内容，否则回到上一层模式分析这一行。
+                    let first = bytes.iter().position(|b| !b.is_ascii_whitespace());
+                    match first {
+                        Some(first) if first < usize::from(d) => scan.stack.len -= 1,
+                        _ => {
+                            push_raw(
+                                &mut scan.out,
+                                (first.unwrap_or(len), len),
+                                (mode.kind, false),
+                                l,
+                            );
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 pos = scan.rules(lang, l, mode, pos, limit);
             }
         }
@@ -865,7 +882,7 @@ impl Scan<'_, '_> {
             pos = end;
             if rule.action != action::NONE {
                 let depth = self.stack.len;
-                act(lang, l, rule, matched, &mut self.stack);
+                act(lang, l, rule, (matched, start), &mut self.stack);
                 group(
                     &mut self.groups,
                     self.out.as_deref_mut(),
@@ -982,7 +999,10 @@ fn until_delim(
 }
 
 /// 执行规则的动作。
-fn act(lang: &Lang, index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
+///
+/// `column` 是 token 在行内的起点，延续到缩进变浅为止的模式记下这一列（见
+/// [`mode_flags::UNTIL_DEDENT`]）。
+fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stack: &mut Stack) {
     let make_delim = || {
         if rule.template.is_empty() {
             return 0;
@@ -1021,8 +1041,17 @@ fn act(lang: &Lang, index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
     match rule.action {
         action::PUSH => {
             let mut frame = mode(rule.arg);
+            let dedent = lang
+                .modes
+                .get(usize::from(rule.arg))
+                .is_some_and(|m| m.flags & mode_flags::UNTIL_DEDENT != 0);
             if let Frame::Mode { delim, .. } = &mut frame {
-                *delim = make_delim();
+                // 延续到缩进变浅的模式记下开始处的列加一，其余模式记下定界符。
+                *delim = if dedent {
+                    u16::try_from(column + 1).unwrap_or(u16::MAX)
+                } else {
+                    make_delim()
+                };
             }
             // 一行有多个 here 文档时，下一行起是第一个的内容。
             if rule.flags & rule_flags::NEXT_LINE != 0 {
@@ -1061,7 +1090,6 @@ fn act(lang: &Lang, index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
         }
         _ => {}
     }
-    let _ = lang;
 }
 
 /// 返回嵌入语言的起始层。

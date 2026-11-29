@@ -1,0 +1,13 @@
+# 差异文件：按行首的字符整行着色。
+language diff
+name Diff
+metadata rust-table
+extensions diff patch
+
+mode text
+  /^(?:\+\+\+|---) .*/                           keyword
+  /^@@.*/                                        function
+  /^\+.*/                                        inserted
+  /^-.*/                                         deleted
+  /^\\.*/                                        comment
+  /.+/                                           text

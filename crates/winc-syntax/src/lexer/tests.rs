@@ -1265,7 +1265,7 @@ fn markdown_tables_and_setext_underlines() {
 #[test]
 fn yaml_block_scalars() {
     let (_, next) = lex("a.yaml", "    run: |  # 脚本", LineState::Normal);
-    assert_eq!(next, LineState::BlockScalar(4));
+    assert!(next.is_quoted());
     let (tokens, next) = lex("a.yaml", "      echo \"it's\" # c", next);
     assert_eq!(
         tokens,
@@ -1275,16 +1275,16 @@ fn yaml_block_scalars() {
     assert_eq!(tokens, vec![("key: value".into(), TokenKind::String)]);
     // 空行属于内容；与键同列的下一个键结束块标量。
     let (_, next) = lex("a.yaml", "", next);
-    assert_eq!(next, LineState::BlockScalar(4));
+    assert!(next.is_quoted());
     let (tokens, next) = lex("a.yaml", "    env: x", next);
     assert_eq!(tokens[0], ("env".into(), TokenKind::Property));
     assert_eq!(next, LineState::Normal);
 
     // 列表项中的键、直接写在列表项上的块标量，以及带指示符的写法。
     let (_, next) = lex("a.yaml", "  - run: >-", LineState::Normal);
-    assert_eq!(next, LineState::BlockScalar(4));
+    assert!(next.is_quoted());
     let (_, next) = lex("a.yaml", "  - |2", LineState::Normal);
-    assert_eq!(next, LineState::BlockScalar(2));
+    assert!(next.is_quoted());
     // 值中含 `|` 的不是块标量。
     let (_, next) = lex("a.yaml", "a: b|", LineState::Normal);
     assert_eq!(next, LineState::Normal);

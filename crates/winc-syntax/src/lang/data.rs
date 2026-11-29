@@ -191,6 +191,7 @@ pub(super) static MAKEFILE: Language = Language {
 /// 依据 TOML 1.0：布尔值只有 `true`、`false`，特殊浮点数是 `inf`、`nan`；单引号括起不支持转义的
 /// 字面字符串；值中紧跟在字母、数字之后的单引号是撇号（`msg = it's`），不开始字符串。
 pub(super) static TOML: Language = Language {
+    compiled: Some(super::generated::TOML),
     id: "toml",
     name: "TOML",
     extensions: &["toml"],
@@ -220,6 +221,7 @@ pub(super) static TOML: Language = Language {
 /// 布尔值和空值包括 YAML 1.2 核心模式的大小写写法，以及 YAML 1.1 的 `yes`、`no`、`on`、`off`
 /// （Ansible、Kubernetes 等工具仍按 1.1 解析）。单引号字符串没有反斜杠转义，`''` 表示一个单引号。
 pub(super) static YAML: Language = Language {
+    compiled: Some(super::generated::YAML),
     id: "yaml",
     name: "YAML",
     extensions: &["yaml", "yml"],
@@ -242,8 +244,7 @@ pub(super) static YAML: Language = Language {
 
 /// INI 的规则，其余字段沿用 TOML。
 pub(super) static INI: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::INI),
     id: "ini",
     name: "INI",
     extensions: &["ini", "cfg", "conf", "desktop", "service", "inf"],
@@ -268,8 +269,7 @@ pub(super) static INI: Language = Language {
 ///
 /// 依据 `java.util.Properties`：注释以 `#` 或 `!` 开头，键与值之间是 `=` 或 `:`。
 pub(super) static PROPERTIES: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::PROPERTIES),
     id: "properties",
     name: "Properties",
     extensions: &["properties"],
@@ -284,8 +284,7 @@ pub(super) static PROPERTIES: Language = Language {
 
 /// Dotenv 的规则，其余字段沿用 TOML。
 pub(super) static DOTENV: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::DOTENV),
     id: "dotenv",
     name: "Dotenv",
     extensions: &["env"],
@@ -304,6 +303,7 @@ pub(super) static DOTENV: Language = Language {
 ///
 /// `.gitattributes` 和 `CODEOWNERS` 每行同样以路径模式开头，规则相同。
 pub(super) static IGNORE: Language = Language {
+    compiled: Some(super::generated::IGNORE),
     id: "ignore",
     name: "Ignore",
     file_names: &[
@@ -366,6 +366,7 @@ pub(super) static JSON: Language = Language {
 /// 请求行以方法开头，方法按关键字着色；行首的 `名字:` 是请求头，`@名字 =` 是变量定义，按键着色；
 /// `{{名字}}` 是变量引用，按字符串着色。`#`、`//` 开始注释，`###` 分隔请求。正文多为 JSON。
 pub(super) static HTTP: Language = Language {
+    compiled: Some(super::generated::HTTP),
     id: "http",
     name: "HTTP",
     extensions: &["http", "rest"],
@@ -845,6 +846,7 @@ pub(super) static LATEX: Language = Language {
 
 /// 差异文件（`diff -u`、`git diff` 的输出）。
 pub(super) static DIFF: Language = Language {
+    compiled: Some(super::generated::DIFF),
     id: "diff",
     name: "Diff",
     extensions: &["diff", "patch"],
@@ -854,6 +856,7 @@ pub(super) static DIFF: Language = Language {
 
 /// 日志文件：只为时间戳、级别、地址等可识别的写法着色，其余文字不着色。
 pub(super) static LOG: Language = Language {
+    compiled: Some(super::generated::LOG),
     id: "log",
     name: "Log",
     extensions: &["log"],
@@ -865,6 +868,7 @@ pub(super) static LOG: Language = Language {
 ///
 /// 不做语法着色；按列着色和对齐由编辑器层处理。
 pub(super) static CSV: Language = Language {
+    compiled: Some(super::generated::CSV),
     id: "csv",
     name: "CSV",
     extensions: &["csv"],
@@ -875,6 +879,7 @@ pub(super) static CSV: Language = Language {
 ///
 /// 不做语法着色；按列对齐由编辑器层处理。
 pub(super) static TSV: Language = Language {
+    compiled: Some(super::generated::TSV),
     id: "tsv",
     name: "TSV",
     extensions: &["tsv", "tab"],

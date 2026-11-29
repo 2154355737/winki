@@ -243,6 +243,7 @@ fn language(
                 "indent" => flags |= mode_flags::DELIM_INDENT,
                 "fallthrough" => flags |= mode_flags::FALLTHROUGH,
                 "prefix" => flags |= mode_flags::DELIM_PREFIX,
+                "until-dedent" => flags |= mode_flags::UNTIL_DEDENT,
                 "close" => {
                     let k = options
                         .next()
@@ -267,14 +268,16 @@ fn language(
         meta.u8(flags);
         meta.u8(u8::from(!def.sparse));
         let conditional = rules[first..].iter().any(|r| r.when.is_some());
-        let variants: &[bool] =
-            if defs.is_empty() && (base != u16::MAX || flags & mode_flags::UNTIL_DELIM != 0) {
-                &[]
-            } else if conditional {
-                &[false, true]
-            } else {
-                &[false]
-            };
+        let variants: &[bool] = if defs.is_empty()
+            && (base != u16::MAX
+                || flags & (mode_flags::UNTIL_DELIM | mode_flags::UNTIL_DEDENT) != 0)
+        {
+            &[]
+        } else if conditional {
+            &[false, true]
+        } else {
+            &[false]
+        };
         meta.u8(variants.len() as u8);
         meta.u16(base);
         meta.u8(close.unwrap_or(mode_kind));
