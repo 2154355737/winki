@@ -233,7 +233,7 @@ fn swift_attributes_directives_and_multiline_strings() {
     assert_eq!(tokens.len(), 1);
 
     let (_, next) = lex("a.swift", "let text = \"\"\"", LineState::Normal);
-    assert_eq!(next, LineState::TripleDouble);
+    assert!(next.is_quoted());
     let (tokens, next) = lex("a.swift", "    \"\"\" + suffix // done", next);
     assert_eq!(tokens[0].1, TokenKind::String);
     assert_eq!(tokens.last().unwrap().1, TokenKind::Comment);
@@ -393,7 +393,7 @@ fn hash_lines_and_tokens_are_ordered() {
     );
     // 指令行上开始的块注释延续到下一行。
     let (_, next) = c("#define LIMIT 8 /* the");
-    assert!(matches!(next, LineState::BlockComment { .. }));
+    assert!(next.is_quoted());
     // 之后是自由文字的指令整行着色，其中的撇号不开始字符。
     for line in ["#pragma mark - Don't", "#error can't build", "#"] {
         let (tokens, next) = c(line);
@@ -721,9 +721,9 @@ fn cpp_raw_strings() {
 
     // 跨行时只有定界符相同的收尾才结束字符串。
     let (_, next) = lex("a.cpp", r#"auto s = u8R"sql(SELECT ")""#, LineState::Normal);
-    assert!(matches!(next, LineState::CppRaw(_)));
+    assert!(next.is_quoted());
     let (_, next) = lex("a.cpp", r#"  )" )x""#, next);
-    assert!(matches!(next, LineState::CppRaw(_)));
+    assert!(next.is_quoted());
     let (tokens, next) = lex("a.cpp", r#")sql"; int x;"#, next);
     assert_eq!(tokens[0], (r#")sql""#.into(), TokenKind::String));
     assert_eq!(next, LineState::Normal);

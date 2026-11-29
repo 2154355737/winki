@@ -55,6 +55,29 @@ pub struct RoleDef {
     pub at: String,
 }
 
+/// 编辑用的元数据（不影响着色）。
+#[derive(Debug, Clone, Default)]
+pub struct Editing {
+    /// 名字中除字母、数字、`_` 之外的字符。
+    pub name_chars: String,
+    /// 名字前缀（`$x`）。
+    pub name_sigils: String,
+    /// 名字后缀（`x?`）。
+    pub name_suffixes: String,
+    /// 位于行末时回车多缩进一级的字符。
+    pub indent_after: Option<String>,
+    /// 是否在开始标签之后多缩进。
+    pub tag_indent: bool,
+    /// 缩进单位。
+    pub indent_unit: Option<String>,
+    /// 包围选区的其他字符。
+    pub surround: String,
+    /// `editor` 指令的各项。
+    pub flags: Vec<String>,
+    /// 长括号注释的前缀（`--[[`）。
+    pub long_bracket_comments: Option<String>,
+}
+
 /// 一种语言的定义。
 #[derive(Debug, Clone, Default)]
 pub struct Def {
@@ -86,6 +109,9 @@ pub struct Def {
     pub nested_comments: bool,
     /// 关键字是否不区分大小写。
     pub ignore_case: bool,
+    /// 编辑用的元数据：名字中的字符、前缀与后缀，回车多缩进的字符，缩进单位，包围选区的字符，
+    /// 以及 `editor` 指令的各项（成对的引号、中文括号等）。
+    pub editing: Editing,
     /// 关键字组：类别、文字，以及是否替换父语言中同类别的组。
     pub keywords: Vec<(String, Vec<String>, bool)>,
     /// 角色推断规则。
@@ -217,6 +243,15 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "table" => def.sparse = one()? == "sparse",
             "metadata" => def.table_metadata = one()? == "rust-table",
             "ignore-case" => def.ignore_case = true,
+            "name-chars" => def.editing.name_chars = one()?,
+            "name-sigils" => def.editing.name_sigils = one()?,
+            "name-suffixes" => def.editing.name_suffixes = one()?,
+            "indent-after" => def.editing.indent_after = Some(one()?),
+            "tag-indent" => def.editing.tag_indent = true,
+            "indent-unit" => def.editing.indent_unit = Some(one()?),
+            "surround" => def.editing.surround = one()?,
+            "editor" => def.editing.flags.extend(rest.iter().cloned()),
+            "long-bracket-comments" => def.editing.long_bracket_comments = Some(one()?),
             "comment" => match rest {
                 [kind, open] if kind == "line" => def.line_comments.push(open.clone()),
                 [kind, open, close, more @ ..] if kind == "block" => {

@@ -150,6 +150,12 @@ struct Rule {
     ahead: u8,
     /// 匹配开头按普通文本着色的字节数。
     lead: u8,
+    /// 按普通文本着色的前文的正则。
+    lead_re: Option<String>,
+    /// 不消耗的后文的正则。
+    ahead_re: Option<String>,
+    /// 规则本身的正则与出处（有前文或后文时单独编译）。
+    body: (String, String),
     /// 仅在前一个 token 是值（`Some(true)`）或不是值（`Some(false)`）时使用。
     when: Option<bool>,
 }
@@ -236,6 +242,7 @@ fn language(
                 "line" => flags |= mode_flags::DELIM_LINE,
                 "indent" => flags |= mode_flags::DELIM_INDENT,
                 "fallthrough" => flags |= mode_flags::FALLTHROUGH,
+                "prefix" => flags |= mode_flags::DELIM_PREFIX,
                 "close" => {
                     let k = options
                         .next()
@@ -275,10 +282,22 @@ fn language(
             let chosen: Vec<usize> = (first..rules.len())
                 .filter(|&i| rules[i].when.is_none_or(|w| w == value))
                 .collect();
-            let patterns: Vec<&str> = chosen
+            // 带前文与后文的规则在模式的 DFA 中按整体匹配。
+            let whole: Vec<String> = chosen
                 .iter()
-                .map(|&i| defs[i - first].regex.as_str())
+                .map(|&i| {
+                    let (rule, body) = (&rules[i], &defs[i - first].regex);
+                    match (&rule.lead_re, &rule.ahead_re) {
+                        (None, None) => body.clone(),
+                        (lead, ahead) => format!(
+                            "(?:{})(?:{body})(?:{})",
+                            lead.as_deref().unwrap_or(""),
+                            ahead.as_deref().unwrap_or("")
+                        ),
+                    }
+                })
                 .collect();
+            let patterns: Vec<&str> = whole.iter().map(String::as_str).collect();
             let ats: Vec<&str> = chosen
                 .iter()
                 .map(|&i| defs[i - first].at.as_str())
@@ -313,6 +332,17 @@ fn language(
         put_str(meta, pool, &r.target);
         meta.u8(r.ahead);
         meta.u8(r.lead);
+        // 前文与规则本身各自的 DFA（稀疏表，只在这条规则匹配后使用）。
+        let parts = r.lead_re.is_some() || r.ahead_re.is_some();
+        for part in [r.lead_re.as_deref(), parts.then_some(r.body.0.as_str())] {
+            let bytes = match part {
+                Some(re) => build_part(re, &r.body.1)?,
+                None => Vec::new(),
+            };
+            let (at, len) = add(pool, &bytes, true);
+            meta.u32(at);
+            meta.u32(len);
+        }
     }
 
     stats.keywords = keywords(def, pool, meta)?;
@@ -424,6 +454,9 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
         target: String::new(),
         ahead: 0,
         lead: 0,
+        lead_re: None,
+        ahead_re: None,
+        body: (r.regex.clone(), r.at.clone()),
         when: None,
     };
     let mut it = r.actions.iter();
@@ -472,14 +505,23 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
             "delim-line" => out.flags |= rule_flags::DELIM_LINE,
             "lead-space" => out.flags |= rule_flags::LEAD_SPACE,
             "next-line" => out.flags |= rule_flags::NEXT_LINE,
-            "lead" => {
-                let n = it.next().and_then(|n| n.parse().ok());
-                out.lead = n.ok_or_else(|| format!("{}: `lead` needs a byte count", r.at))?;
-            }
-            "ahead" => {
-                let n = it.next().and_then(|n| n.parse().ok());
-                out.ahead = n.ok_or_else(|| format!("{}: `ahead` needs a byte count", r.at))?;
-            }
+            "lead" => match it.next() {
+                Some(re) if re.starts_with('/') => out.lead_re = Some(re[1..].to_owned()),
+                n => {
+                    let n = n.and_then(|n| n.parse().ok());
+                    out.lead =
+                        n.ok_or_else(|| format!("{}: `lead` needs a byte count or /regex/", r.at))?;
+                }
+            },
+            "ahead" => match it.next() {
+                Some(re) if re.starts_with('/') => out.ahead_re = Some(re[1..].to_owned()),
+                n => {
+                    let n = n.and_then(|n| n.parse().ok());
+                    out.ahead = n.ok_or_else(|| {
+                        format!("{}: `ahead` needs a byte count or /regex/", r.at)
+                    })?;
+                }
+            },
             "delim" => {
                 let trim = it
                     .next()
@@ -498,6 +540,22 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
         }
     }
     Ok(out)
+}
+
+/// 编译规则的前文或规则本身（稀疏表）；前文可以匹配空文本。
+fn build_part(re: &str, at: &str) -> Result<Vec<u8>, String> {
+    let dfa = dense::Builder::new()
+        .configure(
+            dense::Config::new()
+                .match_kind(MatchKind::LeftmostFirst)
+                .start_kind(StartKind::Anchored)
+                .minimize(true),
+        )
+        .syntax(syntax::Config::new().unicode(false).utf8(false))
+        .build(re)
+        .map_err(|e| format!("{at}: regex /{re}/ cannot be compiled to a DFA: {e}"))?;
+    let sparse = dfa.to_sparse().map_err(|e| format!("{at}: {e}"))?;
+    Ok(sparse.to_bytes_little_endian())
 }
 
 /// 构建期使用的稠密 DFA。

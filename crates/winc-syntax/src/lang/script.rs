@@ -28,6 +28,7 @@ const HASH_BRACE: Interpolation = Interpolation {
 /// `$"…{x}…"` 是插值字符串，`@"…"` 是可以跨行的逐字字符串（`""` 表示一个引号），`"""…"""` 是
 /// 原始字符串；`#if`、`#region` 是预处理指令。
 pub(super) static CSHARP: Language = Language {
+    compiled: Some(super::generated::CSHARP),
     id: "csharp",
     name: "C#",
     extensions: &["cs", "csx"],
@@ -523,6 +524,7 @@ pub(super) static R: Language = Language {
 /// 单双引号字符串都支持 `${…}` 和 `$name` 插值，`r'…'` 是原始字符串；块注释可以嵌套。
 /// 依据 Dart 规范，原始字符串中的 `${…}` 和 `$name` 不插值。
 pub(super) static DART: Language = Language {
+    compiled: Some(super::generated::DART),
     id: "dart",
     name: "Dart",
     extensions: &["dart"],
@@ -613,6 +615,7 @@ pub(super) static DART: Language = Language {
 
 /// Zig 的规则：多行字符串的每一行以 `\\` 开头，`@import` 这类内置函数按装饰器着色。
 pub(super) static ZIG: Language = Language {
+    compiled: Some(super::generated::ZIG),
     id: "zig",
     name: "Zig",
     extensions: &["zig", "zon"],

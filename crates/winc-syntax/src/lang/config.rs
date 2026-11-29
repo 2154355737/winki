@@ -200,6 +200,7 @@ pub(super) static CMAKE: Language = Language {
 /// HCL（Terraform、Packer、Nomad）的规则：`#`、`//` 和 `/* */` 注释，`"${…}"` 插值（`$${` 是
 /// 字面的 `${`），`<<EOT` here 文档，行首的 `name =` 是属性。
 pub(super) static HCL: Language = Language {
+    compiled: Some(super::generated::HCL),
     id: "hcl",
     name: "HCL",
     extensions: &["tf", "tfvars", "hcl", "nomad", "tftest"],
@@ -240,6 +241,7 @@ pub(super) static HCL: Language = Language {
 
 /// Protocol Buffers 的规则。
 pub(super) static PROTOBUF: Language = Language {
+    compiled: Some(super::generated::PROTOBUF),
     id: "protobuf",
     name: "Protocol Buffers",
     extensions: &["proto"],
@@ -285,6 +287,7 @@ pub(super) static PROTOBUF: Language = Language {
 /// GraphQL 的规则：`#` 开始注释，`"""` 是块字符串，`$name` 是变量，`@include` 这类指令按装饰器
 /// 着色成 [`crate::TokenKind::Decorator`]。
 pub(super) static GRAPHQL: Language = Language {
+    compiled: Some(super::generated::GRAPHQL),
     id: "graphql",
     name: "GraphQL",
     extensions: &["graphql", "gql", "graphqls"],

@@ -79,8 +79,8 @@ pub(super) static PYTHON: Language = Language {
 
 /// Rust 的规则。
 pub(super) static RUST: Language = Language {
-    id: "rust",
     compiled: Some(super::generated::RUST),
+    id: "rust",
     name: "Rust",
     nested_comments: true,
     hash_attributes: true,
@@ -287,24 +287,22 @@ static ARKTS_KEYWORDS: [&str; TYPESCRIPT.keywords.len() + 2] =
 ///
 /// 声明式界面的装饰器、组件调用、字符串和注释沿用 TypeScript 的词法规则。
 pub(super) static ARKTS: Language = Language {
+    compiled: Some(super::generated::ARKTS),
     id: "arkts",
     name: "ArkTS",
     extensions: &["ets"],
     interpreters: &[],
     keywords: &ARKTS_KEYWORDS,
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
     ..TYPESCRIPT
 };
 
 /// 微信小程序的 WXS 的规则，其余字段沿用 JavaScript：语法是 JavaScript 的子集。不按解释器识别。
 pub(super) static WXS: Language = Language {
+    compiled: Some(super::generated::WXS),
     id: "wxs",
     name: "WXS",
     interpreters: &[],
     extensions: &["wxs"],
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
     ..JAVASCRIPT
 };
 
@@ -312,6 +310,7 @@ pub(super) static WXS: Language = Language {
 ///
 /// 内置名是 Go 规范中预先声明的全部标识符：类型、常量、零值和内置函数。
 pub(super) static GO: Language = Language {
+    compiled: Some(super::generated::GO),
     id: "go",
     name: "Go",
     extensions: &["go"],
@@ -463,6 +462,7 @@ const CPP_BUILTINS: &[&str] = &[
 
 /// C 的规则（C23 的关键字，同时保留 C11 的 `_Alignas` 等写法）。
 pub(super) static C: Language = Language {
+    compiled: Some(super::generated::C),
     id: "c",
     name: "C",
     extensions: &["c", "h"],
@@ -519,6 +519,7 @@ pub(super) static C: Language = Language {
 ///
 /// C 不使用 C++ 的关键字表：`new`、`class`、`this` 在 C 中是合法的标识符。
 pub(super) static CPP: Language = Language {
+    compiled: Some(super::generated::CPP),
     id: "cpp",
     name: "C++",
     extensions: &[
@@ -626,6 +627,7 @@ static OBJC_CPP_BUILTINS: [&str; CPP_BUILTINS.len() + OBJC_BUILTINS.len()] =
 ///
 /// `@interface`、`@end`、`@property` 这类指令按装饰器着色。
 pub(super) static OBJECTIVE_C: Language = Language {
+    compiled: Some(super::generated::OBJECTIVE_C),
     id: "objective-c",
     name: "Objective-C",
     extensions: &["m"],
@@ -636,6 +638,7 @@ pub(super) static OBJECTIVE_C: Language = Language {
 
 /// Objective-C++ 的规则，其余字段沿用 C++。
 pub(super) static OBJECTIVE_CPP: Language = Language {
+    compiled: Some(super::generated::OBJECTIVE_CPP),
     id: "objective-cpp",
     name: "Objective-C++",
     extensions: &["mm"],
@@ -649,6 +652,7 @@ pub(super) static OBJECTIVE_CPP: Language = Language {
 /// Kotlin、Scala、Groovy 沿用其余字段，关键字表各自独立：Java 中的 `object`、`val`、`is`
 /// 在各自语言中是合法的标识符。
 pub(super) static JAVA: Language = Language {
+    compiled: Some(super::generated::JAVA),
     id: "java",
     name: "Java",
     extensions: &["java"],
@@ -716,6 +720,7 @@ pub(super) static JAVA: Language = Language {
 
 /// Kotlin 的规则，其余字段沿用 Java。
 pub(super) static KOTLIN: Language = Language {
+    compiled: Some(super::generated::KOTLIN),
     id: "kotlin",
     name: "Kotlin",
     nested_comments: true,
@@ -797,6 +802,7 @@ pub(super) static KOTLIN: Language = Language {
 
 /// Swift 的规则。
 pub(super) static SWIFT: Language = Language {
+    compiled: Some(super::generated::SWIFT),
     id: "swift",
     name: "Swift",
     nested_comments: true,
@@ -911,6 +917,7 @@ pub(super) static SWIFT: Language = Language {
 
 /// Scala 的规则（Scala 3 的关键字，同时保留 Scala 2 的 `forSome`），其余字段沿用 Java。
 pub(super) static SCALA: Language = Language {
+    compiled: Some(super::generated::SCALA),
     id: "scala",
     name: "Scala",
     nested_comments: true,
@@ -983,6 +990,7 @@ pub(super) static SCALA: Language = Language {
 
 /// Groovy 的规则，其余字段沿用 Java。
 pub(super) static GROOVY: Language = Language {
+    compiled: Some(super::generated::GROOVY),
     id: "groovy",
     name: "Groovy",
     // 双引号字符串（GString）支持插值，单引号字符串不支持。

@@ -172,6 +172,10 @@ struct Rule {
     ahead: u8,
     /// 匹配开头按普通文本着色的字节数（标签名之前的 `<`、`</`）。
     lead: u8,
+    /// 匹配开头按普通文本着色的部分（行首的缩进与列表标记），为 `None` 时没有。
+    lead_re: Option<Matcher>,
+    /// 规则本身（不含之前与之后的部分），用于找出 token 的终点；为 `None` 时 token 到匹配末尾。
+    body_re: Option<Matcher>,
 }
 
 /// 角色推断的一条规则。
@@ -261,6 +265,8 @@ fn load(at: usize) -> Option<Lang> {
             target: r.str(),
             ahead: r.u8(),
             lead: r.u8(),
+            lead_re: sparse_matcher(r.slice()),
+            body_re: sparse_matcher(r.slice()),
         })
         .collect();
     let slots = r.u32() as usize;
@@ -315,6 +321,13 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
         variants,
         base,
     })
+}
+
+/// 读取规则中的稀疏 DFA；数据为空时为 `None`。
+fn sparse_matcher(bytes: &'static [u8]) -> Option<Matcher> {
+    let dfa = sparse::DFA::from_bytes(bytes).ok()?.0;
+    let starts = starts(&dfa);
+    Some(Matcher::Sparse(dfa, starts))
 }
 
 /// 判断第 `index` 种编译后的语言是否可用。
@@ -823,16 +836,28 @@ impl Scan<'_, '_> {
             };
             let rule = &lang.rules[usize::from(rule)];
             let ahead = usize::from(rule.ahead);
-            let end = if ahead < end - pos { end - ahead } else { end };
+            let mut end = if ahead < end - pos { end - ahead } else { end };
+            // 带前文与后文的规则：前文按普通文本着色，token 到规则本身的末尾，后文不消耗。
+            let mut body_start = pos;
+            if let Some(body) = &rule.body_re {
+                if let Some(lead) = &rule.lead_re {
+                    input.set_start(pos);
+                    body_start = lead.find(&input).map_or(pos, |m| m.0);
+                }
+                input.set_start(body_start);
+                if let Some((body_end, _)) = body.find(&input).filter(|m| m.0 <= end) {
+                    end = body_end;
+                }
+            }
             let (mut kind, mut word) = (rule.kind, false);
             if kind == WORD && classify {
-                kind = keyword(lang, &bytes[pos..end]);
+                kind = keyword(lang, &bytes[body_start..end]);
                 word = kind == WORD;
             }
             let start = if rule.flags & rule_flags::LEAD_SPACE != 0 {
                 end - bytes[pos..end].trim_ascii_start().len()
             } else {
-                (pos + usize::from(rule.lead)).min(end)
+                (body_start + usize::from(rule.lead)).min(end)
             };
             push_raw(&mut self.out, (start, end), (kind, word), l);
             self.update_value(rule, kind, bytes[end - 1]);
@@ -925,7 +950,16 @@ fn until_delim(
         } else {
             line
         };
-        if pos == 0 && trimmed.trim_ascii_end() == d {
+        let closes = if mode.flags & mode_flags::DELIM_PREFIX != 0 {
+            trimmed.strip_prefix(d).is_some_and(|rest| {
+                !rest
+                    .first()
+                    .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+        } else {
+            trimmed.trim_ascii_end() == d
+        };
+        if pos == 0 && closes {
             let at = limit - trimmed.len();
             push(at, at + d.len(), mode.close);
             stack.len -= 1;
@@ -1221,9 +1255,9 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
                     role.set.split('\0').any(|s| next.starts_with(s.as_bytes()))
                 }),
                 role::CAPITALIZED => {
-                    let w = text(&first);
-                    w.first().is_some_and(u8::is_ascii_uppercase)
-                        && w.iter().any(u8::is_ascii_lowercase)
+                    let w = std::str::from_utf8(text(&first)).unwrap_or("");
+                    w.chars().next().is_some_and(char::is_uppercase)
+                        && w.chars().any(char::is_lowercase)
                 }
                 _ => false,
             };

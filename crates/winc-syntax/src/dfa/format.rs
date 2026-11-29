@@ -8,7 +8,7 @@ use crate::TokenKind;
 /// 数据开头的标记。
 pub const MAGIC: &[u8; 4] = b"WSYN";
 /// 格式版本；读取时版本不同即视为没有编译后的规则。
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// 规则的类别：前三项是引擎内部使用的类别，其余与 [`TokenKind`] 一一对应。
 pub const KINDS: &[(&str, Option<TokenKind>)] = &[
@@ -92,6 +92,8 @@ pub mod mode_flags {
     pub const DELIM_INDENT: u8 = 8;
     /// 没有规则匹配时不消耗字符，回到上一层模式继续分析（表达式结束）。
     pub const FALLTHROUGH: u8 = 16;
+    /// 结束行以定界符开头、之后不是名字字符即可（PHP 的 `EOT;`）。
+    pub const DELIM_PREFIX: u8 = 32;
 }
 
 /// 角色推断的条件。
