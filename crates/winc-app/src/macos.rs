@@ -41,7 +41,7 @@ pub use folder_menu::{FolderItem, on_folder_menu, popup_folder_menu};
 #[cfg_attr(test, allow(unused_imports))]
 pub use pasteboard::{pasteboard_has_image, pasteboard_png};
 pub use recent_documents::sync_recent_documents;
-pub use text_input::{capture_inserted_text, with_inserted_text};
+pub use text_input::{hook_text_input, with_inserted_text};
 pub use updates::{check as check_for_updates, start as start_updates};
 pub use window::{
     TrafficLights, has_sheet, keep_title_bar_drags, make_invisible, mouse_location, os_version,
