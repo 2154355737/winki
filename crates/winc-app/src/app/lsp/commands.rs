@@ -1,8 +1,27 @@
 //! 语言服务器的状态文案、菜单和按文件分组的问题列表。
 
-use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel};
+use winc_core::Lines;
+use winc_lsp::{Position, PositionEncoding};
+
+use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTarget};
 
 use super::*;
+
+/// 打开问题菜单时保存的一条诊断位置。
+pub(super) struct Problem {
+    /// 本机文件路径。
+    path: PathBuf,
+    /// 协议位置。
+    position: Position,
+    /// 当前文档中的字符偏移，文档未打开时为空。
+    offset: Option<usize>,
+    /// 字符偏移所对应的文档版本。
+    revision: Option<u64>,
+    /// 服务器协商的位置编码。
+    encoding: PositionEncoding,
+    /// 诊断说明。
+    message: String,
+}
 
 impl App {
     /// 是否有适用于该语言的内置命令或配置覆盖。
@@ -124,6 +143,7 @@ impl App {
             entries.extend([
                 MenuEntry::Separator,
                 MenuEntry::Item(MenuCommand::LspLog, server.is_some()),
+                MenuEntry::Item(MenuCommand::LspProblems, self.lsp.running > 0),
                 MenuEntry::Item(MenuCommand::LspSilence, key.is_some()),
             ]);
             entries
@@ -162,6 +182,7 @@ impl App {
                     self.show_lsp_log(&key);
                 }
             }
+            MenuCommand::LspProblems => self.open_lsp_problems(),
             MenuCommand::LspSilence => {
                 if let Some(key) = key {
                     self.silence_lsp(key);
@@ -202,5 +223,145 @@ impl App {
             .show_output(&t!("lsp-log-name", server = key.name()), text.trim());
         self.relayout();
         self.request_redraw();
+    }
+
+    /// 固定诊断条目并打开问题菜单，菜单结构和行样式与编译问题一致。
+    fn open_lsp_problems(&mut self) {
+        let mut problems = Vec::new();
+        for server in self.lsp.servers.values() {
+            let Some(caps) = &server.caps else { continue };
+            if server.stopping {
+                continue;
+            }
+            for diagnostics in server.diagnostics.values() {
+                let Some(path) = winc_lsp::file_path(&diagnostics.uri)
+                    .filter(|path| !winc_backend::is_remote(path))
+                else {
+                    continue;
+                };
+                if let Some(doc) = self
+                    .editor
+                    .documents
+                    .iter()
+                    .find(|doc| doc.path.as_ref() == Some(&path))
+                    .filter(|doc| doc.lsp_attached())
+                {
+                    for (range, item) in doc.lsp_diagnostics(0..usize::MAX) {
+                        problems.push(Problem {
+                            path: path.clone(),
+                            position: doc
+                                .text()
+                                .rope()
+                                .and_then(|text| caps.encoding.position(text, range.start))
+                                .unwrap_or(item.range.start),
+                            offset: Some(range.start),
+                            revision: Some(doc.revision),
+                            encoding: caps.encoding,
+                            message: item.message.clone(),
+                        });
+                    }
+                } else {
+                    for item in &diagnostics.items {
+                        problems.push(Problem {
+                            path: path.clone(),
+                            position: item.range.start,
+                            offset: None,
+                            revision: None,
+                            encoding: caps.encoding,
+                            message: item.message.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        problems
+            .sort_by(|a, b| (&a.path, a.offset, a.position).cmp(&(&b.path, b.offset, b.position)));
+        self.lsp.problems = problems;
+        if self.lsp.problems.is_empty() {
+            self.flash(t!("lsp-no-problems"));
+            return;
+        }
+        let at = self
+            .hits
+            .status
+            .iter()
+            .find(|(_, item)| *item == crate::app::StatusItem::Lsp)
+            .map_or(
+                (self.layout.editor.right(), self.layout.editor.bottom()),
+                |(rect, _)| (rect.right(), rect.y),
+            );
+        self.open_context_menu(MenuTarget::LspProblems, at);
+    }
+
+    /// 在同一菜单中按文件列出诊断。每组第一行是文件名，各诊断可直接点击。
+    pub(in crate::app) fn lsp_problem_menu(&self) -> Vec<MenuEntry> {
+        let mut menu = Vec::new();
+        let mut index = 0;
+        for group in self.lsp.problems.chunk_by(|a, b| a.path == b.path) {
+            if index != 0 {
+                menu.push(MenuEntry::Separator);
+            }
+            menu.push(MenuEntry::Item(MenuCommand::LspProblemFile(index), false));
+            menu.extend(
+                (index..index + group.len())
+                    .map(|i| MenuEntry::Item(MenuCommand::LspProblem(i), true)),
+            );
+            index += group.len();
+        }
+        menu
+    }
+
+    /// 返回一组诊断所属的文件名和路径。
+    pub(in crate::app) fn lsp_problem_file(&self, i: usize) -> MenuLabel {
+        self.lsp.problems.get(i).map_or_else(
+            || MenuLabel::plain(""),
+            |problem| {
+                MenuLabel::plain(&winc_editor::display_path(
+                    &problem.path,
+                    self.editor.root(),
+                ))
+            },
+        )
+    }
+
+    /// 返回问题的说明和行号，沿用编译问题的两行标签。
+    pub(in crate::app) fn lsp_problem_label(&self, i: usize) -> MenuLabel {
+        let Some(problem) = self.lsp.problems.get(i) else {
+            return MenuLabel::plain("");
+        };
+        MenuLabel {
+            title: problem.message.clone(),
+            subtitle: Some(t!("lsp-problem-line", line = problem.position.line + 1)),
+            tooltip: None,
+        }
+    }
+
+    /// 打开问题所在的源码并定位到对应的字符。
+    pub(in crate::app) fn show_lsp_problem(&mut self, i: usize) {
+        let Some(problem) = self.lsp.problems.get(i) else {
+            return;
+        };
+        let path = problem.path.clone();
+        let (position, encoding, offset, revision) = (
+            problem.position,
+            problem.encoding,
+            problem.offset,
+            problem.revision,
+        );
+        self.open_path_then(&path, move |app| {
+            let Some(doc) = app.editor.active() else {
+                return;
+            };
+            let Some(rope) = doc.text().rope() else {
+                return;
+            };
+            let offset = offset
+                .filter(|_| revision == Some(doc.revision))
+                .or_else(|| encoding.offset(rope, position));
+            if let Some(offset) = offset {
+                let line = rope.line_of(offset);
+                app.jump_to(line, offset - rope.line_start(line), 0);
+            }
+        });
     }
 }

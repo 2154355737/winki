@@ -12,6 +12,8 @@ impl App {
             MenuCommand::GroupFolder(i, j) => self.group_folder_label(i, j),
             MenuCommand::ShowTab(i) => self.tab_list_label(i),
             MenuCommand::LspStart => self.lsp_start_label(),
+            MenuCommand::LspProblem(i) => self.lsp_problem_label(i),
+            MenuCommand::LspProblemFile(i) => self.lsp_problem_file(i),
             MenuCommand::LatexProblem(i) => self.latex_problem_label(i),
             MenuCommand::NamedTheme(dark, i) => {
                 MenuLabel::plain(self.themes.list(dark).get(i).map_or("", ThemeEntry::name))

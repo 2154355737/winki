@@ -849,6 +849,7 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::ShowTab(i), true))
                 .collect(),
             MenuTarget::Lsp(id) => self.lsp_menu(*id, true),
+            MenuTarget::LspProblems => self.lsp_problem_menu(),
             MenuTarget::LatexProblems => {
                 let rc = [
                     MenuEntry::Separator,
@@ -986,6 +987,7 @@ impl App {
             MenuTarget::CommitButton
                 | MenuTarget::TabList
                 | MenuTarget::LatexProblems
+                | MenuTarget::LspProblems
                 | MenuTarget::Locale
                 | MenuTarget::NamedTheme(_)
                 | MenuTarget::Whitespace

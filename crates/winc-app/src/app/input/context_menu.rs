@@ -189,8 +189,14 @@ pub enum MenuCommand {
     LspRestart,
     /// 显示服务器日志。
     LspLog,
+    /// 列出所有运行中服务器的诊断。
+    LspProblems,
     /// 不再为此项目显示语言服务器启动提示。
     LspSilence,
+    /// 打开问题列表中的一项。
+    LspProblem(usize),
+    /// 问题列表中的文件标题，参数为该组第一项的下标。
+    LspProblemFile(usize),
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -682,7 +688,9 @@ impl MenuCommand {
             MenuCommand::LspStop => t!("lsp-stop"),
             MenuCommand::LspRestart => t!("lsp-restart"),
             MenuCommand::LspLog => t!("lsp-log"),
+            MenuCommand::LspProblems => t!("lsp-problems"),
             MenuCommand::LspSilence => t!("lsp-silence"),
+            MenuCommand::LspProblem(_) | MenuCommand::LspProblemFile(_) => "",
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
@@ -1184,6 +1192,8 @@ pub enum MenuTarget {
     LatexProblems,
     /// 状态栏中的语言服务器菜单。
     Lsp(DocumentId),
+    /// 按文件分组的语言服务器问题列表。
+    LspProblems,
     /// 终端面板标签栏上的运行配置列表。
     RunConfigs,
     /// 终端面板标签栏上可选的 shell。

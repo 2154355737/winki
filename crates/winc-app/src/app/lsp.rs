@@ -77,6 +77,8 @@ struct Server {
     caps: Option<Capabilities>,
     /// 已经发送打开通知或登记同步的文档。
     documents: HashMap<DocumentId, Sent>,
+    /// 最近的诊断通知，按 URI 缓存以供问题列表使用。
+    diagnostics: HashMap<String, Diagnostics>,
     /// 活动的工作进度，最近更新的任务位于末尾。
     progress: Vec<(ProgressToken, String, Option<u32>)>,
     /// 是否已经要求关闭。
@@ -106,6 +108,8 @@ pub(crate) struct Manager {
     last_wake: u64,
     /// 上一次为它查找服务器的活动文档。
     active: Option<DocumentId>,
+    /// 打开问题菜单时固定的条目。
+    problems: Vec<commands::Problem>,
 }
 
 impl Manager {
@@ -279,6 +283,7 @@ impl App {
                 wake,
                 caps: None,
                 documents: HashMap::new(),
+                diagnostics: HashMap::new(),
                 progress: Vec::new(),
                 stopping: false,
                 restart: false,
@@ -310,6 +315,7 @@ impl App {
         }
         server.stopping = true;
         server.restart = restart;
+        server.diagnostics.clear();
         client.shutdown();
         self.request_redraw();
     }
@@ -392,6 +398,7 @@ impl App {
         {
             if let Some(sent) = server.documents.remove(&id) {
                 client.did_close(sent.uri.clone());
+                server.diagnostics.remove(&sent.uri);
                 doc.detach_lsp();
             }
             return;
@@ -437,6 +444,7 @@ impl App {
                 .collect();
             for (id, sent) in removed {
                 client.did_close(sent.uri.clone());
+                server.diagnostics.remove(&sent.uri);
                 if let Some(doc) = self.editor.document_mut(id) {
                     doc.detach_lsp();
                 }
@@ -568,6 +576,9 @@ impl App {
                                 redraw |= visible.contains(&id);
                             }
                         }
+                        server
+                            .diagnostics
+                            .insert(diagnostics.uri.clone(), diagnostics);
                     }
                     Event::Progress(progress) => {
                         let token = progress.token;
@@ -621,6 +632,7 @@ impl App {
                 server.client = None;
                 server.sample = None;
                 server.caps = None;
+                server.diagnostics.clear();
                 server.progress.clear();
                 for (id, _) in server.documents.drain() {
                     if let Some(doc) = self.editor.document_mut(id) {
