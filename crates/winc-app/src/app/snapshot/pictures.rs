@@ -6,6 +6,8 @@ use super::*;
 use winit::event::TouchPhase;
 use winit::window::CursorIcon;
 
+mod copy;
+
 /// 图片四周的留白（逻辑像素），与 `app::preview::images` 的 `MARGIN` 相同。
 const MARGIN: f32 = 24.0;
 
