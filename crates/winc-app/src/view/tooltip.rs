@@ -49,6 +49,10 @@ pub(super) fn draw_tooltip(app: &App, frame: &mut Frame<'_>) {
                 crate::layout::with_key(t!("cmd-toggle-sidebar"), Some(Action::ToggleSidebar)),
             ),
             Hover::Browser => (app.layout.browser, t!("preview-browser-open").to_owned()),
+            Hover::RunFile => (
+                app.layout.run_file,
+                crate::layout::with_key(t!("cmd-run-current-file"), Some(Action::RunCurrentFile)),
+            ),
             Hover::Commit(crate::app::CommitTarget::Generate) => {
                 match app.commit_parts().generate {
                     Some(button) => (

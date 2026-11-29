@@ -688,6 +688,12 @@ impl App {
                     docs.iter().any(|d| !d.is_dirty()),
                 );
                 let doc = &docs[index];
+                if path.is_some_and(|path| self.can_run_script(path)) {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::RunScript, true),
+                    ]);
+                }
                 if doc.terminal {
                     menu.extend([
                         MenuEntry::Separator,

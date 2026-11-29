@@ -426,6 +426,7 @@ impl App {
         self.place_terminal_return();
         self.place_preview_button();
         self.place_browser_button();
+        self.place_run_button();
         self.place_split();
         self.place_merge_panes();
         self.place_minimap();
@@ -479,24 +480,34 @@ impl App {
     /// 当前文件是网页（`App::browser_page`）时，在标签栏右端留出「在浏览器中打开」按钮，标签栏
     /// 让出该处；出现、消失的动画同预览切换。
     fn place_browser_button(&mut self) {
-        let share = self
-            .motion
-            .module_fx
-            .browser
-            .share(self.browser_page().is_some());
+        let fx = &self.motion.module_fx;
+        let share = fx.browser.share(self.browser_page().is_some());
+        self.layout.browser = self.take_tab_button(share);
+    }
+
+    /// 当前文件能在终端中运行（`App::may_run_active_file`）时，在标签栏右端留出「运行当前文件」
+    /// 按钮，标签栏让出该处；出现、消失的动画同预览切换。
+    fn place_run_button(&mut self) {
+        let fx = &self.motion.module_fx;
+        let share = fx.run_file.share(self.may_run_active_file());
+        self.layout.run_file = self.take_tab_button(share);
+    }
+
+    /// 在标签栏右端按出现的比例 `share`（0 到 1）留出一个按钮，标签栏让出该处，返回按钮的位置；
+    /// 按钮不显示或标签栏过窄时返回空矩形。
+    fn take_tab_button(&mut self, share: f32) -> Rect {
         let l = &mut self.layout;
-        l.browser = Rect::default();
         if share <= 0.0 || l.tabs.w < BUTTON * 4.0 {
-            return;
+            return Rect::default();
         }
         let (tabs, w) = (l.tabs, BUTTON * share);
-        l.browser = Rect::new(
+        l.tabs.w -= (BUTTON + TAB_GAP) * share;
+        Rect::new(
             tabs.right() - w,
             tabs.y + (tabs.h - BUTTON) / 2.0,
             w,
             BUTTON,
-        );
-        l.tabs.w -= (BUTTON + TAB_GAP) * share;
+        )
     }
 
     /// 分栏预览中间的分隔线是否正被悬停或拖动。

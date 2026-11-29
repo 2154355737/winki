@@ -608,6 +608,7 @@ impl App {
             ToggleTerminalPanel => self.click_terminal_button(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
             RunConfiguration => self.run_current_config(),
+            RunCurrentFile => self.run_active_file(),
             StopConfiguration => self.stop_current_config(),
             EditRunConfigurations => self.edit_run_configs(),
             SendHttpRequest => return self.send_http_request(None),
@@ -657,6 +658,7 @@ impl App {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,
+            Action::RunCurrentFile if !self.may_run_active_file() => return false,
             Action::MoveTerminalToEditor
                 if self.terminal.editor_at(self.terminal.group_at).is_some()
                     || self.terminal.tab().is_none() =>

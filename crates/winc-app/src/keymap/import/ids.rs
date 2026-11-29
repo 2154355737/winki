@@ -559,6 +559,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["workbench.action.debug.stop"],
     ),
     (EditRunConfigurations, &["editRunConfigurations"], &[]),
+    (RunCurrentFile, &[], &["python.execInTerminal"]),
     (
         NewTerminal,
         &["Terminal.NewTab"],

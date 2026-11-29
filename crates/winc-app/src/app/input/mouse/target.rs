@@ -152,6 +152,9 @@ impl App {
         if self.editor.active().is_some_and(|d| d.can_preview()) {
             controls.push(l.preview);
         }
+        if self.may_run_active_file() {
+            controls.push(l.run_file);
+        }
         if self.browser_page().is_some() {
             controls.push(l.browser);
         }
@@ -291,6 +294,7 @@ impl App {
             Target::TabList => Hover::TabList,
             Target::Preview(mode) => Hover::Preview(mode),
             Target::Browser => Hover::Browser,
+            Target::RunFile => Hover::RunFile,
             Target::MarkdownLink(link) => Hover::MarkdownLink(link),
             Target::Suggest(row) => Hover::Suggest(row),
             Target::SelectionTool(tool) => Hover::SelectionTool(tool),
@@ -515,6 +519,9 @@ impl App {
         // 切换到非网页文件后，按钮收起的动画过程中不响应点击。
         if l.browser.contains(x, y) && self.browser_page().is_some() {
             return Target::Browser;
+        }
+        if l.run_file.contains(x, y) && self.may_run_active_file() {
+            return Target::RunFile;
         }
         if l.terminal_return.contains(x, y) && self.editor.active().is_some_and(|doc| doc.terminal)
         {
@@ -1285,6 +1292,8 @@ pub(super) enum Target {
     Preview(winc_editor::PreviewMode),
     /// 标签栏右端「在浏览器中打开」。
     Browser,
+    /// 标签栏右端「运行当前文件」。
+    RunFile,
     /// Markdown 预览中的链接，参数为其在本帧 `links` 中的下标。
     MarkdownLink(usize),
     /// 链接地址补全列表的一行，参数为行号。
