@@ -450,16 +450,17 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         if let Some(span) = span {
                             let from = laid.starts[i] + span.start;
                             let to = from + span.advances.len();
-                            let mut mark = |a: usize, b: usize, color: Color| {
+                            let mut mark = |a: usize, b: usize, color: Color, point: bool| {
                                 let (a, b) = (a.max(from), b.min(to));
-                                if a >= b {
+                                if a > b || (a == b && !point) {
                                     return;
                                 }
                                 let (a, b) = (a - from, b - from);
                                 let x0: f32 = span.advances[..a].iter().sum();
                                 let x1: f32 = x0 + span.advances[a..b].iter().sum::<f32>();
                                 let (y0, h) = line_box(top + baseline, font.size);
-                                let r = Rect::new(left + x + x0, y0, x1 - x0, h);
+                                let width = if point { 2.0 } else { x1 - x0 };
+                                let r = Rect::new(left + x + x0, y0, width, h);
                                 frame.rect_clipped(r, 2.0, color, area);
                             };
                             if let Some((search, current)) = matches {
@@ -469,11 +470,11 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                     } else {
                                         p.search_match
                                     };
-                                    mark(a, b, color);
+                                    mark(a, b, color, a == b);
                                 }
                             }
                             if let Some((a, b)) = selection {
-                                mark(a, b, p.selection);
+                                mark(a, b, p.selection, false);
                             }
                             let start = laid.ranges.get(i).map_or(0, |r| r.start);
                             let local = |s: usize| span.chars_before(text, s.saturating_sub(start));
@@ -484,19 +485,24 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                 let chars = |b: usize| rope.byte_to_char(b.min(rope.len_bytes()));
                                 let byte = |c: usize| rope.char_to_byte(c.min(rope.len_chars()));
                                 let (c0, c1) = (chars(start + first), chars(start + last));
-                                for &(a, b) in search.matches_in(c0, c1.max(c0 + 1)) {
+                                for &(a, b) in search.matches_in(c0, c1) {
                                     let color = if current == Some((a, b)) {
                                         p.search_current
                                     } else {
                                         p.search_match
                                     };
-                                    mark(from + local(byte(a)), from + local(byte(b)), color);
+                                    mark(
+                                        from + local(byte(a)),
+                                        from + local(byte(b)),
+                                        color,
+                                        a == b,
+                                    );
                                 }
                             }
                             if let Some((a, b)) = live_selection
                                 && span.source.is_some()
                             {
-                                mark(from + local(a), from + local(b), p.selection);
+                                mark(from + local(a), from + local(b), p.selection, false);
                             }
                         }
                         frame.text(
@@ -637,6 +643,18 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         });
         for (s, scroller) in block.scrolls.iter().enumerate() {
             bars.push((i, s, fixed(&scroller.rect), laid.hscroll_of(i, s)));
+        }
+    }
+    if let Some((search, current)) = matches {
+        let end = (laid.chars, laid.chars);
+        if search.matches_in(end.0, end.1).contains(&end) && laid.has_trailing_empty_line() {
+            let color = if current == Some(end) {
+                p.search_current
+            } else {
+                p.search_match
+            };
+            let rect = Rect::new(left, origin_y + laid.height, 2.0, app.fonts.line_height);
+            frame.rect_clipped(rect, 2.0, color, area);
         }
     }
     // 显示滚动条的表格：鼠标所在的表格，其次是最近一次横向滚动的表格。
