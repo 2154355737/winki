@@ -138,8 +138,19 @@ fn draw_section_body(
     };
     let rows = visible_rows(scroll.rows[RIGHT], parts.body.h, app.fonts.line_height);
     let mut edit = edit_state(app, &view, new_lines(&view, rows));
-    // 查找的匹配是按各段接成的快照算的位置，不在这一段的文字里标；当前匹配是这一段的选区。
-    edit.searched = None;
+    if app.layout.search.h > 0.0 {
+        edit.searched = app.combined_search_start(section);
+        if let Some((side, base)) = edit.searched
+            && let Some(selection) = view.read_selection
+            && selection.side == side
+            && app.bars.search.current_match()
+                == Some((base + selection.range.0, base + selection.range.1))
+        {
+            edit.read = None;
+        }
+    } else {
+        edit.searched = None;
+    }
     let id = app.editor.documents[index].id;
     let key = app
         .combined_tab()

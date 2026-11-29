@@ -975,6 +975,9 @@ impl App {
 
     /// 把 `query` 设为查找条的查找内容：查找条与 Vim 层的查找是同一份查找状态。
     fn vim_set_highlight(&mut self, query: &Query) {
+        self.bars
+            .search
+            .set_include_empty_matches(self.bars.find.open);
         self.bars.search.query.clone_from(&query.regex);
         self.bars.search.regex = true;
         self.bars.search.case_sensitive = !query.ignore_case;

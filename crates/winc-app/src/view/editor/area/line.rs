@@ -278,6 +278,9 @@ impl Screen<'_> {
                 line_start + shown.end
             };
             for &(start, end) in app.bars.search.matches_in(line_start + shown.start, to) {
+                if start == end && start > line_start + shown.end {
+                    continue;
+                }
                 let color = if current == Some((start, end)) {
                     p.search_current
                 } else {

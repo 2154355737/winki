@@ -10,6 +10,7 @@ mod blame;
 mod code_fold;
 pub(super) mod combined;
 mod files;
+mod find;
 mod split;
 mod sticky;
 
@@ -502,8 +503,8 @@ struct EditState {
     read_caret: Option<(usize, (usize, usize))>,
     /// Vim 模式的光标：（所在侧，（行，列），形状）；有时该侧不画竖线光标。
     modal: Option<(usize, (usize, usize), CaretShape)>,
-    /// 查找条打开时需要标出匹配的一侧（`LEFT` 或 `RIGHT`）；无需标出时为 `None`。
-    searched: Option<usize>,
+    /// 查找的一侧及该侧文字在查找文本中的起点。
+    searched: Option<(usize, usize)>,
 }
 
 /// 读取右侧对应文档的光标和选区；多光标只取右侧文档第 `lines` 行（左闭右开）内的部分。
@@ -539,7 +540,7 @@ fn edit_state(app: &App, view: &DiffView, lines: Range<usize>) -> EditState {
             read,
             read_caret,
             modal: modal.map(|(side, pos, shape)| (side, at(side, pos), shape)),
-            searched: snapshot,
+            searched: snapshot.map(|side| (side, 0)),
             ..EditState::default()
         };
     };
@@ -580,7 +581,7 @@ fn edit_state(app: &App, view: &DiffView, lines: Range<usize>) -> EditState {
         read_caret,
         modal,
         searched: (app.layout.search.h > 0.0 && app.bars.search.document() == Some(source.id))
-            .then_some(RIGHT),
+            .then_some((RIGHT, 0)),
     }
 }
 
@@ -1017,27 +1018,23 @@ fn draw_body(
 
         // 单栏布局中未改动的行只按右侧绘制一次；查找左侧时按左侧行号换算字符偏移。
         let search_start = match edit.searched {
-            Some(searched) if searched == side => Some(text_side.text.line_to_char(line)),
-            Some(LEFT) => old_line.map(|line| view.old.text.line_to_char(line)),
+            Some((searched, base)) if searched == side => Some(base + line_start),
+            Some((LEFT, base)) => old_line.map(|line| base + view.old.text.line_to_char(line)),
             _ => None,
         };
         if let Some(start) = search_start {
             let end = start + chars.len();
-            let current = app.bars.search.current_match();
-            for &(from, to) in app.bars.search.matches_in(start, end.max(start + 1)) {
-                let (a, b) = (from.max(start) - start, to.min(end).max(from) - start);
-                if b <= range.start || a >= range.end {
+            for &(from, to) in app.bars.search.matches_in(start, end) {
+                let (a, b) = (from.max(start) - start, to.min(end) - start);
+                let visible = range.contains(&a)
+                    || (a < range.start && b > range.start)
+                    || (from == to && last && a == range.end);
+                if !visible {
                     continue;
                 }
                 let x0 = origin_x + at(a) * app.metrics.cell;
                 let x1 = origin_x + at(b) * app.metrics.cell;
-                let color = if current == Some((from, to)) {
-                    p.search_current
-                } else {
-                    p.search_match
-                };
-                let rect = Rect::new(x0, y + 1.0, (x1 - x0).max(2.0), lh - 2.0);
-                frame.rect_clipped(rect, 3.0, color, pane.text);
+                find::mark(app, frame, (from, to), (x0, x1, y), pane.text);
             }
         }
 
@@ -1187,6 +1184,8 @@ fn draw_body(
             caret_bar(app, frame, x, y, pane.text);
         }
     }
+
+    find::mark_empty_last_line(app, frame, view, parts, edit.searched, (scroll.x, ends));
 
     // 只读一侧的光标位于文件末尾换行符之后的空行时，绘制在最后一行下方。
     if let Some((side, (line, _))) = read_caret

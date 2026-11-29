@@ -1102,6 +1102,33 @@ fn lines_read_up_to_the_right_edge_keep_the_highlight_state() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn zero_width_find_advances_after_replace_and_selects_carets() {
+    let dir = sample_folder("zero-width-find");
+    let path = dir.join("anchors.txt");
+    std::fs::write(&path, "test\n1231\nsafas").unwrap();
+    let mut app = app_with(&path, false);
+    app.open_search(true);
+    app.bars.search.query = "$".into();
+    app.bars.search.regex = true;
+    app.bars.search.replacement = "!".into();
+    app.search_changed();
+    assert_eq!(app.bars.search.current, Some(0));
+    app.find_next(false);
+    assert_eq!(app.bars.search.current, Some(1));
+    app.find_next(true);
+    assert_eq!(app.bars.search.current, Some(0));
+
+    app.replace_current();
+    assert_eq!(app.bars.search.current, Some(1));
+    assert!(app.select_all_matches());
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.text().substring(0, 100), "test!\n1231\nsafas");
+    let (points, _) = doc.selections();
+    assert_eq!(points, [5, 10, 16].map(winc_core::Selection::point));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 不换行时每行只显示前 `MAX_LINE_CHARS` 个字符。查找跳到其后的匹配时展开该行并横向滚动到
 /// 匹配处；开启自动换行后匹配同样可见。
 #[test]

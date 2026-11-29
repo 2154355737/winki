@@ -1435,21 +1435,20 @@ impl App {
 
     /// 在每帧绘制之前推进搜索：继续搜索一个时间片；等待中的跳转已有结果时执行跳转，并按
     /// 搜索结果过滤行。
-    fn advance_search(&mut self) {
+    pub(in crate::app) fn advance_search(&mut self) {
         // 查找条关闭时也可能有等待中的跳转：⌘G、F3 在大文件中一个时间片内没有搜到下一处；
         // Vim 层的查找在查找条关闭时同样高亮匹配。
         let searching =
             self.bars.find.open || self.bars.find.pending_jump.is_some() || self.vim_highlights();
         if searching && let Some((id, _)) = self.update_diff_find() {
-            // 记录的跳转只对当时的文档有效，切换标签后作废。
-            match self.bars.find.pending_jump {
-                Some((pending, pos, backwards)) if pending == id => {
-                    self.jump_to_match(pos, backwards);
-                }
-                Some(_) => self.bars.find.pending_jump = None,
-                None => {}
-            }
+            self.advance_find_jump(id);
             self.apply_line_filter();
+            self.follow_find_viewport();
+            return;
+        }
+        if searching && self.advance_editable_diff_find() {
+            self.apply_line_filter();
+            self.follow_find_viewport();
             return;
         }
         // 焦点在预览上时查找预览的文字。
@@ -1463,19 +1462,15 @@ impl App {
             Some(doc) if searching => {
                 self.bars.search.update(doc);
 
-                // 记录的跳转只对当时的文档有效，切换标签后作废。
-                match self.bars.find.pending_jump {
-                    Some((id, pos, backwards)) if id == doc.id => {
-                        self.jump_to_match(pos, backwards);
-                    }
-                    Some(_) => self.bars.find.pending_jump = None,
-                    None => {}
-                }
+                self.advance_find_jump(doc.id);
             }
             // 标签全部关闭时，等待中的跳转作废；否则会一直按「尚未搜完」处理，每帧都继续绘制。
             None => self.bars.find.pending_jump = None,
             Some(_) => {}
         }
         self.apply_line_filter();
+        if searching {
+            self.follow_find_viewport();
+        }
     }
 }

@@ -75,15 +75,15 @@ fn draw_search_bar(
     );
 
     let query = &search.query;
-    let matches = search.matches().len();
-    // 截断了，或有行因正则回溯过多而放弃查找：计数是下限。
-    let incomplete = search.is_truncated() || search.gave_up();
+    let matches = search.total_matches();
+    // 正则回溯超出上限时，计数是下限。
+    let incomplete = search.gave_up();
     let total = if incomplete {
         format!("{matches}+")
     } else {
         matches.to_string()
     };
-    let searching = !search.is_complete();
+    let searching = !search.is_counted();
     let count = match (matches, search.current) {
         (0, _) if query.is_empty() => String::new(),
         _ if search.error().is_some() => t!("workspace-find-regex-invalid").to_owned(),
