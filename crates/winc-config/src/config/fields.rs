@@ -971,6 +971,7 @@ pub(super) fn is_moved(name: &str, key: &str) -> bool {
 /// `remote` 一节。
 const REMOTE: &[Field] = &[
     bool_field!("enabled", remote_enabled),
+    bool_field!("rememberPasswords", remote_remember_passwords),
     Field {
         key: "localFolders",
         read: |config, value, name, problems| {

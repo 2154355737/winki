@@ -502,9 +502,10 @@ pub fn commit_selection_menu(any_exists: bool) -> Vec<MenuEntry> {
 /// 在文件树中显示，匹配行是复制这一行的文字；最后是替换（`replace`：替换输入展开着）和从结果中
 /// 移除。
 ///
-/// `file` 表示右键点着的是目录或文件行，`dir` 表示是目录行（以树形显示时）。结果都来自打开的
-/// 目录，因此相对路径、在文件树中显示总是可用。
-pub fn search_result_menu(file: bool, dir: bool, replace: bool) -> Vec<MenuEntry> {
+/// `row` 是（`file`，`dir`，`named`）：`file` 表示右键点着的是目录或文件行，`dir` 表示是目录行
+/// （以树形显示时），`named` 表示这一行有路径（未命名文档的文件行没有，不列出与路径有关的项）。
+/// 有路径的结果都来自打开的文件，相对路径、在文件树中显示总是可用。
+pub fn search_result_menu((file, dir, named): (bool, bool, bool), replace: bool) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
 
@@ -512,18 +513,18 @@ pub fn search_result_menu(file: bool, dir: bool, replace: bool) -> Vec<MenuEntry
     if !dir {
         menu.extend([Item(OpenFiles, true), Separator]);
     }
-    if file {
-        menu.extend([
+    match (file, named) {
+        (true, true) => menu.extend([
             Item(CopyPath, true),
             Item(CopyRelativePath, true),
             Item(CopyFileName, true),
             Separator,
             Item(RevealInTree, true),
-        ]);
-    } else {
-        menu.push(Item(Copy, true));
+            Separator,
+        ]),
+        (true, false) => {}
+        (false, _) => menu.extend([Item(Copy, true), Separator]),
     }
-    menu.push(Separator);
     if replace {
         menu.push(Item(ReplaceResult(file), true));
     }

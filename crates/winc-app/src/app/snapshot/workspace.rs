@@ -18,6 +18,7 @@ pub(super) mod recent;
 pub(super) mod search;
 mod search_dialog;
 mod search_no_folder;
+mod search_open;
 mod search_tree;
 pub(super) mod selection;
 pub(super) mod session;

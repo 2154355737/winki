@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use cpui_render::Rect;
 use winc_core::text::line_slice;
 use winc_editor::{
-    Document, LineMatch, ProjectSearch, Query, ReplacePreview, replace_in_document, replace_in_file,
+    LineMatch, ProjectSearch, Query, ReplacePreview, replace_in_document, replace_in_file,
+    untitled_id,
 };
 use winc_i18n::t;
 
@@ -21,6 +22,7 @@ use crate::app::animation::Presence;
 use crate::app::input::context_menu::MenuCommand;
 use crate::layout::{PanelButton, PanelParts, PanelTool, RowAction, SidebarView};
 
+mod open;
 mod tree;
 
 pub(crate) use tree::{ResultLayout, ResultTree};
@@ -140,6 +142,8 @@ pub struct GlobalSearch {
     pub regex: bool,
     /// 是否也搜索被忽略的文件。
     pub include_ignored: bool,
+    /// 是否只在打开的文件（包括未命名的文档）中搜索，见 `App::open_search_documents`。
+    pub open_only: bool,
     /// 查找、替换输入框的文字折成的行数。
     pub field_lines: (usize, usize),
     /// 输入框高度的过渡：开始时查找、替换输入框的高度和时钟；不在过渡时为 `None`。
@@ -560,7 +564,13 @@ impl App {
         };
 
         (self.panels.global.engine).set_extra_folders(self.extra_folders());
-        self.panels.global.engine.start(&root, &query, dirty, wake);
+        if self.panels.global.open_only {
+            let (files, untitled) = self.open_search_documents();
+            let engine = &mut self.panels.global.engine;
+            engine.start_in_open(&root, &query, files, untitled, wake);
+        } else {
+            self.panels.global.engine.start(&root, &query, dirty, wake);
+        }
         self.panels.global.scroll = 0.0;
         self.panels.global.selected = None;
         self.panels.global.rebuild_rows();
@@ -706,6 +716,10 @@ impl App {
                 g.include_ignored = !g.include_ignored;
                 self.global_changed(true);
             }
+            PanelButton::OpenOnly => {
+                g.open_only = !g.open_only;
+                self.global_changed(true);
+            }
             PanelButton::Details => {
                 g.details_open = !g.details_open;
 
@@ -831,6 +845,8 @@ impl App {
                         .map_err(str::to_owned);
                     tally.add(&file.path, result, true);
                 }
+                // 已经关闭的未命名文档没有可以替换的内容。
+                None if untitled_id(&file.path).is_some() => {}
                 None => closed.push(file),
             }
         }
@@ -935,37 +951,6 @@ impl App {
         }
     }
 
-    /// 返回路径为 `path` 的已打开文档；尚未读取的不算，它的内容以磁盘为准。
-    fn document_at(&mut self, path: &Path) -> Option<&mut Document> {
-        self.editor
-            .documents
-            .iter_mut()
-            .find(|d| d.path.as_deref() == Some(path) && !d.is_pending())
-    }
-
-    /// 返回有未保存修改的文档的路径和当前内容（rope 共享持有，不复制），项目搜索据此按内存中的
-    /// 内容搜索这些文件。
-    ///
-    /// 未命名的文档不在其中。
-    pub(in crate::app) fn dirty_ropes(&self) -> Vec<(PathBuf, ropey::Rope)> {
-        self.editor
-            .documents
-            .iter()
-            .filter(|d| d.is_dirty())
-            .filter_map(|d| Some((d.path.clone()?, d.text().rope()?.clone())))
-            .collect()
-    }
-
-    /// 返回路径为 `path`、有未保存修改的文档的当前内容；没有这样的文档时返回 `None`。
-    pub(in crate::app) fn dirty_rope(&self, path: &Path) -> Option<ropey::Rope> {
-        self.editor
-            .documents
-            .iter()
-            .find(|d| d.path.as_deref() == Some(path))
-            .filter(|d| d.is_dirty())
-            .and_then(|d| d.text().rope().cloned())
-    }
-
     /// 替换第 `index` 个结果行：目录行替换其中各个文件剩余的全部匹配，文件行替换该文件中剩余的
     /// 全部匹配，匹配行只替换这一处。
     fn replace_row(&mut self, index: usize) {
@@ -1006,6 +991,11 @@ impl App {
         m: Option<usize>,
     ) {
         if self.document_at(&path).is_none() {
+            // 已经关闭的未命名文档：没有可以替换的内容，移出结果。
+            if untitled_id(&path).is_some() {
+                self.panels.global.engine.remove_file(&path);
+                return;
+            }
             match m {
                 None => self.panels.global.engine.remove_file(&path),
                 Some(m) => self.panels.global.engine.remove_match(&path, m),
@@ -1033,7 +1023,7 @@ impl App {
         }
 
         // 只重新搜索这一个文件，避免结果列表被整个清空再重建。
-        let rope = self.dirty_rope(&path);
+        let rope = self.result_rope(&path);
         self.panels.global.engine.refresh_file(&path, rope.as_ref());
     }
 
@@ -1172,7 +1162,9 @@ impl App {
                 app.select(start + cols.start.min(len), end);
             }
         };
-        if keep {
+        if untitled_id(&path).is_some() {
+            self.open_untitled_result(&path, then);
+        } else if keep {
             self.open_path_then(&path, then);
         } else {
             self.preview_path_then(&path, then);
@@ -1433,13 +1425,13 @@ impl App {
 
     /// 返回文件 `path` 第 `line` 行（从 0 起）的文字，不带行尾；见 [`Self::copy_result_line`]。
     fn line_text(&self, path: &Path, line: usize) -> Option<String> {
-        let docs = &self.editor.documents;
-        if let Some(doc) = docs
-            .iter()
-            .find(|d| d.path.as_deref() == Some(path) && !d.is_pending())
-        {
+        if let Some(doc) = self.result_document(path) {
             let rope = doc.text().rope()?;
             return (line < rope.len_lines()).then(|| line_slice(rope, line).to_string());
+        }
+        // 未命名文档的键不是路径，不读磁盘。
+        if untitled_id(path).is_some() {
+            return None;
         }
         let bytes = winc_backend::fs::read(path).ok()?;
         let (text, _) = winc_editor::encoding::decode_unknown(&bytes);

@@ -69,6 +69,7 @@ impl App {
             Setting::GitCombinedDiff => self.config.git_combined_diff == Some(true),
             Setting::TerminalModule => self.terminal_enabled(),
             Setting::RemoteModule => self.remote_enabled(),
+            Setting::RemoteRememberPasswords => self.config.remote_remember_passwords == Some(true),
             Setting::ExplorerMenu => self.settings.integration.menu,
             Setting::FileAssociations => self.settings.integration.types,
             Setting::TerminalCursorBlinking => self.terminal_cursor_blinks(),
@@ -181,6 +182,12 @@ impl App {
             Setting::GitGenerateCommitMessage => self.config.git_generate_commit_message = Some(on),
             Setting::TerminalModule => self.config.terminal_enabled = Some(on),
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
+            Setting::RemoteRememberPasswords => {
+                self.config.remote_remember_passwords = Some(on);
+                if !on {
+                    crate::app::remote::passwords::forget_all();
+                }
+            }
             Setting::ExplorerMenu => {
                 crate::shell_integration::show_menu(on);
                 self.settings.integration = crate::shell_integration::read();

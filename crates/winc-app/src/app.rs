@@ -731,6 +731,8 @@ impl Hover {
                         | PanelButton::Case
                         | PanelButton::Word
                         | PanelButton::Regex
+                        | PanelButton::Ignored
+                        | PanelButton::OpenOnly
                         | PanelButton::ReplaceAll
                 )
                 | Hover::RowAction(..)
