@@ -21,6 +21,7 @@ mod resize;
 mod table;
 mod toolbar;
 mod viewer;
+mod vim_caret;
 
 use table::{draw_table_fades, draw_table_scrollbar, table_toolbar};
 
@@ -727,7 +728,15 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     // 也不占用输入法候选窗的位置。
     if let Some(((x, y, h), shape)) = live_point.filter(|_| app.focus == Focus::Editor) {
         let (x, y) = (left + x, area.y - scroll + y);
-        app.ime.cursor = Some(draw_live_caret(app, frame, (x, y, h), shape, area));
+        // Vim 模式的普通、可视模式（不在组字时）按模式绘制块状或横线光标。
+        let modal = (app.vim_caret()).filter(|_| app.preedit_at(Focus::Editor).is_empty());
+        let origin = (left, area.y - scroll);
+        let drawn =
+            modal.and_then(|(pos, modal)| vim_caret::draw(app, frame, origin, pos, modal, area));
+        app.ime.cursor = Some(match drawn {
+            Some(rect) => rect,
+            None => draw_live_caret(app, frame, (x, y, h), shape, area),
+        });
     }
     let missing: Vec<_> = wanted.iter().map(|(path, _)| path.clone()).collect();
     for (path, size) in wanted {

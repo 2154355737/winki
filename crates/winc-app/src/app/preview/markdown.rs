@@ -283,7 +283,7 @@ pub(crate) struct MarkdownPreview {
     live_drag: Option<((usize, usize), bool, Option<usize>)>,
     /// 可编辑的预览中 ↑↓ 移动的目标横坐标（相对内容左边）和移动后光标的位置（字符偏移）：
     /// 光标仍在该位置时继续按该横坐标移动，经过短行后仍能回到原来的列。
-    goal: Option<(f32, usize)>,
+    pub(in crate::app) goal: Option<(f32, usize)>,
     /// 可编辑的预览中按 End 移到折行处时光标的位置（字符偏移）和文档版本号。
     ///
     /// 折行处的原文位置同时是上一行的末尾和下一行的开头；光标仍在该位置、文字未修改时画在
