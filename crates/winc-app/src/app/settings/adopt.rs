@@ -52,6 +52,7 @@ impl App {
         let git = old.git_enabled != new.git_enabled;
         let git_program = old.git_path != new.git_path;
         let scan_depth = old.repository_scan_depth != new.repository_scan_depth;
+        let trust_all = old.git_trust_all_repositories != new.git_trust_all_repositories;
         let forget_credentials = old.git_remember_credentials != Some(false)
             && new.git_remember_credentials == Some(false);
         let title_bar = old.ui_native_title_bar != new.ui_native_title_bar;
@@ -116,6 +117,8 @@ impl App {
             self.git_program_changed();
         } else if scan_depth {
             self.git_scan_repositories();
+        } else if trust_all {
+            self.git_trust_all_changed();
         }
         if forget_credentials {
             crate::app::git::question::forget_credentials();

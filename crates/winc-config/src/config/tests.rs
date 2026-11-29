@@ -457,6 +457,7 @@ fn round_trips_through_json() {
         drop_folder: Some(FolderDrop::Add),
         find_in_files: Some(SearchStyle::Dialog),
         git_remember_credentials: Some(false),
+        git_trust_all_repositories: Some(true),
         system_proxy: Some(false),
         git_inline_blame: Some(false),
         git_commit_history: Some(true),
