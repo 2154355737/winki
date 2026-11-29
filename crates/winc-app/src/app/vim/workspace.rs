@@ -54,45 +54,84 @@ const TREE_KEYS: [(char, TreeAction); 5] = [
     ('/', TreeAction::FindInFolder),
 ];
 
-/// 焦点所在的位置是否为可以用 Vim 的按键移动的列表：文件树、搜索结果、大纲、改动列表。
-fn is_list(focus: Focus) -> bool {
-    matches!(
-        focus,
-        Focus::Tree | Focus::Results | Focus::Outline | Focus::CommitList
-    )
+/// Vim 模式下按方向键移动的位置：列表与只读的视图。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Listed {
+    /// 文件树。
+    Tree,
+    /// 搜索结果。
+    Results,
+    /// 大纲。
+    Outline,
+    /// 改动列表。
+    Changes,
+    /// Git 日志与文件历史：在标签页中或 Git 面板中。
+    Log,
+    /// 编辑区中不显示文字、Vim 层不处理的视图：只读的预览、PDF、表格、十六进制视图等。只上下
+    /// 移动和翻页。
+    View,
 }
 
 impl App {
-    /// Vim 模式下把列表中的按键 `key` 换成对应的方向键并交给列表处理，返回按键是否已处理。
+    /// 返回焦点所在、可以用 Vim 的按键移动的位置；不是这类位置时返回 `None`。
+    fn vim_listed(&self) -> Option<Listed> {
+        match self.focus {
+            Focus::Tree => Some(Listed::Tree),
+            Focus::Results => Some(Listed::Results),
+            Focus::Outline => Some(Listed::Outline),
+            Focus::CommitList => Some(Listed::Changes),
+            Focus::GitPanel if self.log_active() => Some(Listed::Log),
+            Focus::Editor if self.log_active() && !self.git.panel.docked => Some(Listed::Log),
+            Focus::Editor
+                if self
+                    .editor
+                    .active()
+                    .is_some_and(|doc| !doc.shows_text() && !doc.terminal)
+                    && !self.vim_applies()
+                    && !self.diff_active()
+                    && !self.combined_active() =>
+            {
+                Some(Listed::View)
+            }
+            _ => None,
+        }
+    }
+
+    /// Vim 模式下把列表或只读视图中的按键 `key` 换成对应的方向键并交给原有的处理，返回按键
+    /// 是否已处理。
     ///
-    /// `j` `k` 上下移动，`gg` `G` 到首尾，`h` `l` 收起展开，`o` 打开；`Ctrl-W` 之后的 `h` `l`
-    /// `j` `k` `w` 移动焦点。文件树中另有文件操作（见 [`TREE_KEYS`]）。其余的按键不处理。
+    /// `j` `k` 上下移动，`gg` `G` 到首尾，`Ctrl-D` `Ctrl-U` `Ctrl-F` `Ctrl-B` 翻页；列表中另有
+    /// `h` `l` 收起展开、`o` 打开，文件树中另有文件操作（见 [`TREE_KEYS`]）。`Ctrl-W` 之后的
+    /// `h` `l` `j` `k` `w` 移动焦点。其余的按键不处理。
     pub(in crate::app) fn vim_list_key(&mut self, key: &Key, base: &str) -> bool {
-        let (focus, modifiers) = (self.focus, self.pointer.modifiers);
+        let modifiers = self.pointer.modifiers;
+        let listed = self.vim_listed();
         let mac = cfg!(target_os = "macos");
-        let ctrl_w = winc_vim::Key::ctrl('w');
-        let takes_ctrl_w = super::claims(ctrl_w, mac, &self.config.vim_handle_keys);
+        let handle = &self.config.vim_handle_keys;
+        let claims = |c: char| super::claims(winc_vim::Key::ctrl(c), mac, handle);
         let Some(state) = &mut self.vim else {
             return false;
         };
         let prefix = state.list_prefix.take();
-        if !is_list(focus) || modifiers.super_key() || modifiers.alt_key() {
+        let Some(listed) = listed.filter(|_| !modifiers.super_key() && !modifiers.alt_key()) else {
             return false;
-        }
+        };
         let Key::Character(text) = key else {
             return false;
         };
         let typed = text.chars().next().unwrap_or(' ');
-        if focus == Focus::Tree
+        let ctrl = modifiers.control_key();
+        if listed == Listed::Tree
             && prefix.is_none()
-            && !modifiers.control_key()
+            && !ctrl
             && let Some(&(_, action)) = TREE_KEYS.iter().find(|(key, _)| *key == typed)
         {
             self.vim_tree_action(action);
             return true;
         }
-        let named = match (prefix, modifiers.control_key(), typed) {
-            (Some('w'), _, _) => {
+        let list = listed != Listed::View;
+        let named = match (prefix, ctrl, base) {
+            (Some('w'), ..) => {
                 let focusing = match base {
                     "h" => Some(Focusing::Left),
                     "l" => Some(Focusing::Right),
@@ -106,32 +145,48 @@ impl App {
                 }
                 return true;
             }
-            // `Ctrl-W` 的归属与编辑区相同。
-            (_, true, _) if base == "w" && takes_ctrl_w => {
+            // `Ctrl` 键的归属与编辑区相同。
+            (_, true, "w") if claims('w') => {
                 state.list_prefix = Some('w');
                 return true;
             }
+            (None, true, "d") if claims('d') => NamedKey::PageDown,
+            (None, true, "f") if claims('f') => NamedKey::PageDown,
+            (None, true, "u") if claims('u') => NamedKey::PageUp,
+            (None, true, "b") if claims('b') => NamedKey::PageUp,
             (_, true, _) => return false,
-            (Some('g'), _, 'g') => NamedKey::Home,
-            (Some('g'), _, _) => return true,
-            (None, _, 'g') => {
+            (Some('g'), _, _) if typed == 'g' => NamedKey::Home,
+            (Some('g'), ..) => return true,
+            (None, ..) if typed == 'g' => {
                 state.list_prefix = Some('g');
                 return true;
             }
-            (None, _, 'j') => NamedKey::ArrowDown,
-            (None, _, 'k') => NamedKey::ArrowUp,
-            (None, _, 'h') => NamedKey::ArrowLeft,
-            (None, _, 'l') => NamedKey::ArrowRight,
-            (None, _, 'G') => NamedKey::End,
-            (None, _, 'o') => NamedKey::Enter,
+            (None, ..) => match typed {
+                'j' => NamedKey::ArrowDown,
+                'k' => NamedKey::ArrowUp,
+                'G' => NamedKey::End,
+                'h' if list => NamedKey::ArrowLeft,
+                'l' if list => NamedKey::ArrowRight,
+                'o' if list => NamedKey::Enter,
+                _ => return false,
+            },
             _ => return false,
         };
         let key = Key::Named(named);
-        match focus {
-            Focus::Tree => self.on_key_tree(&key),
-            Focus::Results => self.results_key(&key),
-            Focus::Outline => self.outline_key(&key),
-            _ => self.commit_list_key(&key),
+        match listed {
+            Listed::Tree => self.on_key_tree(&key),
+            Listed::Results => self.results_key(&key),
+            Listed::Outline => self.outline_key(&key),
+            Listed::Changes => self.commit_list_key(&key),
+            Listed::Log => self.log_key(&key),
+            Listed::View => {
+                let event = crate::app::input::keyboard::EditorKey {
+                    key: &key,
+                    text: None,
+                    repeat: false,
+                };
+                self.on_key_editor(&event, false);
+            }
         }
         self.request_redraw();
         true
@@ -425,6 +480,7 @@ fn help_text() -> String {
     let lists = [
         ("j k", t!("editor-vim-help-list-move")),
         ("gg G", t!("editor-vim-help-list-ends")),
+        ("<C-d> <C-u>", t!("editor-vim-help-list-page")),
         ("h l", t!("editor-vim-help-list-fold")),
         ("o <CR>", t!("editor-vim-help-list-open")),
         ("<C-w>{hjklw}", t!("editor-vim-help-list-focus")),

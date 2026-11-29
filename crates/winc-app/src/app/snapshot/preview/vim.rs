@@ -91,6 +91,33 @@ fn scrolling_commands_scroll_the_preview() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 只读的预览不进入模态：`j` `k` `Ctrl-D` `G` `gg` 滚动预览，按键不输入文字。
+#[test]
+fn read_only_previews_scroll_with_vim_keys() {
+    let text: String = (0..120).map(|i| format!("paragraph {i}\n\n")).collect();
+    let (mut app, dir) = vim_preview("md-vim-read", &text);
+    app.toggle_read_only();
+    settle(&mut app);
+    assert!(!app.markdown_live());
+    let key = |c: &str| winit::keyboard::Key::Character(c.into());
+    assert!(app.vim_list_key(&key("j"), "j"));
+    let step = app.preview.markdown.scroll();
+    assert!(step > 0.0);
+    app.pointer.modifiers = winit::keyboard::ModifiersState::CONTROL;
+    assert!(app.vim_list_key(&key("d"), "d"));
+    app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
+    settle(&mut app);
+    assert!(app.preview.markdown.scroll() > step);
+    assert!(app.vim_list_key(&key("G"), "G"));
+    settle(&mut app);
+    assert!((app.preview.markdown.scroll() - app.preview.markdown.max_scroll()).abs() < 1.0);
+    assert!(app.vim_list_key(&key("g"), "g") && app.vim_list_key(&key("g"), "g"));
+    settle(&mut app);
+    assert_eq!(app.preview.markdown.scroll(), 0.0);
+    assert_eq!(doc_text(&app), text);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 截取预览中 Vim 模式的块状光标和可视模式的选区。
 #[test]
 #[ignore = "截图，手动运行"]

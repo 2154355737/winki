@@ -40,13 +40,13 @@ fn the_file_tree_creates_renames_and_deletes_with_netrw_keys() {
             .is_some_and(|(path, _)| path.ends_with("vim.txt"))
     );
 
-    // `/` 在选中的目录中查找；按住 `Ctrl` 时不作为文件操作。
+    // `/` 在选中的目录中查找；`Ctrl-D` 是翻页，不作为文件操作。
     select(&mut app, "vim.txt");
     assert!(app.vim_list_key(&key("/"), "/"));
     assert_ne!(app.focus, Focus::Tree);
     select(&mut app, "vim.txt");
     app.pointer.modifiers = ModifiersState::CONTROL;
-    assert!(!app.vim_list_key(&key("d"), "d"));
+    assert!(app.vim_list_key(&key("d"), "d"));
     assert!(app.panels.name_input.is_none());
     app.pointer.modifiers = ModifiersState::empty();
 

@@ -112,6 +112,24 @@ fn log_lists_commits_with_their_graph_and_opens_a_files_diff() {
     app.log_key(&Key::Named(NamedKey::ArrowDown));
     assert_eq!(view(&app).unwrap().2, Some(selected.unwrap() + 1));
     app.log_key(&Key::Named(NamedKey::ArrowUp));
+
+    // Vim 模式下 `j` `k` `G` `gg` 在日志中移动。
+    app.config.vim_enabled = Some(true);
+    app.vim_apply_config();
+    app.focus = crate::app::Focus::Editor;
+    let vim = |app: &mut App, typed: &str| app.vim_list_key(&Key::Character(typed.into()), typed);
+    assert!(vim(&mut app, "j"));
+    assert_eq!(view(&app).unwrap().2, Some(selected.unwrap() + 1));
+    assert!(vim(&mut app, "G"));
+    assert_eq!(view(&app).unwrap().2, Some(count - 1));
+    assert!(vim(&mut app, "g") && vim(&mut app, "g"));
+    assert_eq!(view(&app).unwrap().2, Some(0));
+    app.config.vim_enabled = Some(false);
+    app.vim_apply_config();
+    app.log_key(&Key::Named(NamedKey::Home));
+    for _ in 0..selected.unwrap() {
+        app.log_key(&Key::Named(NamedKey::ArrowDown));
+    }
     paint(&mut app);
     app.press_log(LogTarget::File(0));
     let doc = app.editor.active().unwrap();
