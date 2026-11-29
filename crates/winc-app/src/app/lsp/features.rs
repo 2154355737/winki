@@ -1,0 +1,207 @@
+//! 文档请求的排队、取消和版本校验。
+
+use std::time::Duration;
+
+use winc_lsp::{InteractiveResponse, PositionEncoding, Request, RequestError, RequestId, Response};
+
+use super::*;
+
+/// 交互请求的时限（秒，2）。
+///
+/// 给正在索引的服务器留出应答时间，同时限制等待回退操作的时长。
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// 可以由新查询替换的请求类别。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Lane {
+    /// 格式化文档或选区。
+    Format,
+    /// 光标处可用的代码操作。
+    Actions,
+    /// 延迟解析单项操作。
+    ResolveAction,
+}
+
+/// 收到应答后要执行的操作。
+pub(super) enum Feature {
+    /// 应用格式化结果。
+    Format,
+    /// 光标处可用的代码操作。
+    Actions,
+    /// 延迟解析单项操作。
+    ResolveAction,
+}
+
+impl Feature {
+    /// 返回用于取消同类请求的类别。
+    fn lane(&self) -> Lane {
+        match self {
+            Self::Format => Lane::Format,
+            Self::Actions => Lane::Actions,
+            Self::ResolveAction => Lane::ResolveAction,
+        }
+    }
+}
+
+/// 一次待处理的查询及其对应的编辑器状态。
+pub(super) struct Pending {
+    /// 服务器分配空间内的请求编号。
+    pub(super) id: RequestId,
+    /// 发起查询的文档。
+    pub(super) doc: DocumentId,
+    /// 发起查询时的文本版本。
+    pub(super) revision: u64,
+    /// 发起查询时的选区。
+    pub(super) selection: winc_core::Selection,
+    /// 查询所用的位置编码。
+    pub(super) encoding: PositionEncoding,
+    /// 应答对应的操作。
+    pub(super) feature: Feature,
+}
+
+impl App {
+    /// 取消此窗口内该类仍未结束的查询。
+    pub(super) fn cancel_lsp(&mut self, lane: Lane) {
+        for server in self.lsp.servers.values_mut() {
+            if let (Some(pending), Some(client)) = (server.requests.remove(&lane), &server.client) {
+                client.cancel(pending.id);
+            }
+        }
+    }
+
+    /// 清除已分离文档的查询缓存和当前可见界面。
+    pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
+        if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
+            self.lsp.actions = Default::default();
+        }
+    }
+
+    /// 推进已经启用的语言功能的防抖计时。
+    pub(in crate::app) fn lsp_feature_tick(
+        &mut self,
+        now: std::time::Instant,
+    ) -> Option<std::time::Instant> {
+        let caps = self.lsp_caps()?;
+        let actions = caps.interactive.code_actions;
+        actions.then(|| self.lsp_action_tick(now)).flatten()
+    }
+
+    /// 返回当前文档实际关联的已就绪服务器能力。
+    pub(super) fn lsp_caps(&self) -> Option<&Capabilities> {
+        if self.lsp.running == 0 {
+            return None;
+        }
+        let doc = self.editor.active().filter(|doc| doc.lsp_attached())?;
+        let key = self.lsp.key(doc.id)?;
+        let server = self
+            .lsp
+            .servers
+            .get(key)
+            .filter(|server| !server.stopping)?;
+        server.documents.get(&doc.id)?;
+        server.caps.as_ref()
+    }
+
+    /// 按当前文档的状态构造请求，发送前同步已捕获的修改。
+    pub(super) fn request_lsp(
+        &mut self,
+        feature: Feature,
+        make: impl FnOnce(&Document, &Capabilities) -> Option<Request>,
+    ) -> bool {
+        let Some(doc) = self.editor.active_mut().filter(|doc| doc.lsp_attached()) else {
+            return false;
+        };
+        let Some(key) = self
+            .lsp
+            .probes
+            .get(&doc.id)
+            .and_then(|probe| probe.server.as_ref().ok())
+        else {
+            return false;
+        };
+        let Some(server) = self
+            .lsp
+            .servers
+            .get_mut(key)
+            .filter(|server| !server.stopping)
+        else {
+            return false;
+        };
+        let (Some(caps), Some(client), Some(sent)) = (
+            server.caps.as_ref(),
+            server.client.as_mut(),
+            server.documents.get_mut(&doc.id),
+        ) else {
+            return false;
+        };
+        let lane = feature.lane();
+        if let Some(old) = server.requests.remove(&lane) {
+            client.cancel(old.id);
+        }
+        let Some(request) = make(doc, caps) else {
+            return false;
+        };
+        if sent.revision != doc.revision {
+            send_changes(client, doc, sent);
+        }
+        let Some(id) = client.request(sent.uri.clone(), doc.revision, request, REQUEST_TIMEOUT)
+        else {
+            return false;
+        };
+        server.requests.insert(
+            lane,
+            Pending {
+                id,
+                doc: doc.id,
+                revision: doc.revision,
+                selection: doc.selection,
+                encoding: caps.encoding,
+                feature,
+            },
+        );
+        true
+    }
+
+    /// 只处理当前可见文档上仍与查询匹配的应答。
+    pub(super) fn lsp_response(
+        &mut self,
+        wake: u64,
+        pending: Pending,
+        result: Result<Response, RequestError>,
+    ) {
+        if !self.editor.active().is_some_and(|doc| {
+            doc.id == pending.doc
+                && doc.revision == pending.revision
+                && doc.selection == pending.selection
+        }) {
+            return;
+        }
+        match pending.feature {
+            Feature::Actions => {
+                let actions = match result {
+                    Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => actions,
+                    _ => Vec::new(),
+                };
+                self.lsp_actions_result(wake, actions);
+            }
+            Feature::ResolveAction => {
+                if let Ok(Response::Interactive(InteractiveResponse::ResolvedAction(action))) =
+                    result
+                {
+                    self.apply_lsp_action(wake, *action);
+                } else {
+                    self.hint_at_name(t!("lsp-edit-failed"));
+                }
+            }
+
+            Feature::Format => {
+                if let Ok(Response::Interactive(InteractiveResponse::Format(edits))) = result
+                    && self.lsp_format_result(pending.encoding, edits).is_some()
+                {
+                    return;
+                }
+                self.hint_at_name(t!("lsp-format-failed"));
+            }
+        }
+    }
+}

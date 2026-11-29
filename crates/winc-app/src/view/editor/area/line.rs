@@ -36,6 +36,7 @@ impl Screen<'_> {
             long_hits,
             http_hits,
             lsp_hits,
+            lsp_actions,
             ime_cursor,
             caret,
         } = scratch;
@@ -144,7 +145,13 @@ impl Screen<'_> {
         self.draw_change_marks(frame, &row);
         self.draw_blame(frame, &row);
         if line_numbers {
-            self.draw_bookmark(frame, &row);
+            if self.doc.lsp_attached()
+                && self.app.lsp_action_line() == Some((self.doc.id, row.line))
+            {
+                *lsp_actions = Some(self.draw_quick_fix(frame, &row));
+            } else {
+                self.draw_bookmark(frame, &row);
+            }
             self.draw_http_run(frame, &row, http_hits);
             self.draw_fold_arrow(frame, &row);
         }
@@ -784,9 +791,11 @@ impl Screen<'_> {
                 ));
             });
         }
+        // 灯泡占用同一位置，该行有可用操作时只显示灯泡。
         if let Some((_, color, message)) = gutter
             && self.app.line_numbers_shown()
             && !self.doc.bookmarks().contains(row.line)
+            && self.app.lsp_action_line() != Some((self.doc.id, row.line))
         {
             let slot = self.draw_problem_dot(frame, row, color);
             hits.push((slot, message.to_owned()));

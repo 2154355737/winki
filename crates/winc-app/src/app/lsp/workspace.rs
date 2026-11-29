@@ -1,0 +1,271 @@
+//! 工作区文本修改的校验、后台读取和事务应用。
+
+use std::collections::HashSet;
+
+use winc_core::{EditKind, Selection, Transaction};
+use winc_lsp::{PositionEncoding, ServerCommand, ServerRequestId, TextEdit, WorkspaceEdit};
+
+use super::*;
+
+/// 一组编辑完成后要执行的操作。
+pub(super) enum AfterEdit {
+    /// 修改完成后可执行一个服务器命令。
+    Action(Option<ServerCommand>),
+    /// 将成功或失败发回服务器。
+    Reply(ServerRequestId),
+}
+
+/// 一份编辑前已打开的文档及其版本和改动。
+struct OpenEdit {
+    /// 文档标识。
+    id: DocumentId,
+    /// 准备工作开始时的编辑版本。
+    revision: u64,
+    /// 根据准备时的快照换算的修改。
+    changes: Vec<winc_core::Change>,
+}
+
+/// 在后台读取后才可以准备的文档。
+struct Unopened {
+    /// 预留给后台读取的文档标识。
+    id: DocumentId,
+    /// 规范化的文件路径。
+    path: PathBuf,
+    /// 尚未换算的文本修改。
+    edits: Vec<TextEdit>,
+}
+
+/// 一次验证通过的工作区编辑。
+struct Prepared {
+    /// 已打开的文档及其编辑。
+    open: Vec<OpenEdit>,
+    /// 尚未打开且已在后台读取的文档。
+    loaded: Vec<LoadedEdit>,
+}
+
+/// 在后台读好的文档及在其快照上验证过的修改。
+struct LoadedEdit {
+    /// 预留给标签的文档标识。
+    id: DocumentId,
+    /// 文档路径。
+    path: PathBuf,
+    /// 已加载的内容和编码。
+    opened: winc_editor::Opened,
+    /// 待应用的修改。
+    changes: Vec<winc_core::Change>,
+}
+
+/// 后台读取的结果及处理后要执行的操作。
+pub(crate) struct WorkspaceResult {
+    /// 原服务器的运行标识。
+    wake: u64,
+    /// 完成后要执行的操作。
+    after: AfterEdit,
+    /// 文档和事务。任何一处无法准备时舍弃整组编辑。
+    edit: Option<Prepared>,
+}
+
+impl std::fmt::Debug for WorkspaceResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkspaceResult")
+            .field("wake", &self.wake)
+            .field("prepared", &self.edit.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl App {
+    /// 校验文档版本，已有内容直接使用，尚未打开的文件交给后台读取。
+    pub(super) fn apply_lsp_workspace(&mut self, wake: u64, edit: WorkspaceEdit, after: AfterEdit) {
+        let prepared = self.prepare_workspace(wake, edit);
+        let Some((encoding, open, unopened)) = prepared else {
+            self.finish_lsp_workspace(WorkspaceResult {
+                wake,
+                after,
+                edit: None,
+            });
+            return;
+        };
+        if unopened.is_empty() {
+            self.finish_lsp_workspace(WorkspaceResult {
+                wake,
+                after,
+                edit: Some(Prepared {
+                    open,
+                    loaded: Vec::new(),
+                }),
+            });
+            return;
+        }
+        let work = move || {
+            let loaded = unopened
+                .into_iter()
+                .map(|item| {
+                    let opened = Document::read_any(&item.path);
+                    let changes = edits::changes(opened.editable_rope()?, encoding, item.edits)?;
+                    Some(LoadedEdit {
+                        id: item.id,
+                        path: item.path,
+                        opened,
+                        changes,
+                    })
+                })
+                .collect::<Option<Vec<_>>>();
+            WorkspaceResult {
+                wake,
+                after,
+                edit: loaded.map(|loaded| Prepared { open, loaded }),
+            }
+        };
+        if let Some(proxy) = self.link.proxy.clone() {
+            winc_editor::background::spawn(move || {
+                let _ =
+                    proxy.send_event(UserEvent::LspTask(Box::new(Background::Workspace(work()))));
+            });
+        } else {
+            self.finish_lsp_workspace(work());
+        }
+    }
+
+    /// 检查所有目标，并把编辑分成已打开和尚未打开的两组。
+    fn prepare_workspace(
+        &mut self,
+        wake: u64,
+        edit: WorkspaceEdit,
+    ) -> Option<(PositionEncoding, Vec<OpenEdit>, Vec<Unopened>)> {
+        if edit.resource_operations || self.editor.all_locked() {
+            return None;
+        }
+        let server = self
+            .lsp
+            .servers
+            .values()
+            .find(|server| server.wake == wake && !server.stopping)?;
+        let encoding = server.caps.as_ref()?.encoding;
+        let mut open = Vec::new();
+        let mut unopened = Vec::new();
+        let mut seen = HashSet::new();
+        for item in edit.documents {
+            let path = self.editor.document_path(&winc_lsp::file_path(&item.uri)?);
+            if !seen.insert(path.clone()) {
+                return None;
+            }
+            if let Some(doc) = self
+                .editor
+                .documents
+                .iter()
+                .find(|doc| doc.path.as_ref() == Some(&path))
+            {
+                if doc.readonly_reason().is_some() {
+                    return None;
+                }
+                if let Some(version) = item.version {
+                    let sent = server.documents.get(&doc.id)?;
+                    if version != sent.version || doc.revision != sent.revision {
+                        return None;
+                    }
+                }
+                open.push(OpenEdit {
+                    id: doc.id,
+                    revision: doc.revision,
+                    changes: edits::changes(doc.text().rope()?, encoding, item.edits)?,
+                });
+            } else {
+                if item.version.is_some() {
+                    return None;
+                }
+                unopened.push((path, item.edits));
+            }
+        }
+        let unopened = unopened
+            .into_iter()
+            .map(|(path, edits)| Unopened {
+                id: self.editor.allocate_id(),
+                path,
+                edits,
+            })
+            .collect();
+        Some((encoding, open, unopened))
+    }
+
+    /// 确认从发起读取到现在目标未变，再按文档提交事务。
+    pub(super) fn finish_lsp_workspace(&mut self, result: WorkspaceResult) {
+        let WorkspaceResult { wake, after, edit } = result;
+        let Some(key) = self
+            .lsp
+            .servers
+            .iter()
+            .find(|(_, server)| server.wake == wake && !server.stopping && server.client.is_some())
+            .map(|(key, _)| key.clone())
+        else {
+            return;
+        };
+        let applied = edit.is_some_and(|edit| self.commit_workspace(edit));
+        if let AfterEdit::Reply(id) = after {
+            if let Some(client) = self
+                .lsp
+                .servers
+                .get(&key)
+                .and_then(|server| server.client.as_ref())
+            {
+                let outcome = if applied {
+                    Ok(())
+                } else {
+                    Err(t!("lsp-edit-failed").to_owned())
+                };
+                client.reply_edit(id, outcome);
+            }
+        } else if !applied {
+            self.hint_at_name(t!("lsp-edit-failed"));
+        } else if let AfterEdit::Action(Some(command)) = after {
+            self.execute_lsp_action(wake, command);
+        }
+    }
+
+    /// 所有已打开文档仍保持原版本时，每个文档只提交一个撤销单元。
+    fn commit_workspace(&mut self, edit: Prepared) -> bool {
+        if self.editor.all_locked()
+            || !edit.open.iter().all(|job| {
+                self.editor.document(job.id).is_some_and(|doc| {
+                    doc.revision == job.revision && doc.readonly_reason().is_none()
+                })
+            })
+            || edit.loaded.iter().any(|new| {
+                self.editor
+                    .documents
+                    .iter()
+                    .any(|doc| doc.path.as_ref() == Some(&new.path))
+            })
+        {
+            return false;
+        }
+        let active = self.editor.active().map(|doc| doc.id);
+        for job in edit.open {
+            if let Some(doc) = self.editor.document_mut(job.id) {
+                apply(doc, job.changes);
+            }
+        }
+        for job in edit.loaded {
+            let mut doc = Document::from_opened(job.id, job.path, job.opened);
+            apply(&mut doc, job.changes);
+            self.editor.insert_document(doc);
+        }
+        if let Some(index) = active.and_then(|id| self.editor.index_of(id)) {
+            self.editor.active = Some(index);
+        }
+        self.lsp_documents_changed();
+        self.relayout();
+        self.request_redraw();
+        true
+    }
+}
+
+/// 应用以字符为单位的修改，让选区随原文本移动。
+fn apply(doc: &mut Document, changes: Vec<winc_core::Change>) {
+    if !changes.is_empty() {
+        let before = doc.selection;
+        let mapped = winc_core::diff::map_positions(&changes, &[before.anchor, before.head]);
+        let after = Selection::new(mapped[0], mapped[1]);
+        doc.apply(Transaction::new(changes, before, after, EditKind::Other));
+    }
+}

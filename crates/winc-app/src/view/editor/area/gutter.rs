@@ -122,6 +122,18 @@ impl Screen<'_> {
         }
     }
 
+    /// 在书签栏位置显示可执行操作，并返回灯泡的命中框。
+    pub(super) fn draw_quick_fix(&self, frame: &mut Frame<'_>, row: &Row<'_>) -> Rect {
+        let at = self.bookmark_center(row);
+        icons::quick_fix(frame, at, self.app.palette.accent, self.gutter);
+        Rect::new(
+            at.0 - GUTTER_PADDING / 2.0,
+            row.gutter_y,
+            GUTTER_PADDING,
+            self.lh,
+        )
+    }
+
     /// 返回本行书签的中心：行号左侧的空白处，开着逐行追溯时在那一栏右边。
     fn bookmark_center(&self, row: &Row<'_>) -> (f32, f32) {
         (

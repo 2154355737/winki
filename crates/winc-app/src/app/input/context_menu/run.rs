@@ -522,6 +522,11 @@ impl App {
             MenuTarget::Lsp(id) => {
                 self.run_lsp_command(command, id);
             }
+            MenuTarget::LspActions => {
+                if let MenuCommand::LspApplyAction(index) = command {
+                    self.accept_lsp_action(index);
+                }
+            }
             MenuTarget::LspProblems => {
                 if let MenuCommand::LspProblem(i) = command {
                     self.show_lsp_problem(i);
@@ -713,6 +718,7 @@ impl App {
             MenuCommand::GoToDefinition => self.go_to_definition(),
             MenuCommand::OpenLink => self.open_caret_link(),
             MenuCommand::FindReferences => self.find_references(),
+            MenuCommand::LspCodeActions => self.show_lsp_actions(),
             MenuCommand::AddBookmark => self.set_bookmark(true),
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),

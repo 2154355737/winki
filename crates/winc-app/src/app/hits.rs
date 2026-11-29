@@ -9,6 +9,8 @@ use super::*;
 pub struct Hits {
     /// 可见诊断的命中范围和提示内容。
     pub(crate) lsp_diagnostics: Vec<(Rect, String)>,
+    /// 快速修复灯泡的点击区域。
+    pub(crate) lsp_actions: Option<Rect>,
     /// 开始页上可点击的区域，绘制时记录。
     ///
     /// 同一位置有两个区域时（最近列表的一行及其 ✕），✕ 排在前面。
@@ -141,6 +143,7 @@ impl Hits {
     pub(crate) fn clear(&mut self) {
         let Hits {
             lsp_diagnostics,
+            lsp_actions,
             start,
             placeholder,
             folded,
@@ -196,6 +199,7 @@ impl Hits {
             http_runs,
         } = self;
         lsp_diagnostics.clear();
+        *lsp_actions = None;
         *markdown_numbers = 0.0;
         start.clear();
         *suggest_card = None;

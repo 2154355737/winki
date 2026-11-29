@@ -1,9 +1,13 @@
 //! 窗口内的语言服务器会话，处理文档关联与后台协议事件。
 
+mod actions;
 mod commands;
+mod edits;
+mod features;
 mod navigation;
 mod prompt;
 mod settings;
+mod workspace;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -92,6 +96,8 @@ struct Server {
     error: Option<String>,
     /// 最近的协议日志。
     log: Vec<String>,
+    /// 按类别保留尚未处理的查询。
+    requests: HashMap<features::Lane, features::Pending>,
 }
 
 /// 当前窗口的文档查找记录及按根目录和命令区分的进程。
@@ -113,6 +119,8 @@ pub(crate) struct Manager {
     problems: Vec<commands::Problem>,
     /// 设置页最近一次查找各服务器命令的结果。
     installed: Vec<(crate::layout::Setting, bool)>,
+    /// 光标处可执行的代码操作。
+    actions: actions::Actions,
 }
 
 impl Manager {
@@ -293,6 +301,7 @@ impl App {
                 sample: None,
                 error,
                 log: Vec::new(),
+                requests: HashMap::new(),
             },
         );
         self.lsp_documents_changed();
@@ -310,7 +319,9 @@ impl App {
             }
             return;
         };
+        let mut detached = Vec::with_capacity(server.documents.len());
         for (id, sent) in server.documents.drain() {
+            detached.push(id);
             client.did_close(sent.uri);
             if let Some(doc) = self.editor.document_mut(id) {
                 doc.detach_lsp();
@@ -319,7 +330,13 @@ impl App {
         server.stopping = true;
         server.restart = restart;
         server.diagnostics.clear();
+        for (_, pending) in server.requests.drain() {
+            client.cancel(pending.id);
+        }
         client.shutdown();
+        for id in detached {
+            self.forget_lsp_features(id);
+        }
         self.request_redraw();
     }
 
@@ -403,6 +420,10 @@ impl App {
                 client.did_close(sent.uri.clone());
                 server.diagnostics.remove(&sent.uri);
                 doc.detach_lsp();
+                for (_, pending) in server.requests.extract_if(|_, pending| pending.doc == id) {
+                    client.cancel(pending.id);
+                }
+                self.forget_lsp_features(id);
             }
             return;
         }
@@ -420,6 +441,7 @@ impl App {
         if self.lsp.running == 0 {
             return;
         }
+        let mut detached = Vec::new();
         let probes = &self.lsp.probes;
         let config = &self.config.lsp_commands;
         let folder = self.editor.root().map(PathBuf::from);
@@ -446,6 +468,10 @@ impl App {
                 .extract_if(|id, _| !self.editor.document(*id).is_some_and(belongs))
                 .collect();
             for (id, sent) in removed {
+                detached.push(id);
+                for (_, pending) in server.requests.extract_if(|_, pending| pending.doc == id) {
+                    client.cancel(pending.id);
+                }
                 client.did_close(sent.uri.clone());
                 server.diagnostics.remove(&sent.uri);
                 if let Some(doc) = self.editor.document_mut(id) {
@@ -480,6 +506,9 @@ impl App {
                     );
                 }
             }
+        }
+        for id in detached {
+            self.forget_lsp_features(id);
         }
     }
 
@@ -523,6 +552,9 @@ impl App {
         let mut redraw = false;
         let mut restart = Vec::new();
         let mut sampling = Vec::new();
+        let mut responses = Vec::new();
+        let mut edits = Vec::new();
+        let mut detached = Vec::new();
         let visible: Vec<_> = self
             .editor
             .panes
@@ -627,6 +659,30 @@ impl App {
                             .or_else(|| (!server.stopping).then(|| t!("lsp-exited").to_owned()));
                         stopped = true;
                     }
+                    Event::Response {
+                        id,
+                        uri,
+                        revision,
+                        result,
+                    } => {
+                        if let Some(lane) = server
+                            .requests
+                            .iter()
+                            .find_map(|(&lane, pending)| (pending.id == id).then_some(lane))
+                            && let Some(pending) = server.requests.remove(&lane)
+                            && !server.stopping
+                            && revision == pending.revision
+                            && server
+                                .documents
+                                .get(&pending.doc)
+                                .is_some_and(|sent| sent.uri == uri)
+                        {
+                            responses.push((server.wake, pending, result));
+                        }
+                    }
+                    Event::ApplyEdit { id, edit } if !server.stopping => {
+                        edits.push((server.wake, id, edit));
+                    }
                     _ => {}
                 }
             }
@@ -637,7 +693,9 @@ impl App {
                 server.caps = None;
                 server.diagnostics.clear();
                 server.progress.clear();
+                server.requests.clear();
                 for (id, _) in server.documents.drain() {
+                    detached.push(id);
                     if let Some(doc) = self.editor.document_mut(id) {
                         doc.detach_lsp();
                     }
@@ -649,6 +707,9 @@ impl App {
                 }
             }
         }
+        for id in detached {
+            self.forget_lsp_features(id);
+        }
         for (key, pid, live) in sampling {
             self.sample_lsp(key, pid, live);
         }
@@ -656,6 +717,12 @@ impl App {
             self.start_lsp(key);
         }
         self.sync_lsp_documents();
+        for (wake, pending, result) in responses {
+            self.lsp_response(wake, pending, result);
+        }
+        for (wake, id, edit) in edits {
+            self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(id));
+        }
         if redraw {
             self.request_redraw();
         }
@@ -705,4 +772,6 @@ pub enum Background {
     Peak(ServerKey, u64),
     /// 设置页的可执行文件查找结果。
     Installed(Vec<(crate::layout::Setting, bool)>),
+    /// 后台读取完毕的工作区编辑。
+    Workspace(workspace::WorkspaceResult),
 }

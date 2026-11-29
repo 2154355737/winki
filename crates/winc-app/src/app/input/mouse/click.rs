@@ -14,6 +14,15 @@ impl App {
             self.relayout();
         }
         let (x, y) = self.pointer.mouse;
+        if button == MouseButton::Left
+            && self
+                .hits
+                .lsp_actions
+                .is_some_and(|rect| rect.contains(x, y))
+        {
+            self.show_lsp_actions();
+            return;
+        }
         // 折叠动画期间绘制的是展开状态，而点击按的是折叠后的布局：先取消动画，使显示直接到位。
         self.motion.fold_motion = None;
         // 跳转过渡期间绘制的是插值位置，而命中测试按滚动位置换算：过渡停在屏幕上显示的位置。

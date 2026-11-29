@@ -306,6 +306,8 @@ pub enum Action {
     NextProblem,
     /// 跳到当前文档的上一处诊断。
     PreviousProblem,
+    /// 显示光标处的代码操作。
+    LspCodeActions,
     NextDifference,
     PreviousDifference,
     /// 差异里的下一个文件。
@@ -732,6 +734,7 @@ impl Action {
             RestartLanguageServer => t!("lsp-restart"),
             NextProblem => t!("lsp-next"),
             PreviousProblem => t!("lsp-previous"),
+            LspCodeActions => t!("lsp-code-actions"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
@@ -1030,6 +1033,7 @@ impl Action {
             | RestartLanguageServer
             | NextProblem
             | PreviousProblem
+            | LspCodeActions
             | NextDifference
             | PreviousDifference
             | NextDiffFile

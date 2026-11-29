@@ -9,6 +9,8 @@ use crate::app::lsp::{Background, ServerKey};
 
 use super::*;
 
+mod interactive;
+
 /// 等待协议事件的测试时限（5 秒）。
 ///
 /// 容纳首次启动和管道调度，服务器无响应时不会挂起测试。
@@ -25,6 +27,11 @@ fail=$3
 send() {
     printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
 }
+reply() {
+    id=${body#*'"id":'}
+    id=${id%%,*}
+    send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$1}"
+}
 while IFS=' ' read -r header length && IFS= read -r blank; do
     body=$(/bin/dd bs=1 count="${length%?}" 2>/dev/null)
     printf '%s\n' "$body" >> "$trace"
@@ -34,7 +41,11 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
                 echo 'test server failure' >&2
                 exit 1
             fi
-            send '{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}}}}'
+            common='"positionEncoding":"utf-16"'
+            sync='"textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}'
+            edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true'
+            fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
+            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix}}}"
             ;;
         *'"method":"textDocument/didOpen"'*)
             case "$body" in
@@ -46,6 +57,20 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             ;;
         *'"method":"textDocument/didSave"'*)
             send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"end"}}}'
+            ;;
+        *'"method":"textDocument/formatting"'*|*'"method":"textDocument/rangeFormatting"'*)
+            reply '[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"pretty_main"}]'
+            ;;
+        *'"method":"textDocument/codeAction"'*)
+            reply '[{"title":"Organize declarations","command":{"command":"sample.fix","title":"Organize declarations"}},{"title":"Replace name with a preferred form","isPreferred":true,"data":1}]'
+            ;;
+        *'"method":"codeAction/resolve"'*)
+            reply '{"title":"Replace name with a preferred form","command":{"command":"sample.fix","title":"Replace name with a preferred form"}}'
+            ;;
+        *'"method":"workspace/executeCommand"'*)
+            reply null
+            edit='[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"fixed"}]'
+            send "{\"jsonrpc\":\"2.0\",\"id\":\"apply-1\",\"method\":\"workspace/applyEdit\",\"params\":{\"edit\":{\"changes\":{\"$uri\":$edit}}}}"
             ;;
         *'"method":"shutdown"'*) send '{"jsonrpc":"2.0","id":1,"result":null}' ;;
         *'"method":"exit"'*) exit 0 ;;
@@ -406,5 +431,13 @@ fn lsp_shares_a_session_and_reopens_a_renamed_document() {
     assert!(frames.contains(&winc_lsp::file_uri(&renamed).unwrap()));
     app.stop_all_lsp();
     wait_for(&mut app, |app| !app.lsp_running());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 停止测试服务器并等到其进程退出，再删除记录和样本文件。
+fn finish_server_fixture(mut app: App, dir: PathBuf) {
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+    drop(app);
     std::fs::remove_dir_all(dir).unwrap();
 }

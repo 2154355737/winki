@@ -273,6 +273,9 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     }
     app.hits.merge = merge_hits;
     app.hits.lsp_diagnostics.extend(scratch.lsp_hits);
+    if scratch.lsp_actions.is_some() {
+        app.hits.lsp_actions = scratch.lsp_actions;
+    }
 
     // 主光标的移动动画在行都画完之后绘制：滑动途中经过其他行时不会被后面绘制的行遮住。
     // 前台以外的窗格没有光标，动画状态属于前台的文档。
@@ -409,6 +412,8 @@ struct Scratch {
     http_hits: LineHits,
     /// 这一帧所绘制的诊断及其提示。
     lsp_hits: Vec<(Rect, String)>,
+    /// 当前文档可用的快速修复按钮。
+    lsp_actions: Option<Rect>,
     /// 主光标的位置；输入法候选框跟随该位置。
     ime_cursor: Option<Rect>,
     /// 主光标这一帧的绘制方式。
@@ -440,6 +445,7 @@ impl Scratch {
             long_hits: Vec::new(),
             http_hits: Vec::new(),
             lsp_hits: Vec::new(),
+            lsp_actions: None,
             ime_cursor: None,
             caret: CaretDraw::default(),
         }

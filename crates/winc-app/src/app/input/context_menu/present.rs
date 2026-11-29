@@ -536,6 +536,7 @@ impl App {
                 if !lsp.is_empty() {
                     menu.push(MenuEntry::Separator);
                     menu.extend(lsp);
+                    menu.extend(self.lsp_editor_commands(*id));
                 }
                 // Git 模块开着、文件在仓库里：最后是所选代码的历史和「逐行追溯」开关。
                 if doc.path.as_deref().is_some_and(|p| self.in_repo(p)) {
@@ -850,6 +851,7 @@ impl App {
                 .collect(),
             MenuTarget::Lsp(id) => self.lsp_menu(*id, true),
             MenuTarget::LspProblems => self.lsp_problem_menu(),
+            MenuTarget::LspActions => self.lsp_action_menu(),
             MenuTarget::LatexProblems => {
                 let rc = [
                     MenuEntry::Separator,

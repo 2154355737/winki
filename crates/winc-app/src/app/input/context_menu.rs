@@ -197,6 +197,10 @@ pub enum MenuCommand {
     LspProblem(usize),
     /// 问题列表中的文件标题，参数为该组第一项的下标。
     LspProblemFile(usize),
+    /// 打开光标处的代码操作。
+    LspCodeActions,
+    /// 执行服务器返回的一项代码操作。
+    LspApplyAction(usize),
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -690,7 +694,10 @@ impl MenuCommand {
             MenuCommand::LspLog => t!("lsp-log"),
             MenuCommand::LspProblems => t!("lsp-problems"),
             MenuCommand::LspSilence => t!("lsp-silence"),
-            MenuCommand::LspProblem(_) | MenuCommand::LspProblemFile(_) => "",
+            MenuCommand::LspProblem(_)
+            | MenuCommand::LspProblemFile(_)
+            | MenuCommand::LspApplyAction(_) => "",
+            MenuCommand::LspCodeActions => t!("lsp-code-actions"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
@@ -1034,6 +1041,7 @@ impl MenuCommand {
             MenuCommand::GoToDefinition => Action::GoToDefinition,
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
+            MenuCommand::LspCodeActions => Action::LspCodeActions,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
             MenuCommand::Format => Action::Format,
@@ -1194,6 +1202,8 @@ pub enum MenuTarget {
     Lsp(DocumentId),
     /// 按文件分组的语言服务器问题列表。
     LspProblems,
+    /// 光标处的代码操作菜单。
+    LspActions,
     /// 终端面板标签栏上的运行配置列表。
     RunConfigs,
     /// 终端面板标签栏上可选的 shell。

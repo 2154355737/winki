@@ -905,6 +905,7 @@ impl App {
 
         earliest(&mut wake, self.log_tick(now));
         earliest(&mut wake, self.definition_tick(now));
+        earliest(&mut wake, self.lsp_feature_tick(now));
 
         if let Some(at) = self.frame.next_frame {
             if now >= at {
