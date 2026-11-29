@@ -18,7 +18,6 @@ use crate::layout::{
     row_actions, scrollbar_thumb, theme_tile,
 };
 
-mod accessibility;
 mod animation;
 mod editor;
 #[cfg(unix)]
@@ -33,6 +32,7 @@ mod pictures;
 mod preview;
 #[cfg(unix)]
 mod remote;
+mod selected;
 mod settings;
 mod shots;
 mod status;

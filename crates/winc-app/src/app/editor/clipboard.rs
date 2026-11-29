@@ -51,6 +51,9 @@ pub(crate) struct Clipboard {
     /// 测试中代替系统剪贴板的图片（PNG）。
     #[cfg(test)]
     pub copied_image: Option<Vec<u8>>,
+    /// 测试中代替 PRIMARY 选区的文本。
+    #[cfg(test)]
+    pub primary: Option<String>,
     /// 测试中让写入失败，原有内容不变，如同无法访问系统剪贴板。
     #[cfg(test)]
     pub unavailable: bool,
@@ -154,6 +157,29 @@ impl Clipboard {
         {
             self.system()
                 .is_some_and(|system| system.set().file_list(paths).is_ok())
+        }
+    }
+
+    /// 把 `text` 写入 PRIMARY 选区（X11 与 Wayland 上选中即可中键粘贴的那份），不改变剪贴板；
+    /// 返回是否写入。合成器不支持该选区时不写入。
+    #[cfg(any(target_os = "linux", test))]
+    pub(in crate::app) fn set_primary(&mut self, text: String) -> bool {
+        #[cfg(test)]
+        {
+            self.primary = Some(text);
+            true
+        }
+        #[cfg(not(test))]
+        {
+            use arboard::{LinuxClipboardKind, SetExtLinux};
+            let primary = |system: &mut arboard::Clipboard| {
+                system
+                    .set()
+                    .clipboard(LinuxClipboardKind::Primary)
+                    .text(text)
+                    .is_ok()
+            };
+            self.system().is_some_and(primary)
         }
     }
 
