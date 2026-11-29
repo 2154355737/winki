@@ -55,6 +55,8 @@ pub struct Matcher {
     ///
     /// 不区分大小写的纯文本虽然也编译为正则，但其替换文字按字面处理。
     regex: bool,
+    /// 是否保留正则的空匹配。
+    include_empty: bool,
     /// 是否跨行查找（见 `is_multiline`）：在整篇文本上匹配，不逐行匹配。
     multiline: bool,
     /// 在多行文本块上预先查找候选位置的正则（见 [`Self::block_find`]）。
@@ -273,10 +275,17 @@ impl Matcher {
             kind,
             whole_word: options.whole_word,
             regex: options.regex,
+            include_empty: false,
             multiline,
             block,
             gave_up: Arc::default(),
         })
+    }
+
+    /// 在正则模式下保留空匹配。默认忽略空匹配。
+    pub fn with_empty_matches(mut self) -> Self {
+        self.include_empty = self.regex;
+        self
     }
 
     /// 是否可以用 [`Self::block_find`] 在整块文本上预先查找候选位置。
@@ -329,7 +338,7 @@ impl Matcher {
     /// 在一行里依次查找所有不重叠的匹配，把每处匹配在 `line` 中的字节范围交给 `f`；`f` 返回
     /// `Break` 时停止并返回 `Break`。
     ///
-    /// 空匹配和不满足全字条件的匹配不算。
+    /// 不满足全字条件的匹配不算。启用空匹配后，跳过紧挨上一处匹配末尾的空匹配。
     pub fn find_all(
         &self,
         line: &str,
@@ -344,21 +353,29 @@ impl Matcher {
 
         let bytes = line.as_bytes();
         let mut from = 0;
+        let mut previous_end = None;
 
         while from <= bytes.len() {
             let Some((s, e)) = self.find(line, from) else {
                 break;
             };
 
-            // 跳过空匹配和不满足全字条件的匹配，从下一个字符继续查找；例如在「foofoo foo」中
-            // 仍能找到最后的 `foo`。
-            if s == e || (self.whole_word && !is_whole_word(bytes, s, e)) {
+            if s == e {
+                from = s + char_width(bytes, s);
+                if !self.include_empty || previous_end == Some(s) {
+                    continue;
+                }
+            } else {
+                from = e;
+            }
+            // 整词条件不满足时从匹配起点的下一个字符继续，以免跳过与之重叠的候选。
+            if self.whole_word && !is_whole_word(bytes, s, e) {
                 from = s + char_width(bytes, s);
                 continue;
             }
 
             f(s, e)?;
-            from = e;
+            previous_end = Some(e);
         }
 
         ControlFlow::Continue(())
@@ -410,17 +427,7 @@ impl Matcher {
     ) {
         let bytes = joined.as_bytes();
         let mut cursor = Cursor::default();
-        let mut from = 0;
-
-        while from <= bytes.len() {
-            let Some((s, e)) = self.find(joined, from) else {
-                break;
-            };
-            if s == e || (self.whole_word && !is_whole_word(bytes, s, e)) {
-                from = s + char_width(bytes, s);
-                continue;
-            }
-
+        let _ = self.find_all(joined, |s, e| {
             let (line, line_byte, col) = cursor.seek(bytes, s);
             let (end_line, _, end_col) = cursor.seek(bytes, e);
             // 匹配终点恰好在换行之后（列 0）时，不计入终点所在的下一行。
@@ -436,11 +443,8 @@ impl Matcher {
                 bytes: (s, e),
                 range: (starts[line] + col, starts[end_line] + end_col),
             };
-            if f(found).is_break() {
-                return;
-            }
-            from = e;
-        }
+            f(found)
+        });
     }
 
     /// 返回从字节偏移 `from` 起的第一个匹配的字节范围。

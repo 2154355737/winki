@@ -46,6 +46,73 @@ fn char_offsets_with_multibyte_text() {
 }
 
 #[test]
+fn zero_width_anchors_include_crlf_and_the_final_empty_line() {
+    let mut doc = Document::from_text(DocumentId(1), "中a\r\n\r\nx\n");
+    let mut search = query("^");
+    search.regex = true;
+    search.update(&doc);
+    assert_eq!(search.matches(), &[(0, 0), (4, 4), (6, 6), (8, 8)]);
+    assert_eq!(search.lines(), &[0, 1, 2, 3]);
+
+    search.query = "$".into();
+    search.update(&doc);
+    assert_eq!(search.matches(), &[(2, 2), (4, 4), (7, 7), (8, 8)]);
+    assert_eq!(search.matches_in(0, 2), &[(2, 2)]);
+    assert_eq!(search.matches_in(4, 4), &[(4, 4)]);
+    assert_eq!(search.matches_in(8, 8), &[(8, 8)]);
+
+    search.query = "^$".into();
+    search.update(&doc);
+    assert_eq!(search.matches(), &[(4, 4), (8, 8)]);
+    assert_eq!(search.lines(), &[1, 3]);
+    assert!(doc.filter_lines(Some(search.lines()), search.searched_lines()));
+    assert_eq!((doc.line_of_row(0), doc.line_of_row(1)), (1, 3));
+}
+
+#[test]
+fn zero_width_navigation_cycles_in_both_directions() {
+    let doc = Document::from_text(DocumentId(1), "test\n1231\nsafas");
+    let mut search = query("^");
+    search.regex = true;
+    search.update(&doc);
+    let mut selection = Selection::point(0);
+    for (backwards, expected) in [
+        (false, 0),
+        (false, 5),
+        (false, 10),
+        (false, 0),
+        (true, 10),
+        (true, 5),
+        (true, 0),
+    ] {
+        let pos = search.navigation_start(selection, backwards);
+        assert_eq!(search.next_from(pos, backwards), Some((expected, expected)));
+        selection = Selection::point(expected);
+    }
+}
+
+#[test]
+fn zero_width_mode_changes_recompile_the_search() {
+    let doc = Document::from_text(DocumentId(1), "x");
+    let mut search = query("(?=x)");
+    search.regex = true;
+    search.update(&doc);
+    assert_eq!(search.matches(), &[(0, 0)]);
+    search.set_include_empty_matches(false);
+    search.update(&doc);
+    assert!(search.matches().is_empty());
+    search.set_include_empty_matches(true);
+    search.update(&doc);
+    assert_eq!(search.matches(), &[(0, 0)]);
+    assert!(
+        TextSearch::new("(?=x)", true, false, true)
+            .unwrap()
+            .find_all("x")
+            .is_empty()
+    );
+}
+
+#[test]
 fn no_early_wrap_while_incomplete() {
     let mut search = query("x");
     search.matches = vec![(10, 11), (50, 51)];
@@ -201,10 +268,11 @@ fn regex_search() {
     search.update(&doc);
     assert_eq!(search.matches(), &[(35, 37)]);
 
-    // 空匹配不计入结果，搜索也能正常结束。
+    // 每个字符边界有一处空匹配，搜索也能正常结束。
     search.query = "z*".into();
     search.update(&doc);
-    assert!(search.matches().is_empty());
+    assert_eq!(search.matches().len(), doc.text().end_pos() + 1);
+    assert!(search.matches().iter().all(|&(a, b)| a == b));
     assert!(search.is_complete());
 
     search.query = "(".into();
@@ -238,6 +306,33 @@ fn replace_current_then_all() {
     // 全部替换是一次修改，撤销一次即可恢复。
     doc.execute(Command::Undo, 10, 4);
     assert_eq!(doc.text().substring(0, 17), "a : 1\nb = 2\nc = 3");
+}
+
+#[test]
+fn replacing_zero_width_anchors_inserts_and_can_be_undone() {
+    let original = "甲\r\n\r\ny\n";
+    for (pattern, pos, one, all) in [
+        ("^", 0, ">甲\r\n\r\ny\n", ">甲\r\n>\r\n>y\n>"),
+        ("$", 1, "甲>\r\n\r\ny\n", "甲>\r\n>\r\ny>\n>"),
+    ] {
+        let mut doc = Document::from_text(DocumentId(1), original);
+        let mut search = query(pattern);
+        search.regex = true;
+        search.replacement = ">".into();
+        search.update(&doc);
+        let (start, end) = search.next_from(pos, false).unwrap();
+        doc.selection = Selection::new(start, end);
+        assert_eq!(search.replace_current(&mut doc), Ok(true));
+        assert_eq!(doc.text().substring(0, 100), one);
+        assert_eq!(doc.selection, Selection::point(pos + 1));
+        doc.execute(Command::Undo, 10, 4);
+        assert_eq!(doc.text().substring(0, 100), original);
+
+        assert_eq!(search.replace_all(&mut doc), Ok(4));
+        assert_eq!(doc.text().substring(0, 100), all);
+        doc.execute(Command::Undo, 10, 4);
+        assert_eq!(doc.text().substring(0, 100), original);
+    }
 }
 
 #[test]
@@ -288,6 +383,21 @@ fn search_all(search: &mut Search, doc: &Document) {
     while !search.is_complete() {
         search.update(doc);
     }
+}
+
+#[test]
+fn line_start_matches_stop_at_the_cap_on_a_16_mib_document() {
+    let line = format!("{}\n", "x".repeat(1023));
+    let text = line.repeat(16 * 1024);
+    let doc = Document::from_text(DocumentId(1), &text);
+    let mut search = query("^");
+    search.regex = true;
+    search_all(&mut search, &doc);
+    assert_eq!(search.matches().len(), MAX_MATCHES);
+    assert!(search.is_truncated());
+    assert_eq!(search.searched_lines(), MAX_MATCHES);
+    let last = (MAX_MATCHES - 1) * line.len();
+    assert_eq!(search.matches().last(), Some(&(last, last)));
 }
 
 #[test]

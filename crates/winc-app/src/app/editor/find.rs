@@ -47,6 +47,7 @@ impl App {
         }
 
         self.bars.find.open = true;
+        self.bars.search.set_include_empty_matches(true);
         // 预览只读，不能替换。
         self.bars.find.replace_open = replace && !preview;
         self.focus = if replace && !self.bars.search.query.is_empty() {
@@ -165,6 +166,8 @@ impl App {
         self.remember_search();
         self.stop_line_filter();
         self.bars.find.open = false;
+        let vim_highlights = self.vim_highlights();
+        self.bars.search.set_include_empty_matches(!vim_highlights);
         self.bars.find.pending_jump = None;
         self.ime.field_preedit.clear();
         self.focus = Focus::Editor;
@@ -336,7 +339,13 @@ impl App {
             return;
         };
 
+        let empty = doc.selection.is_empty();
         match self.bars.search.replace_current(doc) {
+            Ok(true) if empty => {
+                let pos = doc.selection.to() + 1;
+                self.bars.search.update(doc);
+                self.jump_to_match(pos, false);
+            }
             Ok(true) => self.search_changed(),
             Ok(false) => self.find_next(false),
             Err(reason) => self.flash(reason),
@@ -506,11 +515,7 @@ impl App {
             return;
         }
         if let Some((_, selection)) = self.update_diff_find() {
-            let pos = if backwards {
-                selection.from()
-            } else {
-                selection.to()
-            };
+            let pos = self.bars.search.navigation_start(selection, backwards);
             self.jump_to_match(pos, backwards);
             return;
         }
@@ -524,21 +529,18 @@ impl App {
             {
                 self.bars.search.update(doc);
             }
-            let (from, to) = self
+            let selection = self
                 .preview
                 .markdown
                 .selection
-                .map_or((0, 0), |(a, b)| (a.min(b), a.max(b)));
-            self.jump_to_match(if backwards { from } else { to }, backwards);
+                .map_or_else(Selection::default, |(a, b)| Selection::new(a, b));
+            let pos = self.bars.search.navigation_start(selection, backwards);
+            self.jump_to_match(pos, backwards);
             return;
         }
 
         self.bars.search.update(doc);
-        let pos = if backwards {
-            doc.selection.from()
-        } else {
-            doc.selection.to()
-        };
+        let pos = self.bars.search.navigation_start(doc.selection, backwards);
         self.jump_to_match(pos, backwards);
     }
 

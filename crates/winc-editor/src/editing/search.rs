@@ -30,7 +30,7 @@ const CLOCK_INTERVAL: usize = 256;
 /// 只按行数计时，大文件中每行几 MB 时 256 行就是数百 MB，一次调用会阻塞界面数秒。取自调参。
 const CLOCK_BYTES: usize = 256 << 10;
 
-/// 不依赖文档的查找：在给定的文字里按和 [`Search`] 相同的条件找，语义完全相同。
+/// 不依赖文档的查找：使用与 [`Search`] 相同的查找条件，忽略空匹配。
 #[derive(Debug)]
 pub struct TextSearch(Matcher);
 
@@ -94,6 +94,8 @@ pub struct Search {
     ///
     /// 查询为空或无法编译时为 `None`。
     matcher: Option<Matcher>,
+    /// 与查找条共用状态的 Vim 高亮忽略空匹配。
+    skip_empty_matches: bool,
     /// 查询无法编译或不被支持时的错误说明。
     error: Option<String>,
     /// 搜索未完成时的断点，下次 `update` 从这里继续；已完成时为 `None`。
@@ -145,9 +147,15 @@ impl Search {
     }
 
     /// 返回与位置范围 `from` 到 `to`（字符偏移，左闭右开）有交集的匹配。
+    ///
+    /// 位于范围两端的空匹配也计入。
     pub fn matches_in(&self, from: usize, to: usize) -> &[(usize, usize)] {
-        let start = self.matches.partition_point(|&(_, end)| end <= from);
-        let end = start + self.matches[start..].partition_point(|&(begin, _)| begin < to);
+        let start = self
+            .matches
+            .partition_point(|&(begin, end)| end < from || (end == from && begin != end));
+        let end = start
+            + self.matches[start..]
+                .partition_point(|&(begin, end)| begin < to || (begin == to && begin == end));
         &self.matches[start..end]
     }
 
@@ -205,6 +213,14 @@ impl Search {
         }
     }
 
+    /// 设置是否保留空匹配。默认保留，供查找条使用。
+    pub fn set_include_empty_matches(&mut self, include: bool) {
+        if self.skip_empty_matches == include {
+            self.skip_empty_matches = !include;
+            self.compiled = None;
+        }
+    }
+
     /// 查询或选项变化时重新编译匹配器、作废已有结果，下次 [`Self::update`] 从头搜索。
     ///
     /// 条件未变化时直接返回。替换只需要匹配器、不需要搜索结果，因此只调用这一步。
@@ -222,6 +238,9 @@ impl Search {
         self.error = None;
         if !self.query.is_empty() {
             match Matcher::new(&self.query, options) {
+                Ok(matcher) if !self.skip_empty_matches => {
+                    self.matcher = Some(matcher.with_empty_matches());
+                }
                 Ok(matcher) => self.matcher = Some(matcher),
                 Err(error) => self.error = Some(error),
             }
@@ -377,6 +396,15 @@ impl Search {
         };
     }
 
+    /// 返回沿指定方向从选区继续查找的起点。正向查找从当前空匹配处前进一个字符。
+    pub fn navigation_start(&self, selection: Selection, backwards: bool) -> usize {
+        if backwards {
+            return selection.from();
+        }
+        let to = selection.to();
+        to + usize::from(selection.is_empty() && self.current_match() == Some((to, to)))
+    }
+
     /// 返回起点不早于 `pos` 的第一个匹配，并设为当前匹配；`backwards` 时返回起点早于 `pos` 的
     /// 最后一个匹配。
     ///
@@ -467,7 +495,7 @@ impl Search {
             let line_end = line_start + text.line_len(line);
             let count = rest
                 .iter()
-                .take_while(|r| r.0 < line_end.max(first + 1))
+                .take_while(|r| r.0 <= line_end.max(first))
                 .count();
             let (here, next) = rest.split_at(count);
             rest = next;
