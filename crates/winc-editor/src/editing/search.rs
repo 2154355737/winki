@@ -1,6 +1,6 @@
 //! 文件内查找与替换：纯文本或正则，可选区分大小写、全字匹配。
 //!
-//! 单行和跨行搜索都按时间片推进。保存按位置排序的匹配窗口，同时累计总数并记录检查点，供跳转时
+//! 单行与跨行搜索均按时间片推进。保存按位置排序的匹配窗口，同时累计总数并记录检查点，供跳转时
 //! 按时间片重新填充窗口。
 
 pub(crate) use winc_search::{Matcher, Options, Pattern, count_chars, joined, unescape};
@@ -117,7 +117,7 @@ pub struct Search {
     refilling: bool,
     /// 每隔 `CHECKPOINT_INTERVAL` 处匹配的断点，下标由间距确定。
     checkpoints: Vec<Checkpoint>,
-    /// 跨行搜索超过窗口上限时，保留连接文本以便直接定位检查点。
+    /// 跨行搜索超过窗口上限时保留的连接文本：重新填充窗口时从检查点继续，不再重新连接。
     joined_text: Option<Arc<JoinedText>>,
     /// 跨行填充窗口时的字符偏移换算断点。
     joined_cursor: JoinedCursor,
@@ -136,25 +136,34 @@ struct Key {
     snapshot_side: Option<usize>,
 }
 
-/// 搜索断点：行号从 0 起，`pos` 是已搜索范围的下界（字符偏移）。
+/// 搜索断点：从第 `line` 行的 `byte` 处继续查找。
 #[derive(Debug, Clone, Copy, Default)]
 struct Resume {
+    /// 继续查找的行号（从 0 起）；跨行查找时为 `byte` 所在的行。
     line: usize,
+    /// 已搜索范围的下界（字符偏移），与 `byte` 指向同一位置。
     pos: usize,
+    /// 行内（跨行查找时为连接文本中）继续查找的匹配器状态。
     cursor: MatchCursor,
+    /// `pos` 对应的字节偏移：单行查找时相对行首，跨行查找时相对连接文本的开头。
     byte: usize,
 }
 
-/// 可以恢复精确匹配状态的断点。跨行查找另需记录匹配与行首的字节位置。
+/// 可以恢复精确匹配状态的检查点，位于某一处匹配之前。
 #[derive(Debug, Clone, Copy)]
 struct Checkpoint {
+    /// 从该处匹配起重新查找的断点。
     resume: Resume,
+    /// 跨行查找时匹配所在行的行首在连接文本中的字节偏移；单行查找时为 0。
     line_byte: usize,
 }
 
+/// 跨行查找所用的连接文本（见 [`joined`]）。
 #[derive(Debug)]
 struct JoinedText {
+    /// 各行以 `\n` 连接的整篇文字。
     text: String,
+    /// 各行行首在文档中的位置（字符偏移）。
     starts: Vec<usize>,
 }
 
@@ -918,8 +927,11 @@ impl Search {
 
 /// 在长行或连接文本中按匹配数和字节数检查时间片。
 struct SliceBudget {
+    /// 本次时间片开始的时刻。
     started: Instant,
+    /// 上次检查时间以来经过的匹配数。
     matches: usize,
+    /// 上次检查时间时的字节偏移。
     byte: usize,
 }
 

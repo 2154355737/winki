@@ -429,7 +429,7 @@ impl App {
 
     /// 让匹配窗口覆盖上一帧绘制过的文字，等待中的跳转优先。
     pub(in crate::app) fn follow_find_viewport(&mut self) {
-        // 每帧都取出，使范围只来自上一帧的绘制。
+        // 每帧取出一次，使范围只来自上一帧的绘制。
         let Some((from, to)) = self.bars.search.take_queried_range() else {
             return;
         };

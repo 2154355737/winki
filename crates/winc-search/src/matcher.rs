@@ -222,7 +222,9 @@ pub struct JoinedMatch {
 /// 匹配器的字节断点，保留判定相邻空匹配所需的位置。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MatchCursor {
+    /// 下次查找的起点（字节偏移）。
     from: usize,
+    /// 上一处匹配的终点（字节偏移）：紧挨该终点的空匹配不算；尚无匹配时为 `None`。
     previous_end: Option<usize>,
 }
 
