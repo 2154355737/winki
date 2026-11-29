@@ -15,6 +15,45 @@ use super::shared;
 use crate::app::{App, Focus};
 use crate::keymap::Action;
 
+/// Vim 模式下文件树中的文件操作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TreeAction {
+    /// 在选中的目录（选中文件时为其所在的目录）中新建文件。
+    NewFile,
+    /// 在选中的目录中新建目录。
+    NewFolder,
+    /// 重命名选中的项。
+    Rename,
+    /// 删除选中的各项（先询问）。
+    Delete,
+    /// 在选中的目录中查找。
+    FindInFolder,
+}
+
+impl TreeAction {
+    /// 返回命令一览中的说明，与右键菜单中的同一项相同。
+    fn label(self) -> &'static str {
+        use crate::app::input::context_menu::MenuCommand;
+        match self {
+            TreeAction::NewFile => MenuCommand::NewFile.label(),
+            TreeAction::NewFolder => MenuCommand::NewFolder.label(),
+            TreeAction::Rename => MenuCommand::Rename.label(),
+            TreeAction::Delete => MenuCommand::Delete.label(),
+            TreeAction::FindInFolder => MenuCommand::FindInFolder.label(),
+        }
+    }
+}
+
+/// 文件树中文件操作的按键，沿用 netrw 的约定：`%` 新建文件、`d` 新建目录、`R` 重命名、
+/// `D` 删除；`/` 在选中的目录中查找。
+const TREE_KEYS: [(char, TreeAction); 5] = [
+    ('%', TreeAction::NewFile),
+    ('d', TreeAction::NewFolder),
+    ('R', TreeAction::Rename),
+    ('D', TreeAction::Delete),
+    ('/', TreeAction::FindInFolder),
+];
+
 /// 焦点所在的位置是否为可以用 Vim 的按键移动的列表：文件树、搜索结果、大纲、改动列表。
 fn is_list(focus: Focus) -> bool {
     matches!(
@@ -27,7 +66,7 @@ impl App {
     /// Vim 模式下把列表中的按键 `key` 换成对应的方向键并交给列表处理，返回按键是否已处理。
     ///
     /// `j` `k` 上下移动，`gg` `G` 到首尾，`h` `l` 收起展开，`o` 打开；`Ctrl-W` 之后的 `h` `l`
-    /// `j` `k` `w` 移动焦点。其余的按键不处理。
+    /// `j` `k` `w` 移动焦点。文件树中另有文件操作（见 [`TREE_KEYS`]）。其余的按键不处理。
     pub(in crate::app) fn vim_list_key(&mut self, key: &Key, base: &str) -> bool {
         let (focus, modifiers) = (self.focus, self.pointer.modifiers);
         let mac = cfg!(target_os = "macos");
@@ -44,6 +83,14 @@ impl App {
             return false;
         };
         let typed = text.chars().next().unwrap_or(' ');
+        if focus == Focus::Tree
+            && prefix.is_none()
+            && !modifiers.control_key()
+            && let Some(&(_, action)) = TREE_KEYS.iter().find(|(key, _)| *key == typed)
+        {
+            self.vim_tree_action(action);
+            return true;
+        }
         let named = match (prefix, modifiers.control_key(), typed) {
             (Some('w'), _, _) => {
                 let focusing = match base {
@@ -88,6 +135,24 @@ impl App {
         }
         self.request_redraw();
         true
+    }
+
+    /// 执行文件树中的文件操作 `action`，作用于选中的行。
+    fn vim_tree_action(&mut self, action: TreeAction) {
+        match action {
+            TreeAction::NewFile => self.start_new_entry(false),
+            TreeAction::NewFolder => self.start_new_entry(true),
+            TreeAction::Rename => {
+                self.run_action(Action::RenameFile);
+            }
+            TreeAction::Delete => {
+                self.run_action(Action::DeleteFile);
+            }
+            TreeAction::FindInFolder => {
+                self.run_action(Action::FindInFolder);
+            }
+        }
+        self.request_redraw();
     }
 
     /// 把焦点移到侧栏、编辑区或终端。
@@ -356,6 +421,21 @@ fn help_text() -> String {
         };
     }
     let _ = writeln!(out, ":>  :<  :&  :&&  :#");
+    let _ = writeln!(out, "\n{}\n", t!("editor-vim-help-lists"));
+    let lists = [
+        ("j k", t!("editor-vim-help-list-move")),
+        ("gg G", t!("editor-vim-help-list-ends")),
+        ("h l", t!("editor-vim-help-list-fold")),
+        ("o <CR>", t!("editor-vim-help-list-open")),
+        ("<C-w>{hjklw}", t!("editor-vim-help-list-focus")),
+    ];
+    for (keys, what) in lists {
+        let _ = writeln!(out, "{keys:<14}{what}");
+    }
+    let _ = writeln!(out, "\n{}\n", t!("editor-vim-help-tree"));
+    for (key, action) in TREE_KEYS {
+        let _ = writeln!(out, "{key:<14}{}", action.label());
+    }
     let _ = writeln!(out, "\n{}\n", t!("editor-vim-help-options"));
     for (name, short) in winc_vim::option_list() {
         let _ = if name == short {
