@@ -580,7 +580,8 @@ fn each_side_of_a_diff_has_a_horizontal_scrollbar_and_the_two_move_together() {
         let (_, thumb) = bars.thumb(side, bars.max).unwrap();
         track.right() - thumb.right()
     };
-    assert_eq!(end(LEFT, left), end(RIGHT, right));
+    // 两侧轨道宽度不同，滑块末端的位置各自经过浮点运算，只比较到小数点后两位。
+    assert!((end(LEFT, left) - end(RIGHT, right)).abs() < 0.01);
 
     // 右侧的滑块拖回左端：两侧一起回到行首。
     let y = right.bottom() - 4.0;

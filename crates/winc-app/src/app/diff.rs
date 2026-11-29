@@ -959,8 +959,7 @@ impl App {
     pub(in crate::app) fn sync_diff_wrap(&mut self) -> bool {
         let wrap = self.config.word_wrap == Some(true);
         let tab_width = self.editor.active_tab_width();
-        let resizing = self.text_width_changing()
-            && !matches!(self.pointer.drag, super::Drag::DiffSplit { .. });
+        let resizing = self.text_width_changing();
         let (editor, cell) = (self.layout.editor, self.metrics.cell);
         let line_height = self.fonts.line_height;
         let Some(doc) = self.editor.active_mut() else {
@@ -1334,9 +1333,8 @@ pub(crate) fn diff_top(view: &DiffView) -> f32 {
 /// 在区域 `area` 中计算差异 `view` 的几何布局。
 ///
 /// 中间从左到右依次是「»」、左侧行号栏、连接带、右侧行号栏、勾选框，行号栏按两侧最大行号的
-/// 位数定宽。并排时左侧文字区占剩余宽度的比例为 `share`（未设置时为一半），向下取整到整像素，
-/// 右侧占其余宽度。两侧各至少留 120 个逻辑像素，剩余宽度不够两份最小宽度时平分。单栏布局
-/// 不受比例影响。
+/// 位数定宽。并排时左侧文字区按比例 `share` 分得剩余宽度（规则见 `split::left_width`），
+/// 右侧占其余宽度；单栏布局不受比例影响。
 pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f32>) -> DiffParts {
     let banner_h = diff_top(view) - DIFF_HEADER;
     let banner = Rect::new(area.x, area.y, area.w, banner_h);

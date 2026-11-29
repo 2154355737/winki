@@ -19,7 +19,7 @@ pub(super) fn left_width(free: f32, share: Option<f32>) -> f32 {
 }
 
 impl App {
-    /// 鼠标是否悬停在连接带上或正在拖动它：此时连接带中间画出强调色竖线。
+    /// 鼠标是否悬停在连接带上或正在拖动连接带：此时在连接带中间画出强调色竖线。
     pub(crate) fn diff_split_active(&self) -> bool {
         self.pointer.hover == Hover::Diff(DiffTarget::Split)
             || matches!(self.pointer.drag, Drag::DiffSplit { .. })
