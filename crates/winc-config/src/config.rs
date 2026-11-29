@@ -366,6 +366,8 @@ pub struct Config {
     pub format_commands: BTreeMap<String, String>,
     /// 按语言标识指定的语言服务器命令。
     pub lsp_commands: BTreeMap<String, String>,
+    /// 打开文件时直接启动找到的语言服务器，不再询问，默认为否。
+    pub lsp_auto_start: Option<bool>,
     /// 保存时先修复（在格式化之前），默认为否。
     pub fix_on_save: Option<bool>,
     /// 各语言的修复命令，键是语言的 id。

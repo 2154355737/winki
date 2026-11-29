@@ -45,3 +45,5 @@ lsp-rename = Rename Symbol
 lsp-rename-placeholder = New name
 lsp-rename-unavailable = The language server cannot rename the symbol here.
 lsp-edit-failed = The language server edit could not be applied.
+lsp-settings-auto-start = Start language servers automatically
+lsp-settings-auto-start-desc = Start the server found for an opened file without asking

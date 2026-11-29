@@ -90,6 +90,39 @@ impl App {
         }
     }
 
+    /// 设置为自动启用且本项目未选择不再询问时，找到服务器后直接启动。
+    pub(super) fn auto_starts_lsp(&self, key: &ServerKey) -> bool {
+        self.config.lsp_auto_start == Some(true) && !self.state.lsp_ignored.contains(&key.root)
+    }
+
+    /// 打开自动启用时，为窗口中已找到服务器的文档启动服务器，并收起这些服务器的启用提示。
+    pub(in crate::app) fn auto_start_lsp(&mut self) {
+        let mut keys: Vec<ServerKey> = Vec::new();
+        for doc in &self.editor.documents {
+            if let Some(key) = self.lsp.key(doc.id).filter(|key| self.auto_starts_lsp(key))
+                && doc.supports_lsp()
+                && !keys.contains(key)
+            {
+                keys.push(key.clone());
+            }
+        }
+        let offers: Vec<_> = self
+            .notices
+            .cards()
+            .iter()
+            .filter_map(|notice| match &notice.action {
+                Some(NoticeAction::EnableLsp(offered)) if keys.contains(offered) => Some(notice.id),
+                _ => None,
+            })
+            .collect();
+        for id in offers {
+            self.close_notice(id);
+        }
+        for key in keys {
+            self.start_lsp(key);
+        }
+    }
+
     /// 点击状态栏时，为尚未启动服务器的文档重新给出启用提示。
     ///
     /// 不受本次会话已询问和本项目不再询问的限制。提示已在显示时不重复添加。没有可启动的服务器时

@@ -250,7 +250,11 @@ impl App {
         let language = probe.language;
         self.lsp.probes.insert(id, probe);
         if let Some(key) = offer {
-            self.offer_lsp(key, language);
+            if self.auto_starts_lsp(&key) {
+                self.start_lsp(key);
+            } else {
+                self.offer_lsp(key, language);
+            }
         }
         if start {
             self.lsp_start_found(id);

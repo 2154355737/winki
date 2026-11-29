@@ -498,6 +498,7 @@ fn round_trips_through_json() {
             "sh -c 'ruff format - | cat'".to_string(),
         )]),
         lsp_commands: BTreeMap::from([("python".to_owned(), "pylsp".to_owned())]),
+        lsp_auto_start: Some(true),
         fix_on_save: Some(true),
         fix_commands: BTreeMap::from([("python".to_string(), "ruff check --fix -".to_string())]),
     };

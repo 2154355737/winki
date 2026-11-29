@@ -1136,13 +1136,16 @@ pub(super) const FORMAT: &[Field] = &[
 ];
 
 /// 语言服务器的用户配置，命令按语言标识保存。
-const LSP: &[Field] = &[Field {
-    key: "commands",
-    read: |config, value, name, problems| {
-        read_commands(value, name, &mut config.lsp_commands, problems)
+const LSP: &[Field] = &[
+    bool_field!("autoStart", lsp_auto_start),
+    Field {
+        key: "commands",
+        read: |config, value, name, problems| {
+            read_commands(value, name, &mut config.lsp_commands, problems)
+        },
+        write: |config| commands_json(&config.lsp_commands),
     },
-    write: |config| commands_json(&config.lsp_commands),
-}];
+];
 
 /// 在 `fields` 中找键名为 `key` 的一项。
 pub(super) fn find<'a>(fields: &'a [Field], key: &str) -> Option<&'a Field> {

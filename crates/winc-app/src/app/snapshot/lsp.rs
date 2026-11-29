@@ -373,6 +373,28 @@ fn lsp_offer_reopens_from_the_status_bar() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 验证自动启用默认关闭，打开后收起启用提示并直接启动服务器。
+#[test]
+fn lsp_auto_start_switch_starts_found_servers() {
+    let (mut app, dir, key, trace) = server_app("lsp-auto-start", false);
+    assert!(!app.switch_on(Setting::LspAutoStart));
+    app.lsp_task(Background::Offer(key, Some(160 << 20)));
+    assert!(app.notices.top().is_some());
+    assert!(methods(&trace).is_empty());
+
+    app.open_settings();
+    app.settings_show_page(SettingsPage::LanguageServices);
+    click_part(&mut app, SettingsPart::Switch(Setting::LspAutoStart));
+    assert_eq!(app.config.lsp_auto_start, Some(true));
+    assert!(app.notices.top().is_none());
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    assert_eq!(methods(&trace)[0], "initialize");
+    app.stop_all_lsp();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 截取项目启用提示和语言服务器设置区。
 #[test]
 #[ignore = "截图，手动运行"]

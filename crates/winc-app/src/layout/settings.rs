@@ -206,6 +206,8 @@ pub enum Setting {
     SkipOnSave,
     /// 某种语言（语言 id）的格式化命令。
     FormatCommand(&'static str),
+    /// 打开文件时自动启动语言服务器。
+    LspAutoStart,
     /// 内置语言服务器在服务器表中的下标。
     LspServer(usize),
     /// 配置覆盖的语言服务器命令，参数是语言标识。
@@ -430,6 +432,7 @@ impl Setting {
             S::CheckUpdates => "update.autoCheck",
             S::SystemProxy => "network.systemProxy",
             S::FormatOnSave => "format.onSave",
+            S::LspAutoStart => "lsp.autoStart",
             S::FixOnSave => "format.fixOnSave",
             S::SkipOnSave => "format.onSaveExclude",
             S::TerminalShell => "terminal.shell",
@@ -568,6 +571,7 @@ impl Setting {
             Setting::FormatOnSave => t!("settings-format-on-save"),
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
+            Setting::LspAutoStart => t!("lsp-settings-auto-start"),
             Setting::LspServer(i) => winc_lsp::SERVERS[i].name,
             Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
@@ -713,6 +717,7 @@ impl Setting {
             Setting::FormatOnSave => Some(t!("settings-format-on-save-desc")),
             Setting::FixOnSave => Some(t!("settings-fix-on-save-desc")),
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),
+            Setting::LspAutoStart => Some(t!("lsp-settings-auto-start-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::RemoteRememberPasswords => Some(t!("settings-remote-remember-passwords-desc")),
@@ -827,6 +832,7 @@ impl Setting {
             | Setting::CheckUpdates
             | Setting::FormatOnSave
             | Setting::FixOnSave
+            | Setting::LspAutoStart
             | Setting::GitModule
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials

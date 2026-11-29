@@ -45,3 +45,5 @@ lsp-rename = 重命名符号
 lsp-rename-placeholder = 新名称
 lsp-rename-unavailable = 语言服务器无法重命名此位置的符号。
 lsp-edit-failed = 无法应用语言服务器返回的修改。
+lsp-settings-auto-start = 自动启用 LSP
+lsp-settings-auto-start-desc = 打开文件时直接启动找到的语言服务器，不再询问

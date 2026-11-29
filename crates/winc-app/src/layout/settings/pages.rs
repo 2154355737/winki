@@ -389,6 +389,7 @@ impl SettingsPage {
                         .collect()
                 };
                 let mut sections = vec![
+                    plain(vec![S::LspAutoStart]),
                     plain(servers(false)),
                     group(t!("lsp-settings-python"), servers(true)),
                 ];
@@ -484,7 +485,7 @@ impl Setting {
                 SettingsPage::Format
             }
             S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
-            S::LspServer(_) | S::LspCommand(_) => SettingsPage::LanguageServices,
+            S::LspAutoStart | S::LspServer(_) | S::LspCommand(_) => SettingsPage::LanguageServices,
             S::TerminalShell | S::TerminalPosition | S::TerminalTabPosition | S::TerminalFont => {
                 SettingsPage::Terminal
             }
