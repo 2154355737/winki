@@ -131,9 +131,6 @@ impl App {
             SettingControl::Switch => self.switch_on(setting).to_string(),
             SettingControl::Stepper => self.setting_value(setting).0,
             SettingControl::Choice => self.choice_text(setting).0,
-            _ if setting.is_copy_prompt_filter() => {
-                self.copy_prompt_filter(setting).clone().unwrap_or_default()
-            }
             SettingControl::Themes => {
                 format!("{:?}", self.config.theme.unwrap_or(ThemeChoice::Auto))
             }

@@ -161,57 +161,58 @@ fn tree_menu_copies_selected_files_as_prompt() {
 }
 
 #[test]
-fn copy_as_prompt_applies_suffix_and_folder_filters_to_a_collapsed_selection() {
-    let dir = sample_folder("tree-copy-prompt-filters");
+fn copy_as_prompt_respects_ignore_rules_only_when_expanding_folders() {
+    let dir = sample_folder("tree-copy-prompt-ignore");
     let selected = dir.join("src");
-    for (name, contents) in [
-        ("lib/z.RS", "kept"),
-        ("lib/generated.min.js", "excluded by suffix"),
-        ("lib/readme.md", "not included by suffix"),
-        ("lib/target/compiled.rs", "excluded by folder"),
-        ("outer/examples/demo.rs", "kept under nested include"),
-        ("stray.rs", "not included by folder"),
-        (".git/config.rs", "git metadata"),
-    ] {
-        let path = selected.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, contents).unwrap();
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&dir, selected.join("lib/loop")).unwrap();
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".gitignore"), "target/\n*.o\n/src/vendor/\n").unwrap();
+    std::fs::create_dir_all(selected.join("vendor/.git")).unwrap();
+    std::fs::write(selected.join("vendor/.gitignore"), "private.rs\n").unwrap();
+    std::fs::write(selected.join("vendor/lib.rs"), "nested repository").unwrap();
+    std::fs::write(
+        selected.join("vendor/private.rs"),
+        "ignored by nested repository",
+    )
+    .unwrap();
+    std::fs::create_dir_all(selected.join("target")).unwrap();
+    let compiled = selected.join("target/compiled.rs");
+    std::fs::write(&compiled, "generated").unwrap();
+    std::fs::write(selected.join("cache.o"), "generated").unwrap();
 
     let mut app = app_with(&dir, false);
-    for (setting, text) in [
-        (Setting::CopyPromptIncludeExtensions, "rs，.js, .min.js"),
-        (Setting::CopyPromptExcludeExtensions, ".min.js"),
-        (Setting::CopyPromptIncludeFolders, "lib, examples, target"),
-        (Setting::CopyPromptExcludeFolders, "target, .git"),
-    ] {
-        assert_eq!(setting.page(), SettingsPage::Files);
-        app.settings_start_editing(setting);
-        app.settings.editing.as_mut().unwrap().1.set_text(text);
-        app.settings_commit_field();
-        assert_eq!(app.copy_prompt_filter(setting).as_deref(), Some(text));
-    }
-
     paint(&mut app);
     let folder_at = tree_row_center(&app, row_of(&app, "src"));
     right_click(&mut app, folder_at);
     assert!(menu_commands(&app).contains(&(MenuCommand::CopyAsPrompt, true)));
     app.run_menu_command(MenuCommand::CopyAsPrompt);
-    let copied = app.clipboard.copied.clone().unwrap();
-    assert_eq!(
-        copied
-            .lines()
-            .filter(|line| line.starts_with("File: "))
-            .collect::<Vec<_>>(),
-        ["File: src/lib/z.RS", "File: src/outer/examples/demo.rs"],
-    );
+    let copied = app.clipboard.copied.as_deref().unwrap();
+    assert!(copied.contains("File: src/main.rs\n"));
+    assert!(!copied.contains("generated"));
+    assert!(copied.contains("File: src/vendor/lib.rs\n"));
+    assert!(!copied.contains("vendor/private.rs"));
 
-    // Explicit selections follow the same filters, including excluded ancestors.
-    app.copy_as_prompt(vec![selected.join("lib/target/compiled.rs")]);
-    assert_eq!(app.clipboard.copied.as_deref(), Some(copied.as_str()));
-    assert_eq!(app.notice.kind, NoticeKind::Warning);
+    app.copy_as_prompt(vec![selected, compiled.clone(), compiled]);
+    let copied = app.clipboard.copied.as_deref().unwrap();
+    assert!(copied.contains("File: src/main.rs\n"));
+    assert_eq!(copied.matches("File: src/target/compiled.rs\n").count(), 1);
+    assert!(!copied.contains("cache.o"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_as_prompt_keeps_explicit_file_symlinks() {
+    let dir = sample_folder("tree-copy-prompt-symlink");
+    let file = dir.join("short.rs");
+    let link = dir.join("symlink.rs");
+    std::os::unix::fs::symlink(file, &link).unwrap();
+    std::fs::write(dir.join(".gitignore"), "symlink.rs\n").unwrap();
+
+    let mut app = app_with(&dir, false);
+    app.copy_as_prompt(vec![link]);
+    let copied = app.clipboard.copied.as_deref().unwrap();
+    assert!(copied.starts_with("File: symlink.rs\n"));
+    assert!(copied.contains("fn main()"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -229,7 +230,7 @@ fn copy_as_prompt_limits_matching_files_without_replacing_clipboard() {
     assert_eq!(app.clipboard.copied.as_deref(), Some("previous"));
     assert_eq!(app.notice.kind, NoticeKind::Warning);
 
-    app.config.copy_prompt_exclude_extensions = Some("o".into());
+    std::fs::write(dir.join(".gitignore"), "*.o\n").unwrap();
     app.copy_as_prompt(vec![selected]);
     assert!(
         app.clipboard

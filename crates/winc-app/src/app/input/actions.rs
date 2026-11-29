@@ -198,7 +198,14 @@ impl App {
                     None => self.flash(winc_i18n::t!("cmd-no-selected-file")),
                 }
             }
-            CopyAsPrompt => self.copy_as_prompt(self.tree_targets()),
+            CopyAsPrompt => {
+                let paths = self
+                    .editor
+                    .workspace
+                    .as_ref()
+                    .map_or_else(Vec::new, winc_editor::Workspace::selection);
+                self.copy_as_prompt(paths);
+            }
             CopyKeyPath => self.copy_key_path(),
             CopyReference => self.copy_reference(false),
             CopyAbsoluteReference => self.copy_reference(true),

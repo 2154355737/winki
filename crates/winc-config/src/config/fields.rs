@@ -414,16 +414,6 @@ const TREE: &[Field] = &[
     bool_field!("compactFolders", compact_folders),
     bool_field!("previewOnClick", preview_on_click),
     bool_field!("autoReveal", tree_auto_reveal),
-    string_field!(
-        "copyPromptIncludeExtensions",
-        copy_prompt_include_extensions
-    ),
-    string_field!(
-        "copyPromptExcludeExtensions",
-        copy_prompt_exclude_extensions
-    ),
-    string_field!("copyPromptIncludeFolders", copy_prompt_include_folders),
-    string_field!("copyPromptExcludeFolders", copy_prompt_exclude_folders),
 ];
 
 /// `markdown` 一节。

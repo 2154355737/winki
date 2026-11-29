@@ -223,15 +223,6 @@ impl SettingsPage {
                     t!("settings-group-sidebar"),
                     vec![S::CompactFolders, S::AutoReveal, S::Outline, S::FindInFiles],
                 ),
-                group(
-                    t!("settings-group-copy-prompt"),
-                    vec![
-                        S::CopyPromptIncludeExtensions,
-                        S::CopyPromptExcludeExtensions,
-                        S::CopyPromptIncludeFolders,
-                        S::CopyPromptExcludeFolders,
-                    ],
-                ),
             ],
             SettingsPage::Markdown => vec![
                 group(

@@ -197,18 +197,6 @@ pub struct Config {
     pub preview_on_click: Option<bool>,
     /// 切换、打开文件时是否在文件树中展开并选中该文件；未设置时为是。
     pub tree_auto_reveal: Option<bool>,
-
-    /// 复制为提示词：包含的文件后缀，用逗号分隔。
-    pub copy_prompt_include_extensions: Option<String>,
-
-    /// 复制为提示词：排除的文件后缀，用逗号分隔。
-    pub copy_prompt_exclude_extensions: Option<String>,
-
-    /// 复制为提示词：包含的目录名，用逗号分隔。
-    pub copy_prompt_include_folders: Option<String>,
-
-    /// 复制为提示词：排除的目录名，用逗号分隔。
-    pub copy_prompt_exclude_folders: Option<String>,
     /// 「在外部终端中打开」使用的终端程序；未设置时使用系统默认的终端程序。
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。

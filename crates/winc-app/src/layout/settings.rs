@@ -8,14 +8,12 @@ use winc_i18n::t;
 
 mod about;
 mod choices;
-mod control_kind;
 mod controls;
 mod keys;
 mod pages;
 
 pub use about::*;
 pub use choices::*;
-pub use control_kind::SettingControl;
 pub use controls::*;
 pub use keys::*;
 pub use pages::*;
@@ -275,14 +273,6 @@ pub enum Setting {
     DropFolder,
     /// 「在文件中查找」打开在侧栏还是对话框中。
     FindInFiles,
-    /// 复制为提示词：包含的文件后缀。
-    CopyPromptIncludeExtensions,
-    /// 复制为提示词：排除的文件后缀。
-    CopyPromptExcludeExtensions,
-    /// 复制为提示词：包含的目录名。
-    CopyPromptIncludeFolders,
-    /// 复制为提示词：排除的目录名。
-    CopyPromptExcludeFolders,
     /// `git` 程序的路径（`git.path`）；未设置时在 `PATH` 里查找。
     GitPath,
     /// 是否在提交视图中用模型生成提交信息（`git.generateCommitMessage`）。
@@ -391,11 +381,7 @@ impl Setting {
             S::PreviewOnClick | S::DropFolder | S::CompactFolders | S::Outline | S::FindInFiles => {
                 SettingsPage::Files
             }
-            S::AutoReveal
-            | S::CopyPromptIncludeExtensions
-            | S::CopyPromptExcludeExtensions
-            | S::CopyPromptIncludeFolders
-            | S::CopyPromptExcludeFolders => SettingsPage::Files,
+            S::AutoReveal => SettingsPage::Files,
             S::MarkdownFont
             | S::MarkdownSize
             | S::TextWidth
@@ -495,10 +481,6 @@ impl Setting {
             S::RestoreWindow => "editor.restoreWindow",
             S::SmoothScrolling => "editor.smoothScrolling",
             S::DropFolder => "editor.dropFolder",
-            S::CopyPromptIncludeExtensions => "tree.copyPromptIncludeExtensions",
-            S::CopyPromptExcludeExtensions => "tree.copyPromptExcludeExtensions",
-            S::CopyPromptIncludeFolders => "tree.copyPromptIncludeFolders",
-            S::CopyPromptExcludeFolders => "tree.copyPromptExcludeFolders",
             S::FindInFiles => "editor.findInFiles",
             S::VimMode => "vim.enabled",
             S::VimClipboard => "vim.clipboard",
@@ -608,10 +590,6 @@ impl Setting {
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
             Setting::DropFolder => t!("settings-drop-folder"),
-            Setting::CopyPromptIncludeExtensions => t!("settings-copy-prompt-include-extensions"),
-            Setting::CopyPromptExcludeExtensions => t!("settings-copy-prompt-exclude-extensions"),
-            Setting::CopyPromptIncludeFolders => t!("settings-copy-prompt-include-folders"),
-            Setting::CopyPromptExcludeFolders => t!("settings-copy-prompt-exclude-folders"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
             Setting::CursorStyle | Setting::TerminalCursorStyle => t!("settings-cursor-style"),
@@ -755,18 +733,6 @@ impl Setting {
             Setting::DetectLanguageOnPaste => Some(t!("settings-detect-language-on-paste-desc")),
             Setting::DragAndDrop => Some(t!("settings-drag-and-drop-desc")),
             Setting::DropFolder => Some(t!("settings-drop-folder-desc")),
-            Setting::CopyPromptIncludeExtensions => {
-                Some(t!("settings-copy-prompt-include-extensions-desc"))
-            }
-            Setting::CopyPromptExcludeExtensions => {
-                Some(t!("settings-copy-prompt-exclude-extensions-desc"))
-            }
-            Setting::CopyPromptIncludeFolders => {
-                Some(t!("settings-copy-prompt-include-folders-desc"))
-            }
-            Setting::CopyPromptExcludeFolders => {
-                Some(t!("settings-copy-prompt-exclude-folders-desc"))
-            }
             Setting::FindInFiles => Some(t!("settings-find-in-files-desc")),
             Setting::StickyScroll => Some(t!("settings-sticky-scroll-desc")),
             Setting::VimMode => Some(t!("settings-vim-mode-desc")),
@@ -956,10 +922,6 @@ impl Setting {
             | Setting::GitPath
             | Setting::LatexPath
             | Setting::EditorRulers
-            | Setting::CopyPromptIncludeExtensions
-            | Setting::CopyPromptExcludeExtensions
-            | Setting::CopyPromptIncludeFolders
-            | Setting::CopyPromptExcludeFolders
             | Setting::AiBaseUrl
             | Setting::AiModel
             | Setting::AiApiKey => SettingControl::Command,
@@ -1003,6 +965,55 @@ impl Setting {
             Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
         }
     }
+}
+
+impl Setting {
+    /// 是否为填写的文本（程序路径、接口地址、模型名、密钥）：没有可选的菜单，始终绘制为输入框。
+    pub fn is_text_field(self) -> bool {
+        matches!(
+            self,
+            Setting::GitPath | Setting::LatexPath | Setting::EditorRulers
+        ) || self.is_ai_text()
+    }
+
+    /// 是否为调用模型的一项文本设置：接口地址、模型名或密钥。
+    pub fn is_ai_text(self) -> bool {
+        matches!(
+            self,
+            Setting::AiBaseUrl | Setting::AiModel | Setting::AiApiKey
+        )
+    }
+}
+
+/// 设置项右边的控件种类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingControl {
+    /// 字体名输入框。
+    Font,
+    /// 加减数值。
+    Stepper,
+    /// 外观（跟随系统、浅色、深色）的缩略图，在名称右边。
+    Themes,
+    /// 一排主题缩略图，在名称下面。
+    ThemeList,
+    /// 开关。
+    Switch,
+    /// 格式化工具、默认 shell：点击后弹出菜单的值；选择「自定义命令…」时换成比字体名输入框
+    /// 更宽的输入框。
+    Command,
+    /// 组下方的文字按钮（「添加语言…」）。
+    Action,
+    /// 点击后弹出菜单的值，显示当前选择（如「语言」「排除的语言」）。
+    Choice,
+    /// 「快捷键」页的搜索框；不按设置行排列，整页单独布局（[`KeysLayout`]）。
+    Search,
+    /// 「关于」页顶部的产品信息：图标、名称和版本号，水平居中，没有左侧的名称；点击版本号复制
+    /// （见 [`ProductParts`]）。
+    Product,
+    /// 右侧一段链接文字，后跟外链箭头；点击后在浏览器中打开。
+    Link,
+    /// 右侧的按钮（「检查更新」）。
+    Button,
 }
 
 /// 设置页滚动条的轨道：贴着滚动区域 `area`（正文或快捷键列表）的右边，宽 4，上下各让出 4。

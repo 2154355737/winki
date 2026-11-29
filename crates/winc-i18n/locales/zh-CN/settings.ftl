@@ -470,14 +470,3 @@ settings-imported-new = 已导入设置
 settings-imported-ignored = 已导入设置，{ $count } 项无法识别，已忽略
 settings-import-invalid = 「{ $name }」不是有效的设置文件
 settings-import-failed = 无法导入设置：{ $error }
-
-settings-group-copy-prompt = 复制为提示词
-settings-copy-prompt-unset = 未设置
-settings-copy-prompt-include-extensions = 包含的文件后缀
-settings-copy-prompt-include-extensions-desc = 用逗号分隔，例如 .rs、.toml。留空则不限制文件后缀。
-settings-copy-prompt-exclude-extensions = 排除的文件后缀
-settings-copy-prompt-exclude-extensions-desc = 用逗号分隔，例如 .o、.min.js。排除规则优先。
-settings-copy-prompt-include-folders = 包含的目录名
-settings-copy-prompt-include-folders-desc = 用逗号分隔目录名，例如 src、tests。任意一层匹配即可包含其内容；留空则不限制目录。
-settings-copy-prompt-exclude-folders = 排除的目录名
-settings-copy-prompt-exclude-folders-desc = 用逗号分隔完整目录名，区分大小写，例如 target、dist、node_modules。不会扫描排除的目录及 .git。

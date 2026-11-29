@@ -752,10 +752,6 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             crate::app::rulers_text(&app.config.editor_rulers),
             t!("settings-editor-rulers-none"),
         ),
-        setting if setting.is_copy_prompt_filter() => (
-            app.copy_prompt_filter(setting).clone(),
-            t!("settings-copy-prompt-unset"),
-        ),
         Setting::AiBaseUrl => (
             app.config.ai_base_url.clone(),
             t!("settings-ai-base-url-default"),

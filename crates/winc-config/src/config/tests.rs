@@ -417,10 +417,6 @@ fn round_trips_through_json() {
         compact_folders: Some(false),
         preview_on_click: Some(true),
         tree_auto_reveal: Some(false),
-        copy_prompt_include_extensions: Some(".rs, .toml".to_owned()),
-        copy_prompt_exclude_extensions: Some(".min.js".to_owned()),
-        copy_prompt_include_folders: Some("src, tests".to_owned()),
-        copy_prompt_exclude_folders: Some("target, dist".to_owned()),
         external_terminal: Some("test-terminal".to_string()),
         vim_enabled: Some(true),
         vim_clipboard: Some(VimClipboard::Always),
@@ -1008,41 +1004,4 @@ fn split_preview_position_defaults_to_right_and_round_trips() {
     assert_eq!(invalid.split_preview_left, None);
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("markdown.splitPreviewPosition"));
-}
-
-#[test]
-fn copy_prompt_filters_round_trip_and_reset_independently() {
-    let (config, problems) = Config::parse(
-        r#"{"tree": {
-            "copyPromptIncludeExtensions": ".rs, .toml",
-            "copyPromptExcludeExtensions": ".min.js",
-            "copyPromptIncludeFolders": "src, tests",
-            "copyPromptExcludeFolders": "target, dist"
-        }}"#,
-    );
-    assert!(problems.is_empty());
-    let (mut saved, problems) = Config::parse(&config.to_json());
-    assert!(problems.is_empty());
-    assert_eq!(
-        saved.copy_prompt_include_extensions.as_deref(),
-        Some(".rs, .toml")
-    );
-    assert_eq!(
-        saved.copy_prompt_exclude_extensions.as_deref(),
-        Some(".min.js")
-    );
-    assert_eq!(
-        saved.copy_prompt_include_folders.as_deref(),
-        Some("src, tests")
-    );
-    assert_eq!(
-        saved.copy_prompt_exclude_folders.as_deref(),
-        Some("target, dist")
-    );
-    saved.unset("tree.copyPromptIncludeFolders");
-    assert!(saved.copy_prompt_include_folders.is_none());
-    assert_eq!(
-        saved.copy_prompt_exclude_folders,
-        config.copy_prompt_exclude_folders
-    );
 }
