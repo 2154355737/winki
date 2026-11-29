@@ -121,6 +121,7 @@ workspace-search-scope-directory = Directory
 workspace-search-dock-button = Show at Bottom
 workspace-search-dock-tab = Search
 workspace-search-empty = Type to find in files
+workspace-search-no-folder = Open a folder to find in files
 workspace-search-hint-select = Select
 workspace-search-hint-open = Open
 workspace-search-summary = { $total ->

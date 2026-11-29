@@ -492,6 +492,7 @@ impl App {
     /// 提示框由窗口自行绘制时，选中按钮的事件同样直接交给此处。
     pub(in crate::app) fn handle_event(&mut self, event: UserEvent) {
         match event {
+            UserEvent::Pick(kind) => self.pick(kind),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
@@ -821,12 +822,19 @@ impl App {
         earliest(&mut wake, self.poll_browse(now));
         earliest(&mut wake, self.poll_search_dialog(now));
 
-        // 光标闪烁的定时唤醒需要同时满足：窗口有焦点且可见、焦点位于可输入位置、当前文档可以编辑文
-        // 字（或光标在差异里）、没有进行中的输入法组字；图片预览和无法打开的文件不显示光标。离上次
-        // 输入超过 `BLINK_STOP` 后光标停在亮着的状态；Vim 的普通与可视模式块状光标仍然闪烁。
+        // 开启闪烁时才定时唤醒，并要求窗口有焦点且可见、焦点位于可输入位置、当前文档可以编辑文字
+        // （或光标在差异里）、没有进行中的输入法组字；图片预览和无法打开的文件不显示光标。关闭闪烁
+        // 或离上次输入超过 `BLINK_STOP` 后光标保持亮起；Vim 的普通与可视模式块状光标同样闪烁。
         let typing = self.takes_text() || self.vim_caret().is_some();
 
-        let blinking = now.duration_since(self.blink.epoch) < BLINK_STOP;
+        // 焦点在终端时由程序的指定或 `terminal.cursorBlinking` 决定是否闪烁，其余位置由
+        // `editor.cursorBlinking` 决定。
+        let blinks = if self.focus == Focus::Terminal {
+            (self.terminal.tab()).is_none_or(|tab| self.terminal_cursor(tab.cursor).1)
+        } else {
+            self.config.cursor_blinking != Some(false)
+        };
+        let blinking = blinks && now.duration_since(self.blink.epoch) < BLINK_STOP;
 
         if !self.window.focused {
             // 窗口没有焦点时不显示光标（终端的光标改为绘制空心框），

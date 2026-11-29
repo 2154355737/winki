@@ -114,6 +114,8 @@ pub struct Config {
     pub smooth_caret_movement: Option<SmoothCaret>,
     /// 编辑区和差异视图中光标的形状，默认为竖线；开启 Vim 模式时只用于插入模式。
     pub cursor_style: Option<CursorStyle>,
+    /// 编辑区和输入框的光标是否闪烁，默认为是；终端光标由 `terminal_cursor_blinking` 决定。
+    pub cursor_blinking: Option<bool>,
     /// 在侧栏文件视图的底部显示大纲（当前文件的函数、类型、标题），默认为是。
     pub outline: Option<bool>,
     /// 何时显示空格和制表符，默认为选中时。
@@ -239,6 +241,10 @@ pub struct Config {
     ///
     /// 可用范围见 [`Config::FONT_WEIGHT_RANGE`]。
     pub terminal_font_weight: Option<u16>,
+    /// 程序未指定时使用的终端光标形状，默认为方块。
+    pub terminal_cursor_style: Option<CursorStyle>,
+    /// 程序未指定时终端光标是否闪烁，默认为是。
+    pub terminal_cursor_blinking: Option<bool>,
     /// 终端回滚缓冲的行数。
     ///
     /// 可用范围见 [`Config::SCROLLBACK_RANGE`]，默认 10000 行。

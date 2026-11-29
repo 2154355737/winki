@@ -10,7 +10,7 @@ use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT};
 /// 当前差异标签的几何。
 fn parts(app: &App) -> crate::app::DiffParts {
     let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-    crate::app::diff_parts(app.layout.editor, view, app.metrics.cell)
+    app.diff_parts(view)
 }
 
 /// 当前差异第 `side` 侧第 `line` 行的提交说明。

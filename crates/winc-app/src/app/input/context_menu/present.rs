@@ -216,9 +216,9 @@ impl App {
         {
             return None;
         }
-        let path = match hit(&self.hits.commit, x, y)? {
+        let (index, path) = match hit(&self.hits.commit, x, y)? {
             CommitTarget::File(i) | CommitTarget::Check(i) => {
-                self.git.status.as_ref()?.entries.get(i)?.path.clone()
+                (i, self.git.status.as_ref()?.entries.get(i)?.path.clone())
             }
             // 目录：菜单作用于它下面的各个文件（都已在选区里时作用于整个选区）。
             CommitTarget::Dir(row) | CommitTarget::DirCheck(row) => {
@@ -253,6 +253,7 @@ impl App {
         // 点在选区里的文件上时菜单作用于选中的各个文件，否则只选这一个。
         if !self.commit_is_selected(&path) {
             self.git.commit.clear_selection();
+            self.set_commit_cursor(&path, self.commit_file_row_at(y, index));
             self.git.commit.selected = Some(path.clone());
         }
         self.focus = Focus::CommitList;
@@ -377,7 +378,7 @@ impl App {
             MenuTarget::AutoSave => (0..winc_config::AutoSave::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::AutoSave(i), true))
                 .collect(),
-            MenuTarget::CursorStyle => (0..winc_config::CursorStyle::ALL.len())
+            MenuTarget::CursorStyle(_) => (0..winc_config::CursorStyle::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::CursorStyle(i), true))
                 .collect(),
             MenuTarget::SmoothCaret => (0..winc_config::SmoothCaret::ALL.len())
@@ -940,7 +941,7 @@ impl App {
                 | MenuTarget::DropFolder
                 | MenuTarget::SearchStyle
                 | MenuTarget::AutoSave
-                | MenuTarget::CursorStyle
+                | MenuTarget::CursorStyle(_)
                 | MenuTarget::SmoothCaret
                 | MenuTarget::Zoom
                 | MenuTarget::BackgroundImage
@@ -967,7 +968,7 @@ impl App {
             MenuTarget::DropFolder => Some(Setting::DropFolder),
             MenuTarget::SearchStyle => Some(Setting::FindInFiles),
             MenuTarget::AutoSave => Some(Setting::AutoSave),
-            MenuTarget::CursorStyle => Some(Setting::CursorStyle),
+            MenuTarget::CursorStyle(setting) => Some(setting),
             MenuTarget::SmoothCaret => Some(Setting::SmoothCaret),
             MenuTarget::Zoom => Some(Setting::Zoom),
             MenuTarget::BackgroundImage => Some(Setting::BackgroundImage),
@@ -1294,8 +1295,14 @@ impl App {
                     == Some(&self.config.auto_save.unwrap_or_default())
             }
             MenuCommand::CursorStyle(i) => {
-                winc_config::CursorStyle::ALL.get(i)
-                    == Some(&self.config.cursor_style.unwrap_or_default())
+                let Some(ContextMenu {
+                    target: MenuTarget::CursorStyle(setting),
+                    ..
+                }) = &self.overlays.context_menu
+                else {
+                    return false;
+                };
+                winc_config::CursorStyle::ALL.get(i) == Some(&self.cursor_style_of(*setting))
             }
             MenuCommand::SmoothCaret(i) => {
                 winc_config::SmoothCaret::ALL.get(i)

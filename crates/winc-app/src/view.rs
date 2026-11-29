@@ -151,9 +151,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let layout = app.layout;
     app.panels.tree.overflow = tree_overflow(app, frame);
     app.panels.global.overflow = workspace::panel::result_overflow(app, frame);
-    let before = app.git.commit.overflow.map(|o| o.row);
     app.git.commit.overflow = git::commit::commit_overflow(app, frame);
-    app.track_commit_actions(before);
 
     // 鼠标停在名称展开的行上并滚动文件树后，该位置对应的行可能不再展开名称；鼠标位于文件树
     // 范围之外时需要清除悬停状态。
@@ -575,6 +573,26 @@ fn field_box(
 fn sidebar_span(app: &App) -> Rect {
     let s = app.layout.sidebar;
     Rect::new(s.x, TOP_BAR_END, s.w, (s.bottom() - TOP_BAR_END).max(0.0))
+}
+
+/// 空状态说明和下面按钮之间的距离（逻辑像素）：比说明的两行之间宽，看得出按钮不是说明的一部分。
+const EMPTY_ACTION_GAP: f32 = 14.0;
+/// 空状态按钮文字两侧的留白（逻辑像素），和三栏合并底部操作栏的按钮一样。
+const EMPTY_ACTION_PAD: f32 = 12.0;
+
+/// 返回空状态说明下方一个按钮的位置：在 `top` 之下隔 [`EMPTY_ACTION_GAP`]，在 `area` 中水平
+/// 居中，宽度按文字加两侧留白且不超过 `area`；超出 `area` 的底部时返回 `None`。
+fn empty_action_rect(
+    app: &App,
+    frame: &mut Frame<'_>,
+    area: Rect,
+    top: f32,
+    label: &str,
+) -> Option<Rect> {
+    let w = (frame.measure(Font::ui(app.fonts.ui), label) + 2.0 * EMPTY_ACTION_PAD).min(area.w);
+    let x = (area.x + (area.w - w) / 2.0).round();
+    let rect = Rect::new(x, top + EMPTY_ACTION_GAP, w, SETTINGS_CONTROL_H);
+    (w > 0.0 && rect.bottom() <= area.bottom()).then_some(rect)
 }
 
 /// 绘制列表为空时（没有结果、没有更改、尚无提交）的说明文字。

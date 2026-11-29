@@ -125,7 +125,7 @@ fn draw_section_body(
     if !hovered {
         app.pointer.hover = Hover::None;
     }
-    let parts = diff_parts(app.layout.editor, &view, app.metrics.cell);
+    let parts = app.diff_parts(&view);
     let doc = &app.editor.documents[index];
     let visible = f64::from(parts.body.h / app.fonts.line_height);
     let pos = doc.scroll_line.max(0.0);
@@ -160,6 +160,7 @@ fn draw_section_body(
         let blame = |side| crate::app::git::blame::BlameKey::Section(id, key, side);
         blame::draw(app, frame, (blame, &view), &parts, &drawn, hits);
     }
+    hits.extend(split::hit(&parts));
     app.pointer.hover = hover;
     app.editor.documents[index].diff = Some(view);
 }

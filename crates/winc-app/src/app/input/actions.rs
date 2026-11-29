@@ -784,7 +784,8 @@ impl App {
         }
         self.focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
-            SidebarView::Search => Focus::GlobalQuery,
+            SidebarView::Search if self.editor.workspace.is_some() => Focus::GlobalQuery,
+            SidebarView::Search => self.focus,
             SidebarView::Commit => self.commit_view_focus(),
         };
     }

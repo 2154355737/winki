@@ -83,6 +83,8 @@ pub enum Setting {
     StickyScroll,
     /// 编辑区光标的形状（`editor.cursorStyle`）。
     CursorStyle,
+    /// 光标是否闪烁（`editor.cursorBlinking`）。
+    CursorBlinking,
     /// 光标移动时滑到新位置的方式。
     SmoothCaret,
     /// Vim 模式。
@@ -218,6 +220,10 @@ pub enum Setting {
     TerminalSize,
     /// 终端字重（`terminal.fontWeight`）。
     TerminalFontWeight,
+    /// 终端默认光标形状（`terminal.cursorStyle`）。
+    TerminalCursorStyle,
+    /// 终端默认光标是否闪烁（`terminal.cursorBlinking`）。
+    TerminalCursorBlinking,
     /// 终端中选中文字时自动复制。
     TerminalCopyOnSelect,
     /// 在终端里右键单击的作用（`terminal.rightClick`）。
@@ -364,7 +370,7 @@ impl Setting {
                 SettingsPage::Editor
             }
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
-            S::DragAndDrop => SettingsPage::Editor,
+            S::CursorBlinking | S::DragAndDrop => SettingsPage::Editor,
             S::FullTabNames => SettingsPage::Files,
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor
@@ -395,7 +401,9 @@ impl Setting {
             S::TerminalSize | S::TerminalFontWeight | S::TerminalCopyOnSelect => {
                 SettingsPage::Terminal
             }
-            S::TerminalRightClick => SettingsPage::Terminal,
+            S::TerminalRightClick | S::TerminalCursorStyle | S::TerminalCursorBlinking => {
+                SettingsPage::Terminal
+            }
             S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
                 SettingsPage::Terminal
             }
@@ -453,6 +461,7 @@ impl Setting {
             S::DragAndDrop => "editor.dragAndDrop",
             S::StickyScroll => "editor.stickyScroll",
             S::CursorStyle => "editor.cursorStyle",
+            S::CursorBlinking => "editor.cursorBlinking",
             S::SmoothCaret => "editor.smoothCaretMovement",
             S::WordWrap => "editor.wordWrap",
             S::EditorRulers => "editor.rulers",
@@ -510,6 +519,8 @@ impl Setting {
             S::TerminalFont => "terminal.font",
             S::TerminalSize => "terminal.size",
             S::TerminalFontWeight => "terminal.fontWeight",
+            S::TerminalCursorStyle => "terminal.cursorStyle",
+            S::TerminalCursorBlinking => "terminal.cursorBlinking",
             S::TerminalCopyOnSelect => "terminal.copyOnSelect",
             S::TerminalRightClick => "terminal.rightClick",
             S::TerminalConfirmClose => "terminal.confirmClose",
@@ -579,7 +590,8 @@ impl Setting {
             Setting::DropFolder => t!("settings-drop-folder"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
-            Setting::CursorStyle => t!("settings-cursor-style"),
+            Setting::CursorStyle | Setting::TerminalCursorStyle => t!("settings-cursor-style"),
+            Setting::CursorBlinking => t!("settings-cursor-blinking"),
             Setting::SmoothCaret => t!("settings-smooth-caret"),
             Setting::VimMode => t!("settings-vim-mode"),
             Setting::VimClipboard => t!("settings-vim-clipboard"),
@@ -640,6 +652,7 @@ impl Setting {
             Setting::TerminalFont => t!("settings-terminal-font"),
             Setting::TerminalSize => t!("settings-terminal-size"),
             Setting::TerminalFontWeight => t!("settings-terminal-font-weight"),
+            Setting::TerminalCursorBlinking => t!("settings-terminal-cursor-blinking"),
             Setting::TerminalCopyOnSelect => t!("settings-terminal-copy-on-select"),
             Setting::TerminalRightClick => t!("settings-terminal-right-click"),
             Setting::TerminalConfirmClose => t!("settings-terminal-confirm-close"),
@@ -748,6 +761,7 @@ impl Setting {
             Setting::BackgroundOpacity => Some(t!("settings-background-opacity-desc")),
             Setting::RemoteImages => Some(t!("settings-remote-images-desc")),
             Setting::CursorStyle => Some(t!("settings-cursor-style-desc")),
+            Setting::CursorBlinking => Some(t!("settings-cursor-blinking-desc")),
             Setting::SmoothCaret => Some(t!("settings-smooth-caret-desc")),
             Setting::TextWidth => Some(t!("settings-text-width-desc")),
             Setting::SplitPreviewPosition => Some(t!("settings-split-preview-position-desc")),
@@ -798,6 +812,8 @@ impl Setting {
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
+            Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),
+            Setting::TerminalCursorBlinking => Some(t!("settings-terminal-cursor-blinking-desc")),
             Setting::TerminalCopyOnSelect => Some(t!("settings-terminal-copy-on-select-desc")),
             Setting::TerminalRightClick => Some(t!("settings-terminal-right-click-desc")),
             Setting::TerminalConfirmClose => Some(t!("settings-terminal-confirm-close-desc")),
@@ -854,6 +870,7 @@ impl Setting {
             | Setting::WholeLines
             | Setting::Minimap
             | Setting::RenderLineEndings
+            | Setting::CursorBlinking
             | Setting::EditorLigatures
             | Setting::Outline
             | Setting::LineNumbers
@@ -890,6 +907,7 @@ impl Setting {
             | Setting::FileAssociations
             | Setting::TerminalModule
             | Setting::RemoteModule
+            | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
             | Setting::TerminalPrompt
@@ -922,6 +940,7 @@ impl Setting {
             | Setting::FindInFiles
             | Setting::AutoSave
             | Setting::CursorStyle
+            | Setting::TerminalCursorStyle
             | Setting::SmoothCaret
             | Setting::TerminalRightClick
             | Setting::GitOpenWorktree
@@ -1465,32 +1484,4 @@ fn row_height(
             None => SETTINGS_ROW,
         },
     }
-}
-
-/// 返回一行中说明文字可用的宽度（逻辑像素）：从名称的左缘到控件左侧，留出 16 的间隔。
-pub fn description_room(row: Rect, control: Rect) -> f32 {
-    (control.x - row.x - SETTINGS_INSET - 16.0).max(0.0)
-}
-
-/// 把 `setting` 的说明 `text` 按宽度 `room` 折成多行，最多 [`SETTINGS_DESC_LINES`] 行；
-/// 放不下时最后一行是剩下的全部文字，由绘制时在末尾截短。
-///
-/// 「软件更新」一行下方是单行的更新状态，不折行。
-pub fn description_lines<'a>(
-    setting: Setting,
-    text: &'a str,
-    room: f32,
-    measure: &mut dyn FnMut(&str) -> f32,
-) -> Vec<&'a str> {
-    if setting == Setting::Updates {
-        return vec![text];
-    }
-    let mut lines = crate::layout::wrap_text(text, room, measure);
-    if lines.len() > SETTINGS_DESC_LINES {
-        // 各行都是 `text` 的子串：最后一行从它在 `text` 中的位置一直取到末尾。
-        let start = lines[SETTINGS_DESC_LINES - 1].as_ptr() as usize - text.as_ptr() as usize;
-        lines.truncate(SETTINGS_DESC_LINES - 1);
-        lines.push(&text[start..]);
-    }
-    lines
 }

@@ -147,3 +147,31 @@ pub fn theme_segment(control: Rect, index: usize) -> Rect {
         control.h - 4.0,
     )
 }
+
+/// 返回一行中说明文字可用的宽度（逻辑像素）：从名称的左缘到控件左侧，留出 16 的间隔。
+pub fn description_room(row: Rect, control: Rect) -> f32 {
+    (control.x - row.x - SETTINGS_INSET - 16.0).max(0.0)
+}
+
+/// 把 `setting` 的说明 `text` 按宽度 `room` 折成多行，最多 [`SETTINGS_DESC_LINES`] 行。
+/// 放不下时最后一行是剩下的全部文字，由绘制时在末尾截短。
+///
+/// 「软件更新」一行下方是单行的更新状态，不折行。
+pub fn description_lines<'a>(
+    setting: Setting,
+    text: &'a str,
+    room: f32,
+    measure: &mut dyn FnMut(&str) -> f32,
+) -> Vec<&'a str> {
+    if setting == Setting::Updates {
+        return vec![text];
+    }
+    let mut lines = crate::layout::wrap_text(text, room, measure);
+    if lines.len() > SETTINGS_DESC_LINES {
+        // 各行都是 `text` 的子串：最后一行从它在 `text` 中的位置一直取到末尾。
+        let start = lines[SETTINGS_DESC_LINES - 1].as_ptr() as usize - text.as_ptr() as usize;
+        lines.truncate(SETTINGS_DESC_LINES - 1);
+        lines.push(&text[start..]);
+    }
+    lines
+}

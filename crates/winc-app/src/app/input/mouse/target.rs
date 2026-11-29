@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::diff::DIFF_HSCROLL;
 use crate::app::workspace::search_dialog::DialogPart;
+use crate::layout::PanelButton;
 
 impl App {
     /// 把顶栏当前的命中测试区域同步给窗口过程。
@@ -232,7 +233,7 @@ impl App {
                 | Target::Log(crate::app::git::log::LogTarget::Divider)
                 | Target::Log(crate::app::git::log::LogTarget::BranchesEdge)
                 | Target::Log(crate::app::git::log::LogTarget::AuthorEdge)
-                | Target::Diff(crate::app::DiffTarget::FilesEdge)
+                | Target::Diff(crate::app::DiffTarget::FilesEdge | crate::app::DiffTarget::Split)
         )
     }
 
@@ -248,6 +249,7 @@ impl App {
         // 拖动文件树中的项或标签时没有悬停目标；文件树中高亮的是放置目标目录，而不是鼠标所在的行。
         match self.pointer.drag {
             Drag::Scrollbar { bar, .. } => return Hover::Scrollbar(bar),
+            Drag::DiffSplit { .. } => return Hover::None,
             _ if self.tree_dragging().is_some() || self.tab_dragging() => {
                 return Hover::None;
             }
@@ -645,7 +647,9 @@ impl App {
         if let Some(hunk) = self.change_mark_at(x, y) {
             return Target::ChangeMark(hunk);
         }
-        if let Some(line) = hit(&self.hits.http_runs, x, y) {
+        if self.line_numbers_shown()
+            && let Some(line) = hit(&self.hits.http_runs, x, y)
+        {
             return Target::HttpRun(line);
         }
         if self.editor.active.is_some()
@@ -1004,6 +1008,10 @@ impl App {
             self.set_cursor_icon(CursorIcon::Default);
             return;
         }
+        if matches!(self.pointer.drag, Drag::DiffSplit { .. }) {
+            self.set_cursor_icon(CursorIcon::ColResize);
+            return;
+        }
         // 拖动选中的文字时显示箭头，按住复制键时显示复制样式。
         if matches!(self.pointer.drag, Drag::MoveText { moving: true, .. }) {
             let copy = self.drop_copies();
@@ -1173,7 +1181,7 @@ impl App {
                 | Hover::Log(crate::app::git::log::LogTarget::Divider)
                 | Hover::Log(crate::app::git::log::LogTarget::BranchesEdge)
                 | Hover::Log(crate::app::git::log::LogTarget::AuthorEdge)
-                | Hover::Diff(crate::app::DiffTarget::FilesEdge)
+                | Hover::Diff(crate::app::DiffTarget::FilesEdge | crate::app::DiffTarget::Split)
         ) {
             CursorIcon::ColResize
         } else if matches!(
@@ -1188,6 +1196,7 @@ impl App {
                 )
         ) || self.terminal.link.is_some()
             || self.pointer.link.is_some()
+            || matches!(target, Target::Panel(Hover::Panel(PanelButton::OpenFolder)))
         {
             // 提交图中的线可点击（沿线跳转）；终端中命令块的色带和吸顶的命令行同样可点击。
             CursorIcon::Pointer

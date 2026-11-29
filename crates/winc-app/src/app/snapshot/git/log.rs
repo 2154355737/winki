@@ -361,7 +361,14 @@ fn each_file_list_keeps_its_own_layout_and_the_panel_folds_and_resizes() {
 
     // 地方不够时文件栏先变窄，比最窄的宽度还窄时才不显示。
     let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-    let parts = |w: f32| crate::app::diff_parts(Rect::new(0.0, 0.0, w, 600.0), view, 8.0);
+    let parts = |w: f32| {
+        crate::app::diff_parts(
+            Rect::new(0.0, 0.0, w, 600.0),
+            view,
+            8.0,
+            app.diff.split_share,
+        )
+    };
     assert_eq!(parts(2000.0).files.w, open);
     assert_eq!(parts(720.0).files.w, 240.0);
     assert_eq!(parts(600.0).files.w, 0.0);
@@ -375,7 +382,12 @@ fn each_file_list_keeps_its_own_layout_and_the_panel_folds_and_resizes() {
             .as_deref_mut()
             .unwrap();
         view.panel_shown = f;
-        crate::app::diff_parts(Rect::new(0.0, 0.0, 2000.0, 600.0), view, 8.0)
+        crate::app::diff_parts(
+            Rect::new(0.0, 0.0, 2000.0, 600.0),
+            view,
+            8.0,
+            app.diff.split_share,
+        )
     };
     let sliding = shown(&mut app, 0.5);
     assert_eq!(sliding.files.w, (open / 2.0).round());

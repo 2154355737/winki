@@ -522,7 +522,7 @@ fn shoot_themes() {
             // 在右侧双击选中一个词，光标位于右侧。
             paint(&mut app);
             let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-            let parts = crate::app::diff_parts(app.layout.editor, view, app.metrics.cell);
+            let parts = app.diff_parts(view);
             let lh = app.fonts.line_height;
             let at = (
                 parts.panes[RIGHT].text.x

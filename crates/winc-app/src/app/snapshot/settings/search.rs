@@ -69,6 +69,18 @@ fn search_finds_settings_on_every_page() {
         ]
     );
     assert_eq!(titles, ["编辑器"]);
+
+    search(&mut app, "光标与编辑");
+    assert_eq!(
+        listed(&app).0,
+        [
+            Setting::CursorStyle,
+            Setting::CursorBlinking,
+            Setting::SmoothCaret,
+            Setting::DragAndDrop,
+        ]
+    );
+
     // 页名也参与匹配：搜到的是该页的全部设置项。
     search(&mut app, "markdown");
     let (rows, titles) = listed(&app);
@@ -90,6 +102,31 @@ fn search_finds_settings_on_every_page() {
         [Setting::UiSize, Setting::EditorSize, Setting::MarkdownSize]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn search_finds_both_terminal_cursor_settings() {
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    app.open_settings();
+    search(&mut app, "光标");
+    let (rows, titles) = listed(&app);
+    let terminal: Vec<_> = rows
+        .into_iter()
+        .filter(|row| row.page() == SettingsPage::Terminal)
+        .collect();
+    assert_eq!(
+        terminal,
+        [
+            Setting::TerminalCursorStyle,
+            Setting::TerminalCursorBlinking
+        ]
+    );
+    assert!(
+        titles
+            .iter()
+            .any(|title| title == SettingsPage::Terminal.title())
+    );
 }
 
 #[test]

@@ -1092,8 +1092,8 @@ pub enum MenuTarget {
     SearchStyle,
     /// 设置的编辑器页中的「自动保存」。
     AutoSave,
-    /// 设置的编辑器页中的「光标样式」。
-    CursorStyle,
+    /// 设置中「光标样式」一行的选项菜单，编辑器页和终端页由所属的设置项区分。
+    CursorStyle(Setting),
     /// 设置的编辑器页中的「光标移动」。
     SmoothCaret,
     /// 设置的外观页中的「界面缩放」。

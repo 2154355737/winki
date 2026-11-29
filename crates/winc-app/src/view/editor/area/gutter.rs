@@ -13,9 +13,6 @@ impl Screen<'_> {
     ///
     /// `number` 是复用的缓冲区。
     pub(super) fn draw_number(&self, frame: &mut Frame<'_>, row: &Row<'_>, number: &mut String) {
-        if self.app.config.line_numbers == Some(false) {
-            return;
-        }
         let (p, gutter, line) = (&*self.app.palette, self.gutter, row.line);
         number.clear();
         // 相对行号：当前行显示行号，其余各行显示与当前行的距离。
@@ -47,7 +44,17 @@ impl Screen<'_> {
     pub(super) fn draw_change_marks(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
         let (app, p, gutter, lh) = (self.app, &*self.app.palette, self.gutter, self.lh);
         let (line, y, hunks) = (row.line, row.y, self.hunks);
-        let mark_x = mark_x(gutter);
+        let line_numbers = app.line_numbers_shown();
+        let mark_x = mark_x(gutter, line_numbers);
+        // 隐藏行号时允许高亮的删除三角伸入左侧文字留白，裁切边界止于文字起点。
+        let clip = if line_numbers {
+            gutter
+        } else {
+            Rect {
+                w: gutter.w + app.text_pad(),
+                ..gutter
+            }
+        };
         // 改动按位置排好，二分找到第一处可能落在这一行的，不用每行从头数。
         let skip = hunks.partition_point(|h| h.new.start + h.new.len().max(1) <= line);
         for (i, h) in hunks
@@ -60,7 +67,7 @@ impl Screen<'_> {
             let lit = app.pointer.hover == Hover::ChangeMark(i) || self.open == Some(i);
             if h.new.is_empty() {
                 if h.new.start == line {
-                    draw_deleted_mark(frame, (mark_x, y), shade.mark, lit, gutter);
+                    draw_deleted_mark(frame, (mark_x, y), shade.mark, lit, clip);
                 }
             } else if h.new.contains(&line) {
                 let height = lh * row.breaks.rows() as f32;
@@ -69,7 +76,7 @@ impl Screen<'_> {
                 let bottom = if line + 1 == h.new.end { 1.0 } else { 0.0 };
                 let w = if lit { MARK_W + 1.0 } else { MARK_W };
                 let bar = Rect::new(mark_x, y + top, w, height - top - bottom);
-                frame.rect_clipped(bar, 0.0, shade.mark, gutter);
+                frame.rect_clipped(bar, 0.0, shade.mark, clip);
             }
         }
         // 删掉的是文件末尾的几行：三角绘制在最后一行的底下。
@@ -80,7 +87,7 @@ impl Screen<'_> {
         {
             let lit = app.pointer.hover == Hover::ChangeMark(i) || self.open == Some(i);
             let mark = diff::hunk_shade(p, h).mark;
-            draw_deleted_mark(frame, (mark_x, y + lh), mark, lit, gutter);
+            draw_deleted_mark(frame, (mark_x, y + lh), mark, lit, clip);
         }
     }
 
