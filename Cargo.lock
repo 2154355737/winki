@@ -3500,6 +3500,7 @@ name = "winc-syntax"
 version = "0.0.0"
 dependencies = [
  "memchr",
+ "miniz_oxide 0.9.1",
  "regex-automata",
  "ropey",
  "winc-core",
@@ -3968,6 +3969,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "miniz_oxide 0.9.1",
  "png",
  "regex-automata",
  "winc-config",

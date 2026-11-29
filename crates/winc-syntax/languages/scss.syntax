@@ -2,6 +2,7 @@
 # 开始行注释（`url(http://…)` 中的不是）。
 language scss
 name SCSS
+table dense
 extends css
 extensions scss
 comment line "//"

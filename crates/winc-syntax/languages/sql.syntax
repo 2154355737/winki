@@ -1,6 +1,7 @@
 # SQL
 language sql
 name SQL
+table dense
 extensions sql
 comment line "--"
 comment block "/*" "*/"

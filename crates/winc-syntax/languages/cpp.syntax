@@ -1,6 +1,7 @@
 # C++
 language cpp
 name C++
+table dense
 extensions cpp cc cxx c++ hpp hh hxx h++ inl ipp tpp ixx cppm cu cuh ino
 comment line "//"
 comment block "/*" "*/"

@@ -1,6 +1,7 @@
 # Markdown（CommonMark 与 GFM）
 language markdown
 name Markdown
+table dense
 extensions md markdown mdown mkd mkdn
 comment block "<!--" "-->"
 surround "*_~$"

@@ -2,6 +2,7 @@
 # 着色，到同一行或之后各行的结束标签为止。属性值中的 `{…}` 是表达式，不着色。
 language html
 name HTML
+table dense
 extensions html htm xhtml
 comment block "<!--" "-->"
 name-chars "-"

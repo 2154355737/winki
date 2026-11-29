@@ -1,6 +1,7 @@
 # YAML
 language yaml
 name YAML
+table dense
 extensions yaml yml
 files yarn.lock .clang-format .clang-tidy .yamllint
 comment line "#"

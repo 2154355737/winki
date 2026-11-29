@@ -1,6 +1,7 @@
 # Java
 language java
 name Java
+table dense
 extensions java
 comment line "//"
 comment block "/*" "*/"

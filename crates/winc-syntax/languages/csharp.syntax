@@ -1,6 +1,7 @@
 # C#
 language csharp
 name C#
+table dense
 extensions cs csx
 comment line "//"
 comment block "/*" "*/"

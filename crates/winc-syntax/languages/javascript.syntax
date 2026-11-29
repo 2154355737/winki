@@ -1,6 +1,7 @@
 # JavaScript
 language javascript
 name JavaScript
+table dense
 extensions js mjs cjs jsx
 interpreters node nodejs deno bun
 comment line //

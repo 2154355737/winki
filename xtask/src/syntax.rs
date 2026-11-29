@@ -12,6 +12,9 @@ use std::process::Command;
 
 use parse::{Def, Item};
 
+/// 规则数据（`rules.bin`）的字节数上限：数据编进可执行文件，超出时由定义改用稀疏表或简化规则。
+const MAX_BLOB_BYTES: usize = 800 * 1024;
+
 /// 语言定义所在的目录。
 pub fn languages_dir() -> PathBuf {
     crate::root().join("crates/winc-syntax/languages")
@@ -83,7 +86,7 @@ fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, S
     out.files = def.files.clone();
     out.prefixes = def.prefixes.clone();
     out.interpreters = def.interpreters.clone();
-    out.sparse = def.sparse;
+    out.dense = def.dense;
     if def.first_line.is_some() {
         out.first_line = def.first_line.clone();
     }
@@ -282,6 +285,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let dir = languages_dir();
     let (defs, shared) = load(&dir)?;
     let (blob, stats) = compile::compile(&defs, &shared)?;
+    if blob.len() > MAX_BLOB_BYTES {
+        return Err(format!(
+            "规则数据有 {} 字节，超过 {MAX_BLOB_BYTES} 字节；改用稀疏表或简化规则（见 `--report`）",
+            blob.len()
+        ));
+    }
     let code = rustfmt(generated(&defs, &order(&dir)?)?);
     let crate_dir = dir.parent().unwrap_or(&dir).to_owned();
     let blob_path = crate_dir.join("src/dfa/rules.bin");

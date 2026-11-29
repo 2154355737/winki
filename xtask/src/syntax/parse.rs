@@ -97,8 +97,8 @@ pub struct Def {
     pub prefixes: Vec<String>,
     /// `#!` 解释器。
     pub interpreters: Vec<String>,
-    /// 是否使用稀疏表。
-    pub sparse: bool,
+    /// 是否使用稠密表（默认是稀疏表）。
+    pub dense: bool,
     /// 行注释符。
     pub line_comments: Vec<String>,
     /// 块注释的开头与结尾。
@@ -240,7 +240,13 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "files" => def.files.extend(rest.iter().cloned()),
             "prefixes" => def.prefixes.extend(rest.iter().cloned()),
             "interpreters" => def.interpreters.extend(rest.iter().cloned()),
-            "table" => def.sparse = one()? == "sparse",
+            "table" => {
+                def.dense = match one()?.as_str() {
+                    "dense" => true,
+                    "sparse" => false,
+                    other => return Err(format!("{at}: unknown table kind `{other}`")),
+                }
+            }
             "ignore-case" => def.ignore_case = true,
             "first-line" => def.first_line = Some(one()?),
             "name-chars" => def.editing.name_chars = one()?,

@@ -1,6 +1,7 @@
 # C
 language c
 name C
+table dense
 extensions c h
 comment line "//"
 comment block "/*" "*/"

@@ -1,6 +1,7 @@
 # Kotlin
 language kotlin
 name Kotlin
+table dense
 extensions kt kts
 interpreters kotlin kscript
 comment line "//"

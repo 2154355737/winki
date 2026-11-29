@@ -1,6 +1,7 @@
 # PHP
 language php
 name PHP
+table dense
 extensions php phtml php3 php4 php5 php8 phps
 interpreters php
 comment line "//"

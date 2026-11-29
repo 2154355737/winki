@@ -90,6 +90,16 @@ impl Pool {
     }
 }
 
+/// 压缩一个 DFA：开头 4 字节是原始长度，之后是 deflate 数据；空的 DFA 保持为空。
+fn pack(bytes: &[u8]) -> Vec<u8> {
+    if bytes.is_empty() {
+        return Vec::new();
+    }
+    let mut out = (bytes.len() as u32).to_le_bytes().to_vec();
+    out.extend(miniz_oxide::deflate::compress_to_vec(bytes, 10));
+    out
+}
+
 /// 把字节放进数据池，返回在整份数据中的偏移与长度；`align` 为真时按 8 字节对齐并去重。
 fn add(pool: &mut Pool, bytes: &[u8], align: bool) -> (u32, u32) {
     if align {
@@ -279,7 +289,7 @@ fn language(
         put_str(meta, pool, &mode.name);
         meta.u8(mode_kind);
         meta.u8(flags);
-        meta.u8(u8::from(!def.sparse));
+        meta.u8(u8::from(def.dense));
         let conditional = rules[first..].iter().any(|r| r.when.is_some());
         let variants: &[bool] = if defs.is_empty()
             && (base != u16::MAX
@@ -324,10 +334,10 @@ fn language(
             } else {
                 stats.sparse_bytes += build(&patterns, &ats, true, &mode.at)?.len();
                 stats.dense_bytes += build(&patterns, &ats, false, &mode.at)?.len();
-                build(&patterns, &ats, def.sparse, &mode.at)?
+                build(&patterns, &ats, !def.dense, &mode.at)?
             };
             stats.dfa_bytes += bytes.len();
-            let (at, len) = add(pool, &bytes, true);
+            let (at, len) = add(pool, &pack(&bytes), true);
             meta.u32(at);
             meta.u32(len);
             meta.u32(chosen.len() as u32);
@@ -367,7 +377,7 @@ fn language(
                 Some(re) => build_part(re, &r.body.1)?,
                 None => Vec::new(),
             };
-            let (at, len) = add(pool, &bytes, true);
+            let (at, len) = add(pool, &pack(&bytes), true);
             meta.u32(at);
             meta.u32(len);
         }

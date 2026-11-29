@@ -1,6 +1,7 @@
 # TSX：带 JSX 的 TypeScript。
 language tsx
 name TSX
+table dense
 extends typescript
 extensions tsx
 indent-after "{(["

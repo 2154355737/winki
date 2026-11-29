@@ -12,6 +12,7 @@ homepage.workspace = true
 winc-core.workspace = true
 ropey.workspace = true
 regex-automata.workspace = true
+miniz_oxide.workspace = true
 memchr.workspace = true
 
 [lints]

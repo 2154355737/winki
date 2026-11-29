@@ -1,6 +1,7 @@
 # TypeScript：在 JavaScript 之上增加类型相关的关键字。
 language typescript
 name TypeScript
+table dense
 extends javascript
 extensions ts mts cts
 interpreters ts-node tsx

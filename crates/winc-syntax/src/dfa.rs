@@ -1,7 +1,7 @@
 //! 编译型词法分析：语言规则在构建期编译成每个模式一个 DFA，运行时逐个 token 查表匹配。
 //!
-//! 规则来自 `languages/` 下的定义文件，由 `cargo xtask syntax` 编译成 `rules.bin`；运行时零拷贝
-//! 引用其中的 DFA，不做任何编译。跨行的模式栈驻留成编号，存在 [`LineState::Compiled`] 中。
+//! 规则来自 `languages/` 下的定义文件，由 `cargo xtask syntax` 编译成 `rules.bin`；DFA 压缩存放，
+//! 语言首次使用时解压，不做任何编译。跨行的模式栈驻留成编号，存在 [`LineState::Compiled`] 中。
 
 pub mod format;
 
@@ -18,7 +18,7 @@ use crate::lang::Language;
 use crate::{LineState, Token, TokenKind};
 use format::{KINDS, Reader, SKIP, TEXT, WORD, action, mode_flags, role, rule_flags};
 
-/// 按 8 字节对齐的数据，其中 DFA 的字节可以按 `u32` 读取。
+/// 按 8 字节对齐的数据。
 #[repr(C, align(8))]
 struct Aligned<B: ?Sized> {
     /// 数据本身。
@@ -241,7 +241,7 @@ fn lang(index: u8) -> Option<&'static Lang> {
         .as_ref()
 }
 
-/// 读取一种语言的元数据，DFA 引用数据中的字节，不复制。
+/// 读取一种语言的元数据并解压其中的 DFA。
 fn load(at: usize) -> Option<Lang> {
     let mut r = Reader::new(&BLOB.bytes, at);
     let _id = r.str();
@@ -309,7 +309,7 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     let close = r.u8();
     let mut variants = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
-        let bytes = r.slice();
+        let bytes = unpack(r.slice())?;
         let matcher = if bytes.is_empty() {
             Matcher::Never
         } else if dense != 0 {
@@ -334,9 +334,31 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     })
 }
 
+/// 解压一个 DFA（格式见 `cargo xtask syntax` 的 `pack`），返回按 8 字节对齐的字节；空的 DFA
+/// 原样返回，数据损坏时返回 `None`。
+///
+/// 解压结果随语言一直保留，不释放。
+fn unpack(packed: &'static [u8]) -> Option<&'static [u8]> {
+    let Some((len, data)) = packed.split_first_chunk::<4>() else {
+        return packed.is_empty().then_some(packed);
+    };
+    let len = u32::from_le_bytes(*len) as usize;
+    let buf: &'static mut [u8] = Box::leak(vec![0u8; len + 7].into_boxed_slice());
+    let at = buf.as_ptr().align_offset(8);
+    let out = &mut buf[at..at + len];
+    let n = miniz_oxide::inflate::decompress_slice_iter_to_slice(
+        out,
+        std::iter::once(data),
+        false,
+        true,
+    )
+    .ok()?;
+    (n == len).then_some(&*out)
+}
+
 /// 读取规则中的稀疏 DFA；数据为空时为 `None`。
 fn sparse_matcher(bytes: &'static [u8]) -> Option<Matcher> {
-    let dfa = sparse::DFA::from_bytes(bytes).ok()?.0;
+    let dfa = sparse::DFA::from_bytes(unpack(bytes)?).ok()?.0;
     let starts = starts(&dfa);
     Some(Matcher::Sparse(dfa, starts))
 }

@@ -1,6 +1,7 @@
 # Go
 language go
 name Go
+table dense
 extensions go
 comment line "//"
 comment block "/*" "*/"

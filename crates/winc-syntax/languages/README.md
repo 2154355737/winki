@@ -30,7 +30,7 @@ extensions rs
 files Makefile                # 完整文件名
 prefixes Dockerfile.          # 文件名开头
 interpreters node deno        # `#!` 中的解释器
-table sparse                  # 稀疏表：体积约为稠密表的 1/4，速度约为一半（默认稠密）
+table dense                   # 稠密表（默认稀疏表，见「表的类型」）
 comment line //
 comment block /* */ nested
 first-line frontmatter        # 只用于文件第一行的模式
@@ -99,12 +99,25 @@ property variable tag attribute heading emphasis strong link inserted deleted wa
 | `close 类别` | 定界符的类别 |
 | `replace` | 继承时整体替换父语言的同名模式 |
 
+## 表的类型
+
+每个模式的 DFA 可以是稠密表或稀疏表，由定义的 `table` 指令选择，不继承：
+
+- **稀疏表**（默认）：体积约为稠密表的 1/4，匹配速度约为一半。
+- **稠密表**（`table dense`）：只用于最常打开的语言，现为 Rust、C、C++、C#、Go、Java、Kotlin、
+  JavaScript、TypeScript、TSX、Python、JSON、YAML、TOML、Markdown、HTML、CSS、SCSS、Shell、SQL、
+  PHP。其他语言改用稠密表需要有实测的理由。
+
+DFA 在数据中按 deflate 压缩，语言首次使用时解压，内存只用于已打开的语言。`rules.bin` 的上限是
+800 KB，超出时 `cargo xtask syntax` 报错；`--report` 列出各语言的体积，应改用稀疏表或简化体积
+最大的规则，不提高上限。
+
 ## 设计约束
 
 - 正则只能是能编译成 DFA 的写法：没有环视与反向引用。正则表达不了的结构用上面少数几个原语。
 - 每个模式的全部规则合成一个按优先级匹配的 DFA，逐个 token 查表；每行的行首状态驻留成编号，
   每行 4 字节。
-- 没有打开的语言不占内存；DFA 在数据中按 8 字节对齐，运行时零拷贝引用。
+- DFA 在数据中压缩存放，语言首次使用时解压；没有打开的语言不占内存。
 
 ## 用户自定义的语言（设计，尚未实现）
 

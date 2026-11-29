@@ -1,6 +1,7 @@
 # Shell（POSIX sh、Bash、Zsh）
 language shell
 name Shell
+table dense
 extensions sh bash zsh ksh ash
 files .bashrc .bash_profile .bash_aliases .bash_logout .zshrc .zprofile .zshenv .zlogin .zlogout
 files .profile .envrc PKGBUILD APKBUILD

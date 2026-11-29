@@ -1,6 +1,7 @@
 # Rust
 language rust
 name Rust
+table dense
 extensions rs
 comment line //
 comment block /* */ nested

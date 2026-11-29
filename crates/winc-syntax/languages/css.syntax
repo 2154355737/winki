@@ -2,6 +2,7 @@
 # 声明的值到 `;` 为止，可以跨行；`}` 同时结束值与块。`@` 规则的前导部分按值着色。
 language css
 name CSS
+table dense
 extensions css
 comment block "/*" "*/"
 name-chars "-"
