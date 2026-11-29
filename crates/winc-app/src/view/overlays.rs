@@ -83,7 +83,7 @@ fn draw_search_bar(
     } else {
         matches.to_string()
     };
-    let searching = !search.is_complete();
+    let searching = !search.is_counted();
     let count = match (matches, search.current) {
         (0, _) if query.is_empty() => String::new(),
         _ if search.error().is_some() => t!("workspace-find-regex-invalid").to_owned(),

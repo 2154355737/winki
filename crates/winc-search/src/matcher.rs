@@ -219,6 +219,13 @@ pub struct JoinedMatch {
     pub range: (usize, usize),
 }
 
+/// 匹配器的字节断点，保留判定相邻空匹配所需的位置。
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MatchCursor {
+    from: usize,
+    previous_end: Option<usize>,
+}
+
 impl Matcher {
     /// 编译查询。
     ///
@@ -344,38 +351,47 @@ impl Matcher {
         line: &str,
         mut f: impl FnMut(usize, usize) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
+        self.find_all_from(line, &mut MatchCursor::default(), |s, e, _| f(s, e))
+    }
+
+    /// 从 `cursor` 继续查找。回调收到当前匹配之前的断点，返回 `Break` 时断点保存在当前匹配之后。
+    pub fn find_all_from(
+        &self,
+        line: &str,
+        cursor: &mut MatchCursor,
+        mut f: impl FnMut(usize, usize, MatchCursor) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
         // 用到环视、反向引用时先用放宽后的正则判断：该正则不匹配时该行一定没有匹配，可以跳过回溯。
         if let (Kind::Regex(Pattern::Fancy(_)), Some(block)) = (&self.kind, &self.block)
+            && cursor.from == 0
             && !block.is_match(line)
         {
             return ControlFlow::Continue(());
         }
 
         let bytes = line.as_bytes();
-        let mut from = 0;
-        let mut previous_end = None;
-
-        while from <= bytes.len() {
-            let Some((s, e)) = self.find(line, from) else {
+        while cursor.from <= bytes.len() {
+            let before = *cursor;
+            let Some((s, e)) = self.find(line, cursor.from) else {
                 break;
             };
 
             if s == e {
-                from = s + char_width(bytes, s);
-                if !self.include_empty || previous_end == Some(s) {
+                cursor.from = s + char_width(bytes, s);
+                if !self.include_empty || cursor.previous_end == Some(s) {
                     continue;
                 }
             } else {
-                from = e;
+                cursor.from = e;
             }
             // 整词条件不满足时从匹配起点的下一个字符继续，以免跳过与之重叠的候选。
             if self.whole_word && !is_whole_word(bytes, s, e) {
-                from = s + char_width(bytes, s);
+                cursor.from = s + char_width(bytes, s);
                 continue;
             }
 
-            f(s, e)?;
-            previous_end = Some(e);
+            cursor.previous_end = Some(e);
+            f(s, e, before)?;
         }
 
         ControlFlow::Continue(())
@@ -516,7 +532,7 @@ pub fn joined(text: &impl Lines) -> (String, Vec<usize>) {
 }
 
 /// 在连接文本中自前向后移动，同时统计当前行号和行内的字符数（列号）。
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct JoinedCursor {
     byte: usize,
     line: usize,
@@ -525,6 +541,27 @@ pub struct JoinedCursor {
 }
 
 impl JoinedCursor {
+    /// 在已知行号与列的位置恢复偏移换算。
+    pub fn at(byte: usize, line: usize, line_byte: usize, col: usize) -> Self {
+        Self {
+            byte,
+            line,
+            line_byte,
+            col,
+        }
+    }
+
+    /// 返回指定字节偏移所在的行、行首字节偏移及文档字符偏移。
+    pub fn position(
+        &mut self,
+        joined: &str,
+        starts: &[usize],
+        byte: usize,
+    ) -> (usize, usize, usize) {
+        let (line, line_byte, col) = self.seek(joined.as_bytes(), byte);
+        (line, line_byte, starts[line] + col)
+    }
+
     /// 将向前取得的匹配从字节范围换算为行号及文档字符范围。
     pub fn match_at(&mut self, joined: &str, starts: &[usize], s: usize, e: usize) -> JoinedMatch {
         let bytes = joined.as_bytes();

@@ -117,7 +117,11 @@ fn no_early_wrap_while_incomplete() {
     let mut search = query("x");
     search.matches = vec![(10, 11), (50, 51)];
     search.total = 2;
-    search.resume = Some(Resume { line: 3, pos: 60 });
+    search.resume = Some(Resume {
+        line: 3,
+        pos: 60,
+        ..Resume::default()
+    });
 
     assert_eq!(search.total_matches(), 2);
     assert!(!search.is_complete());
@@ -499,4 +503,74 @@ fn text_search_uses_the_same_options_without_a_document() {
     assert_eq!(find("foo", false, true, false).len(), 2);
     assert_eq!(find("fo+b", false, false, true), [(8, 12)]);
     assert!(TextSearch::new("(", false, false, true).is_err());
+}
+
+/// 等待窗口填充并重试同一跳转，直到找到匹配或确认没有结果。
+fn navigate(
+    search: &mut Search,
+    doc: &Document,
+    pos: usize,
+    backwards: bool,
+) -> Option<(usize, usize)> {
+    loop {
+        let found = search.next_from(pos, backwards);
+        if found.is_some() || search.is_complete() {
+            return found;
+        }
+        while !search.is_complete() {
+            search.update(doc);
+        }
+    }
+}
+
+#[test]
+fn navigation_moves_the_window_and_wraps() {
+    let mut doc = Document::from_text(DocumentId(1), &"中x\n".repeat(30_001));
+    let mut search = query("^");
+    search.regex = true;
+    search_all(&mut search, &doc);
+    for (pos, backwards, index) in [
+        (29_998, false, 10_000),
+        (30_000, true, 9_999),
+        (90_003, false, 30_001),
+        (90_004, false, 0),
+        (0, true, 30_001),
+        (90_003, true, 30_000),
+        (0, false, 0),
+        (0, true, 30_001),
+    ] {
+        let point = index * 3;
+        assert_eq!(
+            navigate(&mut search, &doc, pos, backwards),
+            Some((point, point))
+        );
+        assert_eq!(search.current, Some(index));
+        assert_eq!(search.current_match(), Some((point, point)));
+        assert!(search.matches().len() <= MAX_MATCHES);
+        assert_eq!(search.lines().len(), MAX_MATCHES);
+        assert_eq!(search.lines().last(), Some(&(MAX_MATCHES - 1)));
+        assert_eq!(search.searched_lines(), MAX_MATCHES);
+        assert_eq!(search.total_matches(), 30_002);
+    }
+    doc.set_primary(Selection::point(0));
+    doc.execute(Command::Insert("x\n".into()), 10, 4);
+    search_all(&mut search, &doc);
+    assert_eq!(search.base, 0);
+    assert_eq!(search.current, None);
+    assert_eq!(search.total_matches(), 30_003);
+    assert_eq!(&search.matches()[..3], &[(0, 0), (2, 2), (5, 5)]);
+}
+
+#[test]
+fn joined_navigation_refills_at_document_char_offsets() {
+    let doc = Document::from_text(DocumentId(1), &"中\r\nx\n".repeat(20_001));
+    let mut search = query("中\nx");
+    search_all(&mut search, &doc);
+    assert_eq!(
+        navigate(&mut search, &doc, 0, true),
+        Some((100_000, 100_004))
+    );
+    assert_eq!(search.current, Some(20_000));
+    assert_eq!(navigate(&mut search, &doc, 100_004, false), Some((0, 4)));
+    assert_eq!(search.current, Some(0));
 }
