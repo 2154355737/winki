@@ -1,4 +1,4 @@
-//! 中日韩文字与标点相邻时，补足星号和波浪号的定界符方向。
+//! 中日韩文字与标点相邻时，补足星号和双波浪号的定界符方向。
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ fn mask(text: &str) -> Option<String> {
         if start == 0
             || end == bytes.len()
             || (bytes[start - 1].is_ascii() && bytes[end].is_ascii())
-            || (mark == b'~' && end - start > 2)
+            || (mark == b'~' && end - start != 2)
             || super::mark::escaped(text, start)
         {
             continue;
@@ -102,7 +102,7 @@ fn mask(text: &str) -> Option<String> {
             {
                 while let Some(at) = candidates.next_if(|at| at.start < range.end) {
                     if at.start >= range.start && at.end <= range.end {
-                        // 外侧换成等长的标点，保留内侧标点，使单波浪号也满足定界符规则。
+                        // 外侧文字换成等长的标点后，定界符串两侧均为标点，可开始也可结束强调。
                         let replacement = if at.len() == 3 { "。" } else { "𐄀" };
                         masked
                             .get_or_insert_with(|| text.to_owned())
@@ -141,7 +141,7 @@ fn mask(text: &str) -> Option<String> {
             changed |= original.next() != Some(&item);
         }
         if changed || original.next().is_some() {
-            // shortcut: 受保护事件变化时恢复整块，需要保留同块内其他配对时再缩小恢复范围。
+            // 受保护事件有变化时恢复整块原文，同块内其他位置的替换一并放弃。
             restore.push(block);
         }
     }

@@ -270,10 +270,7 @@ fn cjk_emphasis_preserves_literal_and_standard_cases() {
             "前*“a”*后",
             vec![("前", 0), ("“a”", Style::EMPHASIS), ("后", 0)],
         ),
-        (
-            "前~“a”~后",
-            vec![("前", 0), ("“a”", Style::STRIKE), ("后", 0)],
-        ),
+        ("前~“a”~后", vec![("前~“a”~后", 0)]),
         ("$前**“a”**后$", vec![("前**“a”**后", Style::MATH)]),
         (r"\(前**“a”**后\)", vec![("前**“a”**后", Style::MATH)]),
     ] {
