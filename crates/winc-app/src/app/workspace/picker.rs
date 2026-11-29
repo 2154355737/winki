@@ -629,6 +629,7 @@ impl App {
         match (path, goto) {
             (Some(path), goto) => {
                 self.close_picker();
+                self.editor.choose_spelling(&path);
                 self.open_path_then(&path, move |app| {
                     if let Some(goto) = goto {
                         app.goto_line(&goto);

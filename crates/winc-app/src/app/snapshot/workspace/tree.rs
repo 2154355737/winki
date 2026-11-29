@@ -594,7 +594,6 @@ fn the_tree_reveals_the_spelling_used_to_open_a_file() {
     let other = dir.join("short.rs");
     std::os::unix::fs::symlink(&target, &link).unwrap();
     let mut app = app_with(&dir, false);
-    app.config.preview_on_click = Some(false);
     paint(&mut app);
     let selected = |app: &App| {
         let ws = app.editor.workspace.as_ref().unwrap();
@@ -630,12 +629,49 @@ fn the_tree_reveals_the_spelling_used_to_open_a_file() {
     assert_eq!(app.editor.active().unwrap().id, id);
     assert_eq!(selected(&app).as_ref(), Some(&link));
 
+    // 用键盘打开文件树中选中的行，同样改用该行的写法。
+    let ws = app.editor.workspace.as_mut().unwrap();
+    let row = ws.rows().iter().position(|e| e.path == target);
+    ws.select(row);
+    app.run_action(crate::keymap::Action::OpenSelected);
+    assert_eq!(app.editor.active().unwrap().id, id);
+    assert_eq!(selected(&app).as_ref(), Some(&target));
+    click_tree_file(&mut app, &dir, "b.txt", 1);
+
     std::fs::remove_file(&link).unwrap();
     app.locate_active_in_tree();
     assert_eq!(selected(&app).as_ref(), Some(&target));
     std::os::unix::fs::symlink(&other, &link).unwrap();
     app.locate_active_in_tree();
     assert_eq!(selected(&app).as_ref(), Some(&target));
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 回归：文件内的跳转以文档路径重新打开当前文件，不应改变文件树中选中的链接。
+#[cfg(unix)]
+#[test]
+fn jumping_inside_a_file_opened_through_a_link_keeps_the_link_selected() {
+    let dir = sample_folder("symlink-jump");
+    let target = dir.join("usage.py");
+    std::fs::write(&target, "def run():\n    total = 1\n    return total\n").unwrap();
+    let link = dir.join("usage-link.py");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let mut app = app_with(&dir, false);
+    paint(&mut app);
+    click_tree_file(&mut app, &dir, "usage-link.py", 1);
+
+    // 光标在局部变量的定义上，只有一处用法：直接跳到该用法（以文档路径打开当前文件）。
+    let doc = app.editor.active().unwrap();
+    let text = doc.text_range(0, usize::MAX).unwrap();
+    let at = text.find("total").unwrap() + 1;
+    app.select(at, at);
+    app.go_to_definition();
+    paint(&mut app);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.text().pos_to_line_col(doc.selection.from()), (2, 11));
+    let ws = app.editor.workspace.as_ref().unwrap();
+    assert_eq!(ws.selected_entry().map(|e| &e.path), Some(&link));
 
     std::fs::remove_dir_all(&dir).unwrap();
 }

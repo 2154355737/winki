@@ -851,6 +851,7 @@ impl App {
         let selection = self.editor.workspace.as_ref().map(|w| w.selection());
         let files = self.tree_selected_files();
         for path in &files {
+            self.editor.choose_spelling(path);
             self.open_path(path);
         }
         if files.is_empty() {

@@ -470,7 +470,8 @@ pub struct Document {
     pub id: DocumentId,
     /// 对应的磁盘文件；未命名文档和输出标签没有路径。
     pub path: Option<PathBuf>,
-    /// 最近一次打开此标签时给出的路径，与文档路径不同时记录，供文件树定位。
+    /// 打开此标签时选用的、与文档路径写法不同的路径（例如指向该文件的符号链接），供文件树定位；
+    /// 与文档路径相同时为 `None`。可能已经失效，使用前核对它仍指向该文档。
     pub opened_path: Option<PathBuf>,
     /// 当前选区；`anchor` 与 `head` 相同时表示光标。
     ///
