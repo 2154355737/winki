@@ -216,9 +216,9 @@ impl App {
         {
             return None;
         }
-        let path = match hit(&self.hits.commit, x, y)? {
+        let (index, path) = match hit(&self.hits.commit, x, y)? {
             CommitTarget::File(i) | CommitTarget::Check(i) => {
-                self.git.status.as_ref()?.entries.get(i)?.path.clone()
+                (i, self.git.status.as_ref()?.entries.get(i)?.path.clone())
             }
             // 目录：菜单作用于它下面的各个文件（都已在选区里时作用于整个选区）。
             CommitTarget::Dir(row) | CommitTarget::DirCheck(row) => {
@@ -253,6 +253,7 @@ impl App {
         // 点在选区里的文件上时菜单作用于选中的各个文件，否则只选这一个。
         if !self.commit_is_selected(&path) {
             self.git.commit.clear_selection();
+            self.set_commit_cursor(&path, self.commit_file_row_at(y, index));
             self.git.commit.selected = Some(path.clone());
         }
         self.focus = Focus::CommitList;

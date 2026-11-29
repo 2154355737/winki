@@ -8,7 +8,7 @@
 //! 坐标均为逻辑像素。
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::path::Path;
 
@@ -50,7 +50,6 @@ pub(in crate::view) use overflow::commit_overflow;
 pub(in crate::view) use overflow::draw_commit_overflow;
 pub(in crate::view) use overflow::draw_commit_overflow_closing;
 pub(in crate::view::git) use overflow::shown_width;
-use overflow::*;
 use row::*;
 use stash::*;
 use worktrees::*;
@@ -499,11 +498,23 @@ fn draw_shift(
         ..old
     };
     let t = shift.clock.progress();
+    let split: HashSet<&Path> = if app.git.commit.staging() {
+        shift
+            .status
+            .entries
+            .iter()
+            .chain(&status.entries)
+            .filter(|e| CommitGroup::Staged.holds(e, true) && CommitGroup::Changes.holds(e, true))
+            .map(|e| e.path.as_path())
+            .collect()
+    } else {
+        HashSet::new()
+    };
     let after: HashMap<RowId<'_>, usize> = (0..rows.len())
-        .map(|j| (row_id(status, &rows[j]), j))
+        .map(|j| (row_id(status, &rows, j, &split), j))
         .collect();
     let before: HashMap<RowId<'_>, usize> = (0..shift.rows.len())
-        .map(|i| (row_id(&shift.status, &shift.rows[i]), i))
+        .map(|i| (row_id(&shift.status, &shift.rows, i, &split), i))
         .collect();
 
     // 两个列表为空时空状态一个淡出、一个淡入，另一边的行同时出现或离开。
@@ -522,7 +533,7 @@ fn draw_shift(
     let mut next_old = 0;
     let mut leave_until = |slots: &mut Vec<(Slot, f32)>, until: usize| {
         while next_old < until.min(shift.rows.len()) {
-            let id = row_id(&shift.status, &shift.rows[next_old]);
+            let id = row_id(&shift.status, &shift.rows, next_old, &split);
             if !after.contains_key(&id) {
                 slots.push((Slot::Old(next_old), 1.0 - t));
             }
@@ -530,7 +541,7 @@ fn draw_shift(
         }
     };
     for j in 0..rows.len() {
-        match before.get(&row_id(status, &rows[j])) {
+        match before.get(&row_id(status, &rows, j, &split)) {
             Some(&i) => {
                 leave_until(&mut slots, i);
                 slots.push((Slot::New(j), 1.0));
@@ -566,26 +577,31 @@ enum Slot {
     New(usize),
 }
 
-/// 改动列表里一行是谁，刷新前后用它对上同一行：组、目录（连同所在的组）、文件。文件换了组
-/// （暂存以后）还算同一行，从原来的位置移过去。
+/// 刷新前后用来匹配改动行。部分暂存的文件按组区分，其余文件可以从一组移到另一组。
 #[derive(PartialEq, Eq, Hash)]
 enum RowId<'a> {
     Group(CommitGroup),
     Dir(CommitGroup, &'a Path),
-    File(&'a Path),
+    File(&'a Path, Option<CommitGroup>),
 }
 
 /// 状态 `status` 下第 `row` 行的 [`RowId`]。
-fn row_id<'a>(status: &'a Status, row: &'a CommitRow) -> RowId<'a> {
-    match row {
+fn row_id<'a>(
+    status: &'a Status,
+    rows: &'a CommitRows,
+    row: usize,
+    split: &HashSet<&Path>,
+) -> RowId<'a> {
+    match &rows[row] {
         CommitRow::Group(group) => RowId::Group(*group),
         CommitRow::Dir { group, dir, .. } => RowId::Dir(*group, dir),
-        CommitRow::File { index, .. } => RowId::File(
-            status
-                .entries
-                .get(*index)
-                .map_or(Path::new(""), |e| &e.path),
-        ),
+        CommitRow::File { index, .. } => {
+            let path = status.entries[*index].path.as_path();
+            RowId::File(
+                path,
+                split.contains(path).then(|| rows.group_of(row)).flatten(),
+            )
+        }
     }
 }
 
@@ -620,7 +636,9 @@ fn draw_sticky(
                 let band = Rect::new(list.x + 8.0, s.rect.y, list.w - 16.0, COMMIT_ROW);
                 frame.rect_clipped(band, 0.0, others::current_fill(app), list);
             }
-            if app.pointer.hover == Hover::Commit(CommitTarget::Sticky(s.row, s.level)) {
+            if matches!(cx.rows[s.row], CommitRow::Group(_))
+                && app.pointer.hover == Hover::Commit(CommitTarget::Sticky(s.row, s.level))
+            {
                 let band = Rect::new(
                     list.x + 8.0,
                     s.rect.y + 1.0,
@@ -1152,7 +1170,12 @@ fn file_column(app: &App, depth: usize) -> usize {
 }
 
 /// 返回第 `row` 行名字的排法（组标题行返回 `None`）；列位置与 [`draw_row`] 使用同一组常量。
-fn row_text(app: &App, status: &Status, root: &Path, row: &CommitRow) -> Option<RowText> {
+fn row_text(
+    app: &App,
+    status: &Status,
+    root: &Path,
+    (rows, row): (&CommitRows, usize),
+) -> Option<RowText> {
     let p = app.palette;
     // 箭头、勾选框、图标、图标那一列宽、间隔（见 `draw_row` 和 `ARROW` 那一组常量）。
     let base = app.commit_base_level();
@@ -1160,7 +1183,7 @@ fn row_text(app: &App, status: &Status, root: &Path, row: &CommitRow) -> Option<
         let indent = (level + base) as f32 * INDENT;
         ARROW + indent + check_gap(app) + ICON + icons::FOLDER_WIDTH + LABEL_GAP
     };
-    match row {
+    match rows.get(row)? {
         CommitRow::Group(_) => None,
         CommitRow::Dir { label, depth, .. } => Some(RowText {
             offset: offset(depth + 1),
@@ -1184,7 +1207,7 @@ fn row_text(app: &App, status: &Status, root: &Path, row: &CommitRow) -> Option<
                 .filter(|p| app.git.commit.flat() && !p.as_os_str().is_empty())
                 .map(|p| p.to_string_lossy().into_owned());
             let change = entry.shown();
-            let selected = app.commit_is_selected(&entry.path);
+            let selected = app.commit_file_row_selected(rows, row, *index, entry);
             Some(RowText {
                 offset: offset(file_column(app, *depth)),
                 name,
