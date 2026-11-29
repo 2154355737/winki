@@ -66,7 +66,7 @@ impl App {
             Setting::RemoteModule => self.remote_enabled(),
             Setting::ExplorerMenu => self.settings.integration.menu,
             Setting::FileAssociations => self.settings.integration.types,
-            Setting::TerminalCursorBlinking => self.config.terminal_cursor_blinking.unwrap_or(true),
+            Setting::TerminalCursorBlinking => self.terminal_cursor_blinks(),
             Setting::TerminalCopyOnSelect => self.config.terminal_copy_on_select == Some(true),
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close != Some(false),
             Setting::TerminalPrompt => self.config.terminal_prompt != Some(false),

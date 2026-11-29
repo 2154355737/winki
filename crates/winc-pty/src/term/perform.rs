@@ -461,8 +461,8 @@ impl Perform for Emulator {
                     b"m" => Some(format!("{}m", self.sgr_string())),
                     b"r" => Some(format!("{};{}r", self.top + 1, self.bottom)),
                     b" q" => {
-                        // shortcut: DECRQSS 和 DECRQM 按闪烁方块报告未指定的光标，
-                        // 需要报告用户设置时将默认值传给辅助进程。
+                        // 默认光标由主程序的设置决定，辅助进程不知道，程序未指定时按 DEC 的
+                        // 默认值（闪烁方块）报告；DECRQM 的模式 12 同理。
                         let base = match self.shape.unwrap_or(CursorShape::Block) {
                             CursorShape::Block => 1,
                             CursorShape::Underline => 3,

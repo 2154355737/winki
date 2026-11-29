@@ -512,8 +512,9 @@ impl App {
                     Setting::DropFolder => MenuTarget::DropFolder,
                     Setting::FindInFiles => MenuTarget::SearchStyle,
                     Setting::AutoSave => MenuTarget::AutoSave,
-                    Setting::CursorStyle => MenuTarget::CursorStyle,
-                    Setting::TerminalCursorStyle => MenuTarget::TerminalCursorStyle,
+                    Setting::CursorStyle | Setting::TerminalCursorStyle => {
+                        MenuTarget::CursorStyle(setting)
+                    }
                     Setting::SmoothCaret => MenuTarget::SmoothCaret,
                     Setting::Zoom => MenuTarget::Zoom,
                     Setting::BackgroundImage => MenuTarget::BackgroundImage,

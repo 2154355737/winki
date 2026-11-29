@@ -3,10 +3,12 @@
 //! 第一次打开终端时启动辅助进程 `winc-pty`，每个终端是其中的一个 shell。帧存成可见的一屏，
 //! 往上翻时按需请求回滚缓冲中的行（[`tab`]）。只为可见的标签发帧额度；隐藏标签切回时请求最新帧，
 //! 模块关闭时不启动进程。编辑器标签归属、移动与拖放在 [`area`]，鼠标在 [`mod@pointer`]，查找在
-//! [`find`]，命令块在 [`blocks`]，链接在 [`link`]，编辑器交互在 [`editor`]，进程在 [`helper`]。
+//! [`find`]，命令块在 [`blocks`]，链接在 [`link`]，编辑器交互在 [`editor`]，进程在 [`helper`]，
+//! 光标的形状和闪烁在 [`cursor`]。
 
 mod area;
 mod blocks;
+mod cursor;
 mod editor;
 mod find;
 pub(crate) mod groups;

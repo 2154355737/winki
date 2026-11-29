@@ -1,4 +1,4 @@
-//! 终端光标的离屏绘制测试。
+//! 终端光标的绘制与闪烁测试：形状和高度、设置与程序指定的优先级、不闪烁时不唤醒。
 
 use super::*;
 
@@ -84,4 +84,36 @@ fn an_open_terminal_uses_cursor_settings_until_the_program_overrides_them() {
     feed(&mut app, b"\x1b[0 q");
     assert!(cursor_at(&app, left));
     assert!(!cursor_at(&app, center));
+}
+
+#[test]
+fn a_steady_terminal_cursor_does_not_wake_up_to_blink() {
+    let mut app = blank_app(false);
+    let mut term = show_terminal(&mut app, "");
+    app.window.focused = true;
+    let blinks = |app: &mut App| {
+        app.reset_blink();
+        app.tick()
+            .is_some_and(|wake| wake <= Instant::now() + BLINK)
+    };
+    assert!(blinks(&mut app));
+
+    // 设置为不闪烁：光标一直亮着，不为闪烁醒来。
+    app.config.terminal_cursor_blinking = Some(false);
+    assert!(!blinks(&mut app));
+    assert!(app.blink.visible);
+
+    // 程序的指定优先于设置：闪烁方块照常唤醒，取消指定后回到设置。
+    let mut feed = |app: &mut App, bytes: &[u8]| {
+        term.feed(bytes);
+        let tab = app.terminal.tab().unwrap().id;
+        app.terminal_message(FromHelper::Frame {
+            tab,
+            frame: term.take_frame().unwrap(),
+        });
+    };
+    feed(&mut app, b"\x1b[1 q");
+    assert!(blinks(&mut app));
+    feed(&mut app, b"\x1b[0 q");
+    assert!(!blinks(&mut app));
 }

@@ -481,7 +481,8 @@ pub(super) fn width_at(line: &Line, col: usize) -> usize {
     1
 }
 
-/// 光标：焦点在终端时按程序要的形状绘制实心的（方块里的字反色重绘），不在时绘制空心方块。
+/// 光标：焦点在终端时按 [`App::terminal_cursor`] 的形状绘制实心的（方块里的字反色重绘），
+/// 不在时绘制空心方块；各形状只占字体的上升部和下降部，不含行距。
 ///
 /// 整屏反色时光标用默认字色，光标色和反色后的底色可能相近。
 pub(super) fn draw_cursor(
@@ -517,22 +518,10 @@ pub(super) fn draw_cursor(
         edge(Rect::new(body.right() - 1.0, body.y, 1.0, body.h));
         return;
     }
-    // 程序未指定闪烁或形状时使用终端设置。
-    let blink = tab
-        .cursor
-        .blink
-        .unwrap_or(app.config.terminal_cursor_blinking.unwrap_or(true));
+    let (shape, blink) = app.terminal_cursor(tab.cursor);
     if !app.blink.visible && blink {
         return;
     }
-    let shape = tab
-        .cursor
-        .shape
-        .unwrap_or(match app.config.terminal_cursor_style {
-            Some(winc_config::CursorStyle::Line) => CursorShape::Bar,
-            Some(winc_config::CursorStyle::Underline) => CursorShape::Underline,
-            Some(winc_config::CursorStyle::Block) | None => CursorShape::Block,
-        });
     match shape {
         CursorShape::Bar => {
             frame.rect_clipped(Rect::new(body.x, body.y, 2.0, body.h), 0.0, caret, clip);
