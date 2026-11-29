@@ -16,6 +16,8 @@ pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
 pub(crate) mod scroll;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+mod selected;
 mod settings;
 pub(crate) mod setup;
 #[cfg(test)]

@@ -871,6 +871,10 @@ impl App {
         // 因此不能直接置 `dirty`，否则绘制频率会远高于刷新率。
         self.schedule_frame(started);
         self.update_ime_area();
+        #[cfg(target_os = "macos")]
+        self.publish_selection();
+        #[cfg(target_os = "linux")]
+        self.share_primary_selection();
         self.after_terminal_frame();
         self.frame.presented += 1;
 
@@ -1035,6 +1039,12 @@ pub struct WindowState {
     /// 关闭时窗口处于全屏：退出全屏完成后再隐藏（见 `App::hide_window`）。
     #[cfg(target_os = "macos")]
     pub(in crate::app) hide_after_fullscreen: bool,
+    /// 已公开给辅助功能接口的选区（见 `App::publish_selection`）；尚未公开或已撤下时为 `None`。
+    #[cfg(target_os = "macos")]
+    pub(in crate::app) published: Option<crate::app::selected::Picked>,
+    /// 最近一次写入 PRIMARY 选区的选区（见 `App::share_primary_selection`）；尚未写入时为 `None`。
+    #[cfg(any(target_os = "linux", test))]
+    pub(in crate::app) primary: Option<crate::app::selected::Picked>,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     #[cfg(windows)]
     pub(in crate::app) cloaked: bool,
@@ -1056,6 +1066,10 @@ impl Default for WindowState {
             minimized: false,
             #[cfg(target_os = "macos")]
             hide_after_fullscreen: false,
+            #[cfg(target_os = "macos")]
+            published: None,
+            #[cfg(any(target_os = "linux", test))]
+            primary: None,
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
