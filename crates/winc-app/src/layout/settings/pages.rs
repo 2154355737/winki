@@ -169,7 +169,13 @@ impl SettingsPage {
                 ),
                 group(
                     t!("settings-group-display"),
-                    vec![S::LineNumbers, S::EditorRulers, S::Minimap, S::StickyScroll],
+                    vec![
+                        S::LineNumbers,
+                        S::EditorRulers,
+                        S::Minimap,
+                        S::StickyScroll,
+                        S::UnsavedChanges,
+                    ],
                 ),
                 group(
                     t!("settings-group-text"),

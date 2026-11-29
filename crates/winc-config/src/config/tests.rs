@@ -386,6 +386,7 @@ fn round_trips_through_json() {
         align_columns: Some(false),
         whole_lines: Some(true),
         minimap: Some(true),
+        mark_unsaved_changes: Some(true),
         outline: Some(false),
         render_whitespace: Some(RenderWhitespace::Trailing),
         diff_inline: Some(true),
