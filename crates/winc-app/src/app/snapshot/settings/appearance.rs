@@ -825,6 +825,8 @@ fn scrolling_settings_over_a_background_image_looks_the_same() {
 }
 
 /// 新建主题时用于测试的配置目录：`config.json` 放在临时目录中，主题目录在它旁边。
+///
+/// 外观固定为浅色：跟随系统时，系统为深色外观的机器上选用浅色主题不改变当前的配色。
 fn theme_app(name: &str) -> (App, PathBuf) {
     let root = std::env::temp_dir().join(format!("winc-new-theme-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -832,8 +834,17 @@ fn theme_app(name: &str) -> (App, PathBuf) {
     let config = root.join("config.json");
     std::fs::write(&config, "{}").unwrap();
     let mut app = blank_app(false);
+    app.set_theme_choice(winc_config::ThemeChoice::Light);
     app.store.config_path = Some(config);
     (app, root)
+}
+
+/// 当前标签是否为文件 `file`：两边都取规范路径，不受符号链接和 Windows 的 `\\?\` 前缀影响。
+fn shows_file(app: &App, file: &Path) -> bool {
+    let path = app.editor.active().and_then(|doc| doc.path.as_deref());
+    let canonical = |path: &Path| std::fs::canonicalize(path).ok();
+    path.and_then(canonical)
+        .is_some_and(|path| Some(path) == canonical(file))
 }
 
 /// 打开「外观」页，把 `part` 所在的一行滚到可见处后点击它。
@@ -875,8 +886,7 @@ fn a_new_theme_starts_from_the_current_one_and_opens_its_file() {
     assert!(shows_theme(&app, false, index));
     assert_eq!(*app.palette, *source);
     assert!(!app.settings.open);
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.path, Some(std::fs::canonicalize(&file).unwrap()));
+    assert!(shows_file(&app, &file));
 
     // 再建一套：从刚选用的主题开始，文件名和显示名加上序号，不覆盖已有的文件。
     click_appearance(&mut app, SettingsPart::Action(Setting::NewTheme(false)));
@@ -920,7 +930,6 @@ fn only_user_themes_have_a_menu_to_edit_their_file() {
     assert_eq!(commands, [MenuCommand::EditTheme, MenuCommand::Reveal]);
     app.run_menu_command(MenuCommand::EditTheme);
     assert!(!app.settings.open);
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.path, Some(std::fs::canonicalize(&file).unwrap()));
+    assert!(shows_file(&app, &file));
     std::fs::remove_dir_all(root).unwrap();
 }
