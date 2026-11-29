@@ -307,7 +307,7 @@ impl App {
         if let Some(&(setting, _)) = reset {
             return Some(SettingsPart::Reset(setting));
         }
-        match layout.part_at(x, y)? {
+        match layout.part_at(x, y, &self.themes)? {
             // 版本号和链接只有文字那一块可点，与悬停底色一致。
             part @ (SettingsPart::Copy(setting) | SettingsPart::Link(setting)) => {
                 let area = self.settings_value_area(&layout, setting)?;
@@ -436,7 +436,7 @@ impl App {
             scroll: self.settings.scroll,
             offset: self.settings.offset,
         };
-        SettingsLayout::compute(self.layout.window, &view, measure)
+        SettingsLayout::compute(self.layout.window, &view, &self.themes, measure)
     }
 
     /// 是否在显示搜索结果：分类栏顶部的搜索框不为空白。
@@ -708,7 +708,7 @@ impl App {
                 let current = self.theme_slot(dark);
                 // 到两端后停止，不绕回。
                 let next = if forward {
-                    (current + 1).min(crate::theme::themes(dark).len() - 1)
+                    (current + 1).min(self.themes.list(dark).len() - 1)
                 } else {
                     current.saturating_sub(1)
                 };
@@ -1172,7 +1172,7 @@ impl App {
     ///
     /// `index` 超出该外观主题列表的范围时 panic。
     pub(super) fn set_named_theme(&mut self, dark: bool, index: usize) {
-        let id = crate::theme::themes(dark)[index].id.to_owned();
+        let id = self.themes.list(dark)[index].id.to_string();
         if dark {
             self.config.dark_theme = Some(id);
         } else {

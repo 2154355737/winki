@@ -160,15 +160,16 @@ impl Counter {
     let file = dir.join("counter.rs");
     std::fs::write(&file, code).unwrap();
 
+    let themes = Themes::built_in();
     for dark in [false, true] {
-        for (index, theme) in crate::theme::themes(dark).iter().enumerate() {
+        for (index, theme) in themes.list(dark).iter().enumerate() {
             let mut app = app_with(&file, dark);
-            app.palette = shared_palette(dark, index);
+            app.palette = Rc::clone(&app.themes.list(dark)[index].palette);
             app.frame
                 .renderer
                 .as_mut()
                 .unwrap()
-                .set_background(theme.palette.frame_bg);
+                .set_background(app.palette.frame_bg);
             shoot(&mut app, &format!("syntax-{}", theme.id));
         }
     }

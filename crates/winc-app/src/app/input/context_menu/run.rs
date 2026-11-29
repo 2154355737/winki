@@ -230,7 +230,7 @@ impl App {
             }
             MenuTarget::NamedTheme(_) => {
                 if let MenuCommand::NamedTheme(dark, i) = command
-                    && i < crate::theme::themes(dark).len()
+                    && i < self.themes.list(dark).len()
                 {
                     self.set_named_theme(dark, i);
                 }

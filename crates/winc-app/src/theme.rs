@@ -4,11 +4,13 @@
 //! 文件类型图标的记号和颜色由 [`file_kind`] 按文件名给出。
 
 mod kinds;
+mod list;
 mod palettes;
 mod veil;
 mod winc;
 
 pub use kinds::*;
+pub use list::*;
 pub use palettes::*;
 pub use veil::*;
 pub use winc::*;
@@ -26,7 +28,7 @@ use crate::icons::FileGlyph;
 /// 一套界面配色，通过 `dark` 区分深色和浅色。
 ///
 /// 颜色字段按用途分组：底色、线条与阴影、文字、交互状态、编辑区、语法高亮。
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Palette {
     /// 是否为深色配色。
     pub dark: bool,

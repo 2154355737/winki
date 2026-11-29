@@ -17,7 +17,6 @@ use crate::layout::{
     ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage, SettingsPart,
     StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb, theme_tile,
 };
-use crate::theme::themes;
 use winc_config::ThemeChoice;
 use winc_i18n::t;
 
@@ -955,7 +954,7 @@ fn draw_theme_grid(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rec
     let p = &*app.palette;
     let dark = row.setting == Setting::DarkTheme;
     let chosen = app.theme_slot(dark);
-    for (i, theme) in themes(dark).iter().enumerate() {
+    for (i, theme) in app.themes.list(dark).iter().enumerate() {
         let tile = theme_tile(row.control, i);
         let thumb = theme_thumb(tile);
         let selected = chosen == i;
@@ -976,7 +975,7 @@ fn draw_theme_grid(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rec
                 clip,
             );
         }
-        mini_window(frame, theme.palette, thumb, clip);
+        mini_window(frame, &theme.palette, thumb, clip);
         // 缩略图自带一圈很淡的边，和组底色相近的缩略图（深色放在深色上）也有清楚的轮廓。
         outline(frame, p.popup_border, thumb, THUMB_RADIUS, clip);
 

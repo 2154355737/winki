@@ -25,6 +25,7 @@ use crate::app::{App, UserEvent, font_set};
 use crate::bench::Bench;
 use crate::cli::Target;
 use crate::instance::{AppLock, Listener};
+use crate::theme::Themes;
 
 /// 窗口在本进程里的编号：建 [`App`] 时就定下（那时系统窗口还没建，没有 [`WindowId`]），
 /// 后台任务送回的事件靠它找回自己的窗口。
@@ -297,7 +298,7 @@ impl Shared {
     }
 }
 
-/// 新建窗口用的、整个进程一样的东西：配置和状态文件的位置、备份目录。
+/// 新建窗口使用的共享状态：配置和状态文件的位置、备份目录及主题列表。
 ///
 /// 临时打开（`--wait`、`-`）和测量时没有，不能新建窗口。
 #[derive(Debug, Clone)]
@@ -308,6 +309,8 @@ pub struct Template {
     pub state_path: Option<PathBuf>,
     /// 未保存内容的备份目录。
     pub backup_root: Option<PathBuf>,
+    /// 各窗口共享的主题列表。
+    pub(crate) themes: Rc<Themes>,
 }
 
 /// 一个窗口和本层为它记下的东西。
@@ -1029,7 +1032,7 @@ impl Winc {
         let mut editor = Editor::default();
         editor.tab_width = config.tab_width.unwrap_or(editor.tab_width);
         let (key, proxy) = self.reserve();
-        let mut app = App::new(editor, proxy, Bench::off(), config, fonts);
+        let mut app = App::new(editor, proxy, Bench::off(), config, fonts, template.themes);
         app.watch_git_output();
         app.store.config_path = template.config_path;
         // 新窗口从文件读状态：先等其他窗口提交的修改写完。

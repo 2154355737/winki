@@ -1049,6 +1049,8 @@ pub struct App {
     pub opened_terminal: Option<PathBuf>,
 
     // 外观
+    /// 同一进程内各窗口共享的主题列表。
+    pub(crate) themes: Rc<Themes>,
     /// 当前主题的颜色。
     pub palette: Rc<Palette>,
     /// 界面字体和等宽字体的字体、字号。

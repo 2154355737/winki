@@ -1204,6 +1204,7 @@ impl SettingsLayout {
     pub fn compute(
         window: Rect,
         view: &SettingsView<'_>,
+        themes: &Themes,
         measure: &mut dyn FnMut(&str) -> f32,
     ) -> Self {
         let &SettingsView {
@@ -1303,7 +1304,7 @@ impl SettingsLayout {
                 }
                 let editing = editing == Some(setting);
                 let place = (Rect::new(x, y, group_w, 0.0), editing, described);
-                let h = row_height(setting, place, measure);
+                let h = row_height(setting, place, themes, measure);
                 let row = Rect::new(x, y, group_w, h);
                 let control = control_rect(setting, row, editing);
                 rows.push(SettingRow {
@@ -1373,7 +1374,7 @@ impl SettingsLayout {
     }
 
     /// 返回 `(x, y)` 处可点击的部件；落在控件之外时返回 `None`。
-    pub fn part_at(&self, x: f32, y: f32) -> Option<SettingsPart> {
+    pub fn part_at(&self, x: f32, y: f32, themes: &Themes) -> Option<SettingsPart> {
         if self.close.contains(x, y) {
             return Some(SettingsPart::Close);
         }
@@ -1417,7 +1418,7 @@ impl SettingsLayout {
                 .map(|i| SettingsPart::Theme(THEME_CHOICES[i].0)),
             SettingControl::ThemeList => {
                 let dark = row.setting == Setting::DarkTheme;
-                (0..crate::theme::themes(dark).len())
+                (0..themes.list(dark).len())
                     .find(|&i| theme_tile(row.control, i).contains(x, y))
                     .map(|i| SettingsPart::NamedTheme(dark, i))
             }
@@ -1439,11 +1440,12 @@ impl SettingsLayout {
 fn row_height(
     setting: Setting,
     (row, editing, described): (Rect, bool, bool),
+    themes: &Themes,
     measure: &mut dyn FnMut(&str) -> f32,
 ) -> f32 {
     match setting.control() {
         SettingControl::ThemeList => {
-            let n = crate::theme::themes(setting == Setting::DarkTheme).len();
+            let n = themes.list(setting == Setting::DarkTheme).len();
             let rows = n.div_ceil(THEME_COLUMNS) as f32;
             let tile = theme_tile_size((row.w - SETTINGS_INSET * 2.0).max(0.0));
             rows * tile.1 + (rows - 1.0) * THEME_GRID_GAP + THEME_GRID_PAD * 2.0

@@ -674,7 +674,8 @@ impl MenuCommand {
             | MenuCommand::DefaultShell(Some(_))
             | MenuCommand::Zoom(_)
             | MenuCommand::TerminalDock
-            | MenuCommand::OpenRecentInNewWindow(_) => "",
+            | MenuCommand::OpenRecentInNewWindow(_)
+            | MenuCommand::NamedTheme(..) => "",
             MenuCommand::DefaultShell(None) => t!("settings-terminal-shell-default"),
             MenuCommand::DefaultShellCustom => t!("settings-terminal-shell-custom"),
             MenuCommand::SplitPreviewPosition(left) => {
@@ -867,9 +868,6 @@ impl MenuCommand {
             MenuCommand::Locale(i) => winc_i18n::LocaleChoice::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::locale_label(choice)),
-            MenuCommand::NamedTheme(dark, i) => crate::theme::themes(dark)
-                .get(i)
-                .map_or("", |theme| theme.name()),
             MenuCommand::FontDefault => t!("settings-font-default"),
             MenuCommand::Font(i) | MenuCommand::FallbackFont(i) => cpui_render::installed_fonts()
                 .get(i)

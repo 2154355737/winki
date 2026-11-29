@@ -2,6 +2,8 @@
 //! 只显示「首次设置」：语言、外观、主题和可选模块，点击后立即生效，点击「完成」后换回开始操作
 //! 和最近目录。
 
+use std::rc::Rc;
+
 use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
@@ -342,7 +344,8 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     frame.with_opacity(alpha, |frame| {
         named(app, frame, row, t!("workspace-start-theme"));
         icons::sidebar(frame, icon, true, p.text_muted, clip);
-        let theme = crate::theme::themes(p.dark)[app.theme_slot(p.dark)].name();
+        let themes = Rc::clone(&app.themes);
+        let theme = themes.list(p.dark)[app.theme_slot(p.dark)].name();
         draw_dropdown(app, frame, row, theme, StartAction::Theme);
     });
 

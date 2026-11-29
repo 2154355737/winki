@@ -13,6 +13,7 @@ impl App {
         bench: Bench,
         config: Config,
         fonts: FontSystem,
+        themes: Rc<Themes>,
     ) -> Self {
         // 启动时打开的目录在界面创建之前读入，此处补充设置文件树的显示方式。
         let compact = config.compact_folders != Some(false);
@@ -62,7 +63,8 @@ impl App {
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),
-            palette: shared_palette(true, 0),
+            palette: Rc::clone(&themes.list(true)[0].palette),
+            themes,
             fonts,
             metrics,
             focus: Focus::Editor,
@@ -377,6 +379,13 @@ impl App {
     /// 创建测试用的应用状态：没有事件循环，字体按 `config` 加载。
     pub(crate) fn for_test(editor: Editor, config: Config) -> Self {
         let fonts = FontSystem::new(&font_set(&config)).unwrap();
-        Self::new(editor, None, Bench::from_env(), config, fonts)
+        Self::new(
+            editor,
+            None,
+            Bench::from_env(),
+            config,
+            fonts,
+            Rc::new(Themes::built_in()),
+        )
     }
 }

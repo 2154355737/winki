@@ -102,19 +102,19 @@ impl App {
         }
     }
 
-    /// 深色（`dark`）或浅色外观时用的主题在列表（[`crate::theme::themes`]）里的位置。
+    /// 深色（`dark`）或浅色外观时用的主题在列表中的位置。
     pub(crate) fn theme_slot(&self, dark: bool) -> usize {
         let id = if dark {
             &self.config.dark_theme
         } else {
             &self.config.light_theme
         };
-        crate::theme::theme_index(dark, id.as_deref())
+        self.themes.index(dark, id.as_deref())
     }
 
     /// 深色（`dark`）或浅色外观时用的主题。
     pub(crate) fn theme_palette(&self, dark: bool) -> Rc<Palette> {
-        shared_palette(dark, self.theme_slot(dark))
+        Rc::clone(&self.themes.list(dark)[self.theme_slot(dark)].palette)
     }
 
     /// 切到 `theme` 对应的主题，终端跟着换配色。

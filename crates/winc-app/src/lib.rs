@@ -56,6 +56,7 @@ mod x11;
 static ALLOC: large_alloc::LargeAlloc = large_alloc::LargeAlloc;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use winc_core::Lines;
 
@@ -265,11 +266,13 @@ pub fn run() {
 
     // 设置页的改动写回该路径；无法计算路径（没有 HOME）时只修改内存中的配置。
     let config_path = winc_config::config_path();
+    let themes = Rc::new(theme::Themes::built_in());
     // 临时打开（`--wait`、`-`）和测量时只有这一个窗口：不记现场、不备份，新窗口没有可记录的状态。
     let template = (!args.one_off() && !silent).then(|| winc::Template {
         config_path: config_path.clone(),
         state_path: state_path.clone(),
         backup_root: backup_root.clone(),
+        themes: Rc::clone(&themes),
     });
     let mut winc = Winc::new(Some(event_loop.create_proxy()), template);
     let (key, proxy) = winc.reserve();
@@ -281,7 +284,7 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    let mut app = App::new(editor, proxy, bench, config, fonts);
+    let mut app = App::new(editor, proxy, bench, config, fonts, themes);
     // 第一个窗口出示启动本进程时给出的激活令牌，合成器随之结束启动通知。
     app.set_activation(tokens.for_window(is_wayland(&event_loop)));
     app.watch_git_output();
