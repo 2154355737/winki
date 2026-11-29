@@ -43,6 +43,7 @@ fn windows_paths_put_the_drive_first() {
         b"/UNC/server/share/dir"
     );
     assert_eq!(wire(Path::new(r"..\up\file")), b"../up/file");
+    assert_eq!(wire(Path::new(r"\a b\c")), b"/a b/c");
 }
 
 #[test]

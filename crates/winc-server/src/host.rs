@@ -233,7 +233,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("project")).unwrap();
         std::fs::write(root.join("project/app.winc-project"), "{}").unwrap();
-        let home = std::fs::canonicalize(&root).unwrap();
+        // 与 `resolve` 相同地取真实路径：Windows 上去掉 `\\?\` 前缀，其中的 `/` 才是分隔符。
+        let home = real(&root);
         let wire = |path: &Path| String::from_utf8(host_path::wire(path)).unwrap();
 
         assert_eq!(resolved(&home, ""), (vec![wire(&home)], 0));

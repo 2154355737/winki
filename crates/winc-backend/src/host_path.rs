@@ -178,6 +178,8 @@ mod windows {
                         out.push_str(&text.to_string_lossy());
                     }
                 },
+                // 没有盘符的根（`\dir`）：协议中同样以 `/` 开头。
+                Component::RootDir if out.is_empty() => out.push('/'),
                 Component::RootDir => {}
                 Component::CurDir => push(&mut out, "."),
                 Component::ParentDir => push(&mut out, ".."),
@@ -190,7 +192,7 @@ mod windows {
 
     /// 在 `out` 之后接上一段：绝对路径的各段前面都有 `/`，相对路径的第一段前面没有。
     fn push(out: &mut String, segment: &str) {
-        if !out.is_empty() {
+        if !out.is_empty() && !out.ends_with('/') {
             out.push('/');
         }
         out.push_str(segment);
