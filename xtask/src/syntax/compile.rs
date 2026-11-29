@@ -69,7 +69,7 @@ pub fn compile(
     Ok((out.bytes, stats))
 }
 
-/// 数据开头的长度；数据池中的偏移加上它得到在整份数据中的位置。
+/// 数据开头的长度；数据池中的偏移加上此长度，得到在整份数据中的位置。
 const HEADER: usize = 16;
 
 /// 数据池：字符串与 DFA；相同的 DFA（继承来的模式）只存一份。
@@ -203,6 +203,7 @@ fn language(
         .enumerate()
         .map(|(i, m)| (m.name.as_str(), i as u16))
         .collect();
+    check_bases(def, &names)?;
     put_str(meta, pool, &def.id);
     meta.u32(u32::from(def.ignore_case));
     meta.u32(def.modes.len() as u32);
@@ -217,6 +218,7 @@ fn language(
         }
         let mut flags = 0;
         let mut mode_kind = 0;
+        let mut base = u16::MAX;
         let mut options = mode.options.iter();
         while let Some(o) = options.next() {
             match o.as_str() {
@@ -231,6 +233,14 @@ fn language(
                 "line" => flags |= mode_flags::DELIM_LINE,
                 "indent" => flags |= mode_flags::DELIM_INDENT,
                 "fallthrough" => flags |= mode_flags::FALLTHROUGH,
+                "base" => {
+                    let b = options
+                        .next()
+                        .ok_or_else(|| format!("{}: `base` needs a mode", mode.at))?;
+                    base = *names
+                        .get(b.as_str())
+                        .ok_or_else(|| format!("{}: unknown base mode `{b}`", mode.at))?;
+                }
                 other => return Err(format!("{}: unknown mode option `{other}`", mode.at)),
             }
         }
@@ -239,14 +249,16 @@ fn language(
         meta.u8(flags);
         meta.u8(u8::from(!def.sparse));
         let conditional = rules[first..].iter().any(|r| r.when.is_some());
-        let variants: &[bool] = if defs.is_empty() && flags & mode_flags::UNTIL_DELIM != 0 {
-            &[]
-        } else if conditional {
-            &[false, true]
-        } else {
-            &[false]
-        };
+        let variants: &[bool] =
+            if defs.is_empty() && (base != u16::MAX || flags & mode_flags::UNTIL_DELIM != 0) {
+                &[]
+            } else if conditional {
+                &[false, true]
+            } else {
+                &[false]
+            };
         meta.u8(variants.len() as u8);
+        meta.u16(base);
         for &value in variants {
             let chosen: Vec<usize> = (first..rules.len())
                 .filter(|&i| rules[i].when.is_none_or(|w| w == value))
@@ -345,6 +357,33 @@ fn language(
     Ok(stats)
 }
 
+/// 检查 `base` 引用的模式存在且没有循环，层数不超过 8。
+fn check_bases(def: &Def, names: &HashMap<&str, u16>) -> Result<(), String> {
+    let base_of = |m: &super::parse::ModeDef| {
+        let at = m.options.iter().position(|o| o == "base")?;
+        m.options
+            .get(at + 1)
+            .and_then(|b| names.get(b.as_str()))
+            .copied()
+    };
+    for mode in &def.modes {
+        let mut next = base_of(mode);
+        for _ in 0..8 {
+            let Some(b) = next else {
+                break;
+            };
+            next = base_of(&def.modes[usize::from(b)]);
+        }
+        if next.is_some() {
+            return Err(format!(
+                "{}: `base` modes form a cycle or nest too deeply",
+                mode.at
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 编译一条规则的动作与选项。
 fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
     let mut out = Rule {
@@ -427,9 +466,12 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
     Ok(out)
 }
 
+/// 构建期使用的稠密 DFA。
+type Dfa = dense::DFA<Vec<u32>>;
+
 /// 把一个模式的全部规则合成一个 DFA 并序列化；出错时指出出错的规则。
 fn build(patterns: &[&str], ats: &[&str], sparse: bool, mode_at: &str) -> Result<Vec<u8>, String> {
-    let builder = |pats: &[&str]| -> Result<dense::DFA<Vec<u32>>, Box<regex_automata::dfa::dense::BuildError>> {
+    let builder = |pats: &[&str]| -> Result<Dfa, Box<dense::BuildError>> {
         dense::Builder::new()
             .configure(
                 dense::Config::new()

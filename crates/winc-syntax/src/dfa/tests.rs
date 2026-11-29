@@ -67,7 +67,7 @@ fn languages_match_their_snapshots() {
                 let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
                 assert!(
                     expected == actual,
-                    "{} differs from its snapshot; run `cargo xtask syntax --bless` and review the diff",
+                    "{} differs from its snapshot; run `cargo xtask syntax --bless`",
                     file.display()
                 );
             }

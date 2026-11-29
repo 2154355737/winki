@@ -3,7 +3,7 @@ language markdown
 name Markdown
 metadata rust-table
 
-mode text
+mode text base inline
   # 块级结构：只在行首识别。
   /^ {0,3}#{1,6}(?:[ \t].*)?$/                 heading
   /^ {0,3}=+[ \t]*$/                           heading       # Setext 标题的下划线
@@ -15,9 +15,9 @@ mode text
   /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/   keyword   # 分隔线
   /^ {0,3}\[[^\]]+\]:/                          link ahead 1 push link-definition
   /^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]/        keyword lead-space ahead 1 push item-start
-  @inline
 
-fragment inline
+# 行内结构，正文与表格行共用。
+mode inline
   /\\[!-\/:-@\[-`{-~]/                         text          # 转义的标点
   /``[^`](?:[^`]|`[^`])*``/                    string
   /`[^`]+`/                                    string
@@ -55,9 +55,8 @@ mode html-comment kind comment
   /-->/                                        comment pop
   /[^-]+/                                      comment
 
-mode table-row eol-pop
+mode table-row eol-pop base inline
   /\|/                                         keyword
-  @inline
 
 # 引用标记与列表标记之后：可以再跟列表标记与任务框（`> - [x]`）；其他字符回到正文。
 mode item-start fallthrough eol-pop

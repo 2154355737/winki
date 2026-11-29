@@ -139,28 +139,38 @@ fn generated(defs: &[Def]) -> String {
             .map(|(a, b)| format!("({a:?}, {b:?})"))
             .collect::<Vec<_>>()
             .join(", ");
+        let fields = [
+            ("id", format!("{:?}", d.id)),
+            ("name", format!("{:?}", d.name)),
+            ("extensions", format!("&[{}]", list(&d.extensions))),
+            ("file_names", format!("&[{}]", list(&d.files))),
+            ("name_prefixes", format!("&[{}]", list(&d.prefixes))),
+            ("interpreters", format!("&[{}]", list(&d.interpreters))),
+            ("ignore_case", d.ignore_case.to_string()),
+            ("line_comments", format!("&[{}]", list(&d.line_comments))),
+            ("block_comments", format!("&[{blocks}]")),
+            ("nested_comments", d.nested_comments.to_string()),
+            ("indent_after", "&['{', '(', '[']".to_owned()),
+            ("compiled", format!("Some({})", constant(&d.id))),
+        ];
         s.push_str(&format!(
-            "\n/// {}。\npub(crate) static {name}: Language = Language {{\n    id: {:?},\n    name: {:?},\n    \
-             extensions: &[{}],\n    file_names: &[{}],\n    name_prefixes: &[{}],\n    interpreters: &[{}],\n    \
-             ignore_case: {},\n    line_comments: &[{}],\n    block_comments: &[{blocks}],\n    \
-             nested_comments: {},\n    indent_after: &['{{', '(', '['],\n    compiled: Some({}),\n    ..BASE\n}};\n",
-            d.name,
-            d.id,
-            d.name,
-            list(&d.extensions),
-            list(&d.files),
-            list(&d.prefixes),
-            list(&d.interpreters),
-            d.ignore_case,
-            list(&d.line_comments),
-            d.nested_comments,
-            constant(&d.id),
+            "\n/// {}。\npub(crate) static {name}: Language = Language {{\n",
+            d.name
         ));
+        for (field, value) in fields {
+            s.push_str(&format!("    {field}: {value},\n"));
+        }
+        s.push_str("    ..BASE\n};\n");
         new.push(name);
     }
+    let all = new
+        .iter()
+        .map(|n| format!("&{n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    s.push_str("\n/// 元数据由定义文件生成的语言，排在 Rust 语言表之后识别。\n");
     s.push_str(&format!(
-        "\n/// 元数据由定义文件生成的语言，排在 Rust 语言表之后识别。\npub(crate) static LANGUAGES: &[&Language] = &[{}];\n",
-        new.iter().map(|n| format!("&{n}")).collect::<Vec<_>>().join(", ")
+        "pub(crate) static LANGUAGES: &[&Language] = &[{all}];\n"
     ));
     s
 }
@@ -180,17 +190,11 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     if report {
         let total: usize = stats.iter().map(|s| s.total_bytes).sum();
         for s in &stats {
-            println!(
-                "{:<12} modes {:>2}  rules {:>3}  keywords {:>3}  dfa {:>6} B (dense {:>6}, sparse {:>6})  added {:>6} B",
-                s.id,
-                s.modes,
-                s.rules,
-                s.keywords,
-                s.dfa_bytes,
-                s.dense_bytes,
-                s.sparse_bytes,
-                s.total_bytes
-            );
+            let (id, modes, rules, words) = (&s.id, s.modes, s.rules, s.keywords);
+            print!("{id:<12} modes {modes:>2}  rules {rules:>3}  keywords {words:>3}  ");
+            let (dfa, dense, sparse, total) =
+                (s.dfa_bytes, s.dense_bytes, s.sparse_bytes, s.total_bytes);
+            println!("dfa {dfa:>6} B (dense {dense:>6}, sparse {sparse:>6})  added {total:>6} B");
         }
         println!(
             "all {} languages: {} B (file {} B)",
@@ -228,7 +232,33 @@ pub fn run(args: &[String]) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    /// 全部定义都能编译，且仓库中生成的文件是最新的。
+    use std::collections::HashMap;
+    use std::path::Path;
+
+    /// 编译一段定义，返回出错信息。
+    fn error(text: &str) -> String {
+        let def = super::parse::parse_text(Path::new("t.syntax"), text).unwrap();
+        super::compile::compile(&[def], &HashMap::new()).unwrap_err()
+    }
+
+    #[test]
+    fn base_modes_must_not_form_a_cycle() {
+        let text = "language t\nmode a base b\n  /x/ text\nmode b base a\n  /y/ text\n";
+        assert!(error(text).contains("cycle"), "{}", error(text));
+    }
+
+    #[test]
+    fn rejected_regexes_name_the_line_and_the_reason() {
+        let e = error("language t\nmode a\n  /x(?=y)/ text\n");
+        assert!(
+            e.starts_with("t.syntax:3:") && e.contains("look-around"),
+            "{e}"
+        );
+        let e = error("language t\nmode a\n  /x*/ text\n");
+        assert!(e.starts_with("t.syntax:3:") && e.contains("empty"), "{e}");
+    }
+
+    /// 全部定义能够编译，且仓库中生成的文件是最新的。
     #[test]
     fn definitions_compile_and_generated_files_are_current() {
         assert_eq!(super::run(&["--check".to_owned()]), Ok(true));

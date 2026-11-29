@@ -43,15 +43,13 @@ mode condition-keyword fallthrough eol-pop
   @spaces
   /\(/                        text switch condition
 
-mode condition
+mode condition base code
   /\(/                        text open
   /\)/                        text close not-value
-  @js-code
 
 # 模板字符串中的插值：配对的 `}` 回到字符串。
-mode interpolation
+mode interpolation base code
   /\}/                        string close
-  @js-code
 
 mode double kind string eol-pop
   /[^"\\]+/                   string

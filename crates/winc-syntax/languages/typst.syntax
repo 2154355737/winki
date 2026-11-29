@@ -50,18 +50,15 @@ mode expression fallthrough eol-pop
 mode line-code eol-pop
   @typst-code
 
-mode block
+mode block base line-code
   /\}/                                         text pop
-  @typst-code
 
-mode arguments
+mode arguments base line-code
   /\)/                                         text pop
-  @typst-code
 
-mode content
+mode content base markup
   /\[/                                         text open
   /\]/                                         text close
-  @typst-markup
 
 fragment typst-code
   @spaces

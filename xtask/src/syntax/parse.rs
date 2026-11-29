@@ -154,6 +154,11 @@ pub fn words(line: &str, regex: bool, at: &str) -> Result<Vec<String>, String> {
 /// 读取一个定义文件。
 pub fn parse(path: &Path) -> Result<Def, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse_text(path, &text)
+}
+
+/// 读取定义文本，`path` 只用于报错与记录出处。
+pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut def = Def {
         file: path.to_owned(),

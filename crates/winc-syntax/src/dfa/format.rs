@@ -1,6 +1,6 @@
 //! 编译后规则数据的格式：`cargo xtask syntax` 写出，运行时由 [`Blob`] 读取。
 //!
-//! 整数一律按小端序存放。字符串存为数据内的偏移与长度，DFA 的字节按 8 字节对齐，运行时直接引用，
+//! 整数一律按小端序存放。字符串存为数据内的偏移与长度，DFA 的字节按 8 字节对齐，运行时原样引用，
 //! 不复制。
 
 use crate::TokenKind;
@@ -8,7 +8,7 @@ use crate::TokenKind;
 /// 数据开头的标记。
 pub const MAGIC: &[u8; 4] = b"WSYN";
 /// 格式版本；读取时版本不同即视为没有编译后的规则。
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// 规则的类别：前三项是引擎内部使用的类别，其余与 [`TokenKind`] 一一对应。
 pub const KINDS: &[(&str, Option<TokenKind>)] = &[

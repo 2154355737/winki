@@ -5,6 +5,7 @@
 
 pub mod format;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -15,7 +16,7 @@ use crate::lang::Language;
 use crate::{LineState, Token, TokenKind};
 use format::{KINDS, Reader, SKIP, TEXT, WORD, action, mode_flags, role, rule_flags};
 
-/// 按 8 字节对齐的数据，DFA 的字节可以直接按 `u32` 读取。
+/// 按 8 字节对齐的数据，其中 DFA 的字节可以按 `u32` 读取。
 #[repr(C, align(8))]
 struct Aligned<B: ?Sized> {
     /// 数据本身。
@@ -90,8 +91,31 @@ struct Mode {
     kind: u8,
     /// [`mode_flags`] 中的标志。
     flags: u8,
-    /// `[0]` 用于前一个 token 不是值时，`[1]` 用于是值时；不区分时只有 `[0]`。
+    /// 本模式自己的规则：`[0]` 用于前一个 token 不是值时，`[1]` 用于是值时；不区分时只有
+    /// `[0]`，没有自己的规则时为空。
     variants: Vec<Variant>,
+    /// 自己的规则不匹配时再尝试的基础模式；共用的规则只编译一次。
+    base: Option<u16>,
+    /// 本模式或其基础模式是否按前一个 token 是否为值区分规则。
+    conditional: bool,
+}
+
+impl Mode {
+    /// 依次在本模式与各层基础模式中锚定匹配，返回匹配的终点与规则下标。
+    fn find(&self, lang: &Lang, input: &Input<'_>, value: bool) -> Option<(usize, u16)> {
+        let mut layer = self;
+        loop {
+            if let Some(v) = layer
+                .variants
+                .get(usize::from(value && layer.variants.len() > 1))
+                && let Some((end, pattern)) = v.matcher.find(input)
+                && end > input.start()
+            {
+                return Some((end, v.map[pattern]));
+            }
+            layer = &lang.modes[usize::from(layer.base?)];
+        }
+    }
 }
 
 /// 一条规则匹配后的处理。
@@ -132,7 +156,7 @@ struct Lang {
     modes: Vec<Mode>,
     /// 全部规则。
     rules: Vec<Rule>,
-    /// 关键字散列表在数据中的位置与槽数；每槽 9 字节（文字的偏移、长度与类别），直接读取数据，
+    /// 关键字散列表在数据中的位置与槽数；每槽 9 字节（文字的偏移、长度与类别），查找时读取数据，
     /// 不复制。
     keywords: (usize, usize),
     /// 关键字是否不区分大小写。
@@ -168,14 +192,26 @@ fn lang(index: u8) -> Option<&'static Lang> {
         .as_ref()
 }
 
-/// 读取一种语言的元数据，DFA 直接引用数据中的字节。
+/// 读取一种语言的元数据，DFA 引用数据中的字节，不复制。
 fn load(at: usize) -> Option<Lang> {
     let mut r = Reader::new(&BLOB.bytes, at);
     let _id = r.str();
     let flags = r.u32();
-    let modes = (0..r.u32())
+    let mut modes = (0..r.u32())
         .map(|_| read_mode(&mut r))
         .collect::<Option<Vec<_>>>()?;
+    // 基础模式区分值时，基于该模式的模式同样区分；基础模式的层数很少，逐层查找。
+    for i in 0..modes.len() {
+        let (mut base, mut conditional) = (modes[i].base, false);
+        for _ in 0..8 {
+            let Some(b) = base.and_then(|b| modes.get(usize::from(b))) else {
+                break;
+            };
+            conditional |= b.variants.len() > 1;
+            base = b.base;
+        }
+        modes[i].conditional |= conditional;
+    }
     let rules = (0..r.u32())
         .map(|_| Rule {
             kind: r.u8(),
@@ -212,6 +248,7 @@ fn load(at: usize) -> Option<Lang> {
 fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     let _name = r.str();
     let (kind, flags, dense, count) = (r.u8(), r.u8(), r.u8(), r.u8());
+    let base = Some(r.u16()).filter(|&b| b != u16::MAX);
     let mut variants = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
         let bytes = r.slice();
@@ -226,7 +263,9 @@ fn read_mode(r: &mut Reader<'static>) -> Option<Mode> {
     Some(Mode {
         kind,
         flags,
+        conditional: variants.len() > 1,
         variants,
+        base,
     })
 }
 
@@ -453,7 +492,7 @@ pub(crate) fn highlight(
     tokens: &mut Vec<Token>,
 ) -> LineState {
     thread_local! {
-        static RAW: std::cell::RefCell<Vec<Raw>> = const { std::cell::RefCell::new(Vec::new()) };
+        static RAW: RefCell<Vec<Raw>> = const { RefCell::new(Vec::new()) };
     }
     RAW.with_borrow_mut(|raw| {
         raw.clear();
@@ -577,14 +616,13 @@ fn run(index: u8, line: &str, state: LineState, mut out: Option<&mut Vec<Raw>>) 
                     continue;
                 }
                 // 在同一模式中连续匹配，直到规则改变模式栈或到达本段末尾。
-                let classify = out.is_some() || mode.variants.len() > 1;
+                let classify = out.is_some() || mode.conditional;
                 let mut input = Input::new(bytes).range(pos..limit).anchored(Anchored::Yes);
                 while pos < limit {
                     input.set_start(pos);
-                    let variant = &mode.variants[usize::from(value && mode.variants.len() > 1)];
-                    match variant.matcher.find(&input) {
-                        Some((end, pattern)) if end > pos => {
-                            let rule = &lang.rules[usize::from(variant.map[pattern])];
+                    match mode.find(lang, &input, value) {
+                        Some((end, rule)) => {
+                            let rule = &lang.rules[usize::from(rule)];
                             let end = if usize::from(rule.ahead) < end - pos {
                                 end - usize::from(rule.ahead)
                             } else {
@@ -1007,7 +1045,7 @@ fn in_set(set: &str, text: &[u8]) -> bool {
 fn emit(line: &str, raw: &[Raw], tokens: &mut Vec<Token>) {
     tokens.clear();
     thread_local! {
-        static OFFSETS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+        static OFFSETS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     }
     let ascii = line.is_ascii();
     OFFSETS.with_borrow_mut(|offsets| {
