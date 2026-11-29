@@ -559,6 +559,26 @@ fn a_background_refresh_keeps_the_scroll_position() {
     );
 }
 
+/// 没有光标时按 ← → 不改变竖直位置：停在段头时滚动位置是小数。
+#[test]
+fn horizontal_keys_keep_the_vertical_position() {
+    let Some((mut app, root)) = git_app("git-combined-horizontal-keys", true) else {
+        return;
+    };
+    add_big_files(&root);
+    app.git_refresh();
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    assert!(app.run_action(Action::NextDiffFile));
+    let before = scroll(&app);
+    assert!(before.fract() > 1e-6, "段头的位置应是小数：{before}");
+    app.focus = Focus::Editor;
+    for key in [NamedKey::ArrowRight, NamedKey::ArrowLeft] {
+        app.press_editor_key(key);
+        assert_eq!(scroll(&app), before, "{key:?}");
+    }
+}
+
 /// 回归：开着合并差异视图时从段头「在差异标签中打开」的单独差异里再点标题栏的开关（先关再开）：
 /// 换回原来的「未提交的更改」标签，不另起一个、把原来的留成空标签。
 #[test]
