@@ -81,8 +81,8 @@ const LAYERS: &[(&str, &[&str])] = &[
         "winc-server",
         &["winc-backend", "winc-search", "winc-watch"],
     ),
-    // 仅测试依赖。
-    ("winc-watch", &["winc-config"]),
+    // 消息中的路径与服务进程用同一种写法（`host_path`）；`winc-config` 仅测试依赖。
+    ("winc-watch", &["winc-backend", "winc-config"]),
     (
         "xtask",
         &["winc-config", "winc-preview", "winc-version", "winc-vim"],
