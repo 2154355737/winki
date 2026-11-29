@@ -635,6 +635,19 @@ impl App {
         self.git_read_summaries();
     }
 
+    /// 重新查找仓库，还没有当前仓库时使用找到的第一个。
+    ///
+    /// 打开的目录在打开后由其他程序变成仓库时（例如在终端中执行 `git init`），提交视图随仓库
+    /// 出现，不需要重新打开目录。
+    pub(in crate::app) fn git_discover_and_follow(&mut self) {
+        self.git_discover();
+        if self.git.root.is_none()
+            && let Some(root) = self.git.repositories.first().cloned()
+        {
+            self.git_set_root(Some(root));
+        }
+    }
+
     /// 切换到第 `index` 个仓库。
     pub(in crate::app) fn git_switch_repository(&mut self, index: usize) {
         if let Some(root) = self.git.repositories.get(index).cloned() {
@@ -816,11 +829,18 @@ impl App {
     /// 处理目录监视报告的变化：`rescan` 或 `git` 为真时刷新状态和分支，否则仅当 `paths` 中有
     /// 位于仓库内且未被忽略的路径时刷新状态。
     ///
+    /// 还没有当前仓库时（打开的目录在打开后由其他程序初始化为仓库，例如在终端中执行
+    /// `git init`），重新查找仓库，找到后随即使它成为当前仓库；更深的仓库由后台查找加入。
+    ///
     /// 是否被忽略以 `git` 上次给出的忽略列表为准（[`GitState::is_ignored`]）。该列表只含未跟踪的
     /// 路径，因此已跟踪的文件即使匹配忽略规则，其改动仍然触发刷新。不在列表中的新文件触发一次
     /// 刷新，之后即出现在列表中；`.gitignore` 自身不被忽略，其改动触发的刷新会得到新的列表。
     pub(super) fn git_paths_changed(&mut self, paths: &[PathBuf], rescan: bool, git: bool) {
         let Some(root) = self.git.root.as_deref() else {
+            if (git || rescan) && self.git_enabled() {
+                self.git_discover_and_follow();
+                self.git_scan_repositories();
+            }
             return;
         };
         if rescan || git {

@@ -1454,7 +1454,8 @@ impl App {
     pub(in crate::app) fn check_disk(&mut self) {
         self.check_remote();
         self.sync_documents(|_| true);
-        self.git_discover();
+        // 其他程序可能已经把打开的目录初始化为仓库：重新查找，还没有当前仓库时使用它。
+        self.git_discover_and_follow();
         self.restart_exited_watcher();
         // `.git` 在监视范围内时分支、储藏的变化已由监视报告，只补查一次工作区状态；否则（打开的
         // 是仓库中的子目录、工作树或子模块，或没有监视）连同分支、储藏一起重读。

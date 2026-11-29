@@ -33,8 +33,8 @@ pub struct Changes {
     ///
     /// 为 `true` 时 `paths` 不完整（此后的路径不再记录），调用方应当整个重新扫描，不依赖 `paths`。
     pub rescan: bool,
-    /// 某个 `.git` 里的 `HEAD`、`index`、`packed-refs` 或 `refs/` 是否变了：提交、暂存、
-    /// 切换分支等操作，Git 模块据此刷新。
+    /// 某个 `.git` 本身，或其中的 `HEAD`、`index`、`packed-refs`、`refs/` 是否变了：提交、
+    /// 暂存、切换分支以及新建、删除仓库等操作，Git 模块据此刷新；还没有当前仓库时据此重新查找。
     ///
     /// 这些路径不在 `paths` 里。
     pub git: bool,
@@ -311,10 +311,15 @@ impl Watcher {
 
 /// `path` 是不是某个 `.git` 目录（打开的目录里可能有多个仓库）里记录仓库状态的文件：`HEAD`、
 /// `index`、`packed-refs`、`refs/` 下的文件，以及 `worktrees/<名字>/` 下各工作树自己的 `HEAD`、
-/// `index`。
+/// `index`；或者是 `.git` 本身。
 ///
-/// `index.lock` 这类临时文件不算，操作完成时正式的文件会再变一次。
+/// 新建仓库时 `.git` 最先出现，其中的文件可能在监视建立之前就已写好，因此以 `.git` 本身为准；
+/// 删除仓库时最先报告的也是它。`index.lock` 这类临时文件不算，操作完成时正式的文件会再变一次。
 fn git_state(path: &Path) -> bool {
+    // 先于下面的分类判断：`.git` 本身也是隐藏路径，不能再由 `hidden` 丢弃。
+    if path.file_name() == Some(std::ffi::OsStr::new(".git")) {
+        return true;
+    }
     let Some(git_dir) = path.ancestors().find(|dir| dir.ends_with(".git")) else {
         return false;
     };
