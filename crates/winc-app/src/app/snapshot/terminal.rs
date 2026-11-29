@@ -2,6 +2,7 @@
 //! 选字和复制、查找、绘制结果，以及（手动运行的）连上真实的辅助进程执行命令。
 
 mod blocks;
+mod cursor;
 mod editor;
 mod find;
 mod groups;

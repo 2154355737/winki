@@ -160,6 +160,32 @@ fn the_terminal_font_size_and_switches_write_the_config() {
 }
 
 #[test]
+fn terminal_cursor_controls_write_the_config_and_request_a_redraw() {
+    let (mut app, dir) = terminal_settings("settings-terminal-cursor");
+    let style = Setting::TerminalCursorStyle;
+    let blinking = Setting::TerminalCursorBlinking;
+    app.settings_open_menu(style);
+    assert!(app.menu_checked(MenuCommand::CursorStyle(1)));
+    app.clear_frame_dirty();
+    app.run_menu_command(MenuCommand::CursorStyle(2));
+    assert_eq!(
+        app.config.terminal_cursor_style,
+        Some(winc_config::CursorStyle::Underline)
+    );
+    assert_eq!(app.config.cursor_style, None);
+    assert_eq!(app.choice_text(style).0, "下划线");
+    assert!(app.frame_dirty());
+
+    assert!(app.switch_on(blinking));
+    app.clear_frame_dirty();
+    app.settings_toggle(blinking);
+    assert_eq!(app.config.terminal_cursor_blinking, Some(false));
+    assert!(!app.switch_on(blinking));
+    assert!(app.frame_dirty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_position_and_meta_key_are_chosen_from_menus() {
     let (mut app, dir) = terminal_settings("settings-terminal-choices");
     assert_eq!(

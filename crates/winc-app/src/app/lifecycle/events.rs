@@ -826,8 +826,14 @@ impl App {
         // 或离上次输入超过 `BLINK_STOP` 后光标保持亮起；Vim 的普通与可视模式块状光标同样闪烁。
         let typing = self.takes_text() || self.vim_caret().is_some();
 
-        let blinking = self.config.cursor_blinking != Some(false)
-            && now.duration_since(self.blink.epoch) < BLINK_STOP;
+        // 焦点在终端时由程序的指定或 `terminal.cursorBlinking` 决定是否闪烁，其余位置由
+        // `editor.cursorBlinking` 决定。
+        let blinks = if self.focus == Focus::Terminal {
+            (self.terminal.tab()).is_none_or(|tab| self.terminal_cursor(tab.cursor).1)
+        } else {
+            self.config.cursor_blinking != Some(false)
+        };
+        let blinking = blinks && now.duration_since(self.blink.epoch) < BLINK_STOP;
 
         if !self.window.focused {
             // 窗口没有焦点时不显示光标（终端的光标改为绘制空心框），

@@ -377,7 +377,7 @@ impl App {
             MenuTarget::AutoSave => (0..winc_config::AutoSave::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::AutoSave(i), true))
                 .collect(),
-            MenuTarget::CursorStyle => (0..winc_config::CursorStyle::ALL.len())
+            MenuTarget::CursorStyle(_) => (0..winc_config::CursorStyle::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::CursorStyle(i), true))
                 .collect(),
             MenuTarget::SmoothCaret => (0..winc_config::SmoothCaret::ALL.len())
@@ -940,7 +940,7 @@ impl App {
                 | MenuTarget::DropFolder
                 | MenuTarget::SearchStyle
                 | MenuTarget::AutoSave
-                | MenuTarget::CursorStyle
+                | MenuTarget::CursorStyle(_)
                 | MenuTarget::SmoothCaret
                 | MenuTarget::Zoom
                 | MenuTarget::BackgroundImage
@@ -967,7 +967,7 @@ impl App {
             MenuTarget::DropFolder => Some(Setting::DropFolder),
             MenuTarget::SearchStyle => Some(Setting::FindInFiles),
             MenuTarget::AutoSave => Some(Setting::AutoSave),
-            MenuTarget::CursorStyle => Some(Setting::CursorStyle),
+            MenuTarget::CursorStyle(setting) => Some(setting),
             MenuTarget::SmoothCaret => Some(Setting::SmoothCaret),
             MenuTarget::Zoom => Some(Setting::Zoom),
             MenuTarget::BackgroundImage => Some(Setting::BackgroundImage),
@@ -1294,8 +1294,14 @@ impl App {
                     == Some(&self.config.auto_save.unwrap_or_default())
             }
             MenuCommand::CursorStyle(i) => {
-                winc_config::CursorStyle::ALL.get(i)
-                    == Some(&self.config.cursor_style.unwrap_or_default())
+                let Some(ContextMenu {
+                    target: MenuTarget::CursorStyle(setting),
+                    ..
+                }) = &self.overlays.context_menu
+                else {
+                    return false;
+                };
+                winc_config::CursorStyle::ALL.get(i) == Some(&self.cursor_style_of(*setting))
             }
             MenuCommand::SmoothCaret(i) => {
                 winc_config::SmoothCaret::ALL.get(i)
