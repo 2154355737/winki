@@ -1435,7 +1435,7 @@ impl App {
 
     /// 在每帧绘制之前推进搜索：继续搜索一个时间片；等待中的跳转已有结果时执行跳转，并按
     /// 搜索结果过滤行。
-    fn advance_search(&mut self) {
+    pub(in crate::app) fn advance_search(&mut self) {
         // 查找条关闭时也可能有等待中的跳转：⌘G、F3 在大文件中一个时间片内没有搜到下一处；
         // Vim 层的查找在查找条关闭时同样高亮匹配。
         let searching =
