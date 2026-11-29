@@ -16,6 +16,18 @@ fn drag_doc(name: &str, text: &str) -> (App, PathBuf) {
 /// 约 35%，结果不随运行测试的机器变化。
 const FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
 
+/// 按 [`FRAME`] 逐帧绘制，直到兄弟单元的让位到位。
+fn settle_shift(app: &mut App) {
+    app.preview.markdown.frozen = Some(FRAME);
+    for _ in 0..120 {
+        paint(app);
+        let session = app.preview.markdown.drag.session.as_ref();
+        if !session.is_some_and(|drag| drag.animating()) {
+            break;
+        }
+    }
+}
+
 /// 返回第 `block` 块在屏幕上靠左的位置：纵向居中，横向在正文一栏内。
 fn block_center(app: &App, block: usize) -> (f32, f32) {
     let laid = app.preview.markdown.layout.as_ref().unwrap();
@@ -178,10 +190,11 @@ fn dragging_the_last_block_up_adds_the_separator() {
     // 移到第一块的上半部分之前。
     let top = app.preview.markdown.block_top(0).unwrap();
     app.on_mouse_move(hx, top - 6.0);
+    settle_shift(&mut app);
     let drag = app.preview.markdown.drag.session.as_ref().unwrap();
     assert_eq!(drag.target, Boundary::Block(0));
-    // 向上拖动时占位框从目标块的上边缘开始。
-    assert_eq!(drag.slot_top(), drag.boundary());
+    // 向上拖动时插入位置框从目标块原来的上边缘开始，高度等于拖动的块。
+    assert_eq!(drag.slot(), (drag.boundary, drag.height));
     assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
@@ -198,11 +211,16 @@ fn dragging_a_block_between_two_blocks_inserts_it_there() {
     app.on_mouse_down(MouseButton::Left);
     let top = app.preview.markdown.block_top(2).unwrap();
     app.on_mouse_move(hx, top - 4.0);
+    settle_shift(&mut app);
     let drag = app.preview.markdown.drag.session.as_ref().unwrap();
     assert_eq!(drag.target, Boundary::Block(2));
-    // 落在中间时占位框从落点边界减去整个 slot 开始。
-    assert_eq!(drag.slot_top(), drag.boundary() - drag.slot_height);
-    // 拖动中指示框在目标槽位处，原文不变。
+    // 向下拖动时插入位置框的下方留出块间空隙，到丙原来的上边缘为止。
+    let gap = drag.step - drag.height;
+    assert_eq!(
+        drag.slot(),
+        (drag.boundary - gap - drag.height, drag.height)
+    );
+    // 拖动中插入位置框在乙与丙之间，原文不变。
     shoot(&mut app, "md-block-drag");
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
@@ -482,11 +500,16 @@ fn dragging_a_block_slides_the_blocks_between() {
     paint(&mut app);
     shoot(&mut app, "md-block-shift");
     let drag = app.preview.markdown.drag.session.as_ref().expect("拖动中");
-    // 末尾落点没有下一块空隙，起点是落点边界减去内容高度。
-    assert!(drag.at_end);
-    assert_eq!(drag.slot_top(), drag.boundary() - drag.height);
     let shift = drag.shift.at(1);
     assert!(shift < -1.0, "乙应向上让位，实际 {shift}");
+    // 放到末尾：框底在丙的下边缘，框随乙、丙的让位展开，尚未到达拖动的块的高度。
+    assert!(drag.at_end);
+    let (y, height) = drag.slot();
+    assert!(
+        height > 1.0 && height < drag.height,
+        "框应在展开中，实际 {height}"
+    );
+    assert_eq!(y + height, drag.boundary);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -771,7 +794,7 @@ fn handles_still_work_without_line_numbers() {
 }
 
 #[test]
-fn the_insert_line_hides_when_the_target_is_a_no_op() {
+fn the_insert_slot_hides_when_the_target_is_a_no_op() {
     let (mut app, dir) = drag_doc("md-block-noop-line", "甲\n\n乙\n\n丙\n");
     let (hx, _) = hover_block(&mut app, 0);
     app.on_mouse_down(MouseButton::Left);
@@ -787,22 +810,20 @@ fn the_insert_line_hides_when_the_target_is_a_no_op() {
             .session
             .as_ref()
             .unwrap()
-            .indicator
-            .is_some(),
-        "能改变顺序时应显示指示框"
+            .effective,
+        "能改变顺序时应显示插入位置框"
     );
-    // 拖回原位：目标不再改变顺序，指示框应消失。
+    // 拖回原位：目标不再改变顺序，插入位置框应消失。
     let top = app.preview.markdown.block_top(0).unwrap();
     app.on_mouse_move(hx, top - 4.0);
     assert!(
-        app.preview
+        !app.preview
             .markdown
             .drag
             .session
             .as_ref()
             .unwrap()
-            .indicator
-            .is_none(),
+            .effective,
         "原位不应承诺一次移动"
     );
     app.on_mouse_up(MouseButton::Left);

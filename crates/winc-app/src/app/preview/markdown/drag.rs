@@ -273,18 +273,21 @@ pub(crate) struct BlockDrag {
     pub(crate) grab_y: f32,
     /// 单元在内容坐标中的中心：指针在中心上方时按向上拖动处理，在下方时按向下拖动处理。
     pub(crate) center: f32,
-    /// 卡片内容高度、整个 slot 高度、正文一栏的宽度和左边缘（逻辑像素）。
+    /// 单元内容的高度（逻辑像素）：浮动卡片和插入位置框按该高度绘制。
     pub(crate) height: f32,
-    pub(crate) slot_height: f32,
+    /// 兄弟单元让位时移动的距离（逻辑像素）：块为到下一块上边缘的距离，含块间空隙；列表项
+    /// 首尾相接，与 `height` 相同。
+    pub(crate) step: f32,
+    /// 浮动卡片内容的宽度和左边缘（逻辑像素）。
     pub(crate) width: f32,
     pub(crate) left: f32,
     /// 单元上边缘相对顶层块上边缘的偏移（逻辑像素）；列表项的浮层按该偏移平移块的内容。
     pub(crate) offset: f32,
     /// 抬起阴影、浮层出现的过渡；动态效果关闭时为 `None`。
     pub(crate) lift: Option<Clock>,
-    /// 插入位置框对应的落点边界；尚未移动过时为 `None`。占位框换位时直接跳到新槽。
-    pub(crate) indicator: Option<f32>,
-    /// 放置位置是否在文档或列表末尾。
+    /// 放置位置能否改变顺序（见 [`boundary_effective`]）；不能时不画插入位置框。
+    pub(crate) effective: bool,
+    /// 放置位置是否在最后一块之后：落点是最后一块的下边缘，下方没有块间空隙。
     pub(crate) at_end: bool,
     /// 兄弟块/列表项的让位偏移。
     pub(crate) shift: DragShift,
@@ -299,30 +302,30 @@ impl BlockDrag {
         self.lift.map_or(1.0, |clock| clock.progress())
     }
 
-    /// 返回插入位置框当前的纵坐标（逻辑像素，相对内容顶部）。
-    pub(crate) fn boundary(&self) -> f32 {
-        self.indicator.unwrap_or(self.boundary)
-    }
-
-    /// 返回占位框的上边缘（内容坐标）：向下拖动时占位框盖住让位后的槽。末尾落点
-    /// 已经包含正文末尾的空隙，用内容高度而不是整个 slot 计算起点。
-    pub(crate) fn slot_top(&self) -> f32 {
-        let target = match self.target {
-            Boundary::Block(target) => target,
-            Boundary::Item(slot) => slot,
+    /// 返回插入位置框这一帧的上边缘和高度（逻辑像素，相对内容顶部）。
+    ///
+    /// 框填在兄弟单元让出的空位中，高度随相邻单元的让位从 0 展开到 [`Self::height`]，到位时
+    /// 与放下后单元所在的位置重合：向下拖时框底不动、框顶随上方的单元上移，向上拖时反之。
+    pub(crate) fn slot(&self) -> (f32, f32) {
+        let (unit, target) = match (self.element, self.target) {
+            (Element::Block(unit), Boundary::Block(target)) => (unit, target),
+            (Element::Item { item, .. }, Boundary::Item(target)) => (item, target),
+            _ => return (self.boundary, 0.0),
         };
-        let unit = match self.element {
-            Element::Block(block) => block,
-            Element::Item { item, .. } => item,
+        // 让位距离为 0 的单元没有空位可展开，按已到位处理。
+        let opened = |shift: f32| match self.step > 0.0 {
+            true => (shift / self.step).clamp(0.0, 1.0),
+            false => 1.0,
         };
         if target > unit {
-            let height = match self.at_end {
-                true => self.height,
-                false => self.slot_height,
+            let height = self.height * opened(-self.shift.at(target - 1));
+            let gap = match self.at_end {
+                true => 0.0,
+                false => self.step - self.height,
             };
-            (self.boundary() - height).max(0.0)
+            (self.boundary - gap - height, height)
         } else {
-            self.boundary()
+            (self.boundary, self.height * opened(self.shift.at(target)))
         }
     }
 
@@ -427,10 +430,10 @@ struct ElementGeometry {
     top: f32,
     /// 第一行文字中心（窗口坐标）。
     center: f32,
-    /// 卡片内容高度（不含到下一块的空隙）。
+    /// 内容高度。
     height: f32,
-    /// 整个 slot 高度（含到下一块的空隙），用于占位框和让位。
-    slot_height: f32,
+    /// 兄弟单元让位时移动的距离，见 [`BlockDrag::step`]。
+    step: f32,
     /// 浮层宽度。
     width: f32,
     /// 相对所在块内容顶部的纵向偏移。
@@ -479,10 +482,10 @@ impl MarkdownPreview {
         element_movable(app, element).then_some(element)
     }
 
-    /// 返回开始拖动时单元在屏幕上的几何：上边缘、第一行中心、内容高度、slot 高度、浮层宽度、
+    /// 返回开始拖动时单元在屏幕上的几何：上边缘、第一行中心、高度、让位距离、浮层宽度、
     /// 相对块顶的偏移和内容坐标中的起点。
     ///
-    /// 浮层宽度占满正文一栏；列表项仍按内容宽度。占位框始终横贯正文一栏。
+    /// 块的浮层与正文一栏同宽，与插入位置框对齐；列表项的浮层只取内容本身到达的最右处。
     fn geometry(&self, app: &App, element: Element) -> Option<ElementGeometry> {
         let laid = self.layout.as_ref()?;
         let block = element.block();
@@ -490,17 +493,15 @@ impl MarkdownPreview {
         match element {
             Element::Block(block) => {
                 let entry = laid.blocks.get(block)?;
-                // 卡片和占位框占整个 slot（块高加上到下一块的空隙）。
-                let slot = laid
+                let step = laid
                     .tops
                     .get(block + 1)
-                    .map_or(entry.block.height, |next| next - laid.tops[block])
-                    .max(26.0);
+                    .map_or(entry.block.height, |next| next - laid.tops[block]);
                 Some(ElementGeometry {
                     top: block_top,
                     center: first_line_center(&entry.block, block_top),
                     height: entry.block.height,
-                    slot_height: slot,
+                    step,
                     width: laid.width(),
                     offset: 0.0,
                     boundary: laid.tops[block],
@@ -511,11 +512,12 @@ impl MarkdownPreview {
                 let shapes = self.drag.item_shapes(laid, block, &items)?;
                 let shape = shapes.get(item)?;
                 let offset = shape.top - laid.tops[block];
+                let height = (shape.bottom - shape.top).max(1.0);
                 Some(ElementGeometry {
                     top: block_top + offset,
                     center: block_top + shape.center - laid.tops[block],
-                    height: (shape.bottom - shape.top).max(1.0),
-                    slot_height: (shape.bottom - shape.top).max(1.0),
+                    height,
+                    step: height,
                     width: shape.width,
                     offset,
                     boundary: shape.top,
@@ -682,7 +684,7 @@ fn load_list_items(app: &App, block: usize) -> Option<ListItems> {
     Some(list)
 }
 
-/// 浮动卡片内容的最小宽度（逻辑像素，取自调参）：只有一两个字的块仍显出卡片的形状。
+/// 列表项浮动卡片内容的最小宽度（逻辑像素，取自调参）：只有一两个字的项仍显出卡片的形状。
 const MIN_CARD: f32 = 64.0;
 
 /// 返回上边缘在 `top` 处的块第一行文字的中心（窗口坐标，逻辑像素）。
@@ -863,21 +865,10 @@ impl App {
         let Some(session) = self.preview.markdown.drag.session.as_ref() else {
             return;
         };
-        let (element, block, target, height) = (
-            session.element,
-            session.block,
-            session.target,
-            session.height,
-        );
-        let (unit, count, step) = match element {
-            Element::Block(_) => {
-                let slot = laid
-                    .tops
-                    .get(block + 1)
-                    .map_or(height, |next| next - laid.tops[block])
-                    .max(26.0);
-                (block, laid.blocks.len(), slot)
-            }
+        let (element, block, target, step) =
+            (session.element, session.block, session.target, session.step);
+        let (unit, count) = match element {
+            Element::Block(_) => (block, laid.blocks.len()),
             Element::Item { item, .. } => {
                 let count = self
                     .preview
@@ -885,7 +876,7 @@ impl App {
                     .drag
                     .list_items(self, block)
                     .map_or(0, |list| list.ranges.len());
-                (item, count, height)
+                (item, count)
             }
         };
         let slot = match target {
@@ -960,6 +951,7 @@ impl App {
         };
         let (doc, revision) = (doc.id.0, doc.revision);
         let top = geometry.top;
+        let height = geometry.height;
         let width = geometry.width;
         let offset = geometry.offset;
         let boundary = geometry.boundary;
@@ -977,16 +969,16 @@ impl App {
             block,
             target,
             boundary,
-            grab_y: (y - top).clamp(0.0, geometry.height.max(1.0)),
+            grab_y: (y - top).clamp(0.0, height.max(1.0)),
             center,
-            height: geometry.height,
-            slot_height: geometry.slot_height,
-            at_end: false,
+            height,
+            step: geometry.step,
             width,
             left,
             offset,
             lift,
-            indicator: None,
+            effective: false,
+            at_end: false,
             shift: DragShift::new(),
             doc,
             revision,
@@ -1034,20 +1026,9 @@ impl App {
                 (Boundary::Item(slot), boundary)
             }
         };
-        let at_end = match (element, target) {
-            (Element::Block(_), Boundary::Block(target)) => target >= laid.blocks.len(),
-            (Element::Item { block, .. }, Boundary::Item(slot)) => self
-                .preview
-                .markdown
-                .drag
-                .list_items(self, block)
-                .is_some_and(|items| slot >= items.ranges.len()),
-            _ => false,
-        };
+        let at_end = matches!(target, Boundary::Block(target) if target >= laid.blocks.len());
         let effective = boundary_effective(self, parsed, element, target);
-        let same =
-            drag.target == target && drag.indicator.is_some() == effective && drag.at_end == at_end;
-        if same {
+        if drag.target == target && drag.effective == effective {
             return;
         }
         let Some(drag) = self.preview.markdown.drag.session.as_mut() else {
@@ -1055,9 +1036,8 @@ impl App {
         };
         drag.target = target;
         drag.boundary = boundary;
+        drag.effective = effective;
         drag.at_end = at_end;
-        // 占位框直接跳到新槽，只有兄弟块的让位做平滑。
-        drag.indicator = effective.then_some(boundary);
         self.request_redraw();
     }
 
