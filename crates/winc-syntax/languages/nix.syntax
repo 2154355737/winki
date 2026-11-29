@@ -1,7 +1,6 @@
 # Nix
 language nix
 name Nix
-metadata rust-table
 extensions nix
 comment line "#"
 comment block "/*" "*/"

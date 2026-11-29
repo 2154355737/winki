@@ -1,7 +1,6 @@
 # Batch
 language batch
 name Batch
-metadata rust-table
 extensions bat cmd
 comment line "::"
 comment line "REM "

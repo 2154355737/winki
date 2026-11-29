@@ -3,7 +3,6 @@
 language liquid
 name Liquid
 extends html
-metadata rust-table
 extensions liquid
 comment block "{% comment %}" "{% endcomment %}"
 comment block "<!--" "-->"

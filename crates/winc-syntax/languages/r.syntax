@@ -1,7 +1,6 @@
 # R
 language r
 name R
-metadata rust-table
 extensions r rprofile
 files .Rprofile
 interpreters Rscript

@@ -1,7 +1,6 @@
 # GraphQL
 language graphql
 name GraphQL
-metadata rust-table
 extensions graphql gql graphqls
 comment line "#"
 indent-after "{(["

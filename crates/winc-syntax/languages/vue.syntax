@@ -2,5 +2,4 @@
 language vue
 name Vue
 extends html
-metadata rust-table
 extensions vue

@@ -1,7 +1,6 @@
 # Swift
 language swift
 name Swift
-metadata rust-table
 extensions swift
 interpreters swift
 comment line "//"

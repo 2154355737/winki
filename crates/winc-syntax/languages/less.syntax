@@ -3,7 +3,6 @@
 language less
 name Less
 extends css
-metadata rust-table
 extensions less
 comment line "//"
 name-sigils "-@"

@@ -1,12 +1,13 @@
 # Shell（POSIX sh、Bash、Zsh）
 language shell
 name Shell
-metadata rust-table
 extensions sh bash zsh ksh ash
 files .bashrc .bash_profile .bash_aliases .bash_logout .zshrc .zprofile .zshenv .zlogin .zlogout
 files .profile .envrc PKGBUILD APKBUILD
 interpreters sh bash zsh ksh dash ash mksh
 comment line "#"
+indent-after "{"
+editor single-quotes backticks
 
 keywords keyword
   if then else elif fi for while until do done case esac in select function return break

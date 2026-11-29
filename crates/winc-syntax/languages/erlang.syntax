@@ -1,7 +1,6 @@
 # Erlang
 language erlang
 name Erlang
-metadata rust-table
 extensions erl hrl escript
 files rebar.config rebar.lock
 interpreters escript

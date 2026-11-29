@@ -1,7 +1,6 @@
 # SQL
 language sql
 name SQL
-metadata rust-table
 extensions sql
 comment line "--"
 comment block "/*" "*/"

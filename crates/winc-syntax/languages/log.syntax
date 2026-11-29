@@ -3,7 +3,6 @@
 language log
 table sparse
 name Log
-metadata rust-table
 extensions log
 
 keywords comment

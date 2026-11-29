@@ -1,7 +1,6 @@
 # Protocol Buffers
 language protobuf
 name Protocol Buffers
-metadata rust-table
 extensions proto
 comment line "//"
 comment block "/*" "*/"

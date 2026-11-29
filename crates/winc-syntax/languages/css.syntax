@@ -2,14 +2,13 @@
 # 声明的值到 `;` 为止，可以跨行；`}` 同时结束值与块。`@` 规则的前导部分按值着色。
 language css
 name CSS
-metadata rust-table
 extensions css
 comment block "/*" "*/"
 name-chars "-"
 name-sigils "-"
 indent-after "{"
 indent-unit "  "
-editor single-quotes
+editor single-quotes names-in-strings
 
 keywords keyword
   important from to and not only or

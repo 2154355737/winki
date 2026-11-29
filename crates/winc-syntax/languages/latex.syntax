@@ -1,7 +1,6 @@
 # LaTeX
 language latex
 name LaTeX
-metadata rust-table
 extensions tex ltx sty cls dtx
 comment line "%"
 indent-unit "  "

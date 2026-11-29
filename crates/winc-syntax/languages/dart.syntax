@@ -1,7 +1,6 @@
 # Dart
 language dart
 name Dart
-metadata rust-table
 extensions dart
 interpreters dart
 comment line "//"

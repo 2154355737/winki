@@ -1,7 +1,6 @@
 # Haskell
 language haskell
 name Haskell
-metadata rust-table
 extensions hs hs-boot hsc
 interpreters runhaskell runghc
 comment line "--"

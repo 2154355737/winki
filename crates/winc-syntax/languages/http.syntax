@@ -1,7 +1,6 @@
 # HTTP
 language http
 name HTTP
-metadata rust-table
 extensions http rest
 comment line "#"
 comment line "//"

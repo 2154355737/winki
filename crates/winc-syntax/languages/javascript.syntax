@@ -1,11 +1,14 @@
 # JavaScript
 language javascript
 name JavaScript
-metadata rust-table
 extensions js mjs cjs jsx
 interpreters node nodejs deno bun
 comment line //
 comment block /* */
+name-chars "$"
+indent-after "{(["
+indent-unit "  "
+editor single-quotes backticks
 
 keywords keyword
   async await break case catch class const continue debugger default delete do else export

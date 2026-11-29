@@ -368,14 +368,8 @@ enum Frame {
         /// 定界符所在行的类别。
         kind: u8,
     },
-    /// 嵌入的、尚未改用编译型规则的语言（[`crate::lang::language_at`] 的下标）；
-    /// `u8::MAX` 表示认不出的语言，内容按边界的类别着色。
-    Legacy {
-        /// 语言下标。
-        lang: u8,
-        /// 该语言的行首状态。
-        state: LineState,
-    },
+    /// 认不出的嵌入语言（代码块的信息字符串不是已知的语言）：内容按边界的类别着色。
+    Unknown,
 }
 
 /// 驻留的模式栈与定界符。
@@ -659,8 +653,7 @@ pub(crate) fn embedded_language(state: LineState) -> Option<&'static Language> {
     let (at, ..) = stack.barrier()?;
     let language = match *stack.frames[..stack.len].get(at + 1)? {
         Frame::Mode { lang, .. } => language_of(lang)?,
-        Frame::Legacy { lang, .. } => crate::lang::language_at(lang)?,
-        Frame::Barrier { .. } => return None,
+        Frame::Barrier { .. } | Frame::Unknown => return None,
     };
     match language.id {
         "scss" => crate::lang::find("css"),
@@ -704,8 +697,7 @@ fn is_literal(frame: Frame) -> bool {
         Frame::Mode { lang: l, mode, .. } => lang(l)
             .and_then(|l| l.modes.get(usize::from(mode)))
             .is_some_and(|m| matches!(KINDS[usize::from(m.kind)].0, "string" | "comment")),
-        Frame::Legacy { state, .. } => state.is_quoted(),
-        Frame::Barrier { .. } => false,
+        Frame::Barrier { .. } | Frame::Unknown => false,
     }
 }
 
@@ -783,16 +775,13 @@ fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> L
         }
         match scan.stack.top() {
             Frame::Barrier { .. } => scan.stack.len -= 1,
-            Frame::Legacy { lang: l, state } => {
-                let slice = &line[pos..limit];
-                legacy(
-                    l,
-                    slice,
-                    state,
-                    &mut scan.stack,
-                    scan.out.as_deref_mut(),
-                    pos,
-                );
+            Frame::Unknown => {
+                // 有类别的边界（代码块）中的内容按字符串着色，其余按普通文本。
+                let kind = match scan.stack.barrier() {
+                    Some((.., kind)) if kind != TEXT => format::STRING,
+                    _ => TEXT,
+                };
+                push_raw(&mut scan.out, (pos, limit), (kind, false), u8::MAX);
                 if limit == len {
                     break;
                 }
@@ -1158,23 +1147,14 @@ fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stac
 
 /// 返回嵌入语言的起始层。
 fn embedded_frame(target: Option<&'static Language>) -> Frame {
-    match target {
-        Some(language) => match language.compiled.filter(|&i| available(i)) {
-            Some(lang) => Frame::Mode {
-                lang,
-                mode: 0,
-                count: 0,
-                delim: 0,
-            },
-            None => Frame::Legacy {
-                lang: crate::lang::index_of(language).unwrap_or(u8::MAX),
-                state: language.start_state(),
-            },
+    match target.and_then(|l| l.compiled).filter(|&i| available(i)) {
+        Some(lang) => Frame::Mode {
+            lang,
+            mode: 0,
+            count: 0,
+            delim: 0,
         },
-        None => Frame::Legacy {
-            lang: u8::MAX,
-            state: LineState::Normal,
-        },
+        None => Frame::Unknown,
     }
 }
 
@@ -1187,65 +1167,6 @@ fn info_language(text: &[u8]) -> Option<&'static Language> {
         .trim();
     let index = crate::lang::fence_language(info)?;
     crate::lang::language_at(index)
-}
-
-/// 用尚未改用编译型规则的语言分析 `slice`，`base` 是 `slice` 在本行中的字节偏移。
-fn legacy(
-    l: u8,
-    slice: &str,
-    state: LineState,
-    stack: &mut Stack,
-    out: Option<&mut Vec<Raw>>,
-    base: usize,
-) {
-    let end = base + slice.len();
-    let Some(language) = crate::lang::language_at(l) else {
-        let kind = stack.barrier().map_or(TEXT, |b| b.4);
-        if let Some(out) = out
-            && !slice.is_empty()
-        {
-            let kind = if kind == TEXT { TEXT } else { 6 };
-            out.push(Raw {
-                start: base as u32,
-                end: end as u32,
-                kind,
-                word: false,
-                group: u32::MAX,
-                lang: u8::MAX,
-            });
-        }
-        return;
-    };
-    thread_local! {
-        static BUFFERS: RefCell<(Vec<char>, Vec<Token>, Vec<usize>)> =
-            const { RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
-    }
-    let next = BUFFERS.with_borrow_mut(|(chars, tokens, offsets)| {
-        chars.clear();
-        chars.extend(slice.chars());
-        let Some(out) = out else {
-            return crate::lexer::legacy_scan_line(language, chars, state);
-        };
-        let next = crate::lexer::legacy_highlight_line(language, chars, state, tokens);
-        offsets.clear();
-        offsets.extend(slice.char_indices().map(|(i, _)| i));
-        offsets.push(slice.len());
-        for t in tokens.iter() {
-            out.push(Raw {
-                start: (base + offsets[t.start]) as u32,
-                end: (base + offsets[t.end]) as u32,
-                kind: kind_code(t.kind),
-                word: false,
-                group: u32::MAX,
-                lang: u8::MAX,
-            });
-        }
-        next
-    });
-    stack.frames[stack.len - 1] = Frame::Legacy {
-        lang: l,
-        state: next,
-    };
 }
 
 /// 判断独占一行的 `line` 是否结束以 `fence` 开始的代码块。
@@ -1428,15 +1349,6 @@ fn emit_tokens(raw: &[Raw], tokens: &mut Vec<Token>, mut at: impl FnMut(u32) -> 
         }
         group = t.group;
     }
-}
-
-/// 返回 [`TokenKind`] 在 [`KINDS`] 中的下标。
-fn kind_code(kind: TokenKind) -> u8 {
-    KINDS
-        .iter()
-        .skip(3)
-        .position(|k| k.1 == Some(kind))
-        .map_or(TEXT, |i| (i + 3) as u8)
 }
 
 #[cfg(test)]

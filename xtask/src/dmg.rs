@@ -682,6 +682,7 @@ fn write_services_menu(resources: &Path) -> Result<(), String> {
 
 /// 按扩展名声明的文本类型，同 Windows 安装包登记的文本类型（测试核对两处一致）。
 const TEXT_EXTENSIONS: &[&str] = &[
+    "asd",
     "ash",
     "astro",
     "atom",
@@ -693,6 +694,7 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "cc",
     "cfg",
     "cjs",
+    "cl",
     "clj",
     "cljc",
     "cljs",
@@ -769,7 +771,9 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "kts",
     "less",
     "liquid",
+    "lisp",
     "log",
+    "lsp",
     "ltx",
     "lua",
     "luau",
@@ -852,6 +856,7 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "tsv",
     "tsx",
     "txt",
+    "typ",
     "vbproj",
     "vcxproj",
     "vue",

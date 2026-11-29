@@ -1,7 +1,6 @@
 # Makefile
 language makefile
 name Makefile
-metadata rust-table
 extensions mk
 files Makefile makefile GNUmakefile
 prefixes Makefile.

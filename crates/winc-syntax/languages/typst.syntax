@@ -6,6 +6,7 @@ name Typst
 extensions typ
 comment line //
 comment block /* */
+indent-after "{(["
 
 keywords keyword
   let set show if else for while in import include return break continue context as not and or

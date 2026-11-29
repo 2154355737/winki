@@ -1,7 +1,6 @@
 # Go
 language go
 name Go
-metadata rust-table
 extensions go
 comment line "//"
 comment block "/*" "*/"

@@ -1,7 +1,6 @@
 # TOML
 language toml
 name TOML
-metadata rust-table
 extensions toml
 files Cargo.lock Pipfile poetry.lock uv.lock pdm.lock
 comment line "#"

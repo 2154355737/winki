@@ -1,7 +1,6 @@
 # Elixir
 language elixir
 name Elixir
-metadata rust-table
 extensions ex exs
 files mix.lock
 interpreters elixir

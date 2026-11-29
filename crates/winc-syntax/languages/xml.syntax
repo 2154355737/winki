@@ -2,7 +2,6 @@
 language xml
 name XML
 extends html
-metadata rust-table
 extensions xml plist xsd xsl xslt xaml axaml csproj fsproj vbproj vcxproj props targets nuspec
 extensions resx storyboard xib xcscheme wsdl rss atom kml
 

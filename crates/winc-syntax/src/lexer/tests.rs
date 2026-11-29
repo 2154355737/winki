@@ -14,7 +14,7 @@ fn lex(file: &str, line: &str, state: LineState) -> (Vec<(String, TokenKind)>, L
     let mut tokens = Vec::new();
     let next = highlight_line(detect(file), &chars, state, &mut tokens);
     assert_eq!(
-        scan_line(detect(file), &chars, state),
+        scan_line(detect(file), line, state),
         next,
         "只推算状态时结果应一致"
     );

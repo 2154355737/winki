@@ -1,7 +1,6 @@
 # Lua
 language lua
 name Lua
-metadata rust-table
 extensions lua luau rockspec
 interpreters lua luajit
 comment line "--"

@@ -2,7 +2,6 @@
 language fish
 name Fish
 extends shell
-metadata rust-table
 extensions fish
 interpreters fish
 

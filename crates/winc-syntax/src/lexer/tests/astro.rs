@@ -77,10 +77,3 @@ fn astro_fence_inside_a_template_literal_does_not_close_frontmatter() {
     assert_eq!(tokens, vec![("---".into(), TokenKind::Decorator)]);
     assert_eq!(next, LineState::Normal);
 }
-
-/// 内层状态放不进紧凑编码时只丢掉内层状态，仍留在 frontmatter 中。
-#[test]
-fn astro_frontmatter_survives_an_inner_state_that_does_not_fit() {
-    let state = LineState::Frontmatter { inner: 0x23 };
-    assert_eq!(expand(compact(state)), LineState::Frontmatter { inner: 0 });
-}

@@ -1,7 +1,6 @@
 # Ruby
 language ruby
 name Ruby
-metadata rust-table
 extensions rb rake gemspec rbi podspec jbuilder
 files config.ru Gemfile Rakefile Podfile Vagrantfile Brewfile Fastfile Appfile Guardfile Capfile Dangerfile Steepfile
 interpreters ruby jruby

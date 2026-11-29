@@ -1,7 +1,6 @@
 # OCaml
 language ocaml
 name OCaml
-metadata rust-table
 extensions ml mli mll mly
 interpreters ocaml
 comment block "(*" "*)" nested

@@ -2,5 +2,4 @@
 language wxs
 name WXS
 extends javascript
-metadata rust-table
 extensions wxs

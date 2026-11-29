@@ -1,7 +1,6 @@
 # Objective-C++
 language objective-cpp
 name Objective-C++
-metadata rust-table
 extensions mm
 comment line "//"
 comment block "/*" "*/"

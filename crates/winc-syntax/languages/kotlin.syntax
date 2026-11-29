@@ -1,7 +1,6 @@
 # Kotlin
 language kotlin
 name Kotlin
-metadata rust-table
 extensions kt kts
 interpreters kotlin kscript
 comment line "//"

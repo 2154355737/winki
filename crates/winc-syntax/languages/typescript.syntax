@@ -2,9 +2,12 @@
 language typescript
 name TypeScript
 extends javascript
-metadata rust-table
 extensions ts mts cts
 interpreters ts-node tsx
+name-chars "$"
+indent-after "{(["
+indent-unit "  "
+editor single-quotes backticks
 
 keywords keyword replace
   abstract accessor as asserts async await break case catch class const continue debugger

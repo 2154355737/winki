@@ -1,7 +1,6 @@
 # CMake
 language cmake
 name CMake
-metadata rust-table
 extensions cmake
 files CMakeLists.txt CMakeCache.txt
 comment line "#"

@@ -1,7 +1,6 @@
 # INI
 language ini
 name INI
-metadata rust-table
 extensions ini cfg conf desktop service inf
 files .editorconfig .gitconfig .gitmodules .npmrc .pylintrc .flake8 .coveragerc
 comment line "#"

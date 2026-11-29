@@ -1,10 +1,10 @@
 # Rust
 language rust
 name Rust
-metadata rust-table
 extensions rs
 comment line //
 comment block /* */ nested
+indent-after "{(["
 
 keywords keyword
   as async await break const continue crate dyn else enum extern fn for if impl in let loop

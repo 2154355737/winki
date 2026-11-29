@@ -3,6 +3,7 @@ language tsx
 name TSX
 extends typescript
 extensions tsx
+indent-after "{(["
 
 mode code replace base js
   /<<=?|<=/                   text not-value

@@ -1,4 +1,4 @@
-//! 编译后规则数据的格式：`cargo xtask syntax` 写出，运行时由 [`Blob`] 读取。
+//! 编译后规则数据的格式：`cargo xtask syntax` 写出，运行时按同一格式读取。
 //!
 //! 整数一律按小端序存放。字符串存为数据内的偏移与长度，DFA 的字节按 8 字节对齐，运行时原样引用，
 //! 不复制。
@@ -41,6 +41,8 @@ pub const KINDS: &[(&str, Option<TokenKind>)] = &[
 pub const TEXT: u8 = 0;
 /// 空白：按普通文本绘制，不算作有意义的 token（不影响「前一个 token」）。
 pub const SKIP: u8 = 1;
+/// 字符串的类别。
+pub const STRING: u8 = 6;
 /// 标识符：按关键字表分类，不是关键字时交给角色推断。
 pub const WORD: u8 = 2;
 

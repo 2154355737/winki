@@ -2,5 +2,4 @@
 language wxss
 name WXSS
 extends css
-metadata rust-table
 extensions wxss

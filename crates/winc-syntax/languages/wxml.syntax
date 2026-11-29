@@ -2,7 +2,6 @@
 language wxml
 name WXML
 extends html
-metadata rust-table
 extensions wxml
 
 mode text

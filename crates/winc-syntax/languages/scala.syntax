@@ -1,7 +1,6 @@
 # Scala
 language scala
 name Scala
-metadata rust-table
 extensions scala sc
 interpreters scala
 comment line "//"

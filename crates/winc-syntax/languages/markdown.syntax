@@ -1,7 +1,11 @@
 # Markdown（CommonMark 与 GFM）
 language markdown
 name Markdown
-metadata rust-table
+extensions md markdown mdown mkd mkdn
+comment block "<!--" "-->"
+surround "*_~$"
+indent-unit "  "
+editor cjk-pairs
 
 mode text base inline
   # 块级结构：只在行首识别。

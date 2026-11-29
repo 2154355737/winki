@@ -1,7 +1,6 @@
 # YAML
 language yaml
 name YAML
-metadata rust-table
 extensions yaml yml
 files yarn.lock .clang-format .clang-tidy .yamllint
 comment line "#"

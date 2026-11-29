@@ -1,7 +1,6 @@
 # Zig
 language zig
 name Zig
-metadata rust-table
 extensions zig zon
 comment line "//"
 indent-after "{(["

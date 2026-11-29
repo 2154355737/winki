@@ -1,7 +1,6 @@
 # Groovy
 language groovy
 name Groovy
-metadata rust-table
 extensions groovy gradle
 files Jenkinsfile
 prefixes Jenkinsfile.

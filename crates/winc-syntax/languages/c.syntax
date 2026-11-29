@@ -1,7 +1,6 @@
 # C
 language c
 name C
-metadata rust-table
 extensions c h
 comment line "//"
 comment block "/*" "*/"

@@ -2,5 +2,4 @@
 language svelte
 name Svelte
 extends html
-metadata rust-table
 extensions svelte

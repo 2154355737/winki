@@ -1,7 +1,6 @@
 # Objective-C
 language objective-c
 name Objective-C
-metadata rust-table
 extensions m
 comment line "//"
 comment block "/*" "*/"

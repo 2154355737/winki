@@ -1,7 +1,6 @@
 # Java
 language java
 name Java
-metadata rust-table
 extensions java
 comment line "//"
 comment block "/*" "*/"

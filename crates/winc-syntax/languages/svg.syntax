@@ -2,5 +2,4 @@
 language svg
 name SVG
 extends html
-metadata rust-table
 extensions svg

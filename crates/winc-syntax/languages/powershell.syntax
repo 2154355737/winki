@@ -1,7 +1,6 @@
 # PowerShell
 language powershell
 name PowerShell
-metadata rust-table
 extensions ps1 psm1 psd1
 interpreters pwsh powershell
 comment line "#"

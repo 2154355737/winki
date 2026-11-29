@@ -99,8 +99,6 @@ pub struct Def {
     pub interpreters: Vec<String>,
     /// 是否使用稀疏表。
     pub sparse: bool,
-    /// 文件类型、注释符等元数据是否仍写在 Rust 的语言表中（迁移期间）。
-    pub table_metadata: bool,
     /// 行注释符。
     pub line_comments: Vec<String>,
     /// 块注释的开头与结尾。
@@ -243,7 +241,6 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "prefixes" => def.prefixes.extend(rest.iter().cloned()),
             "interpreters" => def.interpreters.extend(rest.iter().cloned()),
             "table" => def.sparse = one()? == "sparse",
-            "metadata" => def.table_metadata = one()? == "rust-table",
             "ignore-case" => def.ignore_case = true,
             "first-line" => def.first_line = Some(one()?),
             "name-chars" => def.editing.name_chars = one()?,

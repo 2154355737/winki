@@ -3,7 +3,6 @@
 language scss
 name SCSS
 extends css
-metadata rust-table
 extensions scss
 comment line "//"
 name-sigils "-$"

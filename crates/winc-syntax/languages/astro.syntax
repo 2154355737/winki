@@ -3,7 +3,6 @@
 language astro
 name Astro
 extends html
-metadata rust-table
 extensions astro
 first-line frontmatter
 

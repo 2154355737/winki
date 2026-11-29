@@ -1,7 +1,6 @@
 # Perl
 language perl
 name Perl
-metadata rust-table
 extensions pl pm t psgi pod
 files latexmkrc .latexmkrc LatexMk
 interpreters perl

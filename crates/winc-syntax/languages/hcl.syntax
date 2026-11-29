@@ -1,7 +1,6 @@
 # HCL
 language hcl
 name HCL
-metadata rust-table
 extensions tf tfvars hcl nomad tftest
 files .terraformrc terraform.rc
 comment line "#"

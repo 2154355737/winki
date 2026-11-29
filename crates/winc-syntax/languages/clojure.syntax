@@ -1,7 +1,6 @@
 # Clojure
 language clojure
 name Clojure
-metadata rust-table
 extensions clj cljs cljc edn bb
 interpreters clojure bb
 comment line ";"

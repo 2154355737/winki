@@ -3,7 +3,6 @@
 language sass
 name Sass
 extends scss
-metadata rust-table
 extensions sass
 
 mode code replace base block

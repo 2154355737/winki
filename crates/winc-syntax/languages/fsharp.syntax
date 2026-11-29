@@ -1,7 +1,6 @@
 # F#
 language fsharp
 name F#
-metadata rust-table
 extensions fs fsi fsx
 comment line "//"
 comment block "(*" "*)" nested

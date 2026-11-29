@@ -1,7 +1,6 @@
 # PHP
 language php
 name PHP
-metadata rust-table
 extensions php phtml php3 php4 php5 php8 phps
 interpreters php
 comment line "//"

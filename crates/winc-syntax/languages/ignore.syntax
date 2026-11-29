@@ -1,7 +1,6 @@
 # Ignore
 language ignore
 name Ignore
-metadata rust-table
 files .gitignore .dockerignore .npmignore .prettierignore .eslintignore .stylelintignore .hgignore .containerignore .gitattributes CODEOWNERS
 comment line "#"
 

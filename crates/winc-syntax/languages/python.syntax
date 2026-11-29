@@ -1,7 +1,6 @@
 # Python
 language python
 name Python
-metadata rust-table
 extensions py pyi pyw bzl star
 files SConstruct SConscript BUILD BUILD.bazel WORKSPACE WORKSPACE.bazel MODULE.bazel BUCK
 interpreters python pypy

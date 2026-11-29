@@ -1,7 +1,6 @@
 # Julia
 language julia
 name Julia
-metadata rust-table
 extensions jl
 interpreters julia
 comment line "#"

@@ -2,7 +2,6 @@
 language dockerfile
 name Dockerfile
 extends shell
-metadata rust-table
 extensions dockerfile
 files Dockerfile Containerfile
 prefixes Dockerfile. Containerfile.

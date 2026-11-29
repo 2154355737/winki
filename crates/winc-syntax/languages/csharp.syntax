@@ -1,7 +1,6 @@
 # C#
 language csharp
 name C#
-metadata rust-table
 extensions cs csx
 comment line "//"
 comment block "/*" "*/"
