@@ -19,34 +19,103 @@ pub struct ThemeEntry {
 impl ThemeEntry {
     /// 返回设置里显示的主题名。
     pub fn name(&self) -> &str {
-        match self.id.as_ref() {
-            "winc-day" => t!("settings-theme-name-winc-day"),
-            "winc-paper" => t!("settings-theme-name-winc-paper"),
-            "sky" => t!("settings-theme-name-sky"),
-            "paper" => t!("settings-theme-name-paper"),
-            "vermilion" => t!("settings-theme-name-vermilion"),
-            "mist" => t!("settings-theme-name-mist"),
-            "veil-snow" => t!("settings-theme-name-veil-snow"),
-            "veil-linen" => t!("settings-theme-name-veil-linen"),
-            "winc-night" => t!("settings-theme-name-winc-night"),
-            "winc-slate" => t!("settings-theme-name-winc-slate"),
-            "ink" => t!("settings-theme-name-ink"),
-            "ember" => t!("settings-theme-name-ember"),
-            "midnight" => t!("settings-theme-name-midnight"),
-            "dusk" => t!("settings-theme-name-dusk"),
-            "veil-night" => t!("settings-theme-name-veil-night"),
-            "veil-umber" => t!("settings-theme-name-veil-umber"),
-            id => id,
+        BuiltIn::by_id(&self.id).map_or(self.id.as_ref(), |theme| (theme.name)())
+    }
+}
+
+/// 内置主题的基本颜色、配色调整和显示名称。
+pub(super) struct BuiltIn {
+    id: &'static str,
+    pub(super) tokens: Tokens,
+    #[cfg_attr(not(test), expect(dead_code, reason = "供用户主题构建使用"))]
+    adjust: Option<fn(Palette) -> Palette>,
+    pub(super) palette: &'static Palette,
+    name: fn() -> &'static str,
+}
+
+impl BuiltIn {
+    const fn new(
+        id: &'static str,
+        tokens: Tokens,
+        adjust: Option<fn(Palette) -> Palette>,
+        palette: &'static Palette,
+        name: fn() -> &'static str,
+    ) -> Self {
+        Self {
+            id,
+            tokens,
+            adjust,
+            palette,
+            name,
+        }
+    }
+
+    /// 按配置标识查找内置主题。
+    pub(super) fn by_id(id: &str) -> Option<&'static Self> {
+        BUILT_INS.iter().find(|theme| theme.id == id)
+    }
+
+    /// 从给定的基本颜色生成配色，再应用此主题的调整。
+    #[cfg_attr(not(test), expect(dead_code, reason = "供用户主题构建使用"))]
+    pub(super) fn build(&self, tokens: Tokens) -> Palette {
+        let palette = Palette::build(tokens);
+        match self.adjust {
+            Some(adjust) => adjust(palette),
+            None => palette,
         }
     }
 }
 
-fn entry(id: &'static str, palette: &Palette) -> ThemeEntry {
-    ThemeEntry {
-        id: Cow::Borrowed(id),
-        palette: Rc::new(palette.clone()),
-    }
-}
+static BUILT_INS: [BuiltIn; 16] = [
+    BuiltIn::new("winc-day", WINC_DAY_TOKENS, None, &WINC_DAY, || {
+        t!("settings-theme-name-winc-day")
+    }),
+    BuiltIn::new("winc-paper", WINC_PAPER_TOKENS, None, &WINC_PAPER, || {
+        t!("settings-theme-name-winc-paper")
+    }),
+    BuiltIn::new("sky", LIGHT_TOKENS, Some(adjust_light), &LIGHT, || {
+        t!("settings-theme-name-sky")
+    }),
+    BuiltIn::new("paper", PAPER_TOKENS, None, &PAPER, || {
+        t!("settings-theme-name-paper")
+    }),
+    BuiltIn::new("vermilion", VERMILION_TOKENS, None, &VERMILION, || {
+        t!("settings-theme-name-vermilion")
+    }),
+    BuiltIn::new("mist", MIST_TOKENS, None, &MIST, || {
+        t!("settings-theme-name-mist")
+    }),
+    BuiltIn::new("veil-snow", VEIL_SNOW_TOKENS, None, &VEIL_SNOW, || {
+        t!("settings-theme-name-veil-snow")
+    }),
+    BuiltIn::new("veil-linen", VEIL_LINEN_TOKENS, None, &VEIL_LINEN, || {
+        t!("settings-theme-name-veil-linen")
+    }),
+    BuiltIn::new("winc-night", WINC_NIGHT_TOKENS, None, &WINC_NIGHT, || {
+        t!("settings-theme-name-winc-night")
+    }),
+    BuiltIn::new("winc-slate", WINC_SLATE_TOKENS, None, &WINC_SLATE, || {
+        t!("settings-theme-name-winc-slate")
+    }),
+    BuiltIn::new("ink", DARK_TOKENS, None, &DARK, || {
+        t!("settings-theme-name-ink")
+    }),
+    BuiltIn::new("ember", EMBER_TOKENS, Some(adjust_ember), &EMBER, || {
+        t!("settings-theme-name-ember")
+    }),
+    BuiltIn::new("midnight", MIDNIGHT_TOKENS, None, &MIDNIGHT, || {
+        t!("settings-theme-name-midnight")
+    }),
+    BuiltIn::new("dusk", DUSK_TOKENS, None, &DUSK, || {
+        t!("settings-theme-name-dusk")
+    }),
+    BuiltIn::new("veil-night", VEIL_NIGHT_TOKENS, None, &VEIL_NIGHT, || {
+        t!("settings-theme-name-veil-night")
+    }),
+    BuiltIn::new("veil-umber", VEIL_UMBER_TOKENS, None, &VEIL_UMBER, || {
+        t!("settings-theme-name-veil-umber")
+    }),
+];
 
 /// 浅色和深色主题的有序列表，每组的首项为默认主题。
 #[derive(Debug)]
@@ -58,28 +127,22 @@ pub struct Themes {
 impl Themes {
     /// 构建内置主题列表。每组先列出 Winc 系列，最后列出为背景图设计的「幕」系列。
     pub fn built_in() -> Self {
-        Self {
-            light: vec![
-                entry("winc-day", &WINC_DAY),
-                entry("winc-paper", &WINC_PAPER),
-                entry("sky", &LIGHT),
-                entry("paper", &PAPER),
-                entry("vermilion", &VERMILION),
-                entry("mist", &MIST),
-                entry("veil-snow", &VEIL_SNOW),
-                entry("veil-linen", &VEIL_LINEN),
-            ],
-            dark: vec![
-                entry("winc-night", &WINC_NIGHT),
-                entry("winc-slate", &WINC_SLATE),
-                entry("ink", &DARK),
-                entry("ember", &EMBER),
-                entry("midnight", &MIDNIGHT),
-                entry("dusk", &DUSK),
-                entry("veil-night", &VEIL_NIGHT),
-                entry("veil-umber", &VEIL_UMBER),
-            ],
+        let mut themes = Self {
+            light: Vec::new(),
+            dark: Vec::new(),
+        };
+        for theme in &BUILT_INS {
+            let list = if theme.tokens.dark {
+                &mut themes.dark
+            } else {
+                &mut themes.light
+            };
+            list.push(ThemeEntry {
+                id: Cow::Borrowed(theme.id),
+                palette: Rc::new(theme.palette.clone()),
+            });
         }
+        themes
     }
 
     /// 返回对应外观的主题列表。

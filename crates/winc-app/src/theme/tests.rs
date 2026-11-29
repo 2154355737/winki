@@ -219,6 +219,15 @@ fn file_kinds_cover_each_ecosystem() {
 }
 
 #[test]
+fn built_in_tokens_rebuild_the_static_palettes() {
+    let themes = Themes::built_in();
+    for theme in themes.list(false).iter().chain(themes.list(true)) {
+        let base = list::BuiltIn::by_id(&theme.id).unwrap();
+        assert_eq!(&base.build(base.tokens), base.palette, "{}", theme.id);
+    }
+}
+
+#[test]
 fn light_syntax_colors_stand_out_from_the_card() {
     for theme in Themes::built_in().list(false) {
         let p = &theme.palette;
