@@ -190,6 +190,60 @@ fn pdf_files_render_only_the_pages_in_view() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 停下滚动时先渲染跨过视口中线的页，视口外预取的页排在它之后。正文的页还没渲染好时，缩略图栏
+/// 已有的缩略图先放大显示；没有缩略图时显示白色底。
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn pdf_pages_in_view_render_first_and_thumbnails_stand_in() {
+    let dir = sample_folder("pdf-order");
+    let path = dir.join("长文档.pdf");
+    std::fs::write(&path, sample_pdf(30)).unwrap();
+    let mut app = open_pdf(&path, false);
+
+    app.preview.pdf.scroll = app.preview.pdf.place_y(15, 0.0).unwrap();
+    paint(&mut app);
+    let order = app.pdf_render_order();
+    let current = app.preview.pdf.page.unwrap().0;
+    assert_eq!(
+        order.first().map(|&(page, _)| page),
+        Some(current),
+        "{order:?}"
+    );
+    let above = order.iter().position(|&(page, _)| page == current - 1);
+    assert!(above.is_some_and(|at| at > 0), "{order:?}");
+
+    // 样本的每页有一个红色方块：正文中（缩略图栏右侧）出现红色，说明这一页画出了内容。
+    app.preview.pdf.scroll = 0.0;
+    for _ in 0..3 {
+        paint(&mut app);
+        app.wait_for_pdf();
+    }
+    assert!(app.preview.pdf.thumbs.contains_key(&0));
+    let red_in_body = |app: &App| {
+        let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+        let (area, strip) = (app.preview.pdf.area, app.preview.pdf.strip);
+        let px = |v: f32| (v * SCALE) as usize;
+        let width = image.width as usize;
+        (px(area.y)..px(area.bottom())).any(|y| {
+            (px(strip.right()) + 1..px(area.right())).any(|x| {
+                let c = image.pixels[y * width + x];
+                let (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+                r > 200 && g < 80 && b < 80
+            })
+        })
+    };
+    assert!(red_in_body(&app));
+    // 测试中绘制不收取渲染线程的结果：清空正文的位图后，这一帧只能用缩略图占位。
+    app.preview.pdf.rendered.clear();
+    paint(&mut app);
+    assert!(red_in_body(&app));
+    app.preview.pdf.rendered.clear();
+    app.preview.pdf.thumbs.clear();
+    paint(&mut app);
+    assert!(!red_in_body(&app));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 预览中的 PDF 可以被其他程序改写，例如 LaTeX、Typst 重新编译：预览不占用文件，改写后按新的
 /// 内容重新打开。回归：Windows 上按路径打开时系统映射着整个文件，改写失败（#609）。
 #[cfg(any(target_os = "macos", windows))]

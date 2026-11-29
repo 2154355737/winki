@@ -1,8 +1,8 @@
 //! PDF 预览的状态：渲染线程、各页大小、渲染好的页和滚动位置。
 //!
-//! 每个正在显示的 PDF 有一个渲染线程：文档在该线程中打开，按请求逐页渲染。绘制时只请求视口内和视口
-//! 附近的页（`App::request_pdf_pages`）：不再需要的页从缓存中移除，排队但已不需要的请求跳过。切换标
-//! 签或文件被修改时结束线程。缩略图栏中的页同样按需渲染，排在正文的页之后。
+//! 每个正在显示的 PDF 有一个渲染线程：文档在该线程中打开，一次渲染一页。绘制时只请求视口内和视口
+//! 附近的页（`App::request_pdf_pages`），离视口中线近的先渲染：不再需要的页从缓存中移除，排队但已不
+//! 需要的请求跳过。切换标签或文件被修改时结束线程。缩略图栏中的页同样按需渲染，排在正文的页之后。
 //!
 //! 各文件的阅读位置（[`Place`]）在切换标签、关闭标签后保留，并记入 `State::places`，再次打开时回到
 //! 原处。
@@ -10,7 +10,7 @@
 use crate::app::ScrollTarget;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use cpui_render::{Rect, Renderer};
 use winc_editor::{DocumentId, Unsupported};
@@ -156,6 +156,20 @@ struct Request {
     thumb: bool,
 }
 
+/// 从排队的请求 `pending` 中取出最先要渲染的一个：在 `wanted`（当前需要的（页号，位图宽度）及其
+/// 次序）中次序最小的。已不需要的请求一并移除，与取出的请求相同的重复请求也移除。
+fn take_next(
+    pending: &mut VecDeque<Request>,
+    wanted: &HashMap<(usize, u32), usize>,
+) -> Option<Request> {
+    let rank = |r: &Request| wanted.get(&(r.page, r.width)).copied();
+    pending.retain(|r| rank(r).is_some());
+    let at = (0..pending.len()).min_by_key(|&i| rank(&pending[i]))?;
+    let next = pending.remove(at)?;
+    pending.retain(|r| (r.page, r.width, r.thumb) != (next.page, next.width, next.thumb));
+    Some(next)
+}
+
 /// 渲染线程送回的结果，带有打开时的序号：序号与当前序号不同时说明文档已经更换，结果丢弃。
 enum Done {
     /// 打开的结果：各页大小，或失败的原因。
@@ -186,8 +200,9 @@ pub(crate) struct PdfPreview {
     generation: u64,
     /// 向渲染线程发请求；丢弃时线程结束，文档随之关闭。
     requests: Option<mpsc::Sender<Request>>,
-    /// 当前需要的（页号，位图宽度）：渲染线程开始渲染前检查，不在其中的请求跳过。
-    wanted: Arc<Mutex<HashSet<(usize, u32)>>>,
+    /// 当前需要的（页号，位图宽度）及其次序（从 0 起，越小越先渲染）：渲染线程每次取次序最小的
+    /// 请求，不在其中的请求跳过（见 [`take_next`]）。每帧绘制时更新。
+    wanted: Arc<Mutex<HashMap<(usize, u32), usize>>>,
     /// 已发给渲染线程、尚未送回的（页号，位图宽度）。
     requested: HashSet<(usize, u32)>,
     sender: mpsc::Sender<Done>,
@@ -476,15 +491,13 @@ impl App {
                         }
                     }
                     pending.extend(queue.try_iter());
-                    // 正文的页先于缩略图渲染。
-                    let next = pending.iter().position(|r| !r.thumb).unwrap_or(0);
-                    let Some(request) = pending.remove(next) else {
+                    let next = {
+                        let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
+                        take_next(&mut pending, &wanted)
+                    };
+                    let Some(request) = next else {
                         continue;
                     };
-                    let key = (request.page, request.width);
-                    if !wanted.lock().is_ok_and(|w| w.contains(&key)) {
-                        continue;
-                    }
                     let pixels = document
                         .render(request.page, request.width, request.height)
                         .map(Arc::new);
@@ -566,7 +579,8 @@ impl App {
         }
     }
 
-    /// 这一帧需要的页和缩略图：（页号，位图宽度，位图高度），单位为物理像素。
+    /// 这一帧需要的页和缩略图：（页号，位图宽度，位图高度），单位为物理像素，各自按渲染的先后
+    /// 排列；缩略图排在全部正文的页之后。
     ///
     /// 不在其中的从缓存中移除，也不再渲染；缺少的交给渲染线程。绘制时调用。
     pub(crate) fn request_pdf_pages(
@@ -579,16 +593,16 @@ impl App {
         let small: HashSet<(usize, u32)> = thumbs.iter().map(key).collect();
         pdf.thumbs
             .retain(|&page, pixels| small.contains(&(page, pixels.width)));
-        let keys: HashSet<(usize, u32)> = pages.iter().map(key).collect();
         // 尺寸不符的旧位图留到新的渲染完成：缩放后先缩放显示旧位图，不出现空白。
         pdf.rendered
             .retain(|page, _| pages.iter().any(|(wanted, ..)| wanted == page));
-        let keys: HashSet<(usize, u32)> = keys.union(&small).copied().collect();
-        pdf.requested.retain(|key| keys.contains(key));
-        pdf.failed.retain(|key, _| keys.contains(key));
-        if let Ok(mut wanted) = pdf.wanted.lock() {
-            wanted.clone_from(&keys);
+        let mut ranks: HashMap<(usize, u32), usize> = HashMap::with_capacity(pages.len());
+        for (rank, entry) in pages.iter().chain(thumbs).enumerate() {
+            ranks.entry(key(entry)).or_insert(rank);
         }
+        pdf.requested.retain(|key| ranks.contains_key(key));
+        pdf.failed.retain(|key, _| ranks.contains_key(key));
+        *pdf.wanted.lock().unwrap_or_else(PoisonError::into_inner) = ranks;
         let Some(requests) = pdf.requests.as_ref() else {
             return;
         };
@@ -804,6 +818,16 @@ impl App {
         }
     }
 
+    /// 测试中返回渲染线程此刻要渲染的（页号，位图宽度），按渲染的先后排列。
+    #[cfg(all(test, any(target_os = "macos", windows)))]
+    pub(crate) fn pdf_render_order(&self) -> Vec<(usize, u32)> {
+        let wanted = self.preview.pdf.wanted.lock();
+        let wanted = wanted.unwrap_or_else(PoisonError::into_inner);
+        let mut order: Vec<_> = wanted.iter().map(|(&key, &rank)| (rank, key)).collect();
+        order.sort_unstable();
+        order.into_iter().map(|(_, key)| key).collect()
+    }
+
     /// 测试中模拟渲染线程送回第 `page` 页（请求宽度 `width`）渲染失败的结果。
     #[cfg(all(test, any(target_os = "macos", windows)))]
     pub(crate) fn fail_pdf_page(&mut self, page: usize, width: u32, reason: &str) {
@@ -826,3 +850,6 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
