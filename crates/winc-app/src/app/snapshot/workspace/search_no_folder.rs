@@ -150,3 +150,26 @@ fn search_sidebar_no_folder_screenshots() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn find_in_files_dialog_without_folder_asks_to_open_one() {
+    use winit::keyboard::{Key, NamedKey};
+
+    let dir = sample_folder("find-in-files-dialog-no-folder");
+    let mut app = blank_app(false);
+    app.open_path(&dir.join("a.txt"));
+    app.config.find_in_files = Some(winc_config::SearchStyle::Dialog);
+    // Esc 选「取消」，回车选「打开目录」：两者都关掉提示框，不打开搜索对话框。
+    for key in [NamedKey::Escape, NamedKey::Enter] {
+        assert!(app.run_action(Action::FindInFiles));
+        let alert = app.overlays.alert.as_ref().expect("提示先打开目录");
+        assert_eq!(alert.message, winc_i18n::t!("workspace-search-no-folder"));
+        assert_eq!(alert.buttons.len(), 2);
+        assert!(!app.search_dialog.open);
+        assert!(app.alert_key(&Key::Named(key), false));
+        assert!(app.overlays.alert.is_none());
+        assert!(!app.search_dialog.open);
+        assert_eq!(app.focus, Focus::Editor);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

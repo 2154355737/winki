@@ -5,7 +5,6 @@
 //! 「在底部显示」把结果放进底部面板的「搜索」标签：顶部一行是查询和结果统计，左边是各处匹配，右边是
 //! 选中处的上下文，与对话框共用查询、结果和选中项；面板标题栏上的「在对话框中打开」回到对话框。
 
-mod no_folder;
 mod rows;
 
 use std::path::PathBuf;
@@ -53,8 +52,6 @@ pub enum DialogPart {
     Title,
     /// 右上角的关闭按钮。
     Close,
-    /// 未打开目录时用于打开目录的按钮。
-    OpenFolder,
     /// 关闭按钮左边的「在底部显示」。
     Dock,
     /// 查询输入框。
@@ -216,7 +213,7 @@ impl App {
 
     /// 打开对话框：焦点在编辑区、有合适的选区（没有选区时为光标所在的词）时用它作为查询，否则
     /// 沿用上次的查询（见 [`Self::files_search_seed`]）；查询全选，焦点放进输入框。没有打开目录时
-    /// 对话框中显示打开目录的提示。
+    /// 改为弹出提示框，见 [`Self::ask_search_folder`]。
     pub(in crate::app) fn open_search_dialog(&mut self) {
         let seed = self.files_search_seed();
         self.open_search_dialog_with(seed);
@@ -240,13 +237,10 @@ impl App {
         self.open_search_dialog_with(Some(seed));
     }
 
-    /// 打开对话框，打开了目录且 `seed` 有值时作为查询。
+    /// 打开对话框，`seed` 有值时作为查询。
     pub(in crate::app) fn open_search_dialog_with(&mut self, seed: Option<String>) {
-        self.search_dialog.open = true;
-        self.focus = Focus::SearchDialog;
-        if self.search_folder_prompt_shown() {
-            self.ime.field_preedit.clear();
-            self.request_redraw();
+        if self.editor.workspace.is_none() {
+            self.ask_search_folder();
             return;
         }
         let dir = (self.editor.active()).and_then(|doc| {
@@ -256,6 +250,7 @@ impl App {
                 .map(std::path::Path::to_path_buf)
         });
         let d = &mut self.search_dialog;
+        d.open = true;
         let moved = d.in_dir && d.dir != dir;
         d.dir = dir;
         let changed = moved
@@ -268,6 +263,7 @@ impl App {
                 changed
             });
         d.query.select_all();
+        self.focus = Focus::SearchDialog;
         if changed || d.engine.query().is_none() {
             self.search_dialog_changed(true);
         }
@@ -621,9 +617,6 @@ impl App {
 
     /// 滚动结果列表 `dy`（逻辑像素，向下为正）。
     pub(in crate::app) fn scroll_search_dialog(&mut self, dy: f32) {
-        if self.search_folder_prompt_shown() {
-            return;
-        }
         let list = self.shown_list().list;
         let d = &mut self.search_dialog;
         let max = (d.hits.len() as f32 * PICKER_ROW - list.h).max(0.0);
@@ -647,9 +640,6 @@ impl App {
     pub(crate) fn search_dialog_rect(&self) -> Rect {
         let window = self.layout.window;
         let editor = self.layout.editor;
-        if self.search_folder_prompt_shown() {
-            return self.search_folder_prompt_rect();
-        }
         let rect = self.search_dialog.frame.unwrap_or_else(|| {
             let (w, h) = DEFAULT_SIZE;
             let (w, h) = (w.min(window.w - 48.0), h.min(window.h - 96.0));
@@ -779,9 +769,6 @@ impl App {
         }
         let parts = self.search_dialog_parts();
         let card = parts.card;
-        if self.search_folder_prompt_shown() {
-            return self.search_folder_prompt_part_at(&parts, x, y);
-        }
         let grow = Rect::new(
             card.x - EDGE,
             card.y - EDGE,
@@ -861,7 +848,6 @@ impl App {
         match part {
             DialogPart::Dock => return self.dock_search_results(),
             DialogPart::Close => return self.close_search_dialog(),
-            DialogPart::OpenFolder => return self.open_folder_from_search_dialog(),
             DialogPart::Title => {
                 self.pointer.drag = Drag::SearchDialog {
                     grab: (x - rect.x, y - rect.y),

@@ -30,6 +30,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 /// 样式与其他对话框相同：标题行右端是范围、「在底部显示」和关闭按钮，输入框、分段控件和按钮
 /// 沿用侧栏搜索、设置和表单对话框的样式，结果列表与跳转到定义的列表相同。
 fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
+    let context = app.search_dialog_context();
     let parts = app.search_dialog_parts();
     let p = app.palette;
     let card = parts.card;
@@ -37,10 +38,18 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     let hovered = |app: &App, part| app.pointer.hover == Hover::SearchDialog(part);
     let line = |y: f32| Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0);
 
-    // 标题行：标题与输入框的边框左对齐，右端是关闭按钮。没有打开目录时标题行只有这两项。
+    // 标题行：标题、结果统计，右端是范围、「在底部显示」和关闭按钮；标题与输入框的边框左对齐。
     let header = parts.bar;
     let x = card.x + SIDE;
     let end = ui_text(frame, app, x, header, t!("cmd-find-in-files"), p.text, card);
+    let (count, count_color) = summary(app);
+    let room = (parts.track.x - 12.0 - end - 10.0).max(0.0);
+    let count = ellipsize(frame, &count, app.fonts.ui_small, room);
+    ui_text_small(frame, app, end + 10.0, header, &count, count_color, card);
+    draw_scopes(app, frame, &parts);
+    let dock = parts.dock;
+    draw_button(frame, p, dock, card, hovered(app, DialogPart::Dock), false);
+    icons::panel(frame, center(dock), false, p.text_muted, dock);
     let close = parts.close;
     draw_button(
         frame,
@@ -52,30 +61,6 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     );
     icons::close(frame, center(close), CLOSE_MARK, p.text_muted, close);
 
-    if app.search_folder_prompt_shown() {
-        let top = parts.header.bottom();
-        let area = Rect::new(
-            card.x + SIDE,
-            top,
-            (card.w - 2.0 * SIDE).max(0.0),
-            (card.bottom() - SIDE - top).max(0.0),
-        );
-        let hovered = hovered(app, DialogPart::OpenFolder);
-        app.hits.search_dialog_open_folder =
-            no_folder::draw_open_folder(app, frame, (area, area), hovered);
-        return;
-    }
-
-    // 标题后是结果统计，关闭按钮左边是范围和「在底部显示」。
-    let context = app.search_dialog_context();
-    let (count, count_color) = summary(app);
-    let room = (parts.track.x - 12.0 - end - 10.0).max(0.0);
-    let count = ellipsize(frame, &count, app.fonts.ui_small, room);
-    ui_text_small(frame, app, end + 10.0, header, &count, count_color, card);
-    draw_scopes(app, frame, &parts);
-    let dock = parts.dock;
-    draw_button(frame, p, dock, card, hovered(app, DialogPart::Dock), false);
-    icons::panel(frame, center(dock), false, p.text_muted, dock);
     // 查询框：右端是三个开关和「过滤」；过滤打开时下面是文件掩码。
     let focused = app.focus == Focus::SearchDialog;
     let mask_focused = app.focus == Focus::SearchMask;

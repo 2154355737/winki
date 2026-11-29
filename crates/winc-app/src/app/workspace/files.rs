@@ -9,6 +9,7 @@ use winc_config::AutoSave;
 use winc_i18n::t;
 
 use super::*;
+use crate::app::AlertButton;
 use crate::app::settings::{EXPORTED_SETTINGS, SETTINGS_EXTENSIONS};
 use crate::system;
 
@@ -1112,12 +1113,29 @@ impl App {
         path.parent()
     }
 
-    /// 从活动本地文件所在的目录开始选择搜索目录。
+    /// 弹出选择目录的面板，打开在文件中查找的范围；当前是本地文件时从其所在的目录开始。
     pub(in crate::app) fn pick_search_folder(&mut self) {
-        let kind = self
-            .search_folder_start()
-            .map_or(Pick::OpenFolder, |dir| Pick::FolderOf(dir.to_path_buf()));
+        let kind = self.search_folder_pick();
         self.pick(kind);
+    }
+
+    /// 弹出提示框，说明在文件中查找需要先打开目录；选「打开目录」时弹出选择目录的面板。
+    pub(in crate::app) fn ask_search_folder(&mut self) {
+        let kind = self.search_folder_pick();
+        let buttons = vec![
+            AlertButton::new(t!("editor-welcome-open-folder")),
+            AlertButton::cancel(t!("common-cancel")),
+        ];
+        let message = t!("workspace-search-no-folder");
+        self.show_alert(message, "", buttons, None, move |index, _| {
+            (index == 0).then(|| UserEvent::Pick(kind.clone()))
+        });
+    }
+
+    /// 选择搜索目录的面板种类。
+    fn search_folder_pick(&self) -> Pick {
+        self.search_folder_start()
+            .map_or(Pick::OpenFolder, |dir| Pick::FolderOf(dir.to_path_buf()))
     }
 
     /// 弹出系统的打开或另存为面板，选择完成后经事件循环回到 `on_picked`。

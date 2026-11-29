@@ -1087,7 +1087,6 @@ impl App {
                 DialogPart::Edge(h, v) if h == v => CursorIcon::NwseResize,
                 DialogPart::Edge(..) => CursorIcon::NeswResize,
                 DialogPart::Query => CursorIcon::Text,
-                DialogPart::OpenFolder => CursorIcon::Pointer,
                 _ => CursorIcon::Default,
             };
             self.set_cursor_icon(icon);

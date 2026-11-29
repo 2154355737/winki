@@ -140,6 +140,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
+    Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
     /// 全局搜索产生了新结果，或已搜索完成。
@@ -721,7 +723,6 @@ impl Hover {
                         | workspace::search_dialog::DialogPart::MaskToggle
                         | workspace::search_dialog::DialogPart::Dock
                         | workspace::search_dialog::DialogPart::Close
-                        | workspace::search_dialog::DialogPart::OpenFolder
                         | workspace::search_dialog::DialogPart::Scope(1)
                 )
                 | Hover::SearchDock(workspace::search_dialog::DialogPart::Option(_))

@@ -25,7 +25,6 @@ impl App {
             Focus::GlobalInclude => Some(&mut self.panels.global.include),
             Focus::GlobalExclude => Some(&mut self.panels.global.exclude),
             Focus::Picker => Some(&mut self.overlays.picker.input),
-            Focus::SearchDialog | Focus::SearchMask if self.search_folder_prompt_shown() => None,
             Focus::SearchDialog => Some(&mut self.search_dialog.query),
             Focus::SearchMask => Some(&mut self.search_dialog.mask),
             Focus::Setting => self.settings.editing.as_mut().map(|(_, field)| field),
