@@ -241,12 +241,12 @@ fn snapshot_format_output() {
         app.format_active();
         app.wait_formatting();
         paint(&mut app);
-        let button = app.hits.notice_button.unwrap();
+        let button = app.hits.notices[0].button.unwrap();
         app.on_mouse_move(button.x + 10.0, button.y + 10.0);
         shoot(&mut app, &format!("format-output-{tag}"));
 
         // 点击之后：打开只读的「格式化输出」标签。
-        app.run_notice_action();
+        app.run_top_notice_action();
         app.on_mouse_move(4.0, 4.0);
         shoot(&mut app, &format!("format-output-tab-{tag}"));
     }
@@ -267,12 +267,12 @@ fn snapshot_format_install() {
         app.format_active();
         app.wait_formatting();
         paint(&mut app);
-        let button = app.hits.notice_button.unwrap();
+        let button = app.hits.notices[0].button.unwrap();
         app.on_mouse_move(button.x + 10.0, button.y + 10.0);
         shoot(&mut app, &format!("format-install-{tag}"));
 
         // 点击之后：打开只读的「安装格式化工具」标签。
-        app.run_notice_action();
+        app.run_top_notice_action();
         app.on_mouse_move(4.0, 4.0);
         shoot(&mut app, &format!("format-install-tab-{tag}"));
     }

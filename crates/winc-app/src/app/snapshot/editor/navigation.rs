@@ -802,6 +802,7 @@ fn the_chord_hint_stays_until_the_chord_ends() {
     press(&mut app, &["cmd"], Char('k'));
     app.flash("saved");
     assert!(app.chord_hint().unwrap().contains("请按第二个键"));
+    assert!(app.status_text().unwrap().contains("请按第二个键"));
     press(&mut app, &[], KeyCode::Escape);
     assert_eq!(app.chord_hint(), None);
     assert_eq!(app.status.message.as_deref(), Some("saved"));

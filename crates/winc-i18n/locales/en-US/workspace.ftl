@@ -311,6 +311,10 @@ workspace-picker-languages = { $count ->
         [one] { $count } language
        *[other] { $count } languages
     }
+workspace-picker-notices = { $count ->
+        [one] { $count } notice
+       *[other] { $count } notices
+    }
 workspace-picker-commands = { $count ->
         [one] { $count } command
        *[other] { $count } commands
@@ -339,12 +343,15 @@ workspace-picker-no-matching-files = No matching files. Ignored files are listed
 workspace-picker-recently-opened = Recently opened
 workspace-picker-no-matching-commands = No matching commands
 workspace-picker-no-matching-languages = No matching languages
+workspace-picker-no-notices = No notices yet
+workspace-picker-no-matching-notices = No matching notices
 workspace-picker-recently-used = Recently used
 workspace-picker-symbols-too-large = File too large to list symbols
 workspace-picker-no-symbols = No symbols found in this file
 workspace-picker-no-matching-symbols = No matching symbols
 workspace-picker-folders-placeholder = Search by name or path…
 workspace-picker-languages-placeholder = Select a language…
+workspace-picker-notices-placeholder = Filter notices…
 workspace-picker-folders-new-window = { $platform ->
     [macos] ⌥↩
    *[other] Alt+Enter
@@ -367,6 +374,7 @@ workspace-tip-commit-menu = More commit options
 workspace-tip-git-log = Git log
 workspace-tip-git-refresh = Refresh
 workspace-tip-more-actions = More actions
+workspace-tip-missed-notices = Missed notices
 workspace-tip-show-as-tree = Show as Tree
 workspace-tip-show-as-list = Show as List
 workspace-tip-previous-conflict = Previous conflict
@@ -544,6 +552,16 @@ workspace-reopen-tab-none = No closed tabs to reopen
 workspace-notice-show-output = Show Output
 workspace-notice-install = How to Install
 workspace-notice-open-settings = Open Settings
+workspace-notices-copied = Copied the notice text
+workspace-notices-just-now = Just now
+workspace-notices-minutes-ago = { $count ->
+        [one] { $count } minute ago
+       *[other] { $count } minutes ago
+    }
+workspace-notices-hours-ago = { $count ->
+        [one] { $count } hour ago
+       *[other] { $count } hours ago
+    }
 workspace-format-output-title = Formatter Output
 workspace-font-missing-key = Couldn’t use the configured fonts { $fonts }; using the default font instead (press { $key } to open Settings)
 workspace-font-missing = Couldn’t use the configured fonts { $fonts }; using the default font instead

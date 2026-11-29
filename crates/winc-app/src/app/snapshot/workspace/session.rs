@@ -109,9 +109,8 @@ fn recent_folders_open_and_can_be_forgotten() {
     assert!(app.editor.workspace.is_none());
     assert_eq!(app.state.recent.len(), 1);
     assert!(
-        app.notice
-            .text
-            .as_deref()
+        app.notices
+            .text()
             .is_some_and(|n| n.contains("已从最近列表中移除"))
     );
 
@@ -878,9 +877,8 @@ fn a_second_winc_on_the_same_folder_leaves_the_first_ones_backups_alone() {
     second.adopt_restored(restored);
     assert!(
         second
-            .notice
-            .text
-            .as_deref()
+            .notices
+            .text()
             .is_some_and(|n| n.contains("另一个 Winc"))
     );
 

@@ -706,21 +706,7 @@ impl App {
             self.request_redraw();
         }
 
-        if self.notice.until.is_some_and(|t| now >= t) {
-            // 到期后原地淡出；淡出期间按钮不可点击。
-            let (message, action) = self.clear_notice();
-            let label = action.map(|a| a.label());
-            self.notice.leaving = match (message, self.clock(POPUP_OUT)) {
-                (Some(message), Some(clock)) => Some(NoticeGhost {
-                    kind: self.notice.kind,
-                    message,
-                    label,
-                    clock,
-                }),
-                _ => None,
-            };
-            self.request_redraw();
-        }
+        let notice_due = self.notice_tick(now);
 
         if self
             .git
@@ -736,7 +722,7 @@ impl App {
         let committed = self.git.commit.committed.as_ref().map(|(_, t)| *t);
         let mut wake = [
             self.status.until,
-            self.notice.until,
+            notice_due,
             committed,
             self.hint_tick(now),
             self.touch_tick(now),

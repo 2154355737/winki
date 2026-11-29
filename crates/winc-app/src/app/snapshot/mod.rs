@@ -27,6 +27,7 @@ mod git_overflow;
 mod input;
 #[cfg(target_os = "macos")]
 mod memory;
+mod notices;
 mod pictures;
 mod preview;
 #[cfg(unix)]

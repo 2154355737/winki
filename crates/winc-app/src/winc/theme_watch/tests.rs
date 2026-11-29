@@ -122,33 +122,31 @@ fn theme_reload_updates_every_window_and_retains_the_configured_id() {
     fs::write(&broken, "{").unwrap();
     winc.app(light).window.focused = true;
     reload(&mut winc);
-    assert!(winc.app(dark).notice.text.is_none());
-    assert_eq!(winc.app(light).notice.kind, NoticeKind::Warning);
+    assert!(winc.app(dark).notices.is_empty());
+    assert_eq!(winc.app(light).notices.kind(), Some(NoticeKind::Warning));
     assert!(
         winc.app(light)
-            .notice
-            .text
-            .take()
+            .notices
+            .take_text()
             .unwrap()
             .contains("broken.json")
     );
     reload(&mut winc);
-    assert!(winc.app(light).notice.text.is_none());
+    assert!(winc.app(light).notices.is_empty());
 
     fs::remove_file(&broken).unwrap();
     reload(&mut winc);
     fs::write(&broken, "{").unwrap();
     winc.app(light).window.focused = false;
     reload(&mut winc);
-    assert_eq!(winc.app(dark).notice.kind, NoticeKind::Warning);
+    assert_eq!(winc.app(dark).notices.kind(), Some(NoticeKind::Warning));
     assert!(
         winc.app(dark)
-            .notice
-            .text
-            .as_ref()
+            .notices
+            .text()
             .unwrap()
             .contains("broken.json")
     );
-    assert!(winc.app(light).notice.text.is_none());
+    assert!(winc.app(light).notices.is_empty());
     fs::remove_dir_all(root).unwrap();
 }

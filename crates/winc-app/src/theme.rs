@@ -85,7 +85,7 @@ pub struct Palette {
     pub error: Color,
     /// 不算出错但需要留意的提醒（例如工具未安装），比 `error` 温和。
     pub warning: Color,
-    /// 状态栏中提示文字的颜色；与 `warning` 同色，不算出错。
+    /// 状态栏中临时消息的颜色：与正文同色。
     pub status_message: Color,
 
     // 交互状态
@@ -422,7 +422,7 @@ impl Palette {
             accent_fill: t.accent_fill,
             error: t.error,
             warning: t.warning,
-            status_message: t.warning,
+            status_message: t.text,
             hover: ink.alpha(if dark { 0.05 } else { 0.045 }),
             selected: if dark {
                 mix(t.accent_fill, t.card, 0.32)

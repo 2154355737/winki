@@ -219,8 +219,9 @@ impl App {
         // 分支：快速打开面板开着时点其他位置关掉快速打开面板，正在输入名字时点其他位置
         // 先提交名字。
         match target {
-            Target::Blocked | Target::None => {}
-            Target::NoticeButton => self.run_notice_action(),
+            Target::Blocked | Target::Notice(_) | Target::None => {}
+            Target::NoticeButton(id) => self.run_notice_action(id),
+            Target::NoticeClose(id) => self.close_notice(id),
             Target::Change(target) => self.press_change(target),
             Target::Merge(target) => self.press_merge(target),
             Target::Conflict(action) => self.resolve_conflict(action),
@@ -304,6 +305,7 @@ impl App {
             Target::Scrollbar(bar, grab) => self.grab_scrollbar(bar, grab),
             Target::Minimap => self.press_minimap(y),
             Target::Crumb(index) => self.open_crumb_menu(index),
+            Target::StatusMessage => {}
             Target::Status(item) => self.open_status_menu(item),
             Target::TitleBar => self.click_title_bar(x, y),
             Target::WindowControl(control) => self.pointer.control_pressed = Some(control),

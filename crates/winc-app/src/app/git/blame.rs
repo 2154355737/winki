@@ -24,7 +24,7 @@ use winc_i18n::t;
 
 use super::log::{display_at, local_text, short};
 use super::unusable;
-use crate::app::{App, UserEvent};
+use crate::app::{App, NoticeKind, UserEvent};
 
 /// 逐行追溯一栏的宽度（逻辑像素）。
 ///
@@ -414,7 +414,7 @@ impl App {
                         BlameKey::Section(..) => self.close_combined_blame(done.key),
                     }
                     self.relayout();
-                    self.flash(t!("git-blame-failed", error = e));
+                    self.notify(NoticeKind::Error, t!("git-blame-failed", error = e));
                 }
             }
         }

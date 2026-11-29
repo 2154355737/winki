@@ -8,7 +8,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::{
-    ConflictAction, Focus, NoticeAction, NoticeGhost, NoticeKind, PICKER_ICON_X, PICKER_ROW,
+    ConflictAction, Focus, Notice, NoticeAction, NoticeHit, NoticeKind, PICKER_ICON_X, PICKER_ROW,
     PICKER_TEXT_X, PickerPart, Recent,
 };
 use crate::icons::Direction;
@@ -349,6 +349,9 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
         } else if app_mut.overlays.picker.languages {
             let count = winc_syntax::languages().len();
             t!("workspace-picker-languages", count = count)
+        } else if app_mut.overlays.picker.notices {
+            let count = app_mut.notices.history().len();
+            t!("workspace-picker-notices", count = count)
         } else if app_mut.picker_lists_commands() {
             t!(
                 "workspace-picker-commands",
@@ -382,6 +385,8 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
         t!("workspace-picker-folders-placeholder")
     } else if app.overlays.picker.languages {
         t!("workspace-picker-languages-placeholder")
+    } else if app.overlays.picker.notices {
+        t!("workspace-picker-notices-placeholder")
     } else if app.overlays.picker.remote.is_some() {
         match app.remote_picker_host() {
             Some(_) => t!("workspace-picker-remote-folders-placeholder"),
@@ -435,6 +440,10 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
     }
     if app.overlays.picker.languages {
         draw_language_rows(app, frame, &parts);
+        return;
+    }
+    if app.overlays.picker.notices {
+        draw_notice_rows(app, frame, &parts);
         return;
     }
     if app.picker_lists_commands() {
@@ -838,6 +847,72 @@ fn draw_language_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     }
 }
 
+/// 绘制最近的提示：每行开头是提示种类的图标，消息中命中查询的字标出，右侧淡色写出显示的时间。
+fn draw_notice_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
+    let p = &*app.palette;
+    let list = parts.list;
+    if app.overlays.picker.hits.is_empty() {
+        let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
+        let message = match app.notices.history().is_empty() {
+            true => t!("workspace-picker-no-notices"),
+            false => t!("workspace-picker-no-matching-notices"),
+        };
+        ui_text(
+            frame,
+            app,
+            list.x + PICKER_TEXT_X,
+            row,
+            message,
+            p.text_dim,
+            list,
+        );
+        return;
+    }
+    let now = std::time::Instant::now();
+    let scroll = drawn_scroll(app.overlays.picker.scroll);
+    for i in parts.visible(scroll, app.overlays.picker.hits.len()) {
+        let Some(logged) = app.notices.history().get(app.overlays.picker.hits[i]) else {
+            continue;
+        };
+        let row = parts.row(i, scroll);
+        let clip = row.intersect(list);
+        draw_pick_row(app, frame, row, i, clip);
+        let icon = (
+            row.x + PICKER_ICON_X + icons::FILE_WIDTH / 2.0,
+            icon_center_y(app, row, app.fonts.ui),
+        );
+        draw_kind_icon(app, frame, logged.kind, icon, clip);
+        let ago = logged.ago(now);
+        let right = row.right() - 14.0 - frame.measure(Font::ui(app.fonts.ui_small), &ago);
+        ui_text_small(frame, app, right, row, &ago, p.text_dim, clip);
+        let room = (right - 16.0 - row.x - PICKER_TEXT_X).max(0.0);
+        let text = ellipsize(frame, &logged.text, app.fonts.ui, room);
+        let marked = match text.len() == logged.text.len() {
+            true => app.notice_history_matched(i),
+            false => Vec::new(),
+        };
+        let at = (row.x + PICKER_TEXT_X, row);
+        marked_label(frame, app, app.fonts.ui, at, &text, &marked, p.text, clip);
+    }
+}
+
+/// 在 `center` 处绘制提示种类 `kind` 的图标：信息、完成、警告、出错各用其颜色。
+pub(super) fn draw_kind_icon(
+    app: &App,
+    frame: &mut Frame<'_>,
+    kind: NoticeKind,
+    center: (f32, f32),
+    clip: Rect,
+) {
+    let p = &*app.palette;
+    match kind {
+        NoticeKind::Info => icons::info(frame, center, p.accent, clip),
+        NoticeKind::Done => icons::done(frame, center, p.git_added, clip),
+        NoticeKind::Warning => icons::warning(frame, center, p.warning, clip),
+        NoticeKind::Error => icons::error(frame, center, p.error, clip),
+    }
+}
+
 /// 绘制当前文档的符号列表：名称，其后是淡色的上级符号（所属的类型或标题），右侧是淡色的符号种类。
 fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     let p = &*app.palette;
@@ -1019,23 +1094,40 @@ pub(crate) const NOTICE_TEXT_X: f32 = 30.0;
 /// 提示条出现时滑动的距离（逻辑像素）：从角上往下滑出来。
 const NOTICE_SLIDE: f32 = 6.0;
 
-/// 绘制右上角的提示条（出错、冲突、未保存等需要注意的消息），出现时从角上滑出并淡入；
-/// 返回提示条和按钮的矩形，没有按钮时后者为 `None`。
-pub(super) fn draw_live_notice(
-    app: &App,
-    frame: &mut Frame<'_>,
-    message: &str,
-) -> (Rect, Option<Rect>) {
-    let label = app.notice.action.as_ref().map(NoticeAction::label);
-    let busy = (app.notice.action.as_ref()).is_some_and(NoticeAction::in_progress);
-    let mark = if busy { None } else { Some(app.notice.kind) };
-    let (opacity, away) = app.notice.entering.map_or((1.0, 0.0), |clock| {
-        let t = clock.linear();
-        (1.0 - (1.0 - t).powi(2), (1.0 - t).powi(3))
-    });
-    frame.with_opacity(opacity, |frame| {
-        draw_notice(app, frame, message, label, mark, -NOTICE_SLIDE * away)
-    })
+/// 提示条的高度（逻辑像素）。
+const NOTICE_H: f32 = 36.0;
+
+/// 绘制右上角的提示栈：较新的提示在上，排在冲突卡片、合并冲突卡片下方；返回正在显示的各条
+/// 提示的位置。
+///
+/// 提示出现时从上方滑入并淡入；收起时原地淡出，所占的高度随之收拢，下方的提示上移。
+pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeHit> {
+    let disk = app.hits.conflict_card.as_ref().map(|(card, _)| *card);
+    let mut top = match app.hits.merge_card.or(disk) {
+        Some(card) => card.bottom(),
+        None => app.overlay_top(),
+    } + NOTICE_MARGIN;
+    let mut hits = Vec::new();
+    for notice in app.notices.cards() {
+        let (opacity, dy, share) = match (notice.leaving, notice.entering) {
+            (Some(clock), _) => {
+                let t = clock.linear();
+                (1.0 - t * t, 0.0, 1.0 - clock.progress())
+            }
+            (None, Some(clock)) => {
+                let t = clock.linear();
+                let away = (1.0 - t).powi(3);
+                (1.0 - (1.0 - t).powi(2), -NOTICE_SLIDE * away, 1.0)
+            }
+            (None, None) => (1.0, 0.0, 1.0),
+        };
+        let hit = frame.with_opacity(opacity, |frame| draw_notice(app, frame, notice, top + dy));
+        if notice.live() {
+            hits.push(hit);
+        }
+        top += (NOTICE_H + NOTICE_MARGIN) * share;
+    }
+    hits
 }
 
 /// 绘制当前文档的冲突卡片：靠在右上角，左边是提醒图标和一句「已被其他程序修改」的说明，
@@ -1110,55 +1202,27 @@ pub(super) fn draw_conflict(
     Some((card, buttons))
 }
 
-/// 绘制到期后正在原地淡出的提示条。
-pub(super) fn draw_notice_ghost(app: &App, frame: &mut Frame<'_>, ghost: &NoticeGhost) {
-    let t = ghost.clock.linear();
-    // 进行中的提示不会到期，淡出的总是带种类图标的提示。
-    frame.with_opacity(1.0 - t * t, |frame| {
-        draw_notice(
-            app,
-            frame,
-            &ghost.message,
-            ghost.label,
-            Some(ghost.kind),
-            0.0,
-        )
-    });
-}
-
-/// 绘制提示条：靠在所在区域（[`App::overlay_area`]）的右上角；查找条打开时排在查找条下方。
+/// 绘制提示 `notice`：靠在所在区域（[`App::overlay_area`]）的右侧，上边位于 `top`。
 ///
-/// `dy` 是动画中相对停靠位置的竖直偏移。左侧是提示种类 `mark` 的图标；为 `None` 时是转动的图标，
-/// 表示事情正在进行。
-///
-/// 消息放不下时从中间截短，使提示条不超出所在区域。带按钮的提示（如「查看输出」）把按钮放在右侧。
-/// 返回提示条和按钮的矩形，没有按钮时后者为 `None`。
-fn draw_notice(
-    app: &App,
-    frame: &mut Frame<'_>,
-    message: &str,
-    label: Option<&str>,
-    mark: Option<NoticeKind>,
-    dy: f32,
-) -> (Rect, Option<Rect>) {
+/// 左侧是提示种类的图标，正在进行的事情为转动的图标。消息放不下时从中间截短，使提示条不超出
+/// 所在区域。右侧依次是按钮（如「查看输出」）和关闭按钮；正在进行的事情由「取消」结束，没有
+/// 关闭按钮。
+fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> NoticeHit {
     let p = &*app.palette;
     let area = app.overlay_area();
+    let label = notice.action.as_ref().map(NoticeAction::label);
     let button_w = label.map_or(0.0, |label| {
         frame.measure(Font::ui(app.fonts.ui), label) + 16.0 + 8.0
     });
+    let closable = !notice.busy();
+    let close_w = if closable { BUTTON_SMALL + 6.0 } else { 0.0 };
     // 左侧留给图标，文字右边留 16。
     let pad = NOTICE_TEXT_X + 16.0;
-    let room = (area.w - 2.0 * NOTICE_MARGIN - 20.0 - pad - button_w).max(0.0);
-    let message = ellipsize(frame, message, app.fonts.ui, room);
-    let width = frame.measure(Font::ui(app.fonts.ui), &message) + pad + button_w;
-    // 冲突卡片、合并冲突卡片打开时排在其下方。
-    let disk = app.hits.conflict_card.as_ref().map(|(card, _)| *card);
-    let top = match app.hits.merge_card.or(disk) {
-        Some(card) => card.bottom(),
-        None => app.overlay_top(),
-    } + NOTICE_MARGIN;
+    let room = (area.w - 2.0 * NOTICE_MARGIN - 20.0 - pad - button_w - close_w).max(0.0);
+    let message = ellipsize(frame, &notice.text, app.fonts.ui, room);
+    let width = frame.measure(Font::ui(app.fonts.ui), &message) + pad + button_w + close_w;
     let x = area.right() - NOTICE_MARGIN - width;
-    let rect = Rect::new(x, (top + dy).round(), width, 36.0);
+    let rect = Rect::new(x, top.round(), width, NOTICE_H);
 
     // 浮层统一用白底卡片，只用图标的颜色区分提示的种类，不整块铺底色。
     draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
@@ -1167,12 +1231,10 @@ fn draw_notice(
         rect.x + NOTICE_ICON_X,
         text_icon_center_y(app, rect, size, &message),
     );
-    match mark {
-        None => icons::refresh_turned(frame, icon, icons::spin_turn(), p.text_muted, rect),
-        Some(NoticeKind::Info) => icons::info(frame, icon, p.accent, rect),
-        Some(NoticeKind::Done) => icons::done(frame, icon, p.git_added, rect),
-        Some(NoticeKind::Warning) => icons::warning(frame, icon, p.warning, rect),
-        Some(NoticeKind::Error) => icons::error(frame, icon, p.error, rect),
+    if notice.busy() {
+        icons::refresh_turned(frame, icon, icons::spin_turn(), p.text_muted, rect);
+    } else {
+        draw_kind_icon(app, frame, notice.kind, icon, rect);
     }
     ui_text(
         frame,
@@ -1184,17 +1246,32 @@ fn draw_notice(
         rect,
     );
 
-    let Some(label) = label else {
-        return (rect, None);
-    };
-    let button = Rect::new(
-        rect.right() - 8.0 - (button_w - 8.0),
-        rect.y + (rect.h - BUTTON_SMALL) / 2.0,
-        button_w - 8.0,
-        BUTTON_SMALL,
-    );
-    let hovered = app.pointer.hover == Hover::NoticeButton;
-    draw_button(frame, p, button, rect, hovered, false);
-    ui_text(frame, app, button.x + 8.0, button, label, p.accent, rect);
-    (rect, Some(button))
+    let y = rect.y + (rect.h - BUTTON_SMALL) / 2.0;
+    let close = closable.then(|| {
+        let close = Rect::new(
+            rect.right() - 6.0 - BUTTON_SMALL,
+            y,
+            BUTTON_SMALL,
+            BUTTON_SMALL,
+        );
+        let hovered = app.pointer.hover == Hover::NoticeClose(notice.id);
+        draw_button(frame, p, close, rect, hovered, false);
+        let center = (close.x + close.w / 2.0, close.y + close.h / 2.0);
+        icons::close(frame, center, 6.0, p.text_muted, close);
+        close
+    });
+    let button = label.map(|label| {
+        let w = button_w - 8.0;
+        let button = Rect::new(rect.right() - close_w - 8.0 - w, y, w, BUTTON_SMALL);
+        let hovered = app.pointer.hover == Hover::NoticeButton(notice.id);
+        draw_button(frame, p, button, rect, hovered, false);
+        ui_text(frame, app, button.x + 8.0, button, label, p.accent, rect);
+        button
+    });
+    NoticeHit {
+        id: notice.id,
+        card: rect,
+        button,
+        close,
+    }
 }

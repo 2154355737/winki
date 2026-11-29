@@ -21,6 +21,7 @@ pub const ACTIONS: &[Action] = {
         ExportSettings,
         ImportSettings,
         ReleaseNotes,
+        RecentNotices,
         KeyboardShortcuts,
         RecordKeys,
         Format,

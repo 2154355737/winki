@@ -91,6 +91,7 @@ impl App {
                     && !self.picker_lists_symbols()
                     && !self.overlays.picker.folders
                     && !self.overlays.picker.languages
+                    && !self.overlays.picker.notices
                     && self.overlays.picker.vim_list.is_none()
                     && self.overlays.picker.remote.is_none()
                 {
@@ -114,6 +115,7 @@ impl App {
             ExportSettings => self.pick(Pick::ExportSettings),
             ImportSettings => self.pick(Pick::ImportSettings),
             ReleaseNotes => self.open_release_notes(crate::release_notes::Scope::All),
+            RecentNotices => self.open_notice_history(),
             KeyboardShortcuts => {
                 self.open_settings();
                 self.settings_show_page(SettingsPage::Keys);

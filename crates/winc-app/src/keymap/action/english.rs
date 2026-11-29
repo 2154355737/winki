@@ -20,6 +20,7 @@ impl Action {
             ExportSettings => "Export Settings",
             ImportSettings => "Import Settings",
             ReleaseNotes => "Release Notes",
+            RecentNotices => "Recent Notices",
             KeyboardShortcuts => "Keyboard Shortcuts",
             RecordKeys => "Record Keys",
             NewFile => "New File",

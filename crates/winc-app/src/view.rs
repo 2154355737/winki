@@ -47,9 +47,7 @@ mod workspace;
 
 pub(crate) use editor::{LineTokens, MinimapRows, RulerCache};
 use fields::*;
-use overlays::{
-    draw_conflict, draw_goto, draw_live_notice, draw_notice_ghost, draw_picker, draw_search,
-};
+use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker, draw_search};
 use status::draw_status;
 use workspace::sidebar::{
     draw_sidebar, draw_sidebar_button, draw_tree_overflow, draw_tree_overflow_closing,
@@ -290,16 +288,7 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
         let mut hits = std::mem::take(&mut app.hits.merge);
         app.hits.merge_card = git::merge::draw_merge_card(app, frame, top, &mut hits);
         app.hits.merge = hits;
-        (app.hits.notice_card, app.hits.notice_button) = match app.notice.text.as_deref() {
-            Some(message) => {
-                let (card, button) = draw_live_notice(app, frame, message);
-                (Some(card), button)
-            }
-            None => (None, None),
-        };
-        if let Some(ghost) = &app.notice.leaving {
-            draw_notice_ghost(app, frame, ghost);
-        }
+        app.hits.notices = draw_notice_stack(app, frame);
     });
     // 被裁掉的按钮和卡片不再遮挡侧栏或相邻窗格；冲突标记行已有的按钮保持各自范围。
     for (rect, _) in &mut app.hits.merge[merge_start..] {
@@ -312,8 +301,11 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
     app.hits.merge_card = app.hits.merge_card.map(|r| r.intersect(area));
-    app.hits.notice_card = app.hits.notice_card.map(|r| r.intersect(area));
-    app.hits.notice_button = app.hits.notice_button.map(|r| r.intersect(area));
+    for hit in &mut app.hits.notices {
+        hit.card = hit.card.intersect(area);
+        hit.button = hit.button.map(|r| r.intersect(area));
+        hit.close = hit.close.map(|r| r.intersect(area));
+    }
 }
 
 /// 绘制已打开的窗口内菜单和提示框；提示框覆盖在菜单之上。

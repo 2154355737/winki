@@ -106,7 +106,7 @@ fn a_folder_can_be_added_to_the_window_and_removed() {
 
     // 重复添加、添加其中的子目录：说明原因，不改变列表。
     app.add_folder(&other.join("src"));
-    let notice = app.notice.text.take();
+    let notice = app.notices.take_text();
     assert_eq!(
         notice.as_deref(),
         Some(winc_i18n::t!("workspace-add-folder-overlaps"))
@@ -259,7 +259,7 @@ fn a_folder_can_be_added_to_the_window_and_removed() {
     later.state = state;
     later.open_folder_now(&main);
     assert!(later.extra_folders().is_empty());
-    let notice = later.notice.text.take().unwrap_or_default();
+    let notice = later.notices.take_text().unwrap_or_default();
     assert!(notice.contains("folders-gone"), "{notice}");
 
     // 移除：只从窗口中移除，磁盘上的内容不动，文件树回到只列打开的目录。

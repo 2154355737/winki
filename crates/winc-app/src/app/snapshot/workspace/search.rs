@@ -243,6 +243,40 @@ fn global_search_finds_opens_and_replaces() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 部分文件无法写入时，跨文件替换的结果以警告显示在右上角，说明未替换的文件数。
+#[test]
+fn replace_all_warns_in_the_corner_when_files_cannot_be_written() {
+    let dir = search_folder("global-replace-readonly");
+    let main = dir.join("src/main.rs");
+    let set_readonly = |readonly: bool| {
+        let mut permissions = std::fs::metadata(&main).unwrap().permissions();
+        permissions.set_readonly(readonly);
+        std::fs::set_permissions(&main, permissions).unwrap();
+    };
+    set_readonly(true);
+    let mut app = app_with(&dir, false);
+    app.set_sidebar_view(SidebarView::Search);
+    app.focus = Focus::GlobalQuery;
+    app.edit_field(|f| f.insert("config"));
+    app.run_global_search();
+    finish_search(&mut app);
+    app.panels.global.replace_open = true;
+    app.panels.global.replace.set_text("settings");
+    app.ask_replace_all();
+    finish_search(&mut app);
+
+    assert_eq!(app.notices.kind(), Some(crate::app::NoticeKind::Warning));
+    assert!(
+        app.notices
+            .text()
+            .is_some_and(|text| text.contains("未替换")),
+        "{:?}",
+        app.notices.text()
+    );
+    set_readonly(false);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn sidebar_top_buttons_hover_in_both_views() {
     let dir = search_folder("top-hover");

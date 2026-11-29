@@ -402,7 +402,10 @@ impl App {
             return;
         };
         if let Err(e) = crate::system::open_url(&url) {
-            self.flash(t!("settings-link-open-failed", error = e.to_string()));
+            self.notify(
+                NoticeKind::Error,
+                t!("settings-link-open-failed", error = e.to_string()),
+            );
         }
     }
 

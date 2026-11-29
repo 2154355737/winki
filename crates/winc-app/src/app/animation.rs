@@ -433,10 +433,7 @@ impl App {
             self.git.branch.finished = None;
         }
         settle(&mut self.overlays.picker.places_out, |g| g.clock);
-        if self.notice.entering.is_some_and(|c| c.done()) {
-            self.notice.entering = None;
-        }
-        settle(&mut self.notice.leaving, |g| g.clock);
+        self.notices.settle();
         settle(&mut self.diff.fade, |f| f.clock);
         if self.diff.pulse.is_some_and(|c| c.done()) {
             self.diff.pulse = None;
@@ -567,9 +564,7 @@ impl App {
             || self.overlays.picker.fold.is_some()
             || self.overlays.picker.places_in.is_some()
             || self.overlays.picker.places_out.is_some()
-            || self.notice.entering.is_some()
-            || self.notice.leaving.is_some()
-            || (self.notice.action.as_ref()).is_some_and(|action| action.in_progress())
+            || self.notices.animating()
             || self.diff.fade.is_some()
             || self.diff.pulse.is_some()
             || self.panels.sidebar.view_slide.is_some()

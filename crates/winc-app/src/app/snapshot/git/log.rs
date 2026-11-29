@@ -1262,13 +1262,7 @@ fn going_to_an_amended_away_commit_pins_it_for_comparison() {
 
     // 不存在的提交：提示原因，日志不变。
     go_to(&mut app, &"0".repeat(12));
-    assert!(
-        app.notice
-            .text
-            .as_deref()
-            .unwrap()
-            .contains(&"0".repeat(12))
-    );
+    assert!(app.notices.text().unwrap().contains(&"0".repeat(12)));
     assert_eq!(log(&app).query.pin, None);
 
     // 修改之前的提交：固定在最前面并选中。
@@ -1383,7 +1377,7 @@ fn log_compares_with_a_revision_missing_from_the_list() {
     // 无法解析的版本：只提示原因，不进入比较。
     paint(&mut app);
     assert!(log(&app).compare.is_none());
-    let notice = app.notice.text.as_deref().unwrap_or_default();
+    let notice = app.notices.text().unwrap_or_default();
     assert!(notice.contains(&"0".repeat(12)), "{notice}");
 
     open_compare(&mut app);

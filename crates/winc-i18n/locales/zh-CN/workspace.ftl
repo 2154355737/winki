@@ -257,6 +257,7 @@ workspace-tag-hint = 基于 { $commit } · { common-key-enter } 创建
 ## 快速打开
 
 workspace-picker-languages = { $count } 种语言
+workspace-picker-notices = { $count } 条提示
 workspace-picker-commands = { $count } 个命令
 workspace-picker-symbols = { $count } 个符号
 workspace-picker-files-matched = { $matched } / { $total } 个文件
@@ -273,12 +274,15 @@ workspace-picker-no-matching-files = 未找到匹配的文件。被忽略的文�
 workspace-picker-recently-opened = 最近打开
 workspace-picker-no-matching-commands = 无匹配的命令
 workspace-picker-no-matching-languages = 无匹配的语言
+workspace-picker-no-notices = 暂无提示
+workspace-picker-no-matching-notices = 无匹配的提示
 workspace-picker-recently-used = 最近使用
 workspace-picker-symbols-too-large = 文件过大，无法列出符号
 workspace-picker-no-symbols = 此文件中未找到符号
 workspace-picker-no-matching-symbols = 无匹配的符号
 workspace-picker-folders-placeholder = 按名称或路径查找…
 workspace-picker-languages-placeholder = 选择语言…
+workspace-picker-notices-placeholder = 筛选提示…
 workspace-picker-folders-new-window = { $platform ->
     [macos] ⌥↩
    *[other] Alt+Enter
@@ -301,6 +305,7 @@ workspace-tip-commit-menu = 更多提交方式
 workspace-tip-git-log = Git 日志
 workspace-tip-git-refresh = 刷新
 workspace-tip-more-actions = 更多操作
+workspace-tip-missed-notices = 有未查看的提示
 workspace-tip-show-as-tree = 以树形显示
 workspace-tip-show-as-list = 以列表显示
 workspace-tip-previous-conflict = 上一处冲突
@@ -456,6 +461,10 @@ workspace-reopen-tab-none = 无可重新打开的标签页
 workspace-notice-show-output = 查看输出
 workspace-notice-install = 安装方法
 workspace-notice-open-settings = 打开设置
+workspace-notices-copied = 已复制提示的文字
+workspace-notices-just-now = 刚刚
+workspace-notices-minutes-ago = { $count } 分钟前
+workspace-notices-hours-ago = { $count } 小时前
 workspace-format-output-title = 格式化输出
 workspace-font-missing-key = 无法使用配置中的字体 { $fonts }，已改用默认字体（按 { $key } 打开设置）
 workspace-font-missing = 无法使用配置中的字体 { $fonts }，已改用默认字体

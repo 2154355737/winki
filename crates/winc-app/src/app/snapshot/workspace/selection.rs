@@ -117,8 +117,8 @@ fn tree_menu_copies_selected_files_as_prompt() {
     app.run_menu_command(MenuCommand::CopyAsPrompt);
     assert_eq!(app.clipboard.copied, copied);
     assert_eq!(
-        app.notice.kind,
-        NoticeKind::Warning,
+        app.notices.kind(),
+        Some(NoticeKind::Warning),
         "没有可复制的文件时说明原因"
     );
     right_click(&mut app, folder_at);

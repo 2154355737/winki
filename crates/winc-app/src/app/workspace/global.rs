@@ -879,7 +879,7 @@ impl App {
         self.finish_replace_all(tally, expected);
     }
 
-    /// 在状态栏提示跨文件替换的结果 `tally`，之后重新搜索；`expected` 是替换前结果列表中的总处数。
+    /// 提示跨文件替换的结果 `tally`，之后重新搜索；`expected` 是替换前结果列表中的总处数。
     fn finish_replace_all(&mut self, tally: ReplaceTally, expected: usize) {
         let ReplaceTally {
             files,
@@ -898,15 +898,18 @@ impl App {
             message.push_str(&t!("workspace-replace-all-stale", stale = stale));
         }
 
-        if let Some(first) = failed.first() {
-            message.push_str(&t!(
-                "workspace-replace-all-failed",
-                count = failed.len(),
-                error = first.as_str()
-            ));
+        // 部分文件未能写入时在右上角提示，状态栏的消息容易错过。
+        match failed.first() {
+            Some(first) => {
+                message.push_str(&t!(
+                    "workspace-replace-all-failed",
+                    count = failed.len(),
+                    error = first.as_str()
+                ));
+                self.notify(NoticeKind::Warning, message);
+            }
+            None => self.flash(message),
         }
-
-        self.flash(message);
         self.run_global_search();
     }
 

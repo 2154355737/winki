@@ -400,16 +400,16 @@ fn exits_are_reported_only_when_unseen() {
 
     app.terminal_message(FromHelper::Exited { tab: id, code: 1 });
     assert_eq!(app.terminal.tabs[0].unseen, None);
-    assert!(app.notice.text.is_none());
+    assert!(app.notices.is_empty());
 
     run_current(&mut app);
     app.terminal.open = false;
     let id = app.terminal.tabs[0].id;
     app.terminal_message(FromHelper::Exited { tab: id, code: 2 });
     assert_eq!(app.terminal.tabs[0].unseen, Some(true));
-    assert!(app.notice.text.as_deref().unwrap().contains("api"));
+    assert!(app.notices.text().unwrap().contains("api"));
 
-    app.notice.text = None;
+    app.notices.clear();
     app.terminal.open = true;
     app.terminal.tabs[0].unseen = None;
     run_current(&mut app);
@@ -418,7 +418,7 @@ fn exits_are_reported_only_when_unseen() {
     app.stop_current_config();
     app.terminal_message(FromHelper::Exited { tab: id, code: 137 });
     assert_eq!(app.terminal.tabs[0].unseen, None);
-    assert!(app.notice.text.is_none());
+    assert!(app.notices.is_empty());
     clean(&dir);
 }
 
