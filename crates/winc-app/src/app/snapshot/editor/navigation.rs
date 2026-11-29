@@ -768,9 +768,12 @@ fn a_pending_chord_ends_when_focus_moves() {
     assert!(app.pending_chord.is_some());
     press(&mut app, &[], KeyCode::Escape);
 
+    // 点文件树最后一行下面的空白处：焦点移到文件树，不打开文件。
     press(&mut app, &["cmd"], Char('k'));
-    let tree = app.layout.tree;
-    super::click(&mut app, (tree.x + 20.0, tree.bottom() - 6.0));
+    let rows = app.editor.workspace.as_ref().unwrap().rows().len();
+    let (x, y) = super::tree_row_center(&app, rows);
+    assert!(y < app.layout.tree.bottom());
+    super::click(&mut app, (x, y));
     paint(&mut app);
     assert_eq!(app.focus, Focus::Tree);
     assert!(app.pending_chord.is_none());
