@@ -109,6 +109,8 @@ pub struct Def {
     pub nested_comments: bool,
     /// 关键字是否不区分大小写。
     pub ignore_case: bool,
+    /// 只用于文件第一行的模式。
+    pub first_line: Option<String>,
     /// 编辑用的元数据：名字中的字符、前缀与后缀，回车多缩进的字符，缩进单位，包围选区的字符，
     /// 以及 `editor` 指令的各项（成对的引号、中文括号等）。
     pub editing: Editing,
@@ -243,6 +245,7 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "table" => def.sparse = one()? == "sparse",
             "metadata" => def.table_metadata = one()? == "rust-table",
             "ignore-case" => def.ignore_case = true,
+            "first-line" => def.first_line = Some(one()?),
             "name-chars" => def.editing.name_chars = one()?,
             "name-sigils" => def.editing.name_sigils = one()?,
             "name-suffixes" => def.editing.name_suffixes = one()?,

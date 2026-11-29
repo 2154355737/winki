@@ -144,6 +144,15 @@ impl LineState {
             _ => true,
         }
     }
+
+    /// 是否在 Astro 文件开头的 frontmatter 中（包括结束的分隔行所在的行首）。
+    pub fn in_frontmatter(self) -> bool {
+        match self {
+            LineState::Compiled(_) => crate::dfa::in_frontmatter(self),
+            LineState::Frontmatter { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 /// TypeScript 的块注释在 [`compact`] 中的编码：`index` 为 0，不嵌套，层数为 1。

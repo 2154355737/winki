@@ -440,12 +440,10 @@ impl Document {
         let code = start
             .and_then(LineState::embedded_language)
             .unwrap_or(language);
-        if matches!(start, Some(LineState::Frontmatter { .. })) {
+        if start.is_some_and(LineState::in_frontmatter) {
             let closes = |line| {
                 is_fence(text, line)
-                    && state(line).is_some_and(|s| {
-                        matches!(s, LineState::Frontmatter { .. }) && !s.is_quoted()
-                    })
+                    && state(line).is_some_and(|s| s.in_frontmatter() && !s.is_quoted())
             };
             if let Some(close) = (first..=last).find(|&line| closes(line)) {
                 last = close.saturating_sub(1);

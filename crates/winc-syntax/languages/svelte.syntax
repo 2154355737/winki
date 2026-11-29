@@ -1,0 +1,6 @@
+# Svelte 组件：按 HTML 着色，属性值中的 `{…}` 是表达式。
+language svelte
+name Svelte
+extends html
+metadata rust-table
+extensions svelte

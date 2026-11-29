@@ -85,6 +85,9 @@ fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, S
     out.interpreters = def.interpreters.clone();
     out.table_metadata = def.table_metadata;
     out.sparse = def.sparse;
+    if def.first_line.is_some() {
+        out.first_line = def.first_line.clone();
+    }
     for (kind, _, replace) in &def.keywords {
         if *replace {
             out.keywords.retain(|(k, ..)| k != kind);

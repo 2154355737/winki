@@ -1,6 +1,7 @@
 # 日志：每行独立分析，为时间戳、级别、地址、链接、路径、字符串、键、数字、异常和调用栈着色，
 # 其余文字不着色。
 language log
+table sparse
 name Log
 metadata rust-table
 extensions log

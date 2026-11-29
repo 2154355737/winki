@@ -6,7 +6,7 @@ use regex_automata::dfa::{Automaton, StartKind, dense};
 use regex_automata::util::syntax;
 use regex_automata::{Anchored, Input, MatchKind};
 use winc_syntax::dfa_format::{
-    self as format, KINDS, Writer, action, mode_flags, role, rule_flags,
+    self as format, KINDS, WORD, Writer, action, mode_flags, role, rule_flags,
 };
 
 use super::parse::{Def, Item, RuleDef};
@@ -158,6 +158,8 @@ struct Rule {
     body: (String, String),
     /// 仅在前一个 token 是值（`Some(true)`）或不是值（`Some(false)`）时使用。
     when: Option<bool>,
+    /// 类别为 `word` 时，不是关键字的标识符的类别。
+    fallback: u8,
 }
 
 /// 展开模式中的片段。
@@ -214,6 +216,16 @@ fn language(
     check_bases(def, &names)?;
     put_str(meta, pool, &def.id);
     meta.u32(u32::from(def.ignore_case));
+    let first_line = match &def.first_line {
+        Some(name) => *names.get(name.as_str()).ok_or_else(|| {
+            format!(
+                "{}: unknown mode `{name}` in `first-line`",
+                def.file.display()
+            )
+        })?,
+        None => u16::MAX,
+    };
+    meta.u16(first_line);
     meta.u32(def.modes.len() as u32);
 
     let mut rules: Vec<Rule> = Vec::new();
@@ -346,6 +358,7 @@ fn language(
             meta.u32(at);
             meta.u32(len);
         }
+        meta.u8(r.fallback);
     }
 
     stats.keywords = keywords(def, pool, meta)?;
@@ -461,6 +474,7 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
         ahead_re: None,
         body: (r.regex.clone(), r.at.clone()),
         when: None,
+        fallback: WORD,
     };
     let mut it = r.actions.iter();
     let mode = |name: Option<&String>| -> Result<u16, String> {
@@ -506,6 +520,7 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
             "if-value" => out.when = Some(true),
             "if-not-value" => out.when = Some(false),
             "delim-line" => out.flags |= rule_flags::DELIM_LINE,
+            "delim-code" => out.flags |= rule_flags::DELIM_CODE,
             "lead-space" => out.flags |= rule_flags::LEAD_SPACE,
             "next-line" => out.flags |= rule_flags::NEXT_LINE,
             "lead" => match it.next() {
@@ -534,6 +549,15 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
                     .ok_or_else(|| format!("{}: `delim` needs \"trim\" \"template\"", r.at))?;
                 out.trim = unquote(trim).to_owned();
                 out.template = unquote(template).to_owned();
+            }
+            "else" => {
+                let k = it
+                    .next()
+                    .ok_or_else(|| format!("{}: `else` needs a kind", r.at))?;
+                if out.kind != WORD {
+                    return Err(format!("{}: `else` applies only to `word` rules", r.at));
+                }
+                out.fallback = kind(k, &r.at)?;
             }
             "delim-run" => {
                 out.flags |= rule_flags::DELIM_RUN;

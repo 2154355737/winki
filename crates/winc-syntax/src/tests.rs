@@ -33,21 +33,12 @@ fn astro_frontmatter_states() {
     let mut highlighter = Highlighter::new(detect("a.astro"));
 
     assert_eq!(highlighter.known_state(0), Some(LineState::Start));
-    assert_eq!(
-        highlighter.state_at(&text, 1, 10),
-        Some(LineState::Frontmatter { inner: 0 })
-    );
-    assert_eq!(
-        highlighter.state_at(&text, 2, 10),
-        Some(LineState::Frontmatter { inner: 0 })
-    );
+    for line in [1, 2] {
+        let state = highlighter.state_at(&text, line, 10);
+        let language = state.and_then(|s| s.embedded_language()).map(|l| l.id);
+        assert_eq!(language, Some("typescript"), "line {line}");
+    }
     assert_eq!(highlighter.state_at(&text, 3, 10), Some(LineState::Normal));
-    assert_eq!(
-        LineState::Frontmatter { inner: 0 }
-            .embedded_language()
-            .map(|language| language.id),
-        Some("typescript")
-    );
 }
 
 #[test]

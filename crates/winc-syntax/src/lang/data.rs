@@ -416,8 +416,7 @@ pub(super) static HTML: Language = Language {
 
 /// XML 的规则，其余字段沿用 HTML：没有内嵌的脚本与样式。
 pub(super) static XML: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::XML),
     id: "xml",
     name: "XML",
     extensions: &[
@@ -450,8 +449,7 @@ pub(super) static XML: Language = Language {
 
 /// SVG 的规则，其余字段沿用 HTML：SVG 中同样可以内嵌 `<script>` 和 `<style>`。
 pub(super) static SVG: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::SVG),
     id: "svg",
     name: "SVG",
     extensions: &["svg"],
@@ -469,8 +467,7 @@ pub(super) static VUE: Language = Language {
 
 /// Svelte 组件的规则，其余字段沿用 HTML；属性中的 `{…}` 是表达式。
 pub(super) static SVELTE: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::SVELTE),
     id: "svelte",
     name: "Svelte",
     extensions: &["svelte"],
@@ -479,8 +476,7 @@ pub(super) static SVELTE: Language = Language {
 
 /// Astro 组件的规则，其余字段沿用 HTML；文件开头的 `---` 之间是 TypeScript。
 pub(super) static ASTRO: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::ASTRO),
     id: "astro",
     name: "Astro",
     extensions: &["astro"],
@@ -493,8 +489,7 @@ pub(super) static ASTRO: Language = Language {
 ///
 /// 注释的写法只识别不带去除空白标记（`{%-`）的形式；切换注释使用这一种。
 pub(super) static LIQUID: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::LIQUID),
     id: "liquid",
     name: "Liquid",
     extensions: &["liquid"],
@@ -506,8 +501,7 @@ pub(super) static LIQUID: Language = Language {
 /// Nunjucks 模板的规则，其余字段沿用 HTML：`{{ … }}` 与 `{% … %}` 是模板标签，`{# … #}` 是
 /// 注释，切换注释使用这一种。
 pub(super) static NUNJUCKS: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::NUNJUCKS),
     id: "nunjucks",
     name: "Nunjucks",
     extensions: &["njk", "nunjucks"],
@@ -537,8 +531,7 @@ pub(super) static TEMPLATE_EXPRESSIONS: Language = Language {
 
 /// 微信小程序的 WXML 的规则，其余字段沿用 HTML；`<wxs>` 中的 WXS 按脚本着色。
 pub(super) static WXML: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::WXML),
     id: "wxml",
     name: "WXML",
     extensions: &["wxml"],
@@ -550,6 +543,7 @@ pub(super) static WXML: Language = Language {
 ///
 /// CSS 没有 `//` 行注释：识别 `//` 会让 `url(http://…)` 中 `//` 之后的部分被当作注释。
 pub(super) static CSS: Language = Language {
+    compiled: Some(super::generated::CSS),
     id: "css",
     name: "CSS",
     // 类名、属性名和自定义属性（`--main-color`）中的 `-`。
@@ -569,8 +563,7 @@ pub(super) static CSS: Language = Language {
 
 /// SCSS 的规则，其余字段沿用 CSS；`$name` 是变量。
 pub(super) static SCSS: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::SCSS),
     id: "scss",
     name: "SCSS",
     name_sigils: &['-', '$'],
@@ -583,8 +576,7 @@ pub(super) static SCSS: Language = Language {
 
 /// Sass 的规则，其余字段沿用 SCSS。
 pub(super) static SASS: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::SASS),
     id: "sass",
     name: "Sass",
     extensions: &["sass"],
@@ -593,8 +585,7 @@ pub(super) static SASS: Language = Language {
 
 /// Less 的规则，其余字段沿用 SCSS；`@name` 是变量，按装饰器着色。
 pub(super) static LESS: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::LESS),
     id: "less",
     name: "Less",
     name_sigils: &['-', '@'],
@@ -605,8 +596,7 @@ pub(super) static LESS: Language = Language {
 
 /// 微信小程序的 WXSS 的规则，其余字段沿用 CSS：在 CSS 之上多了 `rpx` 等写法，不影响着色。
 pub(super) static WXSS: Language = Language {
-    // 继承规则表，但尚未改用编译型规则。
-    compiled: None,
+    compiled: Some(super::generated::WXSS),
     id: "wxss",
     name: "WXSS",
     extensions: &["wxss"],

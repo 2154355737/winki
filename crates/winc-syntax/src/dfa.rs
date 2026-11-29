@@ -30,8 +30,8 @@ static BLOB: &Aligned<[u8]> = &Aligned {
     bytes: *include_bytes!("dfa/rules.bin"),
 };
 
-/// 已打开的语言；没有打开的语言不占内存。
-static LANGS: [OnceLock<Option<Lang>>; 64] = [const { OnceLock::new() }; 64];
+/// 已打开的语言，按数据中的语言个数分配；没有打开的语言只占一个空槽。
+static LANGS: OnceLock<Box<[OnceLock<Option<Lang>>]>> = OnceLock::new();
 
 /// 匹配引擎：稠密表速度优先，稀疏表体积优先；运行时编译的引擎以后也在这里接入。
 enum Matcher {
@@ -176,6 +176,8 @@ struct Rule {
     lead_re: Option<Matcher>,
     /// 规则本身（不含之前与之后的部分），用于找出 token 的终点；为 `None` 时 token 到匹配末尾。
     body_re: Option<Matcher>,
+    /// 类别为 [`WORD`] 的规则中，不是关键字的标识符的类别（选择器中的元素名按标签着色）。
+    fallback: u8,
 }
 
 /// 角色推断的一条规则。
@@ -205,6 +207,8 @@ struct Lang {
     roles: Vec<Role>,
     /// 有角色规则的类别（[`KINDS`] 的下标）的位集，其他 token 不必逐条比较规则。
     role_kinds: u32,
+    /// 只用于文件第一行的模式（Astro 的 frontmatter 开头），在起始模式之上。
+    first_line: Option<u8>,
 }
 
 /// 返回数据中语言的个数与各语言元数据的偏移；数据缺失或版本不符时为空。
@@ -229,6 +233,7 @@ fn index() -> &'static [usize] {
 fn lang(index: u8) -> Option<&'static Lang> {
     let at = *self::index().get(usize::from(index))?;
     LANGS
+        .get_or_init(|| (0..self::index().len()).map(|_| OnceLock::new()).collect())
         .get(usize::from(index))?
         .get_or_init(|| load(at))
         .as_ref()
@@ -239,6 +244,7 @@ fn load(at: usize) -> Option<Lang> {
     let mut r = Reader::new(&BLOB.bytes, at);
     let _id = r.str();
     let flags = r.u32();
+    let first_line = u8::try_from(r.u16()).ok();
     let mut modes = (0..r.u32())
         .map(|_| read_mode(&mut r))
         .collect::<Option<Vec<_>>>()?;
@@ -267,6 +273,7 @@ fn load(at: usize) -> Option<Lang> {
             lead: r.u8(),
             lead_re: sparse_matcher(r.slice()),
             body_re: sparse_matcher(r.slice()),
+            fallback: r.u8(),
         })
         .collect();
     let slots = r.u32() as usize;
@@ -287,6 +294,7 @@ fn load(at: usize) -> Option<Lang> {
         ignore_case: flags & 1 != 0,
         role_kinds: roles.iter().fold(0, |m: u32, r: &Role| m | 1 << r.from),
         roles,
+        first_line,
     })
 }
 
@@ -355,6 +363,8 @@ enum Frame {
         delim: u16,
         /// 定界符是否只在独占一行时结束。
         line: bool,
+        /// 独占一行的定界符是否只在嵌入的代码不在字符串或注释中时结束。
+        code: bool,
         /// 定界符所在行的类别。
         kind: u8,
     },
@@ -481,6 +491,16 @@ impl Stack {
     fn decode(lang: u8, state: LineState) -> Self {
         let mut stack = Self::root(lang);
         let LineState::Compiled(id) = state else {
+            if let (LineState::Start, Some(mode)) =
+                (state, self::lang(lang).and_then(|l| l.first_line))
+            {
+                stack.push(Frame::Mode {
+                    lang,
+                    mode,
+                    count: 0,
+                    delim: 0,
+                });
+            }
             return stack;
         };
         // 连续的行多半处在同一结构中，先查本线程最近一次的结果，避免加锁。
@@ -563,13 +583,18 @@ impl Stack {
     }
 
     /// 返回最上面的嵌入边界的位置。
-    fn barrier(&self) -> Option<(usize, u16, bool, u8)> {
+    fn barrier(&self) -> Option<(usize, u16, bool, bool, u8)> {
         self.frames[..self.len]
             .iter()
             .enumerate()
             .rev()
             .find_map(|(i, f)| match *f {
-                Frame::Barrier { delim, line, kind } => Some((i, delim, line, kind)),
+                Frame::Barrier {
+                    delim,
+                    line,
+                    code,
+                    kind,
+                } => Some((i, delim, line, code, kind)),
                 _ => None,
             })
     }
@@ -656,10 +681,26 @@ pub(crate) fn is_quoted(state: LineState) -> bool {
         return false;
     };
     let stack = Stack::decode(0, state);
-    if stack.barrier().is_some() {
-        return true;
+    // 嵌入的代码算在其中；frontmatter 属于代码，按其中的代码是否停在字符串或注释中判断。
+    match stack.barrier() {
+        Some((.., true, _)) | None => is_literal(stack.top()),
+        Some(_) => true,
     }
-    match stack.top() {
+}
+
+/// 判断 `state` 是否在 frontmatter（独占一行的定界符之间、不在字符串或注释中才结束的嵌入代码）中。
+pub(crate) fn in_frontmatter(state: LineState) -> bool {
+    let LineState::Compiled(_) = state else {
+        return false;
+    };
+    Stack::decode(0, state)
+        .barrier()
+        .is_some_and(|(_, _, line, code, _)| line && code)
+}
+
+/// 判断 `frame` 是否是字符串或注释中的模式。
+fn is_literal(frame: Frame) -> bool {
+    match frame {
         Frame::Mode { lang: l, mode, .. } => lang(l)
             .and_then(|l| l.modes.get(usize::from(mode)))
             .is_some_and(|m| matches!(KINDS[usize::from(m.kind)].0, "string" | "comment")),
@@ -719,7 +760,8 @@ fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> L
     let mut pos = 0;
 
     // 独占一行的定界符结束嵌入代码（代码块的围栏）。
-    if let Some((at, id, true, kind)) = scan.stack.barrier()
+    if let Some((at, id, true, code, kind)) = scan.stack.barrier()
+        && !(code && is_literal(scan.stack.top()))
         && closes_fence(bytes, &delim(id))
     {
         push_raw(&mut scan.out, (0, len), (kind, false), index);
@@ -730,7 +772,7 @@ fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> L
     while pos < len {
         let mut limit = len;
         if scan.stack.len > 1
-            && let Some((at, id, false, _)) = scan.stack.barrier()
+            && let Some((at, id, false, ..)) = scan.stack.barrier()
         {
             limit = memchr::memmem::find(&bytes[pos..], &delim(id)).map_or(len, |f| pos + f);
             if limit == pos {
@@ -869,6 +911,9 @@ impl Scan<'_, '_> {
             let (mut kind, mut word) = (rule.kind, false);
             if kind == WORD && classify {
                 kind = keyword(lang, &bytes[body_start..end]);
+                if kind == WORD {
+                    kind = rule.fallback;
+                }
                 word = kind == WORD;
             }
             let start = if rule.flags & rule_flags::LEAD_SPACE != 0 {
@@ -1084,9 +1129,28 @@ fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stac
             stack.push(Frame::Barrier {
                 delim: make_delim(),
                 line: rule.flags & rule_flags::DELIM_LINE != 0,
+                code: rule.flags & rule_flags::DELIM_CODE != 0,
                 kind: rule.kind,
             });
-            stack.push(embedded_frame(target));
+            let frame = embedded_frame(target);
+            stack.push(frame);
+            // 嵌入的语言同样有第一行（代码块中 Astro 的 frontmatter）；独占多行的嵌入代码从下一行
+            // 开始。
+            if let Frame::Mode { lang: l, .. } = frame
+                && let Some(mode) = self::lang(l).and_then(|l| l.first_line)
+            {
+                let first = Frame::Mode {
+                    lang: l,
+                    mode,
+                    count: 0,
+                    delim: 0,
+                };
+                if rule.flags & rule_flags::DELIM_LINE != 0 {
+                    stack.pending.get_or_insert(first);
+                } else {
+                    stack.push(first);
+                }
+            }
         }
         _ => {}
     }
@@ -1136,7 +1200,7 @@ fn legacy(
 ) {
     let end = base + slice.len();
     let Some(language) = crate::lang::language_at(l) else {
-        let kind = stack.barrier().map_or(TEXT, |b| b.3);
+        let kind = stack.barrier().map_or(TEXT, |b| b.4);
         if let Some(out) = out
             && !slice.is_empty()
         {
@@ -1307,10 +1371,9 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
                 break;
             }
         }
-        // 整组没有适用的规则时，组内的 token（插值中的代码）各自推断。
+        // 整组没有适用的规则时，组内的 token（插值中的代码）各自推断，从组的第一项开始。
         if !applied && j > i + 1 {
             inside = j;
-            i += 1;
         } else {
             i = j;
         }

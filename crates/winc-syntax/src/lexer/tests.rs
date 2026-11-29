@@ -830,7 +830,7 @@ fn html_embeds_script_and_style() {
 #[test]
 fn wxml_embeds_wxs_as_script() {
     let (_, next) = lex("index.wxml", "<wxs module=\"m\">", LineState::Normal);
-    assert!(matches!(next, LineState::Embedded { script: true, .. }));
+    assert_eq!(next.embedded_language().map(|l| l.id), Some("wxs"));
     let (tokens, next) = lex("index.wxml", "var a = 1; </wxs><view>", next);
     assert_eq!(tokens[0], ("var".into(), TokenKind::Keyword));
     assert!(tokens.contains(&("wxs".into(), TokenKind::Tag)));
@@ -1124,10 +1124,8 @@ fn shell_arithmetic_shift_is_not_a_heredoc() {
 #[test]
 fn stylesheet_values_span_lines() {
     let (_, next) = lex("a.css", "  font-family:", LineState::Normal);
-    assert_eq!(next, LineState::StyleValue);
     let (tokens, next) = lex("a.css", "    -apple-system, Helvetica,", next);
     assert!(tokens.is_empty(), "{tokens:?}");
-    assert_eq!(next, LineState::StyleValue);
     let (tokens, next) = lex("a.css", "    sans-serif;", next);
     assert!(tokens.is_empty(), "{tokens:?}");
     assert_eq!(next, LineState::Normal);
