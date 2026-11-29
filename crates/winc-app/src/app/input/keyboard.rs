@@ -114,6 +114,7 @@ impl App {
         // 名字旁边的提示气泡在按下任意键（单独按修饰键除外）时淡出。
         if !modifier {
             self.dismiss_hint();
+            self.dismiss_lsp_hover();
         }
         // 窗口内的提示框、菜单打开时，按键只给它们。
         if self.alert_key(&event.logical_key, cmd) || self.popup_key(event) {
@@ -139,7 +140,10 @@ impl App {
             return;
         }
         // 链接地址的补全列表开着时，选择、写入和关掉列表的键先给它。
-        if self.suggest_key(&event.logical_key) {
+        if self.suggest_key(&event.logical_key)
+            || matches!(event.logical_key, Key::Named(NamedKey::Escape))
+                && self.dismiss_lsp_signature()
+        {
             return;
         }
 

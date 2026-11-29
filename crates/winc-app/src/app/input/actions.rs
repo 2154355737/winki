@@ -518,6 +518,7 @@ impl App {
             }
             ToggleMinimap => self.settings_toggle(crate::layout::Setting::Minimap),
             // 差异标签里在两侧的改动之间跳；普通文件里在行号栏标出的改动之间跳。
+            LspHover => self.show_lsp_hover(),
             LspCodeActions => self.show_lsp_actions(),
             NextProblem | PreviousProblem => self.step_lsp_problem(action == NextProblem),
             StartLanguageServer | StopLanguageServer | RestartLanguageServer => {

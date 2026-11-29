@@ -165,6 +165,7 @@ impl App {
     /// （[`WheelGlide`]），触控板的滚动量立即生效。
     pub(in crate::app) fn scroll_by_wheel(&mut self, delta: MouseScrollDelta, gesture: bool) {
         self.dismiss_hint();
+        self.dismiss_lsp_hover();
         let scale = self.frame.renderer.as_ref().map_or(1.0, Renderer::scale);
         let (dx, dy) = match delta {
             MouseScrollDelta::LineDelta(x, y) => {

@@ -322,6 +322,7 @@ pub const ACTIONS: &[Action] = {
         RestartLanguageServer,
         NextProblem,
         PreviousProblem,
+        LspHover,
         LspCodeActions,
         NextDifference,
         PreviousDifference,

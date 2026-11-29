@@ -21,6 +21,27 @@ fn idle(app: &mut App) {
     app.lsp_feature_tick(now + Duration::from_secs(1));
 }
 
+/// 确认悬停说明可以通过指针停留和命令显示，代码和说明分别保留。
+#[test]
+fn lsp_hover_uses_the_pointer_delay_and_formats_markup() {
+    let (mut app, dir, _) = ready("lsp-hover");
+    app.jump_to(0, 3, 0);
+    let (x, y) = app.anchor_point(3).unwrap();
+    app.pointer.cursor_inside = true;
+    app.on_mouse_move(x + 1.0, y + app.fonts.line_height / 2.0);
+    idle(&mut app);
+    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    let (_, lines) = app.lsp_hover_card().unwrap();
+    assert_eq!(lines[0].text, "fn main()");
+    assert!(lines[0].code);
+    assert_eq!(lines[1].text, "Application entry point");
+    app.cursor_left();
+    assert!(app.lsp_hover_card().is_none());
+    app.show_lsp_hover();
+    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    finish_server_fixture(app, dir);
+}
+
 /// 服务器没有定义位置时，沿用文档内的文本定义查找。
 #[test]
 fn lsp_navigation_falls_back_when_empty() {
@@ -32,6 +53,23 @@ fn lsp_navigation_falls_back_when_empty() {
     wait_for(&mut app, |app| {
         app.editor.active().unwrap().selection.from() == 3
     });
+    finish_server_fixture(app, dir);
+}
+
+/// 确认当前签名参数的位置，离开括号后关闭说明。
+#[test]
+fn lsp_signature_tracks_the_call() {
+    let (mut app, dir, _) = ready("lsp-signature");
+    open_signature(&mut app);
+    let signature = app.lsp_signature_card().unwrap();
+    assert_eq!(
+        &signature.lines[0].text[signature.parameter.unwrap()],
+        "value: i32"
+    );
+    assert_eq!(signature.lines[1].text, "Value to display");
+    app.jump_to(0, 0, 0);
+    idle(&mut app);
+    assert!(app.lsp_signature_card().is_none());
     finish_server_fixture(app, dir);
 }
 
@@ -86,6 +124,28 @@ fn lsp_formatting_uses_the_normal_commands() {
     finish_server_fixture(app, dir);
 }
 
+/// 截取带有代码和普通说明的悬停提示。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_hover() {
+    let (mut app, dir, _) = ready("shot-lsp-hover");
+    app.jump_to(0, 3, 0);
+    app.show_lsp_hover();
+    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    shoot(&mut app, "lsp-hover");
+    finish_server_fixture(app, dir);
+}
+
+/// 截取强调活动参数的签名提示。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_signature() {
+    let (mut app, dir, _) = ready("shot-lsp-signature");
+    open_signature(&mut app);
+    shoot(&mut app, "lsp-signature");
+    finish_server_fixture(app, dir);
+}
+
 /// 截取编辑区行号栏的快速修复灯泡和操作菜单。
 #[test]
 #[ignore = "截图，手动运行"]
@@ -108,6 +168,17 @@ fn snapshot_lsp_format() {
     wait_for(&mut app, |app| text(app).starts_with("fn pretty_main("));
     shoot(&mut app, "lsp-format");
     finish_server_fixture(app, dir);
+}
+
+/// 输入左括号并等到签名可绘制。
+fn open_signature(app: &mut App) {
+    app.jump_to(1, 0, 0);
+    app.run(Command::Insert("\n    main\n".into()));
+    app.jump_to(2, 8, 0);
+    idle(app);
+    app.run(Command::Insert("(".into()));
+    idle(app);
+    wait_for(app, |app| app.lsp_signature_card().is_some());
 }
 
 /// 通过实际命令显示快速修复菜单。

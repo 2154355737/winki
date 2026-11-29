@@ -8,6 +8,25 @@ use crate::app::{CommitTarget, HistoryTarget};
 /// 鼠标在按钮上停留满 `TOOLTIP_DELAY`（500 毫秒）才显示，避免鼠标扫过时闪现。提示位于按钮
 /// 下方并水平居中；下方放不下时（状态栏上的按钮）改在上方；概览标尺上的提示位于标尺左侧。
 pub(super) fn draw_tooltip(app: &App, frame: &mut Frame<'_>) {
+    if let Some(signature) = app.lsp_signature_card()
+        && let Some(anchor) = language_anchor(app, signature.at)
+    {
+        draw_language_tip(
+            app,
+            frame,
+            anchor,
+            signature.lines,
+            signature.parameter,
+            true,
+        );
+        return;
+    }
+    if let Some((at, lines)) = app.lsp_hover_card()
+        && let Some(anchor) = language_anchor(app, at)
+    {
+        draw_language_tip(app, frame, anchor, lines, None, false);
+        return;
+    }
     // 鼠标刚离开的提示在原处淡出。
     if let Some((button, label, place, clock)) = &app.overlays.tooltip.leaving {
         draw_tip(app, frame, (*button, label, *place), clock.fade_out());
@@ -301,6 +320,7 @@ fn draw_tip(
     });
 }
 
+/// 绘制一张常规悬停提示。
 fn draw_tip_card(
     app: &App,
     frame: &mut Frame<'_>,
@@ -308,7 +328,6 @@ fn draw_tip_card(
     label: &str,
     place: crate::app::animation::TipPlace,
 ) {
-    use crate::app::animation::TipPlace;
     let p = &*app.palette;
     // 提示分「名称   快捷键」两栏，快捷键以淡色显示在右侧，两栏间距至少 16 逻辑像素。含 `\n` 时
     // 第一段为正文，其余各段为淡色说明（如标签的文件名和所在目录）。
@@ -331,9 +350,55 @@ fn draw_tip_card(
         .fold(0.0, f32::max);
     let width = (name_w + key_w + 20.0).min(max_width);
     // 单行高 26 逻辑像素，每多一行增加 18。
-    const LINE: f32 = 18.0;
-    let height = 8.0 + LINE * lines.len() as f32;
-    let rect = if place == TipPlace::Beside {
+    let height = 8.0 + TIP_LINE * lines.len() as f32;
+    let rect = tip_rect(app, button, place, false, width, height);
+    draw_card(frame, p, rect, RADIUS_ROW, p.popup_bg);
+    for (i, &(line, body)) in lines.iter().enumerate() {
+        let row = tip_row(rect, i);
+        let color = if body { p.text } else { p.text_dim };
+        ui_text_small(frame, app, rect.x + 10.0, row, line, color, rect);
+    }
+    if let Some(key) = key {
+        let w = frame.measure(Font::ui(size), key);
+        ui_text_small(
+            frame,
+            app,
+            rect.right() - 10.0 - w,
+            tip_row(rect, 0),
+            key,
+            p.text_dim,
+            rect,
+        );
+    }
+}
+
+/// 悬停提示的行高（逻辑像素，18）。
+///
+/// 容纳小号界面字体和等宽说明文字，同时让多行说明保持紧凑。
+const TIP_LINE: f32 = 18.0;
+
+/// 返回一张提示卡中指定行的文字区域。
+fn tip_row(card: Rect, line: usize) -> Rect {
+    Rect::new(
+        card.x,
+        card.y + 4.0 + TIP_LINE * line as f32,
+        card.w,
+        TIP_LINE,
+    )
+}
+
+/// 按目标和窗口的可用区域定位悬停或签名卡片。
+fn tip_rect(
+    app: &App,
+    button: Rect,
+    place: crate::app::animation::TipPlace,
+    above: bool,
+    width: f32,
+    height: f32,
+) -> Rect {
+    use crate::app::animation::TipPlace;
+
+    if place == TipPlace::Beside {
         // 概览标尺紧靠窗口右边缘：提示放在标尺左侧、与鼠标同高，不遮挡鼠标所指的标记。
         Rect::new(
             button.x - 8.0 - width,
@@ -343,7 +408,9 @@ fn draw_tip_card(
         )
     } else {
         let below = button.bottom() + 6.0;
-        let y = if below + height > app.layout.window.bottom() {
+        let y = if (above && button.y - 6.0 - height >= app.layout.window.y)
+            || below + height > app.layout.window.bottom()
+        {
             button.y - 6.0 - height
         } else {
             below
@@ -355,25 +422,86 @@ fn draw_tip_card(
         };
         let right = (app.layout.window.right() - width - 4.0).max(4.0);
         Rect::new(x.clamp(4.0, right), y, width, height)
-    };
-    draw_card(frame, p, rect, RADIUS_ROW, p.popup_bg);
-    for (i, &(line, body)) in lines.iter().enumerate() {
-        let row = Rect::new(rect.x, rect.y + 4.0 + LINE * i as f32, rect.w, LINE);
-        let color = if body { p.text } else { p.text_dim };
-        ui_text_small(frame, app, rect.x + 10.0, row, line, color, rect);
     }
-    if let Some(key) = key {
-        let w = frame.measure(Font::ui(size), key);
-        let row = Rect::new(rect.x, rect.y + 4.0, rect.w, LINE);
-        ui_text_small(
-            frame,
-            app,
-            rect.right() - 10.0 - w,
-            row,
-            key,
-            p.text_dim,
-            rect,
-        );
+}
+
+/// 返回编辑区内语言提示所附的字符区域。
+fn language_anchor(app: &App, at: usize) -> Option<Rect> {
+    let (x, y) = app.anchor_point(at)?;
+    if !app.layout.text.contains(x, y + app.fonts.line_height / 2.0) {
+        return None;
+    }
+    Some(Rect::new(x, y, app.metrics.cell, app.fonts.line_height))
+}
+
+/// 沿用悬停提示的卡片和折行规则，代码行与签名使用等宽字体。
+fn draw_language_tip(
+    app: &App,
+    frame: &mut Frame<'_>,
+    anchor: Rect,
+    lines: &[crate::app::lsp::hover::HoverLine],
+    emphasis: Option<std::ops::Range<usize>>,
+    above: bool,
+) {
+    use crate::app::animation::TipPlace;
+
+    let size = app.fonts.ui_small;
+    let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
+    let room = (max_width - 20.0).max(1.0);
+    let mut rows = Vec::new();
+    let mut width = 0.0_f32;
+    let max_rows = ((app.layout.window.h / 2.0 - 8.0) / TIP_LINE).max(1.0) as usize;
+    for line in lines {
+        let font = if line.code {
+            Font::mono(size)
+        } else {
+            Font::ui(size)
+        };
+        let wrap = if above && rows.is_empty() {
+            vec![line.text.as_str()]
+        } else {
+            crate::layout::wrap_text(&line.text, room, |text| frame.measure(font, text))
+        };
+        for text in wrap {
+            width = width.max(frame.measure(font, text));
+            rows.push((text, font));
+            if rows.len() >= max_rows {
+                break;
+            }
+        }
+        if rows.len() >= max_rows {
+            break;
+        }
+    }
+    let width = (width + 20.0).min(max_width);
+    let height = 8.0 + TIP_LINE * rows.len() as f32;
+    let card = tip_rect(app, anchor, TipPlace::Pointer, above, width, height);
+    let p = &*app.palette;
+    draw_card(frame, p, card, RADIUS_ROW, p.popup_bg);
+    for (i, (text, font)) in rows.into_iter().enumerate() {
+        let row = tip_row(card, i);
+        let x = card.x + 10.0;
+        let y = ui_baseline(app, row, size);
+        if i == 0
+            && let Some(range) = emphasis.clone()
+            && let (Some(before), Some(active), Some(after)) = (
+                text.get(..range.start),
+                text.get(range.clone()),
+                text.get(range.end..),
+            )
+        {
+            let start = frame.text(font, (x, y), before, p.text, card);
+            let end = frame.text(font, (start, y), active, p.accent, card);
+            frame.text(font, (end, y), after, p.text, card);
+        } else {
+            frame.text(
+                font,
+                (x, y),
+                text,
+                if i == 0 || !above { p.text } else { p.text_dim },
+                card,
+            );
+        }
     }
 }
 

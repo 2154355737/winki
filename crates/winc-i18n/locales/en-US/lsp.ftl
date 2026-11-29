@@ -37,6 +37,7 @@ lsp-command-status = { $command } · { $status }
 lsp-settings-python = Python Language Servers
 lsp-settings-overrides = Configured Language Servers
 lsp-format-failed = The language server could not format this text.
+lsp-hover = Show Language Server Hover
 lsp-code-actions = Show Code Actions
 lsp-no-actions = No code actions at this position.
 lsp-edit-failed = The language server edit could not be applied.

@@ -236,6 +236,7 @@ impl Action {
             RestartLanguageServer => "Restart Language Server",
             NextProblem => "Go to Next Problem",
             PreviousProblem => "Go to Previous Problem",
+            LspHover => "Show Language Server Hover",
             LspCodeActions => "Show Code Actions",
             NextDifference => "Go to Next Difference",
             PreviousDifference => "Go to Previous Difference",

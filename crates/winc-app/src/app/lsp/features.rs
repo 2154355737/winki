@@ -18,6 +18,10 @@ pub(super) enum Lane {
     Navigation,
     /// 格式化文档或选区。
     Format,
+    /// 查询鼠标或光标处的说明。
+    Hover,
+    /// 查询当前调用的签名。
+    Signature,
     /// 光标处可用的代码操作。
     Actions,
     /// 延迟解析单项操作。
@@ -28,6 +32,10 @@ pub(super) enum Lane {
 pub(super) enum Feature {
     /// 应用格式化结果。
     Format,
+    /// 查询鼠标或光标处的说明。
+    Hover,
+    /// 查询当前调用的签名。
+    Signature,
     /// 光标处可用的代码操作。
     Actions,
     /// 延迟解析单项操作。
@@ -47,6 +55,8 @@ impl Feature {
         match self {
             Self::Navigate { .. } => Lane::Navigation,
             Self::Format => Lane::Format,
+            Self::Hover => Lane::Hover,
+            Self::Signature => Lane::Signature,
             Self::Actions => Lane::Actions,
             Self::ResolveAction => Lane::ResolveAction,
         }
@@ -82,6 +92,8 @@ impl App {
     /// 清除已分离文档的查询缓存和当前可见界面。
     pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
         if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
+            self.lsp.hover = Default::default();
+            self.lsp.signature = Default::default();
             self.lsp.actions = Default::default();
         }
     }
@@ -92,8 +104,13 @@ impl App {
         now: std::time::Instant,
     ) -> Option<std::time::Instant> {
         let caps = self.lsp_caps()?;
+        let hover = caps.hover;
+        let signature = caps.interactive.signature.is_some();
         let actions = caps.interactive.code_actions;
-        actions.then(|| self.lsp_action_tick(now)).flatten()
+        let a = hover.then(|| self.lsp_hover_tick(now)).flatten();
+        let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
+        let d = actions.then(|| self.lsp_action_tick(now)).flatten();
+        a.into_iter().chain(b).chain(d).min()
     }
 
     /// 返回当前文档实际关联的已就绪服务器能力。
@@ -202,6 +219,24 @@ impl App {
                 } else {
                     self.hint_at_name(t!("lsp-edit-failed"));
                 }
+            }
+
+            Feature::Signature => {
+                let signature = match result {
+                    Ok(Response::Interactive(InteractiveResponse::Signature(signature))) => {
+                        signature
+                    }
+                    _ => None,
+                };
+                self.lsp_signature_result(signature);
+            }
+
+            Feature::Hover => {
+                let hover = match result {
+                    Ok(Response::Hover(hover)) => hover,
+                    _ => None,
+                };
+                self.lsp_hover_result(pending.encoding, hover);
             }
 
             Feature::Format => {

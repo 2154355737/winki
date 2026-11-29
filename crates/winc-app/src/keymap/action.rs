@@ -306,6 +306,8 @@ pub enum Action {
     NextProblem,
     /// 跳到当前文档的上一处诊断。
     PreviousProblem,
+    /// 显示光标处的语言服务说明。
+    LspHover,
     /// 显示光标处的代码操作。
     LspCodeActions,
     NextDifference,
@@ -734,6 +736,7 @@ impl Action {
             RestartLanguageServer => t!("lsp-restart"),
             NextProblem => t!("lsp-next"),
             PreviousProblem => t!("lsp-previous"),
+            LspHover => t!("lsp-hover"),
             LspCodeActions => t!("lsp-code-actions"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
@@ -1033,6 +1036,7 @@ impl Action {
             | RestartLanguageServer
             | NextProblem
             | PreviousProblem
+            | LspHover
             | LspCodeActions
             | NextDifference
             | PreviousDifference

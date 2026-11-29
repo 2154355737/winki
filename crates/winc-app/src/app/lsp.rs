@@ -4,9 +4,11 @@ mod actions;
 mod commands;
 mod edits;
 mod features;
+pub(crate) mod hover;
 mod navigation;
 mod prompt;
 mod settings;
+mod signature;
 mod workspace;
 
 use std::collections::HashMap;
@@ -119,6 +121,10 @@ pub(crate) struct Manager {
     problems: Vec<commands::Problem>,
     /// 设置页最近一次查找各服务器命令的结果。
     installed: Vec<(crate::layout::Setting, bool)>,
+    /// 鼠标或光标处的语言说明。
+    hover: hover::HoverState,
+    /// 当前调用的签名帮助。
+    signature: signature::SignatureState,
     /// 光标处可执行的代码操作。
     actions: actions::Actions,
 }

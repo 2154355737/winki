@@ -45,7 +45,8 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             sync='"textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}'
             edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true'
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
-            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix}}}"
+            cards='"hoverProvider":true,"signatureHelpProvider":{"triggerCharacters":["(",","]}'
+            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards}}}"
             ;;
         *'"method":"textDocument/didOpen"'*)
             case "$body" in
@@ -65,6 +66,12 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
                 *lsp-empty-nav*) reply '[]' ;;
                 *) reply "[$target,$target,$second]" ;;
             esac
+            ;;
+        *'"method":"textDocument/hover"'*)
+            reply '{"contents":{"kind":"markdown","value":"```rust\nfn main()\n```\n**Application entry point**"}}'
+            ;;
+        *'"method":"textDocument/signatureHelp"'*)
+            reply '{"signatures":[{"label":"main(value: i32, name: &str)","parameters":[{"label":[5,15],"documentation":"Value to display"},{"label":"name: &str"}]}],"activeParameter":0}'
             ;;
         *'"method":"textDocument/formatting"'*|*'"method":"textDocument/rangeFormatting"'*)
             reply '[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"pretty_main"}]'
