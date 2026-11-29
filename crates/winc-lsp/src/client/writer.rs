@@ -43,6 +43,7 @@ pub(super) fn process(
         return Ok(());
     }
     let mut process = Process::spawn(command.current_dir(root))?;
+    lock(&shared.state).pid = Some(process.0.id());
     let stdin = process
         .0
         .stdin

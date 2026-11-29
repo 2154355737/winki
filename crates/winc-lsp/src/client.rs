@@ -204,6 +204,11 @@ impl Client {
         String::from_utf8_lossy(&bytes).into_owned()
     }
 
+    /// 返回已启动的服务器进程号，供后台采样使用。
+    pub fn process_id(&self) -> Option<u32> {
+        lock(&self.shared.state).pid
+    }
+
     /// 排入文档打开通知。应在收到就绪事件后调用。
     pub fn did_open(&self, uri: String, language: String, version: i32, text: Rope) {
         let _ = self.send.send(Input::Open {
@@ -352,6 +357,8 @@ impl Pending {
 /// 客户端与工作线程共同维护的连接状态。
 #[derive(Default)]
 struct State {
+    /// 正在运行的子进程号。
+    pid: Option<u32>,
     /// 尚未响应、取消或超时的普通请求，按协议标识索引。
     pending: HashMap<RequestId, Pending>,
     /// 初始化或关闭握手的截止时刻。就绪期间没有握手时限。
@@ -428,6 +435,7 @@ impl Shared {
         let pending = {
             let mut state = lock(&self.state);
             state.finished = true;
+            state.pid = None;
             std::mem::take(&mut state.pending)
         };
         for (id, pending) in pending {
