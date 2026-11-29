@@ -46,7 +46,8 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true,"renameProvider":{"prepareProvider":true}'
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
             cards='"hoverProvider":true,"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]}'
-            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards}}}"
+            symbols='"semanticTokensProvider":{"legend":{"tokenTypes":["parameter","function"],"tokenModifiers":[]},"full":{"delta":true},"range":true}'
+            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards,$symbols}}}"
             ;;
         *'"method":"textDocument/didOpen"'*)
             case "$body" in
@@ -100,6 +101,15 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             reply null
             edit='[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"fixed"}]'
             send "{\"jsonrpc\":\"2.0\",\"id\":\"apply-1\",\"method\":\"workspace/applyEdit\",\"params\":{\"edit\":{\"changes\":{\"$uri\":$edit}}}}"
+            ;;
+        *'"method":"textDocument/semanticTokens/range"'*)
+            reply '{"data":[0,3,4,0,0]}'
+            ;;
+        *'"method":"textDocument/semanticTokens/full/delta"'*)
+            reply '{"resultId":"2","edits":[{"start":3,"deleteCount":1,"data":[1]}]}'
+            ;;
+        *'"method":"textDocument/semanticTokens/full"'*)
+            reply '{"resultId":"1","data":[0,3,4,0,0]}'
             ;;
         *'"method":"shutdown"'*) send '{"jsonrpc":"2.0","id":1,"result":null}' ;;
         *'"method":"exit"'*) exit 0 ;;

@@ -1,6 +1,7 @@
 //! 交互请求通过真实管道的应用测试和手动截图。
 
 use winc_editor::Command;
+use winc_syntax::{Token, TokenKind};
 use winit::keyboard::NamedKey;
 
 use super::*;
@@ -200,6 +201,32 @@ fn lsp_formatting_uses_the_normal_commands() {
     finish_server_fixture(app, dir);
 }
 
+/// 确认先查询可见行，全文结果随后用于增量请求。编辑后旧着色失效。
+#[test]
+fn lsp_semantic_tokens_refresh_using_delta() {
+    let (mut app, dir, trace) = ready("lsp-semantic");
+    idle(&mut app);
+    wait_for(&mut app, |app| token(app) == Some(TokenKind::Variable));
+    wait_for(&mut app, |app| app.lsp_full_semantic_is_current());
+    app.jump_to(1, 4, 0);
+    app.run(Command::Insert("x".into()));
+    assert_eq!(token(&app), None);
+    idle(&mut app);
+    wait_for(&mut app, |app| token(app) == Some(TokenKind::Function));
+    let calls = methods(&trace);
+    assert!(
+        calls
+            .iter()
+            .any(|method| method == "textDocument/semanticTokens/range")
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|method| method == "textDocument/semanticTokens/full/delta")
+    );
+    finish_server_fixture(app, dir);
+}
+
 /// 截取带有代码和普通说明的悬停提示。
 #[test]
 #[ignore = "截图，手动运行"]
@@ -272,6 +299,17 @@ fn snapshot_lsp_format() {
     finish_server_fixture(app, dir);
 }
 
+/// 截取带语义标记的正常编辑区。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_semantic_highlighting() {
+    let (mut app, dir, _) = ready("shot-lsp-semantic");
+    idle(&mut app);
+    wait_for(&mut app, |app| token(app).is_some());
+    shoot(&mut app, "lsp-semantic-highlighting");
+    finish_server_fixture(app, dir);
+}
+
 /// 输入左括号并等到签名可绘制。
 fn open_signature(app: &mut App) {
     app.jump_to(1, 0, 0);
@@ -293,6 +331,14 @@ fn show_actions(app: &mut App) {
 fn open_rename(app: &mut App) {
     app.show_lsp_rename();
     wait_for(app, App::lsp_renaming);
+}
+
+/// 返回当前可见行的第一个语义标记类别。
+fn token(app: &App) -> Option<TokenKind> {
+    let doc = app.editor.active().unwrap();
+    let mut tokens: Vec<Token> = Vec::new();
+    app.lsp_highlight_line(doc, 0, 0, 12, &mut tokens);
+    tokens.first().map(|token| token.kind)
 }
 
 /// 返回当前测试文档的全文。

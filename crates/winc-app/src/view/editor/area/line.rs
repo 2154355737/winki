@@ -185,6 +185,10 @@ impl Screen<'_> {
         } else {
             tokens.clear();
         }
+        if self.doc.lsp_attached() {
+            self.app
+                .lsp_highlight_line(self.doc, line, first_col, row.chars.len(), tokens);
+        }
         self.draw_whitespace(frame, &row);
         let cells = self.draw_content(frame, &row, tokens);
         self.draw_line_ending(frame, &row);

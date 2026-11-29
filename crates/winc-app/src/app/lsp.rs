@@ -9,6 +9,7 @@ pub(crate) mod hover;
 mod navigation;
 mod prompt;
 mod rename;
+mod semantic;
 mod settings;
 mod signature;
 mod workspace;
@@ -133,6 +134,8 @@ pub(crate) struct Manager {
     actions: actions::Actions,
     /// 正在编辑的新名称。
     rename: Option<rename::RenameInput>,
+    /// 语义标记的查询和文档缓存。
+    semantic: semantic::Semantic,
 }
 
 impl Manager {
@@ -786,4 +789,6 @@ pub enum Background {
     Installed(Vec<(crate::layout::Setting, bool)>),
     /// 后台读取完毕的工作区编辑。
     Workspace(workspace::WorkspaceResult),
+    /// 已从协议列换算为字符列的语义标记。
+    Semantic(semantic::SemanticResult),
 }

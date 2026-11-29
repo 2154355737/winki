@@ -30,6 +30,10 @@ pub(super) enum Lane {
     ResolveAction,
     /// 验证和提交符号名称。
     Rename,
+    /// 完整语义标记及增量。
+    SemanticFull,
+    /// 可见范围的语义标记。
+    SemanticRange,
 }
 
 /// 收到应答后要执行的操作。
@@ -52,6 +56,10 @@ pub(super) enum Feature {
     Rename,
     /// 查询名称的可编辑范围。
     PrepareRename,
+    /// 更新完整语义标记。
+    SemanticFull,
+    /// 更新指定的可见行。
+    SemanticRange(std::ops::Range<usize>),
     /// 查找定义或引用，失败时执行文本查找。
     Navigate {
         /// 请求的是引用而非定义。
@@ -73,6 +81,8 @@ impl Feature {
             Self::Actions => Lane::Actions,
             Self::ResolveAction => Lane::ResolveAction,
             Self::PrepareRename | Self::Rename => Lane::Rename,
+            Self::SemanticFull => Lane::SemanticFull,
+            Self::SemanticRange(_) => Lane::SemanticRange,
         }
     }
 }
@@ -105,6 +115,7 @@ impl App {
 
     /// 清除已分离文档的查询缓存和当前可见界面。
     pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
+        self.forget_semantic(id);
         if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
             self.lsp.hover = Default::default();
             self.lsp.signature = Default::default();
@@ -125,11 +136,13 @@ impl App {
         let signature = caps.interactive.signature.is_some();
         let completion = caps.completion.is_some();
         let actions = caps.interactive.code_actions;
+        let semantic = caps.interactive.semantic.is_some();
         let a = hover.then(|| self.lsp_hover_tick(now)).flatten();
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
         let c = completion.then(|| self.lsp_completion_tick(now)).flatten();
         let d = actions.then(|| self.lsp_action_tick(now)).flatten();
-        a.into_iter().chain(b).chain(c).chain(d).min()
+        let e = semantic.then(|| self.lsp_semantic_tick(now)).flatten();
+        a.into_iter().chain(b).chain(c).chain(d).chain(e).min()
     }
 
     /// 返回当前文档实际关联的已就绪服务器能力。
@@ -215,6 +228,25 @@ impl App {
         pending: Pending,
         result: Result<Response, RequestError>,
     ) {
+        let viewport = match &pending.feature {
+            Feature::SemanticFull => Some(None),
+            Feature::SemanticRange(range) => Some(Some(range.clone())),
+            _ => None,
+        };
+        if let Some(range) = viewport {
+            if self
+                .editor
+                .document(pending.doc)
+                .is_some_and(|doc| doc.revision == pending.revision)
+                && let Ok(Response::Interactive(
+                    InteractiveResponse::SemanticFull(tokens)
+                    | InteractiveResponse::SemanticRange(tokens),
+                )) = result
+            {
+                self.lsp_semantic_result(wake, &pending, tokens, range);
+            }
+            return;
+        }
         if !self.editor.active().is_some_and(|doc| {
             doc.id == pending.doc
                 && doc.revision == pending.revision
@@ -223,6 +255,7 @@ impl App {
             return;
         }
         match pending.feature {
+            Feature::SemanticFull | Feature::SemanticRange(_) => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {
                     Ok(Response::Interactive(InteractiveResponse::PrepareRename(target))) => target,

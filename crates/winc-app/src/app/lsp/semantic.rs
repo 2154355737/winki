@@ -1,0 +1,483 @@
+//! 语义标记的按需查询、后台换算和行内着色叠加。
+
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ropey::Rope;
+use winc_lsp::{
+    InteractiveRequest, Position, PositionEncoding, Request, SemanticOptions, SemanticTokens,
+};
+use winc_syntax::{Token, TokenKind};
+
+use super::features::{Feature, Lane};
+use super::*;
+
+/// 等待可见范围稳定的时间（毫秒，70）。
+///
+/// 滚动期间合并范围变化，让屏幕上新出现的文字尽快着色。
+const RANGE_DELAY: Duration = Duration::from_millis(70);
+
+/// 编辑后等待请求全文语义标记的时长（毫秒，180）。
+///
+/// 避免连续键入时反复重新分析全文，等待期间可先请求可见范围。
+const FULL_DELAY: Duration = Duration::from_millis(180);
+
+/// 换算为行号和字符列的一条语义标记。
+#[derive(Debug, Clone, Copy)]
+struct LineToken {
+    /// 标记所在的行。
+    line: usize,
+    /// 供词法绘制使用的行内范围和种类。
+    token: Token,
+}
+
+/// 一份已经换算好的语义标记。
+#[derive(Debug)]
+struct Cache {
+    /// 标记对应的文本版本。
+    revision: u64,
+    /// 供下一次增量请求使用的标识。
+    result_id: Option<String>,
+    /// 供增量合并使用的紧凑整数表示。
+    raw: Arc<Vec<u32>>,
+    /// 按行和列排序的标记。
+    tokens: Vec<LineToken>,
+}
+
+/// 文档上独立保存的全文和可见范围结果。
+#[derive(Default)]
+struct DocumentTokens {
+    /// 最新的全文标记，旧版本只用于计算增量。
+    full: Option<Cache>,
+    /// 全文到达前使用的可见标记。
+    range: Option<Cache>,
+}
+
+/// 当前视口的语义查询和各文档的缓存。
+#[derive(Default)]
+pub(super) struct Semantic {
+    /// 最新观察到的文档与版本。
+    source: Option<(DocumentId, u64)>,
+    /// 下一次全文请求的时间。
+    full_due: Option<Instant>,
+    /// 当前要求覆盖的可见行范围。
+    visible: Range<usize>,
+    /// 下一次范围请求的时间。
+    range_due: Option<Instant>,
+    /// 已收到的语义标记。
+    entries: HashMap<DocumentId, DocumentTokens>,
+}
+
+/// 后台线程已解码并换算列单位的标记。
+#[derive(Debug)]
+pub(crate) struct SemanticResult {
+    /// 响应来自哪一次服务器运行。
+    wake: u64,
+    /// 标记所属文档。
+    doc: DocumentId,
+    /// 发出请求时的文本版本。
+    revision: u64,
+    /// 可见范围请求所覆盖的行。全文请求为 `None`。
+    range: Option<Range<usize>>,
+    /// 校验通过的标记。
+    cache: Option<Cache>,
+    /// 是否需要在增量无效时重新请求全文。
+    delta: bool,
+}
+
+impl App {
+    /// 编辑时更新全文请求的计时，滚动时仅请求新的可见范围。
+    pub(super) fn lsp_semantic_tick(&mut self, now: Instant) -> Option<Instant> {
+        let options = self.lsp_caps()?.interactive.semantic.as_ref()?;
+        let (full, supports_range, delta) = (options.full, options.range, options.delta);
+        let doc = self.editor.active()?;
+        let source = (doc.id, doc.revision);
+        let first = doc.scroll_line.max(0.0).floor() as usize;
+        let top = doc.line_of_row(first);
+        let bottom = doc.line_of_row(first + self.visible_lines()).max(top);
+        let visible = top..bottom + 1;
+        let state = &mut self.lsp.semantic;
+        let changed = state.source != Some(source);
+        let has_full = state
+            .entries
+            .get(&source.0)
+            .and_then(|entry| entry.full.as_ref())
+            .is_some_and(|cache| cache.revision == source.1);
+        let viewport_changed = state.visible != visible || changed;
+        if changed {
+            state.source = Some(source);
+            state.full_due = (full && !has_full).then_some(now + FULL_DELAY);
+            self.cancel_lsp(Lane::SemanticFull);
+        }
+        if viewport_changed {
+            self.lsp.semantic.visible = visible.clone();
+            self.lsp.semantic.range_due =
+                (supports_range && !has_full).then_some(now + RANGE_DELAY);
+            self.cancel_lsp(Lane::SemanticRange);
+        }
+        if self.lsp.semantic.range_due.is_some_and(|due| now >= due) {
+            self.lsp.semantic.range_due = None;
+            self.request_lsp(Feature::SemanticRange(visible.clone()), |doc, caps| {
+                let rope = doc.text().rope()?;
+                let start = Position {
+                    line: visible.start,
+                    character: 0,
+                };
+                let end = caps.encoding.position(
+                    rope,
+                    rope.try_line_to_char(visible.end)
+                        .unwrap_or(rope.len_chars()),
+                )?;
+                Some(Request::Interactive(InteractiveRequest::SemanticRange(
+                    winc_lsp::Range { start, end },
+                )))
+            });
+        }
+        if self.lsp.semantic.full_due.is_some_and(|due| now >= due) {
+            self.lsp.semantic.full_due = None;
+            let previous = delta
+                .then(|| {
+                    self.lsp
+                        .semantic
+                        .entries
+                        .get(&source.0)?
+                        .full
+                        .as_ref()?
+                        .result_id
+                        .clone()
+                })
+                .flatten();
+            self.request_lsp(Feature::SemanticFull, |_, _| {
+                Some(Request::Interactive(InteractiveRequest::SemanticFull(
+                    previous,
+                )))
+            });
+        }
+        self.lsp
+            .semantic
+            .range_due
+            .into_iter()
+            .chain(self.lsp.semantic.full_due)
+            .min()
+    }
+
+    /// 在后台把服务器的整数数组换算成按行查找的字符范围。
+    pub(super) fn lsp_semantic_result(
+        &mut self,
+        wake: u64,
+        pending: &features::Pending,
+        tokens: SemanticTokens,
+        range: Option<Range<usize>>,
+    ) {
+        let Some(rope) = self
+            .editor
+            .document(pending.doc)
+            .and_then(|doc| doc.text().rope())
+            .cloned()
+        else {
+            return;
+        };
+        let Some(options) = self
+            .lsp
+            .servers
+            .values()
+            .find(|server| server.wake == wake)
+            .and_then(|server| server.caps.as_ref()?.interactive.semantic.clone())
+        else {
+            return;
+        };
+        let previous = self
+            .lsp
+            .semantic
+            .entries
+            .get(&pending.doc)
+            .and_then(|entry| entry.full.as_ref())
+            .map(|cache| Arc::clone(&cache.raw));
+        let (doc, revision, encoding) = (pending.doc, pending.revision, pending.encoding);
+        let work = move || {
+            let delta = matches!(tokens, SemanticTokens::Delta { .. });
+            let cache = decode(
+                tokens,
+                previous.as_deref(),
+                &options,
+                &rope,
+                encoding,
+                revision,
+            );
+            SemanticResult {
+                wake,
+                doc,
+                revision,
+                range,
+                cache,
+                delta,
+            }
+        };
+        if let Some(proxy) = self.link.proxy.clone() {
+            winc_editor::background::spawn(move || {
+                let _ =
+                    proxy.send_event(UserEvent::LspTask(Box::new(Background::Semantic(work()))));
+            });
+        } else {
+            self.accept_lsp_semantic(work());
+        }
+    }
+
+    /// 仅在文档及服务器版本仍匹配时接收标记。
+    pub(super) fn accept_lsp_semantic(&mut self, result: SemanticResult) {
+        if !self
+            .editor
+            .document(result.doc)
+            .is_some_and(|doc| doc.revision == result.revision && doc.lsp_attached())
+            || !self.lsp.servers.values().any(|server| {
+                server.wake == result.wake
+                    && !server.stopping
+                    && server.documents.contains_key(&result.doc)
+            })
+        {
+            return;
+        }
+        let state = &mut self.lsp.semantic;
+        let entry = state.entries.entry(result.doc).or_default();
+        let Some(cache) = result.cache else {
+            if result.delta {
+                entry.full = None;
+                if state.source == Some((result.doc, result.revision)) {
+                    state.full_due = Some(Instant::now());
+                }
+            }
+            return;
+        };
+        if let Some(range) = result.range {
+            if state.source != Some((result.doc, result.revision))
+                || range != state.visible
+                || entry
+                    .full
+                    .as_ref()
+                    .is_some_and(|full| full.revision == result.revision)
+            {
+                return;
+            }
+            entry.range = Some(cache);
+        } else {
+            entry.full = Some(cache);
+            entry.range = None;
+            if state.source == Some((result.doc, result.revision)) {
+                state.range_due = None;
+                self.cancel_lsp(Lane::SemanticRange);
+            }
+        }
+
+        if self.editor.active().is_some_and(|doc| doc.id == result.doc)
+            || self
+                .editor
+                .panes
+                .others
+                .iter()
+                .any(|pane| pane.active == Some(result.doc))
+        {
+            self.request_redraw();
+        }
+    }
+
+    /// 只查询一条可见行，并覆盖该行词法结果中对应的范围。
+    pub(crate) fn lsp_highlight_line(
+        &self,
+        doc: &Document,
+        line: usize,
+        from: usize,
+        len: usize,
+        tokens: &mut Vec<Token>,
+    ) {
+        let Some(entry) = self.lsp.semantic.entries.get(&doc.id) else {
+            return;
+        };
+        let Some(cache) = [&entry.full, &entry.range]
+            .into_iter()
+            .flatten()
+            .find(|cache| cache.revision == doc.revision)
+        else {
+            return;
+        };
+        let start = cache.tokens.partition_point(|token| token.line < line);
+        let end = cache.tokens.partition_point(|token| token.line <= line);
+        if start != end {
+            merge(tokens, &cache.tokens[start..end], from, len);
+        }
+    }
+
+    /// 测试中区分已经到达的全文标记和临时可见范围。
+    #[cfg(test)]
+    pub(in crate::app) fn lsp_full_semantic_is_current(&self) -> bool {
+        self.editor.active().is_some_and(|doc| {
+            self.lsp
+                .semantic
+                .entries
+                .get(&doc.id)
+                .and_then(|entry| entry.full.as_ref())
+                .is_some_and(|cache| cache.revision == doc.revision)
+        })
+    }
+
+    /// 文档分离时丢弃该文档的标记和增量标识。
+    pub(super) fn forget_semantic(&mut self, doc: DocumentId) {
+        self.lsp.semantic.entries.remove(&doc);
+        if self
+            .lsp
+            .semantic
+            .source
+            .is_some_and(|source| source.0 == doc)
+        {
+            self.lsp.semantic.source = None;
+        }
+    }
+}
+
+/// 校验增量的界限后在原数组上合并。多个编辑的位置均以原数组为准。
+fn delta_data(previous: &[u32], mut edits: Vec<winc_lsp::SemanticEdit>) -> Option<Vec<u32>> {
+    edits.sort_by_key(|edit| edit.start);
+    let mut data = Vec::with_capacity(previous.len());
+    let mut from = 0;
+    for edit in edits {
+        data.extend_from_slice(previous.get(from..edit.start)?);
+        from = edit.start.checked_add(edit.delete)?;
+        if from > previous.len() {
+            return None;
+        }
+        data.extend(edit.data);
+    }
+    data.extend_from_slice(previous.get(from..)?);
+    Some(data)
+}
+
+/// 将压缩的相对位置解码成行内字符范围，忽略无法映射样式的类别。
+fn decode(
+    tokens: SemanticTokens,
+    previous: Option<&Vec<u32>>,
+    options: &SemanticOptions,
+    rope: &Rope,
+    encoding: PositionEncoding,
+    revision: u64,
+) -> Option<Cache> {
+    let (result_id, raw) = match tokens {
+        SemanticTokens::Full { id, data } => (id, data),
+        SemanticTokens::Delta { id, edits } => (id, delta_data(previous?, edits)?),
+    };
+    if !raw.len().is_multiple_of(5) {
+        return None;
+    }
+    let kinds: Vec<_> = options.types.iter().map(|name| token_kind(name)).collect();
+    let bit = |name| {
+        options
+            .modifiers
+            .iter()
+            .position(|item| item == name)
+            .and_then(|n| 1_u32.checked_shl(n as u32))
+            .unwrap_or(0)
+    };
+    let builtin = bit("defaultLibrary");
+    let readonly = bit("readonly");
+    let mut line = 0_usize;
+    let mut col = 0_usize;
+    let mut out: Vec<LineToken> = Vec::with_capacity(raw.len() / 5);
+    for [down, offset, len, kind, bits] in raw.as_chunks::<5>().0 {
+        line = line.checked_add(*down as usize)?;
+        col = if *down == 0 {
+            col.checked_add(*offset as usize)?
+        } else {
+            *offset as usize
+        };
+        let Some(mut kind) = kinds.get(*kind as usize).copied().flatten() else {
+            continue;
+        };
+        if bits & builtin != 0 || (bits & readonly != 0 && kind == TokenKind::Variable) {
+            kind = TokenKind::Builtin;
+        }
+        let Some(start) = encoding.offset(
+            rope,
+            Position {
+                line,
+                character: col,
+            },
+        ) else {
+            continue;
+        };
+        let Some(end) = encoding.offset(
+            rope,
+            Position {
+                line,
+                character: col.checked_add(*len as usize)?,
+            },
+        ) else {
+            continue;
+        };
+        let line_start = rope.line_to_char(line);
+        let (start, end) = (start - line_start, end - line_start);
+        if start < end
+            && !out
+                .last()
+                .is_some_and(|last| last.line == line && last.token.end > start)
+        {
+            out.push(LineToken {
+                line,
+                token: Token { start, end, kind },
+            });
+        }
+    }
+    Some(Cache {
+        revision,
+        result_id,
+        raw: Arc::new(raw),
+        tokens: out,
+    })
+}
+
+/// 将服务器的标准标记类别映射到现有主题槽位。
+fn token_kind(name: &str) -> Option<TokenKind> {
+    use TokenKind as K;
+    Some(match name {
+        "namespace" | "type" | "class" | "enum" | "interface" | "struct" | "typeParameter" => {
+            K::Type
+        }
+        "parameter" | "variable" => K::Variable,
+        "property" | "event" => K::Property,
+        "enumMember" => K::Builtin,
+        "function" | "method" | "macro" => K::Function,
+        "keyword" | "modifier" => K::Keyword,
+        "comment" => K::Comment,
+        "string" | "regexp" => K::String,
+        "number" => K::Number,
+        "operator" => K::Separator,
+        "decorator" => K::Decorator,
+        _ => return None,
+    })
+}
+
+/// 线性合并两组有序标记，保留语义范围之间的词法颜色。
+fn merge(tokens: &mut Vec<Token>, semantic: &[LineToken], from: usize, len: usize) {
+    let mut lexer = std::mem::take(tokens).into_iter().peekable();
+    for item in semantic {
+        let mut item = item.token;
+        item.start = item.start.saturating_sub(from);
+        item.end = item.end.saturating_sub(from).min(len);
+        if item.start >= item.end {
+            continue;
+        }
+        while let Some(token) = lexer.peek_mut().filter(|token| token.start < item.end) {
+            if token.start < item.start {
+                tokens.push(Token {
+                    end: token.end.min(item.start),
+                    ..*token
+                });
+            }
+            if token.end > item.end {
+                token.start = item.end;
+                break;
+            }
+            lexer.next();
+        }
+        tokens.push(item);
+    }
+    tokens.extend(lexer);
+}

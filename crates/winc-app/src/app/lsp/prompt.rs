@@ -41,6 +41,7 @@ impl App {
     pub(in crate::app) fn lsp_task(&mut self, task: Background) {
         match task {
             Background::Probe(probe) => self.lsp_probed(probe),
+            Background::Semantic(result) => self.accept_lsp_semantic(result),
             Background::Workspace(result) => self.finish_lsp_workspace(result),
             Background::Installed(rows) => {
                 self.lsp.installed = rows;
