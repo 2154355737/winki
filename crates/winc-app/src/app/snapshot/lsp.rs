@@ -1,0 +1,410 @@
+//! 通过真实子进程管道测试语言服务器的应用集成，并提供离屏截图。
+
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+
+use winc_i18n::t;
+
+use crate::app::lsp::{Background, ServerKey};
+
+use super::*;
+
+/// 等待协议事件的测试时限（5 秒）。
+///
+/// 容纳首次启动和管道调度，服务器无响应时不会挂起测试。
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 固定应答初始化、打开文档和关闭请求的测试服务器。
+///
+/// 在退出前将收到的消息逐条记录，供测试核对同步顺序。
+const SERVER: &str = r#"#!/bin/sh
+export LC_ALL=C
+uri=$1
+trace=$2
+fail=$3
+send() {
+    printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
+}
+while IFS=' ' read -r header length && IFS= read -r blank; do
+    body=$(/bin/dd bs=1 count="${length%?}" 2>/dev/null)
+    printf '%s\n' "$body" >> "$trace"
+    case "$body" in
+        *'"method":"initialize"'*)
+            if [ "$fail" = fail ]; then
+                echo 'test server failure' >&2
+                exit 1
+            fi
+            send '{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}}}}'
+            ;;
+        *'"method":"textDocument/didOpen"'*)
+            case "$body" in
+                *"$uri"*)
+                    send "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"$uri\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}},\"severity\":1,\"message\":\"Unexpected token\"},{\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":9}},\"severity\":2,\"message\":\"Unused value\"}]}}"
+                    ;;
+            esac
+            send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"begin","title":"Indexing","percentage":45}}}'
+            ;;
+        *'"method":"textDocument/didSave"'*)
+            send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"end"}}}'
+            ;;
+        *'"method":"shutdown"'*) send '{"jsonrpc":"2.0","id":1,"result":null}' ;;
+        *'"method":"exit"'*) exit 0 ;;
+    esac
+done
+"#;
+
+/// 提供带固定路径和配置的 Rust 文档及测试进程命令。
+fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
+    let dir = sample_folder(name);
+    let file = dir.join("short.rs");
+    let script = dir.join("fake-ls");
+    let trace = dir.join("messages.jsonl");
+    let mode = if fail { "fail" } else { "ok" };
+    let uri = winc_lsp::file_uri(&file).unwrap();
+    std::fs::write(&script, SERVER).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut app = app_with(&file, false);
+    app.config.lsp_commands.insert(
+        "rust".into(),
+        format!(
+            "\"{}\" \"{uri}\" \"{}\" {mode}",
+            script.display(),
+            trace.display(),
+        ),
+    );
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    let key = ServerKey {
+        root: dir.clone(),
+        program: script,
+        args: vec![uri.into(), trace.clone().into_os_string(), mode.into()],
+    };
+    (app, dir, key, trace)
+}
+
+/// 轮询应用接收的协议事件，直到断言条件满足。
+fn wait_for(app: &mut App, mut done: impl FnMut(&App) -> bool) {
+    let until = Instant::now() + TIMEOUT;
+    loop {
+        app.poll_lsp(None);
+        if done(app) {
+            return;
+        }
+        assert!(Instant::now() < until, "{:?}", app.lsp_status());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// 从服务器的访问记录中返回已收到的协议方法。
+fn methods(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let json = winc_config::Json::parse(line)?;
+            Some(json.get("method")?.as_str()?.to_owned())
+        })
+        .collect()
+}
+
+/// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的提示。
+fn hover_diagnostic(app: &mut App) {
+    paint(app);
+    let (rect, _) = app.hits.lsp_diagnostics.first().unwrap();
+    let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    app.on_mouse_move(x, y);
+    assert!(matches!(app.pointer.hover, Hover::LspDiagnostic(_)));
+    app.overlays.tooltip.since = Some(Instant::now() - Duration::from_secs(1));
+    paint(app);
+    assert_eq!(
+        app.overlays.tooltip.last.borrow().as_ref().unwrap().1,
+        "Unexpected token"
+    );
+    app.overlays.tooltip.shown = true;
+}
+
+/// 验证启用、诊断导航、增量同步、保存与关闭通知走正常的应用入口。
+#[test]
+fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
+    let (mut app, dir, key, trace) = server_app("lsp-lifecycle", false);
+    let id = app.editor.active().unwrap().id;
+    assert!(methods(&trace).is_empty());
+    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
+    assert_eq!(
+        app.notices.top().unwrap().text.lines().nth(1),
+        Some("lsp-lifecycle")
+    );
+    paint(&mut app);
+    let hit = app.hits.notices.last().unwrap();
+    assert!(hit.card.y > app.layout.editor.y + app.layout.editor.h / 2.0);
+    assert!(hit.button.is_some() && hit.close.is_some());
+    let previous_focus = app.focus;
+    app.run_top_notice_action();
+    assert_eq!(app.focus, previous_focus);
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    paint(&mut app);
+    assert!(!app.hits.lsp_diagnostics.is_empty());
+
+    assert!(app.run_action(crate::keymap::Action::NextProblem));
+    assert_eq!(app.editor.active().unwrap().selection.head, 3);
+    assert_eq!(
+        app.jumps.name_hint.as_ref().unwrap().text,
+        "Unexpected token"
+    );
+
+    app.run_lsp_command(MenuCommand::LspProblems, id);
+    assert_eq!(
+        menu_commands(&app),
+        [
+            (MenuCommand::LspProblemFile(0), false),
+            (MenuCommand::LspProblem(0), true),
+            (MenuCommand::LspProblem(1), true),
+        ]
+    );
+    app.run_menu_command(MenuCommand::LspProblem(1));
+    assert_eq!(app.editor.active().unwrap().selection.head, 16);
+
+    app.run(winc_editor::Command::Insert("x".into()));
+    app.track_lsp();
+    app.lsp_saved(id);
+    app.close_documents(&[id]);
+    app.stop_lsp(&key, false);
+    wait_for(&mut app, |_| {
+        methods(&trace)
+            .last()
+            .is_some_and(|method| method == "exit")
+    });
+    let observed = methods(&trace);
+    assert_eq!(
+        observed,
+        [
+            "initialize",
+            "initialized",
+            "textDocument/didOpen",
+            "textDocument/didChange",
+            "textDocument/didSave",
+            "textDocument/didClose",
+            "shutdown",
+            "exit",
+        ]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证诊断提示在跳转、滚动、点击、输入法组字或离开下划线时立即关闭。
+#[test]
+fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
+    use crate::keymap::KeyCode;
+    use winit::event::{Ime, TouchPhase};
+
+    use_vscode_keys();
+    let (mut app, dir, key, _) = server_app("lsp-tooltip", false);
+    app.enable_lsp(key.clone());
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+
+    let inputs: [fn(&mut App); 7] = [
+        |app| assert!(editor::navigation::press(app, &[], KeyCode::F(8))),
+        |app| assert!(editor::navigation::press(app, &["shift"], KeyCode::F(8))),
+        |app| {
+            app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
+        },
+        |app| {
+            app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
+                0.0, -1.0,
+            )))
+        },
+        |app| {
+            app.on_mouse_down(MouseButton::Left);
+            app.on_mouse_up(MouseButton::Left);
+        },
+        |app| app.on_mouse_move(app.layout.editor.right() - 20.0, app.mouse().1),
+        |app| app.on_ime(Ime::Preedit("n".into(), None)),
+    ];
+    for (index, dismiss) in inputs.into_iter().enumerate() {
+        hover_diagnostic(&mut app);
+        dismiss(&mut app);
+        paint(&mut app);
+        assert!(app.overlays.tooltip.since.is_none(), "{index}");
+        assert!(app.overlays.tooltip.last.borrow().is_none(), "{index}");
+        assert!(app.overlays.tooltip.leaving.is_none(), "{index}");
+    }
+
+    app.stop_lsp(&key, false);
+    wait_for(&mut app, |app| !app.lsp_running());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证忽略提示和峰值内存均可通过应用状态文件往返。
+#[test]
+fn lsp_project_preferences_survive_state_serialization() {
+    let (mut app, dir, key, _) = server_app("lsp-state", false);
+    let id = app.editor.active().unwrap().id;
+    app.show_setting(Setting::LspCommand("rust"));
+    assert_eq!(app.settings_layout().page, SettingsPage::LanguageServices);
+    assert_eq!(
+        app.lsp_setting_status(Setting::LspCommand("rust")),
+        t!(
+            "lsp-command-status",
+            command = app.config.lsp_commands["rust"].as_str(),
+            status = t!("lsp-installed")
+        )
+    );
+    app.run_lsp_command(MenuCommand::LspSilence, id);
+    app.lsp_task(Background::Peak(key.clone(), 256 << 20));
+    let state = winc_config::State::parse(&app.state.to_json());
+    assert_eq!(
+        state.lsp_ignored.as_slice(),
+        std::slice::from_ref(&key.root)
+    );
+    assert_eq!(
+        state.lsp_memory.values().copied().collect::<Vec<_>>(),
+        [256 << 20]
+    );
+    app.state = state;
+    app.lsp_task(Background::Offer(key, Some(128 << 20)));
+    assert!(app.notices.top().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 截取项目启用提示和语言服务器设置区。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_offer_and_settings() {
+    let (mut app, dir, key, _) = server_app("shot-lsp-offer", false);
+    app.lsp_task(Background::Offer(key, Some(160 << 20)));
+    shoot(&mut app, "lsp-enable");
+    app.notices.clear();
+    app.config
+        .lsp_commands
+        .insert("rust".into(), "./fake-ls".into());
+    // 手动截图使用用户的环境，列出本机安装的服务器。
+    app.format.formatter = winc_editor::format::Formatter::default();
+    app.open_settings();
+    app.settings_show_page(SettingsPage::LanguageServices);
+    shoot(&mut app, "lsp-settings");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 截取未启动、启动中、就绪与失败，以及诊断提示和问题列表。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_status_and_diagnostics() {
+    let (mut app, dir, key, _) = server_app("shot-lsp-status", false);
+    shoot(&mut app, "lsp-status-off");
+    app.enable_lsp(key.clone());
+    shoot(&mut app, "lsp-status-starting");
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    wait_for(&mut app, |app| {
+        app.lsp_status().is_some_and(|status| {
+            status == t!("lsp-progress-percent", title = "Indexing", percent = 45)
+        })
+    });
+    shoot(&mut app, "lsp-status-indexing");
+    let id = app.editor.active().unwrap().id;
+    app.lsp_saved(id);
+    wait_for(&mut app, |app| {
+        app.lsp_status().is_some_and(|status| {
+            status == t!("lsp-ready", server = "fake-ls", errors = 1, warnings = 1)
+        })
+    });
+    shoot(&mut app, "lsp-status-ready");
+    hover_diagnostic(&mut app);
+    shoot(&mut app, "lsp-diagnostic-hover");
+    app.run_action(crate::keymap::Action::NextProblem);
+    shoot(&mut app, "lsp-diagnostic-jump");
+    let id = app.editor.active().unwrap().id;
+    app.run_lsp_command(MenuCommand::LspProblems, id);
+    shoot(&mut app, "lsp-problems");
+    app.stop_lsp(&key, false);
+    shoot(&mut app, "lsp-status-stopping");
+    wait_for(&mut app, |app| !app.lsp_running());
+    drop(app);
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let (mut app, dir, key, _) = server_app("shot-lsp-failed", true);
+    app.enable_lsp(key);
+    wait_for(&mut app, |app| {
+        app.lsp_status()
+            .is_some_and(|status| status == t!("lsp-failed", server = "fake-ls"))
+    });
+    shoot(&mut app, "lsp-status-failed");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证同根文件共用进程，重载与更名先同步全文再切换 URI。
+#[test]
+fn lsp_shares_a_session_and_reopens_a_renamed_document() {
+    let (mut app, dir, key, trace) = server_app("lsp-rename", false);
+    app.enable_lsp(key.clone());
+    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
+    let old = dir.join("short.rs");
+    let other = dir.join("second.rs");
+    std::fs::write(&other, "fn other() {}\n").unwrap();
+    app.open_path(&other);
+    wait_for(&mut app, |app| {
+        app.editor
+            .documents
+            .iter()
+            .filter(|doc| doc.lsp_attached())
+            .count()
+            == 2
+    });
+    assert_eq!(
+        methods(&trace)
+            .iter()
+            .filter(|method| *method == "initialize")
+            .count(),
+        1
+    );
+
+    std::fs::write(&old, "fn changed() {}\n").unwrap();
+    app.sync_documents(|path| path == old);
+    wait_for(&mut app, |_| {
+        methods(&trace)
+            .iter()
+            .any(|method| method == "textDocument/didChange")
+    });
+    let frames = std::fs::read_to_string(&trace).unwrap();
+    let change = frames
+        .lines()
+        .filter_map(winc_config::Json::parse)
+        .find(|frame| {
+            frame.get("method").and_then(winc_config::Json::as_str)
+                == Some("textDocument/didChange")
+        })
+        .unwrap();
+    let item = &change
+        .get("params")
+        .unwrap()
+        .get("contentChanges")
+        .unwrap()
+        .as_array()
+        .unwrap()[0];
+    assert!(item.get("range").is_none());
+    assert_eq!(
+        item.get("text").and_then(winc_config::Json::as_str),
+        Some("fn changed() {}\n")
+    );
+
+    let renamed = dir.join("renamed.rs");
+    std::fs::rename(&old, &renamed).unwrap();
+    app.paths_moved(&old, &renamed);
+    wait_for(&mut app, |_| {
+        methods(&trace)
+            .iter()
+            .filter(|method| *method == "textDocument/didOpen")
+            .count()
+            == 3
+    });
+    let frames = std::fs::read_to_string(&trace).unwrap();
+    assert!(frames.contains(&winc_lsp::file_uri(&renamed).unwrap()));
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+    std::fs::remove_dir_all(dir).unwrap();
+}

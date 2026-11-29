@@ -25,6 +25,8 @@ mod git;
 mod git_layout;
 mod git_overflow;
 mod input;
+#[cfg(unix)]
+mod lsp;
 #[cfg(target_os = "macos")]
 mod memory;
 mod notices;
