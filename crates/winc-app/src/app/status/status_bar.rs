@@ -364,10 +364,10 @@ impl App {
                 Some(Delivery::Download) => {
                     let page = crate::release_notes::downloads(winc_i18n::locale());
                     if let Err(e) = crate::system::open_url(page) {
-                        self.flash(t!(
-                            "preview-markdown-link-open-failed",
-                            error = e.to_string()
-                        ));
+                        self.notify(
+                            NoticeKind::Error,
+                            t!("preview-markdown-link-open-failed", error = e.to_string()),
+                        );
                     }
                 }
                 Some(Delivery::Pacman) => self.flash(t!("workspace-status-update-pacman")),

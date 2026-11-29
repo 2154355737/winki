@@ -120,10 +120,10 @@ impl App {
     pub(in crate::app) fn open_release_notes_page(&mut self) {
         let page = release_notes::page(winc_i18n::locale());
         if let Err(e) = crate::system::open_url(page) {
-            self.flash(t!(
-                "preview-markdown-link-open-failed",
-                error = e.to_string()
-            ));
+            self.notify(
+                NoticeKind::Error,
+                t!("preview-markdown-link-open-failed", error = e.to_string()),
+            );
         }
     }
 }

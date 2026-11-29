@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use winc_i18n::t;
 
-use crate::app::App;
+use crate::app::{App, NoticeKind};
 
 pub(crate) mod images;
 pub(crate) mod latex;
@@ -48,7 +48,10 @@ impl App {
         match crate::system::open_in_browser(&path) {
             Ok(()) if dirty => self.flash(t!("preview-browser-unsaved")),
             Ok(()) => {}
-            Err(e) => self.flash(t!("preview-browser-failed", error = e.to_string())),
+            Err(e) => self.notify(
+                NoticeKind::Error,
+                t!("preview-browser-failed", error = e.to_string()),
+            ),
         }
     }
 }
