@@ -785,6 +785,7 @@ impl App {
             Some(crate::keymap::Module::Git) => self.git_enabled(),
             Some(crate::keymap::Module::Terminal) => self.terminal_enabled(),
             Some(crate::keymap::Module::Remote) => self.remote_enabled(),
+            Some(crate::keymap::Module::Lsp) => self.lsp_enabled(),
             None => true,
         }
     }

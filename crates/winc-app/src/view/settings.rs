@@ -162,7 +162,7 @@ fn draw_search(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) ->
 /// 绘制分类栏：每项一个图标加名称，行样式与文件树的行相同：当前页铺选中底色，悬停的项铺淡底色。
 fn draw_nav(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
     for &(page, row) in &layout.pages {
-        // 「Git」「终端」「远程」三项随各自的模块淡入淡出（`App::track_modules`），
+        // 「语言服务」「Git」「终端」「远程」四项随各自的模块淡入淡出（`App::track_modules`），
         // 高度在布局中按显示比例收放；图标和文字仍按整行的高度居中，不随高度挤压。
         let opacity = match page {
             SettingsPage::Terminal => app
@@ -172,6 +172,7 @@ fn draw_nav(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
                 .opacity(app.terminal_enabled()),
             SettingsPage::Git => app.motion.module_fx.git.opacity(app.git_enabled()),
             SettingsPage::Remote => app.motion.module_fx.remote.opacity(app.remote_enabled()),
+            SettingsPage::LanguageServices => app.motion.module_fx.lsp.opacity(app.lsp_enabled()),
             _ => 1.0,
         };
         let full = Rect::new(row.x, row.y, row.w, SETTINGS_NAV_ROW);

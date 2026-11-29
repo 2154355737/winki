@@ -395,7 +395,74 @@ fn lsp_auto_start_switch_starts_found_servers() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 截取项目启用提示和语言服务器设置区。
+/// 验证关闭语言服务模块后不再列出设置页和状态栏项，停止服务器并收起启用提示，自动启用也不
+/// 生效。重新开启后无需重新打开文件即可再次给出启用提示，打开自动启用时直接启动。
+#[test]
+fn lsp_module_switch_stops_servers_and_offers_again() {
+    let (mut app, dir, key, trace) = server_app("lsp-module", false);
+    let offered = |app: &App| {
+        app.notices.cards().iter().any(|notice| {
+            matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
+        })
+    };
+    let listed = |app: &App| {
+        (app.settings_layout().pages.iter())
+            .any(|&(page, _)| page == SettingsPage::LanguageServices)
+    };
+    let item = |app: &mut App| {
+        paint(app);
+        (app.hits.status.iter()).any(|(_, item)| *item == crate::app::StatusItem::Lsp)
+    };
+    assert!(app.switch_on(Setting::LspModule));
+    assert!(item(&mut app));
+    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
+    app.enable_lsp(key.clone());
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    assert!(offered(&app));
+
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Modules);
+    assert!(listed(&app));
+    click_part(&mut app, SettingsPart::Switch(Setting::LspModule));
+    assert_eq!(app.config.lsp_enabled, Some(false));
+    assert!(!listed(&app));
+    assert!(!offered(&app));
+    wait_for(&mut app, |app| !app.lsp_running());
+    assert_eq!(methods(&trace).last().map(String::as_str), Some("exit"));
+    app.close_settings();
+    assert!(app.lsp_status().is_none());
+    assert!(!item(&mut app));
+    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
+    assert!(!offered(&app));
+
+    app.settings_toggle(Setting::LspModule);
+    assert!(app.lsp_enabled());
+    assert_eq!(app.lsp_status().as_deref(), Some(t!("lsp-idle")));
+    assert!(item(&mut app));
+    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
+    assert!(offered(&app));
+
+    app.settings_toggle(Setting::LspModule);
+    assert!(!offered(&app));
+    app.settings_toggle(Setting::LspAutoStart);
+    assert!(!app.lsp_running());
+    app.settings_toggle(Setting::LspModule);
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    let starts = methods(&trace)
+        .iter()
+        .filter(|m| *m == "initialize")
+        .count();
+    assert_eq!(starts, 2);
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 截取项目启用提示、语言服务器设置区和模块页中的语言服务开关。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_offer_and_settings() {
@@ -411,6 +478,8 @@ fn snapshot_lsp_offer_and_settings() {
     app.open_settings();
     app.settings_show_page(SettingsPage::LanguageServices);
     shoot(&mut app, "lsp-settings");
+    app.settings_show_page(SettingsPage::Modules);
+    shoot(&mut app, "lsp-modules");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

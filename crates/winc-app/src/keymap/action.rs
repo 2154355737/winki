@@ -460,6 +460,8 @@ pub enum Module {
     Terminal,
     /// 远程模块。
     Remote,
+    /// 语言服务模块。
+    Lsp,
 }
 
 impl Action {

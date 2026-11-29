@@ -1137,6 +1137,7 @@ pub(super) const FORMAT: &[Field] = &[
 
 /// 语言服务器的用户配置，命令按语言标识保存。
 const LSP: &[Field] = &[
+    bool_field!("enabled", lsp_enabled),
     bool_field!("autoStart", lsp_auto_start),
     Field {
         key: "commands",

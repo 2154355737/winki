@@ -151,8 +151,16 @@ impl Manager {
 }
 
 impl App {
+    /// 语言服务模块是否开启，默认开启。关闭时不查找服务器，也不给出启用提示和状态栏项。
+    pub(crate) fn lsp_enabled(&self) -> bool {
+        self.config.lsp_enabled.unwrap_or(true)
+    }
+
     /// 按语言和配置查找命令，并在后台探测项目根目录。
     pub(in crate::app) fn probe_lsp(&mut self, id: DocumentId, start: bool) {
+        if !self.lsp_enabled() {
+            return;
+        }
         let Some(doc) = self.editor.document(id).filter(|doc| doc.supports_lsp()) else {
             return;
         };
@@ -238,6 +246,7 @@ impl App {
                 && doc.supports_lsp()
         });
         if !matches
+            || !self.lsp_enabled()
             || probe.folder.as_deref() != self.editor.root()
             || probe.configured.as_ref() != self.config.lsp_commands.get(probe.language)
         {
@@ -275,13 +284,14 @@ impl App {
         }
     }
 
-    /// 启动指定会话。运行中的会话保持原状。
+    /// 启动指定会话。运行中的会话保持原状，语言服务模块关闭时不启动。
     fn start_lsp(&mut self, key: ServerKey) {
-        if self
-            .lsp
-            .servers
-            .get(&key)
-            .is_some_and(|entry| entry.client.is_some())
+        if !self.lsp_enabled()
+            || self
+                .lsp
+                .servers
+                .get(&key)
+                .is_some_and(|entry| entry.client.is_some())
         {
             return;
         }
@@ -579,6 +589,9 @@ impl App {
         let mut responses = Vec::new();
         let mut edits = Vec::new();
         let mut detached = Vec::new();
+        // 语言服务模块关闭后，退出的服务器不再保留记录，重新开启时按新的查找结果给出启用提示。
+        let enabled = self.lsp_enabled();
+        let mut gone = Vec::new();
         let visible: Vec<_> = self
             .editor
             .panes
@@ -728,11 +741,16 @@ impl App {
                 redraw |= active;
                 if server.restart {
                     restart.push(key.clone());
+                } else if !enabled {
+                    gone.push(key.clone());
                 }
             }
         }
         for id in detached {
             self.forget_lsp_features(id);
+        }
+        for key in gone {
+            self.lsp.servers.remove(&key);
         }
         for (key, pid, live) in sampling {
             self.sample_lsp(key, pid, live);

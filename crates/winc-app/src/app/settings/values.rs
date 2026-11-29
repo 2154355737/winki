@@ -145,6 +145,7 @@ impl App {
             git: true,
             terminal: true,
             remote: true,
+            lsp: true,
         };
         let mut changed = Vec::new();
         for setting in Setting::all(&self.settings.listed, modules) {

@@ -303,6 +303,8 @@ pub enum Setting {
     TerminalModule,
     /// 远程模块的开关。
     RemoteModule,
+    /// 语言服务模块的开关（`lsp.enabled`）。
+    LspModule,
     /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
     RemoteRememberPasswords,
     /// 资源管理器的右键菜单（Windows），记在注册表里。
@@ -473,6 +475,7 @@ impl Setting {
             S::AiTimeout => "ai.timeout",
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
+            S::LspModule => "lsp.enabled",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
             S::GitTree
             | S::FormatCommand(_)
@@ -619,6 +622,7 @@ impl Setting {
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
+            Setting::LspModule => t!("settings-lsp-module"),
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::ExplorerMenu => t!("settings-explorer-menu"),
             Setting::FileAssociations => t!("settings-file-associations"),
@@ -720,6 +724,7 @@ impl Setting {
             Setting::LspAutoStart => Some(t!("lsp-settings-auto-start-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
+            Setting::LspModule => Some(t!("settings-lsp-module-desc")),
             Setting::RemoteRememberPasswords => Some(t!("settings-remote-remember-passwords-desc")),
             Setting::ExplorerMenu => Some(t!("settings-explorer-menu-desc")),
             Setting::FileAssociations => Some(t!("settings-file-associations-desc")),
@@ -850,6 +855,7 @@ impl Setting {
             | Setting::FileAssociations
             | Setting::TerminalModule
             | Setting::RemoteModule
+            | Setting::LspModule
             | Setting::RemoteRememberPasswords
             | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
@@ -1048,6 +1054,8 @@ pub struct SettingsView<'a> {
     pub git: f32,
     /// 分类栏中「远程」一项的显示比例，同 [`Self::terminal`]。
     pub remote: f32,
+    /// 分类栏中「语言服务」一项的显示比例，同 [`Self::terminal`]。
+    pub lsp: f32,
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
     pub editing: Option<Setting>,
     /// 正文的滚动量（像素）。
@@ -1183,6 +1191,7 @@ impl SettingsLayout {
             terminal,
             git,
             remote,
+            lsp,
             editing,
             scroll,
             offset,
@@ -1191,8 +1200,8 @@ impl SettingsLayout {
         let card = settings_card(window, offset);
 
         let nav = Rect::new(card.x, card.y, SETTINGS_NAV_W.min(card.w), card.h);
-        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「Git」「终端」「远程」三项的高度按显示
-        // 比例收放，下方各项随之滑动。
+        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「语言服务」「Git」「终端」「远程」四项的
+        // 高度按显示比例收放，下方各项随之滑动。
         let search = Rect::new(
             nav.x + 8.0,
             card.y + (SETTINGS_HEADER - SETTINGS_CONTROL_H) / 2.0,
@@ -1207,6 +1216,7 @@ impl SettingsLayout {
                     SettingsPage::Terminal => terminal,
                     SettingsPage::Git => git,
                     SettingsPage::Remote => remote,
+                    SettingsPage::LanguageServices => lsp,
                     _ => 1.0,
                 };
                 let h = SETTINGS_NAV_ROW * share;
@@ -1246,6 +1256,7 @@ impl SettingsLayout {
                 git: git > 0.0,
                 terminal: terminal > 0.0,
                 remote: remote > 0.0,
+                lsp: lsp > 0.0,
             };
             search_sections(query, listed, modules)
         } else {

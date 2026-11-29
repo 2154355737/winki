@@ -42,6 +42,7 @@ pub struct Modules {
     pub git: bool,
     pub terminal: bool,
     pub remote: bool,
+    pub lsp: bool,
 }
 
 impl SettingsPage {
@@ -69,6 +70,7 @@ impl SettingsPage {
             SettingsPage::Git => modules.git,
             SettingsPage::Terminal => modules.terminal,
             SettingsPage::Remote => modules.remote,
+            SettingsPage::LanguageServices => modules.lsp,
             _ => true,
         })
     }
@@ -357,7 +359,12 @@ impl SettingsPage {
             )],
             SettingsPage::Modules => vec![group(
                 t!("settings-page-modules"),
-                vec![S::GitModule, S::TerminalModule, S::RemoteModule],
+                vec![
+                    S::GitModule,
+                    S::TerminalModule,
+                    S::RemoteModule,
+                    S::LspModule,
+                ],
             )],
             SettingsPage::Format => {
                 let tools = |ids: &[&'static str], make: fn(&'static str) -> Setting, add| {
@@ -518,7 +525,9 @@ impl Setting {
             }
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::ExportSettings | S::ImportSettings => SettingsPage::General,
-            S::GitModule | S::TerminalModule | S::RemoteModule => SettingsPage::Modules,
+            S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule => {
+                SettingsPage::Modules
+            }
             S::RemoteRememberPasswords => SettingsPage::Remote,
             S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
                 SettingsPage::About

@@ -24,11 +24,12 @@ pub(super) struct Problem {
 }
 
 impl App {
-    /// 是否有适用于该语言的内置命令或配置覆盖。
+    /// 语言服务模块开启，并且有适用于该语言的内置命令或配置覆盖。
     fn lsp_language(&self, doc: &Document) -> bool {
         let language = doc.highlighter.language().id;
-        self.config.lsp_commands.contains_key(language)
-            || winc_lsp::servers_for(language).next().is_some()
+        self.lsp_enabled()
+            && (self.config.lsp_commands.contains_key(language)
+                || winc_lsp::servers_for(language).next().is_some())
     }
 
     /// 说明当前文档不适合交给服务器的原因。

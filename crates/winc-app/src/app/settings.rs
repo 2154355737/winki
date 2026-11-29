@@ -438,6 +438,7 @@ impl App {
                 .share(self.terminal_enabled()),
             git: self.motion.module_fx.git.share(self.git_enabled()),
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
+            lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
             scroll: self.settings.scroll,
             offset: self.settings.offset,
@@ -456,6 +457,7 @@ impl App {
             git: self.git_enabled(),
             terminal: self.terminal_enabled(),
             remote: self.remote_enabled(),
+            lsp: self.lsp_enabled(),
         }
     }
 
