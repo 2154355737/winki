@@ -49,7 +49,7 @@ Measured on macOS; results vary with hardware and system load.
 | Git | Side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging by hunk, committing selected lines, push, a commit graph, and blame |
 | Project | A file tree, quick open, and project search that follows `.gitignore`, in the sidebar or a dialog, with results as a list or a tree |
 | Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically |
-| Remote | Experimental SSH remote: edit, search, format, use Git, and open terminals in folders on Linux hosts; on Windows, open folders in WSL distributions |
+| Remote | Experimental SSH remote: edit, search, format, use Git, and open terminals in folders on Linux and macOS hosts; on Windows, open folders in WSL distributions |
 | Interface | Sixteen built-in light and dark themes, and a complete interface in English and Simplified Chinese |
 | Modules | Git, the terminal, and SSH remote can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
 | Updates | Signed in-app updates on all three platforms, with the release notes shown after each update |

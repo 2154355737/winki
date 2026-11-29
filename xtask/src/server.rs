@@ -2,8 +2,8 @@
 //!
 //! 服务进程与安装包所在的系统无关：每个安装包都带上各个系统的程序，连接时按远端主机的系统上传
 //! 对应的一个。Linux 的目标静态链接 musl，不依赖远端的系统库；没有 C 代码，用 Rust 自带的链接器
-//! 即可在任何系统上构建。macOS 的目标（`Darwin-arm64`）要 Apple 的 SDK 才能链接，只能在 macOS 上
-//! 构建，其他系统跳过：发布时由 macOS 的构建机统一产出，各个安装包取用同一份。
+//! 即可在任何系统上构建。macOS 的两个目标要 Apple 的 SDK 才能链接，只能在 macOS 上构建，其他
+//! 系统跳过：发布时由一台 macOS 构建机统一产出，各个安装包取用同一份。
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -13,10 +13,11 @@ use crate::{root, run};
 /// 各个架构的构建目标，以及程序在安装包中的文件名。
 ///
 /// 文件名的后缀是该系统上 `uname -s` 与 `uname -m` 的输出以 `-` 相连，连接时按它选取。
-pub const PROGRAMS: [(&str, &str); 3] = [
+pub const PROGRAMS: [(&str, &str); 4] = [
     ("x86_64-unknown-linux-musl", "winc-server-Linux-x86_64"),
     ("aarch64-unknown-linux-musl", "winc-server-Linux-aarch64"),
     ("aarch64-apple-darwin", "winc-server-Darwin-arm64"),
+    ("x86_64-apple-darwin", "winc-server-Darwin-x86_64"),
 ];
 
 /// 构建好的程序所在的目录，打包脚本从这里取用。
@@ -126,7 +127,10 @@ mod tests {
                 .map(|(_, name)| *name)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(chosen(&["darwin"]), ["winc-server-Darwin-arm64"]);
+        assert_eq!(
+            chosen(&["darwin"]),
+            ["winc-server-Darwin-arm64", "winc-server-Darwin-x86_64"]
+        );
         assert_eq!(
             chosen(&["aarch64", "MUSL"]),
             [

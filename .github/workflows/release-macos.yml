@@ -63,7 +63,7 @@ jobs:
         with:
           name: remote-servers
           path: target/remote-server
-      # Downloading does not keep the mode: the packaging scripts copy the servers with `install`.
+      # Artifacts do not keep file modes, and some packages copy the servers as they are.
       - name: Restore executable bits
         run: chmod +x target/remote-server/winc-server-*
       - name: Bundle app

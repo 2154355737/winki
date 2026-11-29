@@ -105,7 +105,8 @@ verify_app() {
   done
 
   # The remote server for each host system, uploaded to hosts on connection.
-  for binary in winc-server-Linux-x86_64 winc-server-Linux-aarch64 winc-server-Darwin-arm64; do
+  for binary in winc-server-Linux-x86_64 winc-server-Linux-aarch64 winc-server-Darwin-arm64 \
+    winc-server-Darwin-x86_64; do
     [[ -f "$app/Contents/Resources/$binary" ]] || fail "$binary is missing from Resources"
   done
 
