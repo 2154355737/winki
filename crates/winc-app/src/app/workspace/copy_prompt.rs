@@ -14,7 +14,7 @@ use super::{App, NoticeKind, UserEvent};
 const MAX_SCAN_ENTRIES: usize = 16_384;
 
 #[derive(Debug, Clone, Copy)]
-pub(in crate::app) enum PromptCopyError {
+pub(crate) enum PromptCopyError {
     TooManyFiles,
     ScanLimit,
 }
