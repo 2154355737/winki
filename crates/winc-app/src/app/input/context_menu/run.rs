@@ -772,6 +772,11 @@ impl App {
                 self.move_to_split(if down { Axis::Column } else { Axis::Row });
             }
             MenuCommand::ReadOnly(on) => self.set_read_only(id, on),
+            MenuCommand::RunScript => {
+                if let Some(path) = path {
+                    self.run_script(&path);
+                }
+            }
             MenuCommand::CloseOthers => {
                 let ids = docs.iter().filter(|d| d.id != id).map(|d| d.id).collect();
                 self.close_tabs(ids);

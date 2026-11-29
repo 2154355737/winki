@@ -373,6 +373,8 @@ pub enum Action {
     EnableTerminal,
     /// 运行当前选中的配置；运行中时重新运行。
     RunConfiguration,
+    /// 在终端中运行当前标签的文件（见 `App::run_active_file`）。
+    RunCurrentFile,
     /// 停止当前选中的配置。
     StopConfiguration,
     /// 打开运行配置文件。
@@ -758,6 +760,7 @@ impl Action {
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
+            RunCurrentFile => t!("cmd-run-current-file"),
             SendHttpRequest => t!("cmd-send-http-request"),
             StopConfiguration => t!("cmd-stop-configuration"),
             EditRunConfigurations => t!("cmd-edit-run-configurations"),
@@ -1040,6 +1043,7 @@ impl Action {
             | ToggleTerminalPanel
             | EnableTerminal
             | RunConfiguration
+            | RunCurrentFile
             | StopConfiguration
             | EditRunConfigurations
             | SendHttpRequest
@@ -1256,6 +1260,7 @@ impl Action {
             Action::ToggleTerminal
             | Action::ToggleTerminalPanel
             | Action::RunConfiguration
+            | Action::RunCurrentFile
             | Action::StopConfiguration
             | Action::EditRunConfigurations
             | Action::ClearTerminal
