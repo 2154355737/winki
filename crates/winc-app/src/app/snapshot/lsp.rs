@@ -41,7 +41,7 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
                 echo 'test server failure' >&2
                 exit 1
             fi
-            common='"positionEncoding":"utf-16"'
+            common='"positionEncoding":"utf-16","definitionProvider":true,"referencesProvider":true'
             sync='"textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}'
             edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true'
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
@@ -57,6 +57,14 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             ;;
         *'"method":"textDocument/didSave"'*)
             send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"end"}}}'
+            ;;
+        *'"method":"textDocument/definition"'*|*'"method":"textDocument/references"'*)
+            target="{\"uri\":\"$uri\",\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":7}}}"
+            second="{\"uri\":\"$uri\",\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":11}}}"
+            case "$uri" in
+                *lsp-empty-nav*) reply '[]' ;;
+                *) reply "[$target,$target,$second]" ;;
+            esac
             ;;
         *'"method":"textDocument/formatting"'*|*'"method":"textDocument/rangeFormatting"'*)
             reply '[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"pretty_main"}]'
@@ -440,4 +448,50 @@ fn finish_server_fixture(mut app: App, dir: PathBuf) {
     wait_for(&mut app, |app| !app.lsp_running());
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 确认服务器返回的定义和引用进入地点列表，并从列表跳转至协议范围。
+#[test]
+fn lsp_navigation_uses_the_places_picker() {
+    let (mut app, dir, key, _) = server_app("lsp-navigation", false);
+    app.enable_lsp(key);
+    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
+
+    app.jump_to(0, 3, 0);
+    app.go_to_definition();
+    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
+    let places = app.overlays.picker.places.as_ref().unwrap();
+    assert_eq!(
+        places.kind,
+        crate::app::editor::definition::PlacesKind::Definitions
+    );
+    assert_eq!(places.items.len(), 2);
+    app.places_accept();
+    assert_eq!(app.editor.active().unwrap().selection.to(), 7);
+
+    app.find_references();
+    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
+    assert_eq!(
+        app.overlays.picker.places.as_ref().unwrap().kind,
+        crate::app::editor::definition::PlacesKind::Usages
+    );
+    finish_server_fixture(app, dir);
+}
+
+/// 截取服务器返回的定义和引用列表。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_navigation() {
+    let (mut app, dir, key, _) = server_app("shot-lsp-navigation", false);
+    app.enable_lsp(key);
+    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
+    app.jump_to(0, 3, 0);
+    app.go_to_definition();
+    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
+    shoot(&mut app, "lsp-definition");
+    app.close_picker();
+    app.find_references();
+    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
+    shoot(&mut app, "lsp-references");
+    finish_server_fixture(app, dir);
 }

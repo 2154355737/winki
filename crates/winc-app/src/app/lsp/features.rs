@@ -14,6 +14,8 @@ pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 /// 可以由新查询替换的请求类别。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Lane {
+    /// 定义和引用共享跳转位置。
+    Navigation,
     /// 格式化文档或选区。
     Format,
     /// 光标处可用的代码操作。
@@ -30,12 +32,20 @@ pub(super) enum Feature {
     Actions,
     /// 延迟解析单项操作。
     ResolveAction,
+    /// 查找定义或引用，失败时执行文本查找。
+    Navigate {
+        /// 请求的是引用而非定义。
+        references: bool,
+        /// 发起请求时光标所在的名字。
+        name: String,
+    },
 }
 
 impl Feature {
     /// 返回用于取消同类请求的类别。
     fn lane(&self) -> Lane {
         match self {
+            Self::Navigate { .. } => Lane::Navigation,
             Self::Format => Lane::Format,
             Self::Actions => Lane::Actions,
             Self::ResolveAction => Lane::ResolveAction,
@@ -201,6 +211,10 @@ impl App {
                     return;
                 }
                 self.hint_at_name(t!("lsp-format-failed"));
+            }
+
+            Feature::Navigate { references, name } => {
+                self.lsp_navigation_result(references, name, pending.encoding, result);
             }
         }
     }

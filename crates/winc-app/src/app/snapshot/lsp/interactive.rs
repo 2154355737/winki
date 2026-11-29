@@ -21,6 +21,20 @@ fn idle(app: &mut App) {
     app.lsp_feature_tick(now + Duration::from_secs(1));
 }
 
+/// 服务器没有定义位置时，沿用文档内的文本定义查找。
+#[test]
+fn lsp_navigation_falls_back_when_empty() {
+    let (mut app, dir, _) = ready("lsp-empty-nav");
+    app.jump_to(1, 4, 0);
+    app.run(Command::Insert("main(); ".into()));
+    app.jump_to(1, 5, 0);
+    app.go_to_definition();
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().selection.from() == 3
+    });
+    finish_server_fixture(app, dir);
+}
+
 /// 确认操作先显示优先项，并可延迟解析和应答服务器的工作区编辑请求。
 #[test]
 fn lsp_code_actions_resolve_and_acknowledge_workspace_edits() {
