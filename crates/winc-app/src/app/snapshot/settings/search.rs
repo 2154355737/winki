@@ -248,6 +248,7 @@ fn every_switch_is_named_after_the_config_entry_it_writes() {
     let modules = crate::layout::Modules {
         git: true,
         terminal: true,
+        remote: true,
     };
     for setting in Setting::all(&Default::default(), modules) {
         let Some(key) = setting.key() else { continue };
