@@ -98,6 +98,10 @@ fn a_steady_terminal_cursor_does_not_wake_up_to_blink() {
     };
     assert!(blinks(&mut app));
 
+    // 编辑器的闪烁设置不影响终端。
+    app.config.cursor_blinking = Some(false);
+    assert!(blinks(&mut app));
+
     // 设置为不闪烁：光标一直亮着，不为闪烁醒来。
     app.config.terminal_cursor_blinking = Some(false);
     assert!(!blinks(&mut app));
