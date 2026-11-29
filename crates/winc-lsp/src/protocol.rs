@@ -1,5 +1,9 @@
 //! 应用所需的协议类型和响应解码。
 
+mod interactive;
+
+pub use interactive::*;
+
 use std::sync::Arc;
 
 use crate::json::Value;
@@ -135,6 +139,8 @@ pub struct Capabilities {
     pub references: bool,
     /// 补全能力。
     pub completion: Option<CompletionOptions>,
+    /// 格式化、重命名、语义标记及其他交互功能。
+    pub interactive: InteractiveOptions,
 }
 
 /// 服务器支持的补全操作。
@@ -407,7 +413,7 @@ pub(crate) fn capabilities(value: Value<'_>) -> Option<Capabilities> {
         Some(2) => SyncKind::Incremental,
         _ => SyncKind::None,
     };
-    let provider = |name| {
+    let provider = |name: &str| {
         caps.field(name)
             .is_some_and(|value| value.is_true() || value.0.starts_with('{'))
     };
@@ -427,6 +433,7 @@ pub(crate) fn capabilities(value: Value<'_>) -> Option<Capabilities> {
                 }
             }),
         },
+        interactive: interactive::options(caps, provider),
         hover: provider("hoverProvider"),
         definition: provider("definitionProvider"),
         references: provider("referencesProvider"),

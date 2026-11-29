@@ -1,5 +1,7 @@
 //! 发送协议消息并管理进程。单独收集标准错误并检查时限，使阻塞写入不会妨碍关闭进程。
 
+mod interactive;
+
 use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -270,6 +272,9 @@ pub(super) fn run(
                 exit_sent = true;
             }
             Input::Reply(reply) if !exit_sent => out = reply,
+            Input::EditReply(id, result) if !exit_sent => {
+                interactive::edit_reply(&mut out, id, result)
+            }
             Input::Cancel(id) if !stopping => {
                 let _ = write!(
                     out,
@@ -312,6 +317,7 @@ pub(super) fn run(
 /// 判断协商结果是否允许发送该请求。补全详情还需要候选的原始字段。
 fn supports(caps: &Capabilities, request: &Request) -> bool {
     match request {
+        Request::Interactive(request) => request.supported(&caps.interactive),
         Request::Hover(_) => caps.hover,
         Request::Definition(_) => caps.definition,
         Request::References { .. } => caps.references,
@@ -462,6 +468,10 @@ fn document(out: &mut String, method: &str, uri: &str, id: Option<RequestId>) {
 /// 将文档请求及其参数追加到输出缓冲区。补全详情请求保留候选的原始字段。
 fn encode_request(out: &mut String, id: RequestId, uri: &str, request: Request) {
     let (method, pos) = match &request {
+        Request::Interactive(request) => {
+            interactive::encode(out, id, uri, request);
+            return;
+        }
         Request::Hover(pos) => ("textDocument/hover", *pos),
         Request::Definition(pos) => ("textDocument/definition", *pos),
         Request::References { position, .. } => ("textDocument/references", *position),
@@ -553,10 +563,15 @@ pub(super) fn initialize(uri: &str, folder: &str) -> String {
     let _ = write!(out, r#","workspaceFolders":[{folder}]"#);
     out.push_str(concat!(
         r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
-        r#""workspace":{"workspaceFolders":true,"configuration":true},"#,
+        r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true}},"#,
         r#""window":{"workDoneProgress":true},"#,
         r#""textDocument":{"publishDiagnostics":{"versionSupport":true},"#,
         r#""definition":{"linkSupport":true},"#,
+        r#""documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"#,
+        r#""rename":{"prepareSupport":true},"#,
+        r#""signatureHelp":{"contextSupport":true,"signatureInformation":{"documentationFormat":["plaintext","markdown"],"parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}},"#,
+        r#""codeAction":{"isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]},"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}}},"#,
+        r#""semanticTokens":{"requests":{"range":true,"full":{"delta":true}},"tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable","property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number","regexp","operator","decorator"],"tokenModifiers":["declaration","definition","readonly","static","deprecated","abstract","async","modification","documentation","defaultLibrary"],"formats":["relative"]},"#,
         r#""hover":{"contentFormat":["markdown","plaintext"]},"#,
         r#""completion":{"contextSupport":true,"completionItem":{"insertReplaceSupport":true,"#,
         r#""documentationFormat":["markdown","plaintext"],"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]}}}}}}}"#,

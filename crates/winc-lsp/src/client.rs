@@ -67,6 +67,8 @@ pub enum Request {
     },
     /// 获取已返回候选的详情。
     Resolve(Box<CompletionItem>),
+    /// 其他交互查询。
+    Interactive(crate::InteractiveRequest),
 }
 
 /// 文档请求的结果。
@@ -82,6 +84,8 @@ pub enum Response {
     Completion(Option<Completion>),
     /// 补全候选的附加信息。
     Resolved(Box<CompletionItem>),
+    /// 其他交互查询的结果。
+    Interactive(crate::InteractiveResponse),
 }
 
 /// 请求未成功完成的原因。
@@ -120,6 +124,13 @@ pub enum Event {
         revision: u64,
         /// 返回结果。
         result: Result<Response, RequestError>,
+    },
+    /// 服务器请求应用文本修改。
+    ApplyEdit {
+        /// 必须在回应中使用的协议标识。
+        id: crate::ServerRequestId,
+        /// 已解码的工作区编辑。
+        edit: crate::WorkspaceEdit,
     },
     /// 连接已结束。
     Stopped {
@@ -281,6 +292,11 @@ impl Client {
         }
     }
 
+    /// 向服务器报告工作区修改的处理结果。
+    pub fn reply_edit(&self, id: crate::ServerRequestId, result: Result<(), String>) {
+        let _ = self.send.send(Input::EditReply(id, result));
+    }
+
     /// 发起关闭握手。服务器在时限内没有退出时，后台线程会终止进程。
     pub fn shutdown(&self) {
         let mut state = lock(&self.shared.state);
@@ -313,6 +329,8 @@ enum ResponseKind {
     Completion,
     /// 补全候选详情。
     Resolved,
+    /// 其他交互查询的响应。
+    Interactive(crate::protocol::InteractiveKind),
 }
 
 impl Request {
@@ -324,6 +342,7 @@ impl Request {
             Self::References { .. } => ResponseKind::References,
             Self::Completion { .. } => ResponseKind::Completion,
             Self::Resolve(_) => ResponseKind::Resolved,
+            Self::Interactive(request) => ResponseKind::Interactive(request.kind()),
         }
     }
 }
@@ -493,6 +512,8 @@ enum Input {
     ShutdownReply(Result<(), String>),
     /// 要发回服务器的请求响应，已编码为 JSON。
     Reply(String),
+    /// 待编码的工作区编辑应答。
+    EditReply(crate::ServerRequestId, Result<(), String>),
     /// 读取结束或收集线程发现连接无法继续。
     Closed(io::Result<()>),
 }

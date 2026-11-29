@@ -51,6 +51,23 @@ impl<'a> Value<'a> {
         }))
     }
 
+    /// 依次返回对象中字段名与字段值的原文。
+    pub fn object(self) -> Option<impl Iterator<Item = (Self, Self)> + 'a> {
+        let mut rest = self.0.strip_prefix('{')?;
+        Some(std::iter::from_fn(move || {
+            let key = take(&mut rest, 0)?;
+            rest = rest
+                .trim_start_matches([' ', '\t', '\r', '\n'])
+                .strip_prefix(':')?;
+            let value = take(&mut rest, 0)?;
+            rest = rest
+                .trim_start_matches([' ', '\t', '\r', '\n'])
+                .strip_prefix(',')
+                .unwrap_or("");
+            Some((key, value))
+        }))
+    }
+
     /// 解出字符串内容。无转义时借用原文字节，有转义时分配字符串。
     pub fn string(self) -> Option<Cow<'a, str>> {
         let body = self.0.strip_prefix('"')?.strip_suffix('"')?;

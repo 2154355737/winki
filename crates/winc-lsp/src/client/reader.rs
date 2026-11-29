@@ -37,7 +37,20 @@ pub(super) fn run(
             let params = value.field("params").unwrap_or(Value("null"));
             if let Some(id) = id {
                 if id.0.starts_with('"') || id.number::<i32>().is_some() {
-                    let _ = send.send(Input::Reply(answer(id, &method, params, folder)));
+                    if method == "workspace/applyEdit" {
+                        let id = crate::ServerRequestId(id.0.to_owned());
+                        if let Some(edit) = params.field("edit").and_then(protocol::workspace_edit)
+                        {
+                            shared.push(Event::ApplyEdit { id, edit });
+                        } else {
+                            let _ = send.send(Input::EditReply(
+                                id,
+                                Err("Invalid workspace edit".to_owned()),
+                            ));
+                        }
+                    } else {
+                        let _ = send.send(Input::Reply(answer(id, &method, params, folder)));
+                    }
                 }
             } else {
                 let event = match method.as_ref() {
@@ -121,6 +134,9 @@ fn decode(value: Value<'_>, kind: ResponseKind, resolve: bool) -> Option<Respons
             )?))
         }
         ResponseKind::Completion => Response::Completion(Some(protocol::completion(value, None)?)),
+        ResponseKind::Interactive(kind) => {
+            Response::Interactive(protocol::interactive_response(value, kind)?)
+        }
         ResponseKind::Resolved => {
             Response::Resolved(Box::new(protocol::completion_item(value, None)?))
         }
