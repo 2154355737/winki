@@ -337,6 +337,42 @@ fn lsp_project_preferences_survive_state_serialization() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 验证启用提示的按钮分列两侧，且状态栏可以随时重新弹出提示。
+#[test]
+fn lsp_offer_reopens_from_the_status_bar() {
+    let (mut app, dir, key, _) = server_app("lsp-reoffer", false);
+    let offered = |app: &App| {
+        app.notices
+            .cards()
+            .iter()
+            .filter(|notice| {
+                matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
+            })
+            .count()
+    };
+    let root = dir.clone();
+    app.update_state(move |state| state.lsp_ignored.push(root));
+    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
+    assert_eq!(offered(&app), 0);
+
+    app.open_status_menu(crate::app::StatusItem::Lsp);
+    assert_eq!(offered(&app), 1);
+    assert_eq!(
+        app.notices.top().unwrap().text.lines().nth(1),
+        Some("lsp-reoffer")
+    );
+    app.open_status_menu(crate::app::StatusItem::Lsp);
+    assert_eq!(offered(&app), 1);
+
+    paint(&mut app);
+    let hit = app.hits.notices.last().unwrap();
+    let (later, enable) = (hit.close.unwrap(), hit.button.unwrap());
+    assert!(later.x - hit.card.x < hit.card.right() - later.right());
+    assert!(hit.card.right() - enable.right() < enable.x - hit.card.x);
+    assert_eq!(later.y, enable.y);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 截取项目启用提示和语言服务器设置区。
 #[test]
 #[ignore = "截图，手动运行"]

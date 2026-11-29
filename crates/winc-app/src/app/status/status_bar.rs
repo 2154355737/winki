@@ -93,6 +93,13 @@ impl App {
             self.click_update();
             return;
         }
+        // 服务器尚未启动时，点击重新弹出启用提示，其他状态弹出服务器菜单。
+        if item == StatusItem::Lsp
+            && let Some(id) = self.editor.active().map(|d| d.id)
+            && self.reoffer_lsp(id)
+        {
+            return;
+        }
         let Some(&(rect, _)) = self.hits.status.iter().find(|&&(_, i)| i == item) else {
             return;
         };

@@ -90,10 +90,51 @@ impl App {
         }
     }
 
+    /// 点击状态栏时，为尚未启动服务器的文档重新给出启用提示。
+    ///
+    /// 不受本次会话已询问和本项目不再询问的限制。提示已在显示时不重复添加。没有可启动的服务器时
+    /// 返回 `false`，由调用方改为弹出状态菜单。
+    pub(in crate::app) fn reoffer_lsp(&mut self, id: DocumentId) -> bool {
+        let Some(probe) = self.lsp.probes.get(&id) else {
+            return false;
+        };
+        let Ok(key) = probe.server.clone() else {
+            return false;
+        };
+        let language = probe.language;
+        if self.lsp.servers.contains_key(&key) {
+            return false;
+        }
+        let showing = self.notices.cards().iter().any(
+            |notice| matches!(&notice.action, Some(NoticeAction::EnableLsp(offered)) if *offered == key),
+        );
+        if showing {
+            return true;
+        }
+        self.lsp.requested = Some(key.clone());
+        if let Some(&bytes) = self.state.lsp_memory.get(&key.record()) {
+            self.post_lsp_offer(key, Some(bytes));
+        } else if let Some(proxy) = self.link.proxy.clone() {
+            winc_editor::background::spawn(move || {
+                let bytes = estimate(&key, language);
+                let _ =
+                    proxy.send_event(UserEvent::LspTask(Box::new(Background::Offer(key, bytes))));
+            });
+        } else {
+            let bytes = estimate(&key, language);
+            self.post_lsp_offer(key, bytes);
+        }
+        true
+    }
+
     /// 使用提示栈的计时和淡出，给出启用服务器的选择。
     pub(super) fn post_lsp_offer(&mut self, key: ServerKey, bytes: Option<u64>) {
+        let requested = self.lsp.requested.as_ref() == Some(&key);
+        if requested {
+            self.lsp.requested = None;
+        }
         if self.lsp.servers.contains_key(&key)
-            || self.state.lsp_ignored.contains(&key.root)
+            || (!requested && self.state.lsp_ignored.contains(&key.root))
             || !self
                 .editor
                 .documents

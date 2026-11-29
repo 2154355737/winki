@@ -139,6 +139,8 @@ pub(crate) struct Manager {
     semantic: semantic::Semantic,
     /// 供符号列表、大纲与粘滞滚动共用的缓存。
     symbols: symbols::Symbols,
+    /// 用户从状态栏要求显示启用提示的服务器，提示不受本项目不再询问的限制。
+    requested: Option<ServerKey>,
 }
 
 impl Manager {
