@@ -146,9 +146,9 @@ fn a_drop_that_would_change_the_block_structure_is_refused() {
     let x = grab_block(&mut app, 2);
     let top = app.preview.markdown.block_top(1).unwrap();
     app.on_mouse_move(x, top + 1.0);
-    // 拖动中照常显示插入线，松手时才核对。
+    // 拖动中同样显示插入位置框，松手时才核对。
     let session = app.preview.markdown.drag.session.as_ref().unwrap();
-    assert!(session.indicator.is_some());
+    assert!(session.effective);
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert_eq!(doc_text(&app), text);
@@ -243,12 +243,12 @@ fn front_matter_stays_at_the_top() {
     );
     assert!(element_movable(&app, Element::Block(1)));
 
-    // 拖到 front matter 上：不显示插入线，松手后原文不变。
+    // 拖到 front matter 上：不显示插入位置框，松手后原文不变。
     let x = grab_block(&mut app, 2);
     let top = app.preview.markdown.block_top(0).unwrap();
     app.on_mouse_move(x, top + 1.0);
     let session = app.preview.markdown.drag.session.as_ref().unwrap();
-    assert!(session.indicator.is_none());
+    assert!(!session.effective);
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert_eq!(doc_text(&app), text);
@@ -276,7 +276,7 @@ fn a_collapsed_section_is_neither_dragged_nor_dropped_into() {
     let top = app.preview.markdown.block_top(2).unwrap();
     app.on_mouse_move(x, top + 1.0);
     let session = app.preview.markdown.drag.session.as_ref().unwrap();
-    assert!(session.indicator.is_none());
+    assert!(!session.effective);
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert_eq!(doc_text(&app), text);
