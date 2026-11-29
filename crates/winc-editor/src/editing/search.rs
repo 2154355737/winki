@@ -1,7 +1,7 @@
 //! 文件内查找与替换：纯文本或正则，可选区分大小写、全字匹配。
 //!
-//! 单行搜索按时间片推进，跨行计数一次完成。保存按位置排序的匹配窗口，同时累计总数并记录检查点，
-//! 供跳转时按时间片重新填充窗口。
+//! 单行和跨行搜索都按时间片推进。保存按位置排序的匹配窗口，同时累计总数并记录检查点，供跳转时
+//! 按时间片重新填充窗口。
 
 pub(crate) use winc_search::{Matcher, Options, Pattern, count_chars, joined, unescape};
 
@@ -532,7 +532,8 @@ impl Search {
         self.resume = paused;
     }
 
-    /// 在连接文本中一次完成计数，重新填充窗口时只从检查点继续。
+    /// 在连接文本中按时间片计数，重新填充窗口时从检查点继续。暂停期间保留连接文本，下一片
+    /// 从断点继续，不重新连接。
     fn scan_joined(&mut self, text: &impl Lines, from: Resume) {
         let matcher = self.matcher.as_ref().unwrap();
         let joined = self.joined_text.take().unwrap_or_else(|| {
@@ -578,21 +579,27 @@ impl Search {
             } else {
                 self.total += 1;
             }
-            if self.refilling && budget.expired(e) {
+            if budget.expired(e) {
                 paused_at = Some(e);
                 return ControlFlow::Break(());
             }
             ControlFlow::Continue(())
         });
-        self.resume = paused_at.map(|byte| Resume {
-            cursor,
-            byte,
-            ..from
+        self.resume = paused_at.map(|byte| {
+            let (line, _, pos) = self
+                .joined_cursor
+                .position(&joined.text, &joined.starts, byte);
+            Resume {
+                line,
+                pos,
+                cursor,
+                byte,
+            }
         });
         if matcher.take_gave_up() && !self.refilling {
             self.gave_up = Some(0);
         }
-        if self.exceeds_match_limit() {
+        if self.resume.is_some() || self.exceeds_match_limit() {
             self.joined_text = Some(joined);
         }
     }
