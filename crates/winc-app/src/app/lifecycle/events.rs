@@ -820,15 +820,17 @@ impl App {
         earliest(&mut wake, self.poll_browse(now));
         earliest(&mut wake, self.poll_search_dialog(now));
 
-        // 光标闪烁的定时唤醒需要同时满足：窗口有焦点且可见、焦点位于可输入位置、当前文档可以编辑文
-        // 字（或光标在差异里）、没有进行中的输入法组字；图片预览和无法打开的文件不显示光标。离上次
-        // 输入超过 `BLINK_STOP` 后光标停在亮着的状态；Vim 的普通与可视模式块状光标仍然闪烁。
+        // 开启闪烁时才定时唤醒，并要求窗口有焦点且可见、焦点位于可输入位置、当前文档可以编辑文字
+        // （或光标在差异里）、没有进行中的输入法组字；图片预览和无法打开的文件不显示光标。关闭闪烁
+        // 或离上次输入超过 `BLINK_STOP` 后光标保持亮起；Vim 的普通与可视模式块状光标同样闪烁。
         let typing = self.takes_text() || self.vim_caret().is_some();
 
         // 终端光标由程序或设置指定为不闪烁时一直亮着，不安排唤醒。
         let steady = self.focus == Focus::Terminal
             && (self.terminal.tab()).is_some_and(|tab| !self.terminal_cursor(tab.cursor).1);
-        let blinking = !steady && now.duration_since(self.blink.epoch) < BLINK_STOP;
+        let blinking = self.config.cursor_blinking != Some(false)
+            && !steady
+            && now.duration_since(self.blink.epoch) < BLINK_STOP;
 
         if !self.window.focused {
             // 窗口没有焦点时不显示光标（终端的光标改为绘制空心框），

@@ -326,6 +326,7 @@ const EDITOR: &[Field] = &[
         },
     },
     cursor_style_field!(cursor_style),
+    bool_field!("cursorBlinking", cursor_blinking),
     bool_field!("diffInline", diff_inline),
     bool_field!("diffCollapseUnchanged", diff_collapse_unchanged),
     bool_field!("lineNumbers", line_numbers),

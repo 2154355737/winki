@@ -66,7 +66,7 @@ fn gutter_marks_show_changes_and_revert_them() {
     paint(&mut app);
     let l = app.layout;
     let y = l.text.y + 5.5 * app.fonts.line_height;
-    let x = crate::app::mark_x(l.gutter) + 1.0;
+    let x = crate::app::mark_x(l.gutter, true) + 1.0;
     assert_eq!(app.hover_at(x, y), Hover::ChangeMark(0));
     click(&mut app, (x, y));
     assert!(app.git.changes.popup.is_some());
@@ -112,6 +112,62 @@ fn gutter_marks_show_changes_and_revert_them() {
     assert!(app.run_action(Action::GitRevertChange));
     paint(&mut app);
     assert_eq!(app.git.changes.hunks(id).len(), 2);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn narrow_gutter_marks_are_drawn_and_clickable_with_or_without_blame() {
+    let Some((mut app, root)) = git_app("git-narrow-gutter", true) else {
+        return;
+    };
+    app.open_path(&root.join("src/main.rs"));
+    assert!(app.run_action(Action::ToggleLineNumbers));
+    app.select(0, 0);
+
+    for blame in [false, true] {
+        if blame {
+            assert!(app.run_action(Action::GitBlame));
+        }
+        paint(&mut app);
+        let blame_w = app.blame_width();
+        assert_eq!(blame_w > 0.0, blame);
+        let l = app.layout;
+        assert_eq!(l.gutter.w, blame_w + crate::theme::GUTTER_MARK_STRIP);
+        let strip_left = l.gutter.x + blame_w;
+        assert_eq!(crate::app::mark_x(l.gutter, false), strip_left + 1.0);
+        let x = strip_left + 2.0;
+        let y = l.text.y + 5.5 * app.fonts.line_height;
+        assert!(near(pixel(&app, (x, y)), app.palette.diff_modified.mark));
+        assert_eq!(app.change_mark_at(x, y), Some(0));
+        let code_x = l.text.x + app.text_pad();
+        assert_eq!(app.hover_at(code_x - 0.5, y), Hover::ChangeMark(0));
+        assert_eq!(app.change_mark_at(code_x, y), None);
+        click(&mut app, (x, y));
+        paint(&mut app);
+        assert!(near(
+            pixel(&app, (l.gutter.right() - 0.5, y)),
+            app.palette.diff_modified.mark
+        ));
+        let card = app.hits.changes_card.unwrap();
+        let sign = (
+            (strip_left + code_x) / 2.0,
+            card.bottom() + 1.0 - app.fonts.line_height / 2.0,
+        );
+        assert!(card.contains(sign.0, sign.1));
+        assert!(near(pixel(&app, sign), app.palette.diff_deleted.mark));
+        app.git.changes.popup = None;
+        app.editor.active_mut().unwrap().scroll_line = 48.0;
+        let deleted_y = l.text.y + 2.0 * app.fonts.line_height;
+        app.on_mouse_move(x, deleted_y);
+        paint(&mut app);
+        let tip_x = l.gutter.right() + 0.5;
+        assert_eq!(app.change_mark_at(tip_x, deleted_y), Some(1));
+        assert!(near(
+            pixel(&app, (tip_x, deleted_y)),
+            app.palette.diff_deleted.mark
+        ));
+        app.editor.active_mut().unwrap().scroll_line = 0.0;
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -215,7 +271,7 @@ fn shoot_gutter_marks() {
         let l = app.layout;
         let lh = app.fonts.line_height;
         let y = l.text.y + 12.5 * lh;
-        click(&mut app, (crate::app::mark_x(l.gutter) + 1.0, y));
+        click(&mut app, (crate::app::mark_x(l.gutter, true) + 1.0, y));
         paint(&mut app);
         let card = app.hits.changes_card.expect("卡片打开了");
         assert_eq!(card.y - 1.0, l.text.y + 13.0 * lh);

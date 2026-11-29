@@ -27,6 +27,8 @@ use crate::app::git::merge::MergeTarget;
 /// `index` 超出 `documents` 的范围时 panic。
 pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     let layout = app.layout;
+    let pad = app.text_pad();
+    let line_numbers = app.line_numbers_shown();
 
     // 折叠或展开动画进行中，按展开后的位置与高度绘制：临时替换为该状态的折叠与滚动位置，
     // 绘制后恢复。
@@ -58,7 +60,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     // CSV 按列对齐时需要每一列的起始位置。
     let tab_width = doc.tab_width(app.editor.tab_width);
     let columns = doc.columns(tab_width);
-    let origin_x = layout.text.x + TEXT_PAD - doc.scroll_x;
+    let origin_x = layout.text.x + pad - doc.scroll_x;
     let span = (origin_x, layout.text.right(), app.metrics.cell);
     let read_cap = line_read_cap(doc, columns.is_some(), span, (layout.text.x, tab_width));
     let mut pending = false;
@@ -76,8 +78,8 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         })
         .collect();
     app.caches.highlight_pending |= pending;
-    // 鼠标在行号栏上时，所有可折叠的行都绘制箭头（已折叠的行始终绘制）。
-    let foldable: Vec<usize> = if app.pointer.hover == Hover::Gutter {
+    // 鼠标在行号栏上时，所有可折叠的行都绘制箭头（已折叠的行始终绘制）；隐藏行号时不画箭头。
+    let foldable: Vec<usize> = if line_numbers && app.pointer.hover == Hover::Gutter {
         let tab_width = doc.tab_width(app.editor.tab_width);
         doc.block_starts(segments.iter().flat_map(|r| r.clone()), tab_width)
     } else {

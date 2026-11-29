@@ -69,6 +69,18 @@ fn search_finds_settings_on_every_page() {
         ]
     );
     assert_eq!(titles, ["编辑器"]);
+
+    search(&mut app, "光标与编辑");
+    assert_eq!(
+        listed(&app).0,
+        [
+            Setting::CursorStyle,
+            Setting::CursorBlinking,
+            Setting::SmoothCaret,
+            Setting::DragAndDrop,
+        ]
+    );
+
     // 页名也参与匹配：搜到的是该页的全部设置项。
     search(&mut app, "markdown");
     let (rows, titles) = listed(&app);
