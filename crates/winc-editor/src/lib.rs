@@ -588,25 +588,26 @@ impl Editor {
 
     /// 关闭第 `index` 个标签并返回其文档；`index` 越界时返回 `None`。
     ///
-    /// 关闭活动标签后，活动标签切换到右侧相邻的标签；右侧没有标签时切换到左侧。文档的书签
+    /// 关闭活动标签后优先返回来源标签；没有来源时切换到右侧相邻的标签，再没有则切换到左侧。文档的书签
     /// 存入 [`Self::bookmarks`]，折叠的块存入 [`Self::folds`]。
     pub fn close(&mut self, index: usize) -> Option<Document> {
         if index >= self.panes.shown {
             return None;
         }
+        let id = self.documents[index].id;
+        let opener = self.panes.take_opener(self.panes.focused, id);
         self.panes.shown -= 1;
         // 其他窗格里还开着：只从前台窗格去掉，文档留着。
-        if self.panes.elsewhere(self.documents[index].id) {
+        let closed = if self.panes.elsewhere(id) {
             let mut document = self.documents.remove(index);
             document.forget_view(self.panes.focused);
             self.documents.push(document);
-            self.after_close(index);
-            return None;
-        }
-
-        let document = self.forget(index);
-        self.after_close(index);
-        Some(document)
+            None
+        } else {
+            Some(self.forget(index))
+        };
+        self.after_close(index, opener);
+        closed
     }
 
     /// 关闭文档 `id`，不管它是哪些窗格的标签。其他窗格因此没有标签时连窗格一起去掉；前台窗格
@@ -644,13 +645,15 @@ impl Editor {
         document
     }
 
-    /// 前台窗格的第 `index` 个标签去掉以后，活动标签换到右侧相邻的，右侧没有时换到左侧。
-    fn after_close(&mut self, index: usize) {
+    /// 前台窗格的第 `index` 个标签去掉以后，仅在关闭活动标签时选择来源或相邻标签。
+    fn after_close(&mut self, index: usize, opener: Option<DocumentId>) {
         let shown = self.panes.shown;
         self.active = match self.active {
             _ if shown == 0 => None,
             Some(active) if active > index => Some(active - 1),
-            Some(active) if active == index => Some(index.min(shown - 1)),
+            Some(active) if active == index => opener
+                .and_then(|id| self.tabs().iter().position(|d| d.id == id))
+                .or(Some(index.min(shown - 1))),
             other => other,
         };
     }

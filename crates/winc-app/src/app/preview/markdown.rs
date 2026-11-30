@@ -886,10 +886,8 @@ impl App {
     /// 目标同为 Markdown 时沿用当前的显示方式（分栏或只看预览）；`其他.md#标题` 在排版完成后
     /// 滚动到该标题。
     fn open_markdown_file(&mut self, path: &Path, url: &str) {
-        let mode = self
-            .editor
-            .active()
-            .map(winc_editor::Document::preview_mode);
+        let source = self.editor.active().map(|d| (d.id, d.preview_mode()));
+        let count = self.editor.documents.len();
         let anchor = url
             .split_once('#')
             .map(|(_, anchor)| anchor.to_owned())
@@ -899,7 +897,7 @@ impl App {
                 return;
             };
             let id = doc.id;
-            if let Some(mode) = mode
+            if let Some((_, mode)) = source
                 && doc.can_preview()
                 && doc.preview_mode() == PreviewMode::Source
             {
@@ -911,6 +909,12 @@ impl App {
                 None => {}
             }
         });
+        // 标签立即出现；不等待读取完成，避免快速关闭时丢失来源。
+        if self.editor.documents.len() > count
+            && let Some((id, _)) = source
+        {
+            self.editor.set_tab_opener(id);
+        }
     }
 
     /// 键盘焦点在预览上时（只看预览，或分栏时点击了预览）按键滚动预览，返回是否处理了该键。
