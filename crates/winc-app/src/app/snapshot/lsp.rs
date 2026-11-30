@@ -260,6 +260,62 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 验证问题导航双向跳过提示诊断，在文档边界循环，且仅有提示时不移动光标。
+#[test]
+fn lsp_problem_navigation_skips_hints_in_both_directions() {
+    use crate::keymap::KeyCode;
+    use winc_lsp::{Diagnostic, Position, PositionEncoding, Range, Severity, SyncKind};
+
+    use_vscode_keys();
+    let dir = sample_folder("lsp-navigation-hints");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    let doc = app.editor.active_mut().unwrap();
+    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::None)
+        .unwrap();
+    let mut diagnostics: Vec<_> = [
+        Severity::Hint,
+        Severity::Error,
+        Severity::Hint,
+        Severity::Information,
+        Severity::Hint,
+        Severity::Warning,
+        Severity::Hint,
+    ]
+    .into_iter()
+    .zip(1..)
+    .map(|(severity, character)| Diagnostic {
+        range: Range {
+            start: Position { line: 0, character },
+            end: Position {
+                line: 0,
+                character: character + 1,
+            },
+        },
+        severity: Some(severity),
+        message: character.to_string(),
+        source: None,
+        code: None,
+    })
+    .collect();
+    assert!(doc.set_lsp_diagnostics(doc.revision, diagnostics.clone()));
+
+    for (mods, offsets) in [(&[][..], [2, 4, 6, 2]), (&["shift"][..], [6, 4, 2, 6])] {
+        for offset in offsets {
+            assert!(editor::navigation::press(&mut app, mods, KeyCode::F(8)));
+            assert_eq!(app.editor.active().unwrap().selection.head, offset);
+        }
+    }
+
+    diagnostics.retain(|item| item.severity == Some(Severity::Hint));
+    let doc = app.editor.active_mut().unwrap();
+    assert!(doc.set_lsp_diagnostics(doc.revision, diagnostics));
+    for mods in [&[][..], &["shift"][..]] {
+        assert!(editor::navigation::press(&mut app, mods, KeyCode::F(8)));
+        assert_eq!(app.editor.active().unwrap().selection.head, 6);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 验证诊断提示在跳转、滚动、点击、输入法组字或离开下划线时立即关闭。
 #[test]
 fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
