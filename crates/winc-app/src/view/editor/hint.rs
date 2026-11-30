@@ -7,8 +7,10 @@ use cpui_render::{Font, Stroke};
 
 use super::*;
 
-/// 气泡的高度（逻辑像素）。
+/// 单行气泡的高度（逻辑像素）。
 const HEIGHT: f32 = 34.0;
+/// 多行气泡中每行文字的高度（逻辑像素）。
+const LINE_HEIGHT: f32 = 20.0;
 /// 文字左右的留白（逻辑像素）。
 const PAD: f32 = 14.0;
 /// 小三角的高度（逻辑像素），底边宽为它的两倍。
@@ -17,6 +19,24 @@ const POINTER: f32 = 6.0;
 const GAP: f32 = 2.0;
 /// 出现时滑动的距离（逻辑像素）。
 const SLIDE: f32 = 3.0;
+
+/// 将提示文字按换行切分并按宽度 `room`（逻辑像素）折行，保留每一行的原有换行位置。
+pub(in crate::view) fn hint_lines(
+    text: &str,
+    room: f32,
+    mut measure: impl FnMut(&str) -> f32,
+) -> Vec<&str> {
+    let trimmed = text.trim_end_matches(['\r', '\n']);
+    let mut lines = Vec::new();
+    for part in trimmed.split('\n') {
+        let part = part.trim_end_matches('\r');
+        lines.extend(crate::layout::wrap_text(part, room, &mut measure));
+    }
+    if lines.is_empty() {
+        lines.push("");
+    }
+    lines
+}
 
 /// 绘制名字旁的提示气泡；没有气泡、它挂的文档不是当前文档，或名字不在屏幕上（包括编辑区被
 /// 铺满的终端面板遮住）时不绘制。
@@ -40,12 +60,26 @@ pub(in crate::view) fn draw_name_hint(app: &App, frame: &mut Frame<'_>) {
     };
 
     let p = &*app.palette;
-    let w = frame.measure(Font::ui(app.fonts.ui), &hint.text) + 2.0 * PAD;
+    let font = Font::ui(app.fonts.ui);
+    let max_w = TOOLTIP_MAX_WIDTH.min((editor.w - SCROLLBAR_HIT - 16.0).max(2.0 * PAD + 1.0));
+    let room = (max_w - 2.0 * PAD).max(1.0);
+    let mut lines = hint_lines(&hint.text, room, |piece| frame.measure(font, piece));
+    let pad_y = (HEIGHT - LINE_HEIGHT) / 2.0;
+    let max_lines = (((editor.h / 2.0) - 2.0 * pad_y) / LINE_HEIGHT)
+        .floor()
+        .max(1.0) as usize;
+    lines.truncate(max_lines);
+    let text_w = lines
+        .iter()
+        .map(|line| frame.measure(font, line))
+        .fold(0.0, f32::max);
+    let w = (text_w + 2.0 * PAD).min(max_w);
+    let h = HEIGHT + LINE_HEIGHT * lines.len().saturating_sub(1) as f32;
     let right = editor.right() - SCROLLBAR_HIT - 8.0;
     let x = (name_x - 20.0).min(right - w).max(editor.x + 8.0).round();
-    let above = top - GAP - POINTER - HEIGHT >= editor.y + 4.0;
+    let above = top - GAP - POINTER - h >= editor.y + 4.0;
     let y = if above {
-        top - GAP - POINTER - HEIGHT
+        top - GAP - POINTER - h
     } else {
         top + line_h + GAP + POINTER
     };
@@ -63,7 +97,7 @@ pub(in crate::view) fn draw_name_hint(app: &App, frame: &mut Frame<'_>) {
         (None, None) => (1.0, 0.0),
     };
     let toward_name = if above { 1.0 } else { -1.0 };
-    let card = Rect::new(x, (y + toward_name * SLIDE * away).round(), w, HEIGHT);
+    let card = Rect::new(x, (y + toward_name * SLIDE * away).round(), w, h);
     let tip_x = (name_x + 6.0)
         .clamp(card.x + 16.0, (card.right() - 16.0).max(card.x + 16.0))
         .round();
@@ -71,7 +105,15 @@ pub(in crate::view) fn draw_name_hint(app: &App, frame: &mut Frame<'_>) {
     frame.with_opacity(opacity, |frame| {
         draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
         draw_pointer(frame, p, card, tip_x, above);
-        ui_text(frame, app, card.x + PAD, card, &hint.text, p.text, card);
+        for (i, line) in lines.iter().enumerate() {
+            let row = Rect::new(
+                card.x,
+                card.y + pad_y + LINE_HEIGHT * i as f32,
+                card.w,
+                LINE_HEIGHT,
+            );
+            ui_text(frame, app, card.x + PAD, row, line, p.text, card);
+        }
     });
 }
 
