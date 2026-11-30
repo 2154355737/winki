@@ -397,6 +397,7 @@ impl App {
                 self.show_whole_line(line);
             }
             Target::Blame(line) => self.click_blame(line),
+            Target::InlineBlame(line) => self.click_inline_blame(line),
             Target::ChangeMark(_) => {
                 self.click_change_mark(x, y);
             }

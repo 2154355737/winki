@@ -321,6 +321,79 @@ fn the_history_of_selected_lines_lists_only_their_commits() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 悬停在行尾当前行追溯标注上时异步读取完整提交说明并显示详情提示，点击后跳转到日志中的提交。
+/// 仅开启当前行追溯即可生效，未提交的行不显示提示且点击无效果。
+#[test]
+fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
+    let Some((mut app, root)) = git_app("git-inline-blame-hover", false) else {
+        return;
+    };
+    let who = ("Alice Chen", "alice@example.com");
+    let body = "改用全网卡地址监听\n\n方便容器环境直接转发请求";
+    dated_commit(
+        &root,
+        "src/server.rs",
+        "fn main() {\n    let addr = \"0.0.0.0:8080\";\n}\n",
+        body,
+        who,
+        1,
+    );
+    app.git_refresh();
+    app.open_path(&root.join("src/server.rs"));
+    paint(&mut app);
+    assert_eq!(app.blame_width(), 0.0);
+
+    let line_start = app.editor.active().unwrap().text().line_start(1);
+    app.select(line_start, line_start);
+    paint(&mut app);
+    let (rect, hit_line) = app.hits.inline_blame.expect("行尾追溯标注已记录命中区");
+    assert_eq!(hit_line, 1);
+
+    let cx = rect.x + rect.w / 2.0;
+    let cy = rect.y + rect.h / 2.0;
+    assert_eq!(app.hover_at(cx, cy), Hover::InlineBlame(1));
+    app.on_mouse_move(cx, cy);
+    assert_eq!(app.pointer.cursor_icon, winit::window::CursorIcon::Pointer);
+    paint(&mut app);
+
+    let commit = app.blame_commit(1).expect("该行有提交");
+    let (_, tip) = app.inline_blame_tip(1).expect("悬停提示可用");
+    assert!(tip.contains("改用全网卡地址监听"), "{tip}");
+    assert!(tip.contains("方便容器环境直接转发请求"), "{tip}");
+    assert!(tip.contains("Alice Chen"), "{tip}");
+    assert!(tip.contains(&commit.oid), "{tip}");
+    assert_eq!(commit.oid.len(), 40);
+    let abs = crate::app::git::log::local_text(commit.time, commit.offset);
+    assert!(tip.contains(&abs), "{tip}");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let rel = crate::app::git::blame::blame_time(&commit, now);
+    assert!(tip.contains(&rel), "{tip}");
+
+    // 点击标注跳转到日志并选中该提交。
+    click(&mut app, (cx, cy));
+    assert!(app.log_active());
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
+
+    // 回到文件并编辑为未提交的行：不显示提示，点击不做处理。
+    app.open_path(&root.join("src/server.rs"));
+    let pos = app.editor.active().unwrap().text().line_start(1);
+    app.select(pos, pos);
+    app.run(winc_editor::Command::Insert("// 未提交\n".into()));
+    paint(&mut app);
+    let pos = app.editor.active().unwrap().text().line_start(1);
+    app.select(pos, pos);
+    paint(&mut app);
+    assert_eq!(app.hits.inline_blame, None);
+    assert_eq!(app.inline_blame_tip(1), None);
+    app.click_inline_blame(1);
+    assert!(!app.log_active());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 截图：逐行追溯（`blame-light`、`blame-dark`）。
 #[test]
 #[ignore]

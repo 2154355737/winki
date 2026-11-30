@@ -326,6 +326,7 @@ impl App {
             Target::HttpRun(line) => Hover::HttpRun(line),
             Target::LongLine(line) => Hover::LongLine(line),
             Target::Blame(line) => Hover::Blame(line),
+            Target::InlineBlame(line) => Hover::InlineBlame(line),
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
             Target::Gutter => Hover::Gutter,
             Target::TerminalDivider => Hover::TerminalDivider,
@@ -647,6 +648,11 @@ impl App {
         }
         if let Some(line) = hit(&self.hits.long_lines, x, y) {
             return Target::LongLine(line);
+        }
+        if let Some((rect, line)) = self.hits.inline_blame
+            && rect.contains(x, y)
+        {
+            return Target::InlineBlame(line);
         }
         if let Some(line) = self.latex_problem_at(x, y) {
             return Target::LatexProblem(line);
@@ -1199,6 +1205,7 @@ impl App {
         } else if matches!(
             self.pointer.hover,
             Hover::Log(crate::app::git::log::LogTarget::Line(..))
+                | Hover::InlineBlame(_)
                 | Hover::TerminalBlock(_)
                 | Hover::Diff(crate::app::DiffTarget::Sticky(..))
                 | Hover::MarkdownLink(_)
@@ -1337,6 +1344,8 @@ pub(super) enum Target {
     LongLine(usize),
     /// 逐行追溯的标注，参数为行号（从 0 起）。
     Blame(usize),
+    /// 行尾当前行追溯的标注，参数为行号（从 0 起）。
+    InlineBlame(usize),
     /// 行号栏上标出的改动，参数为改动块的序号。
     ChangeMark(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数为请求行的行号（从 0 起）。

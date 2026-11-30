@@ -674,6 +674,8 @@ pub enum Hover {
     Log(git::log::LogTarget),
     /// 逐行追溯栏中的一行，参数为行序号（从 0 起）。
     Blame(usize),
+    /// 行尾当前行追溯标注，参数为行序号（从 0 起）。
+    InlineBlame(usize),
 }
 
 impl Hover {
@@ -756,6 +758,7 @@ impl Hover {
                         | git::log::LogTarget::BranchRow(_)
                 )
                 | Hover::Blame(_)
+                | Hover::InlineBlame(_)
                 | Hover::PickerPart(PickerPart::Pull | PickerPart::Push | PickerPart::Fetch)
                 | Hover::Combined(
                     git::combined::CombinedHit::OpenFile(_)
@@ -1415,6 +1418,9 @@ impl App {
             self.leave_tooltip();
         }
         self.pointer.hover = hover;
+        if let Hover::InlineBlame(line) = hover {
+            self.request_inline_blame_message(line);
+        }
         self.overlays.tooltip.since = hover.has_tooltip().then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
