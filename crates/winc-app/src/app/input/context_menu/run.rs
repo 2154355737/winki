@@ -590,7 +590,7 @@ impl App {
                 MenuCommand::CopyPath => self.copy_paths(&selection, false),
                 MenuCommand::CopyRelativePath => self.copy_paths(&selection, true),
                 MenuCommand::CopyFileName => self.copy_file_names(&selection),
-                MenuCommand::CopyAsPrompt => self.copy_as_prompt(self.tree_selected_files()),
+                MenuCommand::CopyAsPrompt => self.copy_as_prompt(selection),
                 _ => {}
             }
             return;

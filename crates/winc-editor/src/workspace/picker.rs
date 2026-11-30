@@ -16,11 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use winc_backend::remote::Exec;
 use winc_search::Probe;
-use winc_search::host::{self, Listing};
 
 use crate::background;
+use crate::workspace::listing::probe_remote;
 use crate::workspace::tree::{HIDDEN, folder_prefixes, is_listed_file, walker};
 use crate::workspace::watch::Changes;
 

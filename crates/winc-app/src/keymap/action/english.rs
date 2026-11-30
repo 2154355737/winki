@@ -64,6 +64,7 @@ impl Action {
             CopyPath => "Copy Path",
             CopyRelativePath => "Copy Relative Path",
             CopyFileName => "Copy File Name",
+            CopyAsPrompt => "Copy as Prompt",
             CopyReference => "Copy Reference",
             CopyAbsoluteReference => "Copy Absolute Reference",
             RevealInFinder => "Reveal in File Explorer",
