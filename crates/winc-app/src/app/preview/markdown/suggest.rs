@@ -204,7 +204,8 @@ impl App {
             None => {
                 let at = winc_preview::markdown::paragraph::slash(&before)?;
                 self.prose_spot()?;
-                (at + 1, Kind::Command)
+                let mark = before[at..].chars().next()?;
+                (at + mark.len_utf8(), Kind::Command)
             }
         };
         let query = before[start..].to_owned();
