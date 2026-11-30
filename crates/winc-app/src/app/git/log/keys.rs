@@ -16,7 +16,9 @@ impl App {
             return;
         }
         if *key == Key::Named(NamedKey::Tab) && !self.pointer.modifiers.shift_key() {
-            if let Some(&first) = self.log_file_order().first() {
+            if self.state.log_details.unwrap_or(true)
+                && let Some(&first) = self.log_file_order().first()
+            {
                 self.git.log.file = Some(first);
                 self.reveal_log_file(first);
                 self.request_redraw();

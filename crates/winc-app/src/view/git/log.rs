@@ -342,14 +342,26 @@ fn draw_header(
         x = rect.right() + 4.0;
     }
 
-    // 右端为刷新按钮（边长 24 逻辑像素），左边依次是「⋯」和提交数。
+    // 右端依次为详情栏开关、刷新按钮、「⋯」和提交数。
     let size = 24.0;
-    let refresh = Rect::new(
+    let details_toggle = Rect::new(
         header.right() - 10.0 - size,
         header.y + (header.h - size) / 2.0,
         size,
         size,
     );
+    let hovered = app.pointer.hover == Hover::Log(LogTarget::DetailsToggle);
+    let details_on =
+        app.state.log_details.unwrap_or(true) && parts.details.w > 0.0 && parts.details.h > 0.0;
+    draw_button(frame, p, details_toggle, header, hovered, details_on);
+    let ink = if hovered || details_on {
+        p.text
+    } else {
+        p.text_muted
+    };
+    icons::panel(frame, center(details_toggle), !parts.stacked, ink, header);
+    hits.push((details_toggle, LogTarget::DetailsToggle));
+    let refresh = Rect::new(details_toggle.x - 4.0 - size, details_toggle.y, size, size);
     let hovered = app.pointer.hover == Hover::Log(LogTarget::Refresh);
     draw_button(frame, p, refresh, header, hovered, false);
     icons::refresh(frame, center(refresh), p.text_muted, refresh);
@@ -404,7 +416,7 @@ fn draw_header(
 
 /// 标题栏左边各项最远画到的位置：「⋯」按钮左边留 8 逻辑像素（按钮的位置见 `draw_header`）。
 fn header_limit(parts: &LogParts) -> f32 {
-    parts.header.right() - 10.0 - 24.0 - 4.0 - 24.0 - 8.0
+    parts.header_limit()
 }
 
 /// 文件历史标题栏中显示所查看文件的标签：文字和宽度；不是文件历史时为 `None`。
@@ -771,12 +783,19 @@ fn draw_list(
         hits.push((band.intersect(list), LogTarget::Row(i)));
     }
 
-    // 详情在列表下方时，两者之间是一道横线，不能拖动。
-    if parts.stacked {
-        let line = Rect::new(list.x, list.bottom() - 1.0, list.w, 1.0);
-        frame.rect(line, p.separator);
-    } else {
-        draw_divider(app, frame, list, hits);
+    // 详情栏收起时不画分隔线，在列表下方时画一道横线且不可拖动。
+    if parts.details.w > 0.0 && parts.details.h > 0.0 {
+        if parts.stacked {
+            let line = Rect::new(list.x, list.bottom() - 1.0, list.w, 1.0);
+            frame.rect(line, p.separator);
+        } else if app.log_details_shown() >= 1.0 {
+            draw_divider(app, frame, list, hits);
+        } else {
+            frame.rect(
+                Rect::new(list.right() - 1.0, list.y, 1.0, list.h),
+                p.separator,
+            );
+        }
     }
     // 作者一列的左边缘：左右拖动改宽度，悬停、拖动时画一道强调色的竖线。
     if columns.author.is_some() {

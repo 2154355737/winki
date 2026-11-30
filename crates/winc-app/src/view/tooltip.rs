@@ -283,6 +283,15 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
             let label = crate::layout::with_key(tip, Some(Action::GitShowLog));
             Some((commit_hit(target)?, label))
         }
+        Hover::Log(target @ crate::app::git::log::LogTarget::DetailsToggle) => {
+            let rect = app.hits.log.iter().find(|(_, t)| *t == target)?.0;
+            let label = if app.state.log_details.unwrap_or(true) {
+                t!("git-log-hide-details")
+            } else {
+                t!("git-log-show-details")
+            };
+            Some((rect, label.to_owned()))
+        }
         _ => None,
     }
 }

@@ -751,6 +751,7 @@ impl Hover {
                 | Hover::Log(
                     git::log::LogTarget::CopyOid
                         | git::log::LogTarget::Refresh
+                        | git::log::LogTarget::DetailsToggle
                         | git::log::LogTarget::Avatar(_)
                         | git::log::LogTarget::Row(_)
                         | git::log::LogTarget::File(_)

@@ -146,13 +146,20 @@ impl LogParts {
         )
     }
 
+    /// 标题栏左侧控件最远可占用的右边界（逻辑像素）：右端依次排着详情开关、刷新和「⋯」。
+    pub(crate) fn header_limit(&self) -> f32 {
+        self.header.right() - 10.0 - 24.0 - 4.0 - 24.0 - 4.0 - 24.0 - 8.0
+    }
+
     /// 标题栏左侧的提交筛选输入框，在分支面板按钮右边。
     pub(crate) fn search(&self) -> Rect {
         let header = self.header;
         let x = self.branches_button().right() + 6.0;
-        // 标题栏从 `SEARCH_ROOMY` 窄到 `SEARCH_ROOMY - SEARCH_SPAN` 时，输入框按比例变窄。
+        // 标题栏从 `SEARCH_ROOMY` 窄到 `SEARCH_ROOMY - SEARCH_SPAN` 时，输入框按比例变窄，
+        // 窄窗格里不超过右端工具按钮的左边界。
         let t = ((header.w - (SEARCH_ROOMY - SEARCH_SPAN)) / SEARCH_SPAN).clamp(0.0, 1.0);
-        let w = SEARCH_MIN + (SEARCH_MAX - SEARCH_MIN) * t;
+        let room = (self.header_limit() - x).max(0.0);
+        let w = (SEARCH_MIN + (SEARCH_MAX - SEARCH_MIN) * t).min(room);
         Rect::new(x, header.y + 6.0, w.round(), header.h - 12.0)
     }
 }
@@ -165,21 +172,44 @@ impl LogParts {
 /// 最小宽度仍放不下时不显示。
 pub(crate) fn log_parts(
     editor: Rect,
-    details_w: Option<f32>,
+    (details_w, details_shown): (Option<f32>, f32),
     (branches_w, branches): (Option<f32>, f32),
 ) -> LogParts {
     let header = Rect::new(editor.x, editor.y, editor.w, LOG_HEADER);
     let body_h = (editor.h - LOG_HEADER).max(0.0);
     let (min, max) = BRANCHES_RANGE;
+    let details_need = if details_shown > 0.0 {
+        DETAILS_MIN
+    } else {
+        0.0
+    };
     let width =
-        (branches_w.unwrap_or(BRANCHES_W).clamp(min, max)).min(editor.w - LIST_MIN - DETAILS_MIN);
+        (branches_w.unwrap_or(BRANCHES_W).clamp(min, max)).min(editor.w - LIST_MIN - details_need);
     let branches_w = if width >= min { width.round() } else { 0.0 };
     let side = branches_w * branches;
     let branches = Rect::new(editor.x, header.bottom(), side, body_h);
     let editor = Rect::new(editor.x + side, editor.y, editor.w - side, editor.h);
+    // 详情栏收起时列表占满剩余空间。
+    if details_shown <= 0.0 {
+        let stacked = editor.w < LIST_MIN + DETAILS_MIN;
+        let list = Rect::new(editor.x, header.bottom(), editor.w, body_h);
+        let details = if stacked {
+            Rect::new(editor.x, list.bottom(), editor.w, 0.0)
+        } else {
+            Rect::new(list.right(), header.bottom(), 0.0, body_h)
+        };
+        return LogParts {
+            header,
+            branches,
+            branches_w,
+            list,
+            details,
+            stacked,
+        };
+    }
     // 并排放不下最小宽度的列表和详情：详情放到列表下方。
     if editor.w < LIST_MIN + DETAILS_MIN {
-        let details_h = (body_h * STACKED_DETAILS).round();
+        let details_h = ((body_h * STACKED_DETAILS).round() * details_shown).round();
         let list = Rect::new(editor.x, header.bottom(), editor.w, body_h - details_h);
         let details = Rect::new(editor.x, list.bottom(), editor.w, details_h);
         return LogParts {
@@ -198,6 +228,7 @@ pub(crate) fn log_parts(
         None => (editor.w * 0.38).clamp(DETAILS_MIN, DETAILS_MAX),
     }
     .min(max);
+    let details_w = (details_w * details_shown).round();
     let list = Rect::new(editor.x, header.bottom(), editor.w - details_w, body_h);
     let details = Rect::new(list.right(), header.bottom(), details_w, body_h);
     LogParts {
@@ -244,6 +275,8 @@ pub enum LogTarget {
     FilesDir(usize),
     /// 标题栏最左边的按钮：显示、隐藏分支面板。
     BranchesToggle,
+    /// 标题栏最右边的按钮：显示、隐藏提交详情栏。
+    DetailsToggle,
     /// 标题栏右边的「⋯」：选择显示哪几列。
     Columns,
     /// 作者一列的左边缘：左右拖动改宽度，双击恢复默认宽度。
@@ -547,6 +580,8 @@ pub(crate) struct LogState {
     >,
     /// 分支面板打开、关闭的过渡：开始时露出的比例与时钟。
     pub(in crate::app) branches_motion: Option<(f32, crate::app::Clock)>,
+    /// 提交详情栏打开、关闭的过渡：开始时露出的比例与时钟。
+    pub(in crate::app) details_motion: Option<(f32, crate::app::Clock)>,
     /// 显示「正在读取…」的时刻；选中提交的详情（或比较的文件）正在后台读取时设置。
     ///
     /// 详情通常在数十毫秒内返回，立即显示提示再替换为文件列表会产生一次闪烁。
@@ -659,6 +694,7 @@ impl Default for LogState {
             branches_max: 0.0,
             branch_fold: None,
             branches_motion: None,
+            details_motion: None,
             branch_rows: Default::default(),
             pills: Default::default(),
             waiting: None,
@@ -1121,6 +1157,7 @@ impl App {
                 }
             }
             LogTarget::BranchesToggle => self.toggle_log_branches(),
+            LogTarget::DetailsToggle => self.toggle_log_details(),
             // 拖动由 `mouse.rs` 开始处理。
             LogTarget::AuthorEdge => {}
             LogTarget::Columns => {
@@ -1289,7 +1326,7 @@ impl App {
     pub(crate) fn log_parts(&self) -> LogParts {
         log_parts(
             self.log_area(),
-            self.git.log.details_w,
+            (self.git.log.details_w, self.log_details_shown()),
             (self.git.log.branches_w, self.log_branches_shown()),
         )
     }

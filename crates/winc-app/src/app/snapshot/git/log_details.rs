@@ -640,3 +640,52 @@ fn a_long_file_name_in_the_diff_file_panel_shows_in_full_while_hovered() {
     assert_ne!(app.hits.diff[0].1, DiffTarget::File(at));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 日志详情栏可通过标题栏开关按钮折叠和展开，折叠后列表占满空间并记住状态。
+#[test]
+fn log_details_pane_can_collapse_and_remember_state() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = git_app("git-log-details-collapse", false) else {
+        return;
+    };
+    history_repo(&root, 10);
+    app.git_refresh();
+    show_all_log(&mut app);
+    paint(&mut app);
+
+    let before = app.log_parts();
+    assert!(before.details.w > 0.0);
+    assert!(app.hits.log.iter().any(|(_, t)| *t == LogTarget::CopyOid));
+    assert!(
+        app.hits
+            .log
+            .iter()
+            .any(|(_, t)| *t == LogTarget::DetailsToggle)
+    );
+
+    // 折叠详情栏：宽度归零，列表占回宽度，状态记为 false，不再有详情命中区。
+    app.press_log(LogTarget::DetailsToggle);
+    paint(&mut app);
+    let collapsed = app.log_parts();
+    assert_eq!(app.state.log_details, Some(false));
+    assert_eq!(collapsed.details.w, 0.0);
+    assert!(collapsed.list.w > before.list.w);
+    assert!(!app.hits.log.iter().any(|(_, t)| *t == LogTarget::CopyOid));
+    assert!(!app.hits.log.iter().any(|(_, t)| *t == LogTarget::Divider));
+
+    // 窄窗格上下排列时同样收起详情高度。
+    app.run_action(Action::SplitRight);
+    app.run_action(Action::SplitRight);
+    paint(&mut app);
+    let narrow = app.log_parts();
+    assert!(narrow.stacked);
+    assert_eq!(narrow.details.h, 0.0);
+
+    // 再次点击重新展开。
+    app.press_log(LogTarget::DetailsToggle);
+    paint(&mut app);
+    assert_eq!(app.state.log_details, Some(true));
+    assert!(app.log_parts().details.h > 0.0);
+    let _ = std::fs::remove_dir_all(&root);
+}

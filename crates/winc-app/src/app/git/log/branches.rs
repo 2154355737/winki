@@ -174,6 +174,27 @@ impl App {
         self.relayout();
     }
 
+    /// 提交详情栏露出的比例：收起时为 0，展开时为 1，开合动画途中在两者之间。
+    pub(crate) fn log_details_shown(&self) -> f32 {
+        let open = f32::from(u8::from(self.state.log_details.unwrap_or(true)));
+        let motion = self.git.log.details_motion;
+        motion.map_or(open, |(from, clock)| clock.between(from, open))
+    }
+
+    /// 显示或隐藏提交详情栏，与分支面板采用相同的状态记忆和开合动画。
+    pub(super) fn toggle_log_details(&mut self) {
+        let from = self.log_details_shown();
+        let shown = !self.state.log_details.unwrap_or(true);
+        self.update_state(move |state| state.log_details = Some(shown));
+        let clock = self.clock(crate::app::animation::SIDEBAR_ANIMATION);
+        self.git.log.details_motion = clock.map(|clock| (from, clock));
+        if !shown {
+            self.git.log.file = None;
+            self.git.log.text_sel = None;
+        }
+        self.relayout();
+    }
+
     /// 点击分支面板的第 `i` 行：「全部分支」不再按分支筛选；分支、标签只看它的提交，已经在看它
     /// 时改回全部，按住 `⌘` 点时加上或去掉它；组、目录收起或展开（和分支选择器共用）。
     pub(super) fn press_log_branch_row(&mut self, i: usize) {

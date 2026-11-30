@@ -67,6 +67,9 @@ pub(super) fn draw_details(
 ) -> f32 {
     let p = &*app.palette;
     let area = parts.details;
+    if area.w <= 0.0 || area.h <= 0.0 {
+        return area.y;
+    }
     // 内容的上沿（随滚动往上走）：没有内容时返回它，内容高度就是 0。
     let top = area.y - drawn_scroll(view.details_scroll);
     // 列表空着（筛完没有、还在读、出错）：提示在 `draw_list` 里整个标签居中写，这里不画。
@@ -444,7 +447,12 @@ pub(super) fn draw_details_footer(
 ) {
     let p = &*app.palette;
     let area = parts.details;
-    if view.commits.is_empty() || view.compare.is_some() || view.selected.is_none() {
+    if area.w <= 0.0
+        || area.h < 30.0
+        || view.commits.is_empty()
+        || view.compare.is_some()
+        || view.selected.is_none()
+    {
         return;
     }
     let row = Rect::new(area.x, area.bottom() - 30.0, area.w, 30.0);
