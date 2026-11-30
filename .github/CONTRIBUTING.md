@@ -6,8 +6,9 @@ request needs before it can be merged.
 ## Before You Start
 
 - Search the existing issues and pull requests first.
-- For a larger change, such as a new feature, a new module, or a change to the rendering pipeline,
-  open an issue to discuss it before writing code.
+- Every pull request resolves an issue. If there is none yet, open one first; for a larger change,
+  such as a new feature, a new module, or a change to the rendering pipeline, discuss it there
+  before writing code.
 - Report security problems privately as described in [SECURITY.md](SECURITY.md), not in a public
   issue.
 - Read and sign the [Contributor License Agreement](CLA.md). On your first pull request, a bot asks
@@ -118,10 +119,22 @@ your branch.
 
 ## Pull Request Review
 
-A maintainer reviews every pull request. The checks "CI", "Commit messages", and "CLA" must pass
-before a pull request is merged; a pull request into `main` must also pass "Source branch" and
-"Release version". Maintainers may ask for changes, or close a pull request that does not fit the
-project's direction.
+A maintainer reviews every pull request that is ready for review; drafts are not reviewed. The
+checks "CI", "Commit messages", and "CLA" must pass before a pull request is merged; a pull request
+into `main` must also pass "Source branch" and "Release version". Maintainers may ask for changes,
+or close a pull request that does not fit the project's direction.
+
+A pull request becomes a draft when either of these is missing:
+
+- A linked issue: write `Fixes #123` in the description, or link the issue under Development.
+  Without one, the pull request becomes a draft at once.
+- The CLA signatures of all commit authors. If any is still missing 30 minutes after the pull
+  request is opened, it becomes a draft.
+
+Once both are in place, a pull request made a draft this way is marked ready for review again.
+
+A draft, whoever made it one, is closed 7 days after it became a draft or was reopened. Reopen
+it when it is ready; it is closed again if it stays a draft for another 7 days.
 
 ## License
 

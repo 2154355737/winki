@@ -244,6 +244,8 @@ editor-paste-image-markdown-only = 图片只能粘贴到 Markdown 文件或文�
 editor-paste-image-save-failed = 无法保存图片：{ $error }
 editor-paste-clipboard-empty = 剪贴板为空
 editor-paste-clipboard-unavailable = 无法写入系统剪贴板
+editor-copied-image = 已复制图片
+editor-copy-image-failed = 无法复制图片：{ $error }
 editor-paste-copy-name = { $stem } 副本{ $ext }
 editor-paste-copy-name-numbered = { $stem } 副本 { $number }{ $ext }
 

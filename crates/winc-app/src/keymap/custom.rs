@@ -98,7 +98,7 @@ impl Custom {
     /// 返回方案 `preset` 在 `os` 上的绑定表合入改过的键之后的结果，生效范围小的绑定在前。
     ///
     /// 改过的命令在方案中的各生效范围内使用新键；方案中没有该命令时取另一套方案中的范围，
-    /// 都没有时在所有区域生效。范围重叠的同一个键，以及与新键的第一段相同的单键或组合键，
+    /// 都没有时使用该命令的默认范围。范围重叠的同一个键，以及与新键的第一段相同的单键或组合键，
     /// 都从其他命令上去掉；两个改过的命令抢同一个键时，排在后面的命令得到该键。
     pub fn apply(&self, preset: Preset, os: Os) -> Vec<Binding> {
         let base = preset.bindings(os);
@@ -148,7 +148,7 @@ pub fn clashes(a: Keys, b: Keys) -> bool {
 }
 
 /// 返回命令 `action` 的生效范围：取自 `table`，其中没有时取自 `presets` 返回的各方案的表，
-/// 都没有时为所有区域。
+/// 都没有时使用该命令的默认范围。
 fn scopes<'a>(
     action: Action,
     table: &[Binding],
@@ -170,5 +170,5 @@ fn scopes<'a>(
     (presets().iter())
         .map(|table| collect(table))
         .find(|scopes| !scopes.is_empty())
-        .unwrap_or_else(|| vec![When::Global])
+        .unwrap_or_else(|| vec![action.unbound_scope()])
 }

@@ -122,12 +122,15 @@ fn tree_menu_copies_selected_files_as_prompt() {
         "没有可复制的文件时说明原因"
     );
     right_click(&mut app, folder_at);
+    assert!(menu_commands(&app).contains(&(MenuCommand::CopyAsPrompt, true)));
+    app.run_menu_command(MenuCommand::CopyAsPrompt);
     assert!(
-        !menu_commands(&app)
-            .iter()
-            .any(|(c, _)| *c == MenuCommand::CopyAsPrompt)
+        app.clipboard
+            .copied
+            .as_deref()
+            .unwrap()
+            .starts_with("File: src/main.rs\n")
     );
-    app.overlays.context_menu = None;
 
     click_row_with(&mut app, text, ModifiersState::empty());
     click_row_with(&mut app, binary, command_modifiers());
@@ -153,6 +156,88 @@ fn tree_menu_copies_selected_files_as_prompt() {
     assert_eq!(
         app.clipboard.copied.as_deref(),
         Some("File: short.rs\n```rs\n// edited\nfn main() {}\n```\n\n")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn copy_as_prompt_respects_ignore_rules_only_when_expanding_folders() {
+    let dir = sample_folder("tree-copy-prompt-ignore");
+    let selected = dir.join("src");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".gitignore"), "target/\n*.o\n/src/vendor/\n").unwrap();
+    std::fs::create_dir_all(selected.join("vendor/.git")).unwrap();
+    std::fs::write(selected.join("vendor/.gitignore"), "private.rs\n").unwrap();
+    std::fs::write(selected.join("vendor/lib.rs"), "nested repository").unwrap();
+    std::fs::write(
+        selected.join("vendor/private.rs"),
+        "ignored by nested repository",
+    )
+    .unwrap();
+    std::fs::create_dir_all(selected.join("target")).unwrap();
+    let compiled = selected.join("target/compiled.rs");
+    std::fs::write(&compiled, "generated").unwrap();
+    std::fs::write(selected.join("cache.o"), "generated").unwrap();
+
+    let mut app = app_with(&dir, false);
+    paint(&mut app);
+    let folder_at = tree_row_center(&app, row_of(&app, "src"));
+    right_click(&mut app, folder_at);
+    assert!(menu_commands(&app).contains(&(MenuCommand::CopyAsPrompt, true)));
+    app.run_menu_command(MenuCommand::CopyAsPrompt);
+    let copied = app.clipboard.copied.as_deref().unwrap();
+    assert!(copied.contains("File: src/main.rs\n"));
+    assert!(!copied.contains("generated"));
+    assert!(copied.contains("File: src/vendor/lib.rs\n"));
+    assert!(!copied.contains("vendor/private.rs"));
+
+    app.copy_as_prompt(vec![selected, compiled.clone(), compiled]);
+    let copied = app.clipboard.copied.as_deref().unwrap();
+    assert!(copied.contains("File: src/main.rs\n"));
+    assert_eq!(copied.matches("File: src/target/compiled.rs\n").count(), 1);
+    assert!(!copied.contains("cache.o"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_as_prompt_keeps_explicit_file_symlinks() {
+    let dir = sample_folder("tree-copy-prompt-symlink");
+    let file = dir.join("short.rs");
+    let link = dir.join("symlink.rs");
+    std::os::unix::fs::symlink(file, &link).unwrap();
+    std::fs::write(dir.join(".gitignore"), "symlink.rs\n").unwrap();
+
+    let mut app = app_with(&dir, false);
+    app.copy_as_prompt(vec![link]);
+    let copied = app.clipboard.copied.as_deref().unwrap();
+    assert!(copied.starts_with("File: symlink.rs\n"));
+    assert!(copied.contains("fn main()"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn copy_as_prompt_limits_matching_files_without_replacing_clipboard() {
+    let dir = sample_folder("tree-copy-prompt-limits");
+    let selected = dir.join("src");
+    let mut app = app_with(&dir, false);
+    app.set_clipboard("previous".into(), false);
+    for i in 0..=winc_editor::MAX_PROMPT_FILES {
+        std::fs::write(selected.join(format!("{i}.o")), "generated").unwrap();
+    }
+
+    app.copy_as_prompt(vec![selected.clone()]);
+    assert_eq!(app.clipboard.copied.as_deref(), Some("previous"));
+    assert_eq!(app.notices.kind(), Some(NoticeKind::Warning));
+
+    std::fs::write(dir.join(".gitignore"), "*.o\n").unwrap();
+    app.copy_as_prompt(vec![selected]);
+    assert!(
+        app.clipboard
+            .copied
+            .as_deref()
+            .unwrap()
+            .starts_with("File: src/main.rs\n")
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }

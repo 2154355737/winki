@@ -274,6 +274,8 @@ editor-paste-image-markdown-only = Images can only be pasted into Markdown files
 editor-paste-image-save-failed = Couldn’t save the image: { $error }
 editor-paste-clipboard-empty = The clipboard is empty
 editor-paste-clipboard-unavailable = Couldn’t write to the system clipboard
+editor-copied-image = Copied image
+editor-copy-image-failed = Couldn’t copy the image: { $error }
 editor-paste-copy-name = { $stem } copy{ $ext }
 editor-paste-copy-name-numbered = { $stem } copy { $number }{ $ext }
 

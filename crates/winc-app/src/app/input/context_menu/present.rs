@@ -3,6 +3,8 @@
 use winc_editor::git::Ref;
 use winc_i18n::t;
 
+use crate::app::preview::images::is_picture_file;
+
 use super::*;
 
 /// 菜单中一项需要的数据，由 `Prepared` 持有，弹出菜单时借给系统菜单。
@@ -173,6 +175,8 @@ impl App {
                 return self.terminal_right_click();
             }
             MenuTarget::Terminal(id, block)
+        } else if self.picture_context_target(x, y) {
+            MenuTarget::Picture
         } else if self.markdown_context_target(x, y) {
             MenuTarget::Markdown
         } else if self.combined_active() && self.layout.editor.contains(x, y) {
@@ -475,7 +479,8 @@ impl App {
                 });
                 let can_paste = self.can_paste_into_tree();
                 let remote = path.as_deref().is_some_and(winc_backend::is_remote);
-                let mut menu = tree_menu(kind, can_paste, remote);
+                let image = path.as_deref().is_some_and(is_picture_file);
+                let mut menu = tree_menu(kind, can_paste, remote, image);
                 if kind.is_none() {
                     menu.extend(self.folder_items(folder));
                 }
@@ -503,6 +508,7 @@ impl App {
                 }
                 menu
             }
+            MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
             MenuTarget::Editor(id) => 'editor: {
                 let Some(doc) = self.editor.document(*id) else {
                     return;
@@ -561,6 +567,7 @@ impl App {
                 }
                 if picture {
                     menu.push(MenuEntry::Item(MenuCommand::OpenImage, true));
+                    menu.push(MenuEntry::Item(MenuCommand::CopyImage, true));
                 }
                 if image {
                     use crate::app::preview::markdown::resize::PRESETS;
@@ -598,6 +605,7 @@ impl App {
                     menu.extend([
                         MenuEntry::Separator,
                         MenuEntry::Item(MenuCommand::OpenImage, true),
+                        MenuEntry::Item(MenuCommand::CopyImage, true),
                     ]);
                 }
                 // docx、EPUB 的阅读视图由转换得到，阅读标签只有排版后的内容：都没有可以显示的
