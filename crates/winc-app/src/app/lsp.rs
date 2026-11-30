@@ -380,6 +380,7 @@ impl App {
         for id in detached {
             self.forget_lsp_features(id);
         }
+        self.close_lsp_problems();
         self.request_redraw();
     }
 
@@ -600,6 +601,7 @@ impl App {
         // 语言服务器模块关闭后，退出的服务器不再保留记录，重新开启时按新的查找结果给出启用提示。
         let enabled = self.lsp_enabled();
         let mut gone = Vec::new();
+        let mut exited = false;
         let visible: Vec<_> = self
             .editor
             .panes
@@ -681,6 +683,7 @@ impl App {
                 }
             }
             if stopped {
+                exited = true;
                 self.lsp.running -= 1;
                 let start = detached.len();
                 server.exited(&mut self.editor, &mut detached);
@@ -694,6 +697,9 @@ impl App {
         }
         for id in detached {
             self.forget_lsp_features(id);
+        }
+        if exited {
+            self.close_lsp_problems();
         }
         for key in gone {
             self.lsp.servers.remove(&key);

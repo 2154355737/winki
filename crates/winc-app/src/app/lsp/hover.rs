@@ -310,8 +310,11 @@ impl App {
         &self.lsp.tip
     }
 
-    /// 返回指针下第 `index` 个诊断命中范围的位置和提示内容。指针已离开该范围时返回 `None`。
-    pub(crate) fn lsp_diagnostic_tip(&self, index: usize) -> Option<(cpui_render::Rect, String)> {
+    /// 返回指针下第 `index` 个诊断的说明、级别和说明所挂的字符偏移。指针已离开该诊断的命中范围
+    /// 时返回 `None`。
+    ///
+    /// 说明挂在诊断在该行的起点上；跨行的诊断从上一行开始时，挂在该行的行首。
+    pub(crate) fn lsp_diagnostic_tip(&self, index: usize) -> Option<DiagnosticTip<'_>> {
         let (x, y) = self.mouse();
         let hit = self
             .hits
@@ -319,8 +322,13 @@ impl App {
             .get(index)
             .filter(|hit| hit.rect.contains(x, y))?;
         let doc = self.editor.document(hit.doc)?;
-        let (_, diagnostic) = doc.lsp_diagnostics(hit.line..hit.line + 1).nth(hit.nth)?;
-        Some((hit.rect, diagnostic.message.clone()))
+        let (range, diagnostic) = doc.lsp_diagnostics(hit.line..hit.line + 1).nth(hit.nth)?;
+        Some(DiagnosticTip {
+            doc: hit.doc,
+            at: range.start.max(doc.text().line_start(hit.line)),
+            message: &diagnostic.message,
+            severity: diagnostic.severity,
+        })
     }
 
     /// 返回当前版本上可绘制的说明及其位置。
@@ -343,6 +351,18 @@ impl App {
         }
         Some((display, &self.lsp.hover.lines))
     }
+}
+
+/// 指针下的一条诊断：说明卡片所需的内容和位置。
+pub(crate) struct DiagnosticTip<'a> {
+    /// 诊断所在的文档。
+    pub(crate) doc: DocumentId,
+    /// 说明所挂的字符偏移。
+    pub(crate) at: usize,
+    /// 诊断说明。
+    pub(crate) message: &'a str,
+    /// 诊断级别，服务器未标明时为 `None`。
+    pub(crate) severity: Option<winc_lsp::Severity>,
 }
 
 /// 返回指定字符所在的语言名字范围。只读取该字符两侧各 [`NAME_WINDOW`] 个字符。

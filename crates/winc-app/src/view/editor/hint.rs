@@ -1,4 +1,4 @@
-//! 名字旁边的提示气泡：一张小卡片，带一个指向名字的小三角。
+//! 名字旁边的提示气泡：一张小卡片，带一个指向名字的小三角；诊断的说明使用同样的气泡。
 //!
 //! 气泡在名字所在行的上方，上方放不下时在下方；出现时向名字那一侧滑出并淡入，消失时原地淡出，
 //! 与位置浮窗的过渡一致。
@@ -38,54 +38,16 @@ pub(in crate::view) fn hint_lines(
     lines
 }
 
-/// 绘制名字旁的提示气泡；没有气泡、它挂的文档不是当前文档，或名字不在屏幕上（包括编辑区被
-/// 铺满的终端面板遮住）时不绘制。
+/// 绘制名字旁的提示气泡；没有气泡或它挂的文档不是当前文档时不绘制。
 pub(in crate::view) fn draw_name_hint(app: &App, frame: &mut Frame<'_>) {
     let Some(hint) = &app.jumps.name_hint else {
         return;
     };
-    if app.overlay_area() != app.layout.editor {
-        return;
-    }
     if app.editor.active().map(|d| d.id) != Some(hint.doc) {
         return;
     }
-    let editor = app.layout.editor;
-    let line_h = app.fonts.line_height;
-    let Some((name_x, top)) = app
-        .anchor_point(hint.anchor)
-        .filter(|&(_, y)| y >= editor.y && y + line_h <= editor.bottom())
-    else {
-        return;
-    };
-
-    let p = &*app.palette;
-    let font = Font::ui(app.fonts.ui);
-    let max_w = TOOLTIP_MAX_WIDTH.min((editor.w - SCROLLBAR_HIT - 16.0).max(2.0 * PAD + 1.0));
-    let room = (max_w - 2.0 * PAD).max(1.0);
-    let mut lines = hint_lines(&hint.text, room, |piece| frame.measure(font, piece));
-    let pad_y = (HEIGHT - LINE_HEIGHT) / 2.0;
-    let max_lines = (((editor.h / 2.0) - 2.0 * pad_y) / LINE_HEIGHT)
-        .floor()
-        .max(1.0) as usize;
-    lines.truncate(max_lines);
-    let text_w = lines
-        .iter()
-        .map(|line| frame.measure(font, line))
-        .fold(0.0, f32::max);
-    let w = (text_w + 2.0 * PAD).min(max_w);
-    let h = HEIGHT + LINE_HEIGHT * lines.len().saturating_sub(1) as f32;
-    let right = editor.right() - SCROLLBAR_HIT - 8.0;
-    let x = (name_x - 20.0).min(right - w).max(editor.x + 8.0).round();
-    let above = top - GAP - POINTER - h >= editor.y + 4.0;
-    let y = if above {
-        top - GAP - POINTER - h
-    } else {
-        top + line_h + GAP + POINTER
-    };
-
     // 出现：不透明度二次缓出，位置三次缓出；消失：原地淡出，二次缓入。
-    let (opacity, away) = match (hint.fade_in, hint.fade_out) {
+    let motion = match (hint.fade_in, hint.fade_out) {
         (_, Some(out)) => {
             let t = out.linear();
             (1.0 - t * t, 0.0)
@@ -96,6 +58,62 @@ pub(in crate::view) fn draw_name_hint(app: &App, frame: &mut Frame<'_>) {
         }
         (None, None) => (1.0, 0.0),
     };
+    let text = (hint.anchor, hint.text.as_str(), hint.severity);
+    draw_hint_card(app, frame, text, motion);
+}
+
+/// 在当前文档的字符偏移 `anchor` 处绘制一张提示气泡，返回卡片的位置。
+///
+/// 气泡在该位置所在行的上方，上方放不下时在下方，不遮挡这一行。`severity` 不为 `None` 时
+/// 文字前是与行号栏问题圆点同色的圆点。`motion` 是不透明度和出现时尚未滑过的比例（0 到 1）。
+/// 位置不在屏幕上（包括编辑区被铺满的终端面板遮住）时不绘制。
+pub(in crate::view) fn draw_hint_card(
+    app: &App,
+    frame: &mut Frame<'_>,
+    (anchor, text, severity): (usize, &str, Option<winc_lsp::Severity>),
+    (opacity, away): (f32, f32),
+) -> Option<Rect> {
+    if app.overlay_area() != app.layout.editor {
+        return None;
+    }
+    let editor = app.layout.editor;
+    let line_h = app.fonts.line_height;
+    let (name_x, top) = app
+        .anchor_point(anchor)
+        .filter(|&(_, y)| y >= editor.y && y + line_h <= editor.bottom())?;
+
+    let p = &*app.palette;
+    let font = Font::ui(app.fonts.ui);
+    // 圆点与文字之间留出与圆点等宽的间隔，各行文字从同一位置开始。
+    let mark = if severity.is_some() {
+        2.0 * PROBLEM_DOT
+    } else {
+        0.0
+    };
+    let max_w =
+        TOOLTIP_MAX_WIDTH.min((editor.w - SCROLLBAR_HIT - 16.0).max(2.0 * PAD + mark + 1.0));
+    let room = (max_w - 2.0 * PAD - mark).max(1.0);
+    let mut lines = hint_lines(text, room, |piece| frame.measure(font, piece));
+    let pad_y = (HEIGHT - LINE_HEIGHT) / 2.0;
+    let max_lines = (((editor.h / 2.0) - 2.0 * pad_y) / LINE_HEIGHT)
+        .floor()
+        .max(1.0) as usize;
+    lines.truncate(max_lines);
+    let text_w = lines
+        .iter()
+        .map(|line| frame.measure(font, line))
+        .fold(0.0, f32::max);
+    let w = (text_w + 2.0 * PAD + mark).min(max_w);
+    let h = HEIGHT + LINE_HEIGHT * lines.len().saturating_sub(1) as f32;
+    let right = editor.right() - SCROLLBAR_HIT - 8.0;
+    let x = (name_x - 20.0).min(right - w).max(editor.x + 8.0).round();
+    let above = top - GAP - POINTER - h >= editor.y + 4.0;
+    let y = if above {
+        top - GAP - POINTER - h
+    } else {
+        top + line_h + GAP + POINTER
+    };
+
     let toward_name = if above { 1.0 } else { -1.0 };
     let card = Rect::new(x, (y + toward_name * SLIDE * away).round(), w, h);
     let tip_x = (name_x + 6.0)
@@ -112,9 +130,18 @@ pub(in crate::view) fn draw_name_hint(app: &App, frame: &mut Frame<'_>) {
                 card.w,
                 LINE_HEIGHT,
             );
-            ui_text(frame, app, card.x + PAD, row, line, p.text, card);
+            if i == 0
+                && let Some(severity) = severity
+            {
+                let cy = icon_center_y(app, row, app.fonts.ui);
+                let r = PROBLEM_DOT / 2.0;
+                let dot = Rect::new(card.x + PAD, cy - r, PROBLEM_DOT, PROBLEM_DOT);
+                frame.rect_clipped(dot, r, severity_color(p, Some(severity)), card);
+            }
+            ui_text(frame, app, card.x + PAD + mark, row, line, p.text, card);
         }
     });
+    Some(card)
 }
 
 /// 在卡片 `card` 的下边（`down` 为真）或上边绘制一个尖端横坐标为 `tip_x` 的小三角，填充与

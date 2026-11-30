@@ -3,7 +3,8 @@
 use winc_core::Lines;
 use winc_lsp::{Position, PositionEncoding, Severity};
 
-use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTarget};
+use crate::app::input::context_menu::{MenuButton, MenuCommand, MenuEntry, MenuLabel, MenuTarget};
+use crate::app::status::breadcrumb::MENU_TITLE_INSET;
 
 use super::*;
 
@@ -51,8 +52,71 @@ impl App {
         }
     }
 
-    /// 返回当前文档的状态栏文案。
+    /// 返回当前文档的状态栏文案：「名称 · 状态」，尚未确定服务器时名称为「语言服务器」。
+    ///
+    /// 服务器就绪时只有服务器名称，错误和警告的条数由 [`Self::lsp_counts`] 给出，以图标显示；
+    /// 进度的标题和失败的原因见 [`Self::lsp_status_tip`]。
     pub(crate) fn lsp_status(&self) -> Option<String> {
+        Some(match self.lsp_state()? {
+            LspState::Unavailable => t!("lsp-unavailable-short").to_owned(),
+            LspState::Searching => t!("lsp-status-searching").to_owned(),
+            LspState::Missing => t!("lsp-status-missing").to_owned(),
+            LspState::Idle(None) => t!("lsp-idle").to_owned(),
+            LspState::Idle(Some(key)) => t!("lsp-idle-name", server = key.name()),
+            LspState::Failed(key, _) => t!("lsp-failed", server = key.name()),
+            LspState::Stopping(key) => t!("lsp-stopping", server = key.name()),
+            LspState::Progress(key, _, Some(percent)) => t!(
+                "lsp-progress-percent",
+                server = key.name(),
+                percent = percent
+            ),
+            LspState::Progress(key, _, None) => t!("lsp-progress", server = key.name()),
+            LspState::Ready(key, _) => key.name(),
+            LspState::Starting(key) => t!("lsp-starting", server = key.name()),
+        })
+    }
+
+    /// 服务器就绪时返回当前文档的错误和警告条数，其他状态为 `None`。
+    pub(crate) fn lsp_counts(&self) -> Option<(usize, usize)> {
+        match self.lsp_state()? {
+            LspState::Ready(_, counts) => Some(counts),
+            _ => None,
+        }
+    }
+
+    /// 返回状态项的悬停提示：状态栏省略的原因、进度标题、诊断条数和失败原因。
+    pub(crate) fn lsp_status_tip(&self) -> Option<String> {
+        let doc = self.editor.active()?;
+        Some(match self.lsp_state()? {
+            LspState::Unavailable => self.lsp_unavailable(doc).to_owned(),
+            LspState::Missing => match self.lsp.probes.get(&doc.id).map(|p| &p.server) {
+                Some(Err(error)) => error.clone(),
+                _ => t!("lsp-missing").to_owned(),
+            },
+            LspState::Failed(key, error) => {
+                t!("lsp-failed-reason", server = key.name(), error = error)
+            }
+            LspState::Progress(key, title, Some(percent)) => t!(
+                "lsp-progress-title-percent",
+                server = key.name(),
+                title = title,
+                percent = percent
+            ),
+            LspState::Progress(key, title, None) => {
+                t!("lsp-progress-title", server = key.name(), title = title)
+            }
+            LspState::Ready(key, (errors, warnings)) => t!(
+                "lsp-ready",
+                server = key.name(),
+                errors = errors,
+                warnings = warnings
+            ),
+            _ => self.lsp_status()?,
+        })
+    }
+
+    /// 返回当前文档的语言服务器状态；当前文档的语言没有可用的服务器时为 `None`。
+    fn lsp_state(&self) -> Option<LspState<'_>> {
         let doc = self.editor.active()?;
         if !self.lsp_language(doc) {
             return None;
@@ -65,76 +129,34 @@ impl App {
             return None;
         }
         if !doc.supports_lsp() {
-            return Some(t!("lsp-unavailable-short").to_owned());
+            return Some(LspState::Unavailable);
         }
         let Some(key) = self.lsp.key(doc.id) else {
-            return Some(
-                if self.lsp.pending.contains_key(&doc.id) {
-                    t!("lsp-searching")
-                } else if self.lsp.probes.contains_key(&doc.id) {
-                    t!("lsp-missing")
-                } else {
-                    t!("lsp-idle")
-                }
-                .to_owned(),
-            );
-        };
-        let name = key.name();
-        let Some(server) = self.lsp.servers.get(key) else {
-            return Some(t!("lsp-idle").to_owned());
-        };
-        Some(if server.error.is_some() {
-            t!("lsp-failed", server = name)
-        } else if server.client.is_none() {
-            t!("lsp-idle").to_owned()
-        } else if server.stopping {
-            t!("lsp-stopping", server = name)
-        } else if let Some((_, title, percent)) = server.progress.last() {
-            if let Some(percent) = percent {
-                t!(
-                    "lsp-progress-percent",
-                    server = name,
-                    title = title.as_str(),
-                    percent = *percent
-                )
+            return Some(if self.lsp.pending.contains_key(&doc.id) {
+                LspState::Searching
+            } else if self.lsp.probes.contains_key(&doc.id) {
+                LspState::Missing
             } else {
-                t!("lsp-progress", server = name, title = title.as_str())
-            }
+                LspState::Idle(None)
+            });
+        };
+        let Some(server) = self.lsp.servers.get(key) else {
+            return Some(LspState::Idle(Some(key)));
+        };
+        Some(if let Some(error) = &server.error {
+            LspState::Failed(key, error)
+        } else if server.client.is_none() {
+            LspState::Idle(Some(key))
+        } else if server.stopping {
+            LspState::Stopping(key)
+        } else if let Some((_, title, percent)) = server.progress.last() {
+            LspState::Progress(key, title, *percent)
         } else if server.caps.is_some() {
-            let (errors, warnings) = server
-                .documents
-                .get(&doc.id)
-                .map_or((0, 0), |sent| sent.counts);
-            t!(
-                "lsp-ready",
-                server = name,
-                errors = errors,
-                warnings = warnings
-            )
+            let counts = (server.documents.get(&doc.id)).map_or((0, 0), |sent| sent.counts);
+            LspState::Ready(key, counts)
         } else {
-            t!("lsp-starting", server = name)
+            LspState::Starting(key)
         })
-    }
-
-    /// 返回状态栏的完整说明，小状态项可由提示补充原因、服务器和进度。
-    pub(crate) fn lsp_status_tip(&self) -> Option<String> {
-        let doc = self.editor.active()?;
-        if !doc.supports_lsp() {
-            return Some(self.lsp_unavailable(doc).to_owned());
-        }
-        match self.lsp.probes.get(&doc.id).map(|probe| &probe.server) {
-            Some(Err(error)) => Some(error.clone()),
-            Some(Ok(key))
-                if self
-                    .lsp
-                    .servers
-                    .get(key)
-                    .is_none_or(|server| server.client.is_none() && server.error.is_none()) =>
-            {
-                Some(t!("lsp-idle-name", server = key.name()))
-            }
-            _ => self.lsp_status(),
-        }
     }
 
     /// 构造状态栏菜单或编辑区的启停子菜单。
@@ -306,16 +328,30 @@ impl App {
             self.flash(t!("lsp-no-problems"));
             return;
         }
-        let at = self
-            .hits
-            .status
-            .iter()
-            .find(|(_, item)| *item == crate::app::StatusItem::Lsp)
-            .map_or(
-                (self.layout.editor.right(), self.layout.editor.bottom()),
-                |(rect, _)| (rect.right(), rect.y),
-            );
-        self.open_context_menu(MenuTarget::LspProblems, at);
+        // 与状态栏的其他菜单相同：从状态项弹出，菜单项文字与状态项文字左对齐。
+        let item = crate::app::StatusItem::Lsp;
+        match self.hits.status.iter().find(|&&(_, i)| i == item) {
+            Some(&(rect, _)) => self.open_button_menu(
+                MenuButton::Status(item),
+                MenuTarget::LspProblems,
+                (rect.x - MENU_TITLE_INSET, rect.y),
+            ),
+            None => {
+                let at = (self.layout.editor.right(), self.layout.editor.bottom());
+                self.open_context_menu(MenuTarget::LspProblems, at);
+            }
+        }
+    }
+
+    /// 关闭依据服务器诊断打开的问题菜单和诊断说明；服务器停止或退出后诊断不再有效。
+    pub(super) fn close_lsp_problems(&mut self) {
+        let problems = (self.overlays.context_menu.as_ref())
+            .is_some_and(|menu| matches!(menu.target, MenuTarget::LspProblems));
+        if problems {
+            self.dismiss_popup();
+        }
+        self.dismiss_lsp_tooltip();
+        self.forget_diagnostic_hint();
     }
 
     /// 在同一菜单中按文件列出诊断。每组第一行是文件名，各诊断可直接点击。
@@ -398,6 +434,28 @@ impl App {
             }
         });
     }
+}
+
+/// 当前文档的语言服务器状态，供状态栏文案和悬停提示使用。
+enum LspState<'a> {
+    /// 文档不适合交给服务器（远程文件、大文件）。
+    Unavailable,
+    /// 正在查找服务器。
+    Searching,
+    /// 未找到服务器。
+    Missing,
+    /// 服务器未启动；尚未确定服务器时为 `None`。
+    Idle(Option<&'a ServerKey>),
+    /// 服务器启动失败或异常退出，附带原因。
+    Failed(&'a ServerKey, &'a str),
+    /// 正在关闭。
+    Stopping(&'a ServerKey),
+    /// 服务器报告的进度：标题和百分比（0 到 100，未报告时为 `None`）。
+    Progress(&'a ServerKey, &'a str, Option<u32>),
+    /// 已就绪，附带当前文档的错误和警告条数。
+    Ready(&'a ServerKey, (usize, usize)),
+    /// 正在启动。
+    Starting(&'a ServerKey),
 }
 
 /// 返回诊断级别的先后：错误在前，提示在后。未标明级别的按错误处理，与协议对客户端的建议一致。

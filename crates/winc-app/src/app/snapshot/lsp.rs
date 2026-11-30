@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use winc_i18n::t;
 
+use crate::app::StatusItem;
 use crate::app::lsp::ServerKey;
 
 use super::*;
@@ -182,18 +183,26 @@ fn methods(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的提示。
+/// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的说明。
+///
+/// 说明与跳转到诊断时使用同一种气泡，不遮挡诊断所在的一行。
 fn hover_diagnostic(app: &mut App) {
     paint(app);
     let rect = app.hits.lsp_diagnostics.first().unwrap().rect;
     let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     app.on_mouse_move(x, y);
-    assert!(matches!(app.pointer.hover, Hover::LspDiagnostic(_)));
+    let Hover::LspDiagnostic(index) = app.pointer.hover else {
+        panic!("{:?}", app.pointer.hover);
+    };
+    let tip = app.lsp_diagnostic_tip(index).unwrap();
+    assert_eq!(tip.message, "Unexpected token");
+    assert_eq!(tip.severity, Some(winc_lsp::Severity::Error));
     app.overlays.tooltip.since = Some(Instant::now() - Duration::from_secs(1));
     paint(app);
-    assert_eq!(
-        app.overlays.tooltip.last.borrow().as_ref().unwrap().1,
-        "Unexpected token"
+    let card = app.hits.lsp_card.unwrap();
+    assert!(
+        card.bottom() <= rect.y || card.y >= rect.bottom(),
+        "{card:?} {rect:?}"
     );
     app.overlays.tooltip.shown = true;
 }
@@ -204,10 +213,12 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     let (mut app, dir, key, trace) = server_app("lsp-lifecycle", false);
     let id = app.editor.active().unwrap().id;
     assert!(methods(&trace).is_empty());
+    let offer = t!("lsp-offer", server = "fake-ls", project = "lsp-lifecycle");
     assert_eq!(
-        app.notices.top().unwrap().text.lines().nth(1),
-        Some("lsp-lifecycle")
+        app.notices.top().unwrap().text.lines().next(),
+        Some(&*offer)
     );
+    assert!(offer.contains("「lsp-lifecycle」") && offer.contains("「fake-ls」"));
     paint(&mut app);
     let hit = app.hits.notices.last().unwrap();
     assert!(hit.card.y > app.layout.editor.y + app.layout.editor.h / 2.0);
@@ -223,10 +234,9 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
 
     assert!(app.run_action(crate::keymap::Action::LspNextProblem));
     assert_eq!(app.editor.active().unwrap().selection.head, 3);
-    assert_eq!(
-        app.jumps.name_hint.as_ref().unwrap().text,
-        "Unexpected token"
-    );
+    let hint = app.jumps.name_hint.as_ref().unwrap();
+    assert_eq!(hint.text, "Unexpected token");
+    assert_eq!(hint.severity, Some(winc_lsp::Severity::Error));
 
     app.run_lsp_command(MenuCommand::LspProblems, id);
     assert_eq!(
@@ -237,6 +247,20 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
             (MenuCommand::LspProblem(1), true),
         ]
     );
+
+    // 菜单从状态项向上展开，不遮挡状态栏；菜单项文字与状态项文字左对齐，窗口右侧放不下时左移。
+    let item = StatusItem::Lsp;
+    let status = (app.hits.status.iter())
+        .find(|&&(_, i)| i == item)
+        .unwrap()
+        .0;
+    paint(&mut app);
+    let menu = app.popup().unwrap().levels[0].rect;
+    let window = app.layout.window;
+    let left = crate::app::status::breadcrumb::MENU_TITLE_INSET;
+    assert_eq!(menu.x, (status.x - left).min(window.right() - 8.0 - menu.w));
+    assert!(menu.bottom() <= status.y, "{menu:?} {status:?}");
+    assert_eq!(app.overlays.menu_button, Some(MenuButton::Status(item)));
     app.run_menu_command(MenuCommand::LspProblem(1));
     assert_eq!(app.editor.active().unwrap().selection.head, 16);
 
@@ -354,6 +378,7 @@ fn lsp_problem_menu_is_capped() {
         .collect();
     let doc = app.editor.active_mut().unwrap();
     assert!(doc.set_lsp_diagnostics(doc.revision, items));
+    paint(&mut app);
     app.run_lsp_command(MenuCommand::LspProblems, id);
     let listed = menu_commands(&app)
         .iter()
@@ -373,25 +398,47 @@ fn lsp_problem_menu_is_capped() {
         t!("lsp-problems-hidden", count = 50)
     );
 
+    assert_eq!(
+        app.overlays.menu_button,
+        Some(MenuButton::Status(StatusItem::Lsp))
+    );
+    // 服务器停止后诊断不再有效，菜单随之关闭。
     app.stop_lsp(&key, false);
+    assert!(app.overlays.context_menu.is_none());
     wait_for(&mut app, |app| !app.lsp_running());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证有无百分比的进度文案均包含服务器名称和任务标题。
+/// 验证状态项写作「名称 · 状态」：进度只显示百分比或「正在处理」，服务器给出的标题在悬停提示中；
+/// 就绪时只有服务器名称，诊断条数以图标显示，完整的说明在悬停提示中。
 #[test]
 fn lsp_progress_status_names_the_server() {
     let (mut app, dir, key, _) = server_app("lsp-progress-status", false);
+    assert_eq!(
+        app.lsp_status().unwrap(),
+        t!("lsp-idle-name", server = "fake-ls")
+    );
     app.enable_lsp(key.clone());
     wait_for(&mut app, |app| {
-        app.lsp_status().as_deref() == Some("fake-ls · Indexing · 45%")
+        app.lsp_status().as_deref() == Some("fake-ls · 45%")
     });
+    assert_eq!(app.lsp_status_tip().unwrap(), "fake-ls · Indexing · 45%");
+    assert_eq!(app.lsp_counts(), None);
+
+    let id = app.editor.active().unwrap().id;
+    app.lsp_saved(id);
+    wait_for(&mut app, |app| {
+        app.lsp_status().as_deref() == Some("fake-ls")
+    });
+    assert_eq!(app.lsp_counts(), Some((1, 1)));
+    let ready = t!("lsp-ready", server = "fake-ls", errors = 1, warnings = 1);
+    assert_eq!(app.lsp_status_tip().unwrap(), ready);
 
     app.run(winc_editor::Command::Insert("x".into()));
     app.track_lsp();
-    wait_for(&mut app, |app| {
-        app.lsp_status().as_deref() == Some("fake-ls · Fetching")
-    });
+    let working = t!("lsp-progress", server = "fake-ls");
+    wait_for(&mut app, |app| app.lsp_status() == Some(working.clone()));
+    assert_eq!(app.lsp_status_tip().unwrap(), "fake-ls · Fetching");
 
     app.stop_lsp(&key, false);
     wait_for(&mut app, |app| !app.lsp_running());
@@ -438,7 +485,11 @@ fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
         assert!(app.overlays.tooltip.leaving.is_none(), "{index}");
     }
 
+    // 服务器停止后诊断不再有效：跳转时弹出的说明随之去掉。
+    assert!(editor::navigation::press(&mut app, &[], KeyCode::F(8)));
+    assert!(app.jumps.name_hint.is_some());
     app.stop_lsp(&key, false);
+    assert!(app.jumps.name_hint.is_none());
     wait_for(&mut app, |app| !app.lsp_running());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -505,9 +556,11 @@ fn lsp_offer_reopens_from_the_status_bar() {
 
     app.open_status_menu(crate::app::StatusItem::Lsp);
     assert_eq!(offered(&app), 1);
+    let offer = t!("lsp-offer", server = "fake-ls", project = "lsp-reoffer");
+    let text = app.notices.top().unwrap().text.clone();
     assert_eq!(
-        app.notices.top().unwrap().text.lines().nth(1),
-        Some("lsp-reoffer")
+        text.lines().collect::<Vec<_>>(),
+        [&*offer, t!("lsp-offer-trust")]
     );
     app.open_status_menu(crate::app::StatusItem::Lsp);
     assert_eq!(offered(&app), 1);
@@ -598,6 +651,9 @@ fn lsp_auto_start_skips_a_server_that_failed_to_start() {
     app.run_top_notice_action();
     wait_for(&mut app, |app| !app.lsp_running());
     assert_eq!(app.lsp_status(), Some(failed.clone()));
+    // 状态栏只写「无法启动」，原因在悬停提示中。
+    let tip = app.lsp_status_tip().unwrap();
+    assert!(tip.starts_with("无法启动「fake-ls」："), "{tip}");
     assert_eq!(starts(), 1);
 
     let other = dir.join("second.rs");
@@ -757,7 +813,9 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
 
     app.settings_toggle(Setting::LspModule);
     assert!(app.lsp_enabled());
-    assert_eq!(app.lsp_status().as_deref(), Some(t!("lsp-idle")));
+    // 已找到服务器：状态项写服务器名称，不写笼统的「语言服务器」。
+    let idle = t!("lsp-idle-name", server = "fake-ls");
+    assert_eq!(app.lsp_status(), Some(idle));
     assert!(item(&mut app));
     assert!(offered(&app));
 
@@ -815,24 +873,12 @@ fn snapshot_lsp_status_and_diagnostics() {
         app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
     });
     wait_for(&mut app, |app| {
-        app.lsp_status().is_some_and(|status| {
-            status
-                == t!(
-                    "lsp-progress-percent",
-                    server = "fake-ls",
-                    title = "Indexing",
-                    percent = 45
-                )
-        })
+        app.lsp_status().as_deref() == Some("fake-ls · 45%")
     });
     shoot(&mut app, "lsp-status-indexing");
     let id = app.editor.active().unwrap().id;
     app.lsp_saved(id);
-    wait_for(&mut app, |app| {
-        app.lsp_status().is_some_and(|status| {
-            status == t!("lsp-ready", server = "fake-ls", errors = 1, warnings = 1)
-        })
-    });
+    wait_for(&mut app, |app| app.lsp_counts() == Some((1, 1)));
     shoot(&mut app, "lsp-status-ready");
     hover_diagnostic(&mut app);
     shoot(&mut app, "lsp-diagnostic-hover");

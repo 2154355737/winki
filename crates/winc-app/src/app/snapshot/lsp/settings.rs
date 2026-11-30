@@ -184,6 +184,20 @@ fn lsp_menu_writes_other_servers_and_drops_the_default() {
     app.settings_open_menu(Setting::LspCommand("python"));
     assert!(app.menu_checked(MenuCommand::LspServerChoice(pylsp)));
     assert!(commands(&app).contains(&MenuCommand::LspDefault));
+    // 只在两组之间有分隔线：内置服务器；自定义命令和恢复默认。
+    let entries = &app.overlays.context_menu.as_ref().unwrap().entries;
+    let separators: Vec<_> = (entries.iter().enumerate())
+        .filter(|(_, entry)| **entry == MenuEntry::Separator)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(separators, [3]);
+    // 菜单右边与控件对齐，向左展开，不超出设置卡片。
+    paint(&mut app);
+    let layout = app.settings_layout();
+    let row = layout.row(Setting::LspCommand("python")).unwrap();
+    let menu = app.popup().unwrap().levels[0].rect;
+    assert_eq!(menu.right(), row.control.right());
+    assert!(menu.right() <= row.row.right());
     app.run_menu_command(MenuCommand::LspServerChoice(pyright));
     assert!(!app.config.lsp_commands.contains_key("python"));
 

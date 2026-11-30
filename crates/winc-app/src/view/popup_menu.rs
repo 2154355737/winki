@@ -47,11 +47,14 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         let h = content.min(window.h - 2.0 * MARGIN).max(0.0);
         let (x, y) = if l == 0 {
             let mut y = popup.at.1;
-            // 打勾的那一行对准弹出的位置。
+            // 打勾的那一行对准弹出的位置。下方放不下而上方放得下时向上展开，菜单下沿对准弹出的
+            // 位置：从状态栏弹出的菜单不遮挡状态栏。
             if popup.at_checked
                 && let Some(offset) = checked_offset(&popup.levels[0].rows)
             {
                 y -= offset;
+            } else if y + h > window.bottom() - MARGIN && y - h >= window.y + MARGIN {
+                y -= h;
             }
             let x = if popup.right_aligned {
                 popup.at.0 - w

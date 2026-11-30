@@ -186,11 +186,9 @@ impl App {
         {
             return;
         }
-        let mut text = t!("lsp-offer", server = key.name());
         let project = winc_editor::file_name(&key.root)
             .unwrap_or_else(|| winc_editor::display_path(&key.root, None).into());
-        text.push('\n');
-        text.push_str(&project);
+        let mut text = t!("lsp-offer", server = key.name(), project = project.as_ref());
         text.push('\n');
         text.push_str(t!("lsp-offer-trust"));
         self.notify_with(NoticeKind::Info, text, NoticeAction::EnableLsp(key));

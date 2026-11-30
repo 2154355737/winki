@@ -8,7 +8,8 @@ use winc_lsp::{CodeAction, InteractiveRequest, Range, Request, ServerCommand};
 use super::features::{Feature, Lane, REQUEST_TIMEOUT};
 use super::workspace::AfterEdit;
 use super::*;
-use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTarget};
+use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTarget, menu_below};
+use crate::app::status::breadcrumb::MENU_TITLE_INSET;
 
 /// 光标停留后查询修复操作的时长（毫秒，250）。
 ///
@@ -188,16 +189,16 @@ impl App {
             self.hint_at_name(t!("lsp-no-actions"));
             return;
         }
-        let at = self
-            .hits
-            .lsp_actions
-            .map(|rect| (rect.x, rect.bottom()))
-            .or_else(|| {
-                self.editor
-                    .active()
-                    .and_then(|doc| self.anchor_point(doc.selection.head))
-            })
-            .unwrap_or_else(|| self.mouse());
+        // 菜单在光标所在行的下方，菜单项文字与代码的第 0 列对齐，不贴着行号栏。
+        let at = (self.editor.active())
+            .and_then(|doc| self.anchor_point(doc.selection.head))
+            .map_or_else(
+                || self.mouse(),
+                |(_, y)| {
+                    let x = self.layout.text.x + self.text_pad() - MENU_TITLE_INSET;
+                    menu_below(cpui_render::Rect::new(x, y, 0.0, self.fonts.line_height))
+                },
+            );
         self.open_context_menu(MenuTarget::LspActions, at);
     }
 

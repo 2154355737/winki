@@ -5,9 +5,6 @@ use winc_i18n::t;
 
 use super::*;
 
-/// 行号栏里问题圆点的直径（逻辑像素）：LaTeX 编译出错的行和带语言服务器诊断的行。
-const PROBLEM_DOT: f32 = 6.0;
-
 impl Screen<'_> {
     /// 行号；有光标的行颜色深一些。
     ///
@@ -123,9 +120,18 @@ impl Screen<'_> {
     }
 
     /// 在书签栏位置显示可执行操作，并返回灯泡的命中框。
+    ///
+    /// 灯泡占用问题圆点的位置：该行有诊断时按其中最严重的一条着色，与圆点的颜色相同，没有诊断时
+    /// 用强调色。
     pub(super) fn draw_quick_fix(&self, frame: &mut Frame<'_>, row: &Row<'_>) -> Rect {
         let at = self.bookmark_center(row);
-        icons::quick_fix(frame, at, self.app.palette.accent, self.gutter);
+        let line = row.line..row.line + 1;
+        let worst = (self.doc.lsp_diagnostics(line))
+            .map(|(_, diagnostic)| diagnostic.severity)
+            .max_by_key(|&severity| severity_rank(severity));
+        let p = &*self.app.palette;
+        let color = worst.map_or(p.accent, |severity| severity_color(p, severity));
+        icons::quick_fix(frame, at, color, self.gutter);
         Rect::new(
             at.0 - GUTTER_PADDING / 2.0,
             row.gutter_y,

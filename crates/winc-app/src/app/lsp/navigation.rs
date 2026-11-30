@@ -34,10 +34,10 @@ impl App {
         let Some((offset, item)) = next.or(if forward { first } else { last }) else {
             return;
         };
-        let message = item.message.clone();
+        let (message, severity) = (item.message.clone(), item.severity);
         let line = doc.text().line_of(offset);
         self.jump_to(line, offset - doc.text().line_start(line), 0);
-        self.hint_at_name(message);
+        self.hint_diagnostic(offset, message, severity);
     }
 }
 

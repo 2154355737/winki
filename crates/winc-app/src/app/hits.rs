@@ -26,6 +26,8 @@ pub struct Hits {
     pub(crate) lsp_actions: Option<Rect>,
     /// 重命名输入框的点击区域。
     pub(crate) lsp_rename: Option<Rect>,
+    /// 语言提示卡片（签名、悬停说明或诊断说明）的位置。
+    pub(crate) lsp_card: Option<Rect>,
     /// 开始页上可点击的区域，绘制时记录。
     ///
     /// 同一位置有两个区域时（最近列表的一行及其 ✕），✕ 排在前面。
@@ -160,6 +162,7 @@ impl Hits {
             lsp_diagnostics,
             lsp_actions,
             lsp_rename,
+            lsp_card,
             start,
             placeholder,
             folded,
@@ -217,6 +220,7 @@ impl Hits {
         lsp_diagnostics.clear();
         *lsp_actions = None;
         *lsp_rename = None;
+        *lsp_card = None;
         *markdown_numbers = 0.0;
         start.clear();
         *suggest_card = None;

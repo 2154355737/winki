@@ -1,26 +1,34 @@
-## 状态栏。
+## 状态栏。状态项写作「名称 · 状态」，尚未确定服务器时名称为「语言服务器」。
 
-lsp-idle = LSP 未启动
+lsp-idle = 语言服务器 · 未启动
 lsp-idle-name = { $server } · 未启动
+lsp-status-searching = 语言服务器 · 正在查找…
+lsp-status-missing = 语言服务器 · 未找到
+lsp-unavailable-short = 语言服务器 · 不可用
+lsp-starting = { $server } · 正在启动…
+lsp-stopping = { $server } · 正在停止…
+lsp-progress = { $server } · 正在处理…
+lsp-progress-percent = { $server } · { $percent }%
+lsp-failed = { $server } · 无法启动
+
+## 状态项的悬停提示和查找结果。
+
 lsp-searching = 正在查找语言服务器…
 lsp-missing = 未找到语言服务器
 lsp-local-only = 语言服务器仅支持本机文件
 lsp-large-file = 语言服务器不支持大文件
 lsp-unavailable = 此文档无法使用语言服务器
-lsp-unavailable-short = LSP 不可用
-lsp-starting = 正在启动 { $server }…
-lsp-stopping = 正在停止 { $server }…
 lsp-ready = { $server } · { $errors } 个错误、{ $warnings } 个警告
-lsp-progress = { $server } · { $title }
-lsp-progress-percent = { $server } · { $title } · { $percent }%
-lsp-failed = { $server } · 失败
+lsp-progress-title = { $server } · { $title }
+lsp-progress-title-percent = { $server } · { $title } · { $percent }%
+lsp-failed-reason = 无法启动「{ $server }」：{ $error }
 
 ## 状态栏菜单和问题列表。
 
 lsp-menu = 语言服务器
-lsp-start-name = 启动 { $server }
+lsp-start-name = 启动「{ $server }」
 lsp-log = 查看服务器日志
-lsp-log-name = { $server } 日志
+lsp-log-name = 「{ $server }」日志
 lsp-problems = 查看问题
 lsp-no-problems = 暂无语言服务器报告的问题
 lsp-problem-line = 第 { $line } 行
@@ -29,7 +37,7 @@ lsp-silence = 不再为此项目询问
 
 ## 启用提示。
 
-lsp-offer = 要为此项目启用 { $server } 吗？
+lsp-offer = 要为「{ $project }」启用「{ $server }」吗？
 lsp-offer-trust = 语言服务器可能运行此项目中的代码
 lsp-enable = 启用
 lsp-not-now = 暂不启用

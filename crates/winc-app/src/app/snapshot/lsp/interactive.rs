@@ -206,6 +206,13 @@ fn lsp_signature_tracks_the_call() {
         "value: i32"
     );
     assert_eq!(signature.lines[1].text, "Value to display");
+    // 第 3 行上方放不下卡片：改放在该行下方，不越过文字区域遮挡标签栏。
+    let at = signature.at;
+    paint(&mut app);
+    let card = app.hits.lsp_card.unwrap();
+    let (_, y) = app.anchor_point(at).unwrap();
+    assert!(card.y >= y + app.fonts.line_height, "{card:?}");
+    assert!(card.bottom() <= app.layout.text.bottom(), "{card:?}");
     // 在同一调用内继续输入时，新结果到达之前保留原有内容。
     app.run(Command::Insert("1".into()));
     app.lsp_feature_tick(Instant::now());
@@ -216,11 +223,40 @@ fn lsp_signature_tracks_the_call() {
     finish_server_fixture(app, dir);
 }
 
+/// 确认灯泡占用问题圆点的位置时按该行最严重的诊断着色：第 1 行有错误，灯泡为错误色。
+#[test]
+fn lsp_code_action_bulb_keeps_the_line_severity() {
+    let (mut app, dir, _) = ready("lsp-action-bulb");
+    idle(&mut app);
+    wait_for(&mut app, |app| app.lsp_action_line().is_some());
+    paint(&mut app);
+    let bulb = app.hits.lsp_actions.unwrap();
+    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+    let count = |color: Color| {
+        let rows = (bulb.y * SCALE) as usize..(bulb.bottom() * SCALE) as usize;
+        let columns = (bulb.x * SCALE) as usize..(bulb.right() * SCALE) as usize;
+        let row = |y: usize| &image.pixels[y * image.width as usize..][columns.clone()];
+        rows.flat_map(row).filter(|&&px| near(px, color)).count()
+    };
+    assert!(count(app.palette.error) > 0);
+    assert_eq!(count(app.palette.accent), 0);
+    finish_server_fixture(app, dir);
+}
+
 /// 确认操作先显示优先项，并可延迟解析和应答服务器的工作区编辑请求。
 #[test]
 fn lsp_code_actions_resolve_and_acknowledge_workspace_edits() {
     let (mut app, dir, trace) = ready("lsp-code-actions");
     show_actions(&mut app);
+    // 菜单在光标所在行的下方，菜单项文字与代码的第 0 列对齐，不贴着行号栏。
+    paint(&mut app);
+    let menu = app.popup().unwrap().levels[0].rect;
+    let inset = crate::app::status::breadcrumb::MENU_TITLE_INSET;
+    assert_eq!(menu.x + inset, app.layout.text.x + app.text_pad());
+    let (_, y) = app
+        .anchor_point(app.editor.active().unwrap().selection.head)
+        .unwrap();
+    assert!(menu.y > y + app.fonts.line_height, "{menu:?}");
     assert_eq!(
         app.lsp_action_label(0).title,
         "Replace name with a preferred form"
@@ -263,6 +299,21 @@ fn lsp_unversioned_workspace_edit_requires_synced_document() {
             .contains(r#""id":"apply-1","result":{"applied":false"#)
     });
     assert!(text(&app).starts_with("xfn main("));
+    finish_server_fixture(app, dir);
+}
+
+/// 确认重命名输入框中的文字与名称左对齐，并使用编辑区的等宽字体：原名与代码中的名称同宽。
+#[test]
+fn lsp_rename_field_aligns_with_the_name() {
+    let (mut app, dir, _) = ready("lsp-rename-field");
+    open_rename(&mut app);
+    paint(&mut app);
+    let (x, _) = app.anchor_point(3).unwrap();
+    let cell = app.metrics.cell;
+    let view = &app.lsp_rename_field().unwrap().view;
+    assert_eq!(view.origin, x);
+    let width = view.stops.last().unwrap().1;
+    assert!((width - 4.0 * cell).abs() < 0.01, "{width} {cell}");
     finish_server_fixture(app, dir);
 }
 
@@ -382,6 +433,17 @@ fn lsp_semantic_tokens_follow_edits_until_refreshed() {
 fn lsp_symbols_feed_the_picker_and_sticky_ranges() {
     let (mut app, dir, _) = ready("lsp-symbols");
     show_symbols(&mut app);
+    // 列表的图标列画出与大纲相同的种类图标：函数为函数色的立方体。
+    paint(&mut app);
+    let row = PickerParts::new(app.layout.picker).row(0, 0.0);
+    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+    let x0 = ((row.x + crate::app::PICKER_ICON_X) * SCALE) as usize;
+    let x1 = x0 + (crate::icons::FILE_WIDTH * SCALE) as usize;
+    let icon = ((row.y * SCALE) as usize..(row.bottom() * SCALE) as usize)
+        .flat_map(|y| &image.pixels[y * image.width as usize..][x0..x1])
+        .filter(|&&px| near(px, app.palette.syntax_function))
+        .count();
+    assert!(icon > 0);
     let doc = app.editor.active().unwrap();
     let scopes = app.lsp_sticky(doc, &[1, 2], false, 2).unwrap();
     assert_eq!(scopes.len(), 1);

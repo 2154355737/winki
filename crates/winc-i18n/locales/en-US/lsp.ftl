@@ -1,15 +1,23 @@
-## Status bar.
+## Status bar. Items read “name · state”; the name is “Language server” until a server is found.
 
-lsp-idle = LSP not started
+lsp-idle = Language server · Not started
 lsp-idle-name = { $server } · Not started
+lsp-status-searching = Language server · Searching…
+lsp-status-missing = Language server · Not found
+lsp-unavailable-short = Language server · Unavailable
+lsp-starting = { $server } · Starting…
+lsp-stopping = { $server } · Stopping…
+lsp-progress = { $server } · Working…
+lsp-progress-percent = { $server } · { $percent }%
+lsp-failed = { $server } · Could not start
+
+## Status item tooltips and search results.
+
 lsp-searching = Finding a language server…
 lsp-missing = Language server not found
 lsp-local-only = Language servers support only local files
 lsp-large-file = Language servers don’t support large files
 lsp-unavailable = Language servers can’t be used with this document
-lsp-unavailable-short = LSP unavailable
-lsp-starting = Starting { $server }…
-lsp-stopping = Stopping { $server }…
 lsp-ready = { $server } · { $errors ->
     [one] { $errors } error
    *[other] { $errors } errors
@@ -17,16 +25,16 @@ lsp-ready = { $server } · { $errors ->
     [one] { $warnings } warning
    *[other] { $warnings } warnings
 }
-lsp-progress = { $server } · { $title }
-lsp-progress-percent = { $server } · { $title } · { $percent }%
-lsp-failed = { $server } · Failed
+lsp-progress-title = { $server } · { $title }
+lsp-progress-title-percent = { $server } · { $title } · { $percent }%
+lsp-failed-reason = Could not start “{ $server }”: { $error }
 
 ## Status bar menu and problem list.
 
 lsp-menu = Language Server
-lsp-start-name = Start { $server }
+lsp-start-name = Start “{ $server }”
 lsp-log = Show Server Log
-lsp-log-name = { $server } Log
+lsp-log-name = “{ $server }” Log
 lsp-problems = Show Problems
 lsp-no-problems = No problems reported by language servers
 lsp-problem-line = Line { $line }
@@ -38,7 +46,7 @@ lsp-silence = Don’t Ask for This Project
 
 ## Enable prompt.
 
-lsp-offer = Enable { $server } for this project?
+lsp-offer = Enable “{ $server }” for “{ $project }”?
 lsp-offer-trust = Language servers may run code from this project
 lsp-enable = Enable
 lsp-not-now = Not Now

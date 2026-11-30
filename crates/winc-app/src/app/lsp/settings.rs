@@ -221,37 +221,29 @@ impl App {
     }
 
     /// 返回语言 `id` 的服务器菜单：内置服务器、「自定义命令…」，配置了命令时有「恢复默认」，
-    /// 可以移除时最后一项是「移除」。各组之间用分隔线隔开。
+    /// 可以移除时最后一项是「移除」。
     pub(in crate::app) fn lsp_server_menu(&self, id: &'static str) -> Vec<MenuEntry> {
         let servers = (SERVERS.iter().enumerate())
             .filter(|(_, server)| server.languages.contains(&id))
-            .map(|(i, _)| MenuEntry::Item(MenuCommand::LspServerChoice(i), true))
-            .collect();
-        let item = |command| vec![MenuEntry::Item(command, true)];
+            .map(|(i, _)| MenuEntry::Item(MenuCommand::LspServerChoice(i), true));
         let configured = self.config.lsp_commands.contains_key(id);
         let removable =
             (self.settings.tool_row(Setting::LspCommand(id))).is_some_and(|r| r.removable);
-        let groups = [
-            servers,
-            item(MenuCommand::ToolCustom),
-            if configured {
-                item(MenuCommand::LspDefault)
-            } else {
-                Vec::new()
-            },
-            if removable {
-                item(MenuCommand::ToolRemove)
-            } else {
-                Vec::new()
-            },
-        ];
-        let mut menu = Vec::new();
-        for group in groups.into_iter().filter(|group| !group.is_empty()) {
-            if !menu.is_empty() {
-                menu.push(MenuEntry::Separator);
-            }
-            menu.extend(group);
+        // 两组之间用分隔线隔开：可选的内置服务器；自定义命令及恢复、移除这一行的操作。
+        let actions: Vec<_> = [
+            Some(MenuCommand::ToolCustom),
+            configured.then_some(MenuCommand::LspDefault),
+            removable.then_some(MenuCommand::ToolRemove),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|command| MenuEntry::Item(command, true))
+        .collect();
+        let mut menu: Vec<MenuEntry> = servers.collect();
+        if !menu.is_empty() {
+            menu.push(MenuEntry::Separator);
         }
+        menu.extend(actions);
         menu
     }
 

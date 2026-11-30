@@ -765,18 +765,13 @@ impl Screen<'_> {
         row: &Row<'_>,
         hits: &mut Vec<DiagnosticHit>,
     ) {
-        use winc_lsp::Severity;
         let p = &*self.app.palette;
         let (doc, line) = (self.doc.id, row.line);
         let mut gutter: Option<(u8, Color, usize)> = None;
         let diagnostics = self.doc.lsp_diagnostics(line..line + 1).enumerate();
         for (nth, (range, diagnostic)) in diagnostics {
-            let (priority, color) = match diagnostic.severity {
-                Some(Severity::Error) => (3, p.error),
-                Some(Severity::Warning) | None => (2, p.warning),
-                Some(Severity::Information) => (1, p.accent),
-                Some(Severity::Hint) => (0, p.text_muted),
-            };
+            let priority = severity_rank(diagnostic.severity);
+            let color = severity_color(p, diagnostic.severity);
             if gutter.is_none_or(|(old, _, _)| priority > old) {
                 gutter = Some((priority, color, nth));
             }
@@ -806,7 +801,7 @@ impl Screen<'_> {
                 });
             });
         }
-        // 灯泡占用同一位置，该行有可用操作时只显示灯泡。
+        // 灯泡占用同一位置，该行有可用操作时只显示灯泡，灯泡按圆点的颜色着色。
         if let Some((_, color, nth)) = gutter
             && self.app.line_numbers_shown()
             && !self.doc.bookmarks().contains(row.line)

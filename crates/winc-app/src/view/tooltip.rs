@@ -3,29 +3,32 @@
 use super::*;
 use crate::app::lsp::hover::{HoverLine, TipKey, TipLayout, TipRow};
 use crate::app::{CommitTarget, HistoryTarget};
+use winc_lsp::Severity;
 
 /// 绘制按钮的悬停提示。
 ///
 /// 鼠标在按钮上停留满 `TOOLTIP_DELAY`（500 毫秒）才显示，避免鼠标扫过时闪现。提示位于按钮
 /// 下方并水平居中；下方放不下时（状态栏上的按钮）改在上方；概览标尺上的提示位于标尺左侧。
-pub(super) fn draw_tooltip(app: &App, frame: &mut Frame<'_>) {
+pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
+    let mut language = None;
     if let Some(signature) = app.lsp_signature_card()
         && let Some(anchor) = language_anchor(app, signature.at)
     {
-        draw_language_tip(
+        language = Some(draw_language_tip(
             app,
             frame,
             anchor,
             signature.lines,
             signature.parameter,
             true,
-        );
-        return;
-    }
-    if let Some((at, lines)) = app.lsp_hover_card()
+        ));
+    } else if let Some((at, lines)) = app.lsp_hover_card()
         && let Some(anchor) = language_anchor(app, at)
     {
-        draw_language_tip(app, frame, anchor, lines, None, false);
+        language = Some(draw_language_tip(app, frame, anchor, lines, None, false));
+    }
+    if let Some(card) = language {
+        app.hits.lsp_card = card;
         return;
     }
     // 鼠标刚离开的提示在原处淡出。
@@ -39,6 +42,22 @@ pub(super) fn draw_tooltip(app: &App, frame: &mut Frame<'_>) {
         .since
         .is_some_and(|since| since.elapsed() >= TOOLTIP_DELAY);
     if !rested {
+        return;
+    }
+    // 诊断的下划线或问题圆点：与跳转到诊断时相同的说明气泡，不遮挡诊断所在的一行。
+    if let Hover::LspDiagnostic(index) = app.pointer.hover {
+        let card = app
+            .lsp_diagnostic_tip(index)
+            .filter(|tip| app.editor.active().is_some_and(|doc| doc.id == tip.doc))
+            .and_then(|tip| {
+                let text = (
+                    tip.at,
+                    tip.message,
+                    Some(tip.severity.unwrap_or(Severity::Warning)),
+                );
+                editor::hint::draw_hint_card(app, frame, text, (app.tooltip_opacity(), 0.0))
+            });
+        app.hits.lsp_card = card;
         return;
     }
     // 提交历史中的提交：画详情卡片，不画一行提示。
@@ -352,7 +371,14 @@ fn draw_tip_card(
     let width = (name_w + key_w + 20.0).min(max_width);
     // 单行高 26 逻辑像素，每多一行增加 18。
     let height = 8.0 + TIP_LINE * lines.len() as f32;
-    let rect = tip_rect(app, button, place, false, width, height);
+    let rect = tip_rect(
+        app,
+        button,
+        place,
+        (false, app.layout.window),
+        width,
+        height,
+    );
     draw_card(frame, p, rect, RADIUS_ROW, p.popup_bg);
     for (i, &(line, body)) in lines.iter().enumerate() {
         let row = tip_row(rect, i);
@@ -393,12 +419,15 @@ fn tip_row(card: Rect, line: usize) -> Rect {
     )
 }
 
-/// 按目标和窗口的可用区域定位悬停或签名卡片。
+/// 按目标和可用区域定位悬停或签名卡片。
+///
+/// `above` 为真时优先放在目标上方。卡片在 `bounds` 内的一侧放不下时改放另一侧，两侧都放不下时
+/// 放在空间较大的一侧。水平方向只限制在窗口内。
 fn tip_rect(
     app: &App,
     button: Rect,
     place: crate::app::animation::TipPlace,
-    above: bool,
+    (above, bounds): (bool, Rect),
     width: f32,
     height: f32,
 ) -> Rect {
@@ -413,13 +442,14 @@ fn tip_rect(
             height,
         )
     } else {
-        let below = button.bottom() + 6.0;
-        let y = if (above && button.y - 6.0 - height >= app.layout.window.y)
-            || below + height > app.layout.window.bottom()
-        {
-            button.y - 6.0 - height
-        } else {
-            below
+        let (up, down) = (button.y - 6.0 - height, button.bottom() + 6.0);
+        let fits_up = up >= bounds.y;
+        let fits_down = down + height <= bounds.bottom();
+        let y = match (above, fits_up, fits_down) {
+            (true, true, _) | (false, true, false) => up,
+            (_, _, true) => down,
+            _ if button.y - bounds.y > bounds.bottom() - button.bottom() => up,
+            _ => down,
         };
         // 对着一行时文字从鼠标处开始，对着按钮时居中。
         let x = match place {
@@ -509,6 +539,7 @@ fn draw_code_tokens(
 
 /// 沿用悬停提示的卡片和折行规则，代码块使用等宽字体与词法着色，分隔线绘制为细横线。
 ///
+/// 卡片限制在编辑区的文字区域内，不遮挡标签栏；返回绘制的卡片，没有可绘制的内容时为 `None`。
 /// 折行、着色和测量的结果缓存在 [`TipLayout`] 中，说明内容与排版条件不变时只绘制。
 fn draw_language_tip(
     app: &App,
@@ -517,12 +548,14 @@ fn draw_language_tip(
     lines: &[HoverLine],
     emphasis: Option<std::ops::Range<usize>>,
     above: bool,
-) {
+) -> Option<Rect> {
     use crate::app::animation::TipPlace;
 
     let size = app.fonts.ui_small;
+    let area = app.layout.text;
     let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
-    let max_h = (app.layout.window.h / 2.0 - 8.0).max(TIP_LINE);
+    // 高度不超过文字区域的一半，锚点在任何一行时都至少有一侧放得下。
+    let max_h = (area.h / 2.0 - 8.0).max(TIP_LINE);
     let fallback = app.editor.active().map(|doc| doc.highlighter.language());
     let (ui, mono) = (app.metrics.ui, app.metrics.mono);
     let key = TipKey {
@@ -538,11 +571,11 @@ fn draw_language_tip(
         layout_language_tip(frame, &mut layout, lines, key, fallback);
     }
     if layout.rows.is_empty() {
-        return;
+        return None;
     }
     let width = (layout.width + 20.0).min(max_width);
     let height = 8.0 + layout.height;
-    let card = tip_rect(app, anchor, TipPlace::Pointer, above, width, height);
+    let card = tip_rect(app, anchor, TipPlace::Pointer, (above, area), width, height);
     let p = &*app.palette;
     draw_card(frame, p, card, RADIUS_ROW, p.popup_bg);
     let mut top = card.y + 4.0;
@@ -592,6 +625,7 @@ fn draw_language_tip(
         }
         top += TIP_LINE;
     }
+    Some(card)
 }
 
 /// 按 `key` 中的宽度折行并为代码块着色，结果写入 `layout`。超出最大高度的行不排入。

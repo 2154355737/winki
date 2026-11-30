@@ -541,9 +541,18 @@ impl App {
                 return self.open_context_menu(target, (row.control.right(), y));
             }
             Setting::AddLspLanguage => (MenuTarget::AddLspLanguage, row.row.inset(4.0, 4.0)),
-            Setting::LspCommand(id) => (MenuTarget::LspServer(id), row.control),
-            Setting::FormatCommand(id) => (MenuTarget::Tool(Task::Format, id), row.control),
-            Setting::FixCommand(id) => (MenuTarget::Tool(Task::Fix, id), row.control),
+            // 命令的菜单与其他选项的菜单相同：右边与控件对齐，向左展开，不超出设置卡片。
+            Setting::LspCommand(_) | Setting::FormatCommand(_) | Setting::FixCommand(_) => {
+                let target = match setting {
+                    Setting::LspCommand(id) => MenuTarget::LspServer(id),
+                    Setting::FormatCommand(id) => MenuTarget::Tool(Task::Format, id),
+                    Setting::FixCommand(id) => MenuTarget::Tool(Task::Fix, id),
+                    _ => return,
+                };
+                self.settings.selected = setting;
+                let (_, y) = menu_below(row.control);
+                return self.open_context_menu(target, (row.control.right(), y));
+            }
             Setting::TerminalShell => (MenuTarget::DefaultShell, row.control),
             _ if setting.is_text_field() => return self.settings_start_editing(setting),
             Setting::Updates => return self.settings_check_updates(),

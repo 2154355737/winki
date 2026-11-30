@@ -913,7 +913,8 @@ pub(super) fn draw_kind_icon(
     }
 }
 
-/// 绘制当前文档的符号列表：名称，其后是淡色的上级符号（所属的类型或标题），右侧是淡色的符号种类。
+/// 绘制当前文档的符号列表：与大纲相同的种类图标，名称，其后是淡色的上级符号（所属的类型或
+/// 标题），右侧是淡色的符号种类。
 fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     let p = &*app.palette;
     let list = parts.list;
@@ -951,6 +952,11 @@ fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
         let row = parts.row(i, scroll);
         let clip = row.intersect(list);
         draw_pick_row(app, frame, row, i, clip);
+
+        // 图标与其他列表的文件图标、输入框的放大镜在同一条竖直轴线上。
+        let cy = icon_center_y(app, row, app.fonts.ui);
+        let (glyph, color) = workspace::outline::symbol_look(p, symbol.kind);
+        icons::symbol(frame, (row.x + PICKER_ICON_X, cy - 7.5), glyph, color, clip);
 
         let label = symbol.kind.label();
         let right = row.right() - 14.0 - frame.measure(Font::ui(app.fonts.ui_small), label);

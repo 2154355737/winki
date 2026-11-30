@@ -991,7 +991,6 @@ impl App {
             MenuTarget::CommitButton
                 | MenuTarget::TabList
                 | MenuTarget::LatexProblems
-                | MenuTarget::LspProblems
                 | MenuTarget::Locale
                 | MenuTarget::NamedTheme(_)
                 | MenuTarget::Whitespace
@@ -1017,6 +1016,8 @@ impl App {
                 | MenuTarget::OptionAsMeta
                 | MenuTarget::RightClick
                 | MenuTarget::Font(_)
+                | MenuTarget::LspServer(_)
+                | MenuTarget::Tool(..)
         );
         // 设置中语言、字体等选项的菜单不窄于弹出它的控件。
         let control = match target {
