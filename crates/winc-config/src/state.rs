@@ -255,6 +255,10 @@ pub struct TerminalSession {
     pub width: f32,
     /// 面板是否最大化（铺满编辑区）。
     pub maximized: bool,
+    /// 另一侧面板的展开状态。
+    pub other_open: bool,
+    /// 另一侧面板的最大化状态。
+    pub other_maximized: bool,
     /// 终端各栏，按存储顺序；各栏的 shell 在 `tabs` 中依次接在一起。单个面板栏时为空。
     pub groups: Vec<TerminalGroup>,
 }
@@ -467,6 +471,11 @@ impl State {
                     height: number("height").unwrap_or(0.0) as f32,
                     width: number("width").unwrap_or(0.0) as f32,
                     maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
+                    other_open: t.get("otherOpen").and_then(Json::as_bool).unwrap_or(false),
+                    other_maximized: t
+                        .get("otherMaximized")
+                        .and_then(Json::as_bool)
+                        .unwrap_or(false),
                     groups,
                 })
             });

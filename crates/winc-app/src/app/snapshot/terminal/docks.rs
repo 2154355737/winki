@@ -4,6 +4,7 @@ use super::*;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry};
 use crate::app::terminal::{Dock, HeaderHit};
 use crate::keymap::Action;
+use winc_config::{Session, State};
 use winc_pty::protocol::ToHelper;
 
 /// 在默认位置和另一侧各显示一个带名称的仿真终端。
@@ -174,6 +175,42 @@ fn terminal_focus_maximise_and_collapse_belong_to_the_selected_dock() {
     assert_eq!(app.focus, Focus::Terminal);
 }
 
+/// 现场往返保存后恢复两个面板的开关、尺寸和标签归属。
+#[test]
+fn terminal_session_round_trips_a_closed_default_dock_and_an_open_secondary_dock() {
+    let dir = sample_folder("terminal-docks-session");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    two_docks(&mut app);
+    app.terminal.height = 291.0;
+    app.terminal.width = 407.0;
+    app.click_terminal_button();
+    app.terminal.tab_mut().unwrap().shell = Some("/bin/sh".into());
+    let saved = app.terminal_session_with_tabs(&[]).unwrap();
+    let mut state = State::default();
+    state.set_session(Session {
+        folder: dir.clone(),
+        terminal: Some(saved.clone()),
+        ..Session::default()
+    });
+    let state = State::parse(&state.to_json());
+    let session = state.session_for(&dir).unwrap().terminal.as_ref().unwrap();
+    assert_eq!(session, &saved);
+    app.close_all_terminal_tabs();
+    app.restore_terminal(session);
+    app.terminal.error = None;
+    app.attach_recording_helper(&dir);
+    app.relayout();
+    paint(&mut app);
+    assert!(!app.terminal.primary.open && app.terminal.other.open);
+    assert_eq!(app.terminal.height, 291.0);
+    assert_eq!(app.terminal.width, 407.0);
+    for (dock, name) in [(Dock::Primary, "Dev server"), (Dock::Other, "Assistant")] {
+        let at = app.terminal.dock_groups(dock).next().unwrap();
+        assert_eq!(app.terminal.group_tabs(at)[0].name, name);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 更换默认位置时移动单个面板，或交换两个面板的位置。
 #[test]
 fn terminal_position_swaps_two_docks_and_still_moves_a_single_dock() {
@@ -198,6 +235,36 @@ fn terminal_position_swaps_two_docks_and_still_moves_a_single_dock() {
     assert_eq!(app.layout.other_terminal, right);
     assert_eq!(app.terminal.tab().unwrap().id, 2);
     assert_eq!(active_dock(&app), Dock::Other);
+}
+
+/// 只有另一侧面板有终端时，恢复面板归属和开关状态。
+#[test]
+fn a_single_terminal_on_the_other_side_keeps_its_dock_after_restore() {
+    let dir = sample_folder("terminal-docks-other-only");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    show_terminal(&mut app, "$ ");
+    assert!(app.run_action(Action::MoveTerminalToOtherDock));
+    assert!(!app.terminal.primary.open && app.terminal.other.open);
+    let saved = app.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(saved.groups.len(), 1);
+    assert!(saved.groups[0].other_dock);
+    let mut state = State::default();
+    state.set_session(Session {
+        folder: dir.clone(),
+        terminal: Some(saved),
+        ..Session::default()
+    });
+    let state = State::parse(&state.to_json());
+    let session = state.session_for(&dir).unwrap().terminal.as_ref().unwrap();
+    app.close_all_terminal_tabs();
+    app.restore_terminal(session);
+    app.terminal.error = None;
+    app.attach_recording_helper(&dir);
+    paint(&mut app);
+    assert_eq!(app.terminal.tab_count(), 1);
+    assert_eq!(active_dock(&app), Dock::Other);
+    assert!(!app.terminal.primary.open && app.terminal.other.open);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// 新建命令使用默认面板，面板上的新建按钮使用所在面板。

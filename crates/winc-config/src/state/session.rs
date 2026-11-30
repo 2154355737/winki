@@ -56,6 +56,12 @@ pub(super) fn session_json(session: &Session) -> Json {
         if t.maximized {
             fields.push(("maximized", Json::Bool(true)));
         }
+        if t.other_open {
+            fields.push(("otherOpen", Json::Bool(true)));
+        }
+        if t.other_maximized {
+            fields.push(("otherMaximized", Json::Bool(true)));
+        }
         // 都没起名字时不写。
         if t.names.iter().any(|n| !n.is_empty()) {
             let names = t.names.iter().map(|n| Json::String(n.clone()));
