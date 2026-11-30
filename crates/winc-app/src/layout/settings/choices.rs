@@ -198,3 +198,17 @@ pub fn vim_key_owner_label(vim: bool) -> &'static str {
         false => t!("settings-vim-key-editor"),
     }
 }
+
+/// 返回自动配对字符组的名称。
+pub(super) fn auto_pair_label(pair: winc_config::AutoPair) -> &'static str {
+    use winc_config::AutoPair::*;
+    match pair {
+        Parentheses => t!("settings-auto-pair-parentheses"),
+        SquareBrackets => t!("settings-auto-pair-square-brackets"),
+        Braces => t!("settings-auto-pair-braces"),
+        DoubleQuotes => t!("settings-auto-pair-double-quotes"),
+        SingleQuotes => t!("settings-auto-pair-single-quotes"),
+        Backticks => t!("settings-auto-pair-backticks"),
+        Cjk => t!("settings-auto-pair-cjk"),
+    }
+}

@@ -130,6 +130,17 @@ fn search_finds_both_terminal_cursor_settings() {
 }
 
 #[test]
+fn search_finds_auto_pair_switches() {
+    let mut app = blank_app(false);
+    app.open_settings();
+    search(&mut app, "自动配对");
+    assert_eq!(
+        listed(&app).0,
+        winc_config::AutoPair::ALL.map(Setting::AutoPair),
+    );
+}
+
+#[test]
 fn keyboard_and_clicks_move_in_and_out_of_search() {
     let dir = search_folder("settings-search-keys");
     let mut app = app_with(&dir, false);

@@ -11,6 +11,28 @@ fn leading_whitespace_round_trips() {
     assert_eq!(Json::parse(&config.to_json()), Json::parse(input));
 }
 
+#[test]
+fn auto_pair_switches_round_trip_independently() {
+    for pair in AutoPair::ALL {
+        for enabled in [false, true] {
+            let mut config = Config::default();
+            config.auto_pairs.set(pair, Some(enabled));
+            assert!(config.is_set(pair.key()));
+            assert_eq!(Config::parse(&config.to_json()), (config.clone(), vec![]));
+            for other in AutoPair::ALL {
+                assert_eq!(config.auto_pairs.enabled(other), other != pair || enabled);
+            }
+            config.unset(pair.key());
+            assert_eq!(config, Config::default());
+        }
+    }
+
+    let (config, problems) = Config::parse(r#"{"editor":{"autoPairParentheses":"false"}}"#);
+    assert_eq!(config, Config::default());
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains(AutoPair::Parentheses.key()));
+}
+
 /// `editor.autoSave` 读三个取值，也读早先版本的开关。
 #[test]
 fn auto_save_reads_its_values_and_the_old_switch() {
@@ -389,6 +411,7 @@ fn round_trips_through_json() {
         default_language: Some("markdown".to_string()),
         detect_language_on_paste: Some(false),
         drag_and_drop: Some(false),
+        auto_pairs: AutoPairs::default(),
         open_folder_in_new_window: Some(true),
         sticky_scroll: Some(false),
         word_wrap: Some(true),

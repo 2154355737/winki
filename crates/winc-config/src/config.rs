@@ -2,6 +2,7 @@
 //!
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
+mod auto_pairs;
 mod fields;
 mod transfer;
 
@@ -13,6 +14,7 @@ use crate::json::{self, Json};
 use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
+pub use auto_pairs::{AutoPair, AutoPairs};
 pub use transfer::{Imported, export_config, import_config};
 
 /// 用户配置。
@@ -89,6 +91,8 @@ pub struct Config {
     pub detect_language_on_paste: Option<bool>,
     /// 是否可以拖动选中的文字来移动或复制（`editor.dragAndDrop`），默认为是。
     pub drag_and_drop: Option<bool>,
+    /// 按字符组控制括号和引号的自动配对。
+    pub auto_pairs: AutoPairs,
     /// 把目录拖进已打开目录的窗口时怎样处理，默认每次询问。
     pub drop_folder: Option<FolderDrop>,
     /// 「在文件中查找」打开在哪里；没写时按键位方案：`idea` 为对话框，否则为侧栏。

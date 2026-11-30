@@ -739,7 +739,7 @@ impl App {
             return;
         };
         let revision = doc.revision;
-        doc.execute(command, page, tab_width);
+        doc.execute_with_auto_pairs(command, page, tab_width, self.config.auto_pairs);
         // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
         if doc.revision != revision {
             self.end_stale_text_drag();
