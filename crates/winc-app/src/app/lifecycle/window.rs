@@ -254,6 +254,59 @@ impl App {
         self.window.fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
     }
 
+    /// 按系统窗口更新 [`WindowState::corners`]（系统逻辑像素，顺时针左上、右上、右下、左下）。
+    pub(in crate::app) fn sync_window_corners(&mut self) {
+        let corners = match &self.window.handle {
+            Some(window) => {
+                #[cfg(windows)]
+                {
+                    crate::windows::window_corners(window)
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    crate::macos::window_corners(window)
+                }
+                #[cfg(not(any(windows, target_os = "macos")))]
+                {
+                    let _ = window;
+                    [0.0; 4]
+                }
+            }
+            None => [0.0; 4],
+        };
+        self.window.corners = corners;
+    }
+
+    /// 返回岛屿卡片 `card` 四角的圆角半径（逻辑像素，顺时针左上、右上、右下、左下）。
+    ///
+    /// 毗邻有圆角的系统窗口边角（距窗口两边均小于 `outer`）时，按 `(outer - inset).max(outer * 0.5)`
+    /// 同心自适应窗口圆角：边距较小时取同心半径 `outer - inset`，窗口圆角本身较小时以 `outer * 0.5`
+    /// 保底避免坍缩成直角，且结果天然不超过 `outer`；其余内角及最大化、全屏等无圆角窗口保持
+    /// `RADIUS_ISLAND`。
+    pub(crate) fn island_corners(&self, card: Rect) -> [f32; 4] {
+        let zoom = self.zoom().max(0.1);
+        let outer = self.window.corners.map(|r| r / zoom);
+        let window = self.layout.window;
+        let left = card.x - window.x;
+        let top = card.y - window.y;
+        let right = window.right() - card.right();
+        let bottom = window.bottom() - card.bottom();
+        let corner = |outer: f32, dx: f32, dy: f32| {
+            if outer > 0.0 && dx >= -0.5 && dx < outer && dy >= -0.5 && dy < outer {
+                let inset = dx.max(dy).max(0.0);
+                (outer - inset).max(outer * 0.5)
+            } else {
+                RADIUS_ISLAND
+            }
+        };
+        [
+            corner(outer[0], left, top),
+            corner(outer[1], right, top),
+            corner(outer[2], right, bottom),
+            corner(outer[3], left, bottom),
+        ]
+    }
+
     /// 让窗口进入全屏；macOS 上窗口独占一个桌面空间。
     pub(crate) fn enter_fullscreen(&self) {
         if let Some(window) = &self.window.handle {
@@ -1062,6 +1115,8 @@ pub struct WindowState {
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
+    /// 系统窗口四角的圆角半径（系统逻辑像素，顺时针左上、右上、右下、左下）。
+    pub(crate) corners: [f32; 4],
 }
 
 impl Default for WindowState {
@@ -1084,6 +1139,7 @@ impl Default for WindowState {
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
+            corners: [0.0; 4],
         }
     }
 }

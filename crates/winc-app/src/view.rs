@@ -188,7 +188,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if git_full {
         round_editor_corners(app, frame);
         if layout.sidebar.right() > 0.0 {
-            frame.round_surface_corners(layout.sidebar, RADIUS_ISLAND, app.palette.frame_bg);
+            round_island(app, frame, layout.sidebar);
         }
     }
     git::panel::draw_git_panel(app, frame);
@@ -321,25 +321,50 @@ fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
 /// 之前修整过。
 fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: bool) {
     let l = &app.layout;
-    let p = &*app.palette;
 
     if sidebar && l.sidebar.right() > 0.0 {
-        frame.round_surface_corners(l.sidebar, RADIUS_ISLAND, p.frame_bg);
+        round_island(app, frame, l.sidebar);
     }
     if editor {
         round_editor_corners(app, frame);
     }
     if l.terminal.h > 0.0 {
-        frame.round_surface_corners(l.terminal, RADIUS_ISLAND, p.frame_bg);
+        round_island(app, frame, l.terminal);
     }
     if l.git_panel.h > 0.0 {
-        frame.round_surface_corners(l.git_panel, RADIUS_ISLAND, p.frame_bg);
+        round_island(app, frame, l.git_panel);
     }
 }
 
 /// 修整编辑区卡片（顶栏那一行连同下面的编辑区）的四角，见 [`draw_island_corners`]。
 fn round_editor_corners(app: &App, frame: &mut Frame<'_>) {
-    frame.round_surface_corners(app.editor_card(), RADIUS_ISLAND, app.palette.frame_bg);
+    round_island(app, frame, app.editor_card());
+}
+
+/// 修整一张岛屿卡片的四角：毗邻系统窗口圆角的角随窗口圆角同心自适应，其余角保持 `RADIUS_ISLAND`。
+fn round_island(app: &App, frame: &mut Frame<'_>, rect: Rect) {
+    let [tl, tr, br, bl] = app.island_corners(rect);
+    let bg = app.palette.frame_bg;
+    if tl == tr && tr == br && br == bl {
+        frame.round_surface_corners(rect, tl, bg);
+        return;
+    }
+    let hw = rect.w * 0.5;
+    let hh = rect.h * 0.5;
+    let quads = [
+        (tl, Rect::new(rect.x, rect.y, hw, hh)),
+        (tr, Rect::new(rect.x + hw, rect.y, rect.w - hw, hh)),
+        (
+            br,
+            Rect::new(rect.x + hw, rect.y + hh, rect.w - hw, rect.h - hh),
+        ),
+        (bl, Rect::new(rect.x, rect.y + hh, hw, rect.h - hh)),
+    ];
+    for (r, clip) in quads {
+        if r > 0.0 {
+            frame.within(clip, |frame| frame.round_surface_corners(rect, r, bg));
+        }
+    }
 }
 
 /// 拖动文件经过窗口时，为松手后接收该文件的终端面板或编辑区（含标签栏）绘制放置目标底色。

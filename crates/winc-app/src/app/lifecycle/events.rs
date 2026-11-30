@@ -199,6 +199,7 @@ impl ApplicationHandler<UserEvent> for App {
             );
         }
         self.sync_zoom();
+        self.sync_window_corners();
         self.place_traffic_lights();
         // 在窗口显示后询问：提示框依附于窗口。
         #[cfg(target_os = "macos")]
@@ -257,6 +258,7 @@ impl ApplicationHandler<UserEvent> for App {
         window.set_visible(true);
         if std::mem::take(&mut self.opening.fullscreen) {
             self.enter_fullscreen();
+            self.sync_window_corners();
         }
 
         // 显示链接绑定窗口所在的屏幕，因此在窗口显示之后才创建。
@@ -332,6 +334,7 @@ impl ApplicationHandler<UserEvent> for App {
                     renderer.resize();
                 }
                 self.sync_fullscreen();
+                self.sync_window_corners();
 
                 // 先摆放窗口控制按钮，布局按其本次的位置计算。
                 self.place_traffic_lights();

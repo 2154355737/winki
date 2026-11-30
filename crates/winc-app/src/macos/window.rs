@@ -476,6 +476,47 @@ pub fn os_version() -> Option<String> {
     })
 }
 
+/// 返回系统窗口四角的圆角半径（`AppKit` 点，顺时针为左上、右上、右下、左下）；全屏时返回全 0。
+pub fn window_corners(window: &Window) -> [f32; 4] {
+    if window.fullscreen().is_some() {
+        return [0.0; 4];
+    }
+    if let Some(radius) = frame_corner_radius(window) {
+        return [radius; 4];
+    }
+    let major = sysctl_string(c"kern.osproductversion")
+        .and_then(|v| v.split('.').next()?.parse::<u32>().ok())
+        .unwrap_or(0);
+    let radius = if major >= 26 {
+        16.0
+    } else if major >= 11 {
+        10.0
+    } else {
+        0.0
+    };
+    [radius; 4]
+}
+
+fn frame_corner_radius(window: &Window) -> Option<f32> {
+    let ns_window = ns_window(window)?;
+    // SAFETY: `ns_window` 来自主线程上仍然存活的 winit 窗口；Cocoa getter 返回有效对象或空指针，
+    // `CALayer.cornerRadius` 返回 `CGFloat`（64 位 macOS 上为 `f64`）。
+    unsafe {
+        let content: *mut AnyObject = msg_send![ns_window, contentView];
+        let theme_frame: *mut AnyObject = (!content.is_null())
+            .then(|| msg_send![content, superview])
+            .unwrap_or(std::ptr::null_mut());
+        let layer: *mut AnyObject = (!theme_frame.is_null())
+            .then(|| msg_send![theme_frame, layer])
+            .unwrap_or(std::ptr::null_mut());
+        if layer.is_null() {
+            return None;
+        }
+        let radius: f64 = msg_send![layer, cornerRadius];
+        (radius.is_finite() && radius > 0.0).then_some(radius as f32)
+    }
+}
+
 /// 读取字符串类型的内核参数 `name`；不存在或不是 UTF-8 时返回 `None`。
 fn sysctl_string(name: &std::ffi::CStr) -> Option<String> {
     let mut size = 0;
