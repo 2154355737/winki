@@ -665,11 +665,11 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// 返回一段行内文字的测量结果：最长的不能断开的一段有多宽、整段不换行有多宽（逻辑像素），
-    /// 表格按它分列宽。
-    pub(crate) fn measure_raw(&mut self, inline: &Inline, para: Para) -> (f32, f32) {
+    /// 返回行内文字的最长词宽、自然行宽和不能拆分或缩小的最大排版单元宽度，单位为逻辑像素。
+    pub(crate) fn measure_raw(&mut self, inline: &Inline, para: Para) -> (f32, f32, f32) {
         let (atoms, _) = self.atoms(inline, para, f32::INFINITY);
         let (mut longest_word, mut word, mut line, mut longest_line) = (0f32, 0f32, 0f32, 0f32);
+        let mut widest_atom = 0.0_f32;
         for atom in &atoms {
             if matches!(atom.kind, AtomKind::Newline) {
                 longest_line = longest_line.max(line);
@@ -682,11 +682,14 @@ impl Cx<'_, '_> {
             }
             if !atom.space {
                 word += atom.width;
+                if !matches!(atom.kind, AtomKind::Image { .. }) {
+                    widest_atom = widest_atom.max(atom.width);
+                }
             }
             longest_word = longest_word.max(word);
             line += atom.width;
         }
-        (longest_word, longest_line.max(line))
+        (longest_word, longest_line.max(line), widest_atom)
     }
 }
 

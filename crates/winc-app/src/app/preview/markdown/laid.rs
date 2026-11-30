@@ -170,8 +170,7 @@ pub(crate) struct Key {
     /// mermaid 图的高度上限（逻辑像素，见 `Cx::tall`）。
     pub(crate) tall: f32,
     /// 比正文宽的表格可以占用的两侧留白（逻辑像素，见 `Cx::bleed`）。
-    ///
-    /// 只决定表格的位置，不影响排版缓存（列宽、折行不变）。
+    /// 计入表格可用宽度，影响列宽和单元格的折行。
     pub(crate) bleed: (f32, f32),
 }
 

@@ -54,7 +54,8 @@ impl Cx<'_, '_> {
         };
         let (min, max) =
             self.column_bounds(rows, cols, &live, pad_x, |r, c| para(head && r == 0, c));
-        let widths = column_widths(&min, &max, width);
+        let (left, right) = self.table_bleed(x);
+        let widths = column_widths(&min, &max, width + left + right - 1.0);
         let total: f32 = widths.iter().sum::<f32>() + 1.0;
         let (x, view) = self.table_place(x, width, total);
         let mut top = y;
@@ -174,9 +175,7 @@ impl Cx<'_, '_> {
         if total <= width + 0.5 {
             return (x, None);
         }
-        // 缩进的表格（列表、引用中）左边缘不动，只向右展开。
-        let left = if x <= 0.0 { self.bleed.0 } else { 0.0 };
-        let right = self.bleed.1;
+        let (left, right) = self.table_bleed(x);
         let extra = total - width;
         if extra <= left + right + 0.5 {
             // 右侧不够时左移得更多；超出不到半个像素的部分不计，下限不超过 `left`。
@@ -185,6 +184,11 @@ impl Cx<'_, '_> {
             return (x - shift, None);
         }
         (x - left, Some(width + left + right))
+    }
+
+    /// 缩进的表格左边缘不动，只向右占用留白。
+    fn table_bleed(&self, x: f32) -> (f32, f32) {
+        (if x <= 0.0 { self.bleed.0 } else { 0.0 }, self.bleed.1)
     }
 
     /// 取走并返回光标所在的单元格：（行，列，内容在原文中的起点，按排版显示的内容）。
@@ -226,19 +230,28 @@ impl Cx<'_, '_> {
         pad_x: f32,
         para: impl Fn(usize, usize) -> Para,
     ) -> (Vec<f32>, Vec<f32>) {
-        let (mut min, mut max) = (vec![0f32; cols], vec![0f32; cols]);
+        let padding = pad_x * 2.0;
+        let (mut min, mut max) = (vec![padding; cols], vec![padding; cols]);
         for (r, row) in rows.iter().enumerate() {
             for (c, cell) in row.iter().enumerate() {
                 let cell = match live {
                     Some((lr, lc, _, live)) if (*lr, *lc) == (r, c) => live.as_ref(),
                     _ => Some(cell),
                 };
-                let (lo, hi) = match cell {
-                    Some(cell) => self.measure(cell, para(r, c)),
-                    None => (0.0, 0.0),
+                let style = para(r, c);
+                let (word, line, atom) = match cell {
+                    Some(cell) => self.measure(cell, style),
+                    None => (0.0, 0.0, 0.0),
                 };
-                min[c] = min[c].max(lo + pad_x * 2.0);
-                max[c] = max[c].max(hi + pad_x * 2.0);
+                // 可折行的列至少留出四倍字号的宽度。不超过八倍字号的词完整放下，更长的词在
+                // 列内断开。不可拆分的字形或公式需要完整放下。
+                let floor = word
+                    .min(style.size * 8.0)
+                    .max(style.size * 4.0)
+                    .max(atom)
+                    .min(line);
+                min[c] = min[c].max(floor + padding);
+                max[c] = max[c].max(line + padding);
             }
         }
         (min, max)
@@ -250,25 +263,30 @@ type CaretCell = (usize, usize, usize, Option<Inline>);
 
 /// 把宽度 `width` 分给各列，返回各列的宽度（逻辑像素）。
 ///
-/// `min`、`max` 是各列最窄的宽度和不换行时的宽度。放得下时各列取不换行的宽度；放不下时每列
-/// 最宽为 `width`，更长的内容在列内换行，表格超出的部分横向滚动，不把各列压窄到逐字换行。
-/// 按该规则排出的表格比 `width` 窄时按比例放宽各列。
+/// 先为各列保留最小宽度，再平分余量。达到自然宽度的列退出分配，剩余空间由其他列平分。
+/// 最小宽度之和也放不下时，仍保留这些宽度，由表格横向滚动。
 fn column_widths(min: &[f32], max: &[f32], width: f32) -> Vec<f32> {
-    let (sum_min, sum_max): (f32, f32) = (min.iter().sum(), max.iter().sum());
-    // 向上取整：向下取整会少零点几像素，最后一个字放不下而换行。
-    let capped: Vec<f32> = (min.iter().zip(max))
-        .map(|(lo, hi)| hi.min(width.max(*lo)).ceil())
-        .collect();
-    if sum_max <= width {
-        max.to_vec()
-    } else if capped.iter().sum::<f32>() > width || sum_min >= width {
-        capped
-    } else {
-        let t = (width - sum_min) / (sum_max - sum_min);
-        (min.iter().zip(max))
-            .map(|(lo, hi)| (lo + (hi - lo) * t).floor())
-            .collect()
+    if max.iter().sum::<f32>() <= width {
+        return max.to_vec();
     }
+    let mut room = width - min.iter().sum::<f32>();
+    if room <= 0.0 {
+        return min.to_vec();
+    }
+    let mut grow: Vec<_> = min.iter().zip(max).map(|(lo, hi)| hi - lo).collect();
+    grow.sort_unstable_by(f32::total_cmp);
+    let mut share = 0.0;
+    for (i, &extra) in grow.iter().enumerate() {
+        share = room / (grow.len() - i) as f32;
+        if share <= extra {
+            break;
+        }
+        room -= extra;
+    }
+    min.iter()
+        .zip(max)
+        .map(|(lo, hi)| (lo + share).min(*hi))
+        .collect()
 }
 
 /// 返回单元格原文 `segment`（两条 `|` 之间）中显示的范围，光标位于 `caret`；全为空白时为 `None`。

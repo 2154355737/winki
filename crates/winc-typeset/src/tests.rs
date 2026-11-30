@@ -142,6 +142,41 @@ fn tables_report_their_columns_and_rows() {
 }
 
 #[test]
+fn wide_tables_wrap_cjk_and_latin_without_widening_short_columns() {
+    let text = format!(
+        "| ID | 中文 | English |\n| --- | --- | --- |\n| 1 | {} | {} |\n",
+        "长段文字".repeat(12),
+        "longunbrokenword".repeat(5)
+    );
+    let narrow = lay(&text, 300.0);
+    let wide = lay(&text, 4000.0);
+    let out = &narrow[0].0;
+    assert!(out.scrolls.is_empty());
+    assert!(tables(&narrow)[0].w <= 300.0);
+    let cols = |out: &Out| {
+        out.items
+            .iter()
+            .find_map(|item| match item {
+                Item::Table { cols, .. } => Some(Arc::clone(cols)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (small, large) = (cols(out), cols(&wide[0].0));
+    assert_eq!(small[0], large[0]);
+    assert!(small[1] >= 70.0 && small[2] >= 70.0);
+    assert!(small[1] < large[1] && small[2] < large[2]);
+    let text = texts(out);
+    assert!(text.iter().filter(|t| t.3.contains('长')).count() > 1);
+    assert!(
+        text.iter()
+            .filter(|t| t.3.chars().all(|c| c.is_ascii_lowercase()))
+            .count()
+            > 1
+    );
+}
+
+#[test]
 fn tables_wider_than_the_text_scroll_sideways() {
     let cell = "a-long-unbreakable-cell-value";
     let row = format!("| {} |\n", [cell; 8].join(" | "));
@@ -184,12 +219,13 @@ fn wide_tables_spread_into_the_margins() {
     let rect = tables(&laid)[0];
     assert!(laid[0].0.scrolls.is_empty());
     assert!((rect.right() - (column + 40.0)).abs() <= 1.0, "{rect:?}");
-    // 超出的宽度只比两侧留白之和多不到半个像素：仍然放下，不横向滚动。
-    let total = lay_bled(&table(3), column, (0.0, 0.0))[0].0.scrolls[0].content;
-    let laid = lay_bled(&table(3), column, (100.0, total - column - 100.3));
+    // 最小宽度之和超出显示区域不到半个像素时，不显示滚动条。
+    let many = table(12);
+    let total = lay(&many, 100.0)[0].0.scrolls[0].content;
+    let laid = lay_bled(&many, column, (100.0, total - column - 100.3));
     assert!(laid[0].0.scrolls.is_empty());
 
-    let laid = lay_bled(&table(8), column, (100.0, 50.0));
+    let laid = lay_bled(&many, column, (100.0, 50.0));
     let strip = laid[0].0.scrolls[0].rect;
     assert_eq!((strip.x, strip.w), (-100.0, column + 150.0));
 

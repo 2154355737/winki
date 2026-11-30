@@ -591,6 +591,23 @@ fn shoot_wide_tables_in_the_margins() {
     }
 }
 
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_wrapped_wide_table() {
+    let text = format!(
+        "# 项目记录\n\n| 编号 | 名称 | 说明 | Notes |\n| ---: | --- | --- | --- |\n\
+         | 1 | 水质监测 | {} | {} |\n| 2 | 岸线测绘 | 已完成现场记录 | Ready for review |\n",
+        "逐项检查采样地点和仪器读数，记录一天内的变化。".repeat(4),
+        "Compare the measurements against the reference range before publishing the report. "
+            .repeat(3),
+    );
+    let (mut app, dir) = live_doc("md-table-wrapped-shot", &text);
+    app.set_preview_mode(PreviewMode::Split);
+    settle(&mut app);
+    shoot(&mut app, "md-table-wrapped-split");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 分栏时编辑区光标所在行的竖条：所在行是向左展开的表格时移到表格左侧的留白，不压在表格上；
 /// 在正文中时仍在正文左侧的留白。
 #[test]
