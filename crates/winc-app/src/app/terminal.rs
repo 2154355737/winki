@@ -18,6 +18,7 @@ pub(crate) mod link;
 pub(crate) mod local_paste;
 mod locate;
 mod pointer;
+mod remote_open;
 pub(crate) mod run;
 mod session;
 pub(crate) mod shells;
