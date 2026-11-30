@@ -1,5 +1,7 @@
 ## Menu bar and Dock menu
 
+menu-edit = Edit
+menu-emoji-symbols = Emoji & Symbols
 menu-settings = Settings…
 menu-install-command = Install winc Command…
 menu-release-notes = Release Notes

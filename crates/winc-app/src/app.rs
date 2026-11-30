@@ -159,6 +159,9 @@ pub enum UserEvent {
     /// 菜单栏的「设置…」（或 ⌘,）被触发；设置已打开时关闭设置。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenSettings,
+    /// macOS 内容视图在按键以外收到的文本提交。
+    #[cfg(target_os = "macos")]
+    NativeText(String),
     /// 菜单栏的「更新日志」被触发。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenReleaseNotes,

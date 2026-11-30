@@ -114,7 +114,9 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(target_os = "macos")]
         {
             crate::macos::keep_title_bar_drags(&window);
-            crate::macos::hook_text_input(&window);
+            if let Some(proxy) = self.link.proxy.clone() {
+                crate::macos::hook_text_input(&window, proxy);
+            }
             crate::macos::expose_selection(&window);
         }
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
@@ -667,6 +669,12 @@ impl App {
             UserEvent::OpenSettings => {
                 self.show_window();
                 self.open_settings();
+            }
+            #[cfg(target_os = "macos")]
+            UserEvent::NativeText(text) => {
+                if self.takes_text() {
+                    self.on_ime(winit::event::Ime::Commit(text));
+                }
             }
             UserEvent::InstallShellCommand => self.install_shell_command(),
             UserEvent::OpenReleaseNotes => {
