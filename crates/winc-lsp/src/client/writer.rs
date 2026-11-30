@@ -1,10 +1,11 @@
-//! 发送协议消息并管理进程。单独收集标准错误并检查时限，使阻塞写入不会妨碍关闭进程。
+//! 发送协议消息并管理进程。阻塞读取标准错误并按需等待时限，使阻塞写入不会妨碍关闭进程。
 
 mod interactive;
 
 use std::fmt::Write as _;
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::Path;
+use std::process::ExitStatus;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 use crate::transport::{self, Process};
@@ -17,12 +18,16 @@ use super::*;
 /// 在此期间收到同一文档的新版本时，用它替换待发送的快照。等待越长，序列化次数越少，
 /// 但服务器看到新内容的时间也越晚。查询、保存和关闭文档前会先发送待同步的全文。
 const DEBOUNCE: Duration = Duration::from_millis(120);
-/// 检查标准错误、请求时限和进程状态的最长轮询间隔（50 毫秒）。
+/// 写入线程正常结束后检查进程退出的间隔（20 毫秒）。
 ///
-/// 缩短间隔会使日志和超时更快反映到应用，也会使空闲线程更频繁地醒来。握手就要到期时提前检查。
-const COLLECT_INTERVAL: Duration = Duration::from_millis(50);
+/// 仅在已发送退出通知、等待子进程回收的关闭阶段使用，空闲期间不会触发。
+const EXIT_POLL: Duration = Duration::from_millis(20);
+/// 进程结束前后等待读写线程排空管道的最长时间（200 毫秒）。
+///
+/// 避免子进程派生出的其他进程继续占用管道时无限等待。
+const DRAIN_WAIT: Duration = Duration::from_millis(200);
 
-/// 启动服务器及读取、收集线程，然后在当前线程写入消息并等待后台回收进程。
+/// 启动服务器及读取、标准错误和监控线程，然后在当前线程写入消息并等待后台回收进程。
 ///
 /// # Errors
 ///
@@ -61,7 +66,6 @@ pub(super) fn process(
         .stderr
         .take()
         .ok_or_else(|| io::Error::other("Missing server stderr"))?;
-    transport::prepare_stderr(&stderr)?;
 
     let read_shared = Arc::clone(shared);
     let read_send = send.clone();
@@ -71,44 +75,73 @@ pub(super) fn process(
             let result = reader::run(stdout, &read_send, &read_shared, &folder);
             let _ = read_send.send(Input::Closed(result));
         })?;
-    let collect_shared = Arc::clone(shared);
-    let (done, finished) = mpsc::channel();
-    let collector = std::thread::Builder::new()
+    let stderr_shared = Arc::clone(shared);
+    let stderr_reader = std::thread::Builder::new()
         .name("winc-lsp-stderr".into())
-        .spawn(move || collect(process, stderr, &send, &finished, &collect_shared))?;
+        .spawn(move || read_stderr(stderr, &stderr_shared))?;
+    let watch_shared = Arc::clone(shared);
+    let watcher = std::thread::Builder::new()
+        .name("winc-lsp-watch".into())
+        .spawn(move || watch(process, &send, &watch_shared))?;
 
     let result = run(BufWriter::new(stdin), &initialize, recv, shared);
-    let _ = done.send(result.is_ok());
-    let collected = collector
+    lock(&shared.state).writer_done = Some(result.is_ok());
+    shared.notify.notify_all();
+    let watched = watcher
         .join()
-        .map_err(|_| io::Error::other("Language server collector failed"))?;
+        .map_err(|_| io::Error::other("Language server watcher failed"))?;
+    if wait_stderr_closed(shared) {
+        let _ = stderr_reader.join();
+    }
     if reader.is_finished() {
         let _ = reader.join();
     }
-    collected.and(result)
+    watched.and(result)
 }
 
-/// 读取有限的标准错误输出，同时检查普通请求、握手时限以及进程退出状态。
-///
-/// `finished` 通知写入线程是否正常结束。握手到期或写入失败时终止并回收进程。
-fn collect(
-    mut process: Process,
-    mut stderr: std::process::ChildStderr,
-    send: &Sender<Input>,
-    finished: &Receiver<bool>,
-    shared: &Shared,
-) -> io::Result<()> {
-    let mut reading = true;
+/// 阻塞读取服务器的标准错误，保留末尾不超过上限的字节，到达文件末尾后通知监控线程。
+fn read_stderr(mut stderr: impl Read, shared: &Shared) {
     let mut buffer = [0; 8 << 10];
-    let mut done = false;
     loop {
+        match stderr.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut log = lock(&shared.log);
+                let excess = (log.len() + n).saturating_sub(LOG_BYTES);
+                log.drain(..excess);
+                log.extend(&buffer[..n]);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    lock(&shared.state).stderr_closed = true;
+    shared.notify.notify_all();
+}
+
+/// 监控普通请求、握手时限以及进程退出状态，空闲时阻塞等待条件变量。
+///
+/// 写入线程结束、标准错误关闭、请求入队或发起关闭时通过条件变量唤醒。
+/// 握手到期或写入失败时终止并回收进程。
+fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Result<()> {
+    let mut checked_stderr = false;
+    loop {
+        #[cfg(test)]
+        shared.watch_wakeups.fetch_add(1, Ordering::Relaxed);
+
         let now = Instant::now();
         shared.expire(send, now);
-        let deadline = lock(&shared.state).deadline;
+
+        let (deadline, writer_done, check_stderr) = {
+            let state = lock(&shared.state);
+            let check_stderr = state.stderr_closed && !checked_stderr;
+            (state.deadline, state.writer_done, check_stderr)
+        };
+
         if deadline.is_some_and(|until| until <= now) {
             process.kill();
             let _ = process.0.wait();
-            return stop_collector(
+            return stop_watcher(
                 send,
                 io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -117,63 +150,106 @@ fn collect(
             );
         }
 
-        // 每轮限制读取次数，以免持续输出掩盖请求和关闭的时限。
-        for _ in 0..8 {
-            if !reading {
-                break;
+        if check_stderr || writer_done.is_some() {
+            if check_stderr {
+                checked_stderr = true;
             }
-            match transport::read_stderr(&mut stderr, &mut buffer) {
-                Ok(0) => reading = false,
-                Ok(n) => {
-                    let mut log = lock(&shared.log);
-                    let excess = (log.len() + n).saturating_sub(LOG_BYTES);
-                    log.drain(..excess);
-                    log.extend(&buffer[..n]);
-                }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => reading = false,
-            }
-        }
-
-        match process.0.try_wait() {
-            Ok(Some(status)) => {
-                // 标准输出中可能还有已写完的消息，先由读取线程处理。
-                if !done && finished.recv_timeout(Duration::from_millis(200)).is_err() {
-                    let _ = send.send(Input::Closed(Ok(())));
-                }
-                return if status.success() {
-                    Ok(())
-                } else {
-                    Err(io::Error::other(format!(
-                        "Language server exited with {status}"
-                    )))
-                };
-            }
-            Ok(None) => {}
-            Err(error) => return stop_collector(send, error),
-        }
-        let wait = deadline.map_or(COLLECT_INTERVAL, |until| {
-            COLLECT_INTERVAL.min(until.saturating_duration_since(now))
-        });
-        if done {
-            std::thread::sleep(wait);
-        } else {
-            match finished.recv_timeout(wait) {
-                Ok(true) => done = true,
-                Ok(false) | Err(RecvTimeoutError::Disconnected) => {
+            match process.0.try_wait() {
+                Ok(Some(status)) => return finish_exited(status, writer_done, send, shared),
+                Ok(None) if writer_done == Some(false) => {
                     process.kill();
                     let _ = process.0.wait();
                     return Ok(());
                 }
-                Err(RecvTimeoutError::Timeout) => {}
+                Ok(None) => {}
+                Err(error) => return stop_watcher(send, error),
             }
         }
+
+        let mut state = lock(&shared.state);
+        if (state.stderr_closed && !checked_stderr)
+            || (state.writer_done.is_some() && writer_done.is_none())
+        {
+            continue;
+        }
+        let now = Instant::now();
+        let next_pending = state.pending.values().map(|p| p.deadline).min();
+        let next_deadline = match (state.deadline, next_pending) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if next_deadline.is_some_and(|until| until <= now) {
+            continue;
+        }
+        let wait = if state.writer_done == Some(true) {
+            let until = *state.deadline.get_or_insert_with(|| now + SHUTDOWN_TIMEOUT);
+            Some(EXIT_POLL.min(until.saturating_duration_since(now)))
+        } else {
+            next_deadline.map(|until| until.saturating_duration_since(now))
+        };
+        let _state = match wait {
+            Some(duration) => wait_timeout(&shared.notify, state, duration),
+            None => {
+                #[cfg(test)]
+                shared.watch_idle.store(true, Ordering::Release);
+                let guard = wait_condvar(&shared.notify, state);
+                #[cfg(test)]
+                shared.watch_idle.store(false, Ordering::Release);
+                guard
+            }
+        };
     }
 }
 
-/// 把收集线程的错误传给写入线程，并保留原错误供线程结束时返回。
-fn stop_collector(send: &Sender<Input>, error: io::Error) -> io::Result<()> {
+/// 在子进程已退出时等待写入线程处理剩余消息，再按退出状态返回结果。
+fn finish_exited(
+    status: ExitStatus,
+    writer_done: Option<bool>,
+    send: &Sender<Input>,
+    shared: &Shared,
+) -> io::Result<()> {
+    if writer_done.is_none() {
+        // 标准输出中可能还有已写完的消息，先由读取和写入线程处理。
+        let until = Instant::now() + DRAIN_WAIT;
+        let mut state = lock(&shared.state);
+        while state.writer_done.is_none() {
+            let remaining = until.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            state = wait_timeout(&shared.notify, state, remaining);
+        }
+        let still_running = state.writer_done.is_none();
+        drop(state);
+        if still_running {
+            let _ = send.send(Input::Closed(Ok(())));
+        }
+    }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "Language server exited with {status}"
+        )))
+    }
+}
+
+/// 进程结束后短暂等待标准错误线程读完管道中剩余的字节。
+fn wait_stderr_closed(shared: &Shared) -> bool {
+    let until = Instant::now() + DRAIN_WAIT;
+    let mut state = lock(&shared.state);
+    while !state.stderr_closed {
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        state = wait_timeout(&shared.notify, state, remaining);
+    }
+    true
+}
+
+/// 把监控线程的错误传给写入线程，并保留原错误供线程结束时返回。
+fn stop_watcher(send: &Sender<Input>, error: io::Error) -> io::Result<()> {
     let _ = send.send(Input::Closed(Err(io::Error::new(
         error.kind(),
         error.to_string(),
@@ -242,15 +318,20 @@ pub(super) fn run(
                     &mut output,
                     r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
                 )?;
-                {
+                let cleared = {
                     let mut state = lock(&shared.state);
                     state.resolve = ready
                         .completion
                         .as_ref()
                         .is_some_and(|options| options.resolve);
                     if !state.stopping {
-                        state.deadline = None;
+                        state.deadline.take().is_some()
+                    } else {
+                        false
                     }
+                };
+                if cleared {
+                    shared.notify.notify_one();
                 }
                 if stopping {
                     out.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#);
@@ -297,7 +378,11 @@ pub(super) fn run(
                     }
                     encode_request(&mut out, id, &uri, request);
                 } else if let Some(pending) = state.pending.remove(&id) {
+                    let empty = state.pending.is_empty();
                     drop(state);
+                    if empty {
+                        shared.notify.notify_one();
+                    }
                     shared.push(pending.response(id, Err(RequestError::Unsupported)));
                 }
             }

@@ -555,3 +555,146 @@ fn a_stalled_process_is_killed_even_when_stdin_is_blocked() {
     assert_eq!(stderr.len(), LOG_BYTES);
     assert!(stderr.ends_with("tail"));
 }
+
+/// 等待监控线程进入无时限阻塞等待。
+#[cfg(unix)]
+fn wait_until_idle(client: &Client) {
+    let deadline = Instant::now() + WAIT;
+    while !client.shared.watch_idle.load(Ordering::Acquire) {
+        assert!(Instant::now() < deadline, "watcher did not enter idle wait");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// 验证空闲服务器不触发周期性监控唤醒，请求超时与正常关闭仍按时生效。
+#[cfg(unix)]
+#[test]
+fn idle_server_does_not_wake_watcher_periodically() {
+    let root = std::env::current_dir().unwrap();
+    let (wake, wakes) = mpsc::channel();
+    let mut client = Client::start(
+        root,
+        || {
+            let mut command = Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"
+            read_frame() {
+                IFS=' ' read -r header length || return 1
+                IFS= read -r blank || return 1
+                body=$(/bin/dd bs=1 count="${length%?}" 2>/dev/null)
+            }
+            read_frame
+            result='{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"hoverProvider":true}}}'
+            printf 'Content-Length: %s\r\n\r\n%s' "${#result}" "$result"
+            while read_frame; do
+                case "$body" in
+                    *'"method":"shutdown"'*)
+                        reply='{"jsonrpc":"2.0","id":1,"result":null}'
+                        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+                        ;;
+                    *'"method":"exit"'*)
+                        exit 0
+                        ;;
+                esac
+            done
+        "#,
+            ]);
+            Ok(command)
+        },
+        move || {
+            let _ = wake.send(());
+        },
+    )
+    .unwrap();
+    assert!(matches!(&events(&client, &wakes)[..], [Event::Ready(_)]));
+
+    wait_until_idle(&client);
+    let before = client.shared.watch_wakeups.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(client.shared.watch_wakeups.load(Ordering::Relaxed), before);
+    assert!(client.shared.watch_idle.load(Ordering::Acquire));
+
+    let pos = Position {
+        line: 0,
+        character: 0,
+    };
+    let timed_out = client
+        .request(
+            URI.into(),
+            1,
+            Request::Hover(pos),
+            Duration::from_millis(80),
+        )
+        .unwrap();
+    assert!(matches!(
+        &events(&client, &wakes)[..],
+        [Event::Response {
+            id,
+            result: Err(RequestError::Timeout),
+            ..
+        }] if *id == timed_out
+    ));
+
+    wait_until_idle(&client);
+    let after_timeout = client.shared.watch_wakeups.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        client.shared.watch_wakeups.load(Ordering::Relaxed),
+        after_timeout
+    );
+
+    client.shutdown();
+    assert!(matches!(
+        &events(&client, &wakes)[..],
+        [Event::Stopped { error: None }]
+    ));
+}
+
+/// 验证空闲服务器异常退出时立即报告停止并保留标准错误输出。
+#[cfg(unix)]
+#[test]
+fn crashing_server_reports_exit_status_and_stderr() {
+    let root = std::env::current_dir().unwrap();
+    let (wake, wakes) = mpsc::channel();
+    let client = Client::start(
+        root,
+        || {
+            let mut command = Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"
+            IFS=' ' read -r header length
+            IFS= read -r blank
+            /bin/dd bs=1 count="${length%?}" of=/dev/null 2>/dev/null
+            result='{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"hoverProvider":true}}}'
+            printf 'Content-Length: %s\r\n\r\n%s' "${#result}" "$result"
+            IFS=' ' read -r header length
+            IFS= read -r blank
+            /bin/dd bs=1 count="${length%?}" of=/dev/null 2>/dev/null
+            printf 'crash-detail' >&2
+            exit 7
+        "#,
+            ]);
+            Ok(command)
+        },
+        move || {
+            let _ = wake.send(());
+        },
+    )
+    .unwrap();
+    let mut ready = false;
+    let mut stopped = None;
+    while stopped.is_none() {
+        for event in events(&client, &wakes) {
+            match event {
+                Event::Ready(_) => ready = true,
+                Event::Stopped { error } => stopped = Some(error),
+                _ => {}
+            }
+        }
+    }
+    assert!(ready);
+    assert!(stopped.flatten().is_some());
+    assert_eq!(client.stderr(), "crash-detail");
+}

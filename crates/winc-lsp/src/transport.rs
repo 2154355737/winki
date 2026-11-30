@@ -1,7 +1,7 @@
 //! 标准输入输出的帧格式与服务器进程的管道。
 
 use std::io::{self, BufRead, Read, Write};
-use std::process::{Child, ChildStderr, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 /// 接收的单帧消息头上限（8 KiB）。
 ///
@@ -117,74 +117,6 @@ impl Drop for Process {
             let _ = self.0.wait();
         }
     }
-}
-
-/// 将标准错误管道设置为非阻塞，使收集线程可以同时检查时限。
-///
-/// # Errors
-///
-/// 无法设置管道标志时返回系统错误。
-#[cfg(unix)]
-#[allow(
-    unsafe_code,
-    reason = "设置管道为非阻塞，收集标准错误时仍能执行超时处理"
-)]
-pub(crate) fn prepare_stderr(stderr: &ChildStderr) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let fd = stderr.as_raw_fd();
-    // SAFETY: 文件描述符借自仍打开的管道，参数为文件状态标志。
-    if unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) } == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-/// 保留原管道设置。读取时先检查可用字节数。
-#[cfg(windows)]
-pub(crate) fn prepare_stderr(_: &ChildStderr) -> io::Result<()> {
-    Ok(())
-}
-
-/// 从非阻塞的标准错误管道读取可用字节。
-///
-/// # Errors
-///
-/// 管道暂时没有数据或读取失败时返回相应的系统错误。
-#[cfg(unix)]
-pub(crate) fn read_stderr(stderr: &mut ChildStderr, buffer: &mut [u8]) -> io::Result<usize> {
-    stderr.read(buffer)
-}
-
-/// 查询标准错误管道中的字节数并限定读取长度，使收集线程不等待数据。
-///
-/// # Errors
-///
-/// 没有可用数据时返回 `WouldBlock`。查询或读取失败时返回系统错误。
-#[cfg(windows)]
-#[allow(unsafe_code, reason = "只读取管道中已有的数据，以免阻塞超时处理")]
-pub(crate) fn read_stderr(stderr: &mut ChildStderr, buffer: &mut [u8]) -> io::Result<usize> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
-    let mut available = 0;
-    // SAFETY: 句柄借自仍打开的管道，只提供用于接收可读字节数的有效指针。
-    let ok = unsafe {
-        PeekNamedPipe(
-            stderr.as_raw_handle(),
-            std::ptr::null_mut(),
-            0,
-            std::ptr::null_mut(),
-            &mut available,
-            std::ptr::null_mut(),
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if available == 0 {
-        return Err(io::ErrorKind::WouldBlock.into());
-    }
-    let length = buffer.len().min(available as usize);
-    stderr.read(&mut buffer[..length])
 }
 
 #[cfg(test)]

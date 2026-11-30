@@ -7,9 +7,11 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
@@ -185,7 +187,12 @@ impl Client {
                 deadline: Some(Instant::now() + INITIALIZE_TIMEOUT),
                 ..State::default()
             }),
+            notify: Condvar::new(),
             log: Mutex::default(),
+            #[cfg(test)]
+            watch_wakeups: AtomicUsize::new(0),
+            #[cfg(test)]
+            watch_idle: AtomicBool::new(false),
         });
         (
             Self {
@@ -273,22 +280,36 @@ impl Client {
         if state.stopping || state.finished {
             return None;
         }
+        let earlier = state
+            .pending
+            .values()
+            .map(|item| item.deadline)
+            .chain(state.deadline)
+            .all(|other| deadline < other);
         state.pending.insert(id, pending);
         if self.send.send(Input::Request { id, request }).is_err() {
             state.pending.remove(&id);
             return None;
+        }
+        drop(state);
+        if earlier {
+            self.shared.notify.notify_one();
         }
         Some(id)
     }
 
     /// 取消请求并丢弃之后到达的响应。已取出的响应由调用方按标识判断是否仍可使用。
     pub fn cancel(&self, id: RequestId) {
-        if lock(&self.shared.state)
-            .pending
-            .remove(&id)
-            .is_some_and(|pending| pending.sent)
-        {
-            let _ = self.send.send(Input::Cancel(id));
+        let mut state = lock(&self.shared.state);
+        if let Some(pending) = state.pending.remove(&id) {
+            let empty = state.pending.is_empty();
+            drop(state);
+            if empty {
+                self.shared.notify.notify_one();
+            }
+            if pending.sent {
+                let _ = self.send.send(Input::Cancel(id));
+            }
         }
     }
 
@@ -304,6 +325,8 @@ impl Client {
             state.stopping = true;
             let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
             state.deadline = Some(state.deadline.map_or(deadline, |old| old.min(deadline)));
+            drop(state);
+            self.shared.notify.notify_one();
             let _ = self.send.send(Input::Shutdown);
         }
     }
@@ -388,6 +411,10 @@ struct State {
     finished: bool,
     /// 服务器是否支持获取补全候选详情。
     resolve: bool,
+    /// 写入线程是否已结束以及是否正常退出。
+    writer_done: Option<bool>,
+    /// 标准错误管道是否已读至末尾。
+    stderr_closed: bool,
 }
 
 /// 等待应用取走的一批服务器事件。
@@ -409,8 +436,16 @@ struct Shared {
     wake: Box<dyn Fn() + Send + Sync>,
     /// 请求表与连接的生命周期状态。
     state: Mutex<State>,
+    /// 状态、时限或管道变化时唤醒监控线程。
+    notify: Condvar,
     /// 服务器标准错误的最近一段原始字节。
     log: Mutex<VecDeque<u8>>,
+    /// 测试中统计监控线程的唤醒次数。
+    #[cfg(test)]
+    watch_wakeups: AtomicUsize,
+    /// 测试中标记监控线程是否已进入无时限阻塞等待。
+    #[cfg(test)]
+    watch_idle: AtomicBool,
 }
 
 impl Shared {
@@ -521,6 +556,23 @@ enum Input {
 /// 取得互斥锁。锁中毒时仍取出受保护的状态，以便继续清理。
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 等待条件变量唤醒。锁中毒时仍取出受保护的状态，以便继续清理。
+fn wait_condvar<'a, T>(condvar: &Condvar, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+    condvar.wait(guard).unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 在限定时间内等待条件变量唤醒。锁中毒时仍取出受保护的状态，以便继续清理。
+fn wait_timeout<'a, T>(
+    condvar: &Condvar,
+    guard: MutexGuard<'a, T>,
+    duration: Duration,
+) -> MutexGuard<'a, T> {
+    condvar
+        .wait_timeout(guard, duration)
+        .unwrap_or_else(PoisonError::into_inner)
+        .0
 }
 
 #[cfg(test)]

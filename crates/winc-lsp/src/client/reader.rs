@@ -145,8 +145,14 @@ pub(super) fn run(
                             .and_then(|value| decode(value, kind, resolve))
                             .ok_or(RequestError::InvalidResponse)
                     };
-                    let pending = lock(&shared.state).pending.remove(&id);
+                    let (pending, empty) = {
+                        let mut state = lock(&shared.state);
+                        (state.pending.remove(&id), state.pending.is_empty())
+                    };
                     if let Some(pending) = pending {
+                        if empty {
+                            shared.notify.notify_one();
+                        }
                         shared.push(pending.response(id, result));
                     }
                 }
