@@ -17,6 +17,7 @@ use super::log::short;
 use super::question::QuestionView;
 use super::rebase::RebaseForm;
 use super::worktree::NameTarget;
+use crate::app::animation::{CONFIRM_RESIZE, Clock};
 use crate::app::editor::find::ref_name_field;
 use crate::app::{App, Focus, Hover, TextField, UserEvent};
 use crate::askpass::Prompt;
@@ -155,6 +156,11 @@ pub(crate) struct FormDialog {
     pub running: Option<u64>,
     /// 上一次创建失败的原因，显示在按钮左侧；修改名称时清空。
     pub error: Option<String>,
+    /// 主按钮按字定宽时这一帧的目标宽度（逻辑像素，见 [`App::track_confirm_width`]）；按钮
+    /// 固定宽度、或还没有绘制过时为 `None`。
+    pub confirm_width: Option<f32>,
+    /// 主按钮换了字后宽度的过渡：（起始宽度、目标宽度、时钟）。
+    pub confirm_motion: Option<(f32, f32, Clock)>,
     /// 打开对话框前的焦点，关闭以后还回去。
     back: Focus,
 }
@@ -339,6 +345,8 @@ impl App {
             focus,
             running: None,
             error: None,
+            confirm_width: None,
+            confirm_motion: None,
             back,
         });
         self.focus = Focus::Dialog;
@@ -365,12 +373,34 @@ impl App {
         self.request_redraw();
     }
 
+    /// 绘制主按钮之前调用：按字定宽的按钮这一帧应有的宽度是 `target`（逻辑像素）。宽度变了
+    /// 时从当前显示的宽度过渡过去；对话框刚打开、或动态效果关闭时直接取 `target`。
+    pub(crate) fn track_confirm_width(&mut self, target: f32) {
+        let Some(dialog) = &self.overlays.form_dialog else {
+            return;
+        };
+        if dialog.confirm_width == Some(target) {
+            return;
+        }
+        let shown = (dialog.confirm_width).map(|_| confirm_shown(dialog));
+        let motion = match shown {
+            Some(shown) => self.clock(CONFIRM_RESIZE).map(|c| (shown, target, c)),
+            None => None,
+        };
+        if let Some(dialog) = &mut self.overlays.form_dialog {
+            (dialog.confirm_width, dialog.confirm_motion) = (Some(target), motion);
+        }
+    }
+
     /// 对话框的几何；窗口太小时卡片缩到窗口以内。
     pub(crate) fn dialog_layout(&self) -> DialogLayout {
         let window = self.layout.window;
-        match self.overlays.form_dialog.as_ref().map(|d| &d.kind) {
+        let dialog = self.overlays.form_dialog.as_ref();
+        match dialog.map(|d| &d.kind) {
             Some(FormKind::Clone) => DialogLayout::clone_form(window),
-            Some(FormKind::Connect) => DialogLayout::connect_form(window),
+            Some(FormKind::Connect) => {
+                DialogLayout::connect_form(window, dialog.map_or(0.0, confirm_shown))
+            }
             Some(FormKind::Rebase(form)) if form.reword => DialogLayout::reword(window),
             Some(FormKind::Rebase(form)) => {
                 DialogLayout::rebase(window, form.rows.len(), form.pushed > 0)
@@ -1104,5 +1134,14 @@ impl App {
             dialog.folder = Some(folder);
         }
         self.request_redraw();
+    }
+}
+
+/// 对话框主按钮这一帧显示的宽度（逻辑像素）：过渡中取过渡到的位置，否则取目标宽度；按钮固定
+/// 宽度时为 0（布局取标准宽度）。
+fn confirm_shown(dialog: &FormDialog) -> f32 {
+    match dialog.confirm_motion {
+        Some((from, to, clock)) => clock.between(from, to),
+        None => dialog.confirm_width.unwrap_or(0.0),
     }
 }

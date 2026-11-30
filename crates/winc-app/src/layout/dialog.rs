@@ -30,6 +30,8 @@ const REBASE_MESSAGE_H: f32 = 84.0;
 const REWORD_MESSAGE_H: f32 = 124.0;
 /// 交互式变基上移、下移按钮的边长（逻辑像素）。
 const REBASE_MOVE: f32 = 28.0;
+/// 按字加宽的按钮，文字两边的留白（逻辑像素），同提示框的按钮。
+pub const DIALOG_BUTTON_PAD: f32 = 14.0;
 
 /// 对话框里可以点的部件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -444,8 +446,12 @@ impl DialogLayout {
 
     /// 计算连接远端主机对话框的几何：主机、端口和密钥文件三行，版式与克隆仓库相同；密钥
     /// 文件一行的右端有选文件的按钮，位置同「位置」一行的目录按钮。
-    pub fn connect_form(window: Rect) -> Self {
+    ///
+    /// 主按钮的字随连接的进度变化（「连接」「正在安装服务程序…」等），按字定宽：`confirm_w`
+    /// 是这一帧的按钮宽度，不足标准宽度时取标准宽度。
+    pub fn connect_form(window: Rect, confirm_w: f32) -> Self {
         let mut layout = Self::question(window, 0, 0, 3, false);
+        layout.widen_confirm(confirm_w);
         let rect = layout.third;
         layout.choose = Some(Rect::new(
             rect.right() - 2.0 - DIALOG_CHANGE_W,
@@ -454,6 +460,14 @@ impl DialogLayout {
             rect.h - 4.0,
         ));
         layout
+    }
+
+    /// 主按钮加宽到 `w`（不比原来窄）：右边缘不动，向左伸展，「取消」随之左移。
+    fn widen_confirm(&mut self, w: f32) {
+        let grow = (w.ceil() - self.confirm.w).max(0.0);
+        self.confirm.x -= grow;
+        self.confirm.w += grow;
+        self.cancel.x -= grow;
     }
 
     /// 输入框右端的选择按钮（[`DialogPart::Change`]）：「位置」的目录按钮，或密钥文件的选文件
