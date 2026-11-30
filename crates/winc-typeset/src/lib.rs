@@ -190,7 +190,7 @@ impl LaidBlock {
             _ => None,
         });
         let links = self.items.iter().filter_map(|item| match item {
-            Item::Link { rect, url } => Some((Arc::clone(url), rect.y, rect.h)),
+            Item::Link { rect, url, .. } => Some((Arc::clone(url), rect.y, rect.h)),
             _ => None,
         });
         LaidBlock {
@@ -216,7 +216,7 @@ impl LaidBlock {
         let kept = self.shed.iter().flat_map(|shed| shed.links.iter());
         let kept = kept.map(|(u, y, h)| (&**u, *y, *h));
         let drawn = self.items.iter().filter_map(|item| match item {
-            Item::Link { rect, url } => Some((&**url, rect.y, rect.h)),
+            Item::Link { rect, url, .. } => Some((&**url, rect.y, rect.h)),
             _ => None,
         });
         let mut links = kept.chain(drawn);
@@ -442,6 +442,8 @@ pub enum Item {
         rect: Rect,
         /// 链接的地址。
         url: Arc<str>,
+        /// 跨越所有折行的链接文字。预览控件为 `None`。
+        text: Option<Arc<str>>,
     },
     /// 点击时光标移到原文 `at` 处的范围，不画：单独成行的公式中没有可定位的文字。
     ///

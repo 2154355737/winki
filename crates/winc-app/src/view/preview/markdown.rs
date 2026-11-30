@@ -574,9 +574,13 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                             app.hits.markdown_pictures.push((r, path.clone()));
                         }
                     }
-                    Item::Link { rect, url } => {
+                    Item::Link { rect, url, text } => {
                         let r = at(rect).intersect(area);
                         if r.w > 0.0 && r.h > 0.0 {
+                            if let Some(text) = text {
+                                let index = app.hits.markdown_links.len();
+                                app.hits.markdown_link_text.insert(index, text.clone());
+                            }
                             app.hits.markdown_links.push((r, url.to_string()));
                         }
                     }

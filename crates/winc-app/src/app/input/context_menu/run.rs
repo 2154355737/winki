@@ -126,7 +126,17 @@ impl App {
                     self.copy_shown_picture();
                 }
             }
-            MenuTarget::Markdown => match command {
+            MenuTarget::Markdown(link) => match command {
+                MenuCommand::CopyLinkText => {
+                    if let Some(link) = link {
+                        self.set_clipboard(link.text.to_string(), false);
+                    }
+                }
+                MenuCommand::CopyLinkUrl => {
+                    if let Some(url) = link.and_then(|link| link.url) {
+                        self.set_clipboard(url, false);
+                    }
+                }
                 MenuCommand::Cut => self.copy(true),
                 MenuCommand::Copy => self.copy(false),
                 MenuCommand::Paste => self.paste(),

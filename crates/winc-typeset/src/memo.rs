@@ -175,9 +175,10 @@ impl Item {
                 path: path.clone(),
                 at: at.map(|(c, s)| (c + dc, s)),
             },
-            Item::Link { rect: r, url } => Item::Link {
+            Item::Link { rect: r, url, text } => Item::Link {
                 rect: rect(r),
                 url: Arc::clone(url),
+                text: text.clone(),
             },
             Item::Spot { rect: r, at } => Item::Spot {
                 rect: rect(r),

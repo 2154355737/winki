@@ -281,7 +281,7 @@ fn the_code_of_a_fenced_block_is_the_text_between_its_fences() {
 fn links_cover_their_text() {
     let laid = lay("see [the site](https://example.com) for more\n", 600.0);
     let link = laid[0].0.items.iter().find_map(|item| match item {
-        Item::Link { rect, url } => Some((*rect, url.to_string())),
+        Item::Link { rect, url, .. } => Some((*rect, url.to_string())),
         _ => None,
     });
     let (rect, url) = link.expect("链接排出一个 `Item::Link`");

@@ -73,6 +73,8 @@ pub struct Hits {
     pub(crate) prompt_bar: Option<Rect>,
     /// 上一帧绘制的链接（区域和地址），点击时据此查找。
     pub(crate) markdown_links: Vec<(cpui_render::Rect, String)>,
+    /// 正文链接的完整文字，以 `markdown_links` 中的下标查找。
+    pub(crate) markdown_link_text: std::collections::HashMap<usize, Arc<str>>,
     /// 上一帧在可编辑的预览中绘制的、原文可以改写的图片。
     pub(crate) markdown_images: Vec<crate::app::preview::markdown::resize::ImageAt>,
     /// 上一帧绘制的本地图片及其文件。
@@ -168,6 +170,7 @@ impl Hits {
             status_message,
             prompt_bar,
             markdown_links,
+            markdown_link_text,
             markdown_images,
             markdown_pictures,
             markdown_codes,
@@ -227,6 +230,7 @@ impl Hits {
         *status_message = None;
         *prompt_bar = None;
         markdown_links.clear();
+        markdown_link_text.clear();
         markdown_images.clear();
         markdown_pictures.clear();
         markdown_codes.clear();

@@ -11,6 +11,7 @@ mod drag_drop;
 mod epub;
 mod images;
 mod latex;
+mod links;
 mod live;
 mod markdown;
 mod navigation;

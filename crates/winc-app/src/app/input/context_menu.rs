@@ -602,6 +602,10 @@ pub enum MenuCommand {
     OpenImage,
     /// 把图片的像素复制到剪贴板：图片预览、Markdown 预览中的图片、文件树中的图片文件。
     CopyImage,
+    /// 复制预览链接的显示文字。
+    CopyLinkText,
+    /// 复制预览链接的地址。
+    CopyLinkUrl,
 }
 
 /// 行尾菜单中可列出的行尾；CR 只在文件原本就是 CR 时才列出。
@@ -883,6 +887,8 @@ impl MenuCommand {
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
+            MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
+            MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {
                 25 => "25%",
                 50 => "50%",
@@ -1054,6 +1060,38 @@ impl MenuCommand {
     }
 }
 
+/// 右键点击时记录的预览链接文字和可复制的地址。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownMenuLink {
+    text: std::sync::Arc<str>,
+    url: Option<String>,
+}
+
+impl MarkdownMenuLink {
+    fn at(app: &App, x: f32, y: f32) -> Option<Self> {
+        let index = app.markdown_link_at(x, y)?;
+        let text = app.hits.markdown_link_text.get(&index)?.clone();
+        let url = &app.hits.markdown_links.get(index)?.1;
+        // 脚注的地址和 EPUB 的书内锚点由预览生成，只复制显示的文字。
+        let footnote = url
+            .strip_prefix("#fn-")
+            .or_else(|| url.strip_prefix("#fnref-"))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let book_anchor = url.starts_with('#')
+            && app
+                .editor
+                .active()
+                .is_some_and(|doc| doc.unsupported == Some(winc_editor::Unsupported::Epub));
+        let url = url
+            .strip_prefix(winc_preview::markdown::syntax::WIKI)
+            .unwrap_or(url);
+        Some(Self {
+            text,
+            url: (!footnote && !book_anchor).then(|| url.to_owned()),
+        })
+    }
+}
+
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
@@ -1065,8 +1103,8 @@ pub enum MenuTarget {
     Editor(DocumentId),
     /// 当前标签显示的图片（图片、SVG 的预览，含分栏预览右侧的 SVG）。
     Picture,
-    /// Markdown 预览（分栏右边，或只看预览时整个编辑区）。
-    Markdown,
+    /// Markdown 预览（分栏右边，或只看预览时整个编辑区），可带有点中的链接。
+    Markdown(Option<MarkdownMenuLink>),
     /// 差异标签里的文字：`true` 是右侧（工作区，可以编辑），`false` 是左侧。
     Diff(DocumentId, bool),
     /// 差异标签中两侧的行号栏、逐行追溯一栏。
