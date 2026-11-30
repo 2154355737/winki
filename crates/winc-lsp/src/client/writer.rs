@@ -15,16 +15,19 @@ use super::*;
 
 /// 全文同步合并相邻改动的等待时间（120 毫秒）。
 ///
-/// 在此期间收到同一文档的新版本时，用它替换待发送的快照。等待越长，序列化次数越少，
-/// 但服务器看到新内容的时间也越晚。查询、保存和关闭文档前会先发送待同步的全文。
+/// 每收到同一文档的新版本即替换待发送的快照并重新计时。按键间隔短于 120 毫秒时，
+/// 即每分钟 500 次以上的连续输入，只序列化一次全文，服务器在输入停顿 120 毫秒后收到新内容。
+/// 查询、保存、关闭文档和应答工作区编辑之前，先发送待同步的全文。
 const DEBOUNCE: Duration = Duration::from_millis(120);
 /// 写入线程正常结束后检查进程退出的间隔（20 毫秒）。
 ///
 /// 仅在已发送退出通知、等待子进程回收的关闭阶段使用，空闲期间不会触发。
+/// 发现退出的延迟至多 20 毫秒，相对关闭时限 `SHUTDOWN_TIMEOUT`（3 秒）可以忽略。
 const EXIT_POLL: Duration = Duration::from_millis(20);
 /// 进程结束前后等待读写线程排空管道的最长时间（200 毫秒）。
 ///
-/// 避免子进程派生出的其他进程继续占用管道时无限等待。
+/// 进程结束后管道中剩余的数据不超过管道缓冲区的容量，读完只需从内存复制，耗时远小于此值。
+/// 时限只在其他进程仍持有管道时到达，此时放弃等待，不再阻塞关闭。
 const DRAIN_WAIT: Duration = Duration::from_millis(200);
 
 /// 启动服务器及读取、标准错误和监控线程，然后在当前线程写入消息并等待后台回收进程。
@@ -101,7 +104,11 @@ pub(super) fn process(
 
 /// 阻塞读取服务器的标准错误，保留末尾不超过上限的字节，到达文件末尾后通知监控线程。
 fn read_stderr(mut stderr: impl Read, shared: &Shared) {
-    let mut buffer = [0; 8 << 10];
+    /// 每次读取标准错误的缓冲区大小（8 KiB）。
+    ///
+    /// 取标准库 `BufReader` 目前的默认容量。标准错误只用于保留日志，不需要更大的单次读取。
+    const CHUNK: usize = 8 << 10;
+    let mut buffer = [0; CHUNK];
     loop {
         match stderr.read(&mut buffer) {
             Ok(0) => break,
@@ -155,7 +162,11 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
                 checked_stderr = true;
             }
             match process.0.try_wait() {
-                Ok(Some(status)) => return finish_exited(status, writer_done, send, shared),
+                Ok(Some(status)) => {
+                    // 服务器留下的进程可能仍持有输出管道，使读取线程等不到文件结束。
+                    process.kill();
+                    return finish_exited(status, writer_done, send, shared);
+                }
                 Ok(None) if writer_done == Some(false) => {
                     process.kill();
                     let _ = process.0.wait();
@@ -354,7 +365,13 @@ pub(super) fn run(
             }
             Input::Reply(reply) if !exit_sent => out = reply,
             Input::EditReply(id, result) if !exit_sent => {
-                interactive::edit_reply(&mut out, id, result)
+                // 服务器收到应答后即认为文档已含该编辑。编辑可能涉及多个文档，
+                // 因此先发出全部待同步的全文。
+                for (uri, change) in full.drain() {
+                    write_full(&mut output, &mut out, &uri, change)?;
+                }
+                out.clear();
+                interactive::edit_reply(&mut out, id, result);
             }
             Input::Cancel(id) if !stopping => {
                 let _ = write!(

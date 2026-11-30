@@ -50,7 +50,8 @@ impl<'a> Message<'a> {
 ///
 /// # Errors
 ///
-/// 读取失败、消息帧不完整或正文无法解码为 UTF-8 JSON 时返回错误。
+/// 读取失败或消息帧不完整、报头无效时返回错误。帧完整但正文超过上限或不是 UTF-8 JSON 时，
+/// 记入日志后跳过该条消息，不结束连接。
 pub(super) fn run(
     stdout: impl Read,
     send: &Sender<Input>,
@@ -59,14 +60,26 @@ pub(super) fn run(
 ) -> io::Result<()> {
     let mut stdout = BufReader::new(stdout);
     let mut body = Vec::new();
-    while transport::read(&mut stdout, &mut body)? {
-        let message = std::str::from_utf8(&body).map_err(io::Error::other)?;
-        let message = Message::parse(message).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid JSON from language server",
-            )
-        })?;
+    loop {
+        match transport::read(&mut stdout, &mut body)? {
+            transport::Frame::Message => {}
+            transport::Frame::Skipped(length) => {
+                warn(
+                    shared,
+                    &format!("Ignored a language server message of {length} bytes"),
+                );
+                continue;
+            }
+            transport::Frame::End => return Ok(()),
+        }
+        // 帧按长度定界，一条无效的正文不影响之后的帧，因此只跳过该条消息。
+        let Some(message) = std::str::from_utf8(&body).ok().and_then(Message::parse) else {
+            warn(
+                shared,
+                "Ignored a language server message that is not valid JSON",
+            );
+            continue;
+        };
         if message.jsonrpc.and_then(Value::string).as_deref() != Some("2.0") {
             continue;
         }
@@ -159,7 +172,17 @@ pub(super) fn run(
             }
         }
     }
-    Ok(())
+}
+
+/// 把客户端发现的问题作为警告级别的日志交给应用，不请求显示。
+fn warn(shared: &Shared, message: &str) {
+    /// 协议日志级别 `MessageType.Warning` 的取值，依据 LSP 规范。
+    const WARNING: u32 = 2;
+    shared.push(Event::Log(LogMessage {
+        kind: WARNING,
+        message: message.to_owned(),
+        show: false,
+    }));
 }
 
 /// 按原请求类型解码响应。服务器支持获取补全详情时，共享补全列表的原始 JSON。

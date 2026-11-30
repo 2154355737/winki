@@ -40,12 +40,68 @@ fn root_is_nearest_marker_within_the_open_folder() {
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(dir.join("go.mod"), "").unwrap();
     let file = src.join("test.rs");
-    assert_eq!(root_for(&file, None), Some(dir.clone()));
-    assert_eq!(root_for(&file, Some(&opened)), Some(opened.clone()));
+    assert_eq!(root_for(&file, None, &[]), Some(dir.clone()));
+    assert_eq!(root_for(&file, Some(&opened), &[]), Some(opened.clone()));
     std::fs::write(project.join("Cargo.toml"), "").unwrap();
-    assert_eq!(root_for(&file, Some(&opened)), Some(project.clone()));
+    assert_eq!(root_for(&file, Some(&opened), &[]), Some(project.clone()));
     std::fs::write(src.join(".git"), "").unwrap();
-    assert_eq!(root_for(&file, Some(&opened)), Some(src));
+    assert_eq!(root_for(&file, Some(&opened), &[]), Some(src));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 主目录及其上级目录只在作为打开的文件夹时成为根，其中的项目标记不起作用。
+#[test]
+fn root_never_climbs_to_the_home_directory_or_above() {
+    let dir = std::env::temp_dir().join(format!("winc-lsp-home-{}", std::process::id()));
+    let home = dir.join("home");
+    let notes = home.join("notes");
+    let project = home.join("project");
+    let outside = dir.join("outside");
+    for path in [&notes, &project, &outside] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    std::fs::write(dir.join("go.mod"), "").unwrap();
+    std::fs::write(home.join("package.json"), "").unwrap();
+    std::fs::create_dir(home.join(".git")).unwrap();
+    std::fs::write(project.join("Cargo.toml"), "").unwrap();
+    let homes = [home.clone()];
+    let root = |file: &Path| root_for(file, None, &homes);
+    assert_eq!(root(&notes.join("a.py")), Some(notes.clone()));
+    assert_eq!(root(&home.join("a.py")), None);
+    assert_eq!(root(&dir.join("a.go")), None);
+    assert_eq!(root_for(&home.join("a.py"), Some(&project), &homes), None);
+    assert_eq!(
+        root_for(&home.join("a.py"), Some(&home), &homes),
+        Some(home.clone())
+    );
+    assert_eq!(root(&project.join("src/a.rs")), Some(project.clone()));
+    assert_eq!(root(&outside.join("a.go")), Some(outside.clone()));
+    assert_eq!(root_for(&notes.join("a.py"), None, &[]), Some(home.clone()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 主目录经符号链接访问时，文档路径用链接写法或真实路径都能识别为主目录。
+#[cfg(unix)]
+#[test]
+fn the_home_directory_is_recognised_through_a_symlink() {
+    let dir = std::env::temp_dir().join(format!("winc-lsp-home-link-{}", std::process::id()));
+    let real = dir.join("real-home");
+    let link = dir.join("home");
+    std::fs::create_dir_all(real.join(".git")).unwrap();
+    std::fs::create_dir_all(real.join("notes")).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let homes = [link.clone(), real.clone()];
+    // 只认链接写法时，真实路径下的文件仍会因 `.git` 把主目录选为根。
+    assert_eq!(
+        root_for(&real.join("notes/a.py"), None, &homes[..1]),
+        Some(real.clone())
+    );
+    assert_eq!(
+        root_for(&real.join("notes/a.py"), None, &homes),
+        Some(real.join("notes"))
+    );
+    assert_eq!(root_for(&real.join("a.py"), None, &homes), None);
+    assert_eq!(root_for(&link.join("a.py"), None, &homes), None);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -60,4 +116,17 @@ fn file_uris_round_trip_unicode_and_uri_delimiters() {
     assert_eq!(file_path("file:///bad%2"), None);
     assert_eq!(file_path("file:///bad%00"), None);
     assert_eq!(file_uri(Path::new("relative.rs")), None);
+}
+
+/// Windows 路径的 `\\?\` 与 `\\?\UNC\` 前缀不进入 URI，与不带前缀的路径得到相同的地址。
+#[test]
+fn windows_verbatim_prefixes_are_removed_from_uris() {
+    for (path, expected) in [
+        (r"C:\x\a.rs", "/C:/x/a.rs"),
+        (r"\\?\C:\x\a.rs", "/C:/x/a.rs"),
+        (r"\\server\share\a.rs", "server/share/a.rs"),
+        (r"\\?\UNC\server\share\a.rs", "server/share/a.rs"),
+    ] {
+        assert_eq!(windows_uri_path(path), expected, "{path:?}");
+    }
 }

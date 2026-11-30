@@ -198,7 +198,8 @@ impl App {
         self.lsp.pending.insert(id, (path.clone(), language));
         let shell = self.format.formatter.shell().clone();
         let work = move || {
-            let server = winc_lsp::root_for(&path, folder.as_deref())
+            let homes = home_spellings(winc_editor::wsl::home_dir(&path));
+            let server = winc_lsp::root_for(&path, folder.as_deref(), &homes)
                 .ok_or_else(|| t!("lsp-unavailable").to_owned())
                 .and_then(|root| {
                     let command = shell
@@ -803,6 +804,19 @@ fn send_changes(client: &Client, doc: &mut Document, sent: &mut Sent) {
     sent.revision = doc.revision;
 }
 
+/// 返回用户主目录 `home` 的各种写法：原样的，以及解析符号链接后不同于它的真实路径。
+///
+/// 文档路径可能沿用符号链接的写法，也可能是真实路径，两种都要能识别为主目录。会访问磁盘，
+/// 应在后台线程调用。
+fn home_spellings(home: Option<PathBuf>) -> Vec<PathBuf> {
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    let real = winc_config::files::canonicalize(&home).ok();
+    let real = real.filter(|real| *real != home);
+    std::iter::once(home).chain(real).collect()
+}
+
 /// 需要回到界面线程处理的语言服务器后台结果。
 #[derive(Debug)]
 pub enum Background {
@@ -819,3 +833,6 @@ pub enum Background {
     /// 已从协议列换算为字符列的语义标记。
     Semantic(semantic::SemanticResult),
 }
+
+#[cfg(all(test, unix))]
+mod tests;

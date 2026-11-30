@@ -58,7 +58,10 @@ impl Fake {
         std::thread::spawn(move || {
             let mut reader = BufReader::new(server_in);
             let mut body = Vec::new();
-            while transport::read(&mut reader, &mut body).unwrap() {
+            while matches!(
+                transport::read(&mut reader, &mut body).unwrap(),
+                transport::Frame::Message
+            ) {
                 let message = std::str::from_utf8(&body).unwrap().to_owned();
                 if messages.send(message).is_err() {
                     break;
@@ -147,9 +150,31 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
         "extra":[1,]
     }"#;
     transport::write(&mut frames, invalid).unwrap();
-    let error = reader::run(frames.as_slice(), &client.send, &client.shared, FOLDER).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-    assert!(matches!(&client.drain()[..], [Event::Log(log)] if log.message == "ready"));
+    reader::run(frames.as_slice(), &client.send, &client.shared, FOLDER).unwrap();
+    assert!(
+        matches!(&client.drain()[..], [Event::Log(log), Event::Log(skipped)]
+        if log.message == "ready" && skipped.kind == 2 && !skipped.show)
+    );
+}
+
+/// 正文不是有效的 UTF-8 JSON 时，读取线程跳过该条消息，之后的消息仍然送达。
+#[test]
+fn reader_skips_an_invalid_message_and_keeps_reading() {
+    let (client, _input) = Client::channel(|| {});
+    let mut frames = Vec::new();
+    transport::write(&mut frames, "{").unwrap();
+    frames.extend_from_slice(b"Content-Length: 1\r\n\r\n\xff");
+    transport::write(
+        &mut frames,
+        r#"{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"after"}}"#,
+    )
+    .unwrap();
+    reader::run(frames.as_slice(), &client.send, &client.shared, FOLDER).unwrap();
+    let events = client.drain();
+    assert!(
+        matches!(&events[..], [Event::Log(a), Event::Log(b), Event::Log(after)]
+        if a.kind == 2 && b.kind == 2 && after.message == "after")
+    );
 }
 
 /// 验证初始化、双向请求、取消、超时和正常关闭的消息次序与内容。
@@ -367,6 +392,30 @@ fn diagnostics_coalesce_per_uri_and_rearm_the_wake() {
         &events(&client, &wakes)[..],
         [Event::Log(LogMessage { kind: 3, .. })]
     ));
+}
+
+/// 全文同步时，应用工作区编辑后的全文先于「已应用」的应答发出，服务器据此看到修改后的文档。
+#[test]
+fn an_applied_edit_reply_follows_the_pending_full_sync() {
+    let (client, mut server, wakes) = Fake::start();
+    server.initialize(r#"{"textDocumentSync":{"openClose":true,"change":1}}"#);
+    events(&client, &wakes);
+    client.did_open(URI.into(), "rust".into(), 1, Rope::from_str("a"));
+    server.receive("textDocument/didOpen");
+    server.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":3,"method":"workspace/applyEdit","params":{{"edit":{{"changes":{{"{URI}":[]}}}}}}}}"#
+    ));
+    let Some(Event::ApplyEdit { id, .. }) = events(&client, &wakes).into_iter().next() else {
+        panic!("expected a workspace edit");
+    };
+    client.did_change(URI.into(), 2, DocumentChanges::Full(Rope::from_str("b")));
+    client.reply_edit(id, Ok(()));
+    server.receive("textDocument/didChange");
+    let reply = server.response("3");
+    assert_eq!(
+        Value::parse(&reply).unwrap().field("result").unwrap().0,
+        r#"{"applied":true}"#
+    );
 }
 
 /// 验证文档通知的内容，以及全文同步合并同一文档的连续变更。

@@ -60,8 +60,14 @@ impl PositionEncoding {
         Some(Position { line, character })
     }
 
-    /// 将协议位置转换为字符偏移。列超出行尾时取行尾，越界行及代理对中间的位置无效。
+    /// 将协议位置转换为字符偏移。列超出行尾时取行尾，代理对中间的位置无效。
+    ///
+    /// 行号不小于总行数时取全文末尾：服务器替换全文时常以最后一行的下一行或更大的行号
+    /// 作为终点，此时不论列为多少。
     pub fn offset(self, text: &Rope, pos: Position) -> Option<usize> {
+        if pos.line >= text.len_lines() {
+            return Some(text.len_chars());
+        }
         let start = text.try_line_to_char(pos.line).ok()?;
         let line = text.get_line(pos.line)?;
         let mut end = start + line.len_chars();

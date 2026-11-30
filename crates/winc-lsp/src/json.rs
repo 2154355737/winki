@@ -192,6 +192,9 @@ fn string_end(mut rest: &str) -> Option<&str> {
 }
 
 /// 读取反斜杠之后的转义序列并返回一个字符。将两个配对的 UTF-16 代理项合为一个标量。
+///
+/// 未配对的代理项解码为 U+FFFD，不使整条消息无效：RFC 8259 §8.2 允许这类转义，
+/// 按 UTF-16 代码单元截断文本的服务器会输出它们。
 fn unescape(rest: &mut &str) -> Option<char> {
     let code = *rest.as_bytes().first()?;
     if !code.is_ascii() {
@@ -209,17 +212,16 @@ fn unescape(rest: &mut &str) -> Option<char> {
         b't' => '\t',
         b'u' => {
             let hi = hex_quad(rest)?;
-            let scalar = if (0xd800..=0xdbff).contains(&hi) {
-                *rest = rest.strip_prefix("\\u")?;
-                let lo = hex_quad(rest)?;
-                if !(0xdc00..=0xdfff).contains(&lo) {
-                    return None;
+            if (0xd800..=0xdbff).contains(&hi) {
+                // 后面不是低位代理项时不前移，交给下一次调用按独立的转义解码。
+                let mut low = rest.strip_prefix("\\u").unwrap_or_default();
+                if let Some(lo) = hex_quad(&mut low).filter(|lo| (0xdc00..=0xdfff).contains(lo)) {
+                    *rest = low;
+                    let scalar = 0x10000 + ((hi - 0xd800) << 10) + lo - 0xdc00;
+                    return Some(char::from_u32(scalar).unwrap_or(char::REPLACEMENT_CHARACTER));
                 }
-                0x10000 + ((hi - 0xd800) << 10) + lo - 0xdc00
-            } else {
-                hi
-            };
-            char::from_u32(scalar)?
+            }
+            char::from_u32(hi).unwrap_or(char::REPLACEMENT_CHARACTER)
         }
         _ => return None,
     })

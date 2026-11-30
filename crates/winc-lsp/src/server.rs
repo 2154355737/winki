@@ -89,8 +89,10 @@ pub fn language_id<'a>(language: &'a str, file: &Path) -> &'a str {
 
 /// 返回有项目标记的最近目录。打开的文件夹包含该文件时，查找止于该文件夹。
 ///
-/// 没有标记时使用打开的文件夹或文件的目录。调用方应在后台传入本机的绝对路径。
-pub fn root_for(file: &Path, folder: Option<&Path>) -> Option<PathBuf> {
+/// 没有标记时使用打开的文件夹或文件的目录。用户主目录及其上级目录只在作为打开的文件夹时
+/// 成为根，否则返回 `None`，以免服务器索引整个主目录。`homes` 是主目录的各种写法（原样的和
+/// 解析符号链接后的），为空时不限制。调用方应在后台传入本机的绝对路径。
+pub fn root_for(file: &Path, folder: Option<&Path>, homes: &[PathBuf]) -> Option<PathBuf> {
     /// 向上查找工作区时识别的项目文件和目录（项，8）。
     ///
     /// 覆盖内置服务器常用的项目入口与版本库边界。任一标记存在即可选定该目录。
@@ -106,8 +108,13 @@ pub fn root_for(file: &Path, folder: Option<&Path>) -> Option<PathBuf> {
     ];
     let dir = file.parent().filter(|dir| dir.is_absolute())?;
     let folder = folder.filter(|folder| dir.starts_with(folder));
+    let in_home = |dir: &Path| homes.iter().any(|home| home.starts_with(dir));
     let mut root = dir;
     loop {
+        // 主目录中常有版本库或项目文件，但其中的内容不属于同一个项目。
+        if in_home(root) {
+            break;
+        }
         if MARKERS.iter().any(|marker| root.join(marker).exists()) {
             return Some(root.to_owned());
         }
@@ -117,7 +124,11 @@ pub fn root_for(file: &Path, folder: Option<&Path>) -> Option<PathBuf> {
         let Some(parent) = root.parent() else { break };
         root = parent;
     }
-    Some(folder.unwrap_or(dir).to_owned())
+    match folder {
+        Some(folder) => Some(folder.to_owned()),
+        None if in_home(dir) => None,
+        None => Some(dir.to_owned()),
+    }
 }
 
 /// 将本机的绝对路径转为文件 URI，保留 Unix 路径中的原始字节。
@@ -132,17 +143,9 @@ pub fn file_uri(path: &Path) -> Option<String> {
         path.as_os_str().as_bytes()
     };
     #[cfg(windows)]
-    let windows_path = path.to_str()?.replace('\\', "/");
+    let windows_path = windows_uri_path(path.to_str()?);
     #[cfg(windows)]
-    let bytes = {
-        if !windows_path.starts_with("//") {
-            uri.push('/');
-        }
-        windows_path
-            .strip_prefix("//")
-            .unwrap_or(&windows_path)
-            .as_bytes()
-    };
+    let bytes = windows_path.as_bytes();
     for &byte in bytes {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~' | b':') {
             uri.push(char::from(byte));
@@ -151,6 +154,23 @@ pub fn file_uri(path: &Path) -> Option<String> {
         }
     }
     Some(uri)
+}
+
+/// 将 Windows 绝对路径改写为文件 URI 中 `file://` 之后、编码之前的部分。
+///
+/// 盘符路径以 `/` 开头，UNC 路径以主机名开头。`\\?\` 与 `\\?\UNC\` 前缀只关闭 Windows 的
+/// 路径规范化，不属于路径本身，因此先去掉。
+#[cfg(any(windows, test))]
+fn windows_uri_path(path: &str) -> String {
+    let path = match path.strip_prefix(r"\\?\UNC\") {
+        Some(unc) => format!("//{unc}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+    };
+    let path = path.replace('\\', "/");
+    match path.strip_prefix("//") {
+        Some(unc) => unc.to_owned(),
+        None => format!("/{path}"),
+    }
 }
 
 /// 将文件 URI 还原为本机路径。Unix 上不接受非本机的主机名。

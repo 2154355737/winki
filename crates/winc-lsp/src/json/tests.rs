@@ -53,6 +53,22 @@ fn parse_fields_visits_each_top_level_field_once() {
     );
 }
 
+/// 验证未配对的 UTF-16 代理项解码为替代字符，其后的转义仍按原样解码。
+#[test]
+fn lone_surrogate_escapes_decode_as_replacement_characters() {
+    for (input, expected) in [
+        (r#""\uD83D""#, "\u{fffd}"),
+        (r#""a\uD83Db""#, "a\u{fffd}b"),
+        (r#""\uD83D\u0041""#, "\u{fffd}A"),
+        (r#""\uD83D\uD83D\uDE42""#, "\u{fffd}🙂"),
+        (r#""\uDE42\uD83D""#, "\u{fffd}\u{fffd}"),
+        (r#""\uD83D\n""#, "\u{fffd}\n"),
+    ] {
+        let value = Value::parse(input).unwrap_or_else(|| panic!("{input:?}"));
+        assert_eq!(value.string().as_deref(), Some(expected), "{input:?}");
+    }
+}
+
 /// 验证非法数值、字符串和容器被拒绝，嵌套过深时停止解析。
 #[test]
 fn rejects_invalid_json_and_excessive_nesting() {
@@ -64,9 +80,7 @@ fn rejects_invalid_json_and_excessive_nesting() {
         "[1,]",
         "{\"a\":1,}",
         "{1:2}",
-        r#""\uD83D""#,
-        r#""\uD83D\u1111""#,
-        r#""\uDE42""#,
+        r#""\uD83D\uZZZZ""#,
         r#""\🙂""#,
         "\"\n\"",
         "true false",
