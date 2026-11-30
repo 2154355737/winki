@@ -78,6 +78,31 @@ fn consecutive_utf32_edits_use_each_intermediate_text() {
     assert_eq!(shadow, "🙂语🙂a\r\n中");
 }
 
+/// 验证插入使用同一个 UTF-16 起止位置，并可在副本上重放。
+#[test]
+fn utf16_insertion_emits_identical_endpoints_after_a_surrogate_pair() {
+    let mut doc = document("a\r\n🙂文z");
+    let encoding = PositionEncoding::Utf16;
+    let mut shadow = doc.attach_lsp(encoding, SyncKind::Incremental).unwrap();
+    doc.selection = Selection::point(5);
+    doc.execute(Command::Insert("字".into()), 10, 4);
+    let position = Position {
+        line: 1,
+        character: 3,
+    };
+    assert_eq!(
+        apply_changes(&mut doc, &mut shadow, encoding),
+        [Change {
+            range: winc_lsp::Range {
+                start: position,
+                end: position,
+            },
+            text: "字".into(),
+        }]
+    );
+    assert_eq!(shadow, "a\r\n🙂文字z");
+}
+
 /// 验证全文同步和跨 CRLF 内部边界的编辑均返回当前快照。
 #[test]
 fn full_sync_and_crlf_boundary_fallback_use_current_snapshot() {

@@ -43,10 +43,13 @@ impl Attached {
             self.full = true;
         } else if self.sync == SyncKind::Incremental && !self.full {
             let range = text.and_then(|text| {
-                Some(winc_lsp::Range {
-                    start: self.encoding.position(text, start)?,
-                    end: self.encoding.position(text, end)?,
-                })
+                let start = self.encoding.position(text, start)?;
+                let end = if removed == 0 {
+                    start
+                } else {
+                    self.encoding.position(text, end)?
+                };
+                Some(winc_lsp::Range { start, end })
             });
             if let Some(range) = range {
                 self.pending.push(Change {
