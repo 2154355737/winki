@@ -1,4 +1,4 @@
-//! 光标和鼠标处的语言服务说明，共用悬停提示的停留时间。
+//! 光标和鼠标处的语言服务器说明，共用悬停提示的停留时间。
 
 use std::ops::Range;
 use std::time::Instant;
@@ -38,7 +38,7 @@ pub(super) struct HoverState {
     cached: Option<(DocumentId, u64, usize, usize)>,
 }
 
-/// 语言服务说明行的显示类别。
+/// 语言服务器说明行的显示类别。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HoverKind {
     /// 普通正文行。
@@ -54,7 +54,7 @@ pub(crate) enum HoverKind {
     Rule,
 }
 
-/// 一行语言服务说明。
+/// 一行语言服务器说明。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HoverLine {
     /// 去掉行内标记后的文字，分隔线时为空。
@@ -166,7 +166,7 @@ impl TipLayout {
     }
 }
 
-/// 一张语言服务卡片最多保留的源文本行数（行，12）。
+/// 一张语言服务器卡片最多保留的源文本行数（行，12）。
 ///
 /// 悬停卡需要保留签名和简短说明，也要给编辑区留出足够的空间。
 const HOVER_LINES: usize = 12;
@@ -358,7 +358,7 @@ pub(super) fn name_range(doc: &Document, at: usize) -> Option<Range<usize>> {
     Some(start + range.start..start + range.end)
 }
 
-/// 将语言服务返回的标记内容转换为可供提示卡片绘制的行列表。
+/// 将语言服务器返回的标记内容转换为可供提示卡片绘制的行列表。
 pub(super) fn markup_lines(items: &[Markup]) -> Vec<HoverLine> {
     let mut rows = Vec::new();
     for item in items {

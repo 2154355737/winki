@@ -18,7 +18,7 @@ pub enum SettingsPage {
     Markdown,
     /// 格式化：保存时的格式化和修复，以及各语言的工具命令。
     Format,
-    /// 语言服务：内置服务器和配置的服务器命令及其查找结果。
+    /// 语言服务器：内置服务器和配置的服务器命令及其查找结果。
     LanguageServices,
     /// Git：Git 模块的选项；模块关闭时不列出。
     Git,
@@ -398,11 +398,11 @@ impl SettingsPage {
                 let mut sections = vec![
                     plain(vec![S::LspAutoStart]),
                     plain(servers(false)),
-                    group(t!("lsp-settings-python"), servers(true)),
+                    group(t!("settings-lsp-python"), servers(true)),
                 ];
                 if !listed.lsp.is_empty() {
                     sections.push(group(
-                        t!("lsp-settings-overrides"),
+                        t!("settings-lsp-overrides"),
                         listed.lsp.iter().copied().map(S::LspCommand).collect(),
                     ));
                 }

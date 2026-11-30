@@ -197,6 +197,8 @@ pub enum MenuCommand {
     LspProblem(usize),
     /// 问题列表中的文件标题，参数为该组第一项的下标。
     LspProblemFile(usize),
+    /// 问题列表末尾的说明：超过上限而未列出的条数。
+    LspProblemsHidden,
     /// 打开光标处的代码操作。
     LspCodeActions,
     /// 执行服务器返回的一项代码操作。
@@ -690,17 +692,18 @@ impl MenuCommand {
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
-            MenuCommand::LspStart => t!("lsp-start"),
-            MenuCommand::LspStop => t!("lsp-stop"),
-            MenuCommand::LspRestart => t!("lsp-restart"),
+            MenuCommand::LspStart => t!("cmd-lsp-start"),
+            MenuCommand::LspStop => t!("cmd-lsp-stop"),
+            MenuCommand::LspRestart => t!("cmd-lsp-restart"),
             MenuCommand::LspLog => t!("lsp-log"),
             MenuCommand::LspProblems => t!("lsp-problems"),
             MenuCommand::LspSilence => t!("lsp-silence"),
             MenuCommand::LspProblem(_)
             | MenuCommand::LspProblemFile(_)
+            | MenuCommand::LspProblemsHidden
             | MenuCommand::LspApplyAction(_) => "",
-            MenuCommand::LspCodeActions => t!("lsp-code-actions"),
-            MenuCommand::LspRename => t!("lsp-rename"),
+            MenuCommand::LspCodeActions => t!("cmd-lsp-code-actions"),
+            MenuCommand::LspRename => t!("cmd-lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)

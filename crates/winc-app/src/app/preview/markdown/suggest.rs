@@ -32,7 +32,7 @@ pub(crate) enum Hit {
     Heading(u8, String, String),
     /// 写作命令。
     Command(super::slash::Slash),
-    /// 语言服务候选：下标、名称、说明和协议类别。
+    /// 语言服务器候选：下标、名称、说明和协议类别。
     LanguageServer(usize, String, String, Option<u32>),
 }
 
@@ -41,7 +41,7 @@ pub(crate) enum Hit {
 pub(crate) enum Kind {
     Link(Target),
     Command,
-    /// 语言服务补全。
+    /// 语言服务器补全。
     LanguageServer,
 }
 

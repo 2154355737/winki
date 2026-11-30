@@ -303,7 +303,7 @@ pub enum Setting {
     TerminalModule,
     /// 远程模块的开关。
     RemoteModule,
-    /// 语言服务模块的开关（`lsp.enabled`）。
+    /// 语言服务器模块的开关（`lsp.enabled`）。
     LspModule,
     /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
     RemoteRememberPasswords,
@@ -574,7 +574,7 @@ impl Setting {
             Setting::FormatOnSave => t!("settings-format-on-save"),
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
-            Setting::LspAutoStart => t!("lsp-settings-auto-start"),
+            Setting::LspAutoStart => t!("settings-lsp-auto-start"),
             Setting::LspServer(i) => winc_lsp::SERVERS[i].name,
             Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
@@ -721,7 +721,7 @@ impl Setting {
             Setting::FormatOnSave => Some(t!("settings-format-on-save-desc")),
             Setting::FixOnSave => Some(t!("settings-fix-on-save-desc")),
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),
-            Setting::LspAutoStart => Some(t!("lsp-settings-auto-start-desc")),
+            Setting::LspAutoStart => Some(t!("settings-lsp-auto-start-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),
@@ -1054,7 +1054,7 @@ pub struct SettingsView<'a> {
     pub git: f32,
     /// 分类栏中「远程」一项的显示比例，同 [`Self::terminal`]。
     pub remote: f32,
-    /// 分类栏中「语言服务」一项的显示比例，同 [`Self::terminal`]。
+    /// 分类栏中「语言服务器」一项的显示比例，同 [`Self::terminal`]。
     pub lsp: f32,
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
     pub editing: Option<Setting>,
@@ -1200,7 +1200,7 @@ impl SettingsLayout {
         let card = settings_card(window, offset);
 
         let nav = Rect::new(card.x, card.y, SETTINGS_NAV_W.min(card.w), card.h);
-        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「语言服务」「Git」「终端」「远程」四项的
+        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「语言服务器」「Git」「终端」「远程」四项的
         // 高度按显示比例收放，下方各项随之滑动。
         let search = Rect::new(
             nav.x + 8.0,

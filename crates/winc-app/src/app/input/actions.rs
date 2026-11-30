@@ -522,14 +522,14 @@ impl App {
             LspComplete => self.show_lsp_completion(),
             LspCodeActions => self.show_lsp_actions(),
             LspRename => self.show_lsp_rename(),
-            NextProblem | PreviousProblem => self.step_lsp_problem(action == NextProblem),
-            StartLanguageServer | StopLanguageServer | RestartLanguageServer => {
+            LspNextProblem | LspPreviousProblem => self.step_lsp_problem(action == LspNextProblem),
+            LspStart | LspStop | LspRestart => {
                 let Some(id) = self.editor.active().map(|doc| doc.id) else {
                     return false;
                 };
                 let command = match action {
-                    StartLanguageServer => crate::app::MenuCommand::LspStart,
-                    StopLanguageServer => crate::app::MenuCommand::LspStop,
+                    LspStart => crate::app::MenuCommand::LspStart,
+                    LspStop => crate::app::MenuCommand::LspStop,
                     _ => crate::app::MenuCommand::LspRestart,
                 };
                 self.run_lsp_command(command, id);
@@ -706,8 +706,21 @@ impl App {
             }
             // 编辑提交说明只在日志里可用；其余位置同一个键执行其他命令。
             Action::GitRewordCommit if !self.log_focused() => return false,
-            // 日志中的 F2 只编辑提交说明，普通编辑区中的 F2 重命名符号。
+            // 日志中的 F2 只编辑提交说明，不重命名符号。
             Action::LspRename if self.log_focused() => return false,
+            // 语言服务器作用于编辑区文档的命令在 Git 面板中不可用，同一个键交给面板处理。
+            Action::LspNextProblem
+            | Action::LspPreviousProblem
+            | Action::LspHover
+            | Action::LspComplete
+            | Action::LspCodeActions
+            | Action::LspRename
+                if self.focus == Focus::GitPanel =>
+            {
+                return false;
+            }
+            // 没有支持代码操作的服务器时不可用：IDEA 方案中同一个键 `⌥↩` 选中全部匹配。
+            Action::LspCodeActions if !self.lsp_code_actions_available() => return false,
             // Git 面板中的日志获得焦点时，编辑、查找文字的命令不作用于编辑区的文档；复制和查找
             // 按日志处理（复制提交号、筛选），日志自己的命令照常执行。
             _ if self.focus == Focus::GitPanel

@@ -136,12 +136,9 @@ fn lsp_commands_use_formatter_environment_and_override_arguments() {
         pyright
     );
 
+    let configured = format!(r#""{}" "--flag value""#, custom.display());
     let command = shell
-        .lsp_command(
-            "python",
-            &root,
-            Some(r#""custom tools/server" "--flag value""#),
-        )
+        .lsp_command("python", &root, Some(&configured))
         .unwrap();
     assert_eq!(command.get_program(), custom);
     assert_eq!(command.get_args().collect::<Vec<_>>(), ["--flag value"]);
@@ -150,19 +147,66 @@ fn lsp_commands_use_formatter_environment_and_override_arguments() {
             .get_envs()
             .any(|(name, value)| name == "WINC_LSP_TEST" && value == Some(OsStr::new("value")))
     );
+    // 相对路径不按项目根目录解析：否则会运行各个项目自带的同名程序。
     assert_eq!(
         shell
-            .lsp_command("python", &root, Some("'"))
+            .lsp_command("python", &root, Some(r#""custom tools/server""#))
             .unwrap_err()
-            .kind(),
-        ErrorKind::InvalidInput
+            .to_string(),
+        winc_i18n::t!("lsp-command-relative")
     );
+    // 拆分命令的错误说明前写明出错的是语言服务器命令。
+    let invalid = shell.lsp_command("python", &root, Some("'")).unwrap_err();
+    assert_eq!(invalid.kind(), ErrorKind::InvalidInput);
+    let error = crate::tools::format::command::split("'", None).unwrap_err();
+    assert_eq!(
+        invalid.to_string(),
+        winc_i18n::t!("lsp-command-invalid", error = error.as_str())
+    );
+    let missing = shell
+        .lsp_command("python", &root, Some("/winc-missing/server"))
+        .unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    assert_eq!(
+        missing.to_string(),
+        winc_i18n::t!("lsp-command-not-found", command = "/winc-missing/server")
+    );
+    // 错误说明直接显示在界面上，按界面语言写出。
     assert_eq!(
         shell
-            .lsp_command("python", &root, Some("./missing"))
+            .lsp_command("lua", &root, None)
             .unwrap_err()
-            .kind(),
-        ErrorKind::NotFound
+            .to_string(),
+        winc_i18n::t!("lsp-missing")
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// 验证 Windows 上带盘符前缀的命令名按路径处理：`C:server` 相对于该盘的当前目录，不在 `PATH`
+/// 中查找。
+#[test]
+fn drive_relative_names_are_paths_on_windows() {
+    for name in [
+        "C:server",
+        r"C:\tools\server.exe",
+        r"tools\server",
+        "tools/server",
+    ] {
+        assert!(names_a_path(name, true), "{name}");
+    }
+    for name in ["server", "C:server", r"tools\server"] {
+        assert!(!names_a_path(name, false), "{name}");
+    }
+    assert!(names_a_path("tools/server", false));
+}
+
+/// 验证 Windows 上带盘符的相对命令不被接受。
+#[cfg(windows)]
+#[test]
+fn drive_relative_lsp_commands_are_rejected() {
+    let root = std::env::temp_dir();
+    let error = Shell::with_vars(Vec::new())
+        .lsp_command("python", &root, Some("C:server"))
+        .unwrap_err();
+    assert_eq!(error.to_string(), winc_i18n::t!("lsp-command-relative"));
 }

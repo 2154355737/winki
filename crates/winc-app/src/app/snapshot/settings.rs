@@ -330,7 +330,7 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
     assert_eq!(app.settings.selected, Setting::KeySearch);
     assert_eq!(app.settings_layout().page, SettingsPage::Keys);
     assert_eq!(app.focus, Focus::KeySearch);
-    // 向回走一步，回到模块页最后的语言服务开关，焦点回到浮层。再往回是远程、终端和 Git 开关，
+    // 向回走一步，回到模块页最后的语言服务器开关，焦点回到浮层。再往回是远程、终端和 Git 开关，
     // 再走一步是 AI 页的最后一项，走过该页的五项后是终端页的最后一项（macOS 上是「Meta 键」，
     // 其他平台是「终端应用优先」）。
     app.settings_move(false);
@@ -484,7 +484,10 @@ fn settings_pages_are_listed_on_the_left() {
         .filter(|&page| {
             !matches!(
                 page,
-                SettingsPage::Terminal | SettingsPage::Git | SettingsPage::Remote
+                SettingsPage::Terminal
+                    | SettingsPage::Git
+                    | SettingsPage::Remote
+                    | SettingsPage::LanguageServices
             )
         })
         .collect();
@@ -501,6 +504,7 @@ fn settings_pages_are_listed_on_the_left() {
     app.config.terminal_enabled = Some(true);
     app.config.git_enabled = Some(true);
     app.config.remote_enabled = Some(true);
+    app.config.lsp_enabled = Some(true);
     let layout = app.settings_layout();
     assert_eq!(layout.pages.len(), SettingsPage::ALL.len());
     for &(_, row) in &layout.pages {
@@ -1329,13 +1333,13 @@ fn the_start_page_shows_only_first_time_setup_until_it_is_finished() {
     assert!(app.git_enabled());
     pick(&mut app, StartAction::Module(Module::Git));
     assert!(!app.git_enabled());
-    // 语言服务模块默认开启。
+    // 语言服务器模块与其他模块一样默认关闭。
     assert_eq!(right(&app, StartAction::Module(Module::Lsp)) - 6.0, edge);
-    assert!(app.lsp_enabled());
+    assert!(!app.lsp_enabled());
     pick(&mut app, StartAction::Module(Module::Lsp));
-    assert_eq!(app.config.lsp_enabled, Some(false));
+    assert_eq!(app.config.lsp_enabled, Some(true));
     pick(&mut app, StartAction::Module(Module::Lsp));
-    assert!(app.lsp_enabled());
+    assert!(!app.lsp_enabled());
 
     // 快捷键一页：各方案在前，默认选中 IDEA 方案；选 VS Code 后完成，写入配置。「返回」回到
     // 上一页，选择保留。

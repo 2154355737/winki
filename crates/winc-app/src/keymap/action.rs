@@ -297,18 +297,18 @@ pub enum Action {
     /// 把窗口里的全部标签设为只读或恢复。
     ToggleReadOnlyAll,
     /// 启动当前文档的语言服务器。
-    StartLanguageServer,
+    LspStart,
     /// 停止当前文档的语言服务器。
-    StopLanguageServer,
+    LspStop,
     /// 重启当前文档的语言服务器。
-    RestartLanguageServer,
+    LspRestart,
     /// 跳到当前文档的下一处诊断。
-    NextProblem,
+    LspNextProblem,
     /// 跳到当前文档的上一处诊断。
-    PreviousProblem,
-    /// 显示光标处的语言服务说明。
+    LspPreviousProblem,
+    /// 显示光标处的语言服务器说明。
     LspHover,
-    /// 请求语言服务补全。
+    /// 请求语言服务器补全。
     LspComplete,
     /// 显示光标处的代码操作。
     LspCodeActions,
@@ -460,7 +460,7 @@ pub enum Module {
     Terminal,
     /// 远程模块。
     Remote,
-    /// 语言服务模块。
+    /// 语言服务器模块。
     Lsp,
 }
 
@@ -737,15 +737,15 @@ impl Action {
             ToggleLineNumbers => t!("cmd-toggle-line-numbers"),
             ToggleStatusBar => t!("cmd-toggle-status-bar"),
             ToggleWhitespace => t!("cmd-toggle-whitespace"),
-            StartLanguageServer => t!("lsp-start"),
-            StopLanguageServer => t!("lsp-stop"),
-            RestartLanguageServer => t!("lsp-restart"),
-            NextProblem => t!("lsp-next"),
-            PreviousProblem => t!("lsp-previous"),
-            LspHover => t!("lsp-hover"),
-            LspComplete => t!("lsp-complete"),
-            LspCodeActions => t!("lsp-code-actions"),
-            LspRename => t!("lsp-rename"),
+            LspStart => t!("cmd-lsp-start"),
+            LspStop => t!("cmd-lsp-stop"),
+            LspRestart => t!("cmd-lsp-restart"),
+            LspNextProblem => t!("cmd-lsp-next-problem"),
+            LspPreviousProblem => t!("cmd-lsp-previous-problem"),
+            LspHover => t!("cmd-lsp-hover"),
+            LspComplete => t!("cmd-lsp-complete"),
+            LspCodeActions => t!("cmd-lsp-code-actions"),
+            LspRename => t!("cmd-lsp-rename"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
@@ -1039,11 +1039,11 @@ impl Action {
             | TogglePreview
             | ToggleReadOnly
             | ToggleReadOnlyAll
-            | StartLanguageServer
-            | StopLanguageServer
-            | RestartLanguageServer
-            | NextProblem
-            | PreviousProblem
+            | LspStart
+            | LspStop
+            | LspRestart
+            | LspNextProblem
+            | LspPreviousProblem
             | LspHover
             | LspComplete
             | LspCodeActions
@@ -1351,6 +1351,15 @@ impl Action {
             | Action::PreviousError
             | Action::SendToTerminal => Some(Module::Terminal),
             Action::RemoteConnect | Action::RemoteDisconnect => Some(Module::Remote),
+            Action::LspStart
+            | Action::LspStop
+            | Action::LspRestart
+            | Action::LspNextProblem
+            | Action::LspPreviousProblem
+            | Action::LspHover
+            | Action::LspComplete
+            | Action::LspCodeActions
+            | Action::LspRename => Some(Module::Lsp),
             _ => None,
         }
     }

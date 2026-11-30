@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use winc_i18n::t;
 
-use crate::app::lsp::{Background, ServerKey};
+use crate::app::lsp::ServerKey;
 
 use super::*;
 
@@ -137,6 +137,7 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     std::fs::write(&script, SERVER).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut app = app_with(&file, false);
+    app.config.lsp_enabled = Some(true);
     app.config.lsp_commands.insert(
         "rust".into(),
         format!(
@@ -202,7 +203,6 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     let (mut app, dir, key, trace) = server_app("lsp-lifecycle", false);
     let id = app.editor.active().unwrap().id;
     assert!(methods(&trace).is_empty());
-    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
     assert_eq!(
         app.notices.top().unwrap().text.lines().nth(1),
         Some("lsp-lifecycle")
@@ -220,7 +220,7 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     paint(&mut app);
     assert!(!app.hits.lsp_diagnostics.is_empty());
 
-    assert!(app.run_action(crate::keymap::Action::NextProblem));
+    assert!(app.run_action(crate::keymap::Action::LspNextProblem));
     assert_eq!(app.editor.active().unwrap().selection.head, 3);
     assert_eq!(
         app.jumps.name_hint.as_ref().unwrap().text,
@@ -275,6 +275,7 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
     use_vscode_keys();
     let dir = sample_folder("lsp-navigation-hints");
     let mut app = app_with(&dir.join("short.rs"), false);
+    app.config.lsp_enabled = Some(true);
     let doc = app.editor.active_mut().unwrap();
     doc.attach_lsp(PositionEncoding::Utf16, SyncKind::None)
         .unwrap();
@@ -322,7 +323,7 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证问题菜单最多列出 200 条诊断。
+/// 验证问题菜单最多列出 200 条诊断：超出时先舍去级别低的，并在末尾说明未列出的条数。
 #[test]
 fn lsp_problem_menu_is_capped() {
     use winc_lsp::{Diagnostic, Position, Range, Severity};
@@ -340,7 +341,11 @@ fn lsp_problem_menu_is_capped() {
     let items = (0..250)
         .map(|i: usize| Diagnostic {
             range: Range { start, end: start },
-            severity: Some(Severity::Error),
+            severity: Some(if i == 249 {
+                Severity::Error
+            } else {
+                Severity::Hint
+            }),
             message: i.to_string(),
             source: None,
             code: None,
@@ -354,6 +359,18 @@ fn lsp_problem_menu_is_capped() {
         .filter(|(command, _)| matches!(command, MenuCommand::LspProblem(_)))
         .count();
     assert_eq!(listed, 200);
+    let labels: Vec<_> = (0..200)
+        .map(|i| app.menu_label(MenuCommand::LspProblem(i)).title)
+        .collect();
+    assert!(labels.iter().any(|label| label == "249"));
+    assert_eq!(
+        menu_commands(&app).last(),
+        Some(&(MenuCommand::LspProblemsHidden, false))
+    );
+    assert_eq!(
+        app.menu_label(MenuCommand::LspProblemsHidden).title,
+        t!("lsp-problems-hidden", count = 50)
+    );
 
     app.stop_lsp(&key, false);
     wait_for(&mut app, |app| !app.lsp_running());
@@ -425,11 +442,17 @@ fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证忽略提示和峰值内存均可通过应用状态文件往返。
+/// 验证本项目不再询问的选择可通过应用状态文件往返：重新查找时不再自动给出启用提示，状态栏仍可
+/// 重新弹出提示。
 #[test]
 fn lsp_project_preferences_survive_state_serialization() {
     let (mut app, dir, key, _) = server_app("lsp-state", false);
     let id = app.editor.active().unwrap().id;
+    let offered = |app: &App| {
+        app.notices.cards().iter().any(|notice| {
+            matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
+        })
+    };
     app.show_setting(Setting::LspCommand("rust"));
     assert_eq!(app.settings_layout().page, SettingsPage::LanguageServices);
     assert_eq!(
@@ -440,20 +463,28 @@ fn lsp_project_preferences_survive_state_serialization() {
             status = t!("lsp-installed")
         )
     );
+    app.close_settings();
+    assert!(offered(&app));
     app.run_lsp_command(MenuCommand::LspSilence, id);
-    app.lsp_task(Background::Peak(key.clone(), 256 << 20));
+    assert!(!offered(&app));
     let state = winc_config::State::parse(&app.state.to_json());
     assert_eq!(
         state.lsp_ignored.as_slice(),
         std::slice::from_ref(&key.root)
     );
-    assert_eq!(
-        state.lsp_memory.values().copied().collect::<Vec<_>>(),
-        [256 << 20]
-    );
     app.state = state;
-    app.lsp_task(Background::Offer(key, Some(128 << 20)));
-    assert!(app.notices.top().is_none());
+
+    // 关闭再开启模块会清除本次会话的已询问记录并重新查找，只有不再询问的记录阻止提示。
+    app.settings_toggle(Setting::LspModule);
+    app.settings_toggle(Setting::LspModule);
+    assert!(app.lsp_enabled());
+    assert!(app.lsp_status().is_some());
+    assert!(!offered(&app));
+
+    app.open_status_menu(crate::app::StatusItem::Lsp);
+    assert!(offered(&app));
+    let offer = app.notices.top().unwrap().text.clone();
+    assert_eq!(offer.lines().last(), Some(t!("lsp-offer-trust")));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -470,9 +501,9 @@ fn lsp_offer_reopens_from_the_status_bar() {
             })
             .count()
     };
-    let root = dir.clone();
-    app.update_state(move |state| state.lsp_ignored.push(root));
-    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
+    assert_eq!(offered(&app), 1);
+    let id = app.editor.active().unwrap().id;
+    app.run_lsp_command(MenuCommand::LspSilence, id);
     assert_eq!(offered(&app), 0);
 
     app.open_status_menu(crate::app::StatusItem::Lsp);
@@ -493,29 +524,201 @@ fn lsp_offer_reopens_from_the_status_bar() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证自动启用默认关闭，打开后收起启用提示并直接启动服务器。
+/// 验证自动启动默认关闭，且只对用户为该项目启用过的同一服务器生效：服务器可能运行项目中的代码。
+/// 打开开关和查找新打开的文件时均自动启动。
 #[test]
-fn lsp_auto_start_switch_starts_found_servers() {
-    let (mut app, dir, key, trace) = server_app("lsp-auto-start", false);
+fn lsp_auto_start_switch_starts_only_approved_servers() {
+    let (mut app, dir, _, trace) = server_app("lsp-auto-start", false);
+    let starts = || {
+        (methods(&trace).iter())
+            .filter(|m| *m == "initialize")
+            .count()
+    };
     assert!(!app.switch_on(Setting::LspAutoStart));
-    app.lsp_task(Background::Offer(key, Some(160 << 20)));
     assert!(app.notices.top().is_some());
-    assert!(methods(&trace).is_empty());
+    assert_eq!(starts(), 0);
 
     app.open_settings();
     app.settings_show_page(SettingsPage::LanguageServices);
     click_part(&mut app, SettingsPart::Switch(Setting::LspAutoStart));
     assert_eq!(app.config.lsp_auto_start, Some(true));
-    assert!(app.notices.top().is_none());
+    assert!(app.notices.top().is_some());
+    assert!(!app.lsp_running());
+    assert_eq!(starts(), 0);
+    app.close_settings();
+
+    app.run_top_notice_action();
     wait_for(&mut app, |app| {
         app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
     });
-    assert_eq!(methods(&trace)[0], "initialize");
+    assert_eq!(app.state.lsp_approved.len(), 1);
     app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+    app.settings_toggle(Setting::LspAutoStart);
+    app.settings_toggle(Setting::LspAutoStart);
+    wait_for(&mut app, |_| starts() == 2);
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+
+    // 查找新打开的文件时同样自动启动已启用过的服务器。
+    let other = dir.join("second.rs");
+    std::fs::write(&other, "fn other() {}\n").unwrap();
+    app.open_path(&other);
+    let second = app.editor.active().unwrap().id;
+    app.notices.clear();
+    app.probe_lsp(second, false);
+    assert!(app.notices.top().is_none());
+    wait_for(&mut app, |_| starts() == 3);
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+
+    // 参数不同即为另一个服务器，原有的启用记录不适用：给出启用提示，不启动。
+    let command = &app.config.lsp_commands["rust"];
+    let command = format!("{} changed", command.strip_suffix(" ok").unwrap());
+    app.config.lsp_commands.insert("rust".into(), command);
+    app.probe_lsp(second, false);
+    let changed = matches!(
+        &app.notices.top().unwrap().action,
+        Some(crate::app::NoticeAction::EnableLsp(key)) if key.args.last().unwrap() == "changed"
+    );
+    assert!(changed);
+    assert!(!app.lsp_running());
+    assert_eq!(starts(), 3);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证关闭语言服务模块后不再列出设置页和状态栏项，停止服务器并收起启用提示，自动启用也不
+/// 验证启动失败的服务器不随新打开的文件反复自动启动，只在用户重新启动时再次尝试。
+#[test]
+fn lsp_auto_start_skips_a_server_that_failed_to_start() {
+    let (mut app, dir, key, trace) = server_app("lsp-start-failure", true);
+    let starts = || {
+        (methods(&trace).iter())
+            .filter(|m| *m == "initialize")
+            .count()
+    };
+    let failed = t!("lsp-failed", server = key.name());
+    app.config.lsp_auto_start = Some(true);
+    app.run_top_notice_action();
+    wait_for(&mut app, |app| !app.lsp_running());
+    assert_eq!(app.lsp_status(), Some(failed.clone()));
+    assert_eq!(starts(), 1);
+
+    let other = dir.join("second.rs");
+    std::fs::write(&other, "fn other() {}\n").unwrap();
+    app.open_path(&other);
+    let second = app.editor.active().unwrap().id;
+    app.probe_lsp(second, false);
+    assert!(!app.lsp_running());
+    assert_eq!(app.lsp_status(), Some(failed));
+
+    app.run_lsp_command(MenuCommand::LspRestart, second);
+    assert!(app.lsp_running());
+    wait_for(&mut app, |app| !app.lsp_running());
+    assert_eq!(starts(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证 IDEA 方案中 `⌥↩` 只在服务器支持代码操作时打开代码操作，否则仍选中全部匹配。
+#[test]
+fn lsp_code_actions_key_falls_back_to_selecting_all_matches() {
+    use crate::keymap::KeyCode;
+
+    crate::keymap::install(crate::keymap::Preset::Idea, &Default::default());
+    let (mut app, dir, key, trace) = server_app("lsp-alt-enter", false);
+    let select_all = |app: &mut App| {
+        app.focus = Focus::Editor;
+        (app.editor.active_mut().unwrap()).set_selections(vec![winc_core::Selection::point(0)], 0);
+        app.open_search(false);
+        app.bars.search.query = "l".into();
+        app.search_changed();
+        app.focus = Focus::Editor;
+        assert!(editor::navigation::press(app, &["alt"], KeyCode::Enter));
+        app.editor.active().unwrap().selections().0.len()
+    };
+    assert!(!app.action_available(crate::keymap::Action::LspCodeActions));
+    assert_eq!(select_all(&mut app), 3);
+
+    app.enable_lsp(key.clone());
+    wait_for(&mut app, |app| {
+        app.action_available(crate::keymap::Action::LspCodeActions)
+    });
+    assert_eq!(select_all(&mut app), 1);
+    wait_for(&mut app, |_| {
+        methods(&trace)
+            .iter()
+            .any(|method| method == "textDocument/codeAction")
+    });
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证焦点在 Git 面板中时，IDEA 方案的 `F2`、`⇧F2` 不转到编辑区文档中的问题。
+#[test]
+fn lsp_problem_keys_do_not_move_the_caret_from_the_git_panel() {
+    use crate::keymap::{Action, KeyCode};
+    use winc_lsp::{Diagnostic, Position, PositionEncoding, Range, Severity, SyncKind};
+
+    crate::keymap::install(crate::keymap::Preset::Idea, &Default::default());
+    let dir = sample_folder("lsp-problem-git-panel");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    let doc = app.editor.active_mut().unwrap();
+    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::None)
+        .unwrap();
+    let at = |character| Position { line: 0, character };
+    let diagnostic = Diagnostic {
+        range: Range {
+            start: at(3),
+            end: at(7),
+        },
+        severity: Some(Severity::Error),
+        message: "error".into(),
+        source: None,
+        code: None,
+    };
+    assert!(doc.set_lsp_diagnostics(doc.revision, vec![diagnostic]));
+    app.config.lsp_enabled = Some(true);
+
+    app.focus = Focus::GitPanel;
+    for action in [Action::LspNextProblem, Action::LspPreviousProblem] {
+        assert!(!app.action_available(action), "{action:?}");
+    }
+    for mods in [&[][..], &["shift"][..]] {
+        editor::navigation::press(&mut app, mods, KeyCode::F(2));
+        assert_eq!(app.editor.active().unwrap().selection.head, 0);
+    }
+
+    app.focus = Focus::Editor;
+    assert!(editor::navigation::press(&mut app, &[], KeyCode::F(2)));
+    assert_eq!(app.editor.active().unwrap().selection.head, 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_language_server_module_is_off_until_switched_on() {
+    let dir = sample_folder("lsp-default-off");
+    let app = app_with(&dir.join("short.rs"), false);
+    assert_eq!(app.config.lsp_enabled, None);
+    assert!(!app.lsp_enabled());
+    assert!(app.lsp_status().is_none());
+    // 模块关闭时语言服务器命令不可用：不在命令面板中列出，快捷键交给其他命令。
+    use crate::keymap::Action;
+    for action in [
+        Action::LspStart,
+        Action::LspNextProblem,
+        Action::LspCodeActions,
+    ] {
+        assert_eq!(
+            action.module(),
+            Some(crate::keymap::Module::Lsp),
+            "{action:?}"
+        );
+        assert!(!app.action_available(action), "{action:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证关闭语言服务器模块后不再列出设置页和状态栏项，停止服务器并收起启用提示，自动启用也不
 /// 生效。重新开启后无需重新打开文件即可再次给出启用提示，打开自动启用时直接启动。
 #[test]
 fn lsp_module_switch_stops_servers_and_offers_again() {
@@ -535,7 +738,6 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     };
     assert!(app.switch_on(Setting::LspModule));
     assert!(item(&mut app));
-    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
     app.enable_lsp(key.clone());
     wait_for(&mut app, |app| {
         app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
@@ -554,14 +756,12 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     app.close_settings();
     assert!(app.lsp_status().is_none());
     assert!(!item(&mut app));
-    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
     assert!(!offered(&app));
 
     app.settings_toggle(Setting::LspModule);
     assert!(app.lsp_enabled());
     assert_eq!(app.lsp_status().as_deref(), Some(t!("lsp-idle")));
     assert!(item(&mut app));
-    app.lsp_task(Background::Offer(key.clone(), Some(160 << 20)));
     assert!(offered(&app));
 
     app.settings_toggle(Setting::LspModule);
@@ -582,17 +782,16 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 截取项目启用提示、语言服务器设置区和模块页中的语言服务开关。
+/// 截取项目启用提示、语言服务器设置区和模块页中的语言服务器开关。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_offer_and_settings() {
-    let (mut app, dir, key, _) = server_app("shot-lsp-offer", false);
-    app.lsp_task(Background::Offer(key, Some(160 << 20)));
+    let (mut app, dir, _, _) = server_app("shot-lsp-offer", false);
     shoot(&mut app, "lsp-enable");
     app.notices.clear();
     app.config
         .lsp_commands
-        .insert("rust".into(), "./fake-ls".into());
+        .insert("rust".into(), "/opt/fake-ls".into());
     // 手动截图使用用户的环境，列出本机安装的服务器。
     app.format.formatter = winc_editor::format::Formatter::default();
     app.open_settings();
@@ -636,7 +835,7 @@ fn snapshot_lsp_status_and_diagnostics() {
     shoot(&mut app, "lsp-status-ready");
     hover_diagnostic(&mut app);
     shoot(&mut app, "lsp-diagnostic-hover");
-    app.run_action(crate::keymap::Action::NextProblem);
+    app.run_action(crate::keymap::Action::LspNextProblem);
     shoot(&mut app, "lsp-diagnostic-jump");
     let id = app.editor.active().unwrap().id;
     app.run_lsp_command(MenuCommand::LspProblems, id);

@@ -1,7 +1,7 @@
 //! 语言服务器的状态文案、菜单和按文件分组的问题列表。
 
 use winc_core::Lines;
-use winc_lsp::{Position, PositionEncoding};
+use winc_lsp::{Position, PositionEncoding, Severity};
 
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTarget};
 
@@ -27,10 +27,12 @@ pub(super) struct Problem {
     encoding: PositionEncoding,
     /// 诊断说明。
     message: String,
+    /// 诊断级别；条数超过上限时先舍去级别低的。
+    severity: Option<Severity>,
 }
 
 impl App {
-    /// 语言服务模块开启，并且有适用于该语言的内置命令或配置覆盖。
+    /// 语言服务器模块开启，并且有适用于该语言的内置命令或配置覆盖。
     fn lsp_language(&self, doc: &Document) -> bool {
         let language = doc.highlighter.language().id;
         self.lsp_enabled()
@@ -121,7 +123,7 @@ impl App {
             return Some(self.lsp_unavailable(doc).to_owned());
         }
         match self.lsp.probes.get(&doc.id).map(|probe| &probe.server) {
-            Some(Err(error)) => Some(t!("lsp-start-failed", error = error.as_str())),
+            Some(Err(error)) => Some(error.clone()),
             Some(Ok(key))
                 if self
                     .lsp
@@ -176,7 +178,7 @@ impl App {
             .active()
             .and_then(|doc| self.lsp.key(doc.id))
             .map_or_else(
-                || t!("lsp-start").to_owned(),
+                || t!("cmd-lsp-start").to_owned(),
                 |key| t!("lsp-start-name", server = key.name()),
             );
         MenuLabel::plain(&label)
@@ -211,11 +213,12 @@ impl App {
     /// 用新的查找结果启动服务器，找不到命令时显示查找失败的原因。
     pub(super) fn lsp_start_found(&mut self, id: DocumentId) {
         match self.lsp.probes.get(&id).map(|p| &p.server) {
-            Some(Ok(key)) => self.start_lsp(key.clone()),
-            Some(Err(error)) => self.notify(
-                crate::app::NoticeKind::Error,
-                t!("lsp-start-failed", error = error.as_str()),
-            ),
+            Some(Ok(key)) => {
+                let key = key.clone();
+                self.approve_lsp(&key);
+                self.start_lsp(key);
+            }
+            Some(Err(error)) => self.notify(crate::app::NoticeKind::Error, error.clone()),
             None => {}
         }
     }
@@ -249,18 +252,13 @@ impl App {
                 continue;
             }
             for diagnostics in server.diagnostics.values() {
-                let Some(path) = winc_lsp::file_path(&diagnostics.uri)
-                    .filter(|path| !winc_backend::is_remote(path))
-                else {
-                    continue;
-                };
-                if let Some(doc) = self
-                    .editor
-                    .documents
-                    .iter()
-                    .find(|doc| doc.path.as_ref() == Some(&path))
-                    .filter(|doc| doc.lsp_attached())
-                {
+                // 已打开的文档按发送时的 URI 对应，不比较还原出的路径：路径的写法（符号链接、
+                // Windows 的 `\\?\` 前缀）可能与文档记录的不同。
+                let open = (server.documents.iter())
+                    .find(|(_, sent)| sent.uri == diagnostics.uri)
+                    .and_then(|(&id, _)| self.editor.document(id))
+                    .filter(|doc| doc.lsp_attached());
+                if let Some((doc, path)) = open.and_then(|doc| Some((doc, doc.path.clone()?))) {
                     for (range, item) in doc.lsp_diagnostics(0..usize::MAX) {
                         problems.push(Problem {
                             path: path.clone(),
@@ -273,9 +271,15 @@ impl App {
                             revision: Some(doc.revision),
                             encoding: caps.encoding,
                             message: item.message.clone(),
+                            severity: item.severity,
                         });
                     }
                 } else {
+                    let Some(path) = winc_lsp::file_path(&diagnostics.uri)
+                        .filter(|path| !winc_backend::is_remote(path))
+                    else {
+                        continue;
+                    };
                     for item in &diagnostics.items {
                         problems.push(Problem {
                             path: path.clone(),
@@ -284,14 +288,19 @@ impl App {
                             revision: None,
                             encoding: caps.encoding,
                             message: item.message.clone(),
+                            severity: item.severity,
                         });
                     }
                 }
             }
         }
+        if problems.len() > MENU_PROBLEMS {
+            problems.sort_by_key(|problem| rank(problem.severity));
+        }
+        self.lsp.problems_hidden = problems.len().saturating_sub(MENU_PROBLEMS);
+        problems.truncate(MENU_PROBLEMS);
         problems
             .sort_by(|a, b| (&a.path, a.offset, a.position).cmp(&(&b.path, b.offset, b.position)));
-        problems.truncate(MENU_PROBLEMS);
         self.lsp.problems = problems;
         if self.lsp.problems.is_empty() {
             self.flash(t!("lsp-no-problems"));
@@ -324,7 +333,16 @@ impl App {
             );
             index += group.len();
         }
+        if self.lsp.problems_hidden > 0 {
+            menu.push(MenuEntry::Separator);
+            menu.push(MenuEntry::Item(MenuCommand::LspProblemsHidden, false));
+        }
         menu
+    }
+
+    /// 返回问题菜单末尾说明未列出条数的文字。
+    pub(in crate::app) fn lsp_problems_hidden_label(&self) -> MenuLabel {
+        MenuLabel::plain(&t!("lsp-problems-hidden", count = self.lsp.problems_hidden))
     }
 
     /// 返回一组诊断所属的文件名和路径。
@@ -379,6 +397,16 @@ impl App {
                 app.jump_to(line, offset - rope.line_start(line), 0);
             }
         });
+    }
+}
+
+/// 返回诊断级别的先后：错误在前，提示在后。未标明级别的按错误处理，与协议对客户端的建议一致。
+fn rank(severity: Option<Severity>) -> u8 {
+    match severity {
+        None | Some(Severity::Error) => 0,
+        Some(Severity::Warning) => 1,
+        Some(Severity::Information) => 2,
+        Some(Severity::Hint) => 3,
     }
 }
 

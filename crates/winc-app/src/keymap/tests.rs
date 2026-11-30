@@ -203,6 +203,7 @@ fn no_two_bindings_fight_over_a_key() {
                     (a.action, b.action),
                     (Action::RemoveSecondaryCursors, Action::ClearWordHighlights)
                         | (Action::GitRewordCommit, Action::LspRename)
+                        | (Action::GitRewordCommit, Action::LspNextProblem)
                 );
                 assert!(
                     narrower || fallback || a.action == b.action,

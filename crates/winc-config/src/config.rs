@@ -364,18 +364,18 @@ pub struct Config {
     ///
     /// 没写的语言自动选择工具。
     pub format_commands: BTreeMap<String, String>,
-    /// 是否启用语言服务模块（为打开的文件提供语言服务器），默认为是。
-    pub lsp_enabled: Option<bool>,
-    /// 按语言标识指定的语言服务器命令。
-    pub lsp_commands: BTreeMap<String, String>,
-    /// 打开文件时直接启动找到的语言服务器，不再询问，默认为否。
-    pub lsp_auto_start: Option<bool>,
     /// 保存时先修复（在格式化之前），默认为否。
     pub fix_on_save: Option<bool>,
     /// 各语言的修复命令，键是语言的 id。
     ///
     /// 没写的语言自动选择工具。
     pub fix_commands: BTreeMap<String, String>,
+    /// 是否启用语言服务器模块（为打开的文件提供语言服务器），默认为否。
+    pub lsp_enabled: Option<bool>,
+    /// 打开文件时直接启动找到的语言服务器，不再询问，默认为否。
+    pub lsp_auto_start: Option<bool>,
+    /// 按语言标识指定的语言服务器命令。
+    pub lsp_commands: BTreeMap<String, String>,
 }
 
 /// 终端里哪一边的 ⌥ 当 Meta 用；另一边仍然输入 `å`、`∑` 这类字符。

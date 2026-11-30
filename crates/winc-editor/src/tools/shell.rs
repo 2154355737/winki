@@ -144,11 +144,12 @@ impl Shell {
 
     /// 在后台准备语言服务器的命令，使用格式化工具的命令语法和登录环境。
     ///
-    /// 未指定命令时，按语言的内置顺序在 `PATH` 中查找。相对程序路径以项目根目录为基准。
+    /// 未指定命令时，按语言的内置顺序在 `PATH` 中查找。指定的命令须是绝对路径或 `PATH` 中的
+    /// 程序名：相对路径会解析到各个项目自带的可执行文件。
     ///
     /// # Errors
     ///
-    /// 根目录无效、命令无法解析或找不到程序时返回错误。
+    /// 根目录无效、命令无法解析或找不到程序时返回错误，错误说明按当前界面语言写出。
     pub fn lsp_command(
         &self,
         language: &str,
@@ -159,28 +160,42 @@ impl Shell {
         if !root.is_absolute() || winc_backend::is_remote(root) {
             return Err(Error::new(
                 ErrorKind::InvalidInput,
-                "Invalid language server root",
+                winc_i18n::t!("lsp-unavailable"),
             ));
         }
         if let Some(configured) = configured {
             let home = std::env::var_os("HOME").map(PathBuf::from);
-            let args = super::format::command::split(configured, home.as_deref())
-                .map_err(|message| Error::new(ErrorKind::InvalidInput, message))?;
+            let args =
+                super::format::command::split(configured, home.as_deref()).map_err(|error| {
+                    Error::new(
+                        ErrorKind::InvalidInput,
+                        winc_i18n::t!("lsp-command-invalid", error = error.as_str()),
+                    )
+                })?;
             let (name, args) = args
                 .split_first()
                 .filter(|(name, _)| !name.is_empty())
                 .ok_or_else(|| {
-                    Error::new(ErrorKind::InvalidInput, "Empty language server command")
+                    Error::new(ErrorKind::InvalidInput, winc_i18n::t!("lsp-command-empty"))
                 })?;
             let path = Path::new(name);
-            let program = if name.contains('/') || (cfg!(windows) && name.contains('\\')) {
-                let path = root.join(path);
-                (!winc_backend::is_remote(&path) && is_executable(&path)).then_some(path)
+            let program = if names_a_path(name, cfg!(windows)) {
+                if !path.is_absolute() {
+                    return Err(Error::new(
+                        ErrorKind::InvalidInput,
+                        winc_i18n::t!("lsp-command-relative"),
+                    ));
+                }
+                (!winc_backend::is_remote(path) && is_executable(path)).then(|| path.to_owned())
             } else {
                 self.find(name)
             };
-            let path =
-                program.ok_or_else(|| Error::new(ErrorKind::NotFound, name.as_str().to_owned()))?;
+            let path = program.ok_or_else(|| {
+                Error::new(
+                    ErrorKind::NotFound,
+                    winc_i18n::t!("lsp-command-not-found", command = name.as_str()),
+                )
+            })?;
             let mut command = self.command(&path);
             command.args(args);
             return Ok(command);
@@ -194,9 +209,16 @@ impl Shell {
         }
         Err(Error::new(
             ErrorKind::NotFound,
-            format!("No language server found for {language}"),
+            winc_i18n::t!("lsp-missing"),
         ))
     }
+}
+
+/// 命令名是否按路径解析：含路径分隔符，或在 Windows 上含盘符前缀。
+///
+/// Windows 上的 `C:server` 相对于 C 盘的当前目录，不能作为程序名在 `PATH` 中查找。
+fn names_a_path(name: &str, windows: bool) -> bool {
+    name.contains('/') || (windows && (name.contains('\\') || name.contains(':')))
 }
 
 /// 返回环境 `vars` 中 `PATH` 的值。

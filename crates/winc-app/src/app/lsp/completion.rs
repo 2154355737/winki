@@ -1,4 +1,4 @@
-//! 语言服务补全的触发、版本校验和本地筛选。
+//! 语言服务器补全的触发、版本校验和本地筛选。
 
 use std::time::{Duration, Instant};
 
@@ -105,7 +105,7 @@ pub(super) struct Resolving {
     applied: Option<u64>,
 }
 
-/// 语言服务的补全列表状态。
+/// 语言服务器的补全列表状态。
 #[derive(Default)]
 pub(super) struct CompletionState {
     /// 最近一次观察到的光标。
@@ -208,7 +208,7 @@ impl App {
         active
     }
 
-    /// 关闭语言服务补全并取消尚未回到界面的查询。
+    /// 关闭语言服务器补全并取消尚未回到界面的查询。
     pub(in crate::app) fn dismiss_lsp_completion(&mut self) {
         self.lsp.completion.list = None;
         self.lsp.completion.due = None;

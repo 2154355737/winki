@@ -18,7 +18,6 @@ cpui-render.workspace = true
 cpui-icons.workspace = true
 winc-editor.workspace = true
 winc-lsp.workspace = true
-winc-search.workspace = true
 winc-preview.workspace = true
 winc-typeset.workspace = true
 winc-vim.workspace = true
@@ -91,7 +90,6 @@ windows-sys = { workspace = true, features = [
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
-    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
@@ -113,6 +111,7 @@ roxmltree.workspace = true
 
 [dev-dependencies]
 winc-backend = { workspace = true, features = ["test-support"] }
+winc-search.workspace = true
 
 [lints]
 workspace = true

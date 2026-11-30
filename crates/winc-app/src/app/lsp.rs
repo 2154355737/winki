@@ -96,8 +96,6 @@ struct Server {
     stopping: bool,
     /// 进程结束后是否再次启动。
     restart: bool,
-    /// 采样任务用弱引用判断进程是否归本会话管理。
-    sample: Option<std::sync::Arc<()>>,
     /// 启动、传输或退出错误。
     error: Option<String>,
     /// 最近的协议日志。
@@ -123,6 +121,8 @@ pub(crate) struct Manager {
     active: Option<DocumentId>,
     /// 打开问题菜单时固定的条目。
     problems: Vec<commands::Problem>,
+    /// 超过菜单上限而未列出的诊断条数。
+    problems_hidden: usize,
     /// 设置页最近一次查找各服务器命令的结果。
     installed: Vec<(crate::layout::Setting, bool)>,
     /// 鼠标或光标处的语言说明。
@@ -131,7 +131,7 @@ pub(crate) struct Manager {
     tip: std::cell::RefCell<hover::TipLayout>,
     /// 当前调用的签名帮助。
     signature: signature::SignatureState,
-    /// 语言服务的补全查询及候选。
+    /// 语言服务器的补全查询及候选。
     completion: completion::CompletionState,
     /// 光标处可执行的代码操作。
     actions: actions::Actions,
@@ -153,9 +153,9 @@ impl Manager {
 }
 
 impl App {
-    /// 语言服务模块是否开启，默认开启。关闭时不查找服务器，也不给出启用提示和状态栏项。
+    /// 语言服务器模块是否开启，默认关闭。关闭时不查找服务器，也不给出启用提示和状态栏项。
     pub(crate) fn lsp_enabled(&self) -> bool {
-        self.config.lsp_enabled.unwrap_or(true)
+        self.config.lsp_enabled.unwrap_or(false)
     }
 
     /// 按语言和配置查找命令，并在后台探测项目根目录。
@@ -259,13 +259,12 @@ impl App {
         let offer = (!start)
             .then(|| probe.server.as_ref().ok().cloned())
             .flatten();
-        let language = probe.language;
         self.lsp.probes.insert(id, probe);
         if let Some(key) = offer {
             if self.auto_starts_lsp(&key) {
                 self.start_lsp(key);
             } else {
-                self.offer_lsp(key, language);
+                self.offer_lsp(key);
             }
         }
         if start {
@@ -283,11 +282,12 @@ impl App {
             .iter()
             .any(|doc| doc.supports_lsp() && self.lsp.key(doc.id) == Some(&key));
         if present {
+            self.approve_lsp(&key);
             self.start_lsp(key);
         }
     }
 
-    /// 启动指定会话。运行中的会话保持原状，语言服务模块关闭时不启动。
+    /// 启动指定会话。运行中的会话保持原状，语言服务器模块关闭时不启动。
     fn start_lsp(&mut self, key: ServerKey) {
         if !self.lsp_enabled()
             || self
@@ -322,7 +322,14 @@ impl App {
                 self.lsp.running += 1;
                 (Some(client), None)
             }
-            Err(error) => (None, Some(error.to_string())),
+            Err(error) => {
+                let error = error.to_string();
+                self.notify(
+                    crate::app::NoticeKind::Error,
+                    t!("lsp-start-failed", error = error.as_str()),
+                );
+                (None, Some(error))
+            }
         };
         self.lsp.servers.insert(
             key,
@@ -335,7 +342,6 @@ impl App {
                 progress: Vec::new(),
                 stopping: false,
                 restart: false,
-                sample: None,
                 error,
                 log: Vec::new(),
                 requests: HashMap::new(),
@@ -588,11 +594,10 @@ impl App {
         }
         let mut redraw = false;
         let mut restart = Vec::new();
-        let mut sampling = Vec::new();
         let mut responses = Vec::new();
         let mut edits = Vec::new();
         let mut detached = Vec::new();
-        // 语言服务模块关闭后，退出的服务器不再保留记录，重新开启时按新的查找结果给出启用提示。
+        // 语言服务器模块关闭后，退出的服务器不再保留记录，重新开启时按新的查找结果给出启用提示。
         let enabled = self.lsp_enabled();
         let mut gone = Vec::new();
         let visible: Vec<_> = self
@@ -622,11 +627,6 @@ impl App {
                 match event {
                     Event::Ready(caps) => {
                         server.caps = Some(caps);
-                        if let Some(pid) = client.process_id() {
-                            let live = std::sync::Arc::new(());
-                            sampling.push((key.clone(), pid, std::sync::Arc::downgrade(&live)));
-                            server.sample = Some(live);
-                        }
                         redraw |= active;
                     }
                     Event::Diagnostics(diagnostics) if !server.stopping => {
@@ -697,9 +697,6 @@ impl App {
         }
         for key in gone {
             self.lsp.servers.remove(&key);
-        }
-        for (key, pid, live) in sampling {
-            self.sample_lsp(key, pid, live);
         }
         for key in restart {
             self.start_lsp(key);
@@ -787,7 +784,6 @@ impl Server {
     /// 进程退出后释放句柄、清空会话状态，并把解除关联的文档追加到 `detached`。
     fn exited(&mut self, editor: &mut winc_editor::Editor, detached: &mut Vec<DocumentId>) {
         self.client = None;
-        self.sample = None;
         self.caps = None;
         self.diagnostics.clear();
         self.progress.clear();
@@ -851,10 +847,6 @@ fn home_spellings(home: Option<PathBuf>) -> Vec<PathBuf> {
 pub enum Background {
     /// 文档的服务器查找结果。
     Probe(Probe),
-    /// 启用提示的数据。
-    Offer(ServerKey, Option<u64>),
-    /// 一次运行当前测得的峰值。
-    Peak(ServerKey, u64),
     /// 设置页的可执行文件查找结果。
     Installed(Vec<(crate::layout::Setting, bool)>),
     /// 后台读取完毕的工作区编辑。

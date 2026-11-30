@@ -62,6 +62,12 @@ impl App {
         None
     }
 
+    /// 当前文档是否关联了支持代码操作的已就绪服务器。
+    pub(in crate::app) fn lsp_code_actions_available(&self) -> bool {
+        self.lsp_caps()
+            .is_some_and(|caps| caps.interactive.code_actions)
+    }
+
     /// 由快捷键、菜单或行号栏灯泡打开代码操作菜单。
     pub(in crate::app) fn show_lsp_actions(&mut self) {
         if !self

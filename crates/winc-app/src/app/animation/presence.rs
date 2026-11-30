@@ -92,7 +92,7 @@ pub struct ModuleFx {
     pub notices: Presence,
     /// 设置分类栏中的「Git」一项，随 Git 模块出现、消失。
     pub git: Presence,
-    /// 设置分类栏中的「语言服务」一项，随语言服务模块出现、消失。
+    /// 设置分类栏中的「语言服务器」一项，随语言服务器模块出现、消失。
     pub lsp: Presence,
     /// 状态栏的分支名。
     pub branch: Presence,
