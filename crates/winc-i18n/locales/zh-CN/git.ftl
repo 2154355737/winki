@@ -228,6 +228,9 @@ git-log-details-commit = 提交
 git-log-details-parents = { $count ->
    *[other] 父提交
 }
+git-log-details-children = { $count ->
+   *[other] 子提交
+}
 git-log-local-diff-title = { $name } · { $rev } ↔ 本地
 git-patch-merge = Git 不为合并提交生成补丁
 git-log-copied-patch = 已复制提交 { $commit } 的补丁

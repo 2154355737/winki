@@ -622,6 +622,46 @@ impl App {
         }
     }
 
+    /// 返回已加载提交中以 `oid` 为父提交的子提交号列表，结果按提交号与列表快照缓存。
+    pub(crate) fn log_child_oids(
+        &self,
+        view: &winc_editor::git::log::LogView,
+        oid: &str,
+    ) -> Rc<[String]> {
+        let generation = view.generation();
+        let len = view.commits.len();
+        let mut cache = self.git.log.children_cache.borrow_mut();
+        if let Some((g, cached_oid, cached_len, children)) = cache.as_ref()
+            && *g == generation
+            && *cached_len == len
+            && cached_oid == oid
+        {
+            return Rc::clone(children);
+        }
+        let children: Rc<[String]> = view
+            .commits
+            .iter()
+            .filter(|c| c.parents.iter().any(|p| p == oid))
+            .map(|c| c.oid.clone())
+            .collect();
+        *cache = Some((generation, oid.to_owned(), len, Rc::clone(&children)));
+        children
+    }
+
+    /// 点击详情中的第 `i` 个子提交链接，跳转到该子提交。
+    pub(super) fn press_log_child(&mut self, i: usize) {
+        let row = self.log_doc().and_then(|d| {
+            let view = d.log.as_deref()?;
+            let oid = view.selected_oid()?;
+            let children = self.log_child_oids(view, oid);
+            let child = children.get(i)?;
+            view.commits.iter().position(|c| c.oid == *child)
+        });
+        if let Some(row) = row {
+            self.jump_log_row(row);
+        }
+    }
+
     /// 双击了第 `row` 个提交：打开它改动的第一个文件；文件还没取回来就等取回来再开。
     pub(in crate::app) fn open_log_row_first_file(&mut self, row: usize) {
         let Some(oid) = self

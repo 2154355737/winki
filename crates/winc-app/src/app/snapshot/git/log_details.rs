@@ -794,3 +794,72 @@ fn unloaded_parent_and_graph_line_auto_load_history_with_bound() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 提交详情列出已加载提交中的子提交，并且可以像父提交一样点击跳转。
+#[test]
+fn log_details_show_clickable_child_commits() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = git_app("git-log-details-children", false) else {
+        return;
+    };
+    git_in(&root, &["add", "."]);
+    git_in(&root, &["commit", "-q", "-m", "base"]);
+    git_in(&root, &["switch", "-c", "branch-a"]);
+    git_in(&root, &["commit", "-q", "--allow-empty", "-m", "child-a"]);
+    git_in(&root, &["switch", "main"]);
+    git_in(&root, &["commit", "-q", "--allow-empty", "-m", "child-b"]);
+    app.git_refresh();
+    show_all_log(&mut app);
+    paint(&mut app);
+
+    let view = app.log_view().unwrap();
+    let base_row = view
+        .commits
+        .iter()
+        .position(|c| c.subject == "base")
+        .unwrap();
+    let base_oid = view.commits[base_row].oid.clone();
+    let child_a = view
+        .commits
+        .iter()
+        .find(|c| c.subject == "child-a")
+        .unwrap()
+        .oid
+        .clone();
+    let child_b = view
+        .commits
+        .iter()
+        .find(|c| c.subject == "child-b")
+        .unwrap()
+        .oid
+        .clone();
+
+    // 选中基础提交：详情中列出两个子提交并记录两个可点击命中区。
+    app.select_log_row(base_row);
+    paint(&mut app);
+    let children = app.log_child_oids(app.log_view().unwrap(), &base_oid);
+    assert_eq!(children.len(), 2);
+    assert!(children.contains(&child_a));
+    assert!(children.contains(&child_b));
+    assert!(app.hits.log.iter().any(|(_, t)| *t == LogTarget::Child(0)));
+    assert!(app.hits.log.iter().any(|(_, t)| *t == LogTarget::Child(1)));
+
+    // 点击第一个子提交链接并跳转到对应提交。
+    let first_child = children[0].clone();
+    app.press_log(LogTarget::Child(0));
+    assert_eq!(
+        app.log_view().unwrap().selected_oid(),
+        Some(first_child.as_str())
+    );
+
+    // 选中没有子提交的最新提交时不显示子提交命中区。
+    paint(&mut app);
+    assert!(
+        !app.hits
+            .log
+            .iter()
+            .any(|(_, t)| matches!(t, LogTarget::Child(_)))
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

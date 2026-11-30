@@ -238,6 +238,30 @@ pub(super) fn draw_details(
         }
     }
     y += 22.0;
+    let children = app.log_child_oids(view, &commit.oid);
+    if !children.is_empty() {
+        let row = Rect::new(x, y, width, 22.0);
+        let label = t!("git-log-details-children", count = children.len());
+        let start = ui_text_small(frame, app, x, row, &label, p.text_dim, area) + 8.0;
+        let mut cx = start;
+        for (i, child) in children.iter().enumerate() {
+            let text = short(child);
+            let w = frame.measure(Font::mono(app.fonts.ui_small), text);
+            if cx > start && cx + w > x + width {
+                cx = start;
+                y += 20.0;
+            }
+            let row = Rect::new(x, y, width, 22.0);
+            let hovered = app.pointer.hover == Hover::Log(LogTarget::Child(i));
+            let end = mono(app, frame, (cx, row), text, link(p, hovered), area);
+            hits.push((
+                Rect::new(cx - 2.0, y, end - cx + 4.0, 22.0).intersect(area),
+                LogTarget::Child(i),
+            ));
+            cx = end + 8.0;
+        }
+        y += 22.0;
+    }
     y = draw_branches(app, frame, details, (x, y, width), area);
 
     // 改动的文件。

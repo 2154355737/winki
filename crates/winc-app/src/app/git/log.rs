@@ -255,6 +255,10 @@ pub enum LogTarget {
     ///
     /// 参数为父提交的序号。
     Parent(usize),
+    /// 详情中的子提交，点击时选中该提交。
+    ///
+    /// 参数为已加载子提交列表中的序号。
+    Child(usize),
     /// 详情中的提交号，点击时复制完整的提交号。
     CopyOid,
     /// 标题栏的「刷新」。
@@ -624,6 +628,9 @@ pub(crate) struct LogState {
     waiting_branches: bool,
     /// 详情栏中已折行的提交说明，绘制时填入（见 [`Wrapped`]）。
     pub(crate) wrapped: std::cell::RefCell<Option<std::rc::Rc<Wrapped>>>,
+    /// 当前选中提交在已加载提交中的子提交缓存：（重取次数，提交号，已加载条数，子提交号列表）。
+    #[allow(clippy::type_complexity, reason = "缓存键与结果直观对应")]
+    pub(super) children_cache: std::cell::RefCell<Option<(u64, String, usize, Rc<[String]>)>>,
 }
 
 /// 详情栏中已折行的提交说明：各行在原文中的字节范围。
@@ -711,6 +718,7 @@ impl Default for LogState {
             streams: HashMap::new(),
             waiting_branches: false,
             wrapped: Default::default(),
+            children_cache: Default::default(),
         }
     }
 }
@@ -1121,6 +1129,7 @@ impl App {
                     None => {}
                 }
             }
+            LogTarget::Child(i) => self.press_log_child(i),
             LogTarget::CopyOid => {
                 let oid = self
                     .log_doc()

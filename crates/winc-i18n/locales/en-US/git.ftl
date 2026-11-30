@@ -252,6 +252,10 @@ git-log-details-parents = { $count ->
     [one] Parent
    *[other] Parents
 }
+git-log-details-children = { $count ->
+    [one] Child
+   *[other] Children
+}
 git-log-local-diff-title = { $name } · { $rev } ↔ Local
 git-patch-merge = Git doesn’t create patches for merge commits
 git-log-copied-patch = Copied the patch of commit { $commit }
