@@ -666,6 +666,7 @@ impl App {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,
+            // 焦点不在文件树或没有选中项时不可用：快捷键不被占用，交给其他控件处理。
             Action::CopyAsPrompt => {
                 return self.focus == Focus::Tree
                     && self

@@ -1359,6 +1359,7 @@ impl Action {
                 | ReplaceAllInFiles
                 | NextResult
                 | PreviousResult
+                | CopyAsPrompt
                 | RenameFile
                 | DeleteFile
                 | DeleteFilePermanently

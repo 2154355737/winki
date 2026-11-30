@@ -355,11 +355,10 @@ fn command_palette_runs_commands_and_remembers_them() {
     // Markdown 的写作命令只在编辑 Markdown 时列出。
     let installable = |a: &&crate::keymap::Action| {
         use crate::keymap::Action::{
-            CopyAsPrompt, InstallShellCommand, MoveToSplitDown, MoveToSplitRight, NextPane,
-            PreviousPane, SendHttpRequest, UninstallShellCommand, Unsplit,
+            InstallShellCommand, MoveToSplitDown, MoveToSplitRight, NextPane, PreviousPane,
+            SendHttpRequest, UninstallShellCommand, Unsplit,
         };
         // 窗格的命令只在拆分过、或有不止一个标签时列出；发送请求只在 `.http` 文件中列出。
-        // 「复制为提示词」只在文件树获得焦点时列出。
         !a.markdown_only()
             && !matches!(
                 a,
@@ -371,7 +370,6 @@ fn command_palette_runs_commands_and_remembers_them() {
                     | MoveToSplitRight
                     | MoveToSplitDown
                     | SendHttpRequest
-                    | CopyAsPrompt
             )
     };
     let always = (palette().iter())

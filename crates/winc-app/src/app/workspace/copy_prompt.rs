@@ -87,6 +87,10 @@ impl App {
     }
 }
 
+/// 收集 `targets`（选中的路径及其所在的工作区目录）中的文件并整理成提示词；应在后台调用。
+///
+/// 目录按工作区的忽略规则递归收集，直接选中的文件照常收录；同一文件只收一次。合计超过
+/// [`MAX_PROMPT_FILES`] 个或远端目录无法列出时返回错误。
 fn collect_prompt(
     targets: Vec<(PathBuf, PathBuf)>,
     mut unsaved: HashMap<PathBuf, ropey::Rope>,
