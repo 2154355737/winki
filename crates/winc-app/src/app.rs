@@ -777,6 +777,7 @@ impl Hover {
                         | CommitTarget::WorktreeNew
                         | CommitTarget::WorktreeMenu(_)
                         | CommitTarget::Refresh
+                        | CommitTarget::CollapseAll
                         | CommitTarget::More
                         | CommitTarget::Commit
                         | CommitTarget::CommitMenu

@@ -1244,6 +1244,9 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             if target == CommitTarget::Refresh {
                 return Some((rect, t!("workspace-tip-git-refresh").to_owned()));
             }
+            if target == CommitTarget::CollapseAll {
+                return Some((rect, t!("menu-commit-collapse-all").to_owned()));
+            }
             Some((rect, t!("workspace-tip-more-actions").to_owned()))
         }
         Hover::Merge(target) => {
