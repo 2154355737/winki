@@ -89,7 +89,7 @@ impl HoverLine {
     }
 
     /// 判断该行是否属于代码块。
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn is_code(&self) -> bool {
         matches!(self.kind, HoverKind::Code { .. })
     }

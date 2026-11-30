@@ -316,7 +316,7 @@ impl App {
     }
 
     /// 测试中区分已经到达的全文标记和临时可见范围。
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in crate::app) fn lsp_full_semantic_is_current(&self) -> bool {
         self.editor.active().is_some_and(|doc| {
             self.lsp
