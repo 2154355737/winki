@@ -9,12 +9,28 @@ use crate::app::preview::markdown::suggest::Hit;
 
 /// 等到语言服务器完成初始化和文档登记。
 fn ready(name: &str) -> (App, PathBuf, PathBuf) {
-    let (mut app, dir, key, trace) = server_app(name, false);
+    let (app, dir, key, trace) = server_app(name, false);
+    (attach(app, key), dir, trace)
+}
+
+/// 启动服务器，等到文档登记后把光标放在 `main` 之后。
+fn attach(mut app: App, key: ServerKey) -> App {
     app.enable_lsp(key);
     wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
     app.jump_to(0, 7, 0);
     paint(&mut app);
-    (app, dir, trace)
+    app
+}
+
+/// 返回解析补全候选时在后台等待 0.5 秒再应答、不阻塞其他请求的服务器脚本。
+fn slow_resolve() -> String {
+    let reply = r#""// imported\n"}]}'"#;
+    SERVER
+        .replace(
+            "\"completionItem/resolve\"'*)\n            reply",
+            "\"completionItem/resolve\"'*)\n            sleep 0.5 && reply",
+        )
+        .replace(reply, &format!("{reply} &"))
 }
 
 /// 推进一次停留计时和相邻的防抖请求。
@@ -44,6 +60,30 @@ fn lsp_hover_uses_the_pointer_delay_and_formats_markup() {
     assert!(app.lsp_hover_card().is_none());
     app.show_lsp_hover();
     wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    finish_server_fixture(app, dir);
+}
+
+/// 确认提示卡片的排版跨帧复用，内容不变时不重新排版，强制重排的结果与缓存一致。
+#[test]
+fn lsp_tip_layout_is_reused_across_frames() {
+    let (mut app, dir, _) = ready("lsp-tip-layout");
+    app.jump_to(0, 3, 0);
+    app.show_lsp_hover();
+    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    paint(&mut app);
+    let rows = app.lsp_tip_layout().borrow().rows.clone();
+    assert!(!rows.is_empty());
+    // 改写缓存中的宽度作为标记：下一帧复用缓存时该值保持不变。
+    app.lsp_tip_layout().borrow_mut().width = -1.0;
+    paint(&mut app);
+    assert_eq!(app.lsp_tip_layout().borrow().width, -1.0);
+    app.lsp_tip_layout().borrow_mut().key = None;
+    paint(&mut app);
+    {
+        let layout = app.lsp_tip_layout().borrow();
+        assert_eq!(layout.rows, rows);
+        assert!(layout.width > 0.0);
+    }
     finish_server_fixture(app, dir);
 }
 
@@ -92,7 +132,70 @@ fn lsp_completion_filters_locally_and_undoes_as_one_edit() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认当前签名参数的位置，离开括号后关闭说明。
+/// 确认接受候选时立即插入，继续输入之后仍补充解析得到的附加修改。
+#[test]
+fn lsp_completion_inserts_before_the_resolve_response() {
+    let (mut app, dir, _) = ready("lsp-completion-resolve");
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    app.run(Command::Insert("l".into()));
+    idle(&mut app);
+    paint(&mut app);
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(text(&app).starts_with("fn mainland("));
+    // 解析的应答尚未处理时继续输入，附加修改需要映射过这次输入。
+    app.run(Command::Insert("(".into()));
+    idle(&mut app);
+    wait_for(&mut app, |app| {
+        text(app).starts_with("// imported\nfn mainland((")
+    });
+    finish_server_fixture(app, dir);
+}
+
+/// 确认第一次解析尚未应答时再接受一个候选，两次解析得到的附加修改都会应用。
+#[test]
+fn lsp_completion_applies_every_pending_resolve() {
+    let (app, dir, key, _) = server_app("lsp-completion-resolves", false);
+    std::fs::write(&key.program, slow_resolve()).unwrap();
+    let mut app = attach(app, key);
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    app.run(Command::Insert("l".into()));
+    idle(&mut app);
+    paint(&mut app);
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    app.jump_to(1, 4, 0);
+    app.run(Command::Insert("main".into()));
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    paint(&mut app);
+    // 第一项是 `main_other`，没有指定编辑范围，替换已输入的前缀。
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    assert!(text(&app).starts_with("fn mainland() {\n    main_otherprintln!"));
+    wait_for(&mut app, |app| {
+        text(app).starts_with("// imported\n// imported\nfn mainland() {\n    main_other")
+    });
+    finish_server_fixture(app, dir);
+}
+
+/// 确认候选与已输入的名称相同时，解析得到的附加修改单独撤销，不并入之前的输入。
+#[test]
+fn lsp_completion_resolve_after_an_unchanged_name_undoes_alone() {
+    let (mut app, dir, _) = ready("lsp-completion-unchanged");
+    app.run(Command::Insert("_other".into()));
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 1);
+    paint(&mut app);
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(NamedKey::Tab)));
+    wait_for(&mut app, |app| {
+        text(app).starts_with("// imported\nfn main_other(")
+    });
+    app.run(Command::Undo);
+    assert!(text(&app).starts_with("fn main_other("));
+    finish_server_fixture(app, dir);
+}
+
+/// 确认当前签名参数的位置，调用内输入时不闪烁，离开括号后关闭说明。
 #[test]
 fn lsp_signature_tracks_the_call() {
     let (mut app, dir, _) = ready("lsp-signature");
@@ -103,6 +206,10 @@ fn lsp_signature_tracks_the_call() {
         "value: i32"
     );
     assert_eq!(signature.lines[1].text, "Value to display");
+    // 在同一调用内继续输入时，新结果到达之前保留原有内容。
+    app.run(Command::Insert("1".into()));
+    app.lsp_feature_tick(Instant::now());
+    assert!(app.lsp_signature_card().is_some());
     app.jump_to(0, 0, 0);
     idle(&mut app);
     assert!(app.lsp_signature_card().is_none());
@@ -132,6 +239,30 @@ fn lsp_code_actions_resolve_and_acknowledge_workspace_edits() {
             .iter()
             .any(|method| method == "workspace/executeCommand")
     );
+    finish_server_fixture(app, dir);
+}
+
+/// 确认不带版本的工作区编辑在文档有尚未发送的修改时被拒绝，并向服务器报告失败。
+#[test]
+fn lsp_unversioned_workspace_edit_requires_synced_document() {
+    let (mut app, dir, trace) = ready("lsp-stale-edit");
+    show_actions(&mut app);
+    app.run_menu_command(MenuCommand::LspApplyAction(0));
+    wait_for(&mut app, |_| {
+        methods(&trace)
+            .iter()
+            .any(|method| method == "workspace/executeCommand")
+    });
+    // 服务器在 0.5 秒后发出编辑；此前插入的内容尚未发送，编辑的范围依据的是旧文本。
+    app.jump_to(0, 0, 0);
+    app.run(Command::Insert("x".into()));
+    std::thread::sleep(Duration::from_secs(1));
+    wait_for(&mut app, |_| {
+        std::fs::read_to_string(&trace)
+            .unwrap_or_default()
+            .contains(r#""id":"apply-1","result":{"applied":false"#)
+    });
+    assert!(text(&app).starts_with("xfn main("));
     finish_server_fixture(app, dir);
 }
 
@@ -203,7 +334,7 @@ fn lsp_formatting_uses_the_normal_commands() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认先查询可见行，全文结果随后用于增量请求。编辑后旧着色失效。
+/// 确认先查询可见行，全文结果随后用于增量请求。
 #[test]
 fn lsp_semantic_tokens_refresh_using_delta() {
     let (mut app, dir, trace) = ready("lsp-semantic");
@@ -212,7 +343,7 @@ fn lsp_semantic_tokens_refresh_using_delta() {
     wait_for(&mut app, |app| app.lsp_full_semantic_is_current());
     app.jump_to(1, 4, 0);
     app.run(Command::Insert("x".into()));
-    assert_eq!(token(&app), None);
+    assert_eq!(token(&app), Some(TokenKind::Variable));
     idle(&mut app);
     wait_for(&mut app, |app| token(app) == Some(TokenKind::Function));
     let calls = methods(&trace);
@@ -226,6 +357,23 @@ fn lsp_semantic_tokens_refresh_using_delta() {
             .iter()
             .any(|method| method == "textDocument/semanticTokens/full/delta")
     );
+    finish_server_fixture(app, dir);
+}
+
+/// 确认新结果到达之前，旧标记随编辑平移，只有编辑所在的行退回词法颜色。
+#[test]
+fn lsp_semantic_tokens_follow_edits_until_refreshed() {
+    let (mut app, dir, _) = ready("lsp-semantic-shift");
+    idle(&mut app);
+    wait_for(&mut app, |app| app.lsp_full_semantic_is_current());
+    app.jump_to(0, 0, 0);
+    app.run(Command::Insert("\n".into()));
+    assert_eq!(token_at(&app, 0), None);
+    assert_eq!(token_at(&app, 1), Some(TokenKind::Variable));
+    // 修改位于标记之前的同一行时，该行的标记不再可用。
+    app.jump_to(1, 1, 0);
+    app.run(Command::Insert("x".into()));
+    assert_eq!(token_at(&app, 1), None);
     finish_server_fixture(app, dir);
 }
 
@@ -376,11 +524,16 @@ fn show_symbols(app: &mut App) {
     });
 }
 
-/// 返回当前可见行的第一个语义标记类别。
+/// 返回第一行的第一个语义标记类别。
 fn token(app: &App) -> Option<TokenKind> {
+    token_at(app, 0)
+}
+
+/// 返回第 `line` 行的第一个语义标记类别。
+fn token_at(app: &App, line: usize) -> Option<TokenKind> {
     let doc = app.editor.active().unwrap();
     let mut tokens: Vec<Token> = Vec::new();
-    app.lsp_highlight_line(doc, 0, 0, 12, &mut tokens, &mut Vec::new());
+    app.lsp_highlight_line(doc, line, 0, 12, &mut tokens, &mut Vec::new());
     tokens.first().map(|token| token.kind)
 }
 

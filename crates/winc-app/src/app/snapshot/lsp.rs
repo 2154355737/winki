@@ -102,6 +102,9 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             ;;
         *'"method":"workspace/executeCommand"'*)
             reply null
+            case "$uri" in
+                *lsp-stale-edit*) sleep 0.5 ;;
+            esac
             edit='[{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"fixed"}]'
             send "{\"jsonrpc\":\"2.0\",\"id\":\"apply-1\",\"method\":\"workspace/applyEdit\",\"params\":{\"edit\":{\"changes\":{\"$uri\":$edit}}}}"
             ;;
@@ -180,7 +183,7 @@ fn methods(path: &Path) -> Vec<String> {
 /// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的提示。
 fn hover_diagnostic(app: &mut App) {
     paint(app);
-    let (rect, _) = app.hits.lsp_diagnostics.first().unwrap();
+    let rect = app.hits.lsp_diagnostics.first().unwrap().rect;
     let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     app.on_mouse_move(x, y);
     assert!(matches!(app.pointer.hover, Hover::LspDiagnostic(_)));
@@ -316,6 +319,44 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
         assert!(editor::navigation::press(&mut app, mods, KeyCode::F(8)));
         assert_eq!(app.editor.active().unwrap().selection.head, 6);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证问题菜单最多列出 200 条诊断。
+#[test]
+fn lsp_problem_menu_is_capped() {
+    use winc_lsp::{Diagnostic, Position, Range, Severity};
+
+    let (mut app, dir, key, _) = server_app("lsp-problem-cap", false);
+    let id = app.editor.active().unwrap().id;
+    app.enable_lsp(key.clone());
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    let start = Position {
+        line: 0,
+        character: 0,
+    };
+    let items = (0..250)
+        .map(|i: usize| Diagnostic {
+            range: Range { start, end: start },
+            severity: Some(Severity::Error),
+            message: i.to_string(),
+            source: None,
+            code: None,
+        })
+        .collect();
+    let doc = app.editor.active_mut().unwrap();
+    assert!(doc.set_lsp_diagnostics(doc.revision, items));
+    app.run_lsp_command(MenuCommand::LspProblems, id);
+    let listed = menu_commands(&app)
+        .iter()
+        .filter(|(command, _)| matches!(command, MenuCommand::LspProblem(_)))
+        .count();
+    assert_eq!(listed, 200);
+
+    app.stop_lsp(&key, false);
+    wait_for(&mut app, |app| !app.lsp_running());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

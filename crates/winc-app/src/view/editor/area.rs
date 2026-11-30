@@ -222,6 +222,10 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             problems: app.latex_problem_lines(id),
             http_requests: app.http_request_lines(doc),
             http_mark: app.http_mark(id),
+            lsp_action: app
+                .lsp_action_line()
+                .filter(|(doc, _)| *doc == id)
+                .map(|(_, line)| line),
         };
 
         screen.draw_conflict_tints(frame, &conflicts);
@@ -389,6 +393,8 @@ struct Screen<'a> {
     http_requests: Option<std::rc::Rc<[usize]>>,
     /// 正在发送或刚结束的请求：（请求行的行号，按钮的样子）。
     http_mark: Option<(usize, crate::app::editor::http::RunMark)>,
+    /// 本文档显示快速修复灯泡的行（从 0 起）；每帧查询一次，供各行共用。
+    lsp_action: Option<usize>,
 }
 
 /// 行尾可点击的区域及其所在的行。
@@ -413,7 +419,7 @@ struct Scratch {
     /// `.http` 文件行号栏中发送请求的按钮及其所在的请求行。
     http_hits: LineHits,
     /// 这一帧所绘制的诊断及其提示。
-    lsp_hits: Vec<(Rect, String)>,
+    lsp_hits: Vec<crate::app::hits::DiagnosticHit>,
     /// 当前文档可用的快速修复按钮。
     lsp_actions: Option<Rect>,
     /// 主光标的位置；输入法候选框跟随该位置。

@@ -100,6 +100,72 @@ impl HoverLine {
     }
 }
 
+/// 语言提示卡片排版后的一行。文字以所属说明行的序号和其中的字节范围表示。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TipRow {
+    /// 普通正文行。
+    Text {
+        /// 所属说明行的序号。
+        line: usize,
+        /// 本段在说明行中的字节范围。
+        bytes: Range<usize>,
+    },
+    /// 代码块中的一行。
+    Code {
+        /// 所属说明行的序号。
+        line: usize,
+        /// 本段在说明行中的字节范围。
+        bytes: Range<usize>,
+        /// 本段在说明行中的起始字符偏移，用于对齐整行的词法标记。
+        offset: usize,
+    },
+    /// 水平分隔线。
+    Rule,
+}
+
+/// 语言提示卡片除说明内容以外的排版条件。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TipKey {
+    /// 字号（逻辑像素）。
+    pub(crate) size: f32,
+    /// 卡片的最大宽度和最大内容高度（逻辑像素）。
+    pub(crate) bounds: (f32, f32),
+    /// 界面字体与等宽字体的上伸高度和字符宽度（逻辑像素），代表当前使用的字体。
+    pub(crate) fonts: [f32; 4],
+    /// 卡片是否位于光标上方（签名帮助）。
+    pub(crate) above: bool,
+    /// 是否强调活动参数。强调时首行不做词法着色。
+    pub(crate) emphasis: bool,
+    /// 没有围栏语言时使用的当前文档语言。
+    pub(crate) fallback: Option<&'static str>,
+}
+
+/// 语言提示卡片的排版结果，说明内容与排版条件均未变化时跨帧复用。
+///
+/// 颜色在绘制时按当前主题取得，主题不影响排版。
+#[derive(Default)]
+pub(crate) struct TipLayout {
+    /// 排版所依据的说明行。
+    pub(crate) lines: Vec<HoverLine>,
+    /// 排版所依据的其余条件；尚未排版时为 `None`。
+    pub(crate) key: Option<TipKey>,
+    /// 折行后的各行。
+    pub(crate) rows: Vec<TipRow>,
+    /// 各说明行的词法标记，与 `lines` 按相同顺序；非代码行为空。
+    pub(crate) tokens: Vec<Vec<winc_syntax::Token>>,
+    /// 最宽一行的宽度（逻辑像素）。
+    pub(crate) width: f32,
+    /// 各行的总高度（逻辑像素）。
+    pub(crate) height: f32,
+}
+
+impl TipLayout {
+    /// 是否已按 `lines` 和 `key` 排版。
+    pub(crate) fn matches(&self, lines: &[HoverLine], key: &TipKey) -> bool {
+        self.key.as_ref() == Some(key) && self.lines == lines
+    }
+}
+
 /// 一张语言服务卡片最多保留的源文本行数（行，12）。
 ///
 /// 悬停卡需要保留签名和简短说明，也要给编辑区留出足够的空间。
@@ -109,6 +175,17 @@ const HOVER_LINES: usize = 12;
 ///
 /// 长行由提示卡折行，限制源文本长度可以约束窗口线程上的测量和分配。
 const LINE_CHARS: usize = 480;
+
+/// Markdown 说明在解析前保留的字符数（字符，`HOVER_LINES * LINE_CHARS * 2`）。
+///
+/// 卡片最多显示 [`HOVER_LINES`] 行、每行 [`LINE_CHARS`] 个字符，超出的内容不显示；取两倍余量
+/// 容纳标记语法本身占用的字符，同时使界面线程上的解析开销与说明的总长度无关。
+const MARKDOWN_CHARS: usize = HOVER_LINES * LINE_CHARS * 2;
+
+/// 查找名字时在所指字符两侧读取的字符数（字符，256）。
+///
+/// 覆盖常见标识符的长度，读取量不随行长增长；更长的名字在窗口边缘截断。
+const NAME_WINDOW: usize = 256;
 
 impl App {
     /// 供键位表调用，立即查找光标处的说明。
@@ -228,6 +305,24 @@ impl App {
         }
     }
 
+    /// 返回语言提示卡片的排版缓存。
+    pub(crate) fn lsp_tip_layout(&self) -> &std::cell::RefCell<TipLayout> {
+        &self.lsp.tip
+    }
+
+    /// 返回指针下第 `index` 个诊断命中范围的位置和提示内容。指针已离开该范围时返回 `None`。
+    pub(crate) fn lsp_diagnostic_tip(&self, index: usize) -> Option<(cpui_render::Rect, String)> {
+        let (x, y) = self.mouse();
+        let hit = self
+            .hits
+            .lsp_diagnostics
+            .get(index)
+            .filter(|hit| hit.rect.contains(x, y))?;
+        let doc = self.editor.document(hit.doc)?;
+        let (_, diagnostic) = doc.lsp_diagnostics(hit.line..hit.line + 1).nth(hit.nth)?;
+        Some((hit.rect, diagnostic.message.clone()))
+    }
+
     /// 返回当前版本上可绘制的说明及其位置。
     pub(crate) fn lsp_hover_card(&self) -> Option<(usize, &[HoverLine])> {
         let anchor = self.lsp.hover.anchor?;
@@ -250,13 +345,16 @@ impl App {
     }
 }
 
-/// 返回指定字符所在的语言名字范围。
+/// 返回指定字符所在的语言名字范围。只读取该字符两侧各 [`NAME_WINDOW`] 个字符。
 pub(super) fn name_range(doc: &Document, at: usize) -> Option<Range<usize>> {
     let (line, col) = doc.text().pos_to_line_col(at);
     let text = doc.text().line_content(line);
-    let chars: Vec<_> = text.slice().chars().collect();
-    let range = doc.highlighter.language().name_range(&chars, col)?;
-    let start = doc.text().line_start(line);
+    let slice = text.slice();
+    let from = col.saturating_sub(NAME_WINDOW);
+    let len = slice.len_chars().min(col + NAME_WINDOW + 1) - from;
+    let chars: Vec<_> = slice.get_chars_at(from)?.take(len).collect();
+    let range = doc.highlighter.language().name_range(&chars, col - from)?;
+    let start = doc.text().line_start(line) + from;
     Some(start + range.start..start + range.end)
 }
 
@@ -269,7 +367,7 @@ pub(super) fn markup_lines(items: &[Markup]) -> Vec<HoverLine> {
         }
         match &item.kind {
             MarkupKind::Markdown => {
-                let parsed = winc_preview::markdown::parse(&item.value);
+                let parsed = winc_preview::markdown::parse(markdown_prefix(&item.value));
                 push_blocks(&parsed.blocks, &mut rows);
             }
             MarkupKind::Code(lang) => {
@@ -410,6 +508,21 @@ fn flatten_inline(inline: &Inline) -> String {
     out
 }
 
+/// 返回 Markdown 说明在解析前保留的开头部分：不超过 [`MARKDOWN_CHARS`] 个字符，在行尾截断。
+///
+/// 最后一个换行距上限超过 [`LINE_CHARS`] 个字符时在上限处的字符边界截断，超长的行仍保留
+/// 可以显示的开头。
+fn markdown_prefix(text: &str) -> &str {
+    let Some((end, _)) = text.char_indices().nth(MARKDOWN_CHARS) else {
+        return text;
+    };
+    let head = &text[..end];
+    match head.rfind('\n') {
+        Some(line) if head[line + 1..].chars().nth(LINE_CHARS).is_none() => &head[..line],
+        _ => head,
+    }
+}
+
 /// 将单行文字截断到 [`LINE_CHARS`] 个字符以内。
 fn clip_line(line: &str) -> String {
     line.chars().take(LINE_CHARS).collect()
@@ -465,5 +578,52 @@ mod tests {
                 HoverLine::text("Second".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn markdown_prefix_cuts_long_hover_text_at_a_line_end() {
+        // 每段一行，截断后仍足以填满卡片。
+        let long = "word\n\n".repeat(MARKDOWN_CHARS);
+        let head = markdown_prefix(&long);
+        assert!(head.chars().count() <= MARKDOWN_CHARS && long.starts_with(head));
+        assert!(head.ends_with("word\n"));
+        let markup = Markup {
+            kind: MarkupKind::Markdown,
+            value: long.clone(),
+        };
+        assert_eq!(markup_lines(&[markup]).len(), HOVER_LINES);
+        let line = "é".repeat(MARKDOWN_CHARS + 1);
+        assert_eq!(markdown_prefix(&line).chars().count(), MARKDOWN_CHARS);
+        assert_eq!(markdown_prefix("short"), "short");
+    }
+
+    #[test]
+    fn markdown_prefix_keeps_a_long_line_inside_a_code_block() {
+        let code = "x".repeat(MARKDOWN_CHARS + LINE_CHARS);
+        let markup = Markup {
+            kind: MarkupKind::Markdown,
+            value: format!("```rust\n{code}\n```\n"),
+        };
+        assert_eq!(
+            markup_lines(&[markup]),
+            vec![HoverLine::code(
+                "x".repeat(LINE_CHARS),
+                Some("rust".into()),
+                true
+            )]
+        );
+    }
+
+    #[test]
+    fn name_range_reads_a_bounded_window_on_long_lines() {
+        let pad = " ".repeat(NAME_WINDOW * 4);
+        let text = format!("{pad}alpha_beta{pad}\nshort\n");
+        let mut doc = Document::from_text(DocumentId(1), &text);
+        doc.set_language("a.rs");
+        let at = pad.len() + 3;
+        assert_eq!(name_range(&doc, at), Some(pad.len()..pad.len() + 10));
+        let second = text.find("short").unwrap();
+        assert_eq!(name_range(&doc, second), Some(second..second + 5));
+        assert_eq!(name_range(&doc, 0), None);
     }
 }

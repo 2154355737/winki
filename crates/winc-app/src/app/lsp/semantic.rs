@@ -1,10 +1,13 @@
 //! 语义标记的按需查询、后台换算和行内着色叠加。
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
+use winc_core::text::MAX_LINE_CHARS;
+use winc_editor::ByteEdit;
 use winc_lsp::{
     InteractiveRequest, Position, PositionEncoding, Request, SemanticOptions, SemanticTokens,
 };
@@ -37,6 +40,8 @@ struct LineToken {
 struct Cache {
     /// 标记对应的文本版本。
     revision: u64,
+    /// 该版本文本的行数，用于换算其后修改增减的行。
+    lines: usize,
     /// 供下一次增量请求使用的标识。
     result_id: Option<String>,
     /// 供增量合并使用的紧凑整数表示，仅在全文结果可作为增量基准时保留。
@@ -45,13 +50,97 @@ struct Cache {
     tokens: Vec<LineToken>,
 }
 
+/// 一次换算的结果，键为标记的版本和文档的版本。
+type ShiftMemo = ((u64, u64), Option<Shift>);
+
 /// 文档上独立保存的全文和可见范围结果。
 #[derive(Default)]
 struct DocumentTokens {
-    /// 最新的全文标记，旧版本只用于计算增量。
+    /// 最新的全文标记。版本落后时按其后的修改平移使用，并作为增量的基准。
     full: Option<Cache>,
     /// 全文到达前使用的可见标记。
     range: Option<Cache>,
+    /// 最近一次换算的修改。绘制每行时复用，不重复查询改动日志。
+    shift: Cell<Option<ShiftMemo>>,
+}
+
+impl DocumentTokens {
+    /// 返回与文档版本 `revision` 一致的标记，没有时返回较新的旧版本标记。
+    fn latest(&self, revision: u64) -> Option<&Cache> {
+        let caches = [&self.full, &self.range].into_iter().flatten();
+        caches
+            .clone()
+            .find(|cache| cache.revision == revision)
+            .or_else(|| {
+                caches
+                    .filter(|cache| cache.revision < revision)
+                    .max_by_key(|cache| cache.revision)
+            })
+    }
+
+    /// 返回 `cache` 的版本之后文档经过的修改。无法换算为一处连续修改时返回 `None`。
+    fn shift(&self, cache: &Cache, doc: &Document) -> Option<Shift> {
+        let key = (cache.revision, doc.revision);
+        if let Some((seen, shift)) = self.shift.get()
+            && seen == key
+        {
+            return shift;
+        }
+        let shift = doc
+            .byte_edit_since(cache.revision)
+            .and_then(|edit| Shift::new(doc.text().rope()?, &edit, cache.lines));
+        self.shift.set(Some((key, shift)));
+        shift
+    }
+}
+
+/// 标记的版本之后，文档上一处合并的修改按行换算的结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Shift {
+    /// 修改开始的行（从 0 起）。此前的行未变。
+    first: usize,
+    /// `first` 行中修改之前未变的字符数。
+    col: usize,
+    /// 修改结束的行（当前文本中的行号，不小于 `first`）。
+    last: usize,
+    /// 修改之后的行相对标记版本移动的行数，可为负。
+    delta: isize,
+}
+
+impl Shift {
+    /// 由合并的字节修改 `edit`、当前文本和标记版本的行数 `lines` 换算。
+    fn new(now: &Rope, edit: &ByteEdit, lines: usize) -> Option<Self> {
+        let first = now.try_byte_to_line(edit.new.start).ok()?;
+        let col = now.try_byte_to_char(edit.new.start).ok()? - now.line_to_char(first);
+        let mut last = now.try_byte_to_line(edit.new.end).ok()?;
+        // 在行首插入以换行结尾的内容时，结束处的一行整行来自原文，不属于修改。
+        if edit.old.is_empty() && col == 0 && last > first && now.line_to_byte(last) == edit.new.end
+        {
+            last -= 1;
+        }
+        let delta = now.len_lines() as isize - lines as isize;
+        Some(Self {
+            first,
+            col,
+            last,
+            delta,
+        })
+    }
+
+    /// 返回当前第 `line` 行对应的标记行，以及该行中仍可用的标记的列上限（字符，不含）。
+    ///
+    /// 修改覆盖的行返回 `None`；修改开始的行只保留修改之前的部分。
+    fn map(&self, line: usize) -> Option<(usize, usize)> {
+        if line < self.first {
+            Some((line, usize::MAX))
+        } else if line == self.first {
+            Some((line, self.col))
+        } else if line <= self.last {
+            None
+        } else {
+            Some((line.checked_add_signed(-self.delta)?, usize::MAX))
+        }
+    }
 }
 
 /// 当前视口的语义查询和各文档的缓存。
@@ -301,18 +390,23 @@ impl App {
         let Some(entry) = self.lsp.semantic.entries.get(&doc.id) else {
             return;
         };
-        let Some(cache) = [&entry.full, &entry.range]
-            .into_iter()
-            .flatten()
-            .find(|cache| cache.revision == doc.revision)
-        else {
+        let Some(cache) = entry.latest(doc.revision) else {
             return;
+        };
+        // 新结果到达之前，旧标记按其后的修改平移，修改所在的行使用词法颜色。
+        let (line, limit) = if cache.revision == doc.revision {
+            (line, usize::MAX)
+        } else {
+            match entry.shift(cache, doc).and_then(|shift| shift.map(line)) {
+                Some(mapped) => mapped,
+                None => return,
+            }
         };
         let start = cache.tokens.partition_point(|token| token.line < line);
         let end = cache.tokens.partition_point(|token| token.line <= line);
-        if start != end {
-            merge(tokens, merged, &cache.tokens[start..end], from, len);
-        }
+        let row = &cache.tokens[start..end];
+        let row = &row[..row.partition_point(|token| token.token.end <= limit)];
+        overlay(tokens, merged, row, from, len);
     }
 
     /// 测试中区分已经到达的全文标记和临时可见范围。
@@ -455,6 +549,7 @@ fn decode(
     };
     Some(Cache {
         revision,
+        lines: rope.len_lines(),
         result_id,
         raw,
         tokens: out,
@@ -480,6 +575,30 @@ fn token_kind(name: &str) -> Option<TokenKind> {
         "decorator" => K::Decorator,
         _ => return None,
     })
+}
+
+/// 把一行中与显示范围 `from..from + len`（字符，相对行首）相交的标记叠加到词法结果上。
+///
+/// 范围截止于 [`MAX_LINE_CHARS`]，与词法着色的上限相同；按二分查找定位，只遍历范围内的标记。
+fn overlay(
+    tokens: &mut Vec<Token>,
+    merged: &mut Vec<Token>,
+    row: &[LineToken],
+    from: usize,
+    len: usize,
+) {
+    let to = from.saturating_add(len).min(MAX_LINE_CHARS);
+    if to <= from {
+        return;
+    }
+    // 同一行的标记按起点排列且互不重叠，终点同样有序。
+    let start = row.partition_point(|token| token.token.end <= from);
+    let end = row
+        .partition_point(|token| token.token.start < to)
+        .max(start);
+    if start < end {
+        merge(tokens, merged, &row[start..end], from, to - from);
+    }
 }
 
 /// 线性合并两组有序标记，保留语义范围之间的词法颜色。
@@ -551,6 +670,53 @@ fn merge_reuses_buffers_across_rows() {
         assert_eq!(tokens, expected);
         assert!(merged.is_empty());
     }
+}
+
+/// 检查叠加只处理与显示范围相交的标记，且不超过词法着色的上限。
+#[cfg(test)]
+#[test]
+fn overlay_stops_at_the_row_and_the_line_cap() {
+    let token = |start, end| Token {
+        start,
+        end,
+        kind: TokenKind::Function,
+    };
+    let cap = MAX_LINE_CHARS;
+    let row =
+        [(0, 2), (5, 8), (cap - 2, cap + 3), (cap + 5, cap + 9)].map(|(start, end)| LineToken {
+            line: 0,
+            token: token(start, end),
+        });
+    let (mut tokens, mut merged) = (Vec::new(), Vec::new());
+    overlay(&mut tokens, &mut merged, &row, 4, usize::MAX);
+    assert_eq!(tokens, [token(1, 4), token(cap - 6, cap - 4)]);
+    tokens.clear();
+    overlay(&mut tokens, &mut merged, &row, cap + 1, 20);
+    assert!(tokens.is_empty());
+}
+
+/// 检查修改之前、之后和所在的行分别保留、平移和丢弃旧标记。
+#[cfg(test)]
+#[test]
+fn shift_maps_lines_around_an_edit() {
+    let edit = |old: Range<usize>, new: Range<usize>| ByteEdit { old, new };
+    // 原文 "a\nfn main\nb\n"，在第 1 行列 1 插入 "x\ny"。
+    let now = Rope::from_str("a\nfx\nyn main\nb\n");
+    let shift = Shift::new(&now, &edit(3..3, 3..6), 4).unwrap();
+    assert_eq!(shift.map(0), Some((0, usize::MAX)));
+    assert_eq!(shift.map(1), Some((1, 1)));
+    assert_eq!(shift.map(2), None);
+    assert_eq!(shift.map(3), Some((2, usize::MAX)));
+    // 原文 "a\nfn main\n"，在第 1 行行首插入一整行，原来的这一行整体下移。
+    let now = Rope::from_str("a\nnew\nfn main\n");
+    let shift = Shift::new(&now, &edit(2..2, 2..6), 3).unwrap();
+    assert_eq!(shift.map(1), Some((1, 0)));
+    assert_eq!(shift.map(2), Some((1, usize::MAX)));
+    // 原文 "a\nb\nc\n"，删除第 0 行的换行合并两行，其后的行上移。
+    let now = Rope::from_str("ab\nc\n");
+    let shift = Shift::new(&now, &edit(1..2, 1..1), 4).unwrap();
+    assert_eq!(shift.map(0), Some((0, 1)));
+    assert_eq!(shift.map(1), Some((2, usize::MAX)));
 }
 
 /// 检查范围缓存释放原始数组、全文增量基准保留并收缩缓冲区，且后续增量仍可合并。

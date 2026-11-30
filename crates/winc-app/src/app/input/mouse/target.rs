@@ -332,7 +332,7 @@ impl App {
                     .hits
                     .lsp_diagnostics
                     .iter()
-                    .position(|(rect, _)| rect.contains(x, y)) =>
+                    .position(|hit| hit.rect.contains(x, y)) =>
             {
                 Hover::LspDiagnostic(index)
             }

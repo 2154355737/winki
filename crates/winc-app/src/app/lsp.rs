@@ -102,7 +102,7 @@ struct Server {
     error: Option<String>,
     /// 最近的协议日志。
     log: Vec<String>,
-    /// 按类别保留尚未处理的查询。
+    /// 按类别或请求编号保留尚未处理的查询。
     requests: HashMap<features::Lane, features::Pending>,
 }
 
@@ -127,6 +127,8 @@ pub(crate) struct Manager {
     installed: Vec<(crate::layout::Setting, bool)>,
     /// 鼠标或光标处的语言说明。
     hover: hover::HoverState,
+    /// 悬停说明与签名帮助共用的卡片排版缓存。
+    tip: std::cell::RefCell<hover::TipLayout>,
     /// 当前调用的签名帮助。
     signature: signature::SignatureState,
     /// 语言服务的补全查询及候选。
@@ -628,58 +630,12 @@ impl App {
                         redraw |= active;
                     }
                     Event::Diagnostics(diagnostics) if !server.stopping => {
-                        if let Some((&id, sent)) = server
-                            .documents
-                            .iter_mut()
-                            .find(|(_, s)| s.uri == diagnostics.uri)
-                        {
-                            if diagnostics
-                                .version
-                                .is_some_and(|version| version != sent.version)
-                            {
-                                continue;
-                            }
-                            if let Some(doc) = self.editor.document_mut(id) {
-                                if !doc
-                                    .set_lsp_diagnostics(sent.revision, diagnostics.items.clone())
-                                {
-                                    continue;
-                                }
-                                sent.counts = counts(&diagnostics);
-                                redraw |= visible.contains(&id);
-                            }
-                        }
-                        server
-                            .diagnostics
-                            .insert(diagnostics.uri.clone(), diagnostics);
+                        let (documents, cache) = (&mut server.documents, &mut server.diagnostics);
+                        let id = take_diagnostics(documents, cache, &mut self.editor, diagnostics);
+                        redraw |= id.is_some_and(|id| visible.contains(&id));
                     }
                     Event::Progress(progress) => {
-                        let token = progress.token;
-                        let i = server.progress.iter().position(|entry| entry.0 == token);
-                        match progress.value {
-                            ProgressValue::Begin {
-                                title, percentage, ..
-                            } => {
-                                if let Some(i) = i {
-                                    server.progress.remove(i);
-                                }
-                                server.progress.push((token, title, percentage));
-                            }
-                            ProgressValue::Report { percentage, .. } => {
-                                if let Some(i) = i {
-                                    let mut entry = server.progress.remove(i);
-                                    if percentage.is_some() {
-                                        entry.2 = percentage;
-                                    }
-                                    server.progress.push(entry);
-                                }
-                            }
-                            ProgressValue::End { .. } => {
-                                if let Some(i) = i {
-                                    server.progress.remove(i);
-                                }
-                            }
-                        }
+                        track_progress(&mut server.progress, progress);
                         redraw |= active;
                     }
                     Event::Log(log) => {
@@ -726,20 +682,9 @@ impl App {
             }
             if stopped {
                 self.lsp.running -= 1;
-                server.client = None;
-                server.sample = None;
-                server.caps = None;
-                server.diagnostics.clear();
-                server.progress.clear();
-                server.requests.clear();
-                for (id, _) in server.documents.drain() {
-                    detached.push(id);
-                    if let Some(doc) = self.editor.document_mut(id) {
-                        doc.detach_lsp();
-                    }
-                    redraw |= visible.contains(&id);
-                }
-                redraw |= active;
+                let start = detached.len();
+                server.exited(&mut self.editor, &mut detached);
+                redraw |= active || detached[start..].iter().any(|id| visible.contains(id));
                 if server.restart {
                     restart.push(key.clone());
                 } else if !enabled {
@@ -759,15 +704,99 @@ impl App {
         for key in restart {
             self.start_lsp(key);
         }
+        // 服务器发起的编辑先于同步处理：尚未发送的修改说明编辑依据的是旧文本，据此拒绝。
+        for (wake, id, edit) in edits {
+            self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(id));
+        }
         self.sync_lsp_documents();
         for (wake, pending, result) in responses {
             self.lsp_response(wake, pending, result);
         }
-        for (wake, id, edit) in edits {
-            self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(id));
-        }
         if redraw {
             self.request_redraw();
+        }
+    }
+}
+
+/// 采用与文档当前版本相符的诊断并按 URI 缓存，返回诊断已更新的已打开文档。
+///
+/// 带版本且与已发送版本不符，或文档在已发送版本之后已经修改的诊断整条忽略。
+fn take_diagnostics(
+    documents: &mut HashMap<DocumentId, Sent>,
+    cache: &mut HashMap<String, Diagnostics>,
+    editor: &mut winc_editor::Editor,
+    diagnostics: Diagnostics,
+) -> Option<DocumentId> {
+    let mut updated = None;
+    if let Some((&id, sent)) = documents
+        .iter_mut()
+        .find(|(_, sent)| sent.uri == diagnostics.uri)
+    {
+        if diagnostics
+            .version
+            .is_some_and(|version| version != sent.version)
+        {
+            return None;
+        }
+        if let Some(doc) = editor.document_mut(id) {
+            if !doc.set_lsp_diagnostics(sent.revision, diagnostics.items.clone()) {
+                return None;
+            }
+            sent.counts = counts(&diagnostics);
+            updated = Some(id);
+        }
+    }
+    cache.insert(diagnostics.uri.clone(), diagnostics);
+    updated
+}
+
+/// 按进度通知更新活动任务，最近更新的任务移到末尾。
+fn track_progress(
+    tasks: &mut Vec<(ProgressToken, String, Option<u32>)>,
+    progress: winc_lsp::Progress,
+) {
+    let token = progress.token;
+    let i = tasks.iter().position(|entry| entry.0 == token);
+    match progress.value {
+        ProgressValue::Begin {
+            title, percentage, ..
+        } => {
+            if let Some(i) = i {
+                tasks.remove(i);
+            }
+            tasks.push((token, title, percentage));
+        }
+        ProgressValue::Report { percentage, .. } => {
+            if let Some(i) = i {
+                let mut entry = tasks.remove(i);
+                if percentage.is_some() {
+                    entry.2 = percentage;
+                }
+                tasks.push(entry);
+            }
+        }
+        ProgressValue::End { .. } => {
+            if let Some(i) = i {
+                tasks.remove(i);
+            }
+        }
+    }
+}
+
+impl Server {
+    /// 进程退出后释放句柄、清空会话状态，并把解除关联的文档追加到 `detached`。
+    fn exited(&mut self, editor: &mut winc_editor::Editor, detached: &mut Vec<DocumentId>) {
+        self.client = None;
+        self.sample = None;
+        self.caps = None;
+        self.diagnostics.clear();
+        self.progress.clear();
+        self.requests.clear();
+        for (id, _) in self.documents.drain() {
+            detached.push(id);
+            if let Some(doc) = editor.document_mut(id) {
+                doc.detach_lsp();
+            }
         }
     }
 }

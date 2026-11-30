@@ -161,11 +161,15 @@ impl App {
                 if doc.readonly_reason().is_some() {
                     return None;
                 }
-                if let Some(version) = item.version {
-                    let sent = server.documents.get(&doc.id)?;
-                    if version != sent.version || doc.revision != sent.revision {
-                        return None;
-                    }
+                let sent = server.documents.get(&doc.id);
+                if let Some(version) = item.version
+                    && sent?.version != version
+                {
+                    return None;
+                }
+                // 服务器跟踪的文档还有未发送的修改时，编辑依据的是旧文本；不带版本的编辑同样拒绝。
+                if sent.is_some_and(|sent| sent.revision != doc.revision) {
+                    return None;
                 }
                 open.push(OpenEdit {
                     id: doc.id,

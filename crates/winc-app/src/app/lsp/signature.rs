@@ -89,10 +89,22 @@ impl App {
                 None
             };
             let keep = call.is_some() && (trigger.is_some() || call == self.lsp.signature.call);
-            self.dismiss_lsp_signature();
             if keep {
-                self.lsp.signature.call = call;
-                self.lsp.signature.due = Some((now + DEBOUNCE, trigger, retrigger));
+                // 同一调用内的卡片保留到新结果到达，避免每次输入时闪烁；进入另一调用时清空。
+                self.cancel_lsp(Lane::Signature);
+                let state = &mut self.lsp.signature;
+                let cleared = state.call != call && !state.lines.is_empty();
+                if state.call != call {
+                    state.lines.clear();
+                    state.parameter = None;
+                }
+                state.call = call;
+                state.due = Some((now + DEBOUNCE, trigger, retrigger));
+                if cleared {
+                    self.request_redraw();
+                }
+            } else {
+                self.dismiss_lsp_signature();
             }
         }
 

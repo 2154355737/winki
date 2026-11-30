@@ -8,6 +8,7 @@ use ropey::Rope;
 use winc_lsp::{Change, Diagnostic, DocumentChanges, PositionEncoding, SyncKind};
 
 use super::Document;
+use super::edits::ByteEdit;
 use diagnostics::Diagnostics;
 
 /// 已接入语言服务器的文档同步状态。未接入的文档不分配此状态。
@@ -76,6 +77,14 @@ impl Document {
             && !self.is_pending()
             && self.shows_text()
             && self.text.rope().is_some()
+    }
+
+    /// 返回从版本 `revision` 至今的每一次字节改动，从早到晚排列，不合并。
+    ///
+    /// 服务器的应答晚于后续编辑到达时，据此逐次换算位置：合并成一处会覆盖两次改动之间未变的
+    /// 文本。版本未变时返回空表；无法判断时（规则同 [`Document::byte_edit_since`]）返回 `None`。
+    pub fn byte_edits_since(&self, revision: u64) -> Option<Vec<ByteEdit>> {
+        self.edits.bytes_each_since(revision, self.revision)
     }
 
     /// 开始跟踪编辑，并返回打开通知所需的文本快照。不支持语言服务器时返回空值。

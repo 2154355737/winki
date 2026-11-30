@@ -88,14 +88,10 @@ impl App {
             _ => Vec::new(),
         };
         // 服务器可能重复报告同一位置，列表中只保留首次出现的一项。
-        let mut seen: Vec<(String, winc_lsp::Position)> = Vec::new();
+        let mut seen = std::collections::HashSet::with_capacity(locations.len());
         locations.retain(|location| {
-            let key = (location.uri.clone(), location.selection.start);
-            let fresh = !seen.contains(&key);
-            if fresh {
-                seen.push(key);
-            }
-            fresh
+            let start = location.selection.start;
+            seen.insert((location.uri.clone(), start.line, start.character))
         });
         let items: Vec<_> = locations
             .into_iter()

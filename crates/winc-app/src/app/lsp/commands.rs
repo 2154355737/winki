@@ -7,6 +7,12 @@ use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTar
 
 use super::*;
 
+/// 问题菜单最多列出的诊断数（条，200）。
+///
+/// 菜单每帧为各项生成标签。两行的问题项高 40 逻辑像素，1600 逻辑像素高的窗口约可同时显示
+/// 40 项；上限取其 5 倍，滚动浏览仍然足够，同时使每帧的开销有界。
+const MENU_PROBLEMS: usize = 200;
+
 /// 打开问题菜单时保存的一条诊断位置。
 pub(super) struct Problem {
     /// 本机文件路径。
@@ -285,6 +291,7 @@ impl App {
         }
         problems
             .sort_by(|a, b| (&a.path, a.offset, a.position).cmp(&(&b.path, b.offset, b.position)));
+        problems.truncate(MENU_PROBLEMS);
         self.lsp.problems = problems;
         if self.lsp.problems.is_empty() {
             self.flash(t!("lsp-no-problems"));

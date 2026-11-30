@@ -5,6 +5,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::animation::CaretTarget;
+use crate::app::hits::DiagnosticHit;
 use crate::app::vim::CaretShape;
 
 /// 查找光标所在词的其他出现时，在可见列两侧额外检查的字符数（字符）。
@@ -146,9 +147,7 @@ impl Screen<'_> {
         self.draw_change_marks(frame, &row);
         self.draw_blame(frame, &row);
         if line_numbers {
-            if self.doc.lsp_attached()
-                && self.app.lsp_action_line() == Some((self.doc.id, row.line))
-            {
+            if self.doc.lsp_attached() && self.lsp_action == Some(row.line) {
                 *lsp_actions = Some(self.draw_quick_fix(frame, &row));
             } else {
                 self.draw_bookmark(frame, &row);
@@ -764,12 +763,14 @@ impl Screen<'_> {
         &self,
         frame: &mut Frame<'_>,
         row: &Row<'_>,
-        hits: &mut Vec<(Rect, String)>,
+        hits: &mut Vec<DiagnosticHit>,
     ) {
         use winc_lsp::Severity;
         let p = &*self.app.palette;
-        let mut gutter: Option<(u8, Color, &str)> = None;
-        for (range, diagnostic) in self.doc.lsp_diagnostics(row.line..row.line + 1) {
+        let (doc, line) = (self.doc.id, row.line);
+        let mut gutter: Option<(u8, Color, usize)> = None;
+        let diagnostics = self.doc.lsp_diagnostics(line..line + 1).enumerate();
+        for (nth, (range, diagnostic)) in diagnostics {
             let (priority, color) = match diagnostic.severity {
                 Some(Severity::Error) => (3, p.error),
                 Some(Severity::Warning) | None => (2, p.warning),
@@ -777,7 +778,7 @@ impl Screen<'_> {
                 Some(Severity::Hint) => (0, p.text_muted),
             };
             if gutter.is_none_or(|(old, _, _)| priority > old) {
-                gutter = Some((priority, color, &diagnostic.message));
+                gutter = Some((priority, color, nth));
             }
             let start = range.start.max(row.line_start);
             let end = range.end.min(row.line_end);
@@ -796,20 +797,28 @@ impl Screen<'_> {
                 draw_curly_underline(frame, (a, b), line_y, color, self.text_rect);
                 let top = y.max(self.text_rect.y);
                 let bottom = (y + self.lh).min(self.text_rect.bottom());
-                hits.push((
-                    Rect::new(left, top, right - left, bottom - top),
-                    diagnostic.message.clone(),
-                ));
+                let rect = Rect::new(left, top, right - left, bottom - top);
+                hits.push(DiagnosticHit {
+                    rect,
+                    doc,
+                    line,
+                    nth,
+                });
             });
         }
         // 灯泡占用同一位置，该行有可用操作时只显示灯泡。
-        if let Some((_, color, message)) = gutter
+        if let Some((_, color, nth)) = gutter
             && self.app.line_numbers_shown()
             && !self.doc.bookmarks().contains(row.line)
-            && self.app.lsp_action_line() != Some((self.doc.id, row.line))
+            && self.lsp_action != Some(row.line)
         {
-            let slot = self.draw_problem_dot(frame, row, color);
-            hits.push((slot, message.to_owned()));
+            let rect = self.draw_problem_dot(frame, row, color);
+            hits.push(DiagnosticHit {
+                rect,
+                doc,
+                line,
+                nth,
+            });
         }
     }
 }

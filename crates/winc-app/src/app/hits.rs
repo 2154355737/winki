@@ -4,11 +4,24 @@
 
 use super::*;
 
+/// 诊断下划线或问题圆点的命中范围，以及读取该诊断所需的位置。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DiagnosticHit {
+    /// 命中范围。
+    pub(crate) rect: Rect,
+    /// 诊断所在的文档。
+    pub(crate) doc: DocumentId,
+    /// 诊断所在的行（从 0 起）。
+    pub(crate) line: usize,
+    /// 诊断在 `Document::lsp_diagnostics` 给出的该行诊断中的序号（从 0 起）。
+    pub(crate) nth: usize,
+}
+
 /// 本帧绘制时记录的可点击范围与位置。
 #[derive(Default)]
 pub struct Hits {
-    /// 可见诊断的命中范围和提示内容。
-    pub(crate) lsp_diagnostics: Vec<(Rect, String)>,
+    /// 可见诊断的命中范围。提示内容在悬停时按位置从文档中读取。
+    pub(crate) lsp_diagnostics: Vec<DiagnosticHit>,
     /// 快速修复灯泡的点击区域。
     pub(crate) lsp_actions: Option<Rect>,
     /// 重命名输入框的点击区域。

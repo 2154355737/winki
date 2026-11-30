@@ -11,7 +11,7 @@ use super::*;
 /// 给正在索引的服务器留出应答时间，同时限制等待回退操作的时长。
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// 可以由新查询替换的请求类别。
+/// 待处理请求的键。同一类别的新查询替换旧查询。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Lane {
     /// 定义和引用共享跳转位置。
@@ -36,6 +36,8 @@ pub(super) enum Lane {
     Symbols,
     /// 可见范围的语义标记。
     SemanticRange,
+    /// 不与其他请求互相替换的单个请求，以请求编号区分。
+    Each(RequestId),
 }
 
 /// 收到应答后要执行的操作。
@@ -48,8 +50,8 @@ pub(super) enum Feature {
     Signature,
     /// 查询文本补全候选。
     Completion,
-    /// 获取已接受候选的附加修改。
-    ResolveCompletion(Box<completion::Choice>),
+    /// 获取已插入候选的附加修改。每次接受候选各自等待应答，继续输入和再次接受都不取消。
+    ResolveCompletion(Box<completion::Resolving>),
     /// 光标处可用的代码操作。
     Actions,
     /// 延迟解析单项操作。
@@ -74,21 +76,23 @@ pub(super) enum Feature {
 }
 
 impl Feature {
-    /// 返回用于取消同类请求的类别。
-    fn lane(&self) -> Lane {
-        match self {
+    /// 返回用于取消同类请求的类别。互不替换的请求返回 `None`，以 [`Lane::Each`] 为键保存。
+    fn lane(&self) -> Option<Lane> {
+        let lane = match self {
             Self::Navigate { .. } => Lane::Navigation,
             Self::Format => Lane::Format,
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
-            Self::Completion | Self::ResolveCompletion(_) => Lane::Completion,
+            Self::Completion => Lane::Completion,
+            Self::ResolveCompletion(_) => return None,
             Self::Actions => Lane::Actions,
             Self::ResolveAction => Lane::ResolveAction,
             Self::PrepareRename | Self::Rename => Lane::Rename,
             Self::SemanticFull => Lane::SemanticFull,
             Self::Symbols => Lane::Symbols,
             Self::SemanticRange(_) => Lane::SemanticRange,
-        }
+        };
+        Some(lane)
     }
 }
 
@@ -210,7 +214,7 @@ impl App {
             return false;
         };
         let lane = feature.lane();
-        if let Some(old) = server.requests.remove(&lane) {
+        if let Some(old) = lane.and_then(|lane| server.requests.remove(&lane)) {
             client.cancel(old.id);
         }
         let Some(request) = make(doc, caps) else {
@@ -224,7 +228,7 @@ impl App {
             return false;
         };
         server.requests.insert(
-            lane,
+            lane.unwrap_or(Lane::Each(id)),
             Pending {
                 id,
                 doc: doc.id,
@@ -244,12 +248,28 @@ impl App {
         pending: Pending,
         result: Result<Response, RequestError>,
     ) {
-        if matches!(&pending.feature, Feature::Symbols) {
-            if let Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) = result {
-                self.accept_lsp_symbols(pending.doc, pending.revision, pending.encoding, symbols);
+        let feature = match pending.feature {
+            Feature::Symbols => {
+                if let Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) = result {
+                    self.accept_lsp_symbols(
+                        pending.doc,
+                        pending.revision,
+                        pending.encoding,
+                        symbols,
+                    );
+                }
+                return;
             }
-            return;
-        }
+            // 主编辑已经插入，附加修改映射过此后的输入，不要求版本和选区未变。
+            Feature::ResolveCompletion(resolving) => {
+                if let Ok(Response::Resolved(item)) = result {
+                    self.lsp_completion_resolved(*resolving, *item);
+                }
+                return;
+            }
+            feature => feature,
+        };
+        let pending = Pending { feature, ..pending };
         let viewport = match &pending.feature {
             Feature::SemanticFull => Some(None),
             Feature::SemanticRange(range) => Some(Some(range.clone())),
@@ -277,7 +297,10 @@ impl App {
             return;
         }
         match pending.feature {
-            Feature::SemanticFull | Feature::SemanticRange(_) | Feature::Symbols => unreachable!(),
+            Feature::SemanticFull
+            | Feature::SemanticRange(_)
+            | Feature::Symbols
+            | Feature::ResolveCompletion(_) => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {
                     Ok(Response::Interactive(InteractiveResponse::PrepareRename(target))) => target,
@@ -310,13 +333,6 @@ impl App {
                 }
             }
 
-            Feature::ResolveCompletion(choice) => {
-                let resolved = match result {
-                    Ok(Response::Resolved(item)) => Some(*item),
-                    _ => None,
-                };
-                self.finish_lsp_completion(*choice, resolved);
-            }
             Feature::Completion => {
                 let list = match result {
                     Ok(Response::Completion(list)) => list,

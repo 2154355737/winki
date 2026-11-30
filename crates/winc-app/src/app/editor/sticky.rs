@@ -130,11 +130,12 @@ impl App {
             let (id, revision) = (doc.id, doc.revision);
             let (scopes, settled) = match self.lsp_sticky(doc, &rows, partial, max) {
                 Some(scopes) => (scopes, true),
-                None => self
-                    .editor
-                    .active_mut()
-                    .unwrap()
-                    .sticky_scopes(&rows, partial, max, tab_width),
+                None => {
+                    let Some(doc) = self.editor.active_mut() else {
+                        return Vec::new();
+                    };
+                    doc.sticky_scopes(&rows, partial, max, tab_width)
+                }
             };
             self.caches.sticky_cache = Some(StickyCache {
                 id,
