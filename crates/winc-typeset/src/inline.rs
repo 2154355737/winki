@@ -283,7 +283,7 @@ impl Cx<'_, '_> {
                                 &image.alt
                             };
                             for c in alt.chars() {
-                                self.push_char(&mut atoms, c, run, st, source);
+                                Self::push_char(&mut atoms, c, run, source);
                             }
                         }
                     }
@@ -301,7 +301,7 @@ impl Cx<'_, '_> {
                     });
                     continue;
                 }
-                self.push_char(&mut atoms, c, run, st, source);
+                Self::push_char(&mut atoms, c, run, source);
             }
             if code {
                 // 开头的留白和第一个字之间不换行：否则留白留在上一行的行尾，画成一块空的底色。
@@ -319,7 +319,7 @@ impl Cx<'_, '_> {
                 });
             }
         }
-        self.shape_clusters(&mut atoms, &runs);
+        self.measure_runs(&mut atoms, &runs);
         mark_word_breaks(&mut atoms);
         // 图片后面可以换行。
         for i in 1..atoms.len() {
@@ -333,29 +333,42 @@ impl Cx<'_, '_> {
         (atoms, runs)
     }
 
-    /// 按整形结果重新计算需要整形的文字的宽度，并标出字形簇。
+    /// 按绘制方式测量每段连续同样式文字，非字符原子隔开各段。
     ///
-    /// 同一样式连着的字中有需要整形的字符（见 [`needs_shaping`]）时，整段按绘制时的整形量宽，
-    /// 字形簇（见 [`cpui_render::TextCluster`]）的宽度记在第一个字上，簇内的字之间不断行。逐字
-    /// 量出的宽度与整形后绘制的宽度不同，不按整形结果计算时后面的文字错位。
-    fn shape_clusters(&mut self, atoms: &mut [Atom], runs: &[RunStyle]) {
+    /// 整段绘制时有字距、连字和随上下文选择的字体，逐字量出的宽度与之不同，后面的文字会错位。
+    /// 仅在段内含有 [`needs_shaping`] 判定的字符时标记整形字形簇，禁止在簇内断行。
+    fn measure_runs(&mut self, atoms: &mut [Atom], runs: &[RunStyle]) {
         let mut i = 0;
         while i < atoms.len() {
             let run = atoms[i].run;
-            let char_of = |a: &Atom| match a.kind {
-                AtomKind::Char(c) if a.run == run => Some(c),
-                _ => None,
-            };
-            let len = atoms[i..].iter().map_while(char_of).count();
-            let end = i + len.max(1);
-            if !atoms[i..end].iter().filter_map(char_of).any(needs_shaping) {
-                i = end;
+            let chars: Vec<char> = atoms[i..]
+                .iter()
+                .map_while(|a| match a.kind {
+                    AtomKind::Char(c) if a.run == run => Some(c),
+                    _ => None,
+                })
+                .collect();
+            let len = chars.len();
+            if len == 0 {
+                i += 1;
                 continue;
             }
-            let chars: Vec<char> = atoms[i..end].iter().filter_map(char_of).collect();
-            let widths = self.frame.advances(runs[run].font, &chars);
-            for (atom, width) in atoms[i..end].iter_mut().zip(widths) {
-                atom.width = width;
+            let segment = &mut atoms[i..i + len];
+            i += len;
+            let font = runs[run].font;
+            let widths = self.frame.advances(font, &chars);
+            // 即使回退为逐字绘制，表情序列的宽度仍归到首字符。
+            let mut first = 0;
+            for (k, width) in widths.into_iter().enumerate() {
+                if segment[k].joined {
+                    segment[first].width += width;
+                } else {
+                    segment[k].width = width;
+                    first = k;
+                }
+            }
+            if !chars.iter().copied().any(needs_shaping) {
+                continue;
             }
             let text: String = chars.iter().collect();
             // 字节偏移对应的字符序号：簇以字节范围给出。
@@ -363,48 +376,28 @@ impl Cx<'_, '_> {
             let index = |byte: usize| starts.partition_point(|&at| at < byte);
             let mut inner = Vec::new();
             let dir = Direction::of(&text);
-            self.frame.clusters(runs[run].font, &text, dir, |cluster| {
+            self.frame.clusters(font, &text, dir, |cluster| {
                 inner.push(index(cluster.range.start) + 1..index(cluster.range.end));
             });
             for range in inner {
-                for atom in &mut atoms[i + range.start.min(len)..i + range.end.min(len)] {
+                for atom in &mut segment[range.start.min(len)..range.end.min(len)] {
                     atom.brk = false;
                     atom.joined = true;
                 }
             }
-            i = end;
         }
     }
 
-    fn push_char(
-        &mut self,
-        atoms: &mut Vec<Atom>,
-        c: char,
-        run: usize,
-        st: RunStyle,
-        source: Option<u32>,
-    ) {
+    fn push_char(atoms: &mut Vec<Atom>, c: char, run: usize, source: Option<u32>) {
         let c = if c == '\t' { ' ' } else { c };
         let prev = atoms.last().and_then(|a| match a.kind {
             AtomKind::Char(p) => Some(p),
             _ => None,
         });
-        // 与前面的字符组成 emoji 序列：整个序列的宽度记在第一个字符上，其余为 0，中间不换行。
+        // 表情序列内部禁止断行，宽度由整段测量时分配。
         if prev.is_some_and(|p| winc_emoji::may_join(p, c))
             && let Some(start) = sequence_start(atoms, c, run)
         {
-            let chars: Vec<char> = atoms[start..]
-                .iter()
-                .filter_map(|a| match a.kind {
-                    AtomKind::Char(p) => Some(p),
-                    _ => None,
-                })
-                .chain([c])
-                .collect();
-            let widths = self.frame.advances(st.font, &chars);
-            for (atom, &width) in atoms[start..].iter_mut().zip(&widths) {
-                atom.width = width;
-            }
             for atom in &mut atoms[start + 1..] {
                 atom.brk = false;
                 atom.joined = true;
@@ -420,14 +413,13 @@ impl Cx<'_, '_> {
             });
             return;
         }
-        let width = self.frame.advance(st.font, c);
         let brk = match prev {
             Some(p) => can_break(p, c),
             None => !atoms.is_empty(),
         };
         atoms.push(Atom {
             kind: AtomKind::Char(c),
-            width,
+            width: 0.0,
             run,
             brk,
             joined: false,

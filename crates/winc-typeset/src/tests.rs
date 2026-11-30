@@ -1,7 +1,7 @@
 //! 排版的测试：折行、标题、表格、任务列表、代码块和链接排出的项。
 
 use super::*;
-use cpui_render::Renderer;
+use cpui_render::{FontSet, FontSpec, Renderer};
 
 /// 正文颜色。
 const TEXT: Color = Color::hex(0x202020);
@@ -26,9 +26,29 @@ fn lay_in(
 ) -> Vec<(Out, f32)> {
     let parsed = winc_preview::markdown::parse(markdown);
     let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let mut laid = Vec::new();
+    with_cx(&mut renderer, images, bleed, |cx| {
+        let env = Env {
+            color: TEXT,
+            depth: 0,
+        };
+        for block in &parsed.blocks {
+            let mut out = Out::default();
+            let flow = cx.block(block, 0.0, 0.0, width, env, &mut out);
+            laid.push((out, flow.height));
+        }
+    });
+    laid
+}
+
+fn with_cx(
+    renderer: &mut Renderer,
+    images: &HashMap<PathBuf, ImageSlot>,
+    bleed: (f32, f32),
+    mut check: impl FnMut(&mut Cx<'_, '_>),
+) {
     let toggled = HashSet::new();
     let mut memo = Memo::default();
-    let mut laid = Vec::new();
     renderer.draw(|frame| {
         let accent = Color::hex(0x3574f0);
         let mut cx = Cx {
@@ -56,17 +76,8 @@ fn lay_in(
             toggles: HashMap::new(),
             bleed,
         };
-        let env = Env {
-            color: TEXT,
-            depth: 0,
-        };
-        for block in &parsed.blocks {
-            let mut out = Out::default();
-            let flow = cx.block(block, 0.0, 0.0, width, env, &mut out);
-            laid.push((out, flow.height));
-        }
+        check(&mut cx);
     });
-    laid
 }
 
 /// 返回 `out` 中文字项的（基线，字号，颜色，文字）。
@@ -103,6 +114,87 @@ fn paragraphs_wrap_to_the_width() {
     assert!(lines(&narrow[0].0) > 3, "{}", lines(&narrow[0].0));
     // 行数增加时高度随之增加。
     assert!(narrow[0].1 > wide[0].1 * 3.0);
+}
+
+fn with_kerning(mut check: impl FnMut(&mut Cx<'_, '_>)) {
+    // 固定测试字体中的 AV 字距，以免测试结果取决于系统字体。
+    let font = FontSpec::Bytes(include_bytes!("../tests/fonts/kerning.ttf"));
+    let mut fonts = FontSet::default();
+    fonts.ui = vec![font.clone()];
+    fonts.mono = vec![font];
+    let mut renderer =
+        Renderer::offscreen_with(800.0, 600.0, 1.0, Color::hex(0xffffff), &fonts).unwrap();
+    with_cx(&mut renderer, &HashMap::new(), (0.0, 0.0), |cx| {
+        let font = Font::ui(cx.base);
+        let separate = cx.frame.advance(font, 'A') + cx.frame.advance(font, 'V');
+        assert!((cx.frame.measure(font, "AV") - separate).abs() > 0.01);
+        check(cx);
+    });
+}
+
+fn kerned_paragraph(cx: &mut Cx<'_, '_>) -> Out {
+    let parsed = winc_preview::markdown::parse("AV **bold**");
+    let mut out = Out::default();
+    let env = Env {
+        color: TEXT,
+        depth: 0,
+    };
+    cx.block(&parsed.blocks[0], 0.0, 0.0, 600.0, env, &mut out);
+    out
+}
+
+#[test]
+fn bold_starts_after_the_drawn_plain_run() {
+    with_kerning(|cx| {
+        let out = kerned_paragraph(cx);
+        let [
+            Item::Text { x, text, font, .. },
+            Item::Text {
+                x: bold_x,
+                text: bold,
+                ..
+            },
+        ] = out.items.as_slice()
+        else {
+            panic!("段落应排出两项文字");
+        };
+        assert_eq!(text.as_ref(), "AV ");
+        assert_eq!(bold.as_ref(), "bold");
+        let expected = x + cx.frame.measure(*font, text);
+        assert!((bold_x - expected).abs() < 0.01, "{bold_x} != {expected}");
+    });
+}
+
+#[test]
+fn span_advances_sum_to_the_drawn_width() {
+    with_kerning(|cx| {
+        let out = kerned_paragraph(cx);
+        let Item::Text {
+            text,
+            font,
+            span: Some(span),
+            ..
+        } = &out.items[0]
+        else {
+            panic!("首项文字应有字符宽度");
+        };
+        let width: f32 = span.advances.iter().sum();
+        let expected = cx.frame.measure(*font, text);
+        assert!((width - expected).abs() < 0.01, "{width} != {expected}");
+    });
+}
+
+#[test]
+fn math_text_box_matches_the_drawn_width() {
+    with_kerning(|cx| {
+        let b = cx.math(r"\text{AV}", cx.base, false, TEXT);
+        let [Item::Text { text, font, .. }] = b.items.as_slice() else {
+            panic!("公式应排出一项文字");
+        };
+        assert_eq!(text.as_ref(), "AV");
+        let expected = cx.frame.measure(*font, text);
+        assert!((b.w - expected).abs() < 0.01, "{} != {expected}", b.w);
+    });
 }
 
 #[test]
