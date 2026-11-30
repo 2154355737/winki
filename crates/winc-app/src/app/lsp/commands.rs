@@ -49,6 +49,13 @@ impl App {
         if !self.lsp_language(doc) {
             return None;
         }
+        // 无事件循环时不自动查找服务器，仅在已有查找记录或正在查找时显示状态项。
+        if self.link.proxy.is_none()
+            && !self.lsp.pending.contains_key(&doc.id)
+            && !self.lsp.probes.contains_key(&doc.id)
+        {
+            return None;
+        }
         if !doc.supports_lsp() {
             return Some(t!("lsp-unavailable-short").to_owned());
         }
@@ -365,5 +372,29 @@ impl App {
                 app.jump_to(line, offset - rope.line_start(line), 0);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use winc_config::Config;
+    use winc_editor::Editor;
+
+    use super::*;
+
+    /// 无事件循环时打开受支持的源码文件不自动显示语言服务器状态项。
+    #[test]
+    fn headless_app_omits_lsp_status_until_probed() {
+        let dir = std::env::temp_dir().join(format!("winc-lsp-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+
+        let mut app = App::for_test(Editor::default(), Config::default());
+        app.open_path(&file);
+        assert_eq!(app.lsp_status(), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
