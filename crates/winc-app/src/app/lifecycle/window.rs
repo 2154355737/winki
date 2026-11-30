@@ -708,21 +708,11 @@ impl App {
         l.search = Rect::default();
     }
 
-    /// 终端面板铺满编辑区一栏的程度：0 是平常的大小，1 是铺满；最大化、还原时随时钟过渡。
-    pub(in crate::app) fn terminal_fill(&self) -> f32 {
-        match self.terminal.grow {
-            Some(clock) if self.terminal.maximized => clock.progress(),
-            Some(clock) => 1.0 - clock.progress(),
-            None if self.terminal.maximized => 1.0,
-            None => 0.0,
-        }
-    }
-
     /// 右上角的提示、冲突卡片和输入条所在的区域：平常是编辑区；面板铺满编辑区一栏时是面板
     /// 标签栏以下的内容区域。最大化、还原途中按同一进度在两者之间过渡，不随面板的边移动。
     pub(crate) fn overlay_area(&self) -> Rect {
         let editor = self.layout.editor;
-        let fill = match self.terminal.grow {
+        let fill = match self.terminal.primary.grow {
             Some(_) => self.terminal_fill(),
             None if editor.w <= 0.0 => 1.0,
             None => 0.0,
@@ -750,7 +740,7 @@ impl App {
     pub(crate) fn overlay_top(&self) -> f32 {
         let area = self.overlay_area();
         if area != self.layout.editor {
-            if self.terminal.grow.is_some() {
+            if self.terminal.primary.grow.is_some() {
                 return area.y;
             }
             return self.terminal_find_bar().map_or(area.y, |bar| bar.bottom());

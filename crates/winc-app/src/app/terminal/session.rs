@@ -86,10 +86,10 @@ impl App {
             shells: (all.iter())
                 .map(|(_, _, shell)| shell.clone().unwrap_or_default())
                 .collect(),
-            open: t.open,
+            open: t.primary.open,
             height: t.height,
             width: t.width,
-            maximized: t.maximized,
+            maximized: t.primary.maximized,
             groups: if groups.len() > 1 || groups.iter().any(|g| g.editor.is_some()) {
                 groups
             } else {
@@ -205,7 +205,7 @@ impl App {
         if session.width > 0.0 {
             t.width = session.width;
         }
-        t.maximized = session.maximized;
+        t.primary.maximized = session.maximized;
         let editor_sessions = t.groups.iter().any(|group| group.editor.is_some());
         self.sync_terminal_editor_visibility();
         if session.open {
@@ -226,7 +226,7 @@ impl App {
         let session = self.current_session();
         if let Some(terminal) = session.and_then(|session| session.terminal.clone()) {
             self.restore_terminal(&terminal);
-            self.terminal.motion = None;
+            self.terminal.primary.motion = None;
         }
     }
 }

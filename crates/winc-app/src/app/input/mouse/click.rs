@@ -533,7 +533,7 @@ impl App {
             Target::GitPanel(hit) => self.press_git_panel(hit),
             Target::TerminalDivider => {
                 // 最大化、还原途中按下时停在终点，从当前大小开始拖。
-                self.terminal.grow = None;
+                self.terminal.primary.grow = None;
                 let l = self.layout.terminal;
                 let (start, size) = if self.terminal_right() {
                     (x, l.w)

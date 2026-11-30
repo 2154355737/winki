@@ -403,29 +403,6 @@ impl App {
         }
     }
 
-    /// 网格放得下几列几行，以及像素尺寸（物理像素，程序查询时回答它）。
-    pub(in crate::app) fn terminal_size(&self) -> Size {
-        self.grid_size(self.terminal_content_card())
-    }
-
-    /// 内容范围为 `card` 的终端网格放得下几列几行，以及像素尺寸（见 [`Self::terminal_size`]）。
-    pub(in crate::app) fn grid_size(&self, card: Rect) -> Size {
-        let grid = grid_rect(card, self.fonts.terminal_line_height);
-        let cols = (grid.w / self.metrics.terminal_cell).floor().max(2.0);
-        let rows = (grid.h / self.fonts.terminal_line_height).floor().max(1.0);
-        let scale = self
-            .frame
-            .renderer
-            .as_ref()
-            .map_or(1.0, cpui_render::Renderer::scale);
-        Size {
-            cols: cols.min(f32::from(u16::MAX)) as u16,
-            rows: rows.min(f32::from(u16::MAX)) as u16,
-            width: (cols * self.metrics.terminal_cell * scale) as u16,
-            height: (rows * self.fonts.terminal_line_height * scale) as u16,
-        }
-    }
-
     /// 终端的大小是否正随拖动分隔条或侧栏、面板的动画持续变化。
     fn terminal_layout_moving(&self) -> bool {
         self.text_width_changing()
@@ -434,12 +411,6 @@ impl App {
                 crate::app::Drag::TerminalSplit { .. }
                     | crate::app::Drag::TerminalGroupSplit { .. }
             )
-    }
-
-    /// 正在用的一栏的网格放不下一整行的零头（见 [`grid_slack`]）。
-    fn terminal_slack(&self) -> f32 {
-        let card = self.terminal_group_card_in(self.layout.terminal);
-        grid_slack(card, self.fonts.terminal_line_height)
     }
 
     /// 按正在用的一栏的大小记下各标签显示几行，并把新尺寸告诉正在看的标签；返回下一次要补发

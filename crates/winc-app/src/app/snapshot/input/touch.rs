@@ -225,7 +225,7 @@ fn caption_controls_cover_top_bar_targets() {
     paint(&mut app);
     verify(&app);
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal
         .tabs
         .push(crate::app::terminal::TermTab::new(1, app.terminal_size()));
@@ -532,7 +532,7 @@ fn native_touch_caption_matches_application_targets() {
     paint(&mut app);
     verify(&app);
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal
         .tabs
         .push(crate::app::terminal::TermTab::new(1, app.terminal_size()));

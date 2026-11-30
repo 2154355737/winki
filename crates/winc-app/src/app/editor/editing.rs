@@ -74,8 +74,8 @@ impl App {
     /// 文本区宽度是否正在逐帧变化：侧栏或终端面板的动画进行中，或正在拖动两者的分隔条。
     pub(in crate::app) fn text_width_changing(&self) -> bool {
         self.panels.sidebar.motion.is_some()
-            || self.terminal.motion.is_some()
-            || self.terminal.grow.is_some()
+            || self.terminal.primary.motion.is_some()
+            || self.terminal.primary.grow.is_some()
             || matches!(
                 self.pointer.drag,
                 Drag::Splitter { .. }

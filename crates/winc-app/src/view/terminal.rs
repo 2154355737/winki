@@ -797,7 +797,7 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
         if app.pointer.hover == Hover::TerminalHeader(HeaderHit::Maximize) {
             frame.rect_clipped(maximize, RADIUS_ROW, p.hover, header);
         }
-        if app.terminal.maximized {
+        if app.terminal.primary.maximized {
             icons::shrink(frame, center(maximize), p.text_muted, header);
         } else {
             icons::expand(frame, center(maximize), p.text_muted, header);

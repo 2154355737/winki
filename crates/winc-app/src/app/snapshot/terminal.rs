@@ -27,7 +27,7 @@ const NONCE: &str = "0123456789abcdef";
 /// 打开终端面板，屏幕内容是本地终端仿真读入 `bytes` 之后的结果（不启动辅助进程）。
 pub(super) fn show_terminal(app: &mut App, bytes: &str) -> winc_pty::Terminal {
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.height = terminal::DEFAULT_HEIGHT;
     app.relayout();
     let term = add_tab(app, "zsh", bytes);
@@ -96,7 +96,7 @@ fn only_messages_for_what_is_shown_need_a_repaint() {
     assert!(!t.message_is_shown(&bell));
 
     // 面板收起后，正在看的标签也不显示。
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     assert!(!app.terminal.message_is_shown(&blocks(active)));
 }
 
@@ -122,7 +122,7 @@ fn the_visible_state_follows_what_the_tab_strip_and_status_bar_show() {
     assert_ne!(app.terminal.visible_state(), before);
 
     // 面板收起后，标签名不可见，未读标记仍然显示在状态栏上。
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     let closed = app.terminal.visible_state();
     app.terminal_message(title("spinner"));
     assert_eq!(app.terminal.visible_state(), closed);
@@ -266,7 +266,7 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x, near);
     app.on_mouse_up(MouseButton::Left);
-    assert!(!app.terminal.maximized);
+    assert!(!app.terminal.primary.maximized);
     assert_eq!(app.layout.editor.h, terminal::EDITOR_MIN);
     assert_eq!(app.terminal.height, app.layout.terminal.h);
 
@@ -276,7 +276,7 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     app.on_mouse_move(x, y);
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x, 0.0);
-    assert!(app.terminal.maximized);
+    assert!(app.terminal.primary.maximized);
     assert_eq!(app.layout.editor.w, 0.0);
     assert_eq!(
         app.layout.terminal.y,
@@ -286,7 +286,7 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     // 同一次拖动中往回拖：松开吸附，从最小高度继续拖。
     app.on_mouse_move(x, y + 100.0);
     app.on_mouse_up(MouseButton::Left);
-    assert!(!app.terminal.maximized);
+    assert!(!app.terminal.primary.maximized);
     assert_eq!(app.layout.editor.h, terminal::EDITOR_MIN + 100.0);
 
     std::fs::remove_dir_all(&dir).unwrap();
@@ -324,17 +324,17 @@ fn only_command_shortcuts_reach_past_the_terminal() {
 
     // ⌃` 在终端里也认：焦点在终端时收起面板，焦点回编辑区；再按一次又打开。
     assert!(press(&mut app, &["ctrl"], Char('`')));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert!(press(&mut app, &["ctrl"], Char('`')));
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Terminal);
 
     // 模块关着时 ⌃` 不是快捷键，什么也不发生。
     app.stop_terminal();
     app.config.terminal_enabled = Some(false);
     assert!(!press(&mut app, &["ctrl"], Char('`')));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.layout.terminal.h, 0.0);
 
     std::fs::remove_dir_all(&dir).unwrap();
@@ -390,7 +390,7 @@ fn tabs_switch_close_and_take_the_panel_with_the_last_one() {
     assert!(press(&mut app, &["term"], Char('w')));
     assert_eq!(app.editor.documents.len(), documents);
     assert!(app.terminal.tabs.is_empty());
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(app.layout.terminal.h, 0.0);
 
@@ -1113,7 +1113,7 @@ fn restored_remote_tabs_wait_for_the_shell_setup() {
     let dir = sample_folder("terminal-remote-setup");
     let mut app = app_with(&dir.join("short.rs"), true);
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.height = terminal::DEFAULT_HEIGHT;
     let log = app.attach_recording_helper(&dir);
     let started = |app: &App| -> Vec<String> {
@@ -1468,7 +1468,7 @@ fn a_maximized_terminal_on_the_right_leaves_the_sidebar_toggle_usable() {
     app.config.terminal_right = Some(true);
     app.toggle_sidebar();
     app.panels.sidebar.motion = None;
-    app.terminal.maximized = true;
+    app.terminal.primary.maximized = true;
     app.relayout();
     let (l, toggle) = (app.layout, app.layout.sidebar_button);
     assert_eq!(l.editor.w, 0.0);

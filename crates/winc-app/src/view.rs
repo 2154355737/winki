@@ -178,7 +178,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     app.draw_pane_motion(frame);
     draw_tab_drop(app, frame);
     // 最大化、还原途中面板盖在编辑区上面：编辑区的圆角先修整好，面板再画在上面。
-    let covered = app.terminal.grow.is_some();
+    let covered = app.terminal.primary.grow.is_some();
     if covered {
         round_editor_corners(app, frame);
     }

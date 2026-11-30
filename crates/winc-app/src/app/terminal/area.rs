@@ -503,7 +503,7 @@ impl App {
 
     /// 拖动编辑器终端到窗口底边时临时展开面板，允许把最后一个终端直接拖回。
     pub(in crate::app) fn reveal_terminal_drag_panel(&mut self, documents: &[DocumentId]) {
-        if self.terminal.open
+        if self.terminal.primary.open
             || documents.is_empty()
             || !documents
                 .iter()
@@ -523,7 +523,7 @@ impl App {
         }
         self.ensure_terminal_panel_group();
         self.set_terminal_open(true);
-        self.terminal.motion = None;
+        self.terminal.primary.motion = None;
         self.terminal.drag_opened = true;
         self.relayout();
     }
@@ -532,7 +532,7 @@ impl App {
     pub(in crate::app) fn finish_terminal_drag_panel(&mut self) {
         if std::mem::take(&mut self.terminal.drag_opened) && self.terminal.panel_tab_count() == 0 {
             self.set_terminal_open(false);
-            self.terminal.motion = None;
+            self.terminal.primary.motion = None;
             self.relayout();
         }
     }

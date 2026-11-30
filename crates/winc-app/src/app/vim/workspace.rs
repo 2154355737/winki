@@ -230,7 +230,7 @@ impl App {
             }
             Focusing::Down => {}
             // 依次轮换：侧栏、编辑区、已打开的终端。
-            Focusing::Next if in_editor && self.terminal.open => {
+            Focusing::Next if in_editor && self.terminal.primary.open => {
                 self.run_action(Action::ToggleTerminal);
             }
             Focusing::Next if in_editor || in_terminal => {

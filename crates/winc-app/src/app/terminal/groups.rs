@@ -116,7 +116,7 @@ impl TerminalPanel {
     pub(crate) fn group_shown(&self, at: usize) -> bool {
         match self.groups.get(at).filter(|group| group.editor.is_some()) {
             Some(group) => group.shown,
-            None => self.open,
+            None => self.primary.open,
         }
     }
 

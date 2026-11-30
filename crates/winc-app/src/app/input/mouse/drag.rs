@@ -177,9 +177,9 @@ impl App {
                     crate::app::terminal::EDITOR_MIN
                 };
                 // 按平常的大小量一次，量的时候不算正在进行的吸附过渡。
-                let was = self.terminal.maximized;
-                let grow = self.terminal.grow.take();
-                self.terminal.maximized = false;
+                let was = self.terminal.primary.maximized;
+                let grow = self.terminal.primary.grow.take();
+                self.terminal.primary.maximized = false;
                 if right {
                     self.terminal.width = wanted;
                 } else {
@@ -198,8 +198,8 @@ impl App {
                 }
                 // 吸附、松开吸附时和 ⌘⇧↩ 一样过渡；状态不变时继续原来的过渡。
                 let snap = drawn > 0.0 && wanted - drawn > keep / 2.0;
-                self.terminal.maximized = snap;
-                self.terminal.grow = grow;
+                self.terminal.primary.maximized = snap;
+                self.terminal.primary.grow = grow;
                 if snap != was {
                     self.start_terminal_grow();
                 }

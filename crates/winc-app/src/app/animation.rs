@@ -466,8 +466,8 @@ impl App {
         self.tabs.closing.retain(|g| !g.clock.done());
         self.tabs.opening.retain(|(_, c)| !c.done());
         self.terminal.strip.settle();
-        settle(&mut self.terminal.motion, |m| m.clock);
-        settle(&mut self.terminal.grow, |c| *c);
+        settle(&mut self.terminal.primary.motion, |m| m.clock);
+        settle(&mut self.terminal.primary.grow, |c| *c);
         settle(&mut self.preview.markdown.motion, |m| m.clock);
         settle(&mut self.http.finished, |f| f.clock);
         self.status.motion.settle();
@@ -587,8 +587,8 @@ impl App {
             || !self.tabs.closing.is_empty()
             || !self.tabs.opening.is_empty()
             || self.terminal.strip.animating()
-            || self.terminal.motion.is_some()
-            || self.terminal.grow.is_some()
+            || self.terminal.primary.motion.is_some()
+            || self.terminal.primary.grow.is_some()
             || self.motion.module_fx.moving()
             || self.motion.tool_fold.moving()
             || self.scrollbars_animating()

@@ -434,7 +434,7 @@ impl App {
         let d = &mut self.search_dialog;
         d.docked = true;
         d.in_panel = true;
-        if !self.terminal.open {
+        if !self.terminal.primary.open {
             self.set_terminal_open(true);
             if self.terminal.height <= 0.0 {
                 self.terminal.height = crate::app::terminal::DEFAULT_HEIGHT;
@@ -474,7 +474,7 @@ impl App {
     /// 底部面板正在显示「搜索」标签。
     pub(crate) fn docked_search_shown(&self) -> bool {
         let d = &self.search_dialog;
-        d.docked && d.in_panel && self.terminal.open
+        d.docked && d.in_panel && self.terminal.primary.open
     }
 
     /// 返回底部面板「搜索」标签中各部件的位置；没有显示时返回 `None`。

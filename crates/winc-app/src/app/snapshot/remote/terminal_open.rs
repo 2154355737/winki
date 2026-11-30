@@ -25,7 +25,7 @@ pub(super) fn opens_from_an_ssh_pane_follow_its_host() {
     app.config.terminal_shell_integration = Some(false);
     app.config.open_folder_in_new_window = Some(false);
     app.open_folder(&root);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.attach_recording_helper(&dir);
     app.new_terminal_tab_in(bytes(&root));
     let source_id = app.terminal.tab().unwrap().id;

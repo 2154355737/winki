@@ -308,7 +308,7 @@ impl App {
         if index >= self.terminal.tabs.len() {
             return;
         }
-        if !self.terminal.open && !self.terminal_in_editor() {
+        if !self.terminal.primary.open && !self.terminal_in_editor() {
             self.set_terminal_open(true);
         }
         let tab = &self.terminal.tabs[index];

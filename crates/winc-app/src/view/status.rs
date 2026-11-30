@@ -388,7 +388,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     if share > 0.0 {
         let item = StatusItem::Terminal;
         let (pill, center) = icon_slot(bar, &mut right, BOX_INK, share);
-        let open = app.terminal.open;
+        let open = app.terminal.primary.open;
         let hovered = enabled && app.pointer.hover == Hover::Status(item);
         frame.with_opacity(opacity, |frame| {
             draw_button(frame, p, pill, bar, hovered, false);

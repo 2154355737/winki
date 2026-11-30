@@ -920,7 +920,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         )),
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Maximize) => {
             let rect = app.terminal_hovered_hit(hit)?;
-            let label = if app.terminal.maximized {
+            let label = if app.terminal.primary.maximized {
                 t!("terminal-restore-panel")
             } else {
                 t!("terminal-maximize-panel")
@@ -984,7 +984,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::StatusMessage => Some((app.hits.status_message?, app.status_text()?.into_owned())),
         Hover::Status(item @ crate::app::StatusItem::Terminal) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            let label = if app.terminal.open {
+            let label = if app.terminal.primary.open {
                 t!("terminal-hide-panel")
             } else {
                 t!("terminal-show-panel")

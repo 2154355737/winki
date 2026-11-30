@@ -15,7 +15,7 @@ impl App {
             self.activate_terminal_tab(index);
             self.focus = Focus::Terminal;
             self.terminal.strip.revealed = None;
-            if !self.terminal.open {
+            if !self.terminal.primary.open {
                 self.set_terminal_open(true);
                 self.relayout();
             }

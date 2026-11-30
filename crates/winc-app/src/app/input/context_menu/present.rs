@@ -1223,7 +1223,7 @@ impl App {
             return self.state.commit_reformat;
         }
         if command == MenuCommand::TerminalMaximize {
-            return self.terminal.maximized;
+            return self.terminal.primary.maximized;
         }
         if command == MenuCommand::MarkdownLineNumbers {
             return self.markdown_line_numbers_on();

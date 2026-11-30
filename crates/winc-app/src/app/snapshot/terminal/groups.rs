@@ -144,7 +144,7 @@ fn moving_a_tab_to_a_new_group_keeps_the_terminal() {
     app.focus_terminal_group(1);
     app.close_terminal_pane();
     assert_eq!(tab_ids(&app), [vec![2]]);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert!(app.terminal.groups.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -229,7 +229,7 @@ fn a_shell_exiting_in_another_group_closes_it_there() {
     app.terminal_message(FromHelper::Exited { tab: 2, code: 0 });
     assert_eq!(tab_ids(&app), [vec![1]]);
     assert_eq!(app.terminal.tab().map(|t| t.id), Some(1));
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

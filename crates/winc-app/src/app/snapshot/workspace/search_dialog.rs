@@ -122,7 +122,7 @@ fn search_results_move_to_the_bottom_panel() {
     app.dock_search_results();
     paint(&mut app);
     assert!(!app.search_dialog.open);
-    assert!(app.docked_search_shown() && app.terminal.open);
+    assert!(app.docked_search_shown() && app.terminal.primary.open);
     assert_eq!(app.focus, Focus::SearchDock);
     assert_eq!(app.search_dialog.hits.len(), count);
     let dock = app.docked_parts().unwrap();
@@ -174,7 +174,7 @@ fn search_results_move_to_the_bottom_panel() {
 
     app.close_docked_search();
     assert!(!app.search_dialog.docked);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
