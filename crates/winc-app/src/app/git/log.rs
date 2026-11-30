@@ -508,11 +508,8 @@ pub(crate) struct LogState {
     pub file: Option<usize>,
     /// 双击时改动文件尚未读取完成的提交；读取完成后打开其第一个文件。
     open_first: Option<String>,
-    /// 要选中但尚未读取到的提交：日志标签和提交号（由逐行追溯的点击设置）。
-    ///
-    /// 提交可能位于很靠后的批次；读取到之前继续读取下一批，读取到后选中，全部读取完仍未找到
-    /// 时按普通的第一批处理。用户改选其他提交后不再查找。
-    seek: Option<(DocumentId, String)>,
+    /// 要选中但尚未读取到的提交：日志标签与目标（逐行追溯、父提交或提交图连线触发）。
+    seek: Option<(DocumentId, arrive::SeekTarget)>,
     /// 悬停行中延伸到列表右边界仍显示不全的说明；悬停片刻后提示完整说明。
     ///
     /// 绘制时更新。
@@ -784,7 +781,7 @@ impl App {
                     });
                 }
                 self.git.log.filter.set_text("");
-                self.git.log.seek = Some((id, oid.to_owned()));
+                self.git.log.seek = Some((id, arrive::SeekTarget::Commit(oid.to_owned())));
                 if let Some(doc) = self.log_document_mut(id) {
                     set_scroll_line(doc, 0.0);
                 }
@@ -901,6 +898,15 @@ impl App {
 
     /// 从头重新读取文档 `id` 的日志（`HEAD` 变化或点击「刷新」时）。
     pub(crate) fn reload_log(&mut self, id: DocumentId) {
+        if self
+            .git
+            .log
+            .seek
+            .as_ref()
+            .is_some_and(|(doc, _)| *doc == id)
+        {
+            self.git.log.seek = None;
+        }
         if let Some(view) = self.log_document_mut(id).and_then(|d| d.log.as_deref_mut()) {
             view.reset();
             self.load_log(id);
@@ -1075,6 +1081,7 @@ impl App {
         match target {
             LogTarget::Uncommitted => self.show_commit(),
             LogTarget::Row(row) | LogTarget::Avatar(row) => {
+                self.cancel_log_seek();
                 self.focus = self.log_focus();
                 // `⌘` 点击另一个提交时，比较选中的提交与被点击的提交。
                 let selected = self.log_doc().and_then(|d| d.log.as_deref()?.selected);
@@ -1098,18 +1105,20 @@ impl App {
                         self.clear_log_compare();
                         self.jump_log_row(target);
                     }
-                    None => self.flash(t!("git-log-target-not-loaded")),
+                    None => self.seek_log_line(row, line),
                 }
             }
             LogTarget::Parent(i) => {
-                let row = self.log_doc().and_then(|d| {
+                let target = self.log_doc().and_then(|d| {
                     let view = d.log.as_deref()?;
-                    let parent = view.commits.get(view.selected?)?.parents.get(i)?;
-                    view.commits.iter().position(|c| &c.oid == parent)
+                    let parent = view.commits.get(view.selected?)?.parents.get(i)?.clone();
+                    let row = view.commits.iter().position(|c| c.oid == parent);
+                    Some((parent, row))
                 });
-                match row {
-                    Some(row) => self.jump_log_row(row),
-                    None => self.flash(t!("git-log-parent-not-loaded")),
+                match target {
+                    Some((_, Some(row))) => self.jump_log_row(row),
+                    Some((parent, None)) => self.seek_log_parent(parent),
+                    None => {}
                 }
             }
             LogTarget::CopyOid => {

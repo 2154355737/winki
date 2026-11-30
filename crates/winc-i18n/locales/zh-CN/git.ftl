@@ -587,6 +587,7 @@ git-history-title = { $name } · 历史
 git-lines-history-title = { $name }:{ $start }–{ $end } · 历史
 git-log-target-not-loaded = 目标提交尚未加载，请向下滚动列表后重试
 git-log-parent-not-loaded = 父提交尚未加载，请向下滚动列表后重试
+git-log-loading-target = 正在加载更多历史…（{ $count }）
 git-log-no-parent = 这是第一个提交，没有父提交
 git-log-no-child = 列表里没有它的子提交
 git-log-diff-back = 返回日志

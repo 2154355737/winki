@@ -377,7 +377,9 @@ fn draw_header(
     // 重新读取时列表仍为旧数据（`stale`），超过 `LOADING_DELAY`（300 ms）仍未返回才显示正在刷新；
     // 多数读取在此之前完成，立即显示提示再恢复提交数会产生一次闪烁。
     let quiet = app.log_list_quiet();
-    let note = if view.stale && !quiet {
+    let note = if app.log_seeking() {
+        t!("git-log-loading-target", count = count)
+    } else if view.stale && !quiet {
         t!("git-log-refreshing").to_owned()
     } else if app.log_loading(view) && count == 0 {
         if quiet {

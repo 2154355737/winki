@@ -377,19 +377,7 @@ impl App {
     /// 线从第 `row` 行自己的圆点出去时不算这一行。
     /// 还没取回来时为 `None`。
     pub(crate) fn log_line_target(&self, row: usize, line: u32) -> Option<usize> {
-        let view = self.log_view()?;
-        view.graph
-            .iter()
-            .enumerate()
-            .skip(row)
-            .find(|(j, g)| {
-                if g.line == line {
-                    *j > row
-                } else {
-                    g.up.iter().any(|s| s.line == line && s.to == g.lane)
-                }
-            })
-            .map(|(j, _)| j)
+        log_line_target_in(self.log_view()?, row, line)
     }
 
     /// 详情（或比较）里第 `i` 个改动的文件。
@@ -648,4 +636,24 @@ impl App {
             self.git.log.open_first = Some(oid);
         }
     }
+}
+
+/// 在日志视图 `view` 中查找从第 `row` 行的连线 `line` 向下走到的目标提交下标。
+pub(super) fn log_line_target_in(
+    view: &winc_editor::git::log::LogView,
+    row: usize,
+    line: u32,
+) -> Option<usize> {
+    view.graph
+        .iter()
+        .enumerate()
+        .skip(row)
+        .find(|(j, g)| {
+            if g.line == line {
+                *j > row
+            } else {
+                g.up.iter().any(|s| s.line == line && s.to == g.lane)
+            }
+        })
+        .map(|(j, _)| j)
 }

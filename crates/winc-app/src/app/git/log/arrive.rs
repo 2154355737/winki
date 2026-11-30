@@ -3,7 +3,90 @@
 use super::*;
 use crate::app::NoticeKind;
 
+/// 点击未加载的父提交或提交图连线时，最多额外加载的提交数上限。
+pub(super) const LOG_SEEK_LIMIT: usize = 10_000;
+
+/// 自动加载更多历史以定位提交的目标。
+#[derive(Debug, Clone)]
+pub(super) enum SeekTarget {
+    /// 逐行追溯或转到修订版打开日志后按提交号定位。
+    Commit(String),
+    /// 点击未加载的父提交链接，在限额内按提交号定位。
+    Parent { oid: String, limit: usize },
+    /// 点击未加载目标的提交图连线，在限额内沿第 `row` 行的连线 `line` 定位。
+    Line { row: usize, line: u32, limit: usize },
+}
+
 impl App {
+    /// 当前日志标签是否正在为父提交或提交图连线自动加载更多历史。
+    pub(crate) fn log_seeking(&self) -> bool {
+        let Some(id) = self.log_doc().map(|d| d.id) else {
+            return false;
+        };
+        matches!(
+            self.git.log.seek,
+            Some((doc, SeekTarget::Parent { .. } | SeekTarget::Line { .. })) if doc == id
+        )
+    }
+
+    /// 取消当前日志标签中由父提交或连线触发的自动加载。
+    pub(super) fn cancel_log_seek(&mut self) {
+        if self.log_seeking() {
+            self.git.log.seek = None;
+        }
+    }
+
+    /// 为未加载的父提交 `oid` 自动加载更多历史，直到找到目标或达到上限。
+    pub(super) fn seek_log_parent(&mut self, oid: String) {
+        self.seek_log_parent_with_limit(oid, LOG_SEEK_LIMIT);
+    }
+
+    /// 同 [`Self::seek_log_parent`]，允许指定本次最多额外加载的提交数 `max_extra`。
+    pub(in crate::app) fn seek_log_parent_with_limit(&mut self, oid: String, max_extra: usize) {
+        let Some((id, count, complete)) = self.log_doc().and_then(|d| {
+            let v = d.log.as_deref()?;
+            Some((d.id, v.commits.len(), v.complete))
+        }) else {
+            return;
+        };
+        if complete {
+            self.flash(t!("git-log-parent-not-loaded"));
+            return;
+        }
+        let limit = count.saturating_add(max_extra);
+        self.git.log.seek = Some((id, SeekTarget::Parent { oid, limit }));
+        self.flash(t!("git-log-loading-target", count = count));
+        self.load_log(id);
+    }
+
+    /// 为第 `row` 行上目标尚未加载的提交图连线 `line` 自动加载更多历史。
+    pub(super) fn seek_log_line(&mut self, row: usize, line: u32) {
+        self.seek_log_line_with_limit(row, line, LOG_SEEK_LIMIT);
+    }
+
+    /// 同 [`Self::seek_log_line`]，允许指定本次最多额外加载的提交数 `max_extra`。
+    pub(in crate::app) fn seek_log_line_with_limit(
+        &mut self,
+        row: usize,
+        line: u32,
+        max_extra: usize,
+    ) {
+        let Some((id, count, complete)) = self.log_doc().and_then(|d| {
+            let v = d.log.as_deref()?;
+            Some((d.id, v.commits.len(), v.complete))
+        }) else {
+            return;
+        };
+        if complete {
+            self.flash(t!("git-log-target-not-loaded"));
+            return;
+        }
+        let limit = count.saturating_add(max_extra);
+        self.git.log.seek = Some((id, SeekTarget::Line { row, line, limit }));
+        self.flash(t!("git-log-loading-target", count = count));
+        self.load_log(id);
+    }
+
     /// 接收后台返回的结果。
     pub(in crate::app) fn poll_log(&mut self) {
         while let Ok(loaded) = self.git.log.results.1.try_recv() {
@@ -225,32 +308,72 @@ impl App {
                 return;
             }
         };
-        // 查找逐行追溯点击的提交：已改选其他提交时不再查找；尚未读取到时继续读取下一批，
-        // 读取到后选中，读取完仍未找到时按第一批处理（选中 `HEAD`）。
+        // 处理等待定位的目标：逐行追溯按提交号查找，父提交与提交图连线在限额内自动续读。
         let seek = match self.git.log.seek.take() {
-            Some((id, oid)) if id == doc => {
-                Some(oid).filter(|oid| view.details.as_ref().is_some_and(|d| d.oid == *oid))
-            }
+            Some((id, target)) if id == doc => Some(target),
             other => {
                 self.git.log.seek = other;
                 None
             }
         };
-        if let Some(oid) = &seek {
-            if let Some(row) = view.commits.iter().position(|c| c.oid == *oid) {
-                if self.log_doc().is_some_and(|d| d.id == doc) {
-                    self.select_log_row(row);
+        let commit_seek = match seek {
+            Some(SeekTarget::Commit(oid)) => {
+                if view.details.as_ref().is_some_and(|d| d.oid == oid) {
+                    if let Some(row) = view.commits.iter().position(|c| c.oid == oid) {
+                        if self.log_doc().is_some_and(|d| d.id == doc) {
+                            self.select_log_row(row);
+                        }
+                        return;
+                    }
+                    if !view.complete {
+                        self.git.log.seek = Some((doc, SeekTarget::Commit(oid)));
+                        self.load_log(doc);
+                        return;
+                    }
+                    true
+                } else {
+                    false
                 }
-                return;
             }
-            if !view.complete {
-                self.git.log.seek = Some((doc, oid.clone()));
+            Some(SeekTarget::Parent { oid, limit }) => {
+                if let Some(row) = view.commits.iter().position(|c| c.oid == oid) {
+                    if self.log_doc().is_some_and(|d| d.id == doc) {
+                        self.jump_log_row(row);
+                    }
+                    return;
+                }
+                let loaded = view.commits.len();
+                if view.complete || loaded >= limit {
+                    self.flash(t!("git-log-parent-not-loaded"));
+                    return;
+                }
+                self.git.log.seek = Some((doc, SeekTarget::Parent { oid, limit }));
+                self.flash(t!("git-log-loading-target", count = loaded));
                 self.load_log(doc);
                 return;
             }
-        }
+            Some(SeekTarget::Line { row, line, limit }) => {
+                if let Some(target) = details::log_line_target_in(view, row, line) {
+                    if self.log_doc().is_some_and(|d| d.id == doc) {
+                        self.clear_log_compare();
+                        self.jump_log_row(target);
+                    }
+                    return;
+                }
+                let loaded = view.commits.len();
+                if view.complete || loaded >= limit {
+                    self.flash(t!("git-log-target-not-loaded"));
+                    return;
+                }
+                self.git.log.seek = Some((doc, SeekTarget::Line { row, line, limit }));
+                self.flash(t!("git-log-loading-target", count = loaded));
+                self.load_log(doc);
+                return;
+            }
+            None => false,
+        };
         // 查找落空时（已读取完）仍需选中，此时到达的不一定是第一批。
-        if view.selected.is_some() || !(first || seek.is_some()) {
+        if view.selected.is_some() || !(first || commit_seek) {
             return;
         }
         // 第一批到达时选中重新读取前选中的提交；不存在时选中 `HEAD`，仍不存在时选中第一个。

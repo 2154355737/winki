@@ -130,14 +130,16 @@ impl App {
             }
             nearest
         };
+        let parent_oid = parent.then(|| commit.parents.first().cloned()).flatten();
         let missing = match (parent, commit.parents.is_empty()) {
             (true, true) => t!("git-log-no-parent"),
             (true, false) => t!("git-log-parent-not-loaded"),
             (false, _) => t!("git-log-no-child"),
         };
-        match row {
-            Some(row) => self.jump_log_row(row),
-            None => self.flash(missing),
+        match (row, parent_oid) {
+            (Some(row), _) => self.jump_log_row(row),
+            (None, Some(oid)) => self.seek_log_parent(oid),
+            (None, None) => self.flash(missing),
         }
     }
 

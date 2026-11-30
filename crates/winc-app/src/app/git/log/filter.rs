@@ -297,6 +297,7 @@ impl App {
         if view.query != before {
             // 选着的提交留着：新的结果里还有它就继续选它，详情一栏不在每次输入时先清空。
             view.reset();
+            self.cancel_log_seek();
             if let Some(doc) = self.log_doc_mut() {
                 set_scroll_line(doc, 0.0);
             }

@@ -689,3 +689,108 @@ fn log_details_pane_can_collapse_and_remember_state() {
     assert!(app.log_parts().details.h > 0.0);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 点击尚未加载的父提交链接或提交图连线时，自动分批加载更多历史并跳转，超出限额时以既有提示放弃。
+#[test]
+fn unloaded_parent_and_graph_line_auto_load_history_with_bound() {
+    use crate::app::git::log::LogTarget;
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    use winc_editor::git::log::BATCH;
+
+    let Some((mut app, root)) = git_app("git-log-auto-seek", false) else {
+        return;
+    };
+    git_in(&root, &["add", "."]);
+    git_in(&root, &["commit", "-q", "-m", "base"]);
+    let head = Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let base = std::str::from_utf8(&head.stdout).unwrap().trim().to_owned();
+
+    // 在主干上写入超过两批的线性提交，并由最新提交合并自最早的基础提交。
+    let extra = 2 * BATCH + 20;
+    let mut stream = String::new();
+    for i in 0..extra {
+        let time = 1_800_000_000 + i;
+        writeln!(
+            stream,
+            "commit refs/heads/main\nmark :{}\ncommitter Test <t@t> {time} +0000\ndata 5\nc{:04}",
+            i + 1,
+            i
+        )
+        .unwrap();
+        if i == 0 {
+            writeln!(stream, "from {base}").unwrap();
+        }
+        stream.push('\n');
+    }
+    let merge_time = 1_800_000_000 + extra + 1;
+    writeln!(
+        stream,
+        "commit refs/heads/main\ncommitter Test <t@t> {merge_time} +0000\ndata 5\nmerge\nfrom :{extra}\nmerge {base}\n"
+    )
+    .unwrap();
+    let mut import = Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    import
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    assert!(import.wait().unwrap().success());
+
+    app.git_refresh();
+    show_all_log(&mut app);
+    paint(&mut app);
+
+    // 首批只有 BATCH 条，合并提交的第二个父提交（base）尚未加载。
+    let view = app.log_view().unwrap();
+    assert_eq!(view.commits.len(), BATCH);
+    assert_eq!(view.commits[0].subject, "merge");
+    assert_eq!(view.commits[0].parents[1], base);
+    assert!(view.commits.iter().all(|c| c.oid != base));
+
+    // 点击第二个父提交链接：自动加载下一批并跳转到 base。
+    app.select_log_row(0);
+    app.press_log(LogTarget::Parent(1));
+    assert_eq!(app.log_view().unwrap().selected_oid(), Some(base.as_str()));
+    assert!(app.log_view().unwrap().commits.len() > BATCH);
+
+    // 重新打开后测试提交图连线自动加载：先定位到合并提交的另一条连线（第二父提交方向）。
+    app.reload_log(app.log_doc().unwrap().id);
+    paint(&mut app);
+    let view = app.log_view().unwrap();
+    assert_eq!(view.commits.len(), BATCH);
+    let side_line = view.graph[0]
+        .down
+        .iter()
+        .find(|s| s.line != view.graph[0].line)
+        .expect("合并提交有指向第二父提交的连线")
+        .line;
+    assert_eq!(app.log_line_target(0, side_line), None);
+    app.press_log(LogTarget::Line(0, side_line));
+    assert_eq!(app.log_view().unwrap().selected_oid(), Some(base.as_str()));
+
+    // 限额内未找到目标时放弃并给出既有的未加载提示。
+    app.reload_log(app.log_doc().unwrap().id);
+    paint(&mut app);
+    assert_eq!(app.log_view().unwrap().commits.len(), BATCH);
+    app.seek_log_parent_with_limit(base.clone(), BATCH);
+    assert_ne!(app.log_view().unwrap().selected_oid(), Some(base.as_str()));
+    assert_eq!(
+        app.status.message.as_deref(),
+        Some(winc_i18n::t!("git-log-parent-not-loaded"))
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

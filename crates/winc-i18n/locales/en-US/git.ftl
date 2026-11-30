@@ -712,6 +712,7 @@ git-history-title = { $name } · History
 git-lines-history-title = { $name }:{ $start }–{ $end } · History
 git-log-target-not-loaded = The target commit hasn’t loaded yet. Scroll down the list and try again
 git-log-parent-not-loaded = The parent commit hasn’t loaded yet. Scroll down the list and try again
+git-log-loading-target = Loading more history… ({ $count })
 git-log-no-parent = This is the first commit, so it has no parent
 git-log-no-child = No child commit in the list
 git-log-diff-back = Back to Log
