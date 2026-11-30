@@ -173,6 +173,7 @@ impl App {
             PreviousPane => self.cycle_pane(false),
             SplitTerminal => self.split_terminal(),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
+            MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
             MoveTerminalToEditor => self.move_terminal_to_editor(),
             MoveTerminalToPanel => self.move_terminal_to_panel(),
             NextTerminalPane => self.cycle_terminal_pane(true),
@@ -614,6 +615,7 @@ impl App {
             ShowOutline => self.show_outline(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),
+            ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
             RunConfiguration => self.run_current_config(),
             RunCurrentFile => self.run_active_file(),
@@ -623,7 +625,7 @@ impl App {
             ClearTerminal => self.clear_terminal(),
             TerminalCopy => self.terminal_copy(false),
             TerminalPaste => self.terminal_paste(),
-            NewTerminal => self.new_terminal_tab(),
+            NewTerminal => self.new_default_terminal_tab(),
             NewEditorTerminal => self.new_editor_terminal(None),
             CloseTerminal => self.close_terminal_pane(),
             NextTerminal => self.cycle_terminal_tab(true),
@@ -676,7 +678,14 @@ impl App {
                         .is_some_and(|ws| ws.current_path().is_some());
             }
             Action::RunCurrentFile if !self.may_run_active_file() => return false,
-            Action::MoveTerminalToEditor
+            Action::ToggleOtherTerminalPanel
+                if !self
+                    .terminal
+                    .dock_has_tabs(crate::app::terminal::Dock::Other) =>
+            {
+                return false;
+            }
+            Action::MoveTerminalToEditor | Action::MoveTerminalToOtherDock
                 if self.terminal.editor_at(self.terminal.group_at).is_some()
                     || self.terminal.tab().is_none() =>
             {

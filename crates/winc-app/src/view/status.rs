@@ -399,8 +399,20 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
             p.text_muted
         };
         icons::terminal(frame, center, color.alpha(opacity), bar);
-        let unseen = app.terminal.all_tabs().filter_map(|t| t.unseen);
-        if !open && let Some(failed) = unseen.reduce(|a, b| a || b) {
+        let t = &app.terminal;
+        let unseen = (0..t.group_count())
+            .filter(|&at| {
+                if t.editor_at(at).is_none()
+                    && t.group_dock(at) == crate::app::terminal::Dock::Other
+                {
+                    !t.group_shown(at)
+                } else {
+                    !open
+                }
+            })
+            .flat_map(|at| t.group_tabs(at))
+            .filter_map(|tab| tab.unseen);
+        if let Some(failed) = unseen.reduce(|a, b| a || b) {
             let dot = if failed { p.error } else { p.accent };
             let at = Rect::new(pill.right() - 7.0, pill.y + 2.0, 5.0, 5.0);
             frame.rect_clipped(at, 2.5, dot.alpha(opacity), bar);

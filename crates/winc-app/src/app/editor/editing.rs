@@ -76,6 +76,8 @@ impl App {
         self.panels.sidebar.motion.is_some()
             || self.terminal.primary.motion.is_some()
             || self.terminal.primary.grow.is_some()
+            || self.terminal.other.motion.is_some()
+            || self.terminal.other.grow.is_some()
             || matches!(
                 self.pointer.drag,
                 Drag::Splitter { .. }

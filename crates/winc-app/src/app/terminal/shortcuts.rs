@@ -15,8 +15,10 @@ impl App {
             self.activate_terminal_tab(index);
             self.focus = Focus::Terminal;
             self.terminal.strip.revealed = None;
-            if !self.terminal.primary.open {
-                self.set_terminal_open(true);
+            let dock = self.terminal.group_dock(self.terminal.group_at);
+            if !self.terminal.dock_visible(dock) {
+                self.reveal_terminal_dock(dock);
+                self.set_dock_open(dock, true);
                 self.relayout();
             }
             self.reset_blink();
@@ -151,6 +153,8 @@ fn terminal_reserved(action: Action) -> bool {
         action,
         Action::ToggleTerminal
             | Action::ToggleTerminalPanel
+            | Action::ToggleOtherTerminalPanel
+            | Action::MoveTerminalToOtherDock
             | Action::NewTerminal
             | Action::NewEditorTerminal
             | Action::CloseTerminal

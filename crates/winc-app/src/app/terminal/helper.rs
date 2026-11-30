@@ -6,7 +6,7 @@ use crate::app::NoticeKind;
 impl App {
     /// 竖向终端列表的区域，包含新建入口和终端条目；分栏时是正在用的一栏的。
     pub(crate) fn terminal_tab_list(&self) -> Option<Rect> {
-        self.terminal_tab_list_in(self.terminal_group_card_in(self.layout.terminal))
+        self.terminal_tab_list_in(self.terminal_group_card_in(self.active_terminal_dock_card()))
     }
 
     /// 一栏在 `card` 时竖向终端列表的区域。
@@ -45,7 +45,7 @@ impl App {
 
     /// 终端内容使用的面板范围，含顶部工具栏的高度，扣除竖向标签列表。
     pub(crate) fn terminal_content_card(&self) -> Rect {
-        self.terminal_content_card_in(self.layout.terminal)
+        self.terminal_content_card_in(self.active_terminal_dock_card())
     }
 
     /// 面板在 `card` 时终端内容使用的范围（见 [`Self::terminal_content_card`]）。
@@ -54,13 +54,13 @@ impl App {
         let Some(tab) = self.terminal.tab().filter(|t| t.pane_count() > 1) else {
             return card;
         };
-        let cards = super::split::pane_cards(card, &tab.pane_shares(), self.terminal_right());
+        let cards = super::split::pane_cards(card, &tab.pane_shares(), self.terminal_group_right());
         cards.get(tab.pane_at()).copied().unwrap_or(card)
     }
 
     /// 面板中除去竖排标签列表的部分，拆分前的整块。
     pub(crate) fn terminal_whole_card(&self) -> Rect {
-        self.terminal_whole_card_in(self.layout.terminal)
+        self.terminal_whole_card_in(self.active_terminal_dock_card())
     }
 
     /// 面板在 `card` 时正在用的一栏中除去竖排标签列表的部分。
@@ -529,7 +529,11 @@ impl App {
         if self.terminal.error.is_none() && waiting {
             self.blur_terminal_tab();
         }
-        // 只有新建标签时才用到；每次重绘都会运行到这里，不必每次都读取配置和拼接路径。
+        let geometry = if waiting {
+            self.terminal_spawn_geometry()
+        } else {
+            Vec::new()
+        };
         // 待建标签的目录中有尚未询问过的 Python 环境时先询问，回答之后再建。
         let python = (!self.terminal.want.is_empty() && self.terminal_awaited_host().is_none())
             .then(|| self.python_choices())
@@ -589,7 +593,12 @@ impl App {
                     None => Integration::Off,
                 };
                 let shell = chosen.as_deref().or(shell.as_deref());
-                // 在编辑区新建的终端按它将要所在的窗格的大小启动，shell 的第一屏不必重排。
+                let group = columns.get(i).copied().unwrap_or(t.group_at);
+                let (size, slack) = geometry
+                    .get(group)
+                    .copied()
+                    .flatten()
+                    .unwrap_or((size, slack));
                 let size = editors
                     .get(i)
                     .copied()
@@ -668,6 +677,12 @@ impl App {
         }
         let mut replaced = Vec::new();
         if t.error.is_none() {
+            let group = t.last_dock_group(Dock::Primary).unwrap_or(0);
+            let (size, slack) = geometry
+                .get(group)
+                .copied()
+                .flatten()
+                .unwrap_or((size, slack));
             for start in std::mem::take(&mut t.run_queue) {
                 t.next_id = t.next_id.wrapping_add(1);
                 let id = t.next_id;
@@ -687,7 +702,7 @@ impl App {
                 tab.slack = slack;
                 tab.name.clone_from(&start.config.name);
                 tab.run = Some(start.config);
-                t.place_tab(t.panel_at, tab, None);
+                t.place_tab(group, tab, None);
                 t.focus_sent = false;
                 replaced.extend(start.replaces.map(|old| (id, old)));
             }
@@ -1078,14 +1093,11 @@ impl App {
                     if gone && (t.active > index || t.active >= t.tabs.len()) {
                         t.active = t.active.saturating_sub(1);
                     }
-                    // 别的栏还有标签时只去掉空了的这一栏。
-                    if t.tab_count() == 0 {
-                        self.set_terminal_open(false);
+                    self.tidy_terminal_groups();
+                    if self.terminal.tab_count() == 0 {
                         self.focus = Focus::Editor;
-                        self.relayout();
-                    } else {
-                        self.tidy_terminal_groups();
                     }
+                    self.relayout();
                 }
                 self.notify(NoticeKind::Error, message);
             }

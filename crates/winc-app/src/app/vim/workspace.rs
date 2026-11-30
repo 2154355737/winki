@@ -212,6 +212,8 @@ impl App {
 
     /// 把焦点移到侧栏、编辑区或终端。
     pub(super) fn vim_focus(&mut self, focusing: Focusing) {
+        use crate::app::terminal::Dock;
+
         let editor = self.editor.active.is_some();
         let to_editor = |app: &mut App| {
             if editor {
@@ -229,9 +231,16 @@ impl App {
                 self.run_action(Action::ToggleTerminal);
             }
             Focusing::Down => {}
-            // 依次轮换：侧栏、编辑区、已打开的终端。
-            Focusing::Next if in_editor && self.terminal.primary.open => {
+            // 依次轮换：侧栏、编辑区、可见的默认面板和另一侧面板。
+            Focusing::Next if in_editor && self.terminal.dock_visible(Dock::Primary) => {
                 self.run_action(Action::ToggleTerminal);
+            }
+            Focusing::Next
+                if self.terminal.dock_visible(Dock::Other)
+                    && (in_editor
+                        || (in_terminal && self.terminal_action_dock() == Dock::Primary)) =>
+            {
+                self.focus_terminal_dock(Dock::Other);
             }
             Focusing::Next if in_editor || in_terminal => {
                 self.run_action(Action::FocusSidebar);

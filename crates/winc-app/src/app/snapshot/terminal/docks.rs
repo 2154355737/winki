@@ -1,0 +1,299 @@
+//! 两侧终端面板的移动、布局、焦点及现场恢复。
+
+use super::*;
+use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+use crate::app::terminal::{Dock, HeaderHit};
+use crate::keymap::Action;
+use winc_pty::protocol::ToHelper;
+
+/// 在默认位置和另一侧各显示一个带名称的仿真终端。
+pub(super) fn two_docks(app: &mut App) {
+    show_terminal(app, "$ cargo run\r\nListening on 127.0.0.1:3000\r\n");
+    add_tab(app, "sh", "$ assistant\r\nReady for input\r\n> ");
+    app.terminal.tabs[0].name = "Dev server".into();
+    app.terminal.tabs[1].name = "Assistant".into();
+    app.move_terminal_to_other_dock();
+    paint(app);
+}
+
+/// 在指定的逻辑坐标处单击鼠标左键。
+fn click_at(app: &mut App, x: f32, y: f32) {
+    app.pointer.last_click = None;
+    app.on_mouse_move(x, y);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+}
+
+/// 返回当前终端栏所属的停靠面板。
+fn active_dock(app: &App) -> Dock {
+    app.terminal.group_dock(app.terminal.group_at)
+}
+
+/// 从两种右键菜单移动同一标签，核对会话编号和辅助进程收到的消息。
+#[test]
+fn terminal_tab_and_body_menus_move_the_same_live_tab_between_docks() {
+    let dir = sample_folder("terminal-docks-menu");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    show_terminal(&mut app, "$ ");
+    add_tab(&mut app, "sh", "keep\r\n");
+    let log = app.attach_recording_helper(&dir);
+    paint(&mut app);
+    let tab = app
+        .hits
+        .terminal
+        .iter()
+        .find(|(_, hit)| *hit == HeaderHit::Tab(0))
+        .unwrap()
+        .0;
+    for (x, y, right) in [(tab.x + 8.0, tab.y + tab.h / 2.0, true), (0.0, 0.0, false)] {
+        let (x, y) = if right {
+            (x, y)
+        } else {
+            let grid = app.terminal_grid();
+            (grid.x + 12.0, grid.y + 12.0)
+        };
+        app.on_mouse_move(x, y);
+        app.on_mouse_down(MouseButton::Right);
+        app.on_mouse_up(MouseButton::Right);
+        let command = MenuCommand::MoveTerminalToDock(right);
+        assert!(
+            app.overlays
+                .context_menu
+                .as_ref()
+                .unwrap()
+                .entries
+                .contains(&MenuEntry::Item(command, true))
+        );
+        app.run_menu_command(command);
+        paint(&mut app);
+        assert_eq!(app.terminal.tab().unwrap().id, 1);
+        assert_eq!(
+            active_dock(&app),
+            if right { Dock::Other } else { Dock::Primary }
+        );
+    }
+    assert!(!app.terminal.other.open);
+    assert_eq!(app.terminal.tabs.len(), 2);
+    assert!(
+        app.sent_to_helper(&log)
+            .iter()
+            .all(|message| !matches!(message, ToHelper::Spawn { .. } | ToHelper::Close { .. }))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 两侧面板各占独立的区域，拖动一侧的分隔条只改变该侧的停靠尺寸。
+#[test]
+fn terminal_docks_share_the_window_and_resize_independently() {
+    let mut app = blank_app(false);
+    two_docks(&mut app);
+    app.terminal.height = 0.0;
+    app.relayout();
+    let (bottom, right) = (app.layout.terminal, app.layout.other_terminal);
+    assert_eq!(bottom.h, terminal::DEFAULT_HEIGHT);
+    assert!(bottom.w > 0.0 && bottom.h > 0.0 && right.w > 0.0 && right.h > 0.0);
+    assert!(right.x > bottom.right());
+    assert!(right.y < app.layout.editor.y);
+    assert_eq!(right.bottom(), bottom.bottom());
+    assert!(bottom.y > app.layout.editor.bottom());
+
+    let gap = app.layout.other_terminal_divider;
+    let (x, y) = (gap.x + gap.w / 2.0, gap.y + gap.h / 2.0);
+    app.on_mouse_move(x, y);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(x + 38.0, y);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.layout.other_terminal.w, right.w - 38.0);
+    assert_eq!(app.layout.terminal.h, bottom.h);
+
+    let gap = app.layout.terminal_divider;
+    let (x, y) = (gap.x + gap.w / 2.0, gap.y + gap.h / 2.0);
+    app.on_mouse_move(x, y);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(x, y - 32.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.layout.terminal.h, bottom.h + 32.0);
+    assert_eq!(app.layout.other_terminal.w, right.w - 38.0);
+
+    let gap = app.layout.terminal_divider;
+    let y = gap.y + gap.h / 2.0;
+    app.on_mouse_move(x, y);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(x, y + app.layout.terminal.h);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.layout.terminal.h, terminal::MIN_HEIGHT);
+}
+
+/// 关闭另一侧面板的最后一个标签时保留默认面板。
+#[test]
+fn closing_the_last_secondary_terminal_keeps_the_default_dock_open() {
+    let mut app = blank_app(false);
+    two_docks(&mut app);
+    app.close_terminal_tab(0);
+    assert!(!app.terminal.other.open);
+    assert_eq!(app.layout.other_terminal, Rect::default());
+    assert!(app.terminal.primary.open);
+    assert_eq!(app.terminal.tab().unwrap().id, 1);
+}
+
+/// 最大化和收起分别作用于目标面板，并检查恢复后的焦点和标签。
+#[test]
+fn terminal_focus_maximise_and_collapse_belong_to_the_selected_dock() {
+    let mut app = blank_app(false);
+    two_docks(&mut app);
+    for dock in Dock::ALL {
+        let card = app.terminal_dock_card(dock);
+        click_at(&mut app, card.x + 30.0, card.y + card.h / 2.0);
+        assert_eq!(app.focus, Focus::Terminal);
+        assert_eq!(active_dock(&app), dock);
+        app.run_action(Action::MaximizeTerminal);
+        assert!(app.terminal.dock(dock).maximized);
+        assert!(!app.terminal.dock(dock.opposite()).maximized);
+        assert_eq!(app.terminal_dock_card(dock), app.layout.column);
+        assert_eq!(app.terminal_dock_card(dock.opposite()), Rect::default());
+        app.run_action(Action::MaximizeTerminal);
+        assert!(app.terminal_dock_card(dock.opposite()).w > 0.0);
+        paint(&mut app);
+    }
+    let hide = app
+        .hits
+        .terminal
+        .iter()
+        .find(|(_, hit)| *hit == HeaderHit::Hide)
+        .unwrap()
+        .0;
+    click_at(&mut app, hide.x + hide.w / 2.0, hide.y + hide.h / 2.0);
+    assert_eq!(app.focus, Focus::Editor);
+    assert!(!app.terminal.other.open && app.terminal.primary.open);
+    assert!(app.run_action(Action::ToggleOtherTerminalPanel));
+    assert_eq!(active_dock(&app), Dock::Other);
+    assert_eq!(app.focus, Focus::Terminal);
+    assert_eq!(app.terminal.tab().unwrap().id, 2);
+    assert!(app.run_action(Action::ToggleTerminalPanel));
+    assert!(!app.terminal.primary.open && app.terminal.other.open);
+    assert_eq!(app.focus, Focus::Terminal);
+}
+
+/// 更换默认位置时移动单个面板，或交换两个面板的位置。
+#[test]
+fn terminal_position_swaps_two_docks_and_still_moves_a_single_dock() {
+    let mut app = blank_app(false);
+    show_terminal(&mut app, "$ ");
+    assert!(app.layout.terminal.y > app.layout.editor.y);
+    assert_eq!(app.layout.other_terminal, Rect::default());
+    assert!(
+        app.terminal_session_with_tabs(&[])
+            .unwrap()
+            .groups
+            .is_empty()
+    );
+    app.set_terminal_position(true);
+    assert!(app.layout.terminal.x > app.layout.editor.right());
+    assert_eq!(app.layout.other_terminal, Rect::default());
+    add_tab(&mut app, "sh", "$ ");
+    app.move_terminal_to_other_dock();
+    let (right, bottom) = (app.layout.terminal, app.layout.other_terminal);
+    app.set_terminal_position(false);
+    assert_eq!(app.layout.terminal, bottom);
+    assert_eq!(app.layout.other_terminal, right);
+    assert_eq!(app.terminal.tab().unwrap().id, 2);
+    assert_eq!(active_dock(&app), Dock::Other);
+}
+
+/// 新建命令使用默认面板，面板上的新建按钮使用所在面板。
+#[test]
+fn terminal_new_command_uses_the_default_dock_and_the_plus_button_stays_local() {
+    let dir = sample_folder("terminal-docks-new");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    show_terminal(&mut app, "$ ");
+    add_tab(&mut app, "sh", "$ ");
+    app.attach_recording_helper(&dir);
+    app.move_terminal_to_other_dock();
+    paint(&mut app);
+    let new = app
+        .hits
+        .terminal
+        .iter()
+        .find(|(_, hit)| *hit == HeaderHit::New)
+        .unwrap()
+        .0;
+    click_at(&mut app, new.x + new.w / 2.0, new.y + new.h / 2.0);
+    assert_eq!(active_dock(&app), Dock::Other);
+    assert_eq!(app.terminal.tabs.len(), 2);
+    assert!(app.run_action(Action::NewTerminal));
+    assert_eq!(active_dock(&app), Dock::Primary);
+    assert_eq!(app.terminal.tabs.len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 打开未获焦点的面板时，仅清除其前台标签的未读点。
+#[test]
+fn opening_an_unfocused_terminal_dock_clears_only_its_foreground_unseen_dot() {
+    let mut app = blank_app(false);
+    two_docks(&mut app);
+    for dock in Dock::ALL {
+        app.focus_terminal_dock(dock.opposite());
+        app.set_dock_open(dock, false);
+        let group = app.terminal.dock_groups(dock).next().unwrap();
+        let background_id = 3 + u16::from(dock == Dock::Other);
+        app.with_terminal_group(group, |app| {
+            app.terminal.tab_mut().unwrap().unseen = Some(true);
+            let background = TermTab::new(background_id, app.terminal_size());
+            app.terminal.tabs.push(background);
+            app.terminal.tabs[1].unseen = Some(false);
+        });
+        app.set_dock_open(dock, true);
+        assert_eq!(active_dock(&app), dock.opposite());
+        assert_eq!(app.terminal.group_tabs(group)[0].unseen, None);
+        assert_eq!(app.terminal.group_tabs(group)[1].unseen, Some(false));
+    }
+}
+
+/// 在默认面板换位置的过程中打开另一侧面板，两个面板分别就位。
+#[test]
+fn opening_the_secondary_terminal_finishes_the_default_docks_move() {
+    let mut app = blank_app(false);
+    show_terminal(&mut app, "$ ");
+    add_tab(&mut app, "sh", "$ ");
+    app.terminal.frozen = Some(std::time::Duration::ZERO);
+    app.set_terminal_position(true);
+    assert_eq!(app.dock_shown(Dock::Primary), (1.0, false));
+
+    app.move_terminal_to_other_dock();
+    assert!(app.terminal.primary.motion.is_none());
+    assert_eq!(app.dock_shown(Dock::Primary), (1.0, true));
+    assert!(!app.dock_shown(Dock::Other).1);
+}
+
+/// 最大化一侧面板后，仅向可见面板的前台终端发送帧额度。
+#[test]
+fn hidden_terminal_docks_do_not_receive_frame_credit() {
+    let dir = sample_folder("terminal-docks-credit");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    two_docks(&mut app);
+    let log = app.attach_recording_helper(&dir);
+    for dock in Dock::ALL {
+        let hidden = dock.opposite();
+        app.set_terminal_maximized(dock, true);
+        for at in 0..app.terminal.group_count() {
+            app.with_terminal_group(at, |app| {
+                app.terminal.tab_mut().unwrap().credit_due = true;
+            });
+        }
+        let hidden_group = app.terminal.dock_groups(hidden).next().unwrap();
+        let hidden_id = app.terminal.group_tabs(hidden_group)[0].id;
+        let before = app.sent_to_helper(&log).len();
+        app.after_terminal_frame();
+        let messages = app.sent_to_helper(&log);
+        let credits: Vec<_> = messages[before..]
+            .iter()
+            .filter_map(|message| match message {
+                ToHelper::Credit { tab } => Some(*tab),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(credits.len(), 1);
+        assert_ne!(credits[0], hidden_id);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

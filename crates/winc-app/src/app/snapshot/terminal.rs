@@ -3,6 +3,7 @@
 
 mod blocks;
 mod cursor;
+mod docks;
 mod editor;
 mod find;
 mod groups;
@@ -251,7 +252,10 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     let gap = app.layout.terminal_divider;
     let (x, y) = (gap.x + 200.0, gap.y + gap.h / 2.0);
     app.on_mouse_move(x, y);
-    assert_eq!(app.pointer.hover, Hover::TerminalDivider);
+    assert_eq!(
+        app.pointer.hover,
+        Hover::TerminalDivider(terminal::Dock::Primary)
+    );
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x, y - 50.0);
     app.on_mouse_up(MouseButton::Left);

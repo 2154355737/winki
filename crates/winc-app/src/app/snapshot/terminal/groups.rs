@@ -110,7 +110,7 @@ fn moving_a_tab_to_a_new_group_keeps_the_terminal() {
     paint(&mut app);
     assert_eq!(tab_ids(&app), [vec![2], vec![1]]);
     assert_eq!(app.terminal.group_at, 1);
-    let cards = app.terminal_group_cards_in(app.layout.terminal);
+    let cards = app.terminal_group_cards();
     assert!(cards[1].x > cards[0].right(), "{cards:?}");
 
     // 两栏各有自己的标签；收起面板等按钮只在最后一栏，拆分每栏都有。
@@ -154,7 +154,7 @@ fn moving_a_tab_to_a_new_group_keeps_the_terminal() {
 #[test]
 fn tabs_dragged_out_of_the_strip_split_or_join_groups() {
     let (mut app, dir, _log) = grouped("terminal-groups-drag");
-    let card = app.terminal_group_cards_in(app.layout.terminal)[0];
+    let card = app.terminal_group_cards()[0];
     let body = |card: Rect, r: f32| (card.x + card.w * r, card.y + card.h * 0.6);
     // 贴着一栏左边或右边的一处（离边 16 逻辑像素，在拆分的一条之内）。
     let edge = |card: Rect, right: bool| {
@@ -172,7 +172,7 @@ fn tabs_dragged_out_of_the_strip_split_or_join_groups() {
     assert_eq!(app.terminal.group_at, 1);
 
     // 第一栏唯一的标签拖到它自己的左边：不变。
-    let cards = app.terminal_group_cards_in(app.layout.terminal);
+    let cards = app.terminal_group_cards();
     drag_tab(&mut app, 0, 0, edge(cards[0], false));
     assert_eq!(tab_ids(&app), [vec![1], vec![2]]);
 
@@ -185,7 +185,7 @@ fn tabs_dragged_out_of_the_strip_split_or_join_groups() {
     // 再拆开，然后拖到另一栏中部：放进那一栏的最后。
     drag_tab(&mut app, 0, 0, edge(card, true));
     assert_eq!(tab_ids(&app), [vec![1], vec![2]]);
-    let cards = app.terminal_group_cards_in(app.layout.terminal);
+    let cards = app.terminal_group_cards();
     drag_tab(&mut app, 1, 0, body(cards[0], 0.5));
     assert_eq!(tab_ids(&app), [vec![1, 2]]);
     assert!(!app.terminal_tab_dragged_out());
@@ -205,7 +205,7 @@ fn the_group_divider_resizes_groups() {
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(card.x + card.w * 0.7, y);
     app.on_mouse_up(MouseButton::Left);
-    let first = app.terminal_group_cards_in(card)[0];
+    let first = app.terminal_group_cards()[0];
     assert!((first.w - card.w * 0.7).abs() <= 1.0, "{first:?}");
     // 按住分隔线不改用哪一栏。
     assert_eq!(app.terminal.group_at, 1);
@@ -215,8 +215,8 @@ fn the_group_divider_resizes_groups() {
     app.pointer.last_click = None;
     click(&mut app, at);
     click(&mut app, at);
-    let shares = app.terminal.panel_shares();
-    assert!((shares[0] - shares[1]).abs() < 1e-3, "{shares:?}");
+    let shares = &app.terminal.groups;
+    assert!((shares[0].share - shares[1].share).abs() < 1e-3);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -282,7 +282,7 @@ fn shoot_terminal_groups() {
 
         // 按住第一栏的第一个标签，拖到第二栏的末端：标出要拆出的那一半。
         let tab = group_hit(&app, 0, HeaderHit::Tab(0)).unwrap();
-        let card = app.terminal_group_cards_in(app.layout.terminal)[1];
+        let card = app.terminal_group_cards()[1];
         app.on_mouse_move(tab.x + 10.0, tab.y + tab.h / 2.0);
         app.on_mouse_down(MouseButton::Left);
         app.on_mouse_move(tab.x + 10.0, tab.y + 60.0);
@@ -324,7 +324,7 @@ fn the_next_pane_continues_into_the_next_group() {
 fn losing_focus_cancels_a_tab_drag() {
     let (mut app, dir, _log) = grouped("terminal-groups-cancel");
     let tab = group_hit(&app, 0, HeaderHit::Tab(1)).unwrap();
-    let card = app.terminal_group_cards_in(app.layout.terminal)[0];
+    let card = app.terminal_group_cards()[0];
     app.on_mouse_move(tab.x + 10.0, tab.y + tab.h / 2.0);
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(card.right() - 20.0, card.bottom() - 20.0);
@@ -333,5 +333,26 @@ fn losing_focus_cancels_a_tab_drag() {
     assert!(!app.terminal_tab_dragged_out());
     app.on_mouse_up(MouseButton::Left);
     assert_eq!(tab_ids(&app), [vec![1, 2]]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 拖到另一侧面板时保留终端会话，并收起移空的面板。
+#[test]
+fn dragging_a_terminal_tab_to_the_other_dock_keeps_its_session() {
+    use crate::app::terminal::Dock;
+
+    let (mut app, dir, _log) = grouped("terminal-groups-cross-dock");
+    app.move_terminal_to_other_dock();
+    paint(&mut app);
+    let bottom = app.terminal_dock_card(Dock::Primary);
+    drag_tab(
+        &mut app,
+        1,
+        0,
+        (bottom.x + bottom.w / 2.0, bottom.y + bottom.h / 2.0),
+    );
+    assert_eq!(tab_ids(&app), [vec![1, 2]]);
+    assert!(app.terminal.primary.open);
+    assert!(!app.terminal.other.open);
     let _ = std::fs::remove_dir_all(&dir);
 }

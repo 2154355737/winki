@@ -119,7 +119,7 @@ fn files_dropped_on_the_terminal_are_typed_not_opened() {
     app.focus = Focus::Editor;
     let tabs = app.editor.documents.len();
     let at = cell_center(&app, 0, 4);
-    assert_eq!(app.drop_zone(at.0, at.1), DropZone::Terminal);
+    assert_eq!(app.drop_zone(at.0, at.1), DropZone::Terminal(0));
     app.drop_file_at(&dir.join("a.txt"), at.0, at.1);
     assert_eq!(app.editor.documents.len(), tabs, "没有打开文件");
     assert_eq!(app.focus, Focus::Terminal);

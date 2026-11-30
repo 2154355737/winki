@@ -178,7 +178,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     app.draw_pane_motion(frame);
     draw_tab_drop(app, frame);
     // 最大化、还原途中面板盖在编辑区上面：编辑区的圆角先修整好，面板再画在上面。
-    let covered = app.terminal.primary.grow.is_some();
+    let covered = app.terminal.primary.grow.is_some() || app.terminal.other.grow.is_some();
     if covered {
         round_editor_corners(app, frame);
     }
@@ -329,8 +329,10 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
     if editor {
         round_editor_corners(app, frame);
     }
-    if l.terminal.h > 0.0 {
-        frame.round_surface_corners(l.terminal, RADIUS_ISLAND, p.frame_bg);
+    for card in [l.terminal, l.other_terminal] {
+        if card.h > 0.0 && card.w > 0.0 {
+            frame.round_surface_corners(card, RADIUS_ISLAND, p.frame_bg);
+        }
     }
     if l.git_panel.h > 0.0 {
         frame.round_surface_corners(l.git_panel, RADIUS_ISLAND, p.frame_bg);
@@ -346,9 +348,8 @@ fn round_editor_corners(app: &App, frame: &mut Frame<'_>) {
 ///
 /// 底色与文件树中放置目标的颜色相同；拖到文件树上时由文件树标出目标目录。
 fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
-    let l = &app.layout;
     let area = match app.file_hover() {
-        Some(DropZone::Terminal) => l.terminal,
+        Some(DropZone::Terminal(group)) => app.terminal_dock_card(app.terminal.group_dock(*group)),
         Some(DropZone::Open(Some(drop))) => {
             let Some(area) = app.drop_area(drop.pane, drop.edge) else {
                 return;

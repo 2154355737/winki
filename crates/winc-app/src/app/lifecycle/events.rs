@@ -378,7 +378,10 @@ impl ApplicationHandler<UserEvent> for App {
                     modifiers.lalt_state() == pressed,
                     modifiers.ralt_state() == pressed,
                 );
-                if self.terminal.primary.open || self.terminal_in_editor() {
+                if self.terminal.primary.open
+                    || self.terminal.other.open
+                    || self.terminal_in_editor()
+                {
                     self.update_terminal_link();
                 }
                 self.update_text_link();

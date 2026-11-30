@@ -429,8 +429,15 @@ impl App {
     pub(in crate::app) fn dock_search_results(&mut self) {
         self.close_search_dialog();
         // 「搜索」标签在第一栏的标签栏上。
-        let group = self.ensure_terminal_panel_group();
-        self.focus_terminal_group(group);
+        self.reveal_terminal_dock(crate::app::terminal::Dock::Primary);
+        self.ensure_terminal_panel_group();
+        let group = self
+            .terminal
+            .dock_groups(crate::app::terminal::Dock::Primary)
+            .next();
+        if let Some(group) = group {
+            self.focus_terminal_group(group);
+        }
         let d = &mut self.search_dialog;
         d.docked = true;
         d.in_panel = true;
@@ -449,8 +456,15 @@ impl App {
 
     /// 在底部面板中显示「搜索」标签，焦点放进结果列表。
     pub(in crate::app) fn show_docked_search(&mut self) {
-        let group = self.ensure_terminal_panel_group();
-        self.focus_terminal_group(group);
+        self.reveal_terminal_dock(crate::app::terminal::Dock::Primary);
+        self.ensure_terminal_panel_group();
+        let group = self
+            .terminal
+            .dock_groups(crate::app::terminal::Dock::Primary)
+            .next();
+        if let Some(group) = group {
+            self.focus_terminal_group(group);
+        }
         self.search_dialog.in_panel = true;
         self.focus = Focus::SearchDock;
         self.request_redraw();
@@ -464,7 +478,10 @@ impl App {
         if self.focus_in_docked_search() {
             self.focus = Focus::Editor;
         }
-        if self.terminal.panel_tab_count() == 0 && self.terminal.want.is_empty() {
+        if !self
+            .terminal
+            .dock_has_tabs(crate::app::terminal::Dock::Primary)
+        {
             self.set_terminal_open(false);
         }
         self.relayout();
@@ -474,7 +491,11 @@ impl App {
     /// 底部面板正在显示「搜索」标签。
     pub(crate) fn docked_search_shown(&self) -> bool {
         let d = &self.search_dialog;
-        d.docked && d.in_panel && self.terminal.primary.open
+        d.docked
+            && d.in_panel
+            && self
+                .terminal
+                .dock_visible(crate::app::terminal::Dock::Primary)
     }
 
     /// 返回底部面板「搜索」标签中各部件的位置；没有显示时返回 `None`。

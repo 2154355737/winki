@@ -211,10 +211,7 @@ impl App {
     /// 保证有停靠栏，返回上一次使用的栏；只有编辑器终端时新加一个空的面板栏。
     pub(in crate::app) fn ensure_terminal_panel_group(&mut self) -> usize {
         let t = &mut self.terminal;
-        let at = t
-            .panel_groups()
-            .find(|&at| at == t.panel_at)
-            .or_else(|| t.panel_groups().next());
+        let at = t.last_dock_group(Dock::Primary);
         if let Some(at) = at {
             return at;
         }
@@ -305,9 +302,6 @@ impl App {
         });
         self.place_terminal_editor_document(document, drop);
         self.tidy_terminal_groups();
-        if self.terminal.panel_tab_count() == 0 && self.terminal.want.is_empty() {
-            self.set_terminal_open(false);
-        }
         self.activate_editor_terminal();
         self.relayout();
         self.remember_session();
@@ -370,15 +364,17 @@ impl App {
         self.detach_terminal_editor_document(document);
         let (to, slot) = match drop {
             GroupDrop::Into { group, at } => (group, at),
-            GroupDrop::New(at) => {
-                self.terminal.insert_group(at);
+            GroupDrop::New(at, dock) => {
+                self.terminal.insert_group(at, dock);
                 (at.min(self.terminal.groups.len() - 1), None)
             }
         };
         self.terminal.place_tab(to, tab, slot);
         self.rotate_terminal_group(to);
         self.tidy_terminal_groups();
-        self.set_terminal_open(true);
+        let dock = self.terminal.group_dock(self.terminal.group_at);
+        self.reveal_terminal_dock(dock);
+        self.set_dock_open(dock, true);
         self.terminal.drag_opened = false;
         self.focus = Focus::Terminal;
         self.terminal_activated();
@@ -530,7 +526,9 @@ impl App {
 
     /// 未把终端放回临时展开的空面板时恢复原来的收起状态。
     pub(in crate::app) fn finish_terminal_drag_panel(&mut self) {
-        if std::mem::take(&mut self.terminal.drag_opened) && self.terminal.panel_tab_count() == 0 {
+        if std::mem::take(&mut self.terminal.drag_opened)
+            && !self.terminal.dock_has_tabs(Dock::Primary)
+        {
             self.set_terminal_open(false);
             self.terminal.primary.motion = None;
             self.relayout();

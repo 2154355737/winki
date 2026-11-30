@@ -634,8 +634,12 @@ impl App {
                 MenuEntry::Item(MenuCommand::RenameTerminal, true),
                 MenuEntry::Item(MenuCommand::SplitTerminal, self.terminal_splittable(*id)),
                 MenuEntry::Item(
-                    move_group_command(self.terminal_right()),
+                    move_group_command(self.terminal_group_right()),
                     self.terminal_movable_to_group(),
+                ),
+                MenuEntry::Item(
+                    MenuCommand::MoveTerminalToDock(!self.terminal_group_right()),
+                    true,
                 ),
                 MenuEntry::Item(MenuCommand::MoveTerminalToEditor, true),
                 MenuEntry::Separator,
@@ -654,7 +658,10 @@ impl App {
                     let b = tab.blocks.iter().find(|b| b.id == id)?;
                     Some((!b.text.is_empty(), self.terminal_can_rerun(id)))
                 });
-                let group = (self.terminal_right(), self.terminal_movable_to_group());
+                let group = (
+                    self.terminal_group_right(),
+                    self.terminal_movable_to_group(),
+                );
                 let mut menu =
                     terminal_menu(tab.selection_range().is_some(), running, block, group);
                 if self.terminal.editor_at(self.terminal.group_at).is_some() {
@@ -675,6 +682,13 @@ impl App {
                             *entry = MenuEntry::Item(MenuCommand::MoveTerminalToPanel, true);
                         }
                     }
+                } else if let Some(at) = menu.iter().position(|entry| {
+                    matches!(entry, MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _))
+                }) {
+                    menu.insert(
+                        at,
+                        MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
+                    );
                 }
                 menu
             }
@@ -1223,7 +1237,7 @@ impl App {
             return self.state.commit_reformat;
         }
         if command == MenuCommand::TerminalMaximize {
-            return self.terminal.primary.maximized;
+            return self.terminal.dock(self.terminal_action_dock()).maximized;
         }
         if command == MenuCommand::MarkdownLineNumbers {
             return self.markdown_line_numbers_on();
