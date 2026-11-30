@@ -95,6 +95,7 @@ menu-rename-group = Rename Project…
 menu-open-group = Open Project
 menu-save-project = Save Project…
 menu-close-project = Close Project
+menu-open-in-new-window = Open in New Window
 menu-open-in-terminal = Open in Terminal
 menu-run-in-terminal = Run in Terminal
 menu-close-tabs-right = Close Tabs to the Right

@@ -112,6 +112,7 @@ fn menus_depend_on_what_was_clicked() {
         .into_iter()
         .map(|(c, _)| c)
         .collect();
+    assert!(file.contains(&OpenInNewWindow));
     assert!(!file.contains(&FindInFolder) && file.contains(&Delete) && file.contains(&Copy));
     assert!(file.contains(&Cut) && !file.contains(&CopyImage));
     // 图片文件在「复制」之后有「复制图片」；目录即使名字像图片也没有。
@@ -122,6 +123,7 @@ fn menus_depend_on_what_was_clicked() {
     let at = image.iter().position(|c| *c == Copy).unwrap();
     assert_eq!(image.get(at + 1), Some(&CopyImage));
     let dir = commands(tree_menu(Some(EntryKind::Dir), false, false, true));
+    assert!(dir.contains(&(OpenInNewWindow, true)));
     assert!(!dir.iter().any(|(c, _)| *c == CopyImage));
     assert!(
         commands(tree_menu(Some(EntryKind::Dir), true, false, false))

@@ -85,6 +85,7 @@ menu-rename-group = 重命名项目…
 menu-open-group = 打开项目
 menu-save-project = 保存项目…
 menu-close-project = 关闭项目
+menu-open-in-new-window = 在新窗口中打开
 menu-open-in-terminal = 在终端中打开
 menu-run-in-terminal = 在终端中运行
 menu-close-tabs-right = 关闭右侧标签页

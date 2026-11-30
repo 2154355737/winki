@@ -170,6 +170,9 @@ pub fn tree_menu(
     use MenuEntry::{Item, Separator};
 
     let mut menu = vec![Item(NewFile, true), Item(NewFolder, true), Separator];
+    if kind.is_some() {
+        menu.push(Item(OpenInNewWindow, true));
+    }
     menu.push(Item(Reveal, true));
     menu.push(Item(OpenInTerminal, true));
     if kind != Some(EntryKind::File) {

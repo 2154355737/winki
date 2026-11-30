@@ -195,6 +195,8 @@ pub enum MenuCommand {
     OpenRecentInNewWindow(usize),
     /// 项目菜单：新建窗口。
     NewWindow,
+    /// 文件树菜单：在新窗口中打开所选目录或文件。
+    OpenInNewWindow,
     OpenFolder,
     /// 项目菜单：打开 WSL 发行版中的目录。
     OpenWslFolder(usize),
@@ -630,6 +632,7 @@ impl MenuCommand {
             MenuCommand::OpenGroup(_) => t!("menu-open-group"),
             MenuCommand::GroupFolder(..) => "",
             MenuCommand::Reveal | MenuCommand::LocationReveal => crate::system::reveal_label(),
+            MenuCommand::OpenInNewWindow => t!("menu-open-in-new-window"),
             MenuCommand::OpenInTerminal => t!("menu-open-in-terminal"),
             MenuCommand::RunScript => t!("menu-run-in-terminal"),
             MenuCommand::FindInFolder => t!("cmd-find-in-folder"),
