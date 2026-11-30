@@ -269,6 +269,7 @@ impl Action {
             GitUnstageAll => "Git: Unstage All Changes",
             GitStageFile => "Git: Stage Current File",
             GitFileHistory => "Git: Show File History",
+            GitCompareWithBranch => "Git: Compare with Branch…",
             GitSelectionHistory => "Git: Show History for Selection",
             GitBlame => "Git: Toggle Blame",
             ShowCommit => "Git: Commit",

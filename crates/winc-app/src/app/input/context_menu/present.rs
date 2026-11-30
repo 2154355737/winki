@@ -495,13 +495,15 @@ impl App {
                 {
                     menu.insert(at + 1, MenuEntry::Item(MenuCommand::RunScript, true));
                 }
-                // Git 模块开着、文件在仓库里：最后加「显示文件历史」，有更改的文件再加暂存与回滚。
+                // Git 模块开着、文件在仓库里：最后加「与分支比较」和「显示文件历史」，有更改的
+                // 文件再加暂存与回滚。
                 if let Some(path) = path.as_deref()
                     && kind == Some(EntryKind::File)
                     && self.in_repo(path)
                 {
                     menu.extend([
                         MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::CompareWithBranch, true),
                         MenuEntry::Item(MenuCommand::FileHistory, true),
                     ]);
                     menu.extend(self.git_change_items(path));
@@ -532,8 +534,17 @@ impl App {
                 if self.link_at_caret().is_some() {
                     menu.insert(0, MenuEntry::Item(MenuCommand::OpenLink, true));
                 }
-                // Git 模块开着、文件在仓库里：最后是所选代码的历史和「逐行追溯」开关。
+                // Git 模块开着、文件在仓库里：「比较」子菜单加上「与分支比较」，最后是所选代码的
+                // 历史和「逐行追溯」开关。
                 if doc.path.as_deref().is_some_and(|p| self.in_repo(p)) {
+                    let compare_title = t!("menu-compare");
+                    for entry in &mut menu {
+                        if let MenuEntry::Submenu(title, items) = entry
+                            && title == compare_title
+                        {
+                            items.push(MenuEntry::Item(MenuCommand::CompareWithBranch, true));
+                        }
+                    }
                     let history = Action::GitSelectionHistory;
                     menu.extend([
                         MenuEntry::Separator,
@@ -737,6 +748,7 @@ impl App {
                 if let Some(path) = path.filter(|p| self.in_repo(p)) {
                     menu.extend([
                         MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::CompareWithBranch, true),
                         MenuEntry::Item(MenuCommand::FileHistory, true),
                     ]);
                     menu.extend(self.git_change_items(path));

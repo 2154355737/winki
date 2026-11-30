@@ -35,6 +35,8 @@ pub enum GitAnchor {
     Status,
     /// Git 日志的分支筛选按钮下方。
     Log,
+    /// 与分支比较时居于窗口上方中央的分支或标签选择器。
+    Compare,
 }
 
 /// 选择面板里除了各行以外可以点的地方。
@@ -608,6 +610,15 @@ impl App {
             (self.overlays.picker.fold.as_ref())
                 .map_or(h, |fold| fold.clock.between(fold.before.height, h))
         };
+        if self.overlays.picker.anchor == GitAnchor::Compare {
+            let y = crate::theme::TOP_BAR_END + 16.0;
+            let room = (window.bottom() - 16.0 - y).max(chrome + PICKER_ROW);
+            let w = GIT_PICKER_WIDTH.1.min(most);
+            let h = height(chrome + list(room));
+            let x = (window.x + (window.w - w) / 2.0).max(8.0);
+            self.layout.picker = Rect::new(x, y, w, h);
+            return;
+        }
         if self.overlays.picker.anchor == GitAnchor::Status {
             // 从状态栏往上展开：底边贴着分支名的上沿，右边和它对齐，放不下时往左挪。
             let Some(&(item, _)) =
@@ -728,6 +739,11 @@ impl App {
         self.branch_picker_from(GitAnchor::Log)
     }
 
+    /// 是否为文件与分支比较的选择器：选中的分支或标签用于与当前文件比较，不切换分支。
+    pub(crate) fn picker_compares_branch(&self) -> bool {
+        self.branch_picker_from(GitAnchor::Compare)
+    }
+
     /// 返回选择面板底栏的高度（逻辑像素）：只有列出工作树时有底栏。
     pub(crate) fn git_picker_footer(&self) -> f32 {
         if self.picker_lists_worktrees() {
@@ -739,7 +755,7 @@ impl App {
 
     /// 搜索框下面有没有操作一段（拉取、推送、获取、新建分支、新建工作树）：列出分支时有。
     pub(crate) fn picker_has_actions(&self) -> bool {
-        self.picker_lists_branches() && !self.picker_filters_log()
+        self.picker_lists_branches() && !self.picker_filters_log() && !self.picker_compares_branch()
     }
 
     /// 拉取、推送、获取（`part`）对应的 Git 操作：按住 ⌥ 时拉取换成另一种方式（平时合并时是
@@ -818,6 +834,9 @@ impl App {
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
         self.overlays.picker.remote = None;
+        if anchor != GitAnchor::Compare {
+            self.overlays.picker.compare_file = None;
+        }
         self.overlays.picker.anchor = anchor;
         self.overlays.picker.open = true;
         self.overlays.picker.doc = self.editor.active().map(|d| d.id);
@@ -853,7 +872,7 @@ impl App {
         self.overlays.picker.selected = current
             .or_else(|| {
                 rows.iter()
-                    .position(|row| matches!(row, BranchRow::Branch { .. }))
+                    .position(|row| matches!(row, BranchRow::Branch { .. } | BranchRow::Tag(_)))
             })
             .or_else(|| (!rows.is_empty()).then_some(0))
             .unwrap_or(0);
@@ -931,6 +950,12 @@ impl App {
             toggled: &self.git.branch_folders,
             tags: &self.git.tags,
         });
+        if self.picker_compares_branch() {
+            return without_recent(rows)
+                .into_iter()
+                .filter(|r| !matches!(r, BranchRow::Create(_)))
+                .collect();
+        }
         if !self.picker_filters_log() {
             return rows;
         }
@@ -975,6 +1000,41 @@ impl App {
         let row = (self.overlays.picker.branch_rows.as_ref())
             .and_then(|rows| rows.get(self.overlays.picker.selected))
             .cloned();
+        // 文件与分支比较：选分支或标签后与目标文件比较，分组和目录仍然展开或收起。
+        if self.picker_compares_branch() {
+            let chosen = match &row {
+                Some(BranchRow::Branch { index, .. }) => self
+                    .git
+                    .branches
+                    .get(*index)
+                    .map(|b| (b.name.clone(), b.name.clone())),
+                Some(BranchRow::Tag(index)) => self
+                    .git
+                    .tags
+                    .get(*index)
+                    .map(|tag| (format!("refs/tags/{tag}"), tag.clone())),
+                _ => None,
+            };
+            if let Some((rev, label)) = chosen {
+                let target = self.overlays.picker.compare_file.take();
+                self.close_picker();
+                if let Some((root, path)) = target {
+                    self.compare_file_with_branch(root, path, rev, label);
+                }
+                return;
+            }
+            if matches!(
+                row,
+                Some(
+                    BranchRow::Create(_)
+                        | BranchRow::All
+                        | BranchRow::LocalAll
+                        | BranchRow::RemoteAll
+                )
+            ) {
+                return;
+            }
+        }
         // 日志的分支筛选：选分支、标签只看它的提交，选范围行按全部、仅本地或仅远程筛选，
         // 组、目录仍然展开或收起。
         if self.picker_filters_log() {
@@ -1112,7 +1172,7 @@ impl App {
             (BranchRow::Tags { open, .. }, _) if open != right => {
                 self.toggle_branch_folder(false, String::new());
             }
-            (BranchRow::Tag(index), true) => {
+            (BranchRow::Tag(index), true) if !self.picker_compares_branch() => {
                 self.open_branch_row_menu(MenuTarget::TagOps(index));
             }
             (
@@ -1121,7 +1181,7 @@ impl App {
                 },
                 _,
             ) if open != right => self.toggle_branch_folder(remote, path),
-            (BranchRow::Branch { index, .. }, true) => {
+            (BranchRow::Branch { index, .. }, true) if !self.picker_compares_branch() => {
                 self.open_branch_row_menu(MenuTarget::BranchOps(index));
             }
             (

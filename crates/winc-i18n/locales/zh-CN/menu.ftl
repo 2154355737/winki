@@ -96,6 +96,7 @@ menu-compare = 比较
 menu-compare-with-clipboard = 与剪贴板比较
 menu-compare-selection-with-clipboard = 所选内容与剪贴板比较
 menu-compare-with-saved = 与已保存的版本比较
+menu-compare-with-branch = 与分支比较…
 menu-download = 下载…
 menu-reveal-in-tree = 在文件树中显示
 menu-tree-collapse-all = 折叠所有目录

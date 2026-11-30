@@ -91,6 +91,8 @@ fn draw_search(app: &mut App, frame: &mut Frame<'_>, bar: Rect) {
         t!("git-worktree-picker-placeholder")
     } else if app.picker_lists_locations() {
         t!("git-location-picker-placeholder")
+    } else if app.picker_compares_branch() {
+        t!("git-compare-branch-picker-placeholder")
     } else if app.picker_filters_log() {
         t!("git-log-branch-picker-placeholder")
     } else {
@@ -643,7 +645,9 @@ fn draw_branch_rows(
                 let (icon, text) = line.columns(inner);
                 let mark = crate::icons::RefMark::Tag;
                 icons::ref_icon(frame, mark, (icon, line.cy), line.dim, line.clip);
-                let more = line.draw_more(app, frame, i, hits);
+                let more = (!app.picker_compares_branch())
+                    .then(|| line.draw_more(app, frame, i, hits))
+                    .flatten();
                 let name = app.git.tags.get(*index).map_or("", String::as_str);
                 let end = more.unwrap_or(line.right());
                 line.draw_name(app, frame, (text, end), name, line.text);
@@ -741,7 +745,9 @@ fn draw_branch_row(
         icons::ref_icon(frame, mark, (check, line.cy), line.dim, line.clip);
     }
     let mut right = line.right();
-    let more = line.draw_more(app, frame, i, hits);
+    let more = (!app.picker_compares_branch())
+        .then(|| line.draw_more(app, frame, i, hits))
+        .flatten();
     let held = branch
         .filter(|b| !b.remote)
         .and_then(|b| app.git.worktree_holding(local_name(b)))

@@ -232,6 +232,10 @@ git-log-details-children = { $count ->
    *[other] 子提交
 }
 git-log-local-diff-title = { $name } · { $rev } ↔ 本地
+git-compare-branch-picker-placeholder = 搜索要比较的分支或标签
+git-compare-branch-missing = 「{ $name }」在「{ $branch }」上不存在
+git-compare-branch-identical = 「{ $name }」与「{ $branch }」内容相同
+git-compare-branch-title = { $name } · { $branch } ↔ 本地
 git-patch-merge = Git 不为合并提交生成补丁
 git-log-copied-patch = 已复制提交 { $commit } 的补丁
 git-log-patch-failed = 无法生成补丁：{ $error }

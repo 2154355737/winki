@@ -249,6 +249,8 @@ pub enum MenuCommand {
     CompareSelectionWithClipboard,
     /// 编辑区菜单「比较」中的一项：把文档与磁盘上已保存的版本比较。
     CompareWithSaved,
+    /// 将文件与指定 Git 分支或标签中的版本比较。
+    CompareWithBranch,
     /// 设置中「添加语言…」菜单的一项，参数为语言在 `winc_syntax::languages()` 中的序号（从 0 起）。
     Language(usize),
     /// 设置中「排除的语言」菜单的一项：切换某种语言保存时是否跳过格式化和修复，
@@ -926,6 +928,7 @@ impl MenuCommand {
                 t!("menu-compare-selection-with-clipboard")
             }
             MenuCommand::CompareWithSaved => t!("menu-compare-with-saved"),
+            MenuCommand::CompareWithBranch => t!("menu-compare-with-branch"),
             MenuCommand::FormatSelection => t!("cmd-format-selection"),
             MenuCommand::Fix => t!("cmd-fix"),
             MenuCommand::ToolAuto => t!("format-tool-auto"),
@@ -1023,6 +1026,7 @@ impl MenuCommand {
                 Action::CompareWithClipboard
             }
             MenuCommand::CompareWithSaved => Action::CompareWithSaved,
+            MenuCommand::CompareWithBranch => Action::GitCompareWithBranch,
             MenuCommand::NewFile => Action::NewFile,
             MenuCommand::IndentUsingSpaces => Action::IndentUsingSpaces,
             MenuCommand::IndentUsingTabs => Action::IndentUsingTabs,
