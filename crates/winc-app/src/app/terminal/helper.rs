@@ -423,8 +423,7 @@ impl App {
         let size = self.terminal_size();
         let slack = self.terminal_slack();
         for tab in &mut self.terminal.tabs {
-            tab.shown = usize::from(size.rows);
-            tab.slack = slack;
+            tab.set_view_size(usize::from(size.rows), slack);
         }
         if !self.terminal.ready {
             return None;
@@ -448,7 +447,7 @@ impl App {
             let size = (sizes.iter())
                 .find(|(id, _)| *id == tab.id)
                 .map_or(size, |(_, size)| *size);
-            tab.shown = usize::from(size.rows);
+            tab.set_view_size(usize::from(size.rows), slack);
             let last = tab.settling;
             let changed = last.is_none_or(|(seen, _)| seen != size);
             if changed {

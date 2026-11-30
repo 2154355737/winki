@@ -8,6 +8,7 @@ mod editor;
 mod find;
 mod groups;
 mod input;
+mod resize;
 mod run;
 mod shortcuts;
 mod sidebar;
@@ -952,48 +953,6 @@ fn only_the_tab_in_view_reflows_when_the_width_changes() {
     app.relayout();
     assert_eq!(resized(&app), [(second, cols), (first, cols)]);
 
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 大小连续变化时（例如拖着窗口边缘）：静止之后的第一次变化立即发，紧接着的变化等大小稳定后
-/// 只发最后的尺寸；中途回到已发出的尺寸时不发。
-#[test]
-fn rapid_size_changes_send_only_the_final_size() {
-    let dir = sample_folder("terminal-resize-burst");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    let log = app.attach_recording_helper(&dir);
-    let resized = |app: &App| {
-        (app.sent_to_helper(&log).iter())
-            .filter_map(|m| match m {
-                winc_pty::protocol::ToHelper::Resize { size, .. } => Some(size.cols),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    settle_terminal_size(&mut app);
-    let start = app.terminal_size().cols;
-    let toggle = |app: &mut App| {
-        app.toggle_sidebar();
-        app.relayout();
-        // 上一个尺寸重排好的一帧已经回来。
-        app.terminal.tabs[0].resizing = None;
-    };
-    toggle(&mut app);
-    let wide = app.terminal_size().cols;
-    assert_ne!(wide, start);
-    assert_eq!(resized(&app), [wide]);
-    // 紧接着的几次变化：调试构建中两次之间可能超过 `RESIZE_SETTLE`，先把上一次变化记为刚刚发生。
-    for _ in 0..3 {
-        let tab = &mut app.terminal.tabs[0];
-        tab.settling = tab
-            .settling
-            .map(|(size, _)| (size, std::time::Instant::now()));
-        toggle(&mut app);
-    }
-    assert_eq!(resized(&app), [wide], "仍在变化时不发");
-    settle_terminal_size(&mut app);
-    assert_eq!(resized(&app), [wide, start]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
