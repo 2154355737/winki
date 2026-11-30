@@ -143,14 +143,14 @@ impl App {
             return;
         }
         state.parameter = signature.parameter;
-        state.lines = vec![HoverLine {
-            text: signature.label,
-            code: true,
-        }];
+        state.lines = vec![HoverLine::code(signature.label, None, true)];
         if let Some(description) = signature.documentation {
-            state
-                .lines
-                .extend(markup_lines(&[description]).into_iter().take(1));
+            state.lines.extend(
+                markup_lines(&[description])
+                    .into_iter()
+                    .filter(|line| !line.is_rule())
+                    .take(1),
+            );
         }
         self.request_redraw();
     }

@@ -72,7 +72,7 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             esac
             ;;
         *'"method":"textDocument/hover"'*)
-            reply '{"contents":{"kind":"markdown","value":"```rust\nfn main()\n```\n**Application entry point**"}}'
+            reply '{"contents":{"kind":"markdown","value":"```rust\nfn main()\n```\n\n---\n\n**Application entry point** for `main`."}}'
             ;;
         *'"method":"textDocument/completion"'*)
             reply '{"isIncomplete":false,"items":[{"label":"mainland","kind":3,"detail":"fn()","textEdit":{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"mainland"}},{"label":"main_other","kind":6}]}'

@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use winc_core::Lines;
 use winc_lsp::{Hover, Markup, MarkupKind, PositionEncoding, Request};
+use winc_preview::markdown::{Block, IMAGE_MARK, Inline};
 
 use super::features::{Feature, Lane};
 use super::*;
@@ -37,12 +38,66 @@ pub(super) struct HoverState {
     cached: Option<(DocumentId, u64, usize, usize)>,
 }
 
+/// 语言服务说明行的显示类别。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum HoverKind {
+    /// 普通正文行。
+    Text,
+    /// 代码块中的一行，记录可选的语言标识以及是否为该代码块的首行。
+    Code {
+        /// 代码块围栏声明的语言名称。
+        lang: Option<String>,
+        /// 是否为当前代码块的第一行。
+        first: bool,
+    },
+    /// 主题分隔线。
+    Rule,
+}
+
 /// 一行语言服务说明。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HoverLine {
-    /// 去掉行内标记后的文字。
+    /// 去掉行内标记后的文字，分隔线时为空。
     pub(crate) text: String,
-    /// 是否使用等宽字体。
-    pub(crate) code: bool,
+    /// 该行的显示类别。
+    pub(crate) kind: HoverKind,
+}
+
+impl HoverLine {
+    /// 构造一行普通正文说明。
+    pub(crate) fn text(text: String) -> Self {
+        Self {
+            text,
+            kind: HoverKind::Text,
+        }
+    }
+
+    /// 构造一行代码说明。
+    pub(crate) fn code(text: String, lang: Option<String>, first: bool) -> Self {
+        Self {
+            text,
+            kind: HoverKind::Code { lang, first },
+        }
+    }
+
+    /// 构造一条分隔线。
+    pub(crate) fn rule() -> Self {
+        Self {
+            text: String::new(),
+            kind: HoverKind::Rule,
+        }
+    }
+
+    /// 判断该行是否属于代码块。
+    #[cfg(test)]
+    pub(crate) fn is_code(&self) -> bool {
+        matches!(self.kind, HoverKind::Code { .. })
+    }
+
+    /// 判断该行是否为分隔线。
+    pub(crate) fn is_rule(&self) -> bool {
+        matches!(self.kind, HoverKind::Rule)
+    }
 }
 
 /// 一张语言服务卡片最多保留的源文本行数（行，12）。
@@ -205,69 +260,210 @@ pub(super) fn name_range(doc: &Document, at: usize) -> Option<Range<usize>> {
     Some(start + range.start..start + range.end)
 }
 
-/// 将简短标记文本分为普通行和代码行。
+/// 将语言服务返回的标记内容转换为可供提示卡片绘制的行列表。
 pub(super) fn markup_lines(items: &[Markup]) -> Vec<HoverLine> {
     let mut rows = Vec::new();
     for item in items {
-        let markdown = item.kind == MarkupKind::Markdown;
-        let mut code = matches!(item.kind, MarkupKind::Code(_));
-        for line in item.value.lines() {
-            let trimmed = line.trim_start();
-            if markdown && (trimmed.starts_with("```") || trimmed.starts_with("~~~")) {
-                code = !code;
-                continue;
+        if rows.len() >= HOVER_LINES {
+            break;
+        }
+        match &item.kind {
+            MarkupKind::Markdown => {
+                let parsed = winc_preview::markdown::parse(&item.value);
+                push_blocks(&parsed.blocks, &mut rows);
             }
-            let text: String = if markdown && !code {
-                let heading = trimmed.trim_start_matches('#');
-                let line = heading.strip_prefix(' ').unwrap_or(trimmed);
-                let line = line.chars().take(LINE_CHARS).collect::<String>();
-                inline_text(&line)
-            } else {
-                line.chars().take(LINE_CHARS).collect()
-            };
-            if text.is_empty()
-                && (rows.is_empty()
-                    || rows
-                        .last()
-                        .is_some_and(|row: &HoverLine| row.text.is_empty()))
-            {
-                continue;
+            MarkupKind::Code(lang) => {
+                let lang = (!lang.is_empty()).then(|| lang.clone());
+                push_code_lines(&item.value, lang, &mut rows);
             }
-            rows.push(HoverLine { text, code });
-            if rows.len() == HOVER_LINES {
-                return rows;
+            MarkupKind::PlainText => {
+                for line in item.value.lines() {
+                    let text = clip_line(line);
+                    if text.is_empty()
+                        && (rows.is_empty()
+                            || rows
+                                .last()
+                                .is_some_and(|row| row.text.is_empty() || row.is_rule()))
+                    {
+                        continue;
+                    }
+                    rows.push(HoverLine::text(text));
+                    if rows.len() >= HOVER_LINES {
+                        break;
+                    }
+                }
             }
         }
     }
-    while rows.last().is_some_and(|row| row.text.is_empty()) {
+    while rows
+        .last()
+        .is_some_and(|row| row.is_rule() || (row.kind == HoverKind::Text && row.text.is_empty()))
+    {
         rows.pop();
     }
     rows
 }
 
-/// 保留链接的文字，并去掉常见的行内强调和代码定界符。
-fn inline_text(line: &str) -> String {
-    let mut out = String::new();
-    let mut rest = line;
-    while let Some(ch) = rest.chars().next() {
-        rest = &rest[ch.len_utf8()..];
-        if ch == '['
-            && let Some((label, after)) = rest.split_once("](")
-            && let Some((_, next)) = after.split_once(')')
-        {
-            out.push_str(label);
-            rest = next;
-        } else if ch == '\\'
-            && let Some(escaped) = rest.chars().next()
-        {
-            out.push(escaped);
-            rest = &rest[escaped.len_utf8()..];
-        } else if ch != '`'
-            && ch != '*'
-            && !(ch == '_' && (rest.starts_with('_') || out.ends_with(' ')))
-        {
-            out.push(ch);
+/// 递归展开解析后的 Markdown 块列表，按行写入 `rows`。
+fn push_blocks(blocks: &[Block], rows: &mut Vec<HoverLine>) {
+    for block in blocks {
+        if rows.len() >= HOVER_LINES {
+            return;
+        }
+        match block {
+            Block::Paragraph(inline) | Block::Heading(_, inline) => {
+                push_inline(inline, rows);
+            }
+            Block::Code { lang, text, .. } => {
+                let lang = (!lang.is_empty()).then(|| lang.clone());
+                push_code_lines(text, lang, rows);
+            }
+            Block::Rule(_) => {
+                if !rows.is_empty() && !rows.last().is_some_and(HoverLine::is_rule) {
+                    rows.push(HoverLine::rule());
+                }
+            }
+            Block::Quote(_, inner) | Block::Footnote(_, inner) => {
+                push_blocks(inner, rows);
+            }
+            Block::List(start, items) => {
+                for (index, item) in items.iter().enumerate() {
+                    if rows.len() >= HOVER_LINES {
+                        return;
+                    }
+                    let before = rows.len();
+                    push_blocks(&item.blocks, rows);
+                    if let Some(first) = rows.get_mut(before)
+                        && first.kind == HoverKind::Text
+                    {
+                        let prefix = match start {
+                            Some(base) => format!("{}. ", base + index as u64),
+                            None => "• ".to_owned(),
+                        };
+                        first.text = clip_line(&format!("{prefix}{}", first.text));
+                    }
+                }
+            }
+            Block::Table(_, table_rows, _) => {
+                for cells in table_rows {
+                    if rows.len() >= HOVER_LINES {
+                        return;
+                    }
+                    let line: Vec<String> = cells
+                        .iter()
+                        .map(flatten_inline)
+                        .filter(|cell| !cell.is_empty())
+                        .collect();
+                    if !line.is_empty() {
+                        rows.push(HoverLine::text(clip_line(&line.join(" | "))));
+                    }
+                }
+            }
+            Block::Math(tex, _) => {
+                push_code_lines(tex, None, rows);
+            }
+            Block::Details {
+                summary, blocks, ..
+            } => {
+                push_inline(summary, rows);
+                push_blocks(blocks, rows);
+            }
         }
     }
+}
+
+/// 将代码块文本按行加入 `rows`，保留首行标记供词法高亮重置状态。
+fn push_code_lines(text: &str, lang: Option<String>, rows: &mut Vec<HoverLine>) {
+    for (index, line) in text.lines().enumerate() {
+        if rows.len() >= HOVER_LINES {
+            return;
+        }
+        rows.push(HoverLine::code(clip_line(line), lang.clone(), index == 0));
+    }
+}
+
+/// 将单段行内文字折叠为普通正文行并加入 `rows`。
+fn push_inline(inline: &Inline, rows: &mut Vec<HoverLine>) {
+    if rows.len() >= HOVER_LINES {
+        return;
+    }
+    let text = flatten_inline(inline);
+    if !text.is_empty() {
+        rows.push(HoverLine::text(clip_line(&text)));
+    }
+}
+
+/// 将行内文本中的软换行折叠为空格，并去掉图片占位字符。
+fn flatten_inline(inline: &Inline) -> String {
+    let mut out = String::new();
+    for segment in inline.text.split('\n') {
+        let cleaned = segment.replace(IMAGE_MARK, "");
+        let part = cleaned.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(part);
+    }
     out
+}
+
+/// 将单行文字截断到 [`LINE_CHARS`] 个字符以内。
+fn clip_line(line: &str) -> String {
+    line.chars().take(LINE_CHARS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_hover_parses_code_blocks_rules_and_inline_code() {
+        let content = concat!(
+            "```rust\n",
+            "inventory::Inventory\n",
+            "```\n\n",
+            "```rust\n",
+            "fn total_value(&self) -> u32\n",
+            "```\n\n",
+            "---\n\n",
+            "Computes the total value of `items` in cents.\n",
+        );
+        let lines = markup_lines(&[Markup {
+            kind: MarkupKind::Markdown,
+            value: content.to_owned(),
+        }]);
+        assert_eq!(
+            lines,
+            vec![
+                HoverLine::code("inventory::Inventory".to_owned(), Some("rust".into()), true),
+                HoverLine::code(
+                    "fn total_value(&self) -> u32".to_owned(),
+                    Some("rust".into()),
+                    true
+                ),
+                HoverLine::rule(),
+                HoverLine::text("Computes the total value of items in cents.".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn thematic_breaks_collapse_and_never_dangle_at_edges() {
+        let content = "***\n\nFirst\n\n___\n\n---\n\nSecond\n\n---";
+        let lines = markup_lines(&[Markup {
+            kind: MarkupKind::Markdown,
+            value: content.to_owned(),
+        }]);
+        assert_eq!(
+            lines,
+            vec![
+                HoverLine::text("First".to_owned()),
+                HoverLine::rule(),
+                HoverLine::text("Second".to_owned()),
+            ]
+        );
+    }
 }

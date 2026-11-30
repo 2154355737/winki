@@ -377,6 +377,11 @@ fn draw_tip_card(
 /// 容纳小号界面字体和等宽说明文字，同时让多行说明保持紧凑。
 const TIP_LINE: f32 = 18.0;
 
+/// 悬停提示中分隔线所占高度（逻辑像素，9）。
+///
+/// 在水平分隔线上下各留出均等空隙，区分代码块与正文说明。
+const TIP_RULE: f32 = 9.0;
+
 /// 返回一张提示卡中指定行的文字区域。
 fn tip_row(card: Rect, line: usize) -> Rect {
     Rect::new(
@@ -434,7 +439,91 @@ fn language_anchor(app: &App, at: usize) -> Option<Rect> {
     Some(Rect::new(x, y, app.metrics.cell, app.fonts.line_height))
 }
 
-/// 沿用悬停提示的卡片和折行规则，代码行与签名使用等宽字体。
+/// 语言服务提示卡片中的单行排版内容。
+enum TipRow<'a> {
+    /// 普通正文行。
+    Text(&'a str),
+    /// 代码块中的一行，附带整行词法标记与本段起始字符偏移。
+    Code {
+        /// 折行后的代码文本片段。
+        text: &'a str,
+        /// 所属源行的词法高亮标记。
+        tokens: std::rc::Rc<[winc_syntax::Token]>,
+        /// 本段在所属源行中的起始字符偏移。
+        offset: usize,
+    },
+    /// 水平分隔线。
+    Rule,
+}
+
+/// 根据代码块围栏语言或当前文档语言解析词法高亮规则。
+fn resolve_code_language(
+    lang: Option<&str>,
+    fallback: Option<&'static winc_syntax::Language>,
+) -> Option<&'static winc_syntax::Language> {
+    if let Some(name) = lang.filter(|name| !name.is_empty()) {
+        if let Some(found) = winc_syntax::find(name) {
+            return Some(found);
+        }
+        let by_ext = winc_syntax::detect(&format!("x.{name}"));
+        if by_ext.compiled.is_some() {
+            return Some(by_ext);
+        }
+    }
+    fallback.filter(|lang| lang.compiled.is_some())
+}
+
+/// 按词法标记使用等宽字体绘制一段代码，返回绘制结束时的横坐标。
+fn draw_code_tokens(
+    frame: &mut Frame<'_>,
+    p: &Palette,
+    size: f32,
+    (mut x, y): (f32, f32),
+    (text, tokens, offset): (&str, &[winc_syntax::Token], usize),
+    clip: Rect,
+) -> f32 {
+    if tokens.is_empty() {
+        return frame.text(Font::mono(size), (x, y), text, p.text, clip);
+    }
+    let mut token = tokens.partition_point(|item| item.end <= offset);
+    let mut run_start = 0;
+    let mut run_kind: Option<winc_syntax::TokenKind> = None;
+    for (col, (byte, _)) in text.char_indices().enumerate() {
+        let at = offset + col;
+        while tokens.get(token).is_some_and(|item| item.end <= at) {
+            token += 1;
+        }
+        let kind = tokens
+            .get(token)
+            .filter(|item| item.start <= at)
+            .map_or(winc_syntax::TokenKind::Text, |item| item.kind);
+        if let Some(current) = run_kind
+            && current != kind
+        {
+            x = frame.text(
+                editor::token_font(current, size),
+                (x, y),
+                &text[run_start..byte],
+                p.token(current),
+                clip,
+            );
+            run_start = byte;
+        }
+        run_kind = Some(kind);
+    }
+    if let Some(kind) = run_kind {
+        x = frame.text(
+            editor::token_font(kind, size),
+            (x, y),
+            &text[run_start..],
+            p.token(kind),
+            clip,
+        );
+    }
+    x
+}
+
+/// 沿用悬停提示的卡片和折行规则，代码块使用等宽字体与词法着色，分隔线绘制为细横线。
 fn draw_language_tip(
     app: &App,
     frame: &mut Frame<'_>,
@@ -444,63 +533,149 @@ fn draw_language_tip(
     above: bool,
 ) {
     use crate::app::animation::TipPlace;
+    use crate::app::lsp::hover::HoverKind;
 
     let size = app.fonts.ui_small;
     let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
     let room = (max_width - 20.0).max(1.0);
-    let mut rows = Vec::new();
+    let max_h = (app.layout.window.h / 2.0 - 8.0).max(TIP_LINE);
+    let fallback_lang = app.editor.active().map(|doc| doc.highlighter.language());
+    let mut rows: Vec<TipRow<'_>> = Vec::new();
     let mut width = 0.0_f32;
-    let max_rows = ((app.layout.window.h / 2.0 - 8.0) / TIP_LINE).max(1.0) as usize;
+    let mut content_h = 0.0_f32;
+    let mut code_state = winc_syntax::LineState::Normal;
     for line in lines {
-        let font = if line.code {
-            Font::mono(size)
-        } else {
-            Font::ui(size)
-        };
-        let wrap = if above && rows.is_empty() {
-            vec![line.text.as_str()]
-        } else {
-            crate::layout::wrap_text(&line.text, room, |text| frame.measure(font, text))
-        };
-        for text in wrap {
-            width = width.max(frame.measure(font, text));
-            rows.push((text, font));
-            if rows.len() >= max_rows {
-                break;
+        match &line.kind {
+            HoverKind::Rule => {
+                if content_h + TIP_RULE > max_h {
+                    break;
+                }
+                rows.push(TipRow::Rule);
+                content_h += TIP_RULE;
+            }
+            HoverKind::Code { lang, first } => {
+                let font = Font::mono(size);
+                let language = resolve_code_language(lang.as_deref(), fallback_lang);
+                if *first {
+                    code_state =
+                        language.map_or(winc_syntax::LineState::Normal, |l| l.start_state());
+                }
+                let mut raw_tokens = Vec::new();
+                if let Some(language) = language
+                    && !(above && rows.is_empty() && emphasis.is_some())
+                {
+                    code_state = winc_syntax::highlight_text(
+                        language,
+                        &line.text,
+                        code_state,
+                        &mut raw_tokens,
+                    );
+                }
+                let tokens: std::rc::Rc<[winc_syntax::Token]> = raw_tokens.into();
+                let wrap = if above && rows.is_empty() {
+                    vec![line.text.as_str()]
+                } else {
+                    crate::layout::wrap_text(&line.text, room, |text| frame.measure(font, text))
+                };
+                for text in wrap {
+                    if content_h + TIP_LINE > max_h && !rows.is_empty() {
+                        break;
+                    }
+                    width = width.max(frame.measure(font, text));
+                    let byte_offset = text.as_ptr() as usize - line.text.as_ptr() as usize;
+                    let offset = line.text[..byte_offset].chars().count();
+                    rows.push(TipRow::Code {
+                        text,
+                        tokens: std::rc::Rc::clone(&tokens),
+                        offset,
+                    });
+                    content_h += TIP_LINE;
+                }
+                if content_h + TIP_LINE > max_h {
+                    break;
+                }
+            }
+            HoverKind::Text => {
+                let font = Font::ui(size);
+                let wrap =
+                    crate::layout::wrap_text(&line.text, room, |text| frame.measure(font, text));
+                for text in wrap {
+                    if content_h + TIP_LINE > max_h && !rows.is_empty() {
+                        break;
+                    }
+                    width = width.max(frame.measure(font, text));
+                    rows.push(TipRow::Text(text));
+                    content_h += TIP_LINE;
+                }
+                if content_h + TIP_LINE > max_h {
+                    break;
+                }
             }
         }
-        if rows.len() >= max_rows {
-            break;
-        }
+    }
+    while matches!(rows.last(), Some(TipRow::Rule)) {
+        rows.pop();
+        content_h -= TIP_RULE;
+    }
+    if rows.is_empty() {
+        return;
     }
     let width = (width + 20.0).min(max_width);
-    let height = 8.0 + TIP_LINE * rows.len() as f32;
+    let height = 8.0 + content_h;
     let card = tip_rect(app, anchor, TipPlace::Pointer, above, width, height);
     let p = &*app.palette;
     draw_card(frame, p, card, RADIUS_ROW, p.popup_bg);
-    for (i, (text, font)) in rows.into_iter().enumerate() {
-        let row = tip_row(card, i);
-        let x = card.x + 10.0;
-        let y = ui_baseline(app, row, size);
-        if i == 0
-            && let Some(range) = emphasis.clone()
-            && let (Some(before), Some(active), Some(after)) = (
-                text.get(..range.start),
-                text.get(range.clone()),
-                text.get(range.end..),
-            )
-        {
-            let start = frame.text(font, (x, y), before, p.text, card);
-            let end = frame.text(font, (start, y), active, p.accent, card);
-            frame.text(font, (end, y), after, p.text, card);
-        } else {
-            frame.text(
-                font,
-                (x, y),
+    let mut top = card.y + 4.0;
+    for (i, item) in rows.into_iter().enumerate() {
+        match item {
+            TipRow::Rule => {
+                let line_y = (top + TIP_RULE / 2.0).floor();
+                frame.rect_clipped(
+                    Rect::new(card.x + 10.0, line_y, (card.w - 20.0).max(0.0), 1.0),
+                    0.0,
+                    p.separator,
+                    card,
+                );
+                top += TIP_RULE;
+            }
+            TipRow::Code {
                 text,
-                if i == 0 || !above { p.text } else { p.text_dim },
-                card,
-            );
+                tokens,
+                offset,
+            } => {
+                let row = Rect::new(card.x, top, card.w, TIP_LINE);
+                let x = card.x + 10.0;
+                let y = ui_baseline(app, row, size);
+                if i == 0
+                    && let Some(range) = emphasis.clone()
+                    && let (Some(before), Some(active), Some(after)) = (
+                        text.get(..range.start),
+                        text.get(range.clone()),
+                        text.get(range.end..),
+                    )
+                {
+                    let font = Font::mono(size);
+                    let start = frame.text(font, (x, y), before, p.text, card);
+                    let end = frame.text(font, (start, y), active, p.accent, card);
+                    frame.text(font, (end, y), after, p.text, card);
+                } else {
+                    draw_code_tokens(frame, p, size, (x, y), (text, &tokens, offset), card);
+                }
+                top += TIP_LINE;
+            }
+            TipRow::Text(text) => {
+                let row = Rect::new(card.x, top, card.w, TIP_LINE);
+                let x = card.x + 10.0;
+                let y = ui_baseline(app, row, size);
+                frame.text(
+                    Font::ui(size),
+                    (x, y),
+                    text,
+                    if i == 0 || !above { p.text } else { p.text_dim },
+                    card,
+                );
+                top += TIP_LINE;
+            }
         }
     }
 }

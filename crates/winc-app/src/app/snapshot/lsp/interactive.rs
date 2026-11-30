@@ -36,8 +36,10 @@ fn lsp_hover_uses_the_pointer_delay_and_formats_markup() {
     wait_for(&mut app, |app| app.lsp_hover_card().is_some());
     let (_, lines) = app.lsp_hover_card().unwrap();
     assert_eq!(lines[0].text, "fn main()");
-    assert!(lines[0].code);
-    assert_eq!(lines[1].text, "Application entry point");
+    assert!(lines[0].is_code());
+    assert!(lines[1].is_rule());
+    assert_eq!(lines[2].text, "Application entry point for main.");
+    paint(&mut app);
     app.cursor_left();
     assert!(app.lsp_hover_card().is_none());
     app.show_lsp_hover();
