@@ -126,6 +126,50 @@ fn vim_vertical_motion_keeps_the_source_column_in_wrapped_table_cells() {
 }
 
 #[test]
+fn vim_yank_flashes_the_selected_text_in_the_preview() {
+    let text = format!(
+        "alpha beta gamma\n\n| 名称 | 说明 | Code |\n| --- | --- | --- |\n\
+         | 甲 | 开始{}终点 | abc |\n| 乙 | 其他 | def |\n",
+        "中文内容".repeat(30)
+    );
+    let (mut app, dir) = vim_preview("md-vim-yank", &text);
+    app.config.vim_yank_highlight = Some(10_000);
+    let point = |app: &App, word: &str| {
+        let laid = app.preview.markdown.layout.as_ref().unwrap();
+        let (x, y, _) = laid.caret_point(text.find(word).unwrap()).unwrap();
+        (
+            laid.left + x + 2.0,
+            app.preview.markdown.area.y + y - app.preview.markdown.scroll() + 3.0,
+        )
+    };
+    for (start, keys, marked, clear) in [
+        ("alpha", "yy", &["alpha", "gamma"][..], "名称"),
+        ("alpha", "yw", &["alpha"][..], "beta"),
+        ("alpha", "vly", &["alpha"][..], "pha"),
+        ("甲", "yy", &["甲", "开始", "终点", "abc"][..], "乙"),
+    ] {
+        put_caret(&mut app, start, false);
+        assert!(vim(&mut app, keys));
+        app.blink.visible = false;
+        paint(&mut app);
+        if start == "甲" {
+            assert!(point(&app, "终点").1 > point(&app, "开始").1);
+        }
+        let points: Vec<_> = marked.iter().map(|word| point(&app, word)).collect();
+        let lit: Vec<_> = points.iter().map(|&p| pixel(&app, p)).collect();
+        let clear = point(&app, clear);
+        let unmarked = pixel(&app, clear);
+        app.vim_tick(std::time::Instant::now() + std::time::Duration::from_secs(11));
+        paint(&mut app);
+        for ((&p, lit), word) in points.iter().zip(lit).zip(marked) {
+            assert_ne!(pixel(&app, p), lit, "{keys}: {word}");
+        }
+        assert_eq!(pixel(&app, clear), unmarked, "{keys}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn scrolling_commands_scroll_the_preview() {
     let text: String = (0..120).map(|i| format!("paragraph {i}\n\n")).collect();
     let (mut app, dir) = vim_preview("md-vim-scroll", &text);

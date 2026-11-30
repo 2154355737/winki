@@ -286,25 +286,28 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     // 可编辑的预览：文字光标和选区（原文位置），画在预览上。在预览上点过、移过光标或者打过
     // 字之后才显示光标；刚打开、只是阅读时不显示，光标停在文首也不会落在居中的图片旁边。
     let editing = app.live_caret_shown();
-    let live_caret = app
-        .markdown_live()
+    let resizable = app.markdown_live();
+    let live_caret = resizable
         .then(|| app.live_caret_source())
         .flatten()
         .filter(|_| editing);
     if let Some(source) = live_caret {
         laid.follow_caret(source);
     }
-    let live_selection = live_caret
-        .and_then(|_| {
+    let live_marks = resizable
+        .then(|| {
             let doc = app.editor.active()?;
             let rope = doc.text().rope()?;
-            let (a, b) = (doc.selection.from(), doc.selection.to());
             let byte = |c: usize| rope.char_to_byte(c.min(rope.len_chars()));
-            Some((byte(a), byte(b)))
+            let range = |s: winc_core::Selection| (byte(s.from()), byte(s.to()));
+            Some([
+                editing.then(|| range(doc.selection)),
+                app.vim_yanked(doc.id).map(range),
+            ])
         })
-        .filter(|(a, b)| a < b);
+        .flatten()
+        .unwrap_or_default();
     let focus = app.markdown_focus() && app.focus == crate::app::Focus::Editor;
-    let resizable = app.markdown_live();
     // 组字中输入法光标之前的字数和组字的字数，用于定位正文中的组字光标。
     let composing = {
         let preedit = app.preedit_at(Focus::Editor);
@@ -500,10 +503,12 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                     );
                                 }
                             }
-                            if let Some((a, b)) = live_selection
-                                && span.source.is_some()
-                            {
-                                mark(from + local(a), from + local(b), p.selection, false);
+                            if span.source.is_some() {
+                                for (a, b) in live_marks.into_iter().flatten() {
+                                    if a < b {
+                                        mark(from + local(a), from + local(b), p.selection, false);
+                                    }
+                                }
                             }
                         }
                         frame.text(
