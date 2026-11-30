@@ -897,6 +897,81 @@ fn mappings_come_from_the_configuration_and_time_out() {
 }
 
 #[test]
+fn vim_config_applies_at_startup_without_toggling() {
+    use winc_config::{VimClipboard, VimMapMode, VimMapping};
+
+    let dir = sample_folder("vim-startup-config");
+    let path = dir.join("vim.txt");
+    std::fs::write(&path, "three\none\nTwo\nONE\n").unwrap();
+
+    let config = Config {
+        vim_enabled: Some(true),
+        vim_clipboard: Some(VimClipboard::Yank),
+        vim_ignore_case: Some(true),
+        vim_smart_case: Some(true),
+        vim_keys: vec![
+            VimMapping {
+                mode: VimMapMode::Normal,
+                keys: ";y".to_owned(),
+                to: "Copy Reference".to_owned(),
+            },
+            VimMapping {
+                mode: VimMapMode::Visual,
+                keys: ";y".to_owned(),
+                to: "Copy Reference".to_owned(),
+            },
+        ],
+        ..Config::default()
+    };
+
+    let mut app = App::for_test(Editor::default(), config);
+    app.frame.renderer = Some(offscreen(&app, SIZE, SCALE));
+    app.measure_fonts();
+    app.relayout();
+    app.open_path(&dir);
+    app.open_path(&path);
+    paint(&mut app);
+
+    assert_eq!(app.vim_mode(), Some(Mode::Normal));
+
+    // 启动时从状态文件恢复命令行与查找历史（在首次输入命令和查找前验证）。
+    app.state.vim_commands = vec!["1".to_owned(), "4".to_owned()];
+    app.state.vim_searches = vec!["three".to_owned()];
+    app.vim_restore_history();
+    let up = Key::Named(NamedKey::ArrowUp);
+    keys(&mut app, ":");
+    assert!(app.vim_prompt_key(&up, ""));
+    assert_eq!(app.bars.goto_input.as_ref().unwrap().text(), "4");
+    app.close_prompt();
+    app.focus = Focus::Editor;
+    app.vim_prompt_cancel();
+
+    // 自定义映射在冷启动后直接可用（普通模式单行，可视模式多行）。
+    keys(&mut app, ";y");
+    assert_eq!(app.clipboard.copied.as_deref(), Some("vim.txt:1"));
+    keys(&mut app, "jVj;y");
+    assert_eq!(app.clipboard.copied.as_deref(), Some("vim.txt:2-3"));
+    keys(&mut app, "<Esc>gg");
+
+    // `vim.clipboard = "yank"` 在冷启动后直接生效。
+    keys(&mut app, "yy");
+    assert_eq!(app.clipboard.copied.as_deref(), Some("three\n"));
+
+    // `vim.ignoreCase` 与 `vim.smartCase` 在冷启动后直接生效。
+    keys(&mut app, "/");
+    app.edit_field(|field| field.insert("two"));
+    app.submit_prompt();
+    assert_eq!(line(&app), 2);
+
+    keys(&mut app, "gg/");
+    app.edit_field(|field| field.insert("ONE"));
+    app.submit_prompt();
+    assert_eq!(line(&app), 3);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn relative_numbers_the_yank_flash_and_set_last_for_this_run() {
     let (mut app, dir) = vim_app("vim-view", "one\ntwo\nthree\n");
     let id = app.editor.active().unwrap().id;

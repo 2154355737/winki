@@ -305,8 +305,11 @@ impl App {
         true
     }
 
-    /// 各窗口共用的历史为空时，读入状态文件中的命令行历史与查找历史。
-    pub(super) fn vim_restore_history(&mut self) {
+    /// 各窗口共用的历史为空时，读入状态文件中的命令行历史与查找历史；Vim 模式关闭时不做任何事。
+    pub(crate) fn vim_restore_history(&mut self) {
+        if self.vim.is_none() {
+            return;
+        }
         let mut shared = shared();
         if shared.search_history().is_empty() && shared.command_history().is_empty() {
             let (searches, commands) = (&self.state.vim_searches, &self.state.vim_commands);
