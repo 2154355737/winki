@@ -39,6 +39,7 @@ use large::LargeText;
 use winc_preview::image::Picture;
 use winc_preview::table::Table;
 
+mod brackets;
 pub(crate) mod content;
 pub(crate) mod disk;
 pub mod editorconfig;
@@ -485,6 +486,8 @@ pub struct Document {
     pub history: History,
     /// 逐行的词法高亮状态。
     pub highlighter: Highlighter,
+    /// 括号对解析结果。只在需要绘制括号对引导线时构建（见 [`Document::update_brackets`]）。
+    brackets: Option<Box<winc_syntax::Brackets>>,
     /// 文件的换行风格；新插入的换行使用同一风格。
     pub line_ending: LineEnding,
     /// 文件的编码；保存时按它写回。
@@ -651,6 +654,7 @@ impl Document {
             goal_cell: None,
             history: History::default(),
             highlighter: Highlighter::new(winc_syntax::detect("")),
+            brackets: None,
             line_ending: LineEnding::default(),
             encoding: Encoding::Utf8,
             detected_indent: None,

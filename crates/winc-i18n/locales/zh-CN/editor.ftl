@@ -289,6 +289,8 @@ editor-json-incomplete = 无法{ $action ->
         [compact] 压缩
        *[pretty] 美化
     } JSON：内容不完整
+editor-bracket-guides-large = 大文件中不绘制括号对引导线
+
 editor-json-too-deep = 无法{ $action ->
         [compact] 压缩
        *[pretty] 美化

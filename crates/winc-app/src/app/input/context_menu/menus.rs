@@ -828,6 +828,13 @@ pub fn whitespace_menu() -> Vec<MenuEntry> {
         .collect()
 }
 
+/// 返回括号对引导线设置 `setting` 的菜单项，当前的选择打勾。
+pub fn bracket_guides_menu(setting: Setting) -> Vec<MenuEntry> {
+    (0..winc_config::BracketGuides::ALL.len())
+        .map(|i| MenuEntry::Item(MenuCommand::BracketGuides(setting, i), true))
+        .collect()
+}
+
 /// 返回「界面缩放」菜单的菜单项：各个档位，当前的选择打勾。
 pub fn zoom_menu() -> Vec<MenuEntry> {
     (0..crate::app::settings::ZOOM_STEPS.len())

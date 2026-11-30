@@ -325,6 +325,8 @@ editor-json-incomplete = Couldn’t { $action ->
         [compact] minify
        *[pretty] pretty-print
     } JSON: the content ends before the JSON is complete
+editor-bracket-guides-large = Bracket pair guides are off for this large file
+
 editor-json-too-deep = Couldn’t { $action ->
         [compact] minify
        *[pretty] pretty-print

@@ -109,6 +109,7 @@ impl App {
                 ruler_cache: None,
                 highlight_pending: false,
                 brace_cache: None,
+                guides_off_notified: None,
             },
             preview: crate::app::preview::PreviewState {
                 picture_cache: None,

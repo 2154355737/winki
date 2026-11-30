@@ -31,6 +31,8 @@ config-run-template-note = 每项需要 name 和 command；args、cwd、env 为�
 
 config-theme-invalid = { $name } 的值只能是 auto、dark 或 light，已忽略
 config-render-whitespace-invalid = { $name } 的值只能是 none、selection、leading、trailing 或 all，已忽略
+config-bracket-guides-invalid = { $name } 的值只能是 false、true 或 "active"，已忽略
+config-bracket-pair-invalid = { $name } 中的每一项应为两个单字符组成的数组，已忽略该项
 config-cursor-style-invalid = { $name } 的值只能是 line、block 或 underline，已忽略
 config-right-click-invalid = { $name } 的值只能是 menu 或 copyOrPaste，已忽略
 config-smooth-caret-invalid = { $name } 的值只能是 off、snappy 或 gliding，已忽略

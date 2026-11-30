@@ -47,6 +47,8 @@ pub(crate) struct EditorCaches {
     pub highlight_pending: bool,
     /// 光标旁括号的配对结果缓存。
     pub brace_cache: Option<(BraceKey, Option<(usize, usize)>)>,
+    /// 已在状态栏说明过「大文件不绘制括号对引导线」的文档。
+    pub(in crate::app) guides_off_notified: Option<DocumentId>,
 }
 
 /// 编辑区顶部的输入条：查找条与跳转条。

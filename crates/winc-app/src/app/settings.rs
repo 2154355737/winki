@@ -1401,6 +1401,25 @@ impl App {
         }
     }
 
+    /// 设置竖向或横向括号对引导线的显示方式。
+    pub(in crate::app) fn set_bracket_guides(
+        &mut self,
+        setting: Setting,
+        choice: winc_config::BracketGuides,
+    ) {
+        self.vim_forget_option(setting);
+        match setting {
+            Setting::BracketGuides => self.config.bracket_pair_guides = Some(choice),
+            Setting::BracketGuidesHorizontal => {
+                self.config.bracket_pair_guides_horizontal = Some(choice)
+            }
+            _ => return,
+        }
+        self.note_bracket_guides_off();
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置光标移动的动画方式，并写回配置。
     pub(in crate::app) fn set_smooth_caret(&mut self, style: winc_config::SmoothCaret) {
         self.config.smooth_caret_movement = Some(style);
