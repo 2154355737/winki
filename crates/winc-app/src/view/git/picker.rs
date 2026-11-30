@@ -579,7 +579,31 @@ fn draw_branch_rows(
         let inner = 1;
         match &rows[i] {
             BranchRow::All => {
-                draw_log_branch_row(app, frame, &line, t!("menu-log-all-branches"), None);
+                draw_log_branch_row(
+                    app,
+                    frame,
+                    &line,
+                    t!("menu-log-all-branches"),
+                    winc_editor::git::BranchScope::All,
+                );
+            }
+            BranchRow::LocalAll => {
+                draw_log_branch_row(
+                    app,
+                    frame,
+                    &line,
+                    t!("git-log-local-branches"),
+                    winc_editor::git::BranchScope::Local,
+                );
+            }
+            BranchRow::RemoteAll => {
+                draw_log_branch_row(
+                    app,
+                    frame,
+                    &line,
+                    t!("git-log-remote-branches"),
+                    winc_editor::git::BranchScope::Remote,
+                );
             }
             // 和提交视图的组标题一样：小一号的次要色字，右端一个写数量的小圆角徽标。
             BranchRow::Locals {
@@ -659,16 +683,16 @@ fn draw_branch_rows(
     }
 }
 
-/// 日志筛选的行：对勾表示已应用的筛选，名字用整行宽度显示。
+/// 日志筛选的范围行：对勾表示当前生效的分支范围，名字用整行宽度显示。
 fn draw_log_branch_row(
     app: &App,
     frame: &mut Frame<'_>,
     line: &Line,
     label: &str,
-    branch: Option<&str>,
+    scope: winc_editor::git::BranchScope,
 ) {
     let (check, text) = line.columns(0);
-    if app.log_branch_filter() == branch {
+    if app.log_branch_scope() == Some(scope) {
         line.draw_check(frame, check);
     }
     line.draw_name(app, frame, (text, line.right()), label, line.text);

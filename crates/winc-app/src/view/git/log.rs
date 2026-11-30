@@ -443,7 +443,10 @@ fn draw_divider(app: &App, frame: &mut Frame<'_>, list: Rect, hits: &mut Vec<(Re
 /// 筛选下拉 `pill` 的目标、名字，以及是否在按它筛选。
 fn pill_info(pill: LogPill, query: &LogQuery) -> (LogTarget, &'static str, bool) {
     let (name, on) = match pill {
-        LogPill::Branch => (t!("git-log-filter-branch"), !query.branches.is_empty()),
+        LogPill::Branch => (
+            t!("git-log-filter-branch"),
+            !query.branches.is_empty() || query.branch_scope != winc_editor::git::BranchScope::All,
+        ),
         LogPill::Author => (t!("git-log-filter-author"), !query.authors.is_empty()),
         LogPill::Date => (t!("git-log-filter-date"), query.since_days.is_some()),
         LogPill::Path => (t!("git-log-filter-path"), !query.paths.is_empty()),
@@ -463,10 +466,12 @@ fn log_pills(
     let all = t!("git-log-filter-all");
     let size = app.fonts.ui_small;
     let value = |pill| match pill {
-        LogPill::Branch => match query.branches.as_slice() {
-            [] => all.to_owned(),
-            [one] => one.clone(),
-            many => t!("git-log-filter-branches", count = many.len()),
+        LogPill::Branch => match (query.branches.as_slice(), query.branch_scope) {
+            ([], winc_editor::git::BranchScope::All) => all.to_owned(),
+            ([], winc_editor::git::BranchScope::Local) => t!("git-log-filter-local").to_owned(),
+            ([], winc_editor::git::BranchScope::Remote) => t!("git-log-filter-remote").to_owned(),
+            ([one], _) => one.clone(),
+            (many, _) => t!("git-log-filter-branches", count = many.len()),
         },
         // 按自己的邮箱筛选时写「我」。
         LogPill::Author => match query.authors.as_slice() {

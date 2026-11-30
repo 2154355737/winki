@@ -95,6 +95,10 @@ const STATUS_PICKER_W: f32 = crate::theme::DEFAULT_PANEL_WIDTH - 16.0;
 pub enum BranchRow {
     /// 清除日志的分支筛选。
     All,
+    /// 日志仅筛选本地分支。
+    LocalAll,
+    /// 日志仅筛选远程分支。
+    RemoteAll,
     /// 可以收起的「最近」或「本地」一组，默认展开。
     Locals {
         /// 是否是「最近」一组。
@@ -154,7 +158,9 @@ impl BranchRow {
     /// 分支的下标按各自所在的列表解释：`self` 是 `old` 的，`other` 是 `new` 的。
     fn same(&self, other: &BranchRow, old: &[Branch], new: &[Branch]) -> bool {
         match (self, other) {
-            (BranchRow::All, BranchRow::All) => true,
+            (BranchRow::All, BranchRow::All)
+            | (BranchRow::LocalAll, BranchRow::LocalAll)
+            | (BranchRow::RemoteAll, BranchRow::RemoteAll) => true,
             (BranchRow::Remotes { .. }, BranchRow::Remotes { .. }) => true,
             (BranchRow::Locals { recent: a, .. }, BranchRow::Locals { recent: b, .. }) => a == b,
             (BranchRow::Tags { .. }, BranchRow::Tags { .. }) => true,
@@ -859,6 +865,16 @@ impl App {
     /// 返回日志分支筛选中已应用的筛选所在的行；筛选的分支已不在列表中（如已删除）时返回
     /// 「全部」一行，回车即清除该筛选。
     fn applied_log_filter_row(&self, rows: &[BranchRow]) -> Option<usize> {
+        if let Some(scope) = self.log_branch_scope() {
+            let target = match scope {
+                winc_editor::git::BranchScope::All => BranchRow::All,
+                winc_editor::git::BranchScope::Local => BranchRow::LocalAll,
+                winc_editor::git::BranchScope::Remote => BranchRow::RemoteAll,
+            };
+            if let Some(pos) = rows.iter().position(|row| *row == target) {
+                return Some(pos);
+            }
+        }
         let filter = self.log_branch_filter();
         let applied = rows.iter().position(|row| match row {
             BranchRow::Branch { index, .. } => {
@@ -918,13 +934,18 @@ impl App {
         if !self.picker_filters_log() {
             return rows;
         }
-        // 日志的分支筛选：与平时同样的分组、目录（日志左侧的分支面板也是这样），最上面是「全部
-        // 分支」；没有「最近」一组（见 `without_recent`），筛选不新建分支。
-        let all = query.is_empty().then_some(BranchRow::All);
+        // 日志的分支筛选：与平时同样的分组、目录（日志左侧的分支面板也是这样），最上面是
+        // 「全部分支」「仅本地分支」「仅远程分支」，没有「最近」一组（见 `without_recent`），
+        // 筛选不新建分支。
+        let scopes: &[BranchRow] = if query.is_empty() {
+            &[BranchRow::All, BranchRow::LocalAll, BranchRow::RemoteAll]
+        } else {
+            &[]
+        };
         let rows = rows
             .into_iter()
             .filter(|r| !matches!(r, BranchRow::Create(_)));
-        all.into_iter().chain(rows).collect()
+        scopes.iter().cloned().chain(rows).collect()
     }
 
     fn set_branch_rows(&mut self, rows: Vec<BranchRow>) {
@@ -954,19 +975,37 @@ impl App {
         let row = (self.overlays.picker.branch_rows.as_ref())
             .and_then(|rows| rows.get(self.overlays.picker.selected))
             .cloned();
-        // 日志的分支筛选：选分支、标签只看它的提交，「全部分支」看全部；组、目录仍然展开、收起。
+        // 日志的分支筛选：选分支、标签只看它的提交，选范围行按全部、仅本地或仅远程筛选，
+        // 组、目录仍然展开或收起。
         if self.picker_filters_log() {
+            use winc_editor::git::BranchScope;
+            let scope = match &row {
+                Some(BranchRow::All) => Some(BranchScope::All),
+                Some(BranchRow::LocalAll) => Some(BranchScope::Local),
+                Some(BranchRow::RemoteAll) => Some(BranchScope::Remote),
+                _ => None,
+            };
+            if let Some(scope) = scope {
+                self.close_picker();
+                self.change_log_query(|q| {
+                    q.branches.clear();
+                    q.branch_scope = scope;
+                });
+                return;
+            }
             let chosen = match &row {
-                Some(BranchRow::All) => Some(None),
                 Some(BranchRow::Branch { index, .. }) => {
-                    self.git.branches.get(*index).map(|b| Some(b.name.clone()))
+                    self.git.branches.get(*index).map(|b| b.name.clone())
                 }
-                Some(BranchRow::Tag(index)) => self.git.tags.get(*index).map(|t| Some(t.clone())),
+                Some(BranchRow::Tag(index)) => self.git.tags.get(*index).cloned(),
                 _ => None,
             };
             if let Some(branch) = chosen {
                 self.close_picker();
-                self.change_log_query(|q| q.branches = branch.into_iter().collect());
+                self.change_log_query(|q| {
+                    q.branch_scope = BranchScope::All;
+                    q.branches = vec![branch];
+                });
                 return;
             }
             if matches!(row, Some(BranchRow::Create(_))) {
@@ -984,7 +1023,7 @@ impl App {
             Some(BranchRow::Folder { remote, path, .. }) => self.toggle_branch_folder(remote, path),
             Some(BranchRow::Branch { index, .. }) => self.pick_branch(index),
             Some(BranchRow::Create(name)) => self.create_branch_from_picker(name, None),
-            Some(BranchRow::All) | None => {}
+            Some(BranchRow::All | BranchRow::LocalAll | BranchRow::RemoteAll) | None => {}
         }
     }
 

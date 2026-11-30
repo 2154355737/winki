@@ -1150,6 +1150,7 @@ impl App {
                 self.change_log_query(|q| {
                     q.text.clear();
                     q.branches.clear();
+                    q.branch_scope = winc_editor::git::BranchScope::All;
                     q.authors.clear();
                     q.pin = None;
                     q.since_days = None;
