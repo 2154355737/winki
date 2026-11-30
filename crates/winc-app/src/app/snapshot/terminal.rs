@@ -8,6 +8,7 @@ mod editor;
 mod find;
 mod groups;
 mod input;
+mod reopen;
 mod resize;
 mod run;
 mod shortcuts;

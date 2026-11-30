@@ -486,7 +486,7 @@ impl App {
 
     /// 排版之后：要新建标签时建；尺寸变了告诉每个标签；往上翻着缺历史行时取回来。
     pub(in crate::app) fn sync_terminal(&mut self) {
-        let shown = (0..self.terminal.group_count()).any(|at| self.terminal.group_shown(at));
+        let shown = (0..self.terminal.group_count()).any(|at| self.terminal_group_laid_out(at));
         // 编辑区有终端、或要在编辑区新建终端时，面板收起也要建标签。
         let editor_waiting = !self.terminal.want.is_empty()
             && (self
@@ -508,13 +508,13 @@ impl App {
         let focused = self.terminal.group_at;
         let mut due = None;
         for at in (0..self.terminal.group_count()).filter(|&at| at != focused) {
-            if !self.terminal.group_shown(at) {
+            if !self.terminal_group_laid_out(at) {
                 continue;
             }
             let next = self.with_terminal_group(at, |app| app.size_terminal_group(now));
             due = earliest(due, next);
         }
-        if self.terminal.group_shown(focused) {
+        if self.terminal_group_laid_out(focused) {
             due = earliest(due, self.size_terminal_group(now));
         }
         self.terminal.resize_due = due;

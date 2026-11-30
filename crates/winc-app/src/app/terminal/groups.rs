@@ -393,6 +393,18 @@ impl TerminalPanel {
 }
 
 impl App {
+    /// 终端栏可以按当前布局更新网格。所在面板尚未滑入时保留原网格与回滚范围。
+    pub(super) fn terminal_group_laid_out(&self, at: usize) -> bool {
+        if !self.terminal.group_shown(at) {
+            return false;
+        }
+        if self.terminal.editor_at(at).is_some() {
+            return true;
+        }
+        let card = self.terminal_dock_card(self.terminal.group_dock(at));
+        card.w > 0.0 && card.h > 0.0
+    }
+
     /// 面板栏的位置按全局分栏编号存放。编辑器终端和未排入布局的栏使用空矩形。
     pub(crate) fn terminal_group_cards(&self) -> Vec<Rect> {
         let mut cards = vec![Rect::default(); self.terminal.group_count()];
