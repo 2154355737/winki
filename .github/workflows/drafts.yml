@@ -13,9 +13,10 @@
 # through the run every 10 minutes. pull_request_target runs this workflow from the base branch,
 # so it never checks out or runs code from the pull request.
 #
-# The workflow token cannot change whether a pull request is a draft, so that uses the secret
-# DRAFTS_TOKEN: a fine-grained personal access token for this repository only, with "Pull
-# requests: Read and write". Comments are still posted with the workflow token.
+# Only a classic personal access token can change whether a pull request is a draft; the
+# workflow token, GitHub App tokens and fine-grained tokens are refused. That uses the secret
+# DRAFTS_TOKEN: a classic token with only the public_repo scope. Comments are still posted with
+# the workflow token.
 
 name: Drafts
 
