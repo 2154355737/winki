@@ -2,6 +2,15 @@
 
 use super::*;
 
+#[test]
+fn leading_whitespace_round_trips() {
+    let input = r#"{"editor":{"renderWhitespace":"leading"}}"#;
+    let (config, problems) = Config::parse(input);
+    assert!(problems.is_empty());
+    assert_eq!(config.render_whitespace, Some(RenderWhitespace::Leading));
+    assert_eq!(Json::parse(&config.to_json()), Json::parse(input));
+}
+
 /// `editor.autoSave` 读三个取值，也读早先版本的开关。
 #[test]
 fn auto_save_reads_its_values_and_the_old_switch() {
@@ -190,7 +199,7 @@ fn bad_values_are_reported_and_ignored() {
     let (whitespace, why) = Config::parse(r#"{"editor": {"renderWhitespace": "boundary"}}"#);
     assert_eq!(whitespace.render_whitespace, None);
     assert!(
-        why[0].contains("none、selection、trailing 或 all"),
+        why[0].contains("none、selection、leading、trailing 或 all"),
         "{why:?}"
     );
     let (fraction, why) = Config::parse(r#"{"editor": {"tabWidth": 2.5}}"#);

@@ -639,6 +639,8 @@ pub enum RenderWhitespace {
     /// 只显示选中文字里的。
     #[default]
     Selection,
+    /// 只显示行首的。
+    Leading,
     /// 只显示行尾的。
     Trailing,
     /// 全部显示。
@@ -647,9 +649,10 @@ pub enum RenderWhitespace {
 
 impl RenderWhitespace {
     /// 全部选项，顺序与设置中菜单的顺序一致。
-    pub const ALL: [RenderWhitespace; 4] = [
+    pub const ALL: [RenderWhitespace; 5] = [
         RenderWhitespace::None,
         RenderWhitespace::Selection,
+        RenderWhitespace::Leading,
         RenderWhitespace::Trailing,
         RenderWhitespace::All,
     ];

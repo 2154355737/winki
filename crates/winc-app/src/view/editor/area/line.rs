@@ -421,9 +421,12 @@ impl Screen<'_> {
         if mode == RenderWhitespace::Selection && selected.is_empty() {
             return;
         }
-        let trailing = match row.ends {
-            true => trailing_whitespace(row.chars),
-            false => row.chars.len(),
+        let boundary = match mode {
+            RenderWhitespace::Leading if row.line_start != row.origin => {
+                self.leading_in_window(row)
+            }
+            RenderWhitespace::Trailing if !row.ends => row.chars.len(),
+            _ => whitespace_boundary(mode, row.chars),
         };
         // 断成多段时只处理可见段：按整行断开的长行可达数 MB。
         let shown = row.shown_cols();
@@ -439,7 +442,7 @@ impl Screen<'_> {
             }
             let pos = row.line_start + col;
             let in_selection = || selected.iter().any(|&(from, to)| (from..to).contains(&pos));
-            if !whitespace_shown(mode, col, trailing, in_selection) {
+            if !whitespace_shown(mode, col, boundary, in_selection) {
                 continue;
             }
             let (part, x) = self.place(row, pos);
@@ -455,6 +458,27 @@ impl Screen<'_> {
             let y = row.y + part as f32 * self.lh;
             draw_whitespace_mark(self.app, frame, c, (x, y), width, self.text_rect);
         }
+    }
+
+    /// 返回窗口内行首空白的长度，先确认窗口之前的字符都属于缩进。
+    fn leading_in_window(&self, row: &Row<'_>) -> usize {
+        let leading = whitespace_boundary(RenderWhitespace::Leading, row.chars);
+        let prefix = row.line_start - row.origin;
+        let head = row.head.slice(..prefix.min(row.head.len_chars()));
+        if leading == 0 || text::leading_whitespace(head) < head.len_chars() {
+            return 0;
+        }
+
+        // 行首缓存很短时分段检查其余前缀，避免把超长行整条读入内存。
+        let start = row.origin + head.len_chars();
+        let text = self.doc.text();
+        let blank = (start..row.line_start).step_by(MAX_LINE_CHARS).all(|from| {
+            let to = (from + MAX_LINE_CHARS).min(row.line_start);
+            text.substring(from, to)
+                .bytes()
+                .all(|c| matches!(c, b' ' | b'\t'))
+        });
+        if blank { leading } else { 0 }
     }
 
     /// 按 `editor.renderLineEndings` 在行尾绘制本行的换行符：↓ 为 LF，↵ 为 CRLF，← 为 CR。
