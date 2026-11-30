@@ -54,3 +54,21 @@ fn file_links_stay_local() {
         assert_eq!(local_target(doc, url), None, "{url}");
     }
 }
+
+#[test]
+fn file_links_in_ssh_documents_stay_on_the_same_host() {
+    let target = winc_backend::Target::new("lab").unwrap();
+    let remote = |path: &str| winc_backend::virtual_path(&target, path.as_bytes());
+    let doc = remote("/repo/.sessions/codex/session.md");
+    for url in [
+        "/repo/docs/notes%20A.md",
+        "../../docs/notes%20A.md",
+        "file:///repo/docs/notes%20A.md#results",
+    ] {
+        assert_eq!(
+            local_target(&doc, url),
+            Some(remote("/repo/docs/notes A.md")),
+            "{url}"
+        );
+    }
+}
