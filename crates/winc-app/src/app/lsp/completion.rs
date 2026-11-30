@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use ropey::Rope;
 use winc_core::{EditKind, Selection, Transaction};
 use winc_lsp::{
-    Completion, CompletionEdit, CompletionItem, CompletionTrigger, PositionEncoding, Request,
-    TextEdit,
+    Completion, CompletionEdit, CompletionItem, CompletionLabelDetails, CompletionTrigger,
+    PositionEncoding, Request, TextEdit,
 };
 
 use super::features::{Feature, Lane};
@@ -312,7 +312,7 @@ impl App {
                 Hit::LanguageServer(
                     i,
                     item.label.clone(),
-                    item.detail.clone().unwrap_or_default(),
+                    completion_detail(item.label_details.as_ref(), item.detail.as_deref()),
                     item.kind,
                 )
             })
@@ -496,4 +496,50 @@ fn growth(doc: &Document, list: &List, cursor: Cursor) -> Option<usize> {
 /// 返回排序字段，没有字段时按候选的名称排序。
 fn order(item: &CompletionItem) -> &str {
     item.sort_text.as_deref().unwrap_or(&item.label)
+}
+
+/// 组合候选标签的附加说明与次要说明，去掉首尾空白并避免重复。
+fn completion_detail(
+    label_details: Option<&CompletionLabelDetails>,
+    detail: Option<&str>,
+) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    let candidates = [
+        label_details.and_then(|details| details.detail.as_deref()),
+        label_details.and_then(|details| details.description.as_deref()),
+        detail,
+    ];
+    for text in candidates {
+        if let Some(piece) = text.map(str::trim).filter(|piece| !piece.is_empty())
+            && !parts.contains(&piece)
+        {
+            parts.push(piece);
+        }
+    }
+    parts.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_detail_formats_label_details_for_secondary_column() {
+        let trait_detail = CompletionLabelDetails {
+            detail: Some(" (as TryInto)".to_owned()),
+            description: None,
+        };
+        assert_eq!(completion_detail(Some(&trait_detail), None), "(as TryInto)");
+
+        let import_detail = CompletionLabelDetails {
+            detail: Some("(use std::any::Any)".to_owned()),
+            description: Some("fn(&self) -> TypeId".to_owned()),
+        };
+        assert_eq!(
+            completion_detail(Some(&import_detail), Some("fn(&self) -> TypeId")),
+            "(use std::any::Any) fn(&self) -> TypeId"
+        );
+
+        assert_eq!(completion_detail(None, Some("fn() -> u32")), "fn() -> u32");
+    }
 }

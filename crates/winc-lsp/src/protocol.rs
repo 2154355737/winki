@@ -152,11 +152,22 @@ pub struct CompletionOptions {
     pub resolve: bool,
 }
 
+/// 补全候选标签的附加说明。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionLabelDetails {
+    /// 紧随候选名称显示的简短补充，例如参数列表或 trait 归属。
+    pub detail: Option<String>,
+    /// 次要说明，例如完整路径或类型签名。
+    pub description: Option<String>,
+}
+
 /// 补全列表中的一项。
 #[derive(Debug, Clone)]
 pub struct CompletionItem {
     /// 候选名称。
     pub label: String,
+    /// 标签附加说明。
+    pub label_details: Option<CompletionLabelDetails>,
     /// 协议候选类型。
     pub kind: Option<u32>,
     /// 简短说明。
@@ -565,8 +576,18 @@ pub(crate) fn completion_item(
         }
     });
 
+    let label_details = value.field("labelDetails").and_then(|details| {
+        let detail = details.field("detail").and_then(Value::text);
+        let description = details.field("description").and_then(Value::text);
+        (detail.is_some() || description.is_some()).then_some(CompletionLabelDetails {
+            detail,
+            description,
+        })
+    });
+
     Some(CompletionItem {
         label: value.field("label")?.text()?,
+        label_details,
         kind: value.field("kind").and_then(Value::number),
         detail: value.field("detail").and_then(Value::text),
         documentation: value.field("documentation").and_then(markup),
@@ -587,4 +608,29 @@ pub(crate) fn completion_item(
             }
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_item_decodes_label_details_without_mutating_label_or_edit() {
+        let raw = concat!(
+            r#"{"label":"try_into","#,
+            r#""labelDetails":{"detail":" (as TryInto)","description":"fn(self) -> Result<T, Self::Error>"},"#,
+            r#""kind":2,"#,
+            r#""insertText":"try_into"}"#,
+        );
+        let item = completion_item(Value(raw), None).unwrap();
+        assert_eq!(item.label, "try_into");
+        assert_eq!(item.insert_text.as_deref(), Some("try_into"));
+        assert_eq!(
+            item.label_details,
+            Some(CompletionLabelDetails {
+                detail: Some(" (as TryInto)".to_owned()),
+                description: Some("fn(self) -> Result<T, Self::Error>".to_owned()),
+            })
+        );
+    }
 }
