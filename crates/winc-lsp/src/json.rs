@@ -12,9 +12,15 @@ pub(crate) struct Value<'a>(
 
 impl<'a> Value<'a> {
     /// 校验完整的 JSON 文本。只允许值前后的 JSON 空白，正文有多余内容时返回 `None`。
+    #[cfg(test)]
     pub fn parse(input: &'a str) -> Option<Self> {
+        Self::parse_fields(input, |_, _| {})
+    }
+
+    /// 校验完整的 JSON 文本，同时按出现顺序交出顶层对象的字段原文。
+    pub fn parse_fields(input: &'a str, field: impl FnMut(Self, Self)) -> Option<Self> {
         let mut rest = input;
-        let value = take(&mut rest, 0)?;
+        let value = take_with_fields(&mut rest, 0, field)?;
         rest.trim_start_matches([' ', '\t', '\r', '\n'])
             .is_empty()
             .then_some(value)
@@ -113,6 +119,15 @@ impl<'a> Value<'a> {
 ///
 /// 递归深度达到 128 时拒绝解析。该上限给嵌套的协议数据留出空间，并限制解析所需的栈空间。
 fn take<'a>(input: &mut &'a str, depth: usize) -> Option<Value<'a>> {
+    take_with_fields(input, depth, |_, _| {})
+}
+
+/// 取出一个值，并在校验对象时交出其直接包含的字段。
+fn take_with_fields<'a>(
+    input: &mut &'a str,
+    depth: usize,
+    mut field: impl FnMut(Value<'a>, Value<'a>),
+) -> Option<Value<'a>> {
     if depth == 128 {
         return None;
     }
@@ -126,14 +141,16 @@ fn take<'a>(input: &mut &'a str, depth: usize) -> Option<Value<'a>> {
             if !rest.starts_with(close) {
                 loop {
                     if object {
-                        if !rest.starts_with('"') {
-                            return None;
-                        }
-                        rest = string_end(rest)?
+                        let end = string_end(rest)?;
+                        let name = Value(&rest[..rest.len() - end.len()]);
+                        rest = end
                             .trim_start_matches([' ', '\t', '\r', '\n'])
                             .strip_prefix(':')?;
+                        let value = take(&mut rest, depth + 1)?;
+                        field(name, value);
+                    } else {
+                        take(&mut rest, depth + 1)?;
                     }
-                    take(&mut rest, depth + 1)?;
                     rest = rest.trim_start_matches([' ', '\t', '\r', '\n']);
                     if rest.starts_with(close) {
                         break;

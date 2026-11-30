@@ -8,6 +8,44 @@ use crate::{protocol, transport};
 
 use super::*;
 
+/// 指向消息正文的 JSON-RPC 字段，重复字段保留首次出现的值。
+#[derive(Default)]
+struct Message<'a> {
+    /// 协议版本。
+    jsonrpc: Option<Value<'a>>,
+    /// 请求或响应的标识。
+    id: Option<Value<'a>>,
+    /// 请求或通知的方法名。
+    method: Option<Value<'a>>,
+    /// 请求或通知的参数。
+    params: Option<Value<'a>>,
+    /// 成功响应的结果。
+    result: Option<Value<'a>>,
+    /// 失败响应的错误。
+    error: Option<Value<'a>>,
+}
+
+impl<'a> Message<'a> {
+    /// 在校验正文的同时取得协议字段，避免为每个字段重新扫描正文。
+    fn parse(input: &'a str) -> Option<Self> {
+        let mut message = Self::default();
+        Value::parse_fields(input, |name, value| {
+            let Some(name) = name.string() else { return };
+            let slot = match name.as_ref() {
+                "jsonrpc" => &mut message.jsonrpc,
+                "id" => &mut message.id,
+                "method" => &mut message.method,
+                "params" => &mut message.params,
+                "result" => &mut message.result,
+                "error" => &mut message.error,
+                _ => return,
+            };
+            slot.get_or_insert(value);
+        })?;
+        Some(message)
+    }
+}
+
 /// 逐帧处理服务器的标准输出。应答经通道交给写入线程，通知和文档请求的结果交给应用。
 ///
 /// # Errors
@@ -23,18 +61,18 @@ pub(super) fn run(
     let mut body = Vec::new();
     while transport::read(&mut stdout, &mut body)? {
         let message = std::str::from_utf8(&body).map_err(io::Error::other)?;
-        let value = Value::parse(message).ok_or_else(|| {
+        let message = Message::parse(message).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid JSON from language server",
             )
         })?;
-        if value.field("jsonrpc").and_then(Value::string).as_deref() != Some("2.0") {
+        if message.jsonrpc.and_then(Value::string).as_deref() != Some("2.0") {
             continue;
         }
-        let id = value.field("id");
-        if let Some(method) = value.field("method").and_then(Value::string) {
-            let params = value.field("params").unwrap_or(Value("null"));
+        let id = message.id;
+        if let Some(method) = message.method.and_then(Value::string) {
+            let params = message.params.unwrap_or(Value("null"));
             if let Some(id) = id {
                 if id.0.starts_with('"') || id.number::<i32>().is_some() {
                     if method == "workspace/applyEdit" {
@@ -67,8 +105,8 @@ pub(super) fn run(
                 }
             }
         } else if let Some(id) = id.and_then(Value::number::<RequestId>) {
-            let result = value.field("result");
-            let error = value.field("error").and_then(protocol::error);
+            let result = message.result;
+            let error = message.error.and_then(protocol::error);
             match id {
                 0 => {
                     let result = match error {

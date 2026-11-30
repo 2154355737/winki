@@ -132,6 +132,26 @@ fn params(message: &str) -> Value<'_> {
     Value::parse(message).unwrap().field("params").unwrap()
 }
 
+#[test]
+fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
+    let (client, _input) = Client::channel(|| {});
+    let mut frames = Vec::new();
+    let valid = r#"{
+        "params":{"type":3,"message":"ready","method":"ignored"},
+        "m\u0065thod":"window/logMessage","method":"ignored",
+        "jsonrpc":"2.0","jsonrpc":"1.0"
+    }"#;
+    transport::write(&mut frames, valid).unwrap();
+    let invalid = r#"{
+        "jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"invalid"},
+        "extra":[1,]
+    }"#;
+    transport::write(&mut frames, invalid).unwrap();
+    let error = reader::run(frames.as_slice(), &client.send, &client.shared, FOLDER).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(matches!(&client.drain()[..], [Event::Log(log)] if log.message == "ready"));
+}
+
 /// 验证初始化、双向请求、取消、超时和正常关闭的消息次序与内容。
 #[test]
 fn pipe_rpc_lifecycle_requests_timeout_and_cancel() {

@@ -41,6 +41,18 @@ fn large_arrays_iterate_numbers_and_objects() {
     assert!(Value::parse("[-0, 1.25e-2, 3E+1, true, false, null]").is_some());
 }
 
+/// 确认校验时仅按顺序交出顶层字段，并保留原文中的重复字段。
+#[test]
+fn parse_fields_visits_each_top_level_field_once() {
+    let input = r#" {"a":[{"a":1}],"b":2,"a":3} "#;
+    let mut fields = Vec::new();
+    Value::parse_fields(input, |name, value| fields.push((name.0, value.0))).unwrap();
+    assert_eq!(
+        fields,
+        [(r#""a""#, r#"[{"a":1}]"#), (r#""b""#, "2"), (r#""a""#, "3")]
+    );
+}
+
 /// 验证非法数值、字符串和容器被拒绝，嵌套过深时停止解析。
 #[test]
 fn rejects_invalid_json_and_excessive_nesting() {
