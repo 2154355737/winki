@@ -482,6 +482,8 @@ pub enum Item {
         rect: Rect,
         /// 光标所在列的对齐方式。
         align: Option<Align>,
+        /// 光标位于隐藏的单元格前缀时的原文位置和内容起点，均为相对顶层块的字节偏移。
+        caret_prefix: Option<(usize, usize)>,
         /// 各列的宽度。
         cols: Arc<[f32]>,
         /// 各行的高度。

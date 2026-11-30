@@ -195,11 +195,13 @@ impl Item {
             Item::Table {
                 rect: r,
                 align,
+                caret_prefix,
                 cols,
                 rows,
             } => Item::Table {
                 rect: rect(r),
                 align: *align,
+                caret_prefix: *caret_prefix,
                 cols: Arc::clone(cols),
                 rows: Arc::clone(rows),
             },

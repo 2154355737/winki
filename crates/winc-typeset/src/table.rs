@@ -146,6 +146,10 @@ impl Cx<'_, '_> {
             align: live
                 .as_ref()
                 .map(|(_, c, ..)| aligns.get(*c).copied().unwrap_or_default()),
+            caret_prefix: live.as_ref().and_then(|(_, _, start, _)| {
+                let caret = self.raw.as_ref()?.caret;
+                (caret < *start).then_some((caret, *start))
+            }),
             cols: widths.into(),
             rows: lines.windows(2).map(|w| w[1] - w[0]).collect(),
         });
