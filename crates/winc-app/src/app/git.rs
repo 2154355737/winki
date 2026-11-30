@@ -548,9 +548,8 @@ impl App {
             let mut found = Vec::new();
             if winc_backend::is_remote(&dir) {
                 found = git::find_repositories(&dir);
-                let markers: Vec<PathBuf> = added.iter().map(|repo| repo.join(".git")).collect();
-                let present = winc_backend::fs::metadata_many(&markers);
-                let present = added.into_iter().zip(present).filter(|(_, m)| m.is_ok());
+                let present = git::are_repositories(&added);
+                let present = added.into_iter().zip(present).filter(|(_, ok)| *ok);
                 found.extend(present.map(|(repo, _)| repo));
             }
             found.extend(git::scan_repositories(&dir, depth, &cancel));
@@ -623,7 +622,7 @@ impl App {
         let added = self.git.edits.added.iter();
         let earlier = added
             .chain(self.git.repositories.iter())
-            .filter(|repo| !found.contains(repo) && winc_backend::fs::exists(repo.join(".git")));
+            .filter(|repo| !found.contains(repo) && git::is_repository(repo));
         let earlier: Vec<PathBuf> = earlier.cloned().collect();
         for repo in earlier {
             if !found.contains(&repo) {

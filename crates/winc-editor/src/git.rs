@@ -27,7 +27,10 @@ pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo
 pub use remote::{Remote, TagTarget, repository_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced};
 mod discover;
-pub use discover::{find_repositories, find_root, nested_repositories, scan_repositories};
+pub use discover::{
+    are_repositories, find_repositories, find_root, is_repository, nested_repositories,
+    scan_repositories,
+};
 mod history;
 mod line_counts;
 pub use line_counts::LineCounts;
@@ -558,10 +561,14 @@ fn rebase_progress(git_dir: &Path) -> Option<(u32, u32)> {
 fn git_dir(root: &Path) -> Option<PathBuf> {
     let dot = root.join(".git");
     if winc_backend::fs::is_dir(&dot) {
-        return Some(dot);
+        return winc_backend::fs::is_file(dot.join("HEAD")).then_some(dot);
     }
     let text = winc_backend::fs::read_to_string(&dot).ok()?;
-    let target = text.trim().strip_prefix("gitdir:")?.trim();
+    let first_line = text.trim_start().lines().next()?;
+    let target = first_line.strip_prefix("gitdir:")?.trim();
+    if target.is_empty() {
+        return None;
+    }
     Some(crate::host::resolve(root, target))
 }
 

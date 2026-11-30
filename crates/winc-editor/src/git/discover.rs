@@ -15,7 +15,73 @@ const SCAN_SKIPPED: [&str; 4] = ["node_modules", "target", "vendor", "__pycache_
 /// [`find_repositories`] 最多查看的目录项数（个，取自调参）：放着大量文件的目录不拖慢打开。
 const SCAN_ENTRIES: usize = 4096;
 
-/// 从 `dir` 往上找仓库的根目录：第一个含有 `.git`（目录，或工作树和子模块里的文件）的目录。
+/// 批量判断 `candidates` 中的各目录是否为合法的 Git 仓库根目录：
+/// - `.git` 是普通文件，且首行以 `gitdir:` 开头并带有非空路径；或
+/// - `.git` 是目录且其中包含普通文件 `HEAD`（排除只有 `.git/info/exclude` 等残缺目录）。
+pub fn are_repositories<P: AsRef<Path>>(candidates: &[P]) -> Vec<bool> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let markers: Vec<PathBuf> = candidates
+        .iter()
+        .map(|path| path.as_ref().join(".git"))
+        .collect();
+    let metas = winc_backend::fs::metadata_many(&markers);
+    let mut valid = vec![false; candidates.len()];
+    let mut dir_indices = Vec::new();
+    let mut heads = Vec::new();
+    for (i, meta) in metas.into_iter().enumerate() {
+        let Ok(meta) = meta else {
+            continue;
+        };
+        if meta.is_file() {
+            if is_gitdir_file(&markers[i]) {
+                valid[i] = true;
+            }
+        } else if meta.is_dir() {
+            dir_indices.push(i);
+            heads.push(markers[i].join("HEAD"));
+        }
+    }
+    if !heads.is_empty() {
+        let head_metas = winc_backend::fs::metadata_many(&heads);
+        for (i, meta) in dir_indices.into_iter().zip(head_metas) {
+            if meta.is_ok_and(|m| m.is_file()) {
+                valid[i] = true;
+            }
+        }
+    }
+    valid
+}
+
+/// 判断 `.git` 普通文件是否为合法的 `gitdir:` 指针文件（首行以 `gitdir:` 开头且带有非空路径）。
+fn is_gitdir_file(dot: &Path) -> bool {
+    let Ok((bytes, _)) = winc_backend::fs::read_range(dot, 0, 512) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let first_line = text.trim_start().lines().next().unwrap_or("");
+    first_line
+        .strip_prefix("gitdir:")
+        .is_some_and(|rest| !rest.trim().is_empty())
+}
+
+/// 判断单个目录 `dir` 是否为合法的 Git 仓库根目录。
+pub fn is_repository(dir: &Path) -> bool {
+    let dot = dir.join(".git");
+    let Ok(meta) = winc_backend::fs::metadata(&dot) else {
+        return false;
+    };
+    if meta.is_file() {
+        is_gitdir_file(&dot)
+    } else if meta.is_dir() {
+        winc_backend::fs::metadata(dot.join("HEAD")).is_ok_and(|m| m.is_file())
+    } else {
+        false
+    }
+}
+
+/// 从 `dir` 往上找仓库的根目录：第一个含有合法 `.git`（含 `HEAD` 的目录，或工作树和子模块里的文件）的目录。
 ///
 /// 只查文件系统，不运行 `git`。
 pub fn find_root(dir: &Path) -> Option<PathBuf> {
@@ -26,10 +92,9 @@ pub fn find_root(dir: &Path) -> Option<PathBuf> {
         .take_while(|d| !remote || winc_backend::is_remote(d))
         .collect();
     // 各级的 `.git` 一次查完：远端的目录只需一次往返。
-    let markers: Vec<PathBuf> = ancestors.iter().map(|d| d.join(".git")).collect();
-    let found = winc_backend::fs::metadata_many(&markers);
+    let found = are_repositories(&ancestors);
     (ancestors.into_iter().zip(found))
-        .find(|(_, metadata)| metadata.is_ok())
+        .find(|(_, is_repo)| *is_repo)
         .map(|(dir, _)| dir.to_path_buf())
 }
 
@@ -47,10 +112,9 @@ pub fn find_repositories(dir: &Path) -> Vec<PathBuf> {
         .filter(|entry| entry.kind.is_dir() || entry.kind.is_symlink())
         .map(|entry| entry.path())
         .collect();
-    let markers: Vec<PathBuf> = candidates.iter().map(|path| path.join(".git")).collect();
-    let found = winc_backend::fs::metadata_many(&markers);
+    let found = are_repositories(&candidates);
     let mut children: Vec<PathBuf> = (candidates.into_iter().zip(found))
-        .filter(|(_, metadata)| metadata.is_ok())
+        .filter(|(_, is_repo)| *is_repo)
         .map(|(path, _)| path)
         .collect();
     children.sort_by_cached_key(|path| {
@@ -89,10 +153,9 @@ pub fn scan_repositories(dir: &Path, depth: usize, cancel: &Cancel) -> Vec<PathB
                 }
             }
             // 这一个目录下各项的 `.git` 一次查完。
-            let markers: Vec<PathBuf> = candidates.iter().map(|path| path.join(".git")).collect();
-            let repositories = winc_backend::fs::metadata_many(&markers);
-            for (path, repository) in candidates.into_iter().zip(repositories) {
-                if repository.is_ok() {
+            let repositories = are_repositories(&candidates);
+            for (path, is_repo) in candidates.into_iter().zip(repositories) {
+                if is_repo {
                     found.push(path.clone());
                 }
                 next.push(path);
@@ -116,10 +179,10 @@ pub fn nested_repositories(entries: &mut Vec<Entry>) -> Vec<PathBuf> {
     if dirs.is_empty() {
         return Vec::new();
     }
-    let markers: Vec<PathBuf> = dirs.iter().map(|&i| entries[i].path.join(".git")).collect();
-    let found = winc_backend::fs::metadata_many(&markers);
+    let candidates: Vec<&Path> = dirs.iter().map(|&i| entries[i].path.as_path()).collect();
+    let found = are_repositories(&candidates);
     let nested: Vec<usize> = (dirs.into_iter().zip(found))
-        .filter(|(_, metadata)| metadata.is_ok())
+        .filter(|(_, is_repo)| *is_repo)
         .map(|(i, _)| i)
         .collect();
     let roots = nested.iter().map(|&i| entries[i].path.clone()).collect();

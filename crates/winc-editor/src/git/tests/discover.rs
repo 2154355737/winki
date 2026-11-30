@@ -5,7 +5,11 @@ use super::*;
 #[test]
 fn scanning_finds_nested_repositories_within_the_depth() {
     let dir = crate::test_util::scratch("git-scan");
-    let mark = |path: &str| std::fs::create_dir_all(dir.join(path).join(".git")).unwrap();
+    let mark = |path: &str| {
+        let dot = dir.join(path).join(".git");
+        std::fs::create_dir_all(&dot).unwrap();
+        std::fs::write(dot.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    };
     mark("a");
     mark("group/b");
     mark("group/deep/c");
@@ -81,5 +85,72 @@ fn nested_repositories_are_not_untracked_files() {
     let paths: Vec<_> = status.entries.iter().map(|e| e.path.clone()).collect();
     assert_eq!(paths, [root.join("notes/n.md")]);
     assert_eq!(status.nested, [root.join("libs/b")]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn incomplete_git_dir_without_head_is_not_a_repository() {
+    let dir = crate::test_util::scratch("git-incomplete-dir");
+    let parent_dot = dir.join(".git");
+    std::fs::create_dir_all(&parent_dot).unwrap();
+    std::fs::write(parent_dot.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+
+    let incomplete = dir.join("incomplete");
+    std::fs::create_dir_all(incomplete.join(".git/info")).unwrap();
+    std::fs::write(incomplete.join(".git/info/exclude"), "*.log\n").unwrap();
+
+    let child = incomplete.join("sub");
+    std::fs::create_dir_all(&child).unwrap();
+
+    assert!(!is_repository(&incomplete));
+    assert_eq!(are_repositories(&[&dir, &incomplete]), vec![true, false]);
+    assert_eq!(find_root(&incomplete), Some(dir.clone()));
+    assert_eq!(find_root(&child), Some(dir.clone()));
+    assert_eq!(find_repositories(&dir), vec![dir.clone()]);
+    assert!(scan_repositories(&dir, 2, &Cancel::default()).is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn git_dir_with_head_as_directory_is_not_a_repository() {
+    let dir = crate::test_util::scratch("git-head-is-dir");
+    std::fs::create_dir_all(dir.join(".git/HEAD")).unwrap();
+
+    assert!(!is_repository(&dir));
+    assert_eq!(are_repositories(&[&dir]), vec![false]);
+    assert_eq!(find_root(&dir), None);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn git_file_requires_non_empty_gitdir_prefix() {
+    let dir = crate::test_util::scratch("git-file-check");
+    let valid = dir.join("valid");
+    let empty = dir.join("empty");
+    let no_prefix = dir.join("no-prefix");
+    let blank_target = dir.join("blank-target");
+    let newline_target = dir.join("newline-target");
+    for path in [&valid, &empty, &no_prefix, &blank_target, &newline_target] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+
+    std::fs::write(valid.join(".git"), "gitdir: ../real/.git\n").unwrap();
+    std::fs::write(empty.join(".git"), "").unwrap();
+    std::fs::write(no_prefix.join(".git"), "../real/.git\n").unwrap();
+    std::fs::write(blank_target.join(".git"), "gitdir:   \n").unwrap();
+    std::fs::write(newline_target.join(".git"), "gitdir:\nother\n").unwrap();
+
+    assert!(is_repository(&valid));
+    assert!(!is_repository(&empty));
+    assert!(!is_repository(&no_prefix));
+    assert!(!is_repository(&blank_target));
+    assert!(!is_repository(&newline_target));
+    assert_eq!(
+        are_repositories(&[&valid, &empty, &no_prefix, &blank_target, &newline_target]),
+        vec![true, false, false, false, false]
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
