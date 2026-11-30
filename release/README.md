@@ -90,7 +90,7 @@ rpmbuild derives the glibc requirement, and the window system libraries loaded a
 required by soname, so it installs on Fedora 40 or newer, RHEL 8 or newer and openSUSE Tumbleweed;
 it is installed into AlmaLinux 8, which has glibc 2.28, as part of the build. Debian and RPM
 prerelease versions use `~` so the final release sorts after its betas.
-Stable `X.Y.Z` releases also include `winc-<version>-1-x86_64.pkg.tar.zst` built from the same
+Stable `X.Y.Z` releases also include `winc-<version>-1-<arch>.pkg.tar.zst` built from the same
 x86_64 Linux binaries. The Arch package uses pacman for updates.
 
 Each release also has five signed appcasts for the in-app updater: `appcast-macos-arm64.xml`,
@@ -187,7 +187,7 @@ Once the repository is configured, install with `sudo pacman -Syu winc` and upda
 Before uploading, macOS checks both container contents, architectures, minimum system versions,
 signatures and notarization where configured. Linux checks the newest glibc symbol the programs
 need, the AppImage for bundled Wayland libraries, inspects the deb, installs the rpm in clean
-containers, and installs the stable Arch package in a clean container. Windows checks
+containers, and installs the stable Arch packages in clean containers. Windows checks
 signatures and exercises NSIS/MSI installation and the update launcher using paths containing spaces.
 
 The single publication job requires all five verified target artifacts. It refuses missing,

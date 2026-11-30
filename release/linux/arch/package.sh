@@ -2,8 +2,8 @@
 set -euo pipefail
 
 target=${1:?缺少 Rust 目标平台}
-[[ $target == x86_64-unknown-linux-gnu ]] || { echo "不支持的 Arch 打包目标 $target" >&2; exit 1; }
 cd "$(dirname "$0")/../../.."
+source release/linux/target.sh
 version=$(node release/common/version.mjs)
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "跳过非稳定版本 $version 的 Arch 打包"
@@ -23,11 +23,15 @@ install -m644 release/linux/arch/PKGBUILD release/linux/winc.desktop release/lin
   "$release_dir/bundle/icons/winc.png" LICENSE NOTICE -t "$workdir"
 install -m644 release/linux/file-manager/* -t "$workdir"
 
-image=archlinux:base-devel
-package="winc-$version-1-x86_64.pkg.tar.zst"
+case "$machine" in
+  x86_64) image=archlinux:base-devel ;;
+  aarch64) image=lfdevs/archlinuxarm:base-devel ;;
+  *) echo "不支持的 Arch 架构 $machine" >&2; exit 1 ;;
+esac
+package="winc-$version-1-$machine.pkg.tar.zst"
 # 宿主机已经编译完毕。打包容器只封装文件，运行依赖由下方的安装验证检查。
 docker run --rm --network none --user "$(id -u):$(id -g)" \
-  --env HOME=/work --env "WINC_ARCH_VERSION=$version" \
+  --env HOME=/work --env "WINC_ARCH_VERSION=$version" --env PKGEXT=.pkg.tar.zst \
   --volume "$workdir:/work" --workdir /work "$image" \
   makepkg --nodeps --nosign
 
