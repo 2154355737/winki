@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ropey::Rope;
-use winc_editor::diff_view::{DiffSide, DiffView, RIGHT};
+use winc_editor::diff_view::{DiffSide, DiffView};
 use winc_editor::{Document, Encoding, LARGE_FILE, PreviewKind};
 use winc_i18n::t;
 
@@ -224,13 +224,12 @@ impl App {
     /// 返回该标签的序号。
     pub(in crate::app) fn show_compare(&mut self, title: &str, view: DiffView) -> usize {
         let index = self.editor.show_diff(title, view);
-        let doc = &mut self.editor.documents[index];
-        let first = doc.diff.as_deref().and_then(|v| v.hunk_rows[RIGHT].first());
-        if let Some(row) = first.map(|r| r.start) {
-            set_scroll_line(doc, row.saturating_sub(3) as f64);
-        }
         self.focus = Focus::Editor;
         self.relayout();
+        // 固定在顶部的行按刚排好的版面计算。
+        if let Some(top) = self.diff_hunk_scroll(index, 0) {
+            set_scroll_line(&mut self.editor.documents[index], top);
+        }
         self.clamp_scroll();
         self.request_redraw();
         index

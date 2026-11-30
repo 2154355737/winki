@@ -48,6 +48,8 @@ pub(crate) const DIFF_HEADER: f32 = 36.0;
 const DIFF_MIN_WITH_FILES: f32 = 480.0;
 /// 文件栏最窄的宽度（逻辑像素）；再窄就不显示。
 pub(crate) const DIFF_FILES_MIN: f32 = 200.0;
+/// 跳转到一段改动时，该段上方留出的行数。
+const HUNK_MARGIN: f64 = 3.0;
 /// 左侧行号左边放置「»」的列宽（逻辑像素）。
 const DIFF_ARROWS: f32 = 22.0;
 /// 右侧行号右边放置勾选框的列宽（逻辑像素），用于按块提交时勾选每处改动。
@@ -500,6 +502,27 @@ impl App {
         let beside = view.line_at(other, (top + own as f64).floor() as usize);
         let deeper = beside.map_or(0, |l| view.side_mut(other).scope_depth(l, tab_width));
         own.max(deeper.min(max)) as f64
+    }
+
+    /// 返回标签 `index` 中的差异跳转到第 `hunk` 段改动时的滚动位置；没有这段改动时为 `None`。
+    ///
+    /// 该段上方通常留出三行。展开未改动的内容时，包含该段的块固定在顶部；层数多于三层时改为
+    /// 让出这些固定行，使该段的第一行显示在固定行之下，不被遮住。两侧都有改动的行时按较深的
+    /// 一侧计算。
+    pub(in crate::app) fn diff_hunk_scroll(&mut self, index: usize, hunk: usize) -> Option<f64> {
+        let view = self.editor.documents[index].diff.as_deref()?;
+        let lines = view
+            .hunks
+            .get(hunk)
+            .map(|h| [h.old.clone(), h.new.clone()])?;
+        let pos = view.hunk_pos(hunk);
+        let mut margin = HUNK_MARGIN;
+        for (side, lines) in [LEFT, RIGHT].into_iter().zip(lines) {
+            if !lines.is_empty() {
+                margin = margin.max(self.diff_sticky_depth(index, side, lines.start));
+            }
+        }
+        Some((pos - margin).max(0.0))
     }
 
     /// 返回差异标签在提交视图中对应的条目；不在提交视图中（没有改动、模块关闭）时为 `None`。
@@ -1140,17 +1163,17 @@ impl App {
 
     /// 跳转到第 `hunk` 段改动。
     ///
-    /// 滚动到使该段距视口顶部三行的位置，距离较远时平滑滚动；光标移到该段开头，
+    /// 滚动到 [`App::diff_hunk_scroll`] 给出的位置，距离较远时平滑滚动；光标移到该段开头，
     /// 该段显示当前标记和一次短暂的高亮。
     pub(in crate::app) fn go_to_hunk(&mut self, hunk: usize) {
-        let Some(doc) = self.editor.active_mut() else {
+        let Some(index) = self.editor.active else {
             return;
         };
-        let Some(view) = doc.diff.as_deref() else {
+        let before = self.editor.documents[index].scroll_line;
+        let Some(top) = self.diff_hunk_scroll(index, hunk) else {
             return;
         };
-        let before = doc.scroll_line;
-        set_scroll_line(doc, (view.hunk_pos(hunk) - 3.0).max(0.0));
+        set_scroll_line(&mut self.editor.documents[index], top);
         self.clamp_scroll();
         self.glide_scroll(before);
         self.place_diff_caret(hunk);
