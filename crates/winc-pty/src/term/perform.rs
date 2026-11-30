@@ -40,7 +40,10 @@ const MAX_NOTIFICATION: usize = 1024;
 ///
 /// 更长的地址不当作链接，避免为每个地址记录并发送一条事件。
 const MAX_LINK: usize = 2048;
-/// 打开请求的 OSC 内容上限（字节，32 KiB）。
+/// `winc` 命令打开请求的 OSC 内容上限（字节，32 KiB）。
+///
+/// Linux 的 `PATH_MAX` 为 4096 字节，百分号编码后不超过 3 倍，连同其他字段不到 13 KiB；
+/// 超出上限的请求不是集成脚本发出的。
 const MAX_OPEN: usize = 32 << 10;
 
 /// CSI 序列的参数，每个参数只取第一个子参数。
@@ -752,9 +755,10 @@ impl Emulator {
         self.events.push(Event::Notify { title, body });
     }
 
-    /// 校验 shell 集成的打开请求并记录事件。
+    /// 记录 `winc` 命令的打开请求（`OSC 777;winc-open;nonce=…;类型;行;列;路径`）。
+    ///
+    /// 随机数、字段或路径不合法的请求不记录：终端中的程序可以输出任意 OSC 序列。
     fn shell_open(&mut self, params: &[&[u8]]) {
-        // 1. 核对请求的长度、字段数和会话随机数。
         let [_, _, nonce, kind, line, col, encoded] = params else {
             return;
         };
@@ -766,12 +770,12 @@ impl Emulator {
             return;
         }
 
-        // 2. 解析类型和行列号。
         let directory = match *kind {
             b"file" => false,
             b"dir" => true,
             _ => return,
         };
+        // `parse` 接受前导的 `+`：先限定为十进制数字。
         let number = |part: &[u8]| {
             if !part.iter().all(u8::is_ascii_digit) {
                 return None;
@@ -781,11 +785,11 @@ impl Emulator {
         let (Some(line), Some(col)) = (number(line), number(col)) else {
             return;
         };
+        // 目录不带位置；只有列号而没有行号的位置不成立。
         if (directory && (line != 0 || col != 0)) || (line == 0 && col != 0) {
             return;
         }
 
-        // 3. 解码绝对路径，校验通过后发出打开事件。
         let path = percent_decode(encoded);
         if is_remote_open_path(&path) {
             self.events.push(Event::Open {

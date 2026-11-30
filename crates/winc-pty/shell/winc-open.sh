@@ -3,10 +3,10 @@
 # 读取正十进制数，去掉前导零，最大值为 u64::MAX。
 _winc_open_number() {
   builtin local LC_ALL=C number
-  # 1. 校验数字并比较去掉前导零后的值。
   case $1 in ''|*[!0123456789]*) return 1 ;; esac
   number=${1#"${1%%[!0]*}"}
   [[ -n $number && ${#number} -le 20 ]] || return 1
+  # shell 的算术只有 64 位有符号整数：20 位的数按字符串与 2^64 比较，位数相同时结果一致。
   [[ ${#number} -lt 20 || $number < 18446744073709551616 ]] || return 1
   builtin printf '%s' "$number"
 }
@@ -25,7 +25,7 @@ function winc {
   fi
 
   for arg in "$@"; do
-    # 1. 检查原参数并展开主目录。
+    # 控制字符会混入 OSC 序列；引号中的 `~` 未经 shell 展开，按主目录处理。
     if [[ -z $arg || $arg == *[[:cntrl:]]* ]]; then
       builtin printf 'winc: invalid path\n' >&2
       code=1
@@ -36,7 +36,7 @@ function winc {
       '~'|'~/'*) target_path=$HOME${target_path#\~} ;;
     esac
 
-    # 2. 已有路径按原名打开；其余先试行列，再试行号。
+    # 名称含 `:` 的现存路径按原名打开；否则把末尾的 `:行` 或 `:行:列` 解析为位置。
     if [[ ! -e $target_path && $target_path == *:* ]]; then
       prefix=${target_path%:*}
       if [[ -n $prefix ]] && number=$(_winc_open_number "${target_path##*:}"); then
@@ -54,7 +54,8 @@ function winc {
       continue
     fi
 
-    # 3. 在子 shell 解析最近的现存目录，再拼回剩下的路径段。
+    # 不存在的路径无法 `cd`：取最近的现存上级目录的真实路径，再拼回其余路径段。
+    # `cd` 在子 shell 中执行，不改变当前目录；末尾的 `.` 保留命令替换会删去的换行。
     [[ $target_path == /* ]] || target_path=$PWD/$target_path
     ancestor=$target_path rest=
     while [[ ! -d $ancestor ]]; do
@@ -84,7 +85,7 @@ function winc {
       continue
     fi
 
-    # 4. 编码路径并直接写入终端。
+    # 写入 `/dev/tty`：标准输出被重定向时请求仍发给终端。
     _winc_urlencode "$resolved"
     builtin printf '\033]777;winc-open;nonce=%s;%s;%s;%s;%s\a' \
       "$_winc_nonce" "$kind" "$line" "$col" "${_winc_reply:-$REPLY}" >/dev/tty || code=1

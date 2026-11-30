@@ -365,9 +365,10 @@ pub enum Event {
     },
 }
 
-/// 路径是否为打开请求接受的远端绝对路径？
+/// 是否为打开请求接受的远端路径：绝对路径，不含 `..` 段和控制字符。
+///
+/// 字节中的 ASCII 控制字符一律拒绝；能按 UTF-8 解码时同样拒绝 C1 等其他控制字符。
 pub fn is_remote_open_path(path: &[u8]) -> bool {
-    // 1. 检查绝对路径、路径段和控制字符；非 UTF-8 路径按原始字节检查。
     path.starts_with(b"/")
         && !path.split(|&b| b == b'/').any(|part| part == b"..")
         && !path.iter().any(u8::is_ascii_control)

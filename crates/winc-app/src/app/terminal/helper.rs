@@ -1037,47 +1037,7 @@ impl App {
                     directory,
                     line,
                     col,
-                } => {
-                    // 1. 取来源终端的 SSH 主机，仅接受 Unix 路径。
-                    let Some(target) = t
-                        .all_tabs()
-                        .flat_map(TermTab::panes)
-                        .find(|pane| pane.id == id)
-                        .and_then(|pane| pane.remote_target.clone())
-                    else {
-                        return;
-                    };
-                    if !winc_pty::protocol::is_remote_open_path(&path)
-                        || winc_backend::remote::host(&target)
-                            .is_some_and(winc_backend::remote::Host::is_windows)
-                    {
-                        return;
-                    }
-
-                    // 2. 主机断连时只发通知。
-                    if !winc_backend::remote::is_connected(&target) {
-                        self.notify(
-                            NoticeKind::Error,
-                            t!("workspace-remote-lost", host = target.as_str()),
-                        );
-                        return;
-                    }
-
-                    // 3. 目录按窗口设置打开；文件在本窗口打开并跳到指定位置。
-                    let path = winc_backend::virtual_path(&target, &path);
-                    if directory {
-                        self.open_folder(&path);
-                    } else {
-                        self.open_path_or_new(&path);
-                        self.note_opened_file(&path);
-                        if line > 0 {
-                            let line = usize::try_from(line - 1).unwrap_or(usize::MAX);
-                            let col = usize::try_from(col.saturating_sub(1)).unwrap_or(usize::MAX);
-                            self.jump_to(line, col, 0);
-                        }
-                        self.raise();
-                    }
-                }
+                } => self.terminal_open(id, &path, directory, line, col),
                 // 命令边界由辅助进程切成块再发（`Blocks`）。
                 Event::Command(_) => {}
             },

@@ -24,14 +24,15 @@ set -g __winc_hooked 1
 set -g __winc_python_root "$PWD"
 set -g __winc_python_script (string replace -r '/fish/fish/vendor_conf.d/winc.fish$' '/python.fish' -- (status filename))
 
+# 解析路径依赖 fish 3.5 起提供的 `path`；更早的版本不定义 `winc`。
 if test "$remote_open" = 1; and test -n "$__winc_nonce"; and builtin -q path
     # 读取正十进制数，去掉前导零，最大值为 u64::MAX。
     function __winc_open_number
-        # 1. 校验数字；20 位的值拆成两段比较。
         string match -rq '^0*[1-9][0-9]*$' -- "$argv[1]"; or return 1
         set -l number (string replace -r '^0+' '' -- "$argv[1]")
         set -l length (string length -- "$number")
         test "$length" -le 20; or return 1
+        # `test` 只比较 64 位有符号整数：20 位的数拆成前后各 10 位分别比较。
         if test "$length" -eq 20
             set -l high (string sub -l 10 -- "$number")
             set -l low (string sub -s 11 -- "$number")
@@ -52,7 +53,7 @@ if test "$remote_open" = 1; and test -n "$__winc_nonce"; and builtin -q path
         set -l code 0
         set -l control '[\x00-\x1f\x7f-\x9f]'
         for arg in $argv
-            # 1. 检查原参数并展开主目录。
+            # 控制字符会混入 OSC 序列；引号中的 `~` 未经 shell 展开，按主目录处理。
             if test -z "$arg"; or string match -rq "$control" -- "$arg"
                 printf 'winc: invalid path\n' >&2
                 set code 1
@@ -69,7 +70,7 @@ if test "$remote_open" = 1; and test -n "$__winc_nonce"; and builtin -q path
             set -l col 0
             set -l kind file
 
-            # 2. 已有路径按原名打开；其余先试行列，再试行号。
+            # 名称含 `:` 的现存路径按原名打开；否则把末尾的 `:行` 或 `:行:列` 解析为位置。
             if not test -e "$target"
                 set -l parts (string split -r -m 1 : -- "$target")
                 if test (count $parts) -eq 2; and test -n "$parts[1]"
@@ -99,7 +100,7 @@ if test "$remote_open" = 1; and test -n "$__winc_nonce"; and builtin -q path
                 continue
             end
 
-            # 3. 解析绝对路径并检查解析结果中的控制字符。
+            # 符号链接解析后的路径同样不能含控制字符。
             set -l resolved (builtin path resolve -Z -- "$target" | string split0)
             if test -z "$resolved"; or string match -rq "$control" -- "$resolved"
                 printf 'winc: invalid path\n' >&2
@@ -107,7 +108,7 @@ if test "$remote_open" = 1; and test -n "$__winc_nonce"; and builtin -q path
                 continue
             end
 
-            # 4. 编码路径并直接写入终端。
+            # 写入 `/dev/tty`：标准输出被重定向时请求仍发给终端。
             printf '\e]777;winc-open;nonce=%s;%s;%s;%s;%s\a' \
                 "$__winc_nonce" "$kind" "$line" "$col" (string escape --style=url -- "$resolved") >/dev/tty; or set code 1
         end
