@@ -118,48 +118,157 @@ pub fn language_id<'a>(language: &'a str, file: &Path) -> &'a str {
     }
 }
 
-/// 返回有项目标记的最近目录。打开的文件夹包含该文件时，查找止于该文件夹。
+/// 返回 `language` 的项目标记：服务器据以确定工作区的文件或目录；没有内置标记的语言返回空表。
 ///
-/// 没有标记时使用打开的文件夹或文件的目录。用户主目录及其上级目录只在作为打开的文件夹时
-/// 成为根，否则返回 `None`，以免服务器索引整个主目录。`homes` 是主目录的各种写法（原样的和
-/// 解析符号链接后的），为空时不限制。调用方应在后台传入本机的绝对路径。
-pub fn root_for(file: &Path, folder: Option<&Path>, homes: &[PathBuf]) -> Option<PathBuf> {
-    /// 向上查找工作区时识别的项目文件和目录（项，8）。
-    ///
-    /// 覆盖内置服务器常用的项目入口与版本库边界。任一标记存在即可选定该目录。
-    const MARKERS: &[&str] = &[
-        "Cargo.toml",
-        "pyproject.toml",
-        "setup.py",
-        "compile_commands.json",
-        "go.mod",
-        "package.json",
-        "tsconfig.json",
-        ".git",
-    ];
+/// 各项取自对应内置服务器查找工作区或项目配置时读取的文件。
+pub fn root_markers(language: &str) -> &'static [&'static str] {
+    match language {
+        // rust-analyzer 从 Cargo 清单加载整个 Cargo 工作区，非 Cargo 项目由
+        // `rust-project.json` 描述。
+        "rust" => &["Cargo.toml", "rust-project.json"],
+        // gopls 按 `go.work` 加载多模块工作区，没有时按 `go.mod` 加载单个模块。
+        "go" => &["go.work", "go.mod"],
+        // Pyright 系列读取 `pyrightconfig.json` 与 `pyproject.toml` 中的配置；其余为打包
+        // 和依赖清单。
+        "python" => &[
+            "pyproject.toml",
+            "pyrightconfig.json",
+            "setup.py",
+            "setup.cfg",
+            "Pipfile",
+        ],
+        // clangd 在上级目录中查找编译数据库、编译参数与 `.clangd` 配置；CMake 项目的顶层是
+        // 最外层的 `CMakeLists.txt`。
+        "c" | "cpp" => &[
+            "compile_commands.json",
+            "compile_flags.txt",
+            ".clangd",
+            "CMakeLists.txt",
+        ],
+        // tsserver 按 `tsconfig.json` 与 `jsconfig.json` 划分项目，从 `package.json` 所在
+        // 目录解析依赖。
+        "typescript" | "tsx" | "javascript" => &["package.json", "tsconfig.json", "jsconfig.json"],
+        // lua-language-server 读取工作区根目录中的 `.luarc.json` 与 `.luarc.jsonc`。
+        "lua" => &[".luarc.json", ".luarc.jsonc"],
+        // texlab 以这些文件所在的目录为编译的根目录。
+        "latex" => &[
+            ".texlabroot",
+            "texlabroot",
+            "Tectonic.toml",
+            ".latexmkrc",
+            "latexmkrc",
+        ],
+        _ => &[],
+    }
+}
+
+/// 标记版本库根目录的文件或目录。
+///
+/// Git 工作树与子模块中的 `.git` 是文件；`.hg` 与 `.jj` 是 Mercurial 和 Jujutsu 的版本库目录。
+const REPOSITORY_MARKERS: &[&str] = &[".git", ".hg", ".jj"];
+
+/// 返回 `file` 的 `language` 服务器使用的项目根目录，按语言从查找范围内带项目标记的目录中选取
+/// （见 `choose_root`）。
+///
+/// 范围依次取包含该文件的打开的文件夹、最近的版本库根目录、主目录以下；没有标记时依次取前两者
+/// 和文件的目录。主目录及其上级目录只在作为打开的文件夹时成为根，否则返回 `None`。`homes` 是主目录
+/// 原样的和解析符号链接后的写法，为空时不限制。函数访问磁盘，调用方应在后台传入本机的绝对路径。
+pub fn root_for(
+    file: &Path,
+    language: &str,
+    folder: Option<&Path>,
+    homes: &[PathBuf],
+) -> Option<PathBuf> {
     let dir = file.parent().filter(|dir| dir.is_absolute())?;
     let folder = folder.filter(|folder| dir.starts_with(folder));
     let in_home = |dir: &Path| homes.iter().any(|home| home.starts_with(dir));
-    let mut root = dir;
-    loop {
-        // 主目录中常有版本库或项目文件，但其中的内容不属于同一个项目。
-        if in_home(root) {
+    let has = |dir: &Path, markers: &[&str]| markers.iter().any(|name| dir.join(name).exists());
+    // 主目录中常有版本库或项目文件，但其中的内容不属于同一个项目，因此其中的标记不起作用。
+    let below_home = || dir.ancestors().take_while(|dir| !in_home(dir));
+    let repository = || below_home().find(|dir| has(dir, REPOSITORY_MARKERS));
+    let bound = folder.or_else(repository);
+    let mut marked = Vec::new();
+    for ancestor in below_home() {
+        if has(ancestor, root_markers(language)) {
+            marked.push(ancestor);
+        }
+        if Some(ancestor) == bound {
             break;
         }
-        if MARKERS.iter().any(|marker| root.join(marker).exists()) {
-            return Some(root.to_owned());
-        }
-        if Some(root) == folder {
-            break;
-        }
-        let Some(parent) = root.parent() else { break };
-        root = parent;
     }
-    match folder {
-        Some(folder) => Some(folder.to_owned()),
-        None if in_home(dir) => None,
-        None => Some(dir.to_owned()),
+    let fallback = (!in_home(dir)).then_some(dir);
+    (choose_root(language, &marked))
+        .or(bound)
+        .or(fallback)
+        .map(Path::to_path_buf)
+}
+
+/// 从带项目标记的各级目录 `marked`（由近及远）中选出根目录。
+///
+/// - Rust：最近的、未在 `exclude` 中排除该包的 Cargo 工作区根目录；不在工作区中时取最近的清单。
+///   外层只是普通包的清单不算：其中嵌套的独立工作区仍各自成根。
+/// - Go：最近的 `go.work` 所在目录；没有时取最外层的 `go.mod`，同一服务器可加载其下各模块。
+/// - 其余语言取最外层：单体仓库的子项目共用顶层的配置与依赖。
+fn choose_root<'a>(language: &str, marked: &[&'a Path]) -> Option<&'a Path> {
+    match language {
+        "rust" => {
+            let package = marked.first()?;
+            let workspace = marked.iter().find(|dir| {
+                cargo_workspace(dir).is_some_and(|excluded| {
+                    let inside = package.strip_prefix(dir).unwrap_or(Path::new(""));
+                    !excluded.iter().any(|path| inside.starts_with(path))
+                })
+            });
+            workspace.or(Some(package)).copied()
+        }
+        "go" => (marked.iter().find(|dir| dir.join("go.work").is_file()))
+            .or(marked.last())
+            .copied(),
+        _ => marked.last().copied(),
     }
+}
+
+/// 读取 `dir` 中的 `Cargo.toml`：声明了工作区（`[workspace]` 表或其子表）时返回 `[workspace]`
+/// 表中 `exclude` 列出的相对路径，否则返回 `None`。
+///
+/// 只读取前 1 MiB：清单通常只有几 KiB，上限防止误读到巨大的同名文件。按行识别表头和数组，
+/// 不支持跨行的字符串，也不识别写作 `workspace.exclude` 的点分键。
+fn cargo_workspace(dir: &Path) -> Option<Vec<PathBuf>> {
+    use std::io::Read as _;
+    let file = std::fs::File::open(dir.join("Cargo.toml")).ok()?;
+    let mut text = String::new();
+    file.take(1 << 20).read_to_string(&mut text).ok()?;
+    let mut workspace = false;
+    let mut table = false;
+    let mut exclude = None;
+    let mut lines = text.lines().map(str::trim);
+    while let Some(line) = lines.next() {
+        if line.starts_with('[') {
+            table = line.starts_with("[workspace]");
+            workspace |= table || line.starts_with("[workspace.");
+        } else if let Some(rest) = line.strip_prefix("exclude").filter(|_| table)
+            && let Some(list) = rest.trim_start().strip_prefix('=')
+        {
+            let mut list = list.to_owned();
+            while !list.contains(']')
+                && let Some(next) = lines.next()
+            {
+                list.push_str(next);
+            }
+            exclude = Some(list);
+        }
+    }
+    if !workspace {
+        return None;
+    }
+    let list = exclude.unwrap_or_default();
+    let paths = list
+        .split(['"', '\''])
+        .skip(1)
+        .step_by(2)
+        .map(|path| PathBuf::from(path.strip_prefix("./").unwrap_or(path)))
+        .collect();
+    Some(paths)
 }
 
 /// 将本机的绝对路径转为文件 URI，保留 Unix 路径中的原始字节。

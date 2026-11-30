@@ -57,54 +57,308 @@ fn servers_spell_their_commands_and_version_queries() {
     );
 }
 
-/// 验证最近标记优先，查找不会越过包含该文件的已打开目录。
+/// 在临时目录中创建样本目录树：以 `/` 结尾的项为目录，其余为空文件。
+///
+/// 测试把返回的目录作为主目录传入，查找不会越出样本，结果不受测试机上级目录中的文件影响。
+fn sample_tree(name: &str, entries: &[&str]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("winc-lsp-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for entry in entries {
+        let path = dir.join(entry);
+        if entry.ends_with('/') {
+            std::fs::create_dir_all(path).unwrap();
+        } else {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+    }
+    dir
+}
+
+/// Cargo 工作区的成员共用工作区根目录；打开的文件夹限定查找范围。
 #[test]
-fn root_is_nearest_marker_within_the_open_folder() {
-    let dir = std::env::temp_dir().join(format!("winc-lsp-root-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let opened = dir.join("opened");
-    let project = opened.join("project");
-    let src = project.join("src");
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(dir.join("go.mod"), "").unwrap();
-    let file = src.join("test.rs");
-    assert_eq!(root_for(&file, None, &[]), Some(dir.clone()));
-    assert_eq!(root_for(&file, Some(&opened), &[]), Some(opened.clone()));
-    std::fs::write(project.join("Cargo.toml"), "").unwrap();
-    assert_eq!(root_for(&file, Some(&opened), &[]), Some(project.clone()));
-    std::fs::write(src.join(".git"), "").unwrap();
-    assert_eq!(root_for(&file, Some(&opened), &[]), Some(src));
+fn workspace_members_resolve_to_the_workspace_root() {
+    let dir = sample_tree(
+        "workspace",
+        &[
+            "ws/Cargo.toml",
+            "ws/crates/app/Cargo.toml",
+            "ws/crates/app/src/main.rs",
+            "ws/crates/core/Cargo.toml",
+            "ws/crates/core/src/lib.rs",
+        ],
+    );
+    let homes = [dir.clone()];
+    let ws = dir.join("ws");
+    std::fs::write(
+        ws.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
+    let app = ws.join("crates/app/src/main.rs");
+    let core = ws.join("crates/core/src/lib.rs");
+    assert_eq!(root_for(&app, "rust", None, &homes), Some(ws.clone()));
+    assert_eq!(root_for(&core, "rust", None, &homes), Some(ws.clone()));
+    assert_eq!(root_for(&core, "rust", Some(&ws), &homes), Some(ws.clone()));
+    // 只打开一个成员时，查找止于该文件夹。
+    let member = ws.join("crates/core");
+    assert_eq!(
+        root_for(&core, "rust", Some(&member), &homes),
+        Some(member.clone())
+    );
+    // 不包含该文件的文件夹不限定范围。
+    assert_eq!(root_for(&app, "rust", Some(&member), &homes), Some(ws));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 主目录及其上级目录只在作为打开的文件夹时成为根，其中的项目标记不起作用。
+/// 工作区的 `exclude` 中列出的包不属于该工作区，以包自己的目录为根。
+#[test]
+fn packages_excluded_from_a_workspace_are_their_own_root() {
+    let dir = sample_tree(
+        "workspace-exclude",
+        &[
+            "ws/Cargo.toml",
+            "ws/crates/app/Cargo.toml",
+            "ws/crates/app/src/main.rs",
+            "ws/tools/gen/Cargo.toml",
+            "ws/tools/gen/src/main.rs",
+        ],
+    );
+    let homes = [dir.clone()];
+    let ws = dir.join("ws");
+    let manifest = "[workspace]\nmembers = [\n    \"crates/*\",\n]\nexclude = [\n    \"./tools\",\n]\n\n[workspace.package]\nedition = \"2021\"\n";
+    std::fs::write(ws.join("Cargo.toml"), manifest).unwrap();
+    let root = |file: &str| root_for(&ws.join(file), "rust", None, &homes);
+    assert_eq!(root("crates/app/src/main.rs"), Some(ws.clone()));
+    assert_eq!(root("tools/gen/src/main.rs"), Some(ws.join("tools/gen")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 外层只是普通包时不作为根：其中嵌套的独立工作区与包各自成根。
+#[test]
+fn an_outer_package_does_not_absorb_nested_workspaces() {
+    let dir = sample_tree(
+        "outer-package",
+        &[
+            "pkg/Cargo.toml",
+            "pkg/src/lib.rs",
+            "pkg/fuzz/Cargo.toml",
+            "pkg/fuzz/fuzz_targets/a.rs",
+        ],
+    );
+    let homes = [dir.clone()];
+    let pkg = dir.join("pkg");
+    std::fs::write(pkg.join("Cargo.toml"), "[package]\nname = \"pkg\"\n").unwrap();
+    std::fs::write(
+        pkg.join("fuzz/Cargo.toml"),
+        "[workspace.package]\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let root = |file: &str| root_for(&pkg.join(file), "rust", None, &homes);
+    assert_eq!(root("src/lib.rs"), Some(pkg.clone()));
+    assert_eq!(root("fuzz/fuzz_targets/a.rs"), Some(pkg.join("fuzz")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 没有共同外层标记的相邻项目各自成根，没有标记时使用打开的文件夹。
+#[test]
+fn independent_sibling_projects_keep_separate_roots() {
+    let dir = sample_tree(
+        "siblings",
+        &[
+            "code/a/Cargo.toml",
+            "code/a/src/lib.rs",
+            "code/b/Cargo.toml",
+            "code/b/src/lib.rs",
+            "code/scratch/c.rs",
+        ],
+    );
+    let homes = [dir.clone()];
+    let code = dir.join("code");
+    let root = |file: &str| root_for(&code.join(file), "rust", Some(&code), &homes);
+    assert_eq!(root("a/src/lib.rs"), Some(code.join("a")));
+    assert_eq!(root("b/src/lib.rs"), Some(code.join("b")));
+    assert_eq!(root("scratch/c.rs"), Some(code.clone()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Go 的多模块工作区以 `go.work` 所在目录为根，单独的模块以 `go.mod` 所在目录为根。
+#[test]
+fn go_workspaces_take_precedence_over_modules() {
+    let dir = sample_tree(
+        "go",
+        &[
+            "work/go.work",
+            "work/api/go.mod",
+            "work/api/server.go",
+            "single/tool/go.mod",
+            "single/tool/main.go",
+            "nested/go.mod",
+            "nested/tools/go.work",
+            "nested/tools/gen/go.mod",
+            "nested/tools/gen/main.go",
+        ],
+    );
+    let homes = [dir.clone()];
+    let root = |file: &str| root_for(&dir.join(file), "go", None, &homes);
+    assert_eq!(root("work/api/server.go"), Some(dir.join("work")));
+    assert_eq!(root("single/tool/main.go"), Some(dir.join("single/tool")));
+    // 嵌在模块中的 `go.work` 仍然优先于外层的 `go.mod`。
+    assert_eq!(
+        root("nested/tools/gen/main.go"),
+        Some(dir.join("nested/tools"))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 嵌套 `package.json` 的单体仓库取打开的文件夹内最外层的标记，文件夹以外的标记不起作用。
+#[test]
+fn nested_packages_resolve_to_the_outermost_within_the_folder() {
+    let dir = sample_tree(
+        "monorepo",
+        &[
+            "parent/package.json",
+            "parent/mono/package.json",
+            "parent/mono/packages/web/package.json",
+            "parent/mono/packages/web/tsconfig.json",
+            "parent/mono/packages/web/src/app.tsx",
+        ],
+    );
+    let homes = [dir.clone()];
+    let mono = dir.join("parent/mono");
+    let file = mono.join("packages/web/src/app.tsx");
+    assert_eq!(root_for(&file, "tsx", Some(&mono), &homes), Some(mono));
+    assert_eq!(
+        root_for(&file, "tsx", None, &homes),
+        Some(dir.join("parent"))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 没有打开的文件夹时，查找止于最近的版本库根目录；版本库内没有标记时以版本库根目录为根。
+#[test]
+fn the_repository_root_bounds_the_search_without_a_folder() {
+    let dir = sample_tree(
+        "repository",
+        &[
+            "outer/Cargo.toml",
+            "outer/git/.git",
+            "outer/git/Cargo.toml",
+            "outer/git/src/lib.rs",
+            "outer/hg/.hg/",
+            "outer/hg/src/lib.rs",
+            "outer/jj/.jj/",
+            "outer/jj/crate/Cargo.toml",
+            "outer/jj/crate/src/lib.rs",
+            "outer/loose/src/lib.rs",
+        ],
+    );
+    let homes = [dir.clone()];
+    let outer = dir.join("outer");
+    let root = |file: &str| root_for(&outer.join(file), "rust", None, &homes);
+    // `.git` 为文件时同样标记版本库，例如 Git 工作树。
+    assert_eq!(root("git/src/lib.rs"), Some(outer.join("git")));
+    assert_eq!(root("hg/src/lib.rs"), Some(outer.join("hg")));
+    assert_eq!(root("jj/crate/src/lib.rs"), Some(outer.join("jj/crate")));
+    assert_eq!(root("loose/src/lib.rs"), Some(outer.clone()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 其他语言的项目标记不起作用；没有内置标记的语言使用打开的文件夹或版本库根目录。
+#[test]
+fn markers_of_other_languages_are_ignored() {
+    let dir = sample_tree(
+        "languages",
+        &[
+            "repo/.git/",
+            "repo/package.json",
+            "repo/go.mod",
+            "repo/crate/Cargo.toml",
+            "repo/crate/pyproject.toml",
+            "repo/crate/src/lib.rs",
+            "repo/crate/src/notes.txt",
+        ],
+    );
+    let homes = [dir.clone()];
+    let repo = dir.join("repo");
+    let src = repo.join("crate/src");
+    let root = |file: &str, language| root_for(&src.join(file), language, None, &homes);
+    assert_eq!(root("lib.rs", "rust"), Some(repo.join("crate")));
+    assert_eq!(root("tool.py", "python"), Some(repo.join("crate")));
+    assert_eq!(root("main.go", "go"), Some(repo.clone()));
+    assert_eq!(root("notes.txt", "text"), Some(repo.clone()));
+    assert!(root_markers("text").is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 主目录及其上级目录只在作为打开的文件夹时成为根，其中的项目标记和版本库均不起作用。
 #[test]
 fn root_never_climbs_to_the_home_directory_or_above() {
-    let dir = std::env::temp_dir().join(format!("winc-lsp-home-{}", std::process::id()));
+    let dir = sample_tree(
+        "home",
+        &[
+            "go.mod",
+            "home/.git/",
+            "home/Cargo.toml",
+            "home/package.json",
+            "home/notes/",
+            "home/project/Cargo.toml",
+            "home/project/src/",
+            "outside/",
+        ],
+    );
     let home = dir.join("home");
     let notes = home.join("notes");
     let project = home.join("project");
     let outside = dir.join("outside");
-    for path in [&notes, &project, &outside] {
-        std::fs::create_dir_all(path).unwrap();
-    }
-    std::fs::write(dir.join("go.mod"), "").unwrap();
-    std::fs::write(home.join("package.json"), "").unwrap();
-    std::fs::create_dir(home.join(".git")).unwrap();
-    std::fs::write(project.join("Cargo.toml"), "").unwrap();
     let homes = [home.clone()];
-    let root = |file: &Path| root_for(file, None, &homes);
-    assert_eq!(root(&notes.join("a.py")), Some(notes.clone()));
-    assert_eq!(root(&home.join("a.py")), None);
-    assert_eq!(root(&dir.join("a.go")), None);
-    assert_eq!(root_for(&home.join("a.py"), Some(&project), &homes), None);
+    let root = |file: &Path, language| root_for(file, language, None, &homes);
+    assert_eq!(root(&notes.join("a.py"), "python"), Some(notes.clone()));
+    assert_eq!(root(&notes.join("a.js"), "javascript"), Some(notes.clone()));
+    assert_eq!(root(&home.join("a.py"), "python"), None);
+    assert_eq!(root(&dir.join("a.go"), "go"), None);
     assert_eq!(
-        root_for(&home.join("a.py"), Some(&home), &homes),
+        root(&project.join("src/a.rs"), "rust"),
+        Some(project.clone())
+    );
+    // 主目录的上级目录中的 `go.mod` 不起作用。
+    assert_eq!(root(&outside.join("a.go"), "go"), Some(outside.clone()));
+    assert_eq!(
+        root_for(&home.join("a.py"), "python", Some(&project), &homes),
+        None
+    );
+    // 不限制主目录时，主目录中的版本库成为查找范围。
+    assert_eq!(
+        root_for(&notes.join("a.py"), "python", None, &[]),
         Some(home.clone())
     );
-    assert_eq!(root(&project.join("src/a.rs")), Some(project.clone()));
-    assert_eq!(root(&outside.join("a.go")), Some(outside.clone()));
-    assert_eq!(root_for(&notes.join("a.py"), None, &[]), Some(home.clone()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 用户打开主目录时，主目录可以成为根，其中的项目标记仍不起作用。
+#[test]
+fn an_explicitly_opened_home_directory_can_be_the_root() {
+    let dir = sample_tree(
+        "home-opened",
+        &[
+            "home/.git/",
+            "home/Cargo.toml",
+            "home/notes/",
+            "home/project/Cargo.toml",
+            "home/project/crates/core/Cargo.toml",
+            "home/project/crates/core/src/",
+        ],
+    );
+    let home = dir.join("home");
+    std::fs::write(home.join("project/Cargo.toml"), "[workspace]\n").unwrap();
+    let homes = [home.clone()];
+    let root = |file: &str, language| root_for(&home.join(file), language, Some(&home), &homes);
+    assert_eq!(root("a.py", "python"), Some(home.clone()));
+    assert_eq!(root("notes/a.rs", "rust"), Some(home.clone()));
+    assert_eq!(
+        root("project/crates/core/src/lib.rs", "rust"),
+        Some(home.join("project"))
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -112,24 +366,22 @@ fn root_never_climbs_to_the_home_directory_or_above() {
 #[cfg(unix)]
 #[test]
 fn the_home_directory_is_recognised_through_a_symlink() {
-    let dir = std::env::temp_dir().join(format!("winc-lsp-home-link-{}", std::process::id()));
+    let dir = sample_tree("home-link", &["real-home/.git/", "real-home/notes/"]);
     let real = dir.join("real-home");
     let link = dir.join("home");
-    std::fs::create_dir_all(real.join(".git")).unwrap();
-    std::fs::create_dir_all(real.join("notes")).unwrap();
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let homes = [link.clone(), real.clone()];
     // 只认链接写法时，真实路径下的文件仍会因 `.git` 把主目录选为根。
     assert_eq!(
-        root_for(&real.join("notes/a.py"), None, &homes[..1]),
+        root_for(&real.join("notes/a.py"), "python", None, &homes[..1]),
         Some(real.clone())
     );
     assert_eq!(
-        root_for(&real.join("notes/a.py"), None, &homes),
+        root_for(&real.join("notes/a.py"), "python", None, &homes),
         Some(real.join("notes"))
     );
-    assert_eq!(root_for(&real.join("a.py"), None, &homes), None);
-    assert_eq!(root_for(&link.join("a.py"), None, &homes), None);
+    assert_eq!(root_for(&real.join("a.py"), "python", None, &homes), None);
+    assert_eq!(root_for(&link.join("a.py"), "python", None, &homes), None);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

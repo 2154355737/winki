@@ -975,6 +975,42 @@ fn lsp_shares_a_session_and_reopens_a_renamed_document() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 同一 Cargo 工作区中不同成员的文件解析到工作区根目录，共用一个服务器进程。
+#[test]
+fn lsp_workspace_members_share_one_server() {
+    let (mut app, dir, key, trace) = server_app("lsp-workspace-members", false);
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
+    let mut members = Vec::new();
+    for name in ["app", "core"] {
+        let file = dir.join(format!("crates/{name}/src/lib.rs"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(dir.join(format!("crates/{name}/Cargo.toml")), "").unwrap();
+        std::fs::write(&file, "fn member() {}\n").unwrap();
+        app.open_path(&file);
+        members.push(app.editor.active().unwrap().id);
+    }
+    for &id in &members {
+        app.probe_lsp(id, false);
+        assert_eq!(app.lsp_probed_server(id), Some(&key));
+    }
+    app.enable_lsp(key);
+    wait_for(&mut app, |app| {
+        members
+            .iter()
+            .all(|&id| app.editor.document(id).unwrap().lsp_attached())
+    });
+    let starts = methods(&trace)
+        .iter()
+        .filter(|method| *method == "initialize")
+        .count();
+    assert_eq!(starts, 1);
+    finish_server_fixture(app, dir);
+}
+
 /// 停止测试服务器并等到其进程退出，再删除记录和样本文件。
 fn finish_server_fixture(mut app: App, dir: PathBuf) {
     app.stop_all_lsp();

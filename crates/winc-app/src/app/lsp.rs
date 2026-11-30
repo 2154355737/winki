@@ -201,7 +201,7 @@ impl App {
         let shell = self.format.formatter.shell().clone();
         let work = move || {
             let homes = home_spellings(winc_editor::wsl::home_dir(&path));
-            let server = winc_lsp::root_for(&path, folder.as_deref(), &homes)
+            let server = winc_lsp::root_for(&path, language, folder.as_deref(), &homes)
                 .ok_or_else(|| t!("lsp-unavailable").to_owned())
                 .and_then(|root| {
                     let command = shell
@@ -382,6 +382,12 @@ impl App {
         }
         self.close_lsp_problems();
         self.request_redraw();
+    }
+
+    /// 返回该文档最近一次查找到的服务器。
+    #[cfg(all(test, unix))]
+    pub(in crate::app) fn lsp_probed_server(&self, id: DocumentId) -> Option<&ServerKey> {
+        self.lsp.key(id)
     }
 
     /// 窗口仍有服务器在运行或进行关闭握手。
