@@ -425,9 +425,7 @@ impl App {
             if at(hit.close) {
                 return Target::NoticeClose(hit.id);
             }
-            if !hit.pass_through {
-                return Target::Notice(hit.id);
-            }
+            return Target::Notice(hit.id);
         }
         // 合并冲突的按钮既位于卡片上，也位于冲突标记行上。
         if let Some(target) = hit(&self.hits.merge, x, y).filter(|_| !under_panel) {

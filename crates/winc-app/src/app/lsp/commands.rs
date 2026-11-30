@@ -169,6 +169,9 @@ impl App {
     }
 
     /// 构造状态栏菜单或编辑区的启停子菜单。
+    ///
+    /// 状态栏菜单末尾一组是对本项目的选择：服务器在运行或项目已启用时列出「停用此项目的语言
+    /// 服务器」，以及「不再为此项目询问」。
     pub(in crate::app) fn lsp_menu(&self, id: DocumentId, full: bool) -> Vec<MenuEntry> {
         let Some(doc) = self
             .editor
@@ -195,27 +198,20 @@ impl App {
                 MenuEntry::Separator,
                 MenuEntry::Item(MenuCommand::LspLog, logged),
                 MenuEntry::Item(MenuCommand::LspProblems, self.lsp_running()),
-                MenuEntry::Item(MenuCommand::LspSilence, key.is_some()),
+                MenuEntry::Separator,
             ]);
+            // 已启用的项目不会再询问：此时提供停用，未启用时提供不再询问。
+            if running || self.lsp_approved(id) {
+                entries.push(MenuEntry::Item(MenuCommand::LspRevoke, true));
+            } else {
+                entries.push(MenuEntry::Item(MenuCommand::LspSilence, key.is_some()));
+            }
             entries
         } else if eligible {
             vec![MenuEntry::Submenu(t!("lsp-menu").into(), entries)]
         } else {
             Vec::new()
         }
-    }
-
-    /// 为已经找到的命令在启动项中显示服务器名称。
-    pub(in crate::app) fn lsp_start_label(&self) -> MenuLabel {
-        let label = self
-            .editor
-            .active()
-            .and_then(|doc| self.lsp.key(doc.id))
-            .map_or_else(
-                || t!("cmd-lsp-start").to_owned(),
-                |key| t!("lsp-start-name", server = key.name()),
-            );
-        MenuLabel::plain(&label)
     }
 
     /// 执行语言服务器菜单命令。其余命令仍由原调用方处理。
@@ -234,6 +230,7 @@ impl App {
                 }
             }
             MenuCommand::LspProblems => self.open_lsp_problems(),
+            MenuCommand::LspRevoke => self.revoke_lsp(id),
             MenuCommand::LspSilence => {
                 if let Some(key) = self.lsp.own_key(id).cloned() {
                     self.silence_lsp(key);

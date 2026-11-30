@@ -206,7 +206,7 @@ pub enum Setting {
     SkipOnSave,
     /// 某种语言（语言 id）的格式化命令。
     FormatCommand(&'static str),
-    /// 打开文件时自动启动语言服务器。
+    /// 为所有项目直接启动语言服务器，不再询问。
     LspAutoStart,
     /// 某种语言（语言 id）的语言服务器命令。
     LspCommand(&'static str),

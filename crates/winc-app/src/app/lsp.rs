@@ -364,6 +364,12 @@ impl App {
         self.request_redraw();
     }
 
+    /// 清除各文档的查找结果，之后的查找重新判断是否启动或询问。
+    #[cfg(all(test, unix))]
+    pub(in crate::app) fn forget_lsp_probes(&mut self) {
+        self.lsp.probes.clear();
+    }
+
     /// 返回该文档最近一次查找到的服务器。
     #[cfg(all(test, unix))]
     pub(in crate::app) fn lsp_probed_server(&self, id: DocumentId) -> Option<&ServerKey> {

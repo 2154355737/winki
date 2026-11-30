@@ -191,6 +191,8 @@ pub enum MenuCommand {
     LspLog,
     /// 列出所有运行中服务器的诊断。
     LspProblems,
+    /// 停用此项目的语言服务器：停止服务器并清除启用记录，再次打开时重新询问。
+    LspRevoke,
     /// 不再为此项目显示语言服务器启动提示。
     LspSilence,
     /// 打开问题列表中的一项。
@@ -701,6 +703,7 @@ impl MenuCommand {
             MenuCommand::LspRestart => t!("cmd-lsp-restart"),
             MenuCommand::LspLog => t!("lsp-log"),
             MenuCommand::LspProblems => t!("lsp-problems"),
+            MenuCommand::LspRevoke => t!("lsp-revoke"),
             MenuCommand::LspSilence => t!("lsp-silence"),
             MenuCommand::LspProblem(_)
             | MenuCommand::LspProblemFile(_)

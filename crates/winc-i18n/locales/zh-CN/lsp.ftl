@@ -28,13 +28,13 @@ lsp-elsewhere = 此文件在另一个窗口中由语言服务器提供功能
 ## 状态栏菜单和问题列表。
 
 lsp-menu = 语言服务器
-lsp-start-name = 启动「{ $server }」
 lsp-log = 查看服务器日志
 lsp-log-name = 「{ $server }」日志
 lsp-problems = 查看问题
 lsp-no-problems = 暂无语言服务器报告的问题
 lsp-problem-line = 第 { $line } 行
 lsp-problems-hidden = 另有 { $count } 个问题未列出
+lsp-revoke = 停用此项目的语言服务器
 lsp-silence = 不再为此项目询问
 
 ## 启用提示。
@@ -42,7 +42,6 @@ lsp-silence = 不再为此项目询问
 lsp-offer = 要为「{ $project }」启用「{ $server }」吗？
 lsp-offer-trust = 语言服务器可能运行此项目中的代码
 lsp-enable = 启用
-lsp-not-now = 暂不启用
 
 ## 服务器启动失败与退出。
 

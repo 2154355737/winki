@@ -1,7 +1,8 @@
 //! 启用提示与启用记录。
 //!
-//! 语言服务器可能运行项目中的代码（构建脚本、插件），因此只在用户为该项目启用过同一服务器后
-//! 才允许自动启动；启用提示中写明这一点。
+//! 语言服务器可能运行项目中的代码（构建脚本、插件）：用户为该项目启用过同一服务器，或打开
+//! 「启动所有项目的语言服务器」时直接启动，否则先给出启用提示并写明这一点。启用记录持久保存，
+//! 暂不启用只在本次运行中有效。
 
 use crate::app::{NoticeAction, NoticeKind};
 
@@ -37,7 +38,7 @@ impl App {
         }
     }
 
-    /// 为尚未询问过的工作区给出一次启用提示。
+    /// 在本次运行中为每个项目的每个服务器给出一次启用提示。
     pub(super) fn offer_lsp(&mut self, key: ServerKey) {
         let record = key.record();
         if self.link.shared.lsp.borrow().known(&key)
@@ -54,20 +55,21 @@ impl App {
         self.post_lsp_offer(key);
     }
 
-    /// 是否不经询问直接启动 `key`：模块开启、设置为自动启动，且用户为该项目启用过同一服务器。
+    /// 是否不经询问直接启动 `key`：模块开启，项目未设为不再询问，且用户为该项目启用过同一服务器
+    /// 或设置为启动所有项目的语言服务器。
     ///
     /// 上次启动失败或异常退出的服务器不再自动启动，避免每打开一个文件就重试一次；由用户启动或
     /// 重新启动时再次尝试。
     pub(super) fn auto_starts_lsp(&self, key: &ServerKey) -> bool {
         self.lsp_enabled()
-            && self.config.lsp_auto_start == Some(true)
             && !self.state.lsp_ignored.contains(&key.root)
-            && self.state.lsp_approved.contains(&key.record())
+            && (self.config.lsp_auto_start == Some(true)
+                || self.state.lsp_approved.contains(&key.record()))
             && !(self.link.shared.lsp.borrow().get(key))
                 .is_some_and(|server| server.client.is_none() && server.error.is_some())
     }
 
-    /// 记下用户为该项目启用了 `key`，之后可按设置自动启动。
+    /// 记下用户为该项目启用了 `key`，之后需要时直接启动。
     pub(super) fn approve_lsp(&mut self, key: &ServerKey) {
         let record = key.record();
         if !self.state.lsp_approved.contains(&record) {
@@ -125,7 +127,8 @@ impl App {
         }
     }
 
-    /// 打开自动启用时，为窗口中已找到服务器的文档启动服务器，并收起这些服务器的启用提示。
+    /// 打开「启动所有项目的语言服务器」时，为窗口中已找到服务器的文档启动服务器，并收起这些
+    /// 服务器的启用提示。
     pub(in crate::app) fn auto_start_lsp(&mut self) {
         let mut keys: Vec<ServerKey> = Vec::new();
         for doc in &self.editor.documents {
@@ -167,9 +170,9 @@ impl App {
         true
     }
 
-    /// 使用提示栈的计时和淡出，给出启用服务器的选择。
+    /// 在提示栈中给出启用服务器的选择，说明一行写明服务器可能运行项目中的代码。
     ///
-    /// 提示写明服务器可能运行项目中的代码。
+    /// 关闭提示或提示到期即为暂不启用。
     pub(super) fn post_lsp_offer(&mut self, key: ServerKey) {
         let requested = self.lsp.requested.as_ref() == Some(&key);
         if requested {
@@ -188,10 +191,48 @@ impl App {
         }
         let project = winc_editor::file_name(&key.root)
             .unwrap_or_else(|| winc_editor::display_path(&key.root, None).into());
-        let mut text = t!("lsp-offer", server = key.name(), project = project.as_ref());
-        text.push('\n');
-        text.push_str(t!("lsp-offer-trust"));
-        self.notify_with(NoticeKind::Info, text, NoticeAction::EnableLsp(key));
+        let text = t!("lsp-offer", server = key.name(), project = project.as_ref());
+        let trust = t!("lsp-offer-trust");
+        self.notify_detailed(NoticeKind::Info, text, trust, NoticeAction::EnableLsp(key));
+    }
+
+    /// 返回文档 `id` 使用的服务器及其项目自身的服务器（改用包含它的服务器时两者不同）。
+    fn lsp_keys(&self, id: DocumentId) -> Vec<ServerKey> {
+        let mut keys: Vec<ServerKey> = self.lsp.key(id).into_iter().cloned().collect();
+        if let Some(own) = self.lsp.own_key(id).filter(|own| !keys.contains(own)) {
+            keys.push(own.clone());
+        }
+        keys
+    }
+
+    /// 是否用户为文档 `id` 的项目启用过它使用的服务器或项目自身的服务器。
+    pub(super) fn lsp_approved(&self, id: DocumentId) -> bool {
+        (self.lsp_keys(id).iter()).any(|key| self.state.lsp_approved.contains(&key.record()))
+    }
+
+    /// 停用文档 `id` 的服务器：停止服务器并移除其记录，清除启用记录和本次运行的已询问记录。
+    ///
+    /// 服务器由各窗口共用，其他窗口同样停止使用。之后查找到该服务器时重新给出启用提示。
+    pub(super) fn revoke_lsp(&mut self, id: DocumentId) {
+        let keys = self.lsp_keys(id);
+        let records: Vec<String> = keys.iter().map(ServerKey::record).collect();
+        let mut asked = self.link.shared.lsp_asked.borrow_mut();
+        for record in &records {
+            asked.remove(record);
+        }
+        drop(asked);
+        if (self.state.lsp_approved.iter()).any(|record| records.contains(record)) {
+            self.update_state(move |state| {
+                state
+                    .lsp_approved
+                    .retain(|record| !records.contains(record));
+            });
+        }
+        if let Some(key) = keys.first() {
+            self.lsp_hub().borrow_mut().revoke(key, self.lsp_owner());
+            self.receive_lsp();
+        }
+        self.request_redraw();
     }
 
     /// 写入本项目不再询问的选择。

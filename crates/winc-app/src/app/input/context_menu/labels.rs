@@ -11,7 +11,6 @@ impl App {
             MenuCommand::OpenRecent(i) => self.recent_label(i),
             MenuCommand::GroupFolder(i, j) => self.group_folder_label(i, j),
             MenuCommand::ShowTab(i) => self.tab_list_label(i),
-            MenuCommand::LspStart => self.lsp_start_label(),
             MenuCommand::LspProblem(i) => self.lsp_problem_label(i),
             MenuCommand::LspProblemFile(i) => self.lsp_problem_file(i),
             MenuCommand::LspProblemsHidden => self.lsp_problems_hidden_label(),

@@ -279,6 +279,20 @@ impl Hub {
         false
     }
 
+    /// 停止 `key` 并移除其记录：各窗口不再使用该服务器，进程退出后不保留日志和状态，之后再次
+    /// 查找到该服务器时可以给出启用提示。
+    pub(super) fn revoke(&mut self, key: &ServerKey, by: Owner) {
+        self.stop(key, by, false);
+        let Some(server) = self.servers.get_mut(key) else {
+            return;
+        };
+        if server.client.is_some() {
+            server.users.clear();
+        } else {
+            self.servers.remove(key);
+        }
+    }
+
     /// 关闭全部仍在运行的服务器。
     pub(super) fn stop_all(&mut self, by: Owner) {
         let keys: Vec<_> = (self.servers.iter())

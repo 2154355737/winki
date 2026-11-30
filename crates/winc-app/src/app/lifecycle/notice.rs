@@ -130,6 +130,7 @@ impl App {
                 key: Some(NoticeKey::Flash),
                 kind: NoticeKind::Info,
                 text: message.into(),
+                detail: None,
                 action: None,
                 life: Some(NOTICE_DURATION),
             });
@@ -179,6 +180,7 @@ impl App {
             key: None,
             kind,
             text: message.into(),
+            detail: None,
             action: None,
             life: Some(NOTICE_DURATION),
         });
@@ -206,6 +208,26 @@ impl App {
             key: None,
             kind,
             text: message.into(),
+            detail: None,
+            action: Some(action),
+            life: Some(NOTICE_ACTION_DURATION),
+        });
+    }
+
+    /// 显示带一个按钮的提示，消息下方以次要文字显示一行说明 `detail`，例如操作的风险；显示时间
+    /// 为 [`NOTICE_ACTION_DURATION`]。
+    pub(in crate::app) fn notify_detailed(
+        &mut self,
+        kind: NoticeKind,
+        message: impl Into<String>,
+        detail: impl Into<String>,
+        action: NoticeAction,
+    ) {
+        self.post_notice(Posted {
+            key: None,
+            kind,
+            text: message.into(),
+            detail: Some(detail.into()),
             action: Some(action),
             life: Some(NOTICE_ACTION_DURATION),
         });
@@ -224,6 +246,7 @@ impl App {
             key: Some(key),
             kind: NoticeKind::Info,
             text: message.into(),
+            detail: None,
             action: Some(action),
             life: None,
         });
@@ -342,8 +365,6 @@ pub(crate) struct NoticeHit {
     pub(crate) id: u64,
     /// 提示条的矩形。
     pub(crate) card: Rect,
-    /// 卡片正文是否让指针事件继续传到下方。
-    pub(crate) pass_through: bool,
     /// 按钮的矩形；没有按钮时为 `None`。
     pub(crate) button: Option<Rect>,
     /// 关闭按钮的矩形；正在进行的事情的提示没有关闭按钮，为 `None`。

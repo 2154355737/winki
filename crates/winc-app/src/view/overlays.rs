@@ -1103,11 +1103,6 @@ const NOTICE_SLIDE: f32 = 6.0;
 /// 提示条的高度（逻辑像素）。
 const NOTICE_H: f32 = 36.0;
 
-/// 语言服务器启用提示按文字计算的卡片宽度上限（逻辑像素，360）。
-///
-/// 容纳常见的项目名和提示文字，较长的行从中间截短，避免提示遮住过多编辑内容。
-const LSP_OFFER_MAX_W: f32 = 360.0;
-
 /// 绘制右上角的提示栈：较新的提示在上，排在冲突卡片、合并冲突卡片下方；返回正在显示的各条
 /// 提示的位置。
 ///
@@ -1119,7 +1114,6 @@ pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeH
         None => app.overlay_top(),
     } + NOTICE_MARGIN;
     let mut hits = Vec::new();
-    let mut bottom = app.overlay_area().bottom() - NOTICE_MARGIN;
     for notice in app.notices.cards() {
         let (opacity, dy, share) = match (notice.leaving, notice.entering) {
             (Some(clock), _) => {
@@ -1133,21 +1127,11 @@ pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeH
             }
             (None, None) => (1.0, 0.0, 1.0),
         };
-        if let Some(NoticeAction::EnableLsp(_)) = &notice.action {
-            let hit = frame.with_opacity(opacity, |frame| {
-                draw_lsp_offer(app, frame, notice, bottom - dy)
-            });
-            bottom -= (hit.card.h + NOTICE_MARGIN) * share;
-            if notice.live() {
-                hits.push(hit);
-            }
-            continue;
-        }
         let hit = frame.with_opacity(opacity, |frame| draw_notice(app, frame, notice, top + dy));
+        top += (hit.card.h + NOTICE_MARGIN) * share;
         if notice.live() {
             hits.push(hit);
         }
-        top += (NOTICE_H + NOTICE_MARGIN) * share;
     }
     hits
 }
@@ -1226,47 +1210,56 @@ pub(super) fn draw_conflict(
 
 /// 绘制提示 `notice`：靠在所在区域（[`App::overlay_area`]）的右侧，上边位于 `top`。
 ///
-/// 左侧是提示种类的图标，正在进行的事情为转动的图标。消息放不下时从中间截短，使提示条不超出
-/// 所在区域。右侧依次是按钮（如「查看输出」）和关闭按钮；正在进行的事情由「取消」结束，没有
-/// 关闭按钮。
+/// 左侧是提示种类的图标，正在进行的事情为转动的图标。有说明时以小字号淡色写在消息下方，提示条
+/// 随之加高。消息和说明放不下时从中间截短，使提示条不超出所在区域。右侧依次是按钮（如「查看
+/// 输出」）和关闭按钮，在提示条中垂直居中；正在进行的事情由「取消」结束，没有关闭按钮。
 fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> NoticeHit {
     let p = &*app.palette;
     let area = app.overlay_area();
+    let (size, small) = (app.fonts.ui, app.fonts.ui_small);
     let label = notice.action.as_ref().map(NoticeAction::label);
     let button_w = label.map_or(0.0, |label| {
-        frame.measure(Font::ui(app.fonts.ui), label) + 16.0 + 8.0
+        frame.measure(Font::ui(size), label) + 16.0 + 8.0
     });
     let closable = !notice.busy();
     let close_w = if closable { BUTTON_SMALL + 6.0 } else { 0.0 };
     // 左侧留给图标，文字右边留 16。
     let pad = NOTICE_TEXT_X + 16.0;
     let room = (area.w - 2.0 * NOTICE_MARGIN - 20.0 - pad - button_w - close_w).max(0.0);
-    let message = ellipsize(frame, &notice.text, app.fonts.ui, room);
-    let width = frame.measure(Font::ui(app.fonts.ui), &message) + pad + button_w + close_w;
+    let message = ellipsize(frame, &notice.text, size, room);
+    let detail = (notice.detail.as_deref()).map(|detail| ellipsize(frame, detail, small, room));
+    let text_w = frame.measure(Font::ui(size), &message).max(
+        detail
+            .as_ref()
+            .map_or(0.0, |detail| frame.measure(Font::ui(small), detail)),
+    );
+    let width = text_w + pad + button_w + close_w;
+    // 消息一行与上边的距离不随说明变化；说明一行的高度为小字号的行高，提示条加高同样的高度。
+    let detail_h = detail
+        .as_ref()
+        .map_or(0.0, |_| (small * LINE_HEIGHT_RATIO).round());
     let x = area.right() - NOTICE_MARGIN - width;
-    let rect = Rect::new(x, top.round(), width, NOTICE_H);
+    let rect = Rect::new(x, top.round(), width, NOTICE_H + detail_h);
+    let line_h = (size * LINE_HEIGHT_RATIO).round();
+    let message_row = Rect::new(rect.x, rect.y + (NOTICE_H - line_h) / 2.0, rect.w, line_h);
 
     // 浮层统一用白底卡片，只用图标的颜色区分提示的种类，不整块铺底色。
     draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
-    let size = app.fonts.ui;
     let icon = (
         rect.x + NOTICE_ICON_X,
-        text_icon_center_y(app, rect, size, &message),
+        text_icon_center_y(app, message_row, size, &message),
     );
     if notice.busy() {
         icons::refresh_turned(frame, icon, icons::spin_turn(), p.text_muted, rect);
     } else {
         draw_kind_icon(app, frame, notice.kind, icon, rect);
     }
-    ui_text(
-        frame,
-        app,
-        rect.x + NOTICE_TEXT_X,
-        rect,
-        &message,
-        p.text,
-        rect,
-    );
+    let text_x = rect.x + NOTICE_TEXT_X;
+    ui_text(frame, app, text_x, message_row, &message, p.text, rect);
+    if let Some(detail) = &detail {
+        let row = Rect::new(rect.x, message_row.bottom(), rect.w, detail_h);
+        ui_text_small(frame, app, text_x, row, detail, p.text_muted, rect);
+    }
 
     let y = rect.y + (rect.h - BUTTON_SMALL) / 2.0;
     let close = closable.then(|| {
@@ -1293,73 +1286,7 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
     NoticeHit {
         id: notice.id,
         card: rect,
-        pass_through: false,
         button,
         close,
-    }
-}
-
-/// 在右下角绘制多行启用提示：`bottom` 是卡片下边。第一行带提示种类的图标，其余各行为淡色
-/// 说明，每行放不下时从中间截短。底部一条与提示条同高，右侧依次是「暂不启用」和「启用」，沿用
-/// 提示栈的关闭及按钮命中区域。
-fn draw_lsp_offer(app: &App, frame: &mut Frame<'_>, notice: &Notice, bottom: f32) -> NoticeHit {
-    let p = &*app.palette;
-    let area = app.overlay_area();
-    let size = app.fonts.ui;
-    let font = Font::ui(size);
-    let line_h = (size * LINE_HEIGHT_RATIO).round();
-    let labels = [t!("lsp-not-now"), t!("lsp-enable")];
-    let widths = labels.map(|label| frame.measure(font, label) + 16.0);
-    // 左按钮的文字与正文左边对齐，右按钮贴卡片右边，两者之间至少留两个按钮间距。
-    let later_x = NOTICE_TEXT_X - 8.0;
-    let buttons_w = later_x + widths[0] + 2.0 * BUTTON_GAP + widths[1] + 8.0;
-    let text_w = notice
-        .text
-        .lines()
-        .map(|text| frame.measure(font, text))
-        .fold(0.0, f32::max);
-    // 左侧留给图标，文字右边留 16。
-    let pad = NOTICE_TEXT_X + 16.0;
-    let height = NOTICE_H + line_h * notice.text.lines().count() as f32;
-    let width = (text_w + pad)
-        .min(LSP_OFFER_MAX_W)
-        .max(buttons_w)
-        .min((area.w - 2.0 * NOTICE_MARGIN).max(0.0));
-    let card = Rect::new(
-        area.right() - NOTICE_MARGIN - width,
-        bottom - height,
-        width,
-        height,
-    );
-    draw_card(frame, p, card, RADIUS_BAR, p.popup_bg);
-    for (i, line) in notice.text.lines().enumerate() {
-        let row = Rect::new(card.x, card.y + 6.0 + i as f32 * line_h, card.w, line_h);
-        let text = ellipsize(frame, line, size, (card.w - pad).max(0.0));
-        if i == 0 {
-            let icon = (
-                card.x + NOTICE_ICON_X,
-                text_icon_center_y(app, row, size, &text),
-            );
-            draw_kind_icon(app, frame, notice.kind, icon, card);
-        }
-        let ink = if i == 0 { p.text } else { p.text_muted };
-        ui_text(frame, app, card.x + NOTICE_TEXT_X, row, &text, ink, card);
-    }
-    let y = card.bottom() - (NOTICE_H + BUTTON_SMALL) / 2.0;
-    let enable = Rect::new(card.right() - 8.0 - widths[1], y, widths[1], BUTTON_SMALL);
-    let later = Rect::new(card.x + later_x, y, widths[0], BUTTON_SMALL);
-    for (button, label, target) in [
-        (later, labels[0], Hover::NoticeClose(notice.id)),
-        (enable, labels[1], Hover::NoticeButton(notice.id)),
-    ] {
-        draw_button(frame, p, button, card, app.pointer.hover == target, false);
-        ui_text(frame, app, button.x + 8.0, button, label, p.accent, card);
-    }
-    NoticeHit {
-        id: notice.id,
-        card,
-        pass_through: true,
-        button: Some(enable),
-        close: Some(later),
     }
 }

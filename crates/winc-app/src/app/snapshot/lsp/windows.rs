@@ -97,11 +97,6 @@ fn diagnosed(app: &App) -> bool {
     app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
 }
 
-/// 服务器进程的启动次数。
-fn starts(trace: &Path) -> usize {
-    methods(trace).iter().filter(|m| *m == "initialize").count()
-}
-
 /// 停止全部服务器，等到进程退出后删除样本。
 fn finish(mut winc: Winc, ws: Workspace) {
     for key in winc.keys() {
@@ -205,6 +200,23 @@ fn stopping_in_one_window_stops_the_server_for_both() {
     wait(&mut winc, |winc| !winc.lsp_running_for_test());
     let idle = t!("lsp-idle-name", server = "fake-ls");
     assert_eq!(winc.app(a).lsp_status(), Some(idle));
+    finish(winc, ws);
+}
+
+#[test]
+fn revoking_in_one_window_stops_the_shared_server() {
+    let (mut winc, ws, a, b) = shared_windows("lsp-windows-revoke");
+    let id = winc.app(b).editor.active().unwrap().id;
+    // 第二个窗口的文档改用了第一个窗口启用的服务器：停用的是该服务器。
+    assert_eq!(winc.app(b).lsp_probed_server(id), Some(&ws.key));
+    winc.app(b).run_lsp_command(MenuCommand::LspRevoke, id);
+    winc.settle_for_test();
+    for window in [a, b] {
+        assert!(!winc.app(window).editor.active().unwrap().lsp_attached());
+    }
+    wait(&mut winc, |winc| !winc.lsp_running_for_test());
+    assert_eq!(starts(&ws.trace), 1);
+    assert_eq!(methods(&ws.trace).last().map(String::as_str), Some("exit"));
     finish(winc, ws);
 }
 

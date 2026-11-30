@@ -220,15 +220,8 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     let id = app.editor.active().unwrap().id;
     assert!(methods(&trace).is_empty());
     let offer = t!("lsp-offer", server = "fake-ls", project = "lsp-lifecycle");
-    assert_eq!(
-        app.notices.top().unwrap().text.lines().next(),
-        Some(&*offer)
-    );
+    assert_eq!(app.notices.text(), Some(&*offer));
     assert!(offer.contains("「lsp-lifecycle」") && offer.contains("「fake-ls」"));
-    paint(&mut app);
-    let hit = app.hits.notices.last().unwrap();
-    assert!(hit.card.y > app.layout.editor.y + app.layout.editor.h / 2.0);
-    assert!(hit.button.is_some() && hit.close.is_some());
     let previous_focus = app.focus;
     app.run_top_notice_action();
     assert_eq!(app.focus, previous_focus);
@@ -537,12 +530,12 @@ fn lsp_project_preferences_survive_state_serialization() {
 
     app.open_status_menu(crate::app::StatusItem::Lsp);
     assert!(offered(&app));
-    let offer = app.notices.top().unwrap().text.clone();
-    assert_eq!(offer.lines().last(), Some(t!("lsp-offer-trust")));
+    let detail = app.notices.top().unwrap().detail.as_deref();
+    assert_eq!(detail, Some(t!("lsp-offer-trust")));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证启用提示的按钮分列两侧，且状态栏可以随时重新弹出提示。
+/// 验证状态栏可以随时重新弹出启用提示，提示已在显示时不重复添加。
 #[test]
 fn lsp_offer_reopens_from_the_status_bar() {
     let (mut app, dir, key, _) = server_app("lsp-reoffer", false);
@@ -563,46 +556,64 @@ fn lsp_offer_reopens_from_the_status_bar() {
     app.open_status_menu(crate::app::StatusItem::Lsp);
     assert_eq!(offered(&app), 1);
     let offer = t!("lsp-offer", server = "fake-ls", project = "lsp-reoffer");
-    let text = app.notices.top().unwrap().text.clone();
-    assert_eq!(
-        text.lines().collect::<Vec<_>>(),
-        [&*offer, t!("lsp-offer-trust")]
-    );
+    assert_eq!(app.notices.text(), Some(&*offer));
     app.open_status_menu(crate::app::StatusItem::Lsp);
     assert_eq!(offered(&app), 1);
-
-    paint(&mut app);
-    let hit = app.hits.notices.last().unwrap();
-    let (later, enable) = (hit.close.unwrap(), hit.button.unwrap());
-    assert!(later.x - hit.card.x < hit.card.right() - later.right());
-    assert!(hit.card.right() - enable.right() < enable.x - hit.card.x);
-    assert_eq!(later.y, enable.y);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证自动启动默认关闭，且只对用户为该项目启用过的同一服务器生效：服务器可能运行项目中的代码。
-/// 打开开关和查找新打开的文件时均自动启动。
+/// 验证启用提示是提示栈中的标准提示条：位于右上角，与其他提示上下排列；服务器可能运行项目中
+/// 代码的说明写在消息下方，提示条随之加高；右侧是「启用」和关闭按钮。
 #[test]
-fn lsp_auto_start_switch_starts_only_approved_servers() {
-    let (mut app, dir, _, trace) = server_app("lsp-auto-start", false);
-    let starts = || {
-        (methods(&trace).iter())
-            .filter(|m| *m == "initialize")
-            .count()
-    };
+fn lsp_offer_is_a_standard_notice_with_a_trust_detail() {
+    let (mut app, dir, key, _) = server_app("lsp-offer-card", false);
+    app.notify(crate::app::NoticeKind::Info, "已复制路径");
+    paint(&mut app);
+    let hits = app.hits.notices.clone();
+    assert_eq!(hits.len(), 2);
+    let (plain, offer) = (hits[0], hits[1]);
+    let card = (app.notices.cards().iter())
+        .find(|notice| notice.id == offer.id)
+        .unwrap();
+    assert_eq!(card.action, Some(crate::app::NoticeAction::EnableLsp(key)));
+    assert_eq!(card.detail.as_deref(), Some(t!("lsp-offer-trust")));
+    let editor = app.layout.editor;
+    assert!(plain.card.bottom() < offer.card.y);
+    assert!(offer.card.bottom() < editor.y + editor.h / 2.0);
+    assert_eq!(offer.card.right(), plain.card.right());
+    assert!(offer.card.h > plain.card.h);
+    let (enable, close) = (offer.button.unwrap(), offer.close.unwrap());
+    assert!(enable.right() <= close.x && close.right() <= offer.card.right());
+    assert_eq!(enable.y, close.y);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 返回测试服务器进程的启动次数。
+fn starts(trace: &Path) -> usize {
+    methods(trace).iter().filter(|m| *m == "initialize").count()
+}
+
+/// 是否正在显示 `key` 的启用提示。
+fn offers(app: &App, key: &ServerKey) -> bool {
+    let action = Some(crate::app::NoticeAction::EnableLsp(key.clone()));
+    (app.notices.cards().iter()).any(|notice| notice.live() && notice.action == action)
+}
+
+/// 模拟重新运行：清除本次运行已询问的记录、显示中的提示和查找结果，保留持久化的选择。
+fn next_run(app: &mut App) {
+    app.link.shared.lsp_asked.borrow_mut().clear();
+    app.notices.clear();
+    app.forget_lsp_probes();
+}
+
+/// 验证用户为项目启用过的服务器此后直接启动，不再询问，与「启动所有项目的语言服务器」无关；
+/// 参数不同即为另一个服务器，原有的启用记录不适用。
+#[test]
+fn lsp_approved_servers_start_without_asking() {
+    let (mut app, dir, key, trace) = server_app("lsp-approved", false);
     assert!(!app.switch_on(Setting::LspAutoStart));
-    assert!(app.notices.top().is_some());
-    assert_eq!(starts(), 0);
-
-    app.open_settings();
-    app.settings_show_page(SettingsPage::LanguageServices);
-    click_part(&mut app, SettingsPart::Switch(Setting::LspAutoStart));
-    assert_eq!(app.config.lsp_auto_start, Some(true));
-    assert!(app.notices.top().is_some());
-    assert!(!app.lsp_running());
-    assert_eq!(starts(), 0);
-    app.close_settings();
-
+    assert!(offers(&app, &key));
+    assert_eq!(starts(&trace), 0);
     app.run_top_notice_action();
     wait_for(&mut app, |app| {
         app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
@@ -610,25 +621,26 @@ fn lsp_auto_start_switch_starts_only_approved_servers() {
     assert_eq!(app.state.lsp_approved.len(), 1);
     app.stop_all_lsp();
     wait_for(&mut app, |app| !app.lsp_running());
-    app.settings_toggle(Setting::LspAutoStart);
-    app.settings_toggle(Setting::LspAutoStart);
-    wait_for(&mut app, |_| starts() == 2);
+
+    next_run(&mut app);
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    assert!(!offers(&app, &key));
+    wait_for(&mut app, |_| starts(&trace) == 2);
     app.stop_all_lsp();
     wait_for(&mut app, |app| !app.lsp_running());
 
-    // 查找新打开的文件时同样自动启动已启用过的服务器。
+    // 同一项目中新打开的文件同样直接启动。
     let other = dir.join("second.rs");
     std::fs::write(&other, "fn other() {}\n").unwrap();
     app.open_path(&other);
     let second = app.editor.active().unwrap().id;
-    app.notices.clear();
     app.probe_lsp(second, false);
-    assert!(app.notices.top().is_none());
-    wait_for(&mut app, |_| starts() == 3);
+    assert!(app.notices.is_empty());
+    wait_for(&mut app, |_| starts(&trace) == 3);
     app.stop_all_lsp();
     wait_for(&mut app, |app| !app.lsp_running());
 
-    // 参数不同即为另一个服务器，原有的启用记录不适用：给出启用提示，不启动。
     let command = &app.config.lsp_commands["rust"];
     let command = format!("{} changed", command.strip_suffix(" ok").unwrap());
     app.config.lsp_commands.insert("rust".into(), command);
@@ -639,7 +651,114 @@ fn lsp_auto_start_switch_starts_only_approved_servers() {
     );
     assert!(changed);
     assert!(!app.lsp_running());
-    assert_eq!(starts(), 3);
+    assert_eq!(starts(&trace), 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证关闭启用提示即为暂不启用：本次运行不再询问，不记录选择，下次运行再次询问；提示到期
+/// 同样如此。
+#[test]
+fn lsp_not_now_asks_again_on_the_next_run() {
+    let (mut app, dir, key, trace) = server_app("lsp-not-now", false);
+    paint(&mut app);
+    let close = app.hits.notices[0].close.unwrap();
+    click(&mut app, (close.x + 4.0, close.y + 4.0));
+    app.on_mouse_move(4.0, 4.0);
+    assert!(!offers(&app, &key));
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    assert!(!offers(&app, &key));
+    assert!(app.state.lsp_approved.is_empty() && app.state.lsp_ignored.is_empty());
+
+    next_run(&mut app);
+    app.probe_lsp(id, false);
+    assert!(offers(&app, &key));
+    app.notice_tick(Instant::now() + Duration::from_secs(60));
+    assert!(!offers(&app, &key));
+    app.probe_lsp(id, false);
+    assert!(!offers(&app, &key));
+    next_run(&mut app);
+    app.probe_lsp(id, false);
+    assert!(offers(&app, &key));
+    assert_eq!(starts(&trace), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证「启动所有项目的语言服务器」默认关闭；打开后收起启用提示，直接启动找到的服务器而不记录
+/// 启用，设为不再询问的项目除外。
+#[test]
+fn lsp_start_all_switch_skips_only_silenced_projects() {
+    let (mut app, dir, key, trace) = server_app("lsp-start-all", false);
+    assert!(offers(&app, &key));
+    app.open_settings();
+    app.settings_show_page(SettingsPage::LanguageServices);
+    click_part(&mut app, SettingsPart::Switch(Setting::LspAutoStart));
+    assert_eq!(app.config.lsp_auto_start, Some(true));
+    app.close_settings();
+    assert!(!offers(&app, &key));
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    assert!(app.state.lsp_approved.is_empty());
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+
+    next_run(&mut app);
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    assert!(app.notices.is_empty());
+    wait_for(&mut app, |_| starts(&trace) == 2);
+    app.stop_all_lsp();
+    wait_for(&mut app, |app| !app.lsp_running());
+
+    app.run_lsp_command(MenuCommand::LspSilence, id);
+    next_run(&mut app);
+    app.probe_lsp(id, false);
+    assert!(app.notices.is_empty());
+    assert!(!app.lsp_running());
+    assert_eq!(starts(&trace), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 验证状态栏菜单在服务器运行或项目已启用时列出「停用此项目的语言服务器」：停止服务器，清除
+/// 启用记录，再次打开时重新询问。
+#[test]
+fn lsp_revoke_stops_the_server_and_asks_again() {
+    use crate::app::input::context_menu::MenuEntry;
+
+    let (mut app, dir, key, _) = server_app("lsp-revoke", false);
+    let id = app.editor.active().unwrap().id;
+    let revoke = MenuEntry::Item(MenuCommand::LspRevoke, true);
+    assert!(!app.lsp_menu(id, true).contains(&revoke));
+    app.run_top_notice_action();
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    assert_eq!(app.state.lsp_approved.len(), 1);
+    // 已启用时只提供停用，不再询问对已启用的项目没有意义。
+    let menu = app.lsp_menu(id, true);
+    let silence = MenuEntry::Item(MenuCommand::LspSilence, true);
+    assert_eq!(menu.last(), Some(&revoke));
+    assert!(!menu.contains(&silence));
+    assert_eq!(menu[menu.len() - 2], MenuEntry::Separator);
+    assert!(!app.lsp_menu(id, false).iter().any(|entry| match entry {
+        MenuEntry::Submenu(_, items) => items.contains(&revoke),
+        _ => *entry == revoke,
+    }));
+
+    paint(&mut app);
+    app.open_status_menu(StatusItem::Lsp);
+    assert!(menu_commands(&app).contains(&(MenuCommand::LspRevoke, true)));
+    app.run_menu_command(MenuCommand::LspRevoke);
+    assert!(app.state.lsp_approved.is_empty());
+    wait_for(&mut app, |app| !app.lsp_running());
+    let menu = app.lsp_menu(id, true);
+    assert!(!menu.contains(&revoke) && menu.contains(&silence));
+
+    // 本次运行已询问过，停用后再次打开同样重新询问。
+    app.forget_lsp_probes();
+    app.probe_lsp(id, false);
+    assert!(offers(&app, &key));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -647,20 +766,14 @@ fn lsp_auto_start_switch_starts_only_approved_servers() {
 #[test]
 fn lsp_auto_start_skips_a_server_that_failed_to_start() {
     let (mut app, dir, key, trace) = server_app("lsp-start-failure", true);
-    let starts = || {
-        (methods(&trace).iter())
-            .filter(|m| *m == "initialize")
-            .count()
-    };
     let failed = t!("lsp-failed", server = key.name());
-    app.config.lsp_auto_start = Some(true);
     app.run_top_notice_action();
     wait_for(&mut app, |app| !app.lsp_running());
     assert_eq!(app.lsp_status(), Some(failed.clone()));
     // 状态栏只写「无法启动」，原因在悬停提示中。
     let tip = app.lsp_status_tip().unwrap();
     assert!(tip.starts_with("无法启动「fake-ls」："), "{tip}");
-    assert_eq!(starts(), 1);
+    assert_eq!(starts(&trace), 1);
 
     let other = dir.join("second.rs");
     std::fs::write(&other, "fn other() {}\n").unwrap();
@@ -673,7 +786,7 @@ fn lsp_auto_start_skips_a_server_that_failed_to_start() {
     app.run_lsp_command(MenuCommand::LspRestart, second);
     assert!(app.lsp_running());
     wait_for(&mut app, |app| !app.lsp_running());
-    assert_eq!(starts(), 2);
+    assert_eq!(starts(&trace), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -777,16 +890,11 @@ fn the_language_server_module_is_off_until_switched_on() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证关闭语言服务器模块后不再列出设置页和状态栏项，停止服务器并收起启用提示，自动启用也不
-/// 生效。重新开启后无需重新打开文件即可再次给出启用提示，打开自动启用时直接启动。
+/// 验证关闭语言服务器模块后不再列出设置页和状态栏项，停止服务器并收起启用提示。重新开启后无需
+/// 重新打开文件即可再次给出启用提示，已启用过的服务器直接启动。
 #[test]
 fn lsp_module_switch_stops_servers_and_offers_again() {
     let (mut app, dir, key, trace) = server_app("lsp-module", false);
-    let offered = |app: &App| {
-        app.notices.cards().iter().any(|notice| {
-            matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
-        })
-    };
     let listed = |app: &App| {
         (app.settings_layout().pages.iter())
             .any(|&(page, _)| page == SettingsPage::LanguageServices)
@@ -797,11 +905,7 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     };
     assert!(app.switch_on(Setting::LspModule));
     assert!(item(&mut app));
-    app.enable_lsp(key.clone());
-    wait_for(&mut app, |app| {
-        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
-    });
-    assert!(offered(&app));
+    assert!(offers(&app, &key));
 
     app.open_settings();
     app.settings_show_page(SettingsPage::Modules);
@@ -809,13 +913,10 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     click_part(&mut app, SettingsPart::Switch(Setting::LspModule));
     assert_eq!(app.config.lsp_enabled, Some(false));
     assert!(!listed(&app));
-    assert!(!offered(&app));
-    wait_for(&mut app, |app| !app.lsp_running());
-    assert_eq!(methods(&trace).last().map(String::as_str), Some("exit"));
+    assert!(!offers(&app, &key));
     app.close_settings();
     assert!(app.lsp_status().is_none());
     assert!(!item(&mut app));
-    assert!(!offered(&app));
 
     app.settings_toggle(Setting::LspModule);
     assert!(app.lsp_enabled());
@@ -823,21 +924,21 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     let idle = t!("lsp-idle-name", server = "fake-ls");
     assert_eq!(app.lsp_status(), Some(idle));
     assert!(item(&mut app));
-    assert!(offered(&app));
+    assert!(offers(&app, &key));
 
-    app.settings_toggle(Setting::LspModule);
-    assert!(!offered(&app));
-    app.settings_toggle(Setting::LspAutoStart);
-    assert!(!app.lsp_running());
-    app.settings_toggle(Setting::LspModule);
+    app.run_top_notice_action();
     wait_for(&mut app, |app| {
         app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
     });
-    let starts = methods(&trace)
-        .iter()
-        .filter(|m| *m == "initialize")
-        .count();
-    assert_eq!(starts, 2);
+    app.settings_toggle(Setting::LspModule);
+    wait_for(&mut app, |app| !app.lsp_running());
+    assert_eq!(methods(&trace).last().map(String::as_str), Some("exit"));
+    app.settings_toggle(Setting::LspModule);
+    assert!(!offers(&app, &key));
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    assert_eq!(starts(&trace), 2);
     app.stop_all_lsp();
     wait_for(&mut app, |app| !app.lsp_running());
     std::fs::remove_dir_all(dir).unwrap();
@@ -867,7 +968,7 @@ fn snapshot_lsp_offer_and_settings() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 截取未启动、启动中、就绪与失败，以及诊断提示和问题列表。
+/// 截取未启动、启动中、就绪与失败，状态栏菜单，以及诊断提示和问题列表。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_status_and_diagnostics() {
@@ -886,6 +987,9 @@ fn snapshot_lsp_status_and_diagnostics() {
     app.lsp_saved(id);
     wait_for(&mut app, |app| app.lsp_counts() == Some((1, 1)));
     shoot(&mut app, "lsp-status-ready");
+    app.open_status_menu(StatusItem::Lsp);
+    shoot(&mut app, "lsp-menu");
+    app.dismiss_popup();
     hover_diagnostic(&mut app);
     shoot(&mut app, "lsp-diagnostic-hover");
     app.run_action(crate::keymap::Action::LspNextProblem);
@@ -1009,11 +1113,7 @@ fn lsp_workspace_members_share_one_server() {
             .iter()
             .all(|&id| app.editor.document(id).unwrap().lsp_attached())
     });
-    let starts = methods(&trace)
-        .iter()
-        .filter(|method| *method == "initialize")
-        .count();
-    assert_eq!(starts, 1);
+    assert_eq!(starts(&trace), 1);
     finish_server_fixture(app, dir);
 }
 

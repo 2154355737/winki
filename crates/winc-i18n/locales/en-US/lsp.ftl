@@ -34,7 +34,6 @@ lsp-elsewhere = Language server features for this file are provided in another w
 ## Status bar menu and problem list.
 
 lsp-menu = Language Server
-lsp-start-name = Start “{ $server }”
 lsp-log = Show Server Log
 lsp-log-name = “{ $server }” Log
 lsp-problems = Show Problems
@@ -44,6 +43,7 @@ lsp-problems-hidden = { $count ->
     [one] { $count } more problem not listed
    *[other] { $count } more problems not listed
 }
+lsp-revoke = Disable Language Server for This Project
 lsp-silence = Don’t Ask for This Project
 
 ## Enable prompt.
@@ -51,7 +51,6 @@ lsp-silence = Don’t Ask for This Project
 lsp-offer = Enable “{ $server }” for “{ $project }”?
 lsp-offer-trust = Language servers may run code from this project
 lsp-enable = Enable
-lsp-not-now = Not Now
 
 ## Server start failures and exits.
 
