@@ -303,8 +303,9 @@ fn draw_pick_row(app: &App, frame: &mut Frame<'_>, row: Rect, i: usize, clip: Re
 /// 绘制快速打开卡片（⌘P）：上方是输入框，下方是结果列表。
 ///
 /// 文件列表中每条是「文件名 + 淡色的所在目录」，输入框右端显示文件总数。输入框以 `>` 开头时是命令
-/// 面板（⇧⌘P），每条是「命令 + 淡色的英文名」，右侧是快捷键；以 `@` 开头时列出当前文档的符号。列出
-/// 最近的目录（⌃R）时，每条是「目录名 + 淡色的上级目录」。
+/// 面板（⇧⌘P），每条是「命令 + 淡色的英文名」，右侧是快捷键；以 `@` 开头时列出当前文档的符号，
+/// 按层级缩进名字（有查询时按匹配度重排、改为平铺并附上淡色的上级符号）。列出最近的目录（⌃R）时，
+/// 每条是「目录名 + 淡色的上级目录」。
 ///
 /// 文件索引尚未建好时，列表区显示「正在索引文件…」。
 pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
@@ -913,7 +914,8 @@ pub(super) fn draw_kind_icon(
     }
 }
 
-/// 绘制当前文档的符号列表：名称，其后是淡色的上级符号（所属的类型或标题），右侧是淡色的符号种类。
+/// 绘制当前文档的符号列表：名称（查询为空时按层级缩进），其后是淡色的上级符号（所属的类型或标题），
+/// 右侧是淡色的符号种类。
 fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     let p = &*app.palette;
     let list = parts.list;
@@ -956,17 +958,33 @@ fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
         let right = row.right() - 14.0 - frame.measure(Font::ui(app.fonts.ui_small), label);
         ui_text_small(frame, app, right, row, label, p.text_dim, clip);
 
-        let room = (right - row.x - PICKER_TEXT_X - 16.0).max(0.0);
+        // 查询为空时列表按文件顺序排列，是完整的符号树，名字按层级缩进；有查询时按匹配度重排，
+        // 缩进会浮空，改由行尾的上级符号表示归属。
+        let name_x = row.x
+            + PICKER_TEXT_X
+            + if symbols.indented {
+                symbol_indent(symbol.depth, row.w)
+            } else {
+                0.0
+            };
+        let room = (right - name_x - 16.0).max(0.0);
         let name = ellipsize(frame, &symbol.name, app.fonts.ui, room);
-        let x = ui_text(frame, app, row.x + PICKER_TEXT_X, row, &name, p.text, clip);
+        let x = ui_text(frame, app, name_x, row, &name, p.text, clip);
         let room = (right - x - 8.0 - 16.0).max(0.0);
-        if let Some(container) = &symbol.container
+        if !symbols.indented
+            && let Some(container) = &symbol.container
             && room > 20.0
         {
             let container = ellipsize(frame, container, app.fonts.ui_small, room);
             ui_text_small(frame, app, x + 8.0, row, &container, p.text_dim, clip);
         }
     }
+}
+
+/// 符号行的缩进（逻辑像素）：每深一层缩进 `TREE_INDENT`，与侧栏大纲相同；最多占到行宽的三分之一，
+/// 使名字和右侧的种类名仍有位置。
+fn symbol_indent(depth: usize, width: f32) -> f32 {
+    (depth as f32 * TREE_INDENT).min(width / 3.0)
 }
 
 /// 绘制最近打开的目录和文件：图标、名字，其后是淡色的上级目录；选中或悬停的那一行右端有
@@ -1273,5 +1291,23 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
         card: rect,
         button,
         close,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::symbol_indent;
+    use crate::theme::TREE_INDENT;
+
+    #[test]
+    fn symbol_indent_grows_with_depth_and_stops_at_a_third_of_the_width() {
+        // 第一层不缩进，与列表的名字同一列。
+        assert_eq!(symbol_indent(0, 600.0), 0.0);
+        // 每深一层缩进 `TREE_INDENT`，与侧栏大纲相同。
+        assert_eq!(symbol_indent(1, 600.0), TREE_INDENT);
+        assert_eq!(symbol_indent(3, 600.0), 3.0 * TREE_INDENT);
+        // 嵌套很深时不再往右挤，最多占行宽的三分之一。
+        assert_eq!(symbol_indent(20, 600.0), 200.0);
+        assert_eq!(symbol_indent(6, 240.0), 80.0);
     }
 }
