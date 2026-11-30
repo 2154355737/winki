@@ -39,8 +39,8 @@ struct Cache {
     revision: u64,
     /// 供下一次增量请求使用的标识。
     result_id: Option<String>,
-    /// 供增量合并使用的紧凑整数表示。
-    raw: Arc<Vec<u32>>,
+    /// 供增量合并使用的紧凑整数表示，仅在全文结果可作为增量基准时保留。
+    raw: Option<Arc<Vec<u32>>>,
     /// 按行和列排序的标记。
     tokens: Vec<LineToken>,
 }
@@ -187,23 +187,30 @@ impl App {
         else {
             return;
         };
-        let previous = self
-            .lsp
-            .semantic
-            .entries
-            .get(&pending.doc)
-            .and_then(|entry| entry.full.as_ref())
-            .map(|cache| Arc::clone(&cache.raw));
+        let previous = range
+            .is_none()
+            .then(|| {
+                self.lsp
+                    .semantic
+                    .entries
+                    .get(&pending.doc)
+                    .and_then(|entry| entry.full.as_ref())
+                    .and_then(|cache| cache.raw.as_ref())
+                    .map(Arc::clone)
+            })
+            .flatten();
         let (doc, revision, encoding) = (pending.doc, pending.revision, pending.encoding);
         let work = move || {
             let delta = matches!(tokens, SemanticTokens::Delta { .. });
+            let keep_raw = range.is_none() && options.delta;
             let cache = decode(
                 tokens,
-                previous.as_deref(),
+                previous.as_deref().map(Vec::as_slice),
                 &options,
                 &rope,
                 encoding,
                 revision,
+                keep_raw,
             );
             SemanticResult {
                 wake,
@@ -338,30 +345,43 @@ impl App {
 /// 校验增量的界限后在原数组上合并。多个编辑的位置均以原数组为准。
 fn delta_data(previous: &[u32], mut edits: Vec<winc_lsp::SemanticEdit>) -> Option<Vec<u32>> {
     edits.sort_by_key(|edit| edit.start);
-    let mut data = Vec::with_capacity(previous.len());
-    let mut from = 0;
-    for edit in edits {
-        data.extend_from_slice(previous.get(from..edit.start)?);
-        from = edit.start.checked_add(edit.delete)?;
-        if from > previous.len() {
+    let mut check = 0_usize;
+    let mut deleted = 0_usize;
+    let mut inserted = 0_usize;
+    for edit in &edits {
+        if edit.start < check {
             return None;
         }
+        check = edit.start.checked_add(edit.delete)?;
+        if check > previous.len() {
+            return None;
+        }
+        deleted += edit.delete;
+        inserted = inserted.checked_add(edit.data.len())?;
+    }
+    let len = (previous.len() - deleted).checked_add(inserted)?;
+    let mut data = Vec::with_capacity(len);
+    let mut from = 0;
+    for edit in edits {
+        data.extend_from_slice(&previous[from..edit.start]);
+        from = edit.start + edit.delete;
         data.extend(edit.data);
     }
-    data.extend_from_slice(previous.get(from..)?);
+    data.extend_from_slice(&previous[from..]);
     Some(data)
 }
 
 /// 将压缩的相对位置解码成行内字符范围，忽略无法映射样式的类别。
 fn decode(
     tokens: SemanticTokens,
-    previous: Option<&Vec<u32>>,
+    previous: Option<&[u32]>,
     options: &SemanticOptions,
     rope: &Rope,
     encoding: PositionEncoding,
     revision: u64,
+    keep_raw: bool,
 ) -> Option<Cache> {
-    let (result_id, raw) = match tokens {
+    let (result_id, mut raw) = match tokens {
         SemanticTokens::Full { id, data } => (id, data),
         SemanticTokens::Delta { id, edits } => (id, delta_data(previous?, edits)?),
     };
@@ -426,10 +446,17 @@ fn decode(
             });
         }
     }
+    out.shrink_to_fit();
+    let (result_id, raw) = if keep_raw && result_id.is_some() {
+        raw.shrink_to_fit();
+        (result_id, Some(Arc::new(raw)))
+    } else {
+        (None, None)
+    };
     Some(Cache {
         revision,
         result_id,
-        raw: Arc::new(raw),
+        raw,
         tokens: out,
     })
 }
@@ -524,4 +551,172 @@ fn merge_reuses_buffers_across_rows() {
         assert_eq!(tokens, expected);
         assert!(merged.is_empty());
     }
+}
+
+/// 检查范围缓存释放原始数组、全文增量基准保留并收缩缓冲区，且后续增量仍可合并。
+#[cfg(test)]
+#[test]
+fn range_cache_drops_raw_data_while_full_delta_base_applies_edits() {
+    let options = SemanticOptions {
+        types: vec!["function".into(), "variable".into(), "unknown".into()],
+        modifiers: vec![],
+        full: true,
+        delta: true,
+        range: true,
+    };
+    let rope = Rope::from_str("fn alpha(beta) {}\n");
+    let mut padded = Vec::with_capacity(64);
+    padded.extend_from_slice(&[
+        0, 3, 5, 0, 0, // alpha，对应 Function
+        0, 6, 4, 1, 0, // beta，对应 Variable
+        0, 5, 1, 2, 0, // 未映射类别，解码时跳过
+    ]);
+
+    // 范围缓存不作为增量基准，解码后释放原始数组并收缩标记缓冲。
+    let range = decode(
+        SemanticTokens::Full {
+            id: Some("range-1".into()),
+            data: padded.clone(),
+        },
+        None,
+        &options,
+        &rope,
+        PositionEncoding::Utf32,
+        1,
+        false,
+    )
+    .unwrap();
+    assert!(range.raw.is_none());
+    assert!(range.result_id.is_none());
+    assert_eq!(range.tokens.len(), 2);
+    assert_eq!(range.tokens.capacity(), range.tokens.len());
+    assert_eq!(
+        range.tokens[0].token,
+        Token {
+            start: 3,
+            end: 8,
+            kind: TokenKind::Function,
+        }
+    );
+    assert_eq!(
+        range.tokens[1].token,
+        Token {
+            start: 9,
+            end: 13,
+            kind: TokenKind::Variable,
+        }
+    );
+
+    // 缺少标识的全文结果同样无法用于增量，不保留原始数组。
+    let full_without_id = decode(
+        SemanticTokens::Full {
+            id: None,
+            data: padded.clone(),
+        },
+        None,
+        &options,
+        &rope,
+        PositionEncoding::Utf32,
+        1,
+        true,
+    )
+    .unwrap();
+    assert!(full_without_id.raw.is_none());
+    assert!(full_without_id.result_id.is_none());
+    assert_eq!(full_without_id.tokens.len(), 2);
+    assert_eq!(
+        full_without_id.tokens.capacity(),
+        full_without_id.tokens.len()
+    );
+
+    // 带标识的全文结果保留紧凑原始数组，并收缩到实际长度。
+    let full = decode(
+        SemanticTokens::Full {
+            id: Some("v1".into()),
+            data: padded,
+        },
+        None,
+        &options,
+        &rope,
+        PositionEncoding::Utf32,
+        1,
+        true,
+    )
+    .unwrap();
+    assert_eq!(full.result_id.as_deref(), Some("v1"));
+    let raw = full.raw.as_ref().unwrap();
+    assert_eq!(raw.len(), 15);
+    assert_eq!(raw.capacity(), raw.len());
+    assert_eq!(full.tokens.len(), 2);
+    assert_eq!(full.tokens.capacity(), full.tokens.len());
+
+    // 基于全文原始数组应用增量，把 beta 改为 Function 并新增标记。
+    let updated_rope = Rope::from_str("fn alpha(beta) { gamma }\n");
+    let delta = decode(
+        SemanticTokens::Delta {
+            id: Some("v2".into()),
+            edits: vec![
+                winc_lsp::SemanticEdit {
+                    start: 8,
+                    delete: 1,
+                    data: vec![0],
+                },
+                winc_lsp::SemanticEdit {
+                    start: 15,
+                    delete: 0,
+                    data: vec![0, 3, 5, 1, 0],
+                },
+            ],
+        },
+        Some(raw.as_slice()),
+        &options,
+        &updated_rope,
+        PositionEncoding::Utf32,
+        2,
+        true,
+    )
+    .unwrap();
+    assert_eq!(delta.result_id.as_deref(), Some("v2"));
+    let delta_raw = delta.raw.as_ref().unwrap();
+    assert_eq!(delta_raw.len(), 20);
+    assert_eq!(delta_raw.capacity(), delta_raw.len());
+    assert_eq!(delta.tokens.len(), 3);
+    assert_eq!(delta.tokens.capacity(), delta.tokens.len());
+    assert_eq!(delta.tokens[1].token.kind, TokenKind::Function);
+    assert_eq!(
+        delta.tokens[2].token,
+        Token {
+            start: 17,
+            end: 22,
+            kind: TokenKind::Variable,
+        }
+    );
+
+    // 越界或重叠的增量编辑会被拒绝。
+    assert!(
+        decode(
+            SemanticTokens::Delta {
+                id: Some("v3".into()),
+                edits: vec![
+                    winc_lsp::SemanticEdit {
+                        start: 0,
+                        delete: 10,
+                        data: vec![],
+                    },
+                    winc_lsp::SemanticEdit {
+                        start: 5,
+                        delete: 5,
+                        data: vec![],
+                    },
+                ],
+            },
+            Some(delta_raw.as_slice()),
+            &options,
+            &updated_rope,
+            PositionEncoding::Utf32,
+            3,
+            true,
+        )
+        .is_none()
+    );
 }
