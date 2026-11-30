@@ -381,7 +381,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     let (row, alpha, icon) = line(app, 6);
     frame.with_opacity(alpha, |frame| {
         named(app, frame, row, t!("settings-lsp-module"));
-        icons::code(frame, icon, p.text_muted, clip);
+        icons::language_server(frame, icon, p.text_muted, clip);
         draw_switch(app, frame, row, app.lsp_enabled(), Module::Lsp);
     });
 
