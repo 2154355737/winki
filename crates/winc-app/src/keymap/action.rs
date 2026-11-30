@@ -297,6 +297,10 @@ pub enum Action {
     /// 把窗口里的全部标签设为只读或恢复。
     ToggleReadOnlyAll,
     NextDifference,
+    /// 在文件比较中把当前改动复制到左侧。
+    DiffCopyToLeft,
+    /// 在文件比较中把当前改动复制到右侧。
+    DiffCopyToRight,
     PreviousDifference,
     /// 差异里的下一个文件。
     NextDiffFile,
@@ -718,6 +722,8 @@ impl Action {
             ToggleStatusBar => t!("cmd-toggle-status-bar"),
             ToggleWhitespace => t!("cmd-toggle-whitespace"),
             NextDifference => t!("cmd-next-difference"),
+            DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
+            DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
             PreviousDiffFile => t!("cmd-previous-diff-file"),
@@ -829,6 +835,7 @@ impl Action {
     pub(crate) fn unbound_scope(self) -> super::When {
         match self {
             Self::CopyAsPrompt => super::When::Tree,
+            Self::DiffCopyToLeft | Self::DiffCopyToRight => super::When::Editor,
             _ => super::When::Global,
         }
     }
@@ -1010,6 +1017,8 @@ impl Action {
             | TogglePreview
             | ToggleReadOnly
             | ToggleReadOnlyAll
+            | DiffCopyToLeft
+            | DiffCopyToRight
             | NextDifference
             | PreviousDifference
             | NextDiffFile

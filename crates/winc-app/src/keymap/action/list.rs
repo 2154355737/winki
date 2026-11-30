@@ -318,6 +318,8 @@ pub const ACTIONS: &[Action] = {
         PreviousError,
         SendToTerminal,
         NextDifference,
+        DiffCopyToLeft,
+        DiffCopyToRight,
         PreviousDifference,
         NextDiffFile,
         PreviousDiffFile,

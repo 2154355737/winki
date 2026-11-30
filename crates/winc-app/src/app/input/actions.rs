@@ -539,6 +539,15 @@ impl App {
                 }
                 self.step_diff_file(action == NextDiffFile);
             }
+            DiffCopyToLeft | DiffCopyToRight => {
+                use winc_editor::diff_view::{LEFT, RIGHT};
+                let side = if action == DiffCopyToLeft {
+                    LEFT
+                } else {
+                    RIGHT
+                };
+                self.copy_file_hunk_here(side);
+            }
             ToggleDiffLayout => {
                 if !self.diff_active() {
                     return false;
@@ -663,6 +672,9 @@ impl App {
             Action::Save | Action::SaveAs
                 if self.editor.active().is_some_and(|doc| doc.terminal) =>
             {
+                return false;
+            }
+            Action::DiffCopyToLeft | Action::DiffCopyToRight if !self.file_pair_active() => {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,

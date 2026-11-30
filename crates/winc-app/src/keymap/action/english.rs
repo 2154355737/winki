@@ -232,6 +232,8 @@ impl Action {
             ToggleStatusBar => "Toggle Status Bar",
             ToggleWhitespace => "Toggle Render Whitespace",
             NextDifference => "Go to Next Difference",
+            DiffCopyToLeft => "Copy to Left",
+            DiffCopyToRight => "Copy to Right",
             PreviousDifference => "Go to Previous Difference",
             NextDiffFile => "Go to Next File in Diff",
             PreviousDiffFile => "Go to Previous File in Diff",

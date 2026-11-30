@@ -403,6 +403,8 @@ pub enum MenuCommand {
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
     /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
+    DiffCopyToLeft,
+    DiffCopyToRight,
     GitRevertHunk,
     /// 文件树、标签上的文件：打开它的 Git 历史。
     FileHistory,
@@ -721,6 +723,8 @@ impl MenuCommand {
             MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
             MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
             MenuCommand::GitIgnore(kind) => kind.label(),
+            MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
+            MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),
             MenuCommand::FileHistory => t!("menu-git-file-history"),
             MenuCommand::LogCheckout => t!("menu-log-checkout"),
@@ -1003,6 +1007,8 @@ impl MenuCommand {
             MenuCommand::MoveTerminalToPanel => Action::MoveTerminalToPanel,
             MenuCommand::RenameTerminal => Action::RenameTerminal,
             MenuCommand::CloseTerminal => Action::CloseTerminal,
+            MenuCommand::DiffCopyToLeft => Action::DiffCopyToLeft,
+            MenuCommand::DiffCopyToRight => Action::DiffCopyToRight,
             MenuCommand::GitRevertHunk => Action::GitRevertChange,
             MenuCommand::ToggleBlame => Action::GitBlame,
             MenuCommand::GitShowDiff => Action::ChangesShowDiff,
