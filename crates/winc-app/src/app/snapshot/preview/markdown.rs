@@ -268,6 +268,51 @@ fn clicking_a_task_box_toggles_it() {
 }
 
 #[test]
+fn clicking_a_task_box_keeps_the_scroll_with_an_offscreen_caret() {
+    let mut text: String = (1..=40)
+        .map(|i| {
+            format!(
+                "## Section {i:02}\n\nThis is a sample paragraph for reproducing the scroll jump.\n\n- [ ] First task\n- [ ] Second task\n- [ ] Third task\n\n"
+            )
+        })
+        .collect();
+    let (mut app, dir) = live_doc("md-task-scroll", &text);
+    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
+    let point = point_of(&app, shown.find("sample paragraph").unwrap());
+    super::click(&mut app, point);
+    settle(&mut app);
+    assert!(app.live_caret_shown());
+    let caret = app.editor.active().unwrap().selection;
+
+    let top = app.hits.markdown_toc_tops[20];
+    app.scroll_markdown_to(top);
+    settle(&mut app);
+    let scroll = app.preview.markdown.scroll();
+    assert!(scroll > app.preview.markdown.area.h);
+
+    let section = text.find("## Section 21").unwrap();
+    let at = section + text[section..].find("[ ] Third task").unwrap();
+    let task = crate::app::preview::markdown::laid::TASK;
+    let url = format!("{task}{at}");
+    let (rect, _) = app
+        .hits
+        .markdown_links
+        .iter()
+        .find(|(_, u)| *u == url)
+        .unwrap();
+    let point = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    super::click(&mut app, point);
+    settle(&mut app);
+
+    text.replace_range(at + 1..at + 2, "x");
+    assert_eq!(doc_text(&app), text);
+    assert_eq!(app.editor.active().unwrap().selection, caret);
+    assert_eq!(app.preview.markdown.scroll(), scroll);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn dragging_across_blocks_keeps_the_layout_still() {
     let (mut app, dir) = live_doc("md-drag", "第一段文字\n\n第二段文字\n\n第三段文字\n");
     let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();

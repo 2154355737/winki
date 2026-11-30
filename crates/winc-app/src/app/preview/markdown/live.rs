@@ -112,7 +112,7 @@ impl App {
         }
         for (at, checked) in boxes {
             if checked != check {
-                self.toggle_markdown_task(at);
+                self.toggle_markdown_task(at, false);
             }
         }
         if let Some(doc) = self.editor.active_mut() {
