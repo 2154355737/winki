@@ -118,8 +118,11 @@ const fn row(
 use Action::*;
 use When::*;
 
-/// 两套方案共用的键：终端面板、查找条和搜索面板的开关、「快捷键」页。
+/// 两套方案共用的键：预览的显示方式、终端面板、查找条和搜索面板的开关、「快捷键」页。
 pub(super) const COMMON: &[PresetRow] = &[
+    row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["ctrl+alt+1"]),
+    row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["ctrl+alt+2"]),
+    row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["ctrl+alt+3"]),
     row(FocusTerminal1, Terminal, &["ctrl+1"], &["ctrl+shift+1"]),
     row(FocusTerminal2, Terminal, &["ctrl+2"], &["ctrl+shift+2"]),
     row(FocusTerminal3, Terminal, &["ctrl+3"], &["ctrl+shift+3"]),

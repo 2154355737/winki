@@ -4,6 +4,44 @@
 use super::*;
 
 #[test]
+fn preview_mode_keys_are_listed_in_both_presets() {
+    for os in ALL_OS {
+        let mods = Mods::ALT
+            | if os == Os::Mac {
+                Mods::META
+            } else {
+                Mods::CTRL
+            };
+        for preset in Preset::ALL {
+            let table = preset.bindings(os);
+            let settings = rows(&table, os);
+            for (digit, action) in [
+                ('1', Action::ShowPreviewSource),
+                ('2', Action::ShowPreviewSplit),
+                ('3', Action::ShowPreviewOnly),
+            ] {
+                let stroke = Stroke {
+                    key: KeyCode::Char(digit),
+                    mods,
+                };
+                assert_eq!(
+                    lookup(&table, stroke, None, Context::Editor),
+                    Lookup::Run(vec![action]),
+                    "{os:?} {preset:?}"
+                );
+                assert!(action.in_palette());
+                assert!(
+                    settings
+                        .iter()
+                        .flat_map(|(_, rows)| rows)
+                        .any(|row| { row.action == action && row.keys == [stroke.label(os)] })
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn terminal_switching_uses_one_key_set_and_leaves_program_paging() {
     for os in ALL_OS {
         let cmd = if os == Os::Mac {
