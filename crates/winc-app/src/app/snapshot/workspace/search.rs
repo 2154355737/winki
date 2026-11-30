@@ -103,6 +103,34 @@ fn the_exclude_field_toggles_searching_ignored_files() {
 }
 
 #[test]
+fn global_regex_replace_all_uses_the_same_groups_as_the_preview() {
+    let dir = search_folder("global-regex-replace");
+    let open = dir.join("open.txt");
+    let closed = dir.join("closed.txt");
+    std::fs::write(&open, "Hello World\n").unwrap();
+    std::fs::write(&closed, "Hello World\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.open_path(&open);
+    app.open_global_search(true);
+    app.panels.global.regex = true;
+    app.panels.global.query.set_text(r"(Hello)\s+(World)");
+    app.panels.global.replace.set_text(r"\2 \1");
+    app.run_global_search();
+    finish_search(&mut app);
+    assert_eq!(app.panels.global.engine.total(), 2);
+    let preview = app.panels.global.preview().unwrap();
+    assert_eq!(preview.apply("Hello World", 0..11), "World Hello");
+
+    app.ask_replace_all();
+    finish_search(&mut app);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.name(), "open.txt");
+    assert_eq!(doc.text().substring(0, 100), "World Hello\n");
+    assert_eq!(std::fs::read_to_string(&closed).unwrap(), "World Hello\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn global_search_finds_opens_and_replaces() {
     let dir = search_folder("global");
     let mut app = app_with(&dir, false);
