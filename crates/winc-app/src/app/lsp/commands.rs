@@ -78,11 +78,12 @@ impl App {
             if let Some(percent) = percent {
                 t!(
                     "lsp-progress-percent",
+                    server = name,
                     title = title.as_str(),
                     percent = *percent
                 )
             } else {
-                title.clone()
+                t!("lsp-progress", server = name, title = title.as_str())
             }
         } else if server.caps.is_some() {
             let (errors, warnings) = server

@@ -57,6 +57,9 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             esac
             send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"begin","title":"Indexing","percentage":45}}}'
             ;;
+        *'"method":"textDocument/didChange"'*)
+            send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"fetch","value":{"kind":"begin","title":"Fetching"}}}'
+            ;;
         *'"method":"textDocument/didSave"'*)
             send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"end"}}}'
             ;;
@@ -316,6 +319,26 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 验证有无百分比的进度文案均包含服务器名称和任务标题。
+#[test]
+fn lsp_progress_status_names_the_server() {
+    let (mut app, dir, key, _) = server_app("lsp-progress-status", false);
+    app.enable_lsp(key.clone());
+    wait_for(&mut app, |app| {
+        app.lsp_status().as_deref() == Some("fake-ls · Indexing · 45%")
+    });
+
+    app.run(winc_editor::Command::Insert("x".into()));
+    app.track_lsp();
+    wait_for(&mut app, |app| {
+        app.lsp_status().as_deref() == Some("fake-ls · Fetching")
+    });
+
+    app.stop_lsp(&key, false);
+    wait_for(&mut app, |app| !app.lsp_running());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 验证诊断提示在跳转、滚动、点击、输入法组字或离开下划线时立即关闭。
 #[test]
 fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
@@ -552,7 +575,13 @@ fn snapshot_lsp_status_and_diagnostics() {
     });
     wait_for(&mut app, |app| {
         app.lsp_status().is_some_and(|status| {
-            status == t!("lsp-progress-percent", title = "Indexing", percent = 45)
+            status
+                == t!(
+                    "lsp-progress-percent",
+                    server = "fake-ls",
+                    title = "Indexing",
+                    percent = 45
+                )
         })
     });
     shoot(&mut app, "lsp-status-indexing");
