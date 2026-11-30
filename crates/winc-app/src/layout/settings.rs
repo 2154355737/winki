@@ -25,7 +25,7 @@ pub struct Listed {
     pub format: Vec<&'static str>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
-    /// 配置覆盖的语言服务器命令按语言列出。
+    /// 「服务器」一组列出的语言 id：配置了命令的、内置服务器已安装的，以及在设置中加入的语言。
     pub lsp: Vec<&'static str>,
     /// 「快捷键冲突」一组列出的键：与 `Ctrl` 组合、Vim 有命令、编辑区也有快捷键的字符；Vim 模式
     /// 关闭时为空，不列出这一组。
@@ -208,10 +208,10 @@ pub enum Setting {
     FormatCommand(&'static str),
     /// 打开文件时自动启动语言服务器。
     LspAutoStart,
-    /// 内置语言服务器在服务器表中的下标。
-    LspServer(usize),
-    /// 配置覆盖的语言服务器命令，参数是语言标识。
+    /// 某种语言（语言 id）的语言服务器命令。
     LspCommand(&'static str),
+    /// 语言服务器一组下面的「添加语言…」。
+    AddLspLanguage,
     /// 某种语言（语言 id）的修复命令。
     FixCommand(&'static str),
     /// 格式化工具一组下面的「添加语言…」。
@@ -329,7 +329,12 @@ impl Setting {
     /// 名称或说明中是否含有 `query`；`query` 须已去掉首尾空白并转为小写，比较时不区分大小写。
     pub fn matches(self, query: &str) -> bool {
         let has = |text: &str| text.to_lowercase().contains(query);
-        has(self.label()) || self.description().is_some_and(|text| has(&text))
+        // 语言服务器的一行同样按内置服务器的名称查找。
+        let server = match self {
+            Setting::LspCommand(id) => winc_lsp::servers_for(id).any(|server| has(server.name)),
+            _ => false,
+        };
+        server || has(self.label()) || self.description().is_some_and(|text| has(&text))
     }
 
     /// 返回搜索 `query` 时列出的设置项，顺序与搜索结果中从上到下的顺序相同（见
@@ -481,7 +486,7 @@ impl Setting {
             | S::FormatCommand(_)
             | S::FixCommand(_)
             | S::AddLanguage
-            | S::LspServer(_)
+            | S::AddLspLanguage
             | S::LspCommand(_) => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
@@ -575,12 +580,13 @@ impl Setting {
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
             Setting::LspAutoStart => t!("settings-lsp-auto-start"),
-            Setting::LspServer(i) => winc_lsp::SERVERS[i].name,
             Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
             Setting::VimKey(c) => ctrl_label(c),
-            Setting::AddLanguage | Setting::AddFixLanguage => t!("settings-add-language"),
+            Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
+                t!("settings-add-language")
+            }
             Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
@@ -777,7 +783,6 @@ impl Setting {
     /// 返回设置项右侧的控件种类。
     pub fn control(self) -> SettingControl {
         match self {
-            Setting::LspServer(_) | Setting::LspCommand(_) => SettingControl::Readout,
             Setting::EditorFont
             | Setting::UiFont
             | Setting::TerminalFont
@@ -865,6 +870,7 @@ impl Setting {
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
             Setting::FormatCommand(_)
             | Setting::FixCommand(_)
+            | Setting::LspCommand(_)
             | Setting::TerminalShell
             | Setting::GitPath
             | Setting::LatexPath
@@ -898,9 +904,10 @@ impl Setting {
             | Setting::GitPullMode
             | Setting::AiProtocol
             | Setting::Keymap => SettingControl::Choice,
-            Setting::AddLanguage | Setting::AddFixLanguage | Setting::NewTheme(_) => {
-                SettingControl::Action
-            }
+            Setting::AddLanguage
+            | Setting::AddFixLanguage
+            | Setting::AddLspLanguage
+            | Setting::NewTheme(_) => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
             Setting::Version => SettingControl::Product,
             Setting::ReleaseNotes
@@ -935,8 +942,6 @@ impl Setting {
 /// 设置项右边的控件种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingControl {
-    /// 右侧显示状态，无可修改控件。
-    Readout,
     /// 字体名输入框。
     Font,
     /// 加减数值。
@@ -1403,7 +1408,7 @@ impl SettingsLayout {
             SettingControl::Product => (ProductParts::new(row.row).version.contains(x, y))
                 .then_some(SettingsPart::Copy(row.setting)),
             SettingControl::Link => Some(SettingsPart::Link(row.setting)),
-            SettingControl::Search | SettingControl::Readout => None,
+            SettingControl::Search => None,
         }
     }
 }

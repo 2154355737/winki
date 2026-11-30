@@ -372,13 +372,19 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             draw_reset(app, frame, row.setting, (end, top), clip);
             let bottom = Rect::new(x, bottom.y, room, bottom.h);
             match row.setting {
-                // 正在编辑命令时，原有的状态和警告不再显示，改为提示如何确认。
-                Setting::FormatCommand(_) | Setting::FixCommand(_) if editing => {
-                    let hint = t!("settings-command-edit-hint");
+                // 正在编辑命令时，原有的状态和警告不再显示，改为提示如何确认；命令无法使用时
+                // 改为原因。
+                Setting::FormatCommand(_) | Setting::FixCommand(_) | Setting::LspCommand(_)
+                    if editing =>
+                {
+                    let (hint, color) = match &error {
+                        Some(error) => (error.as_str(), p.error),
+                        None => (t!("settings-command-edit-hint"), p.text_muted),
+                    };
                     let hint = ellipsize(frame, hint, app.fonts.ui_small, room);
-                    ui_text_small(frame, app, x, bottom, &hint, p.text_muted, clip);
+                    ui_text_small(frame, app, x, bottom, &hint, color, clip);
                 }
-                Setting::FormatCommand(_) | Setting::FixCommand(_) => {
+                Setting::FormatCommand(_) | Setting::FixCommand(_) | Setting::LspCommand(_) => {
                     draw_tool_detail(app, frame, row.setting, bottom)
                 }
                 // Git 模块开着但用不了：说明换成原因。
@@ -432,15 +438,6 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
     }
 
     match row.setting.control() {
-        // 状态与菜单的值同样用界面字号的淡色文字，右缘对齐组内分隔线的右端。
-        SettingControl::Readout => {
-            let status = app.lsp_setting_status(row.setting);
-            let text = ellipsize(frame, &status, app.fonts.ui, row.control.w);
-            let width = frame.measure(Font::ui(app.fonts.ui), &text);
-            let left = row.control.right() - width;
-            ui_text(frame, app, left, row.control, &text, p.text_muted, clip);
-            None
-        }
         SettingControl::Font => draw_field(app, frame, row, clip),
         // 程序路径、接口地址等填写的文本没有可选的菜单，始终绘制为输入框。
         SettingControl::Command if editing || row.setting.is_text_field() => {
@@ -690,7 +687,7 @@ fn two_lines(row: Rect) -> (Rect, Rect) {
 /// 绘制一种语言名称下方的说明行：工具是如何确定的（指定了命令时为命令本身），其后是警告，
 /// 可安装的工具再跟一个「安装方法…」链接。
 ///
-/// 空间不足时先截短前面的说明文本。
+/// 空间不足时先截短前面的说明文本，警告本身放不下时在末尾截短。说明为空时警告从行首开始。
 fn draw_tool_detail(app: &mut App, frame: &mut Frame<'_>, setting: Setting, line: Rect) {
     let p = &*app.palette;
     let Some(row) = app.settings.tool_row(setting).cloned() else {
@@ -706,16 +703,18 @@ fn draw_tool_detail(app: &mut App, frame: &mut Frame<'_>, setting: Setting, line
     } else {
         GAP + frame.measure(Font::ui(size), link)
     };
-    let warning_w = row
-        .warning
+    let gap = if row.detail.is_empty() { 0.0 } else { GAP };
+    let warning = (row.warning.as_ref())
+        .map(|w| ellipsize(frame, w, size, (line.w - gap - 16.0 - link_w).max(0.0)));
+    let warning_w = warning
         .as_ref()
-        .map_or(0.0, |w| GAP + 16.0 + frame.measure(Font::ui(size), w));
+        .map_or(0.0, |w| gap + 16.0 + frame.measure(Font::ui(size), w));
     let room = (line.w - warning_w - link_w).max(0.0);
     let detail = ellipsize(frame, &row.detail, size, room);
     let mut x = ui_text_small(frame, app, line.x, line, &detail, p.text_muted, line);
 
-    if let Some(warning) = &row.warning {
-        x += GAP;
+    if let Some(warning) = &warning {
+        x += gap;
         let icon = (x + 6.0, icon_center_y(app, line, size) - 0.5);
         icons::warning(frame, icon, p.warning, line);
         x = ui_text_small(frame, app, x + 16.0, line, warning, p.warning, line);
@@ -758,6 +757,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::FormatCommand(_) | Setting::FixCommand(_) => {
             (None, t!("settings-command-placeholder"))
         }
+        Setting::LspCommand(_) => (None, t!("settings-lsp-command-placeholder")),
         Setting::TerminalShell => (None, t!("settings-terminal-shell-placeholder")),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),

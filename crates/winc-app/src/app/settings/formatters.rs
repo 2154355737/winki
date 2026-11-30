@@ -101,7 +101,10 @@ impl App {
         let listed = &self.settings.listed;
         let rows = (listed.format.iter().map(|&id| (Task::Format, id)))
             .chain(listed.fix.iter().map(|&id| (Task::Fix, id)));
-        self.settings.tool_rows = rows
+        // 语言服务器页的行另行计算（见 `refresh_lsp_rows`），保留不动。
+        let lsp = |(setting, _): &(Setting, FormatRow)| matches!(setting, Setting::LspCommand(_));
+        self.settings.tool_rows.retain(lsp);
+        let rows: Vec<_> = rows
             .filter_map(|(task, id)| {
                 let command = task_commands(&project, task).get(id).cloned();
                 let language = winc_syntax::find(id)?;
@@ -112,6 +115,7 @@ impl App {
                 Some((tool_setting_of(task, id), row))
             })
             .collect();
+        self.settings.tool_rows.extend(rows);
         self.plan_tools(&project);
         self.probe_wsl_tools(&dir);
     }
@@ -536,6 +540,8 @@ impl App {
                 let (_, y) = menu_below(row.control);
                 return self.open_context_menu(target, (row.control.right(), y));
             }
+            Setting::AddLspLanguage => (MenuTarget::AddLspLanguage, row.row.inset(4.0, 4.0)),
+            Setting::LspCommand(id) => (MenuTarget::LspServer(id), row.control),
             Setting::FormatCommand(id) => (MenuTarget::Tool(Task::Format, id), row.control),
             Setting::FixCommand(id) => (MenuTarget::Tool(Task::Fix, id), row.control),
             Setting::TerminalShell => (MenuTarget::DefaultShell, row.control),

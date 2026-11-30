@@ -45,9 +45,9 @@ lsp-start-failed = 无法启动语言服务器：{ $error }
 
 ## 设置页中的命令状态。
 
-lsp-installed = 已找到
-lsp-not-installed = 未找到命令
-lsp-command-status = { $command } · { $status }
+lsp-cannot-run = 无法运行
+lsp-command-missing = 未找到此命令
+lsp-server-detail = { $path } · { $detail }
 
 ## 格式化、代码操作和重命名。
 

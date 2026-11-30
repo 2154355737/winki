@@ -434,6 +434,8 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::RightClick(i), true))
                 .collect(),
             &MenuTarget::Font(setting) => font_menu(setting, self.font_value(setting).as_deref()),
+            &MenuTarget::LspServer(id) => self.lsp_server_menu(id),
+            MenuTarget::AddLspLanguage => self.lsp_language_menu(),
             &MenuTarget::Tool(task, id) => {
                 let row = self.settings.tool_row(tool_setting(task, id));
                 let install = row.is_some_and(|r| !r.install.is_empty());
@@ -1169,6 +1171,9 @@ impl App {
     pub(in crate::app) fn menu_checked(&self, command: MenuCommand) -> bool {
         // 设置中的默认语言：当前的设置打勾。
         let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
+        if let Some(&MenuTarget::LspServer(id)) = target {
+            return self.lsp_menu_checked(id, command);
+        }
         if let Some(MenuTarget::DefaultLanguage) = target {
             let chosen = self.default_language().map(|language| language.id);
             return match command {

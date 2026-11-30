@@ -29,6 +29,34 @@ fn defaults_preserve_python_priority_and_share_language_servers() {
     assert!(names("text").is_empty());
 }
 
+/// 验证设置中写入的命令带有默认参数，且没有版本参数的只有两个 Pyright 系列的入口。
+#[test]
+fn servers_spell_their_commands_and_version_queries() {
+    let find = |name| SERVERS.iter().find(|server| server.name == name).unwrap();
+    assert_eq!(find("rust-analyzer").command_line(), "rust-analyzer");
+    assert_eq!(
+        find("pyright-langserver").command_line(),
+        "pyright-langserver --stdio"
+    );
+    assert_eq!(find("gopls").version, Some(&["version"][..]));
+    // 设置中写入的命令按内置服务器识别，参数不同即为自定义命令。
+    let pyright = server_with_command("python", " pyright-langserver --stdio ");
+    assert_eq!(
+        pyright.map(|server| server.name),
+        Some("pyright-langserver")
+    );
+    assert_eq!(server_with_command("python", "pyright-langserver"), None);
+    assert_eq!(server_with_command("go", "rust-analyzer"), None);
+    let unversioned: Vec<_> = (SERVERS.iter())
+        .filter(|server| server.version.is_none())
+        .map(|server| server.name)
+        .collect();
+    assert_eq!(
+        unversioned,
+        ["basedpyright-langserver", "pyright-langserver"]
+    );
+}
+
 /// 验证最近标记优先，查找不会越过包含该文件的已打开目录。
 #[test]
 fn root_is_nearest_marker_within_the_open_folder() {

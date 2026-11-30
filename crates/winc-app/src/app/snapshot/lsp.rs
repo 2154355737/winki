@@ -10,6 +10,7 @@ use crate::app::lsp::ServerKey;
 use super::*;
 
 mod interactive;
+mod settings;
 
 /// 等待协议事件的测试时限（5 秒）。
 ///
@@ -455,14 +456,10 @@ fn lsp_project_preferences_survive_state_serialization() {
     };
     app.show_setting(Setting::LspCommand("rust"));
     assert_eq!(app.settings_layout().page, SettingsPage::LanguageServices);
-    assert_eq!(
-        app.lsp_setting_status(Setting::LspCommand("rust")),
-        t!(
-            "lsp-command-status",
-            command = app.config.lsp_commands["rust"].as_str(),
-            status = t!("lsp-installed")
-        )
-    );
+    app.track_lsp_settings();
+    let row = app.settings.tool_row(Setting::LspCommand("rust")).unwrap();
+    assert_eq!(row.detail, app.config.lsp_commands["rust"]);
+    assert_eq!(row.warning, None);
     app.close_settings();
     assert!(offered(&app));
     app.run_lsp_command(MenuCommand::LspSilence, id);
@@ -782,7 +779,7 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 截取项目启用提示、语言服务器设置区和模块页中的语言服务器开关。
+/// 截取项目启用提示、语言服务器页及其服务器菜单，以及模块页中的语言服务器开关。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_offer_and_settings() {
@@ -796,7 +793,11 @@ fn snapshot_lsp_offer_and_settings() {
     app.format.formatter = winc_editor::format::Formatter::default();
     app.open_settings();
     app.settings_show_page(SettingsPage::LanguageServices);
+    app.track_lsp_settings();
     shoot(&mut app, "lsp-settings");
+    app.settings_open_menu(Setting::LspCommand("rust"));
+    shoot(&mut app, "lsp-settings-menu");
+    app.overlays.context_menu = None;
     app.settings_show_page(SettingsPage::Modules);
     shoot(&mut app, "lsp-modules");
     std::fs::remove_dir_all(dir).unwrap();

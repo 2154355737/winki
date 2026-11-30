@@ -359,6 +359,10 @@ pub enum MenuCommand {
     ToolInstall,
     /// 设置中某种语言的格式化工具：把这种语言从列表中移除。
     ToolRemove,
+    /// 设置中某种语言的语言服务器：内置服务器，参数为 [`winc_lsp::SERVERS`] 中的序号（从 0 起）。
+    LspServerChoice(usize),
+    /// 设置中某种语言的语言服务器：删除配置的命令，恢复按内置顺序选取。
+    LspDefault,
     IndentUsingSpaces,
     IndentUsingTabs,
     /// 缩进宽度：空格缩进时为空格数，制表符缩进时为一个 Tab 占的列数。
@@ -966,6 +970,8 @@ impl MenuCommand {
             MenuCommand::ToolCustom => t!("format-tool-custom-command"),
             MenuCommand::ToolInstall => t!("format-install-link"),
             MenuCommand::ToolRemove => t!("format-tool-remove"),
+            MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
+            MenuCommand::LspDefault => t!("settings-reset"),
             MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
             MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
             MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]
@@ -1169,6 +1175,10 @@ pub enum MenuTarget {
     Font(Setting),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
     Tool(Task, &'static str),
+    /// 设置的语言服务器页中一种语言（语言 id）的服务器。
+    LspServer(&'static str),
+    /// 设置的语言服务器页中「服务器」一组下面的「添加语言…」。
+    AddLspLanguage,
     /// 状态栏中一个文档的缩进。
     Indent(DocumentId),
     /// 状态栏中一个文档的行尾。

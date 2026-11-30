@@ -18,7 +18,7 @@ pub enum SettingsPage {
     Markdown,
     /// 格式化：保存时的格式化和修复，以及各语言的工具命令。
     Format,
-    /// 语言服务器：内置服务器和配置的服务器命令及其查找结果。
+    /// 语言服务器：自动启动，以及各语言使用的服务器和检查结果。
     LanguageServices,
     /// Git：Git 模块的选项；模块关闭时不列出。
     Git,
@@ -387,26 +387,15 @@ impl SettingsPage {
                 ]
             }
             SettingsPage::LanguageServices => {
-                let servers = |python| {
-                    winc_lsp::SERVERS
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, server)| server.languages.contains(&"python") == python)
-                        .map(|(index, _)| S::LspServer(index))
-                        .collect()
-                };
-                let mut sections = vec![
+                let servers = listed.lsp.iter().map(|&id| S::LspCommand(id));
+                vec![
                     plain(vec![S::LspAutoStart]),
-                    plain(servers(false)),
-                    group(t!("settings-lsp-python"), servers(true)),
-                ];
-                if !listed.lsp.is_empty() {
-                    sections.push(group(
-                        t!("settings-lsp-overrides"),
-                        listed.lsp.iter().copied().map(S::LspCommand).collect(),
-                    ));
-                }
-                sections
+                    // 与格式化页相同：没有列出的语言时只有「添加语言…」。
+                    group(
+                        t!("settings-section-lsp-servers"),
+                        servers.chain([S::AddLspLanguage]).collect(),
+                    ),
+                ]
             }
             SettingsPage::Keys => Vec::new(),
             SettingsPage::About => vec![
@@ -492,7 +481,9 @@ impl Setting {
                 SettingsPage::Format
             }
             S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
-            S::LspAutoStart | S::LspServer(_) | S::LspCommand(_) => SettingsPage::LanguageServices,
+            S::LspAutoStart | S::LspCommand(_) | S::AddLspLanguage => {
+                SettingsPage::LanguageServices
+            }
             S::TerminalShell | S::TerminalPosition | S::TerminalTabPosition | S::TerminalFont => {
                 SettingsPage::Terminal
             }

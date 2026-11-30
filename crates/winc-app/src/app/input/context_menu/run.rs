@@ -438,6 +438,14 @@ impl App {
             MenuTarget::Tool(task, id) => {
                 self.settings_choose_tool(tool_setting(task, id), command)
             }
+            MenuTarget::LspServer(id) => self.settings_choose_lsp(id, command),
+            MenuTarget::AddLspLanguage => {
+                if let MenuCommand::Language(i) = command
+                    && let Some(&language) = winc_syntax::languages().get(i)
+                {
+                    self.settings_add_lsp_language(language);
+                }
+            }
             MenuTarget::Keymap => match command {
                 MenuCommand::KeymapPreset(preset) => self.set_keymap_preset(preset),
                 MenuCommand::ImportKeymap(i) => self.import_keymap(i),

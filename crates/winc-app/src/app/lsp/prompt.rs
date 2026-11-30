@@ -33,13 +33,7 @@ impl App {
             Background::Probe(probe) => self.lsp_probed(probe),
             Background::Semantic(result) => self.accept_lsp_semantic(result),
             Background::Workspace(result) => self.finish_lsp_workspace(result),
-            Background::Installed(rows) => {
-                self.lsp.installed = rows;
-                if self.settings.open {
-                    self.settings.cache = None;
-                    self.request_redraw();
-                }
-            }
+            Background::Checked(checked) => self.lsp_checked(checked),
         }
     }
 

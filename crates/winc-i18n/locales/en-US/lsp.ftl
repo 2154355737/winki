@@ -54,9 +54,9 @@ lsp-start-failed = Could not start the language server: { $error }
 
 ## Command status on the settings page.
 
-lsp-installed = Found
-lsp-not-installed = Command not found
-lsp-command-status = { $command } · { $status }
+lsp-cannot-run = Cannot run
+lsp-command-missing = Command not found
+lsp-server-detail = { $path } · { $detail }
 
 ## Formatting, code actions, and renaming.
 

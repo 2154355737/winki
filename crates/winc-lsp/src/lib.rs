@@ -10,4 +10,6 @@ mod transport;
 pub use client::{Client, DocumentChanges, Event, Request, RequestError, RequestId, Response};
 pub use position::{Change, Position, PositionEncoding, Range};
 pub use protocol::*;
-pub use server::{SERVERS, Server, file_path, file_uri, language_id, root_for, servers_for};
+pub use server::{
+    SERVERS, Server, file_path, file_uri, language_id, root_for, server_with_command, servers_for,
+};

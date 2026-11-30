@@ -123,8 +123,8 @@ pub(crate) struct Manager {
     problems: Vec<commands::Problem>,
     /// 超过菜单上限而未列出的诊断条数。
     problems_hidden: usize,
-    /// 设置页最近一次查找各服务器命令的结果。
-    installed: Vec<(crate::layout::Setting, bool)>,
+    /// 设置页中各语言服务器命令的检查结果。
+    checks: settings::ServerChecks,
     /// 鼠标或光标处的语言说明。
     hover: hover::HoverState,
     /// 悬停说明与签名帮助共用的卡片排版缓存。
@@ -847,8 +847,8 @@ fn home_spellings(home: Option<PathBuf>) -> Vec<PathBuf> {
 pub enum Background {
     /// 文档的服务器查找结果。
     Probe(Probe),
-    /// 设置页的可执行文件查找结果。
-    Installed(Vec<(crate::layout::Setting, bool)>),
+    /// 设置页中一条服务器命令的检查结果。
+    Checked(settings::Checked),
     /// 后台读取完毕的工作区编辑。
     Workspace(workspace::WorkspaceResult),
     /// 已从协议列换算为字符列的语义标记。

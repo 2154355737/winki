@@ -12,56 +12,81 @@ pub struct Server {
     pub args: &'static [&'static str],
     /// 使用此服务器的语言标识。
     pub languages: &'static [&'static str],
+    /// 查询版本的参数，用于确认程序能够运行；没有可靠的版本参数时为 `None`。
+    ///
+    /// 参数须只打印信息后退出，不读取标准输入、不访问项目文件。
+    pub version: Option<&'static [&'static str]>,
+}
+
+impl Server {
+    /// 返回在设置中选用此服务器时写入配置的命令：程序名与默认参数，以空格分隔。
+    pub fn command_line(&self) -> String {
+        std::iter::once(self.name)
+            .chain(self.args.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 /// 内置服务器（项，9）。同一语言按表中顺序选取第一个已安装的命令。
 ///
 /// 共用服务器的语言列在同一项中。为 Python 保留多个候选，可使用已安装的实现。
+/// basedpyright 与 pyright 的服务器入口没有版本参数，未指定通信方式时报错并以非零状态退出，
+/// 因此不查询版本，只检查程序是否存在。
 pub const SERVERS: &[Server] = &[
     Server {
         name: "rust-analyzer",
         args: &[],
         languages: &["rust"],
+        version: Some(&["--version"]),
     },
     Server {
         name: "basedpyright-langserver",
         args: &["--stdio"],
         languages: &["python"],
+        version: None,
     },
     Server {
         name: "pyright-langserver",
         args: &["--stdio"],
         languages: &["python"],
+        version: None,
     },
     Server {
         name: "pylsp",
         args: &[],
         languages: &["python"],
+        version: Some(&["--version"]),
     },
     Server {
         name: "clangd",
         args: &[],
         languages: &["c", "cpp"],
+        version: Some(&["--version"]),
     },
     Server {
         name: "gopls",
         args: &[],
         languages: &["go"],
+        version: Some(&["version"]),
     },
     Server {
         name: "typescript-language-server",
         args: &["--stdio"],
         languages: &["typescript", "tsx", "javascript"],
+        version: Some(&["--version"]),
     },
     Server {
         name: "texlab",
         args: &[],
         languages: &["latex"],
+        version: Some(&["--version"]),
     },
     Server {
         name: "lua-language-server",
         args: &[],
         languages: &["lua"],
+        version: Some(&["--version"]),
     },
 ];
 
@@ -70,6 +95,12 @@ pub fn servers_for(language: &str) -> impl Iterator<Item = &'static Server> {
     SERVERS
         .iter()
         .filter(move |server| server.languages.contains(&language))
+}
+
+/// 返回 `language` 的内置服务器中 [`Server::command_line`] 与配置的命令 `configured` 相同的一个；
+/// 没有时返回 `None`，即自定义命令。
+pub fn server_with_command(language: &str, configured: &str) -> Option<&'static Server> {
+    servers_for(language).find(|server| server.command_line() == configured.trim())
 }
 
 /// 返回打开文档时发送的协议语言标识。
