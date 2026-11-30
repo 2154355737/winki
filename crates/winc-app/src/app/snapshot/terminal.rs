@@ -9,6 +9,7 @@ mod groups;
 mod input;
 mod run;
 mod shortcuts;
+mod sidebar;
 mod split;
 mod tabs;
 
@@ -1484,6 +1485,7 @@ fn a_maximized_terminal_on_the_right_leaves_the_sidebar_toggle_usable() {
         (toggle.x + toggle.w / 2.0, toggle.y + toggle.h / 2.0),
     );
     assert!(app.panels.sidebar.visible, "点开关展开侧栏");
+    assert_eq!(app.focus, Focus::Terminal);
 
     // ⌘P 面板没有编辑区可放，浮在整栏中间。
     app.run_action(crate::keymap::Action::QuickOpen);
