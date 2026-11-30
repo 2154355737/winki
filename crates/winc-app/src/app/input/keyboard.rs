@@ -614,15 +614,8 @@ impl App {
                 };
                 self.reset_blink();
             }
-            _ => {
-                let d = &self.search_dialog;
-                let before = (d.query.text().to_owned(), d.mask.text().to_owned());
-                self.on_key_field(event, base, cmd);
-                let d = &self.search_dialog;
-                if d.query.text() != before.0 || d.mask.text() != before.1 {
-                    self.search_dialog_changed(false);
-                }
-            }
+            // 内容变化后的重新搜索由 `edit_field` 统一安排，输入法提交和粘贴同样经过那里。
+            _ => self.on_key_field(event, base, cmd),
         }
     }
 
