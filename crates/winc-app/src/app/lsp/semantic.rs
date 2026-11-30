@@ -289,6 +289,7 @@ impl App {
         from: usize,
         len: usize,
         tokens: &mut Vec<Token>,
+        merged: &mut Vec<Token>,
     ) {
         let Some(entry) = self.lsp.semantic.entries.get(&doc.id) else {
             return;
@@ -303,7 +304,7 @@ impl App {
         let start = cache.tokens.partition_point(|token| token.line < line);
         let end = cache.tokens.partition_point(|token| token.line <= line);
         if start != end {
-            merge(tokens, &cache.tokens[start..end], from, len);
+            merge(tokens, merged, &cache.tokens[start..end], from, len);
         }
     }
 
@@ -455,8 +456,15 @@ fn token_kind(name: &str) -> Option<TokenKind> {
 }
 
 /// 线性合并两组有序标记，保留语义范围之间的词法颜色。
-fn merge(tokens: &mut Vec<Token>, semantic: &[LineToken], from: usize, len: usize) {
-    let mut lexer = std::mem::take(tokens).into_iter().peekable();
+fn merge(
+    tokens: &mut Vec<Token>,
+    merged: &mut Vec<Token>,
+    semantic: &[LineToken],
+    from: usize,
+    len: usize,
+) {
+    merged.clear();
+    let mut lexer = tokens.drain(..).peekable();
     for item in semantic {
         let mut item = item.token;
         item.start = item.start.saturating_sub(from);
@@ -466,7 +474,7 @@ fn merge(tokens: &mut Vec<Token>, semantic: &[LineToken], from: usize, len: usiz
         }
         while let Some(token) = lexer.peek_mut().filter(|token| token.start < item.end) {
             if token.start < item.start {
-                tokens.push(Token {
+                merged.push(Token {
                     end: token.end.min(item.start),
                     ..*token
                 });
@@ -477,7 +485,43 @@ fn merge(tokens: &mut Vec<Token>, semantic: &[LineToken], from: usize, len: usiz
             }
             lexer.next();
         }
-        tokens.push(item);
+        merged.push(item);
     }
-    tokens.extend(lexer);
+    merged.extend(lexer);
+    std::mem::swap(tokens, merged);
+}
+
+/// 检查连续绘制时复用两个缓冲区，并保留可见范围内的词法颜色。
+#[cfg(test)]
+#[test]
+fn merge_reuses_buffers_across_rows() {
+    let token = |start, end, kind| Token { start, end, kind };
+    let lexical = token(0, 8, TokenKind::String);
+    let semantic = [
+        token(0, 2, TokenKind::Function),
+        token(4, 7, TokenKind::Function),
+        token(9, 16, TokenKind::Variable),
+    ]
+    .map(|token| LineToken { line: 0, token });
+    let expected = [
+        token(0, 1, TokenKind::String),
+        token(1, 4, TokenKind::Function),
+        token(4, 6, TokenKind::String),
+        token(6, 8, TokenKind::Variable),
+    ];
+    let mut tokens = Vec::with_capacity(8);
+    let mut merged = Vec::new();
+    tokens.push(lexical);
+    merge(&mut tokens, &mut merged, &semantic, 3, 8);
+    assert_eq!(tokens, expected);
+    let mut buffers = [tokens.as_ptr(), merged.as_ptr()];
+    for _ in 0..32 {
+        tokens.clear();
+        tokens.push(lexical);
+        merge(&mut tokens, &mut merged, &semantic, 3, 8);
+        buffers.swap(0, 1);
+        assert_eq!([tokens.as_ptr(), merged.as_ptr()], buffers);
+        assert_eq!(tokens, expected);
+        assert!(merged.is_empty());
+    }
 }

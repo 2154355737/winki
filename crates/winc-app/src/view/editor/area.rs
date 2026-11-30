@@ -401,6 +401,8 @@ struct Scratch {
     cells: Vec<usize>,
     fields: Vec<usize>,
     tokens: Vec<Token>,
+    /// 逐行复用的语义标记合并缓冲区。
+    merged_tokens: Vec<Token>,
     number: String,
     /// 上一个非空行的缩进（单元格）；空行按该缩进绘制缩进参考线。
     guide_indent: usize,
@@ -439,6 +441,7 @@ impl Scratch {
             cells: Vec::new(),
             fields: Vec::new(),
             tokens: Vec::with_capacity(32),
+            merged_tokens: Vec::new(),
             number: String::new(),
             guide_indent: 0,
             folded_hits: Vec::new(),

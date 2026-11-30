@@ -30,6 +30,7 @@ impl Screen<'_> {
             cells: column_cells,
             fields: column_fields,
             tokens,
+            merged_tokens,
             number,
             guide_indent,
             folded_hits,
@@ -186,8 +187,14 @@ impl Screen<'_> {
             tokens.clear();
         }
         if self.doc.lsp_attached() {
-            self.app
-                .lsp_highlight_line(self.doc, line, first_col, row.chars.len(), tokens);
+            self.app.lsp_highlight_line(
+                self.doc,
+                line,
+                first_col,
+                row.chars.len(),
+                tokens,
+                merged_tokens,
+            );
         }
         self.draw_whitespace(frame, &row);
         let cells = self.draw_content(frame, &row, tokens);

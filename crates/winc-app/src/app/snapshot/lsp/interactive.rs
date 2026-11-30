@@ -378,7 +378,7 @@ fn show_symbols(app: &mut App) {
 fn token(app: &App) -> Option<TokenKind> {
     let doc = app.editor.active().unwrap();
     let mut tokens: Vec<Token> = Vec::new();
-    app.lsp_highlight_line(doc, 0, 0, 12, &mut tokens);
+    app.lsp_highlight_line(doc, 0, 0, 12, &mut tokens, &mut Vec::new());
     tokens.first().map(|token| token.kind)
 }
 
