@@ -115,9 +115,11 @@ pub(super) struct Pending {
 impl App {
     /// 取消此窗口内该类仍未结束的查询。
     pub(super) fn cancel_lsp(&mut self, lane: Lane) {
-        for server in self.lsp.servers.values_mut() {
-            if let (Some(pending), Some(client)) = (server.requests.remove(&lane), &server.client) {
-                client.cancel(pending.id);
+        let hub = self.lsp_hub();
+        let mut hub = hub.borrow_mut();
+        for (key, session) in &mut self.lsp.sessions {
+            if let Some(pending) = session.requests.remove(&lane) {
+                hub.cancel(key, pending.id);
             }
         }
     }
@@ -166,19 +168,16 @@ impl App {
     }
 
     /// 返回当前文档实际关联的已就绪服务器能力。
-    pub(super) fn lsp_caps(&self) -> Option<&Capabilities> {
-        if self.lsp.running == 0 {
+    pub(super) fn lsp_caps(&self) -> Option<Rc<Capabilities>> {
+        let hub = self.link.shared.lsp.borrow();
+        if !hub.running() {
             return None;
         }
         let doc = self.editor.active().filter(|doc| doc.lsp_attached())?;
         let key = self.lsp.key(doc.id)?;
-        let server = self
-            .lsp
-            .servers
-            .get(key)
-            .filter(|server| !server.stopping)?;
-        server.documents.get(&doc.id)?;
-        server.caps.as_ref()
+        let server = hub.get(key).filter(|server| !server.stopping)?;
+        self.lsp.sessions.get(key)?.documents.get(&doc.id)?;
+        server.caps.clone()
     }
 
     /// 按当前文档的状态构造请求，发送前同步已捕获的修改。
@@ -187,6 +186,9 @@ impl App {
         feature: Feature,
         make: impl FnOnce(&Document, &Capabilities) -> Option<Request>,
     ) -> bool {
+        let owner = self.lsp_owner();
+        let hub = self.lsp_hub();
+        let mut hub = hub.borrow_mut();
         let Some(doc) = self.editor.active_mut().filter(|doc| doc.lsp_attached()) else {
             return false;
         };
@@ -198,36 +200,38 @@ impl App {
         else {
             return false;
         };
-        let Some(server) = self
-            .lsp
-            .servers
-            .get_mut(key)
-            .filter(|server| !server.stopping)
+        let Some(caps) = hub
+            .get(key)
+            .filter(|s| !s.stopping)
+            .and_then(|s| s.caps.clone())
         else {
             return false;
         };
-        let (Some(caps), Some(client), Some(sent)) = (
-            server.caps.as_ref(),
-            server.client.as_mut(),
-            server.documents.get_mut(&doc.id),
-        ) else {
+        let Some(session) = self.lsp.sessions.get_mut(key) else {
             return false;
         };
-        let lane = feature.lane();
-        if let Some(old) = lane.and_then(|lane| server.requests.remove(&lane)) {
-            client.cancel(old.id);
+        if !session.documents.contains_key(&doc.id) {
+            return false;
         }
-        let Some(request) = make(doc, caps) else {
+        let lane = feature.lane();
+        if let Some(old) = lane.and_then(|lane| session.requests.remove(&lane)) {
+            hub.cancel(key, old.id);
+        }
+        let Some(request) = make(doc, &caps) else {
             return false;
         };
-        if sent.revision != doc.revision {
+        let Some(sent) = session.documents.get_mut(&doc.id) else {
+            return false;
+        };
+        if sent.revision != doc.revision
+            && let Some(client) = hub.get(key).and_then(|s| s.client.as_ref())
+        {
             send_changes(client, doc, sent);
         }
-        let Some(id) = client.request(sent.uri.clone(), doc.revision, request, REQUEST_TIMEOUT)
-        else {
+        let Some(id) = hub.request(key, owner, sent.uri.clone(), doc.revision, request) else {
             return false;
         };
-        server.requests.insert(
+        session.requests.insert(
             lane.unwrap_or(Lane::Each(id)),
             Pending {
                 id,

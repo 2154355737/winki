@@ -159,8 +159,8 @@ impl App {
                     .head
                     .checked_sub(1)
                     .and_then(|at| doc.text().rope()?.get_char(at));
-                let trigger = self
-                    .lsp_caps()?
+                let caps = self.lsp_caps()?;
+                let trigger = caps
                     .completion
                     .as_ref()?
                     .trigger_characters
@@ -192,16 +192,13 @@ impl App {
 
     /// Esc 也可以取消尚未显示列表的补全查询。
     pub(in crate::app) fn escape_lsp_completion(&mut self) -> bool {
-        if self.lsp.running == 0 {
+        if !self.lsp_running() {
             return false;
         }
         let active = self.lsp.completion.list.is_some()
             || self.lsp.completion.due.is_some()
-            || self
-                .lsp
-                .servers
-                .values()
-                .any(|server| server.requests.contains_key(&Lane::Completion));
+            || (self.lsp.sessions.values())
+                .any(|session| session.requests.contains_key(&Lane::Completion));
         if active {
             self.dismiss_lsp_completion();
         }
@@ -380,11 +377,11 @@ impl App {
             encoding: list.encoding,
             extra,
         };
-        let resolve = self
-            .lsp_caps()
-            .and_then(|caps| caps.completion.as_ref())
-            .is_some_and(|options| options.resolve)
-            && item.additional_text_edits.is_empty();
+        let resolve = self.lsp_caps().is_some_and(|caps| {
+            caps.completion
+                .as_ref()
+                .is_some_and(|options| options.resolve)
+        }) && item.additional_text_edits.is_empty();
         let request = resolve.then(|| Request::Resolve(Box::new(item.clone())));
         let Some((accepted, span, applied)) = self.apply_lsp_completion(&origin, cursor, item)
         else {

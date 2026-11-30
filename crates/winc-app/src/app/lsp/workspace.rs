@@ -1,9 +1,10 @@
 //! 工作区文本修改的校验、后台读取和事务应用。
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use winc_core::{EditKind, Selection, Transaction};
-use winc_lsp::{PositionEncoding, ServerCommand, ServerRequestId, TextEdit, WorkspaceEdit};
+use winc_lsp::{PositionEncoding, ServerCommand, TextEdit, WorkspaceEdit};
 
 use super::*;
 
@@ -13,8 +14,8 @@ pub(super) enum AfterEdit {
     Rename,
     /// 修改完成后可执行一个服务器命令。
     Action(Option<ServerCommand>),
-    /// 将成功或失败发回服务器。
-    Reply(ServerRequestId),
+    /// 将成功或失败发回服务器，附带中心分配的编辑请求编号。
+    Reply(u64),
 }
 
 /// 一份编辑前已打开的文档及其版本和改动。
@@ -130,6 +131,8 @@ impl App {
     }
 
     /// 检查所有目标，并把编辑分成已打开和尚未打开的两组。
+    ///
+    /// 任一目标已在另一个窗口中打开时舍弃整组编辑，无论该文档是否与服务器关联。
     fn prepare_workspace(
         &mut self,
         wake: u64,
@@ -138,17 +141,26 @@ impl App {
         if edit.resource_operations || self.editor.all_locked() {
             return None;
         }
-        let server = self
-            .lsp
-            .servers
-            .values()
-            .find(|server| server.wake == wake && !server.stopping)?;
+        let hub = self.lsp_hub();
+        let hub = hub.borrow();
+        let (key, server) = hub.find(wake)?;
         let encoding = server.caps.as_ref()?.encoding;
+        let session = self.lsp.sessions.get(key);
         let mut open = Vec::new();
         let mut unopened = Vec::new();
         let mut seen = HashSet::new();
+        let owner = self.lsp_owner();
+        let elsewhere = |uri: &str| hub.owner(key, uri).is_some_and(|(o, _)| o != owner);
         for item in edit.documents {
-            let path = self.editor.document_path(&winc_lsp::file_path(&item.uri)?);
+            let given = winc_lsp::file_path(&item.uri)?;
+            let path = self.editor.document_path(&given);
+            // 另一个窗口中打开的文件可能有未保存的修改，在本窗口中修改会产生两份不同的副本。
+            if elsewhere(&item.uri)
+                || self.open_in_other_window(&path)
+                || self.open_in_other_window(&given)
+            {
+                return None;
+            }
             if !seen.insert(path.clone()) {
                 return None;
             }
@@ -161,7 +173,7 @@ impl App {
                 if doc.readonly_reason().is_some() {
                     return None;
                 }
-                let sent = server.documents.get(&doc.id);
+                let sent = session.and_then(|session| session.documents.get(&doc.id));
                 if let Some(version) = item.version
                     && sent?.version != version
                 {
@@ -197,30 +209,18 @@ impl App {
     /// 确认从发起读取到现在目标未变，再按文档提交事务。
     pub(super) fn finish_lsp_workspace(&mut self, result: WorkspaceResult) {
         let WorkspaceResult { wake, after, edit } = result;
-        let Some(key) = self
-            .lsp
-            .servers
-            .iter()
-            .find(|(_, server)| server.wake == wake && !server.stopping && server.client.is_some())
-            .map(|(key, _)| key.clone())
-        else {
+        let hub = self.lsp_hub();
+        let Some(key) = hub.borrow().find(wake).map(|(key, _)| key.clone()) else {
             return;
         };
         let applied = edit.is_some_and(|edit| self.commit_workspace(edit));
-        if let AfterEdit::Reply(id) = after {
-            if let Some(client) = self
-                .lsp
-                .servers
-                .get(&key)
-                .and_then(|server| server.client.as_ref())
-            {
-                let outcome = if applied {
-                    Ok(())
-                } else {
-                    Err(t!("lsp-edit-failed").to_owned())
-                };
-                client.reply_edit(id, outcome);
-            }
+        if let AfterEdit::Reply(ticket) = after {
+            let outcome = if applied {
+                Ok(())
+            } else {
+                Err(t!("lsp-edit-failed").to_owned())
+            };
+            hub.borrow_mut().reply_edit(&key, ticket, outcome);
         } else if !applied {
             self.hint_at_name(t!("lsp-edit-failed"));
         } else if let AfterEdit::Action(Some(command)) = after {
@@ -237,10 +237,9 @@ impl App {
                 })
             })
             || edit.loaded.iter().any(|new| {
-                self.editor
-                    .documents
-                    .iter()
-                    .any(|doc| doc.path.as_ref() == Some(&new.path))
+                self.open_in_other_window(&new.path)
+                    || (self.editor.documents.iter())
+                        .any(|doc| doc.path.as_ref() == Some(&new.path))
             })
         {
             return false;
@@ -263,6 +262,13 @@ impl App {
         self.relayout();
         self.request_redraw();
         true
+    }
+}
+
+impl App {
+    /// 是否有其他窗口打开了 `path`。
+    fn open_in_other_window(&self, path: &Path) -> bool {
+        self.link.shared.opened_elsewhere(path, self.link.key)
     }
 }
 

@@ -10,6 +10,7 @@ lsp-stopping = { $server } · Stopping…
 lsp-progress = { $server } · Working…
 lsp-progress-percent = { $server } · { $percent }%
 lsp-failed = { $server } · Could not start
+lsp-elsewhere-short = { $server } · Another window
 
 ## Status item tooltips and search results.
 
@@ -28,6 +29,7 @@ lsp-ready = { $server } · { $errors ->
 lsp-progress-title = { $server } · { $title }
 lsp-progress-title-percent = { $server } · { $title } · { $percent }%
 lsp-failed-reason = Could not start “{ $server }”: { $error }
+lsp-elsewhere = Language server features for this file are provided in another window
 
 ## Status bar menu and problem list.
 

@@ -10,6 +10,7 @@ lsp-stopping = { $server } · 正在停止…
 lsp-progress = { $server } · 正在处理…
 lsp-progress-percent = { $server } · { $percent }%
 lsp-failed = { $server } · 无法启动
+lsp-elsewhere-short = { $server } · 另一个窗口
 
 ## 状态项的悬停提示和查找结果。
 
@@ -22,6 +23,7 @@ lsp-ready = { $server } · { $errors } 个错误、{ $warnings } 个警告
 lsp-progress-title = { $server } · { $title }
 lsp-progress-title-percent = { $server } · { $title } · { $percent }%
 lsp-failed-reason = 无法启动「{ $server }」：{ $error }
+lsp-elsewhere = 此文件在另一个窗口中由语言服务器提供功能
 
 ## 状态栏菜单和问题列表。
 

@@ -178,7 +178,8 @@ pub(crate) struct SemanticResult {
 impl App {
     /// 编辑时更新全文请求的计时，滚动时仅请求新的可见范围。
     pub(super) fn lsp_semantic_tick(&mut self, now: Instant) -> Option<Instant> {
-        let options = self.lsp_caps()?.interactive.semantic.as_ref()?;
+        let caps = self.lsp_caps()?;
+        let options = caps.interactive.semantic.as_ref()?;
         let (full, supports_range, delta) = (options.full, options.range, options.delta);
         let doc = self.editor.active()?;
         let source = (doc.id, doc.revision);
@@ -267,13 +268,11 @@ impl App {
         else {
             return;
         };
-        let Some(options) = self
-            .lsp
-            .servers
-            .values()
-            .find(|server| server.wake == wake)
-            .and_then(|server| server.caps.as_ref()?.interactive.semantic.clone())
-        else {
+        let hub = self.lsp_hub();
+        let options = (hub.borrow().servers())
+            .find(|(_, server)| server.wake == wake)
+            .and_then(|(_, server)| server.caps.as_ref()?.interactive.semantic.clone());
+        let Some(options) = options else {
             return;
         };
         let previous = range
@@ -326,10 +325,8 @@ impl App {
             .editor
             .document(result.doc)
             .is_some_and(|doc| doc.revision == result.revision && doc.lsp_attached())
-            || !self.lsp.servers.values().any(|server| {
-                server.wake == result.wake
-                    && !server.stopping
-                    && server.documents.contains_key(&result.doc)
+            || !(self.link.shared.lsp.borrow().find(result.wake)).is_some_and(|(key, _)| {
+                (self.lsp.sessions.get(key)).is_some_and(|s| s.documents.contains_key(&result.doc))
             })
         {
             return;

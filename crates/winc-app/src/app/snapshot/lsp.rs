@@ -12,6 +12,7 @@ use super::*;
 
 mod interactive;
 mod settings;
+mod windows;
 
 /// 等待协议事件的测试时限（5 秒）。
 ///
@@ -20,7 +21,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 固定应答初始化、打开文档和关闭请求的测试服务器。
 ///
-/// 在退出前将收到的消息逐条记录，供测试核对同步顺序。
+/// 在退出前将收到的消息逐条记录，供测试核对同步顺序。第三个参数为 `every` 时为每个打开的文档
+/// 发布诊断，否则只为第一个参数的 URI 发布。
 const SERVER: &str = r#"#!/bin/sh
 export LC_ALL=C
 uri=$1
@@ -28,6 +30,9 @@ trace=$2
 fail=$3
 send() {
     printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
+}
+diagnose() {
+    send "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"$1\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}},\"severity\":1,\"message\":\"Unexpected token\"},{\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":9}},\"severity\":2,\"message\":\"Unused value\"}]}}"
 }
 reply() {
     id=${body#*'"id":'}
@@ -52,10 +57,11 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards,$symbols}}}"
             ;;
         *'"method":"textDocument/didOpen"'*)
+            opened=${body#*'"uri":"'}
+            opened=${opened%%'"'*}
             case "$body" in
-                *"$uri"*)
-                    send "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"$uri\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}},\"severity\":1,\"message\":\"Unexpected token\"},{\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":9}},\"severity\":2,\"message\":\"Unused value\"}]}}"
-                    ;;
+                *"$uri"*) diagnose "$uri" ;;
+                *) if [ "$fail" = every ]; then diagnose "$opened"; fi ;;
             esac
             send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"begin","title":"Indexing","percentage":45}}}'
             ;;

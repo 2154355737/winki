@@ -70,7 +70,8 @@ impl App {
                 old.is_some_and(|old| old.doc == position.doc && old.revision != position.revision);
             let retrigger =
                 self.lsp.signature.call.is_some() && old.is_some_and(|old| old.doc == position.doc);
-            let options = self.lsp_caps()?.interactive.signature.as_ref()?;
+            let caps = self.lsp_caps()?;
+            let options = caps.interactive.signature.as_ref()?;
             let doc = self.editor.active()?;
             let rope = doc.text().rope()?;
             let trigger = position

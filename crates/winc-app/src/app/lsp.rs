@@ -1,4 +1,6 @@
-//! 窗口内的语言服务器会话，处理文档关联与后台协议事件。
+//! 窗口内的语言服务器功能：查找文档的服务器、向服务器关联文档、处理交给本窗口的协议事件。
+//!
+//! 服务器进程由各窗口共用，见 `hub`。
 
 mod actions;
 mod commands;
@@ -6,6 +8,7 @@ mod completion;
 mod edits;
 mod features;
 pub(crate) mod hover;
+mod hub;
 mod navigation;
 mod prompt;
 mod rename;
@@ -15,15 +18,19 @@ mod signature;
 mod symbols;
 mod workspace;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use winc_editor::{Document, DocumentId};
 use winc_i18n::t;
-use winc_lsp::{Capabilities, Client, Diagnostics, Event, ProgressToken, ProgressValue};
+use winc_lsp::{Capabilities, Client, Diagnostics, ProgressToken, ProgressValue};
 
 use super::{App, UserEvent};
+pub(crate) use hub::Hub;
+use hub::{Delivery, Owner, Server};
 
 /// 工作区内的一种服务器命令。共享可执行文件的语言可以使用同一个进程。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -62,8 +69,10 @@ pub struct Probe {
     configured: Option<String>,
     /// 用户是否明确要求查找后启动。
     start: bool,
-    /// 查找到的服务器和根目录。
+    /// 查找到的服务器和根目录；改用包含该文件的运行中服务器时为该服务器。
     server: Result<ServerKey, String>,
+    /// 改用包含该文件的运行中服务器之前查找到的服务器；未改用时为 `None`。
+    own: Option<ServerKey>,
 }
 
 /// 一份已向服务器登记的文档。
@@ -78,45 +87,26 @@ struct Sent {
     counts: (usize, usize),
 }
 
-/// 一个工作区的服务器状态。
-struct Server {
-    /// 进程的操作句柄，收到退出事件后释放。
-    client: Option<Client>,
-    /// 此次运行的唤醒标识，用于区分重启前后的进程。
-    wake: u64,
-    /// 初始化后协商的选项。
-    caps: Option<Capabilities>,
+/// 本窗口与一个服务器之间的状态。
+#[derive(Default)]
+struct Session {
     /// 已经发送打开通知或登记同步的文档。
     documents: HashMap<DocumentId, Sent>,
-    /// 最近的诊断通知，按 URI 缓存以供问题列表使用。
-    diagnostics: HashMap<String, Diagnostics>,
-    /// 活动的工作进度，最近更新的任务位于末尾。
-    progress: Vec<(ProgressToken, String, Option<u32>)>,
-    /// 是否已经要求关闭。
-    stopping: bool,
-    /// 进程结束后是否再次启动。
-    restart: bool,
-    /// 启动、传输或退出错误。
-    error: Option<String>,
-    /// 最近的协议日志。
-    log: Vec<String>,
     /// 按类别或请求编号保留尚未处理的查询。
     requests: HashMap<features::Lane, features::Pending>,
 }
 
-/// 当前窗口的文档查找记录及按根目录和命令区分的进程。
+/// 当前窗口的文档查找记录、与各服务器的会话及语言功能的界面状态。
 #[derive(Default)]
 pub(crate) struct Manager {
-    /// 已登记的服务器。
-    servers: HashMap<ServerKey, Server>,
+    /// 本窗口与各服务器之间的文档关联和查询。
+    sessions: HashMap<ServerKey, Session>,
     /// 各文档最近一次查找的结果。
     probes: HashMap<DocumentId, Probe>,
     /// 正在查找的文档身份，避免重复提交后台任务。
     pending: HashMap<DocumentId, (PathBuf, &'static str)>,
-    /// 当前活动的进程数，包含正在启动或关闭的进程。
-    running: usize,
-    /// 最近分配的唤醒标识。
-    last_wake: u64,
+    /// 同一文件已由另一个窗口向服务器打开、因而未关联的文档。每次同步文档时重建。
+    elsewhere: std::collections::HashSet<DocumentId>,
     /// 上一次为它查找服务器的活动文档。
     active: Option<DocumentId>,
     /// 打开问题菜单时固定的条目。
@@ -149,6 +139,12 @@ impl Manager {
     /// 返回该文档查找到的服务器。
     fn key(&self, id: DocumentId) -> Option<&ServerKey> {
         self.probes.get(&id)?.server.as_ref().ok()
+    }
+
+    /// 返回该文档自己查找到的服务器，改用包含它的服务器时也返回原来的服务器。
+    fn own_key(&self, id: DocumentId) -> Option<&ServerKey> {
+        let probe = self.probes.get(&id)?;
+        probe.own.as_ref().or(probe.server.as_ref().ok())
     }
 }
 
@@ -221,6 +217,7 @@ impl App {
                 configured,
                 start,
                 server,
+                own: None,
             }
         };
         if let Some(proxy) = self.link.proxy.clone() {
@@ -256,10 +253,9 @@ impl App {
             return;
         }
         let start = probe.start;
-        let offer = (!start)
-            .then(|| probe.server.as_ref().ok().cloned())
-            .flatten();
         self.lsp.probes.insert(id, probe);
+        self.link_lsp_probes();
+        let offer = (!start).then(|| self.lsp.key(id).cloned()).flatten();
         if let Some(key) = offer {
             if self.auto_starts_lsp(&key) {
                 self.start_lsp(key);
@@ -272,6 +268,44 @@ impl App {
         }
         self.sync_lsp_documents();
         self.request_redraw();
+    }
+
+    /// 查找到的服务器尚未运行时，文档改用命令相同、根目录包含该文件的运行中服务器（见
+    /// [`Hub`] 的 `containing`），记下原来的服务器，并把本窗口记为该服务器的使用者。
+    ///
+    /// 运行中的服务器已由用户启用；文档自己的项目设为不再询问时不改用，已改用的回到原来的
+    /// 服务器。只比较路径，不访问磁盘。
+    fn link_lsp_probes(&mut self) {
+        let owner = self.lsp_owner();
+        let hub = self.lsp_hub();
+        let mut hub = hub.borrow_mut();
+        let ignored = &self.state.lsp_ignored;
+        for probe in self.lsp.probes.values_mut() {
+            if let Some(own) = probe.own.take_if(|own| ignored.contains(&own.root)) {
+                probe.server = Ok(own);
+                continue;
+            }
+            let Ok(key) = &mut probe.server else { continue };
+            if probe.own.is_some() || ignored.contains(&key.root) {
+                continue;
+            }
+            if let Some(running) = hub.containing(key, &probe.path) {
+                hub.join(&running, owner);
+                probe.own = Some(std::mem::replace(key, running));
+            }
+        }
+    }
+
+    /// 改用 `key` 的文档回到各自查找到的服务器：`key` 停止或退出后，状态和启用提示针对文档
+    /// 自己的服务器；`key` 再次运行时由 [`Self::link_lsp_probes`] 重新改用。
+    fn unlink_lsp_probes(&mut self, key: &ServerKey) {
+        for probe in self.lsp.probes.values_mut() {
+            if probe.server.as_ref().ok() == Some(key)
+                && let Some(own) = probe.own.take()
+            {
+                probe.server = Ok(own);
+            }
+        }
     }
 
     /// 接受启用提示，文档仍在窗口中时启动所列服务器。
@@ -287,100 +321,46 @@ impl App {
         }
     }
 
+    /// 返回进程内各窗口共用的服务器进程及其状态。
+    pub(super) fn lsp_hub(&self) -> Rc<RefCell<Hub>> {
+        Rc::clone(&self.link.shared.lsp)
+    }
+
+    /// 返回本窗口在 [`Hub`] 中的标识。
+    pub(super) fn lsp_owner(&self) -> Owner {
+        self.link.key
+    }
+
     /// 启动指定会话。运行中的会话保持原状，语言服务器模块关闭时不启动。
     fn start_lsp(&mut self, key: ServerKey) {
-        if !self.lsp_enabled()
-            || self
-                .lsp
-                .servers
-                .get(&key)
-                .is_some_and(|entry| entry.client.is_some())
-        {
+        if !self.lsp_enabled() {
             return;
         }
-        self.lsp.last_wake += 1;
-        let wake = self.lsp.last_wake;
-        let proxy = self.link.proxy.clone();
-        let shell = self.format.formatter.shell().clone();
-        let program = key.program.clone();
-        let args = key.args.clone();
-        let client = Client::start(
-            key.root.clone(),
-            move || {
-                let mut command = shell.command(&program);
-                command.args(args);
-                Ok(command)
-            },
-            move || {
-                if let Some(proxy) = &proxy {
-                    let _ = proxy.send_event(UserEvent::Lsp(wake));
-                }
-            },
-        );
-        let (client, error) = match client {
-            Ok(client) => {
-                self.lsp.running += 1;
-                (Some(client), None)
-            }
-            Err(error) => {
-                let error = error.to_string();
-                self.notify(
-                    crate::app::NoticeKind::Error,
-                    t!("lsp-start-failed", error = error.as_str()),
-                );
-                (None, Some(error))
-            }
+        let launch = hub::Launch {
+            shell: self.format.formatter.shell().clone(),
+            proxy: self.link.proxy.clone(),
         };
-        self.lsp.servers.insert(
-            key,
-            Server {
-                client,
-                wake,
-                caps: None,
-                documents: HashMap::new(),
-                diagnostics: HashMap::new(),
-                progress: Vec::new(),
-                stopping: false,
-                restart: false,
-                error,
-                log: Vec::new(),
-                requests: HashMap::new(),
-            },
-        );
+        let result = (self.lsp_hub().borrow_mut()).start(&key, self.lsp_owner(), launch);
+        if let Err(error) = result {
+            self.notify(
+                crate::app::NoticeKind::Error,
+                t!("lsp-start-failed", error = error.as_str()),
+            );
+        }
         self.lsp_documents_changed();
         self.request_redraw();
     }
 
     /// 解除文档关联并开始关闭握手。重新启动等旧进程退出后执行。
+    ///
+    /// 服务器由各窗口共用，使用它的其他窗口同样解除关联。
     pub(super) fn stop_lsp(&mut self, key: &ServerKey, restart: bool) {
-        let Some(server) = self.lsp.servers.get_mut(key) else {
+        let start = (self.lsp_hub().borrow_mut()).stop(key, self.lsp_owner(), restart);
+        if start {
+            self.start_lsp(key.clone());
             return;
-        };
-        let Some(client) = server.client.as_ref() else {
-            if restart {
-                self.start_lsp(key.clone());
-            }
-            return;
-        };
-        let mut detached = Vec::with_capacity(server.documents.len());
-        for (id, sent) in server.documents.drain() {
-            detached.push(id);
-            client.did_close(sent.uri);
-            if let Some(doc) = self.editor.document_mut(id) {
-                doc.detach_lsp();
-            }
         }
-        server.stopping = true;
-        server.restart = restart;
-        server.diagnostics.clear();
-        for (_, pending) in server.requests.drain() {
-            client.cancel(pending.id);
-        }
-        client.shutdown();
-        for id in detached {
-            self.forget_lsp_features(id);
-        }
-        self.close_lsp_problems();
+        self.receive_lsp();
         self.request_redraw();
     }
 
@@ -390,31 +370,37 @@ impl App {
         self.lsp.key(id)
     }
 
-    /// 窗口仍有服务器在运行或进行关闭握手。
+    /// 是否有服务器在运行或进行关闭握手。
     pub(crate) fn lsp_running(&self) -> bool {
-        self.lsp.running != 0
+        self.link.shared.lsp.borrow().running()
     }
 
-    /// 关闭本窗口所有服务器。事件循环继续处理各进程的退出事件。
+    /// 窗口关闭时解除全部文档关联，不再使用各服务器；其他窗口仍在使用的服务器继续运行。
+    pub(crate) fn leave_lsp(&mut self) {
+        self.lsp_hub().borrow_mut().leave(self.lsp_owner());
+        let sessions = std::mem::take(&mut self.lsp.sessions);
+        for (id, _) in sessions.into_values().flat_map(|session| session.documents) {
+            if let Some(doc) = self.editor.document_mut(id) {
+                doc.detach_lsp();
+            }
+            self.forget_lsp_features(id);
+        }
+        self.close_lsp_problems();
+    }
+
+    /// 关闭全部服务器，包括其他窗口使用的。事件循环继续处理各进程的退出事件。
     pub(crate) fn stop_all_lsp(&mut self) {
         if !self.lsp_running() {
             return;
         }
-        let keys: Vec<_> = self
-            .lsp
-            .servers
-            .iter()
-            .filter(|(_, server)| server.client.is_some() && (!server.stopping || server.restart))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in keys {
-            self.stop_lsp(&key, false);
-        }
+        (self.lsp_hub().borrow_mut()).stop_all(self.lsp_owner());
+        self.receive_lsp();
+        self.request_redraw();
     }
 
     /// 在读取完成时查找该文档的服务器。
     pub(in crate::app) fn lsp_opened(&mut self, id: DocumentId) {
-        if self.link.proxy.is_some() || self.lsp.running != 0 {
+        if self.link.proxy.is_some() || self.lsp_running() {
             self.probe_lsp(id, false);
         }
     }
@@ -427,7 +413,7 @@ impl App {
         self.lsp
             .pending
             .retain(|id, _| self.editor.index_of(*id).is_some());
-        if self.lsp.running == 0 {
+        if !self.lsp_running() {
             return;
         }
         self.sync_lsp_documents();
@@ -442,97 +428,112 @@ impl App {
         let active = self.editor.active().map(|doc| doc.id);
         let changed = std::mem::replace(&mut self.lsp.active, active) != active;
         let Some(id) = active else { return };
-        if changed || self.lsp.running != 0 {
+        let hub = self.lsp_hub();
+        let running = hub.borrow().running();
+        if changed || running {
             self.lsp_opened(id);
         }
-        if self.lsp.running == 0 {
+        if !running {
             return;
         }
         let Some(probe) = self.lsp.probes.get(&id) else {
             return;
         };
         let Ok(key) = &probe.server else { return };
-        let Some(server) = self.lsp.servers.get_mut(key) else {
+        let mut hub = hub.borrow_mut();
+        let Some(server) = hub.get(key).filter(|s| s.live() && s.caps.is_some()) else {
             return;
         };
-        if server.caps.is_none() || server.stopping {
-            return;
-        }
         let Some(client) = &server.client else { return };
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
+        let session = self.lsp.sessions.entry(key.clone()).or_default();
         if doc.path.as_ref() != Some(&probe.path)
             || doc.highlighter.language().id != probe.language
             || !doc.supports_lsp()
         {
-            if let Some(sent) = server.documents.remove(&id) {
-                client.did_close(sent.uri.clone());
-                server.diagnostics.remove(&sent.uri);
+            if let Some(sent) = session.documents.remove(&id) {
                 doc.detach_lsp();
-                for (_, pending) in server.requests.extract_if(|_, pending| pending.doc == id) {
-                    client.cancel(pending.id);
+                let requests = session.requests.extract_if(|_, pending| pending.doc == id);
+                let ids: Vec<_> = requests.map(|(_, pending)| pending.id).collect();
+                let key = key.clone();
+                for request in ids {
+                    hub.cancel(&key, request);
                 }
+                hub.close(&key, &sent.uri, self.link.key);
+                drop(hub);
                 self.forget_lsp_features(id);
             }
             return;
         }
-        if let Some(sent) = server.documents.get_mut(&id)
+        if let Some(sent) = session.documents.get_mut(&id)
             && doc.revision != sent.revision
         {
             send_changes(client, doc, sent);
-        } else if !doc.lsp_attached() {
+        } else if !doc.lsp_attached() && !self.lsp.elsewhere.contains(&id) {
+            drop(hub);
             self.sync_lsp_documents();
         }
     }
 
     /// 关联同根目录下已读取的文档，解除已关闭、更名或换语言的文档。
     pub(in crate::app) fn sync_lsp_documents(&mut self) {
-        if self.lsp.running == 0 {
+        let hub = self.lsp_hub();
+        if !hub.borrow().running() {
+            self.lsp.elsewhere.clear();
             return;
         }
+        self.link_lsp_probes();
+        let mut hub = hub.borrow_mut();
+        let owner = self.link.key;
+        let mut elsewhere = std::collections::HashSet::new();
         let mut detached = Vec::new();
         let probes = &self.lsp.probes;
         let config = &self.config.lsp_commands;
         let folder = self.editor.root().map(PathBuf::from);
-        for (key, server) in &mut self.lsp.servers {
-            if server.stopping {
-                continue;
-            }
-            let (Some(client), Some(caps)) = (&server.client, &server.caps) else {
-                continue;
-            };
+        let keys: Vec<_> = (hub.servers())
+            .filter(|(_, server)| server.live() && server.caps.is_some())
+            .map(|(key, server)| (key.clone(), server.caps.clone()))
+            .collect();
+        for (key, caps) in keys {
+            let Some(caps) = caps else { continue };
             let belongs = |doc: &Document| {
                 let Some(probe) = probes.get(&doc.id) else {
                     return false;
                 };
-                probe.server.as_ref().ok() == Some(key)
+                probe.server.as_ref().ok() == Some(&key)
                     && doc.path.as_ref() == Some(&probe.path)
                     && doc.highlighter.language().id == probe.language
                     && probe.configured.as_ref() == config.get(probe.language)
                     && probe.folder == folder
                     && doc.supports_lsp()
             };
-            let removed: Vec<_> = server
-                .documents
+            if self.editor.documents.iter().any(&belongs) {
+                hub.join(&key, owner);
+            }
+            let session = self.lsp.sessions.entry(key.clone()).or_default();
+            let removed: Vec<_> = (session.documents)
                 .extract_if(|id, _| !self.editor.document(*id).is_some_and(belongs))
                 .collect();
             for (id, sent) in removed {
                 detached.push(id);
-                for (_, pending) in server.requests.extract_if(|_, pending| pending.doc == id) {
-                    client.cancel(pending.id);
+                let requests = session.requests.extract_if(|_, pending| pending.doc == id);
+                for (_, pending) in requests {
+                    hub.cancel(&key, pending.id);
                 }
-                client.did_close(sent.uri.clone());
-                server.diagnostics.remove(&sent.uri);
+                hub.close(&key, &sent.uri, owner);
                 if let Some(doc) = self.editor.document_mut(id) {
                     doc.detach_lsp();
                 }
             }
             for doc in self.editor.documents.iter_mut().filter(|doc| belongs(doc)) {
-                if let Some(sent) = server.documents.get_mut(&doc.id)
+                if let Some(sent) = session.documents.get_mut(&doc.id)
                     && doc.lsp_attached()
                 {
-                    if doc.revision != sent.revision {
+                    if doc.revision != sent.revision
+                        && let Some(client) = hub.get(&key).and_then(|s| s.client.as_ref())
+                    {
                         send_changes(client, doc, sent);
                     }
                     continue;
@@ -541,22 +542,26 @@ impl App {
                 let Some(uri) = winc_lsp::file_uri(path) else {
                     continue;
                 };
+                if hub.owner(&key, &uri).is_some_and(|o| o != (owner, doc.id)) {
+                    elsewhere.insert(doc.id);
+                    continue;
+                }
                 let language =
                     winc_lsp::language_id(doc.highlighter.language().id, path).to_owned();
                 if let Some(text) = doc.attach_lsp(caps.encoding, caps.sync.change) {
-                    client.did_open(uri.clone(), language, 1, text);
-                    server.documents.insert(
-                        doc.id,
-                        Sent {
-                            uri,
-                            version: 1,
-                            revision: doc.revision,
-                            counts: (0, 0),
-                        },
-                    );
+                    hub.open(&key, (owner, doc.id), uri.clone(), language, text);
+                    let sent = Sent {
+                        uri,
+                        version: 1,
+                        revision: doc.revision,
+                        counts: (0, 0),
+                    };
+                    session.documents.insert(doc.id, sent);
                 }
             }
         }
+        drop(hub);
+        self.lsp.elsewhere = elsewhere;
         for id in detached {
             self.forget_lsp_features(id);
         }
@@ -564,26 +569,25 @@ impl App {
 
     /// 在保存通知之前同步该文档已捕获的改动。
     pub(in crate::app) fn lsp_saved(&mut self, id: DocumentId) {
-        if self.lsp.running == 0 {
+        if !self.lsp_running() {
             return;
         }
         self.sync_lsp_documents();
-        let Some(key) = self
+        let Some(key) = self.lsp.key(id) else {
+            return;
+        };
+        let hub = self.link.shared.lsp.borrow();
+        let Some(server) = hub.get(key) else {
+            return;
+        };
+        let sent = self
             .lsp
-            .probes
-            .get(&id)
-            .and_then(|p| p.server.as_ref().ok())
-        else {
-            return;
-        };
-        let Some(server) = self.lsp.servers.get(key) else {
-            return;
-        };
-        if let (Some(client), Some(sent), Some(doc)) = (
-            &server.client,
-            server.documents.get(&id),
-            self.editor.document(id),
-        ) {
+            .sessions
+            .get(key)
+            .and_then(|s| s.documents.get(&id));
+        if let (Some(client), Some(sent), Some(doc)) =
+            (&server.client, sent, self.editor.document(id))
+        {
             let text = server
                 .caps
                 .as_ref()
@@ -594,19 +598,26 @@ impl App {
         }
     }
 
-    /// 成批收取协议事件。文档只采用与当前版本相符的诊断。
+    /// 取出各服务器的协议事件并处理交给本窗口的部分；`wake` 为空时处理全部服务器。
     pub(in crate::app) fn poll_lsp(&mut self, wake: Option<u64>) {
-        if self.lsp.running == 0 {
+        let hub = self.lsp_hub();
+        if hub.borrow().running() {
+            hub.borrow_mut().drain(wake);
+        }
+        self.receive_lsp();
+    }
+
+    /// 处理交给本窗口的服务器事件。文档只采用与当前版本相符的诊断。
+    pub(crate) fn receive_lsp(&mut self) {
+        let hub = self.lsp_hub();
+        let mail = hub.borrow_mut().take(self.lsp_owner());
+        if mail.is_empty() {
             return;
         }
         let mut redraw = false;
-        let mut restart = Vec::new();
         let mut responses = Vec::new();
         let mut edits = Vec::new();
         let mut detached = Vec::new();
-        // 语言服务器模块关闭后，退出的服务器不再保留记录，重新开启时按新的查找结果给出启用提示。
-        let enabled = self.lsp_enabled();
-        let mut gone = Vec::new();
         let mut exited = false;
         let visible: Vec<_> = self
             .editor
@@ -616,89 +627,65 @@ impl App {
             .filter_map(|pane| pane.active)
             .chain(self.editor.active().map(|doc| doc.id))
             .collect();
-        for (key, server) in &mut self.lsp.servers {
-            // 只确认本次事件对应的唤醒。其他连接已排入队列的唤醒仍由各自的事件处理。
-            if wake.is_some_and(|wake| wake != server.wake) {
-                continue;
-            }
-            let Some(client) = &server.client else {
-                continue;
-            };
-            let active = self.editor.active().is_some_and(|doc| {
-                self.lsp
-                    .probes
-                    .get(&doc.id)
-                    .is_some_and(|p| p.server.as_ref().ok() == Some(key))
-            });
-            let mut stopped = false;
-            for event in client.drain() {
-                match event {
-                    Event::Ready(caps) => {
-                        server.caps = Some(caps);
-                        redraw |= active;
-                    }
-                    Event::Diagnostics(diagnostics) if !server.stopping => {
-                        let (documents, cache) = (&mut server.documents, &mut server.diagnostics);
-                        let id = take_diagnostics(documents, cache, &mut self.editor, diagnostics);
-                        redraw |= id.is_some_and(|id| visible.contains(&id));
-                    }
-                    Event::Progress(progress) => {
-                        track_progress(&mut server.progress, progress);
-                        redraw |= active;
-                    }
-                    Event::Log(log) => {
-                        if server.log.len() == LOG_LINES {
-                            server.log.remove(0);
-                        }
-                        server.log.push(log.message);
-                    }
-                    Event::Stopped { error } => {
-                        let stderr = client.stderr();
-                        if !stderr.is_empty() {
-                            server.log.push(stderr);
-                        }
-                        server.error = error
-                            .or_else(|| (!server.stopping).then(|| t!("lsp-exited").to_owned()));
-                        stopped = true;
-                    }
-                    Event::Response {
-                        id,
-                        uri,
-                        revision,
-                        result,
-                    } => {
-                        if let Some(lane) = server
-                            .requests
-                            .iter()
-                            .find_map(|(&lane, pending)| (pending.id == id).then_some(lane))
-                            && let Some(pending) = server.requests.remove(&lane)
-                            && !server.stopping
-                            && revision == pending.revision
-                            && server
-                                .documents
-                                .get(&pending.doc)
-                                .is_some_and(|sent| sent.uri == uri)
-                        {
-                            responses.push((server.wake, pending, result));
+        let active = self
+            .editor
+            .active()
+            .and_then(|doc| self.lsp.key(doc.id))
+            .cloned();
+        for delivery in mail {
+            match delivery {
+                Delivery::Changed(key) => redraw |= active.as_ref() == Some(&key),
+                Delivery::Detached(key) => {
+                    exited = true;
+                    self.unlink_lsp_probes(&key);
+                    let Some(session) = self.lsp.sessions.remove(&key) else {
+                        continue;
+                    };
+                    for (id, _) in session.documents {
+                        redraw |= visible.contains(&id);
+                        detached.push(id);
+                        if let Some(doc) = self.editor.document_mut(id) {
+                            doc.detach_lsp();
                         }
                     }
-                    Event::ApplyEdit { id, edit } if !server.stopping => {
-                        edits.push((server.wake, id, edit));
-                    }
-                    _ => {}
+                    redraw |= active.as_ref() == Some(&key);
                 }
-            }
-            if stopped {
-                exited = true;
-                self.lsp.running -= 1;
-                let start = detached.len();
-                server.exited(&mut self.editor, &mut detached);
-                redraw |= active || detached[start..].iter().any(|id| visible.contains(id));
-                if server.restart {
-                    restart.push(key.clone());
-                } else if !enabled {
-                    gone.push(key.clone());
+                Delivery::Diagnostics(key, diagnostics) => {
+                    let session = self.lsp.sessions.entry(key.clone()).or_default();
+                    let (id, keep) = take_diagnostics(session, &mut self.editor, &diagnostics);
+                    redraw |= id.is_some_and(|id| visible.contains(&id));
+                    if keep && let Some(server) = hub.borrow_mut().get_mut(&key) {
+                        server
+                            .diagnostics
+                            .insert(diagnostics.uri.clone(), diagnostics);
+                    }
                 }
+                Delivery::Response {
+                    key,
+                    wake,
+                    id,
+                    uri,
+                    revision,
+                    result,
+                } => {
+                    let Some(session) = self.lsp.sessions.get_mut(&key) else {
+                        continue;
+                    };
+                    let lane = (session.requests.iter())
+                        .find_map(|(&lane, pending)| (pending.id == id).then_some(lane));
+                    if let Some(pending) = lane.and_then(|lane| session.requests.remove(&lane))
+                        && hub.borrow().get(&key).is_some_and(Server::live)
+                        && revision == pending.revision
+                        && (session.documents.get(&pending.doc)).is_some_and(|s| s.uri == uri)
+                    {
+                        responses.push((wake, pending, result));
+                    }
+                }
+                Delivery::ApplyEdit { wake, ticket, edit } => edits.push((wake, ticket, edit)),
+                Delivery::Failed(error) => self.notify(
+                    crate::app::NoticeKind::Error,
+                    t!("lsp-start-failed", error = error.as_str()),
+                ),
             }
         }
         for id in detached {
@@ -707,15 +694,9 @@ impl App {
         if exited {
             self.close_lsp_problems();
         }
-        for key in gone {
-            self.lsp.servers.remove(&key);
-        }
-        for key in restart {
-            self.start_lsp(key);
-        }
         // 服务器发起的编辑先于同步处理：尚未发送的修改说明编辑依据的是旧文本，据此拒绝。
-        for (wake, id, edit) in edits {
-            self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(id));
+        for (wake, ticket, edit) in edits {
+            self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Reply(ticket));
         }
         self.sync_lsp_documents();
         for (wake, pending, result) in responses {
@@ -727,36 +708,32 @@ impl App {
     }
 }
 
-/// 采用与文档当前版本相符的诊断并按 URI 缓存，返回诊断已更新的已打开文档。
+/// 采用与文档当前版本相符的诊断，返回诊断已更新的已打开文档，以及诊断是否应进入问题缓存。
 ///
 /// 带版本且与已发送版本不符，或文档在已发送版本之后已经修改的诊断整条忽略。
 fn take_diagnostics(
-    documents: &mut HashMap<DocumentId, Sent>,
-    cache: &mut HashMap<String, Diagnostics>,
+    session: &mut Session,
     editor: &mut winc_editor::Editor,
-    diagnostics: Diagnostics,
-) -> Option<DocumentId> {
-    let mut updated = None;
-    if let Some((&id, sent)) = documents
-        .iter_mut()
-        .find(|(_, sent)| sent.uri == diagnostics.uri)
+    diagnostics: &Diagnostics,
+) -> (Option<DocumentId>, bool) {
+    let Some((&id, sent)) = (session.documents.iter_mut()).find(|(_, s)| s.uri == diagnostics.uri)
+    else {
+        return (None, true);
+    };
+    if diagnostics
+        .version
+        .is_some_and(|version| version != sent.version)
     {
-        if diagnostics
-            .version
-            .is_some_and(|version| version != sent.version)
-        {
-            return None;
-        }
-        if let Some(doc) = editor.document_mut(id) {
-            if !doc.set_lsp_diagnostics(sent.revision, diagnostics.items.clone()) {
-                return None;
-            }
-            sent.counts = counts(&diagnostics);
-            updated = Some(id);
-        }
+        return (None, false);
     }
-    cache.insert(diagnostics.uri.clone(), diagnostics);
-    updated
+    let Some(doc) = editor.document_mut(id) else {
+        return (None, true);
+    };
+    if !doc.set_lsp_diagnostics(sent.revision, diagnostics.items.clone()) {
+        return (None, false);
+    }
+    sent.counts = counts(diagnostics);
+    (Some(id), true)
 }
 
 /// 按进度通知更新活动任务，最近更新的任务移到末尾。
@@ -787,23 +764,6 @@ fn track_progress(
         ProgressValue::End { .. } => {
             if let Some(i) = i {
                 tasks.remove(i);
-            }
-        }
-    }
-}
-
-impl Server {
-    /// 进程退出后释放句柄、清空会话状态，并把解除关联的文档追加到 `detached`。
-    fn exited(&mut self, editor: &mut winc_editor::Editor, detached: &mut Vec<DocumentId>) {
-        self.client = None;
-        self.caps = None;
-        self.diagnostics.clear();
-        self.progress.clear();
-        self.requests.clear();
-        for (id, _) in self.documents.drain() {
-            detached.push(id);
-            if let Some(doc) = editor.document_mut(id) {
-                doc.detach_lsp();
             }
         }
     }

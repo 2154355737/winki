@@ -64,6 +64,7 @@ impl App {
             LspState::Idle(None) => t!("lsp-idle").to_owned(),
             LspState::Idle(Some(key)) => t!("lsp-idle-name", server = key.name()),
             LspState::Failed(key, _) => t!("lsp-failed", server = key.name()),
+            LspState::Elsewhere(key) => t!("lsp-elsewhere-short", server = key.name()),
             LspState::Stopping(key) => t!("lsp-stopping", server = key.name()),
             LspState::Progress(key, _, Some(percent)) => t!(
                 "lsp-progress-percent",
@@ -96,6 +97,7 @@ impl App {
             LspState::Failed(key, error) => {
                 t!("lsp-failed-reason", server = key.name(), error = error)
             }
+            LspState::Elsewhere(_) => t!("lsp-elsewhere").to_owned(),
             LspState::Progress(key, title, Some(percent)) => t!(
                 "lsp-progress-title-percent",
                 server = key.name(),
@@ -140,20 +142,27 @@ impl App {
                 LspState::Idle(None)
             });
         };
-        let Some(server) = self.lsp.servers.get(key) else {
+        let hub = self.link.shared.lsp.borrow();
+        let Some(server) = hub.get(key) else {
             return Some(LspState::Idle(Some(key)));
         };
         Some(if let Some(error) = &server.error {
-            LspState::Failed(key, error)
+            LspState::Failed(key, error.clone())
         } else if server.client.is_none() {
             LspState::Idle(Some(key))
         } else if server.stopping {
             LspState::Stopping(key)
+        } else if self.lsp.elsewhere.contains(&doc.id) {
+            LspState::Elsewhere(key)
         } else if let Some((_, title, percent)) = server.progress.last() {
-            LspState::Progress(key, title, *percent)
+            LspState::Progress(key, title.clone(), *percent)
         } else if server.caps.is_some() {
-            let counts = (server.documents.get(&doc.id)).map_or((0, 0), |sent| sent.counts);
-            LspState::Ready(key, counts)
+            let sent = self
+                .lsp
+                .sessions
+                .get(key)
+                .and_then(|s| s.documents.get(&doc.id));
+            LspState::Ready(key, sent.map_or((0, 0), |sent| sent.counts))
         } else {
             LspState::Starting(key)
         })
@@ -169,9 +178,12 @@ impl App {
             return Vec::new();
         };
         let key = self.lsp.key(id);
-        let server = key.and_then(|key| self.lsp.servers.get(key));
+        let hub = self.link.shared.lsp.borrow();
+        let server = key.and_then(|key| hub.get(key));
         let running = server.is_some_and(|s| s.client.is_some() && !s.stopping);
         let failed = server.is_some_and(|s| s.error.is_some());
+        let logged = server.is_some();
+        drop(hub);
         let eligible = doc.supports_lsp();
         let mut entries = vec![
             MenuEntry::Item(MenuCommand::LspStart, eligible && !running && !failed),
@@ -181,8 +193,8 @@ impl App {
         if full {
             entries.extend([
                 MenuEntry::Separator,
-                MenuEntry::Item(MenuCommand::LspLog, server.is_some()),
-                MenuEntry::Item(MenuCommand::LspProblems, self.lsp.running > 0),
+                MenuEntry::Item(MenuCommand::LspLog, logged),
+                MenuEntry::Item(MenuCommand::LspProblems, self.lsp_running()),
                 MenuEntry::Item(MenuCommand::LspSilence, key.is_some()),
             ]);
             entries
@@ -223,8 +235,9 @@ impl App {
             }
             MenuCommand::LspProblems => self.open_lsp_problems(),
             MenuCommand::LspSilence => {
-                if let Some(key) = key {
+                if let Some(key) = self.lsp.own_key(id).cloned() {
                     self.silence_lsp(key);
+                    self.sync_lsp_documents();
                 }
             }
             _ => return false,
@@ -247,7 +260,9 @@ impl App {
 
     /// 将协议日志、标准错误和退出说明放入只读标签。
     fn show_lsp_log(&mut self, key: &ServerKey) {
-        let Some(server) = self.lsp.servers.get(key) else {
+        let hub = self.lsp_hub();
+        let hub = hub.borrow();
+        let Some(server) = hub.get(key) else {
             return;
         };
         let mut text = server.log.join("\n");
@@ -259,6 +274,7 @@ impl App {
             text.push('\n');
             text.push_str(error);
         }
+        drop(hub);
         self.editor
             .show_output(&t!("lsp-log-name", server = key.name()), text.trim());
         self.relayout();
@@ -266,17 +282,31 @@ impl App {
     }
 
     /// 固定诊断条目并打开问题菜单，菜单结构和行样式与编译问题一致。
+    ///
+    /// 列出本窗口使用的服务器报告的问题：本窗口关联的文档按当前文本定位，未在任何窗口中打开的
+    /// 文件按缓存的诊断列出；其他窗口关联的文件不列出。
     fn open_lsp_problems(&mut self) {
         let mut problems = Vec::new();
-        for server in self.lsp.servers.values() {
+        let hub = self.lsp_hub();
+        let hub = hub.borrow();
+        let owner = self.lsp_owner();
+        for (key, server) in hub.servers() {
             let Some(caps) = &server.caps else { continue };
-            if server.stopping {
+            if server.stopping || !hub.uses(key, owner) {
                 continue;
             }
+            let documents = self.lsp.sessions.get(key).map(|s| &s.documents);
             for diagnostics in server.diagnostics.values() {
+                // 其他窗口打开的文件按该窗口中的文本定位，由该窗口列出。
+                if hub
+                    .owner(key, &diagnostics.uri)
+                    .is_some_and(|(o, _)| o != owner)
+                {
+                    continue;
+                }
                 // 已打开的文档按发送时的 URI 对应，不比较还原出的路径：路径的写法（符号链接、
                 // Windows 的 `\\?\` 前缀）可能与文档记录的不同。
-                let open = (server.documents.iter())
+                let open = (documents.into_iter().flatten())
                     .find(|(_, sent)| sent.uri == diagnostics.uri)
                     .and_then(|(&id, _)| self.editor.document(id))
                     .filter(|doc| doc.lsp_attached());
@@ -316,6 +346,7 @@ impl App {
                 }
             }
         }
+        drop(hub);
         if problems.len() > MENU_PROBLEMS {
             problems.sort_by_key(|problem| rank(problem.severity));
         }
@@ -447,11 +478,13 @@ enum LspState<'a> {
     /// 服务器未启动；尚未确定服务器时为 `None`。
     Idle(Option<&'a ServerKey>),
     /// 服务器启动失败或异常退出，附带原因。
-    Failed(&'a ServerKey, &'a str),
+    Failed(&'a ServerKey, String),
     /// 正在关闭。
     Stopping(&'a ServerKey),
+    /// 同一文件已在另一个窗口中由该服务器提供功能，本窗口中的文档未关联。
+    Elsewhere(&'a ServerKey),
     /// 服务器报告的进度：标题和百分比（0 到 100，未报告时为 `None`）。
-    Progress(&'a ServerKey, &'a str, Option<u32>),
+    Progress(&'a ServerKey, String, Option<u32>),
     /// 已就绪，附带当前文档的错误和警告条数。
     Ready(&'a ServerKey, (usize, usize)),
     /// 正在启动。

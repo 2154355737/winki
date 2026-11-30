@@ -40,7 +40,7 @@ impl App {
     /// 为尚未询问过的工作区给出一次启用提示。
     pub(super) fn offer_lsp(&mut self, key: ServerKey) {
         let record = key.record();
-        if self.lsp.servers.contains_key(&key)
+        if self.link.shared.lsp.borrow().known(&key)
             || self.state.lsp_ignored.contains(&key.root)
             || !self
                 .link
@@ -63,7 +63,7 @@ impl App {
             && self.config.lsp_auto_start == Some(true)
             && !self.state.lsp_ignored.contains(&key.root)
             && self.state.lsp_approved.contains(&key.record())
-            && !(self.lsp.servers.get(key))
+            && !(self.link.shared.lsp.borrow().get(key))
                 .is_some_and(|server| server.client.is_none() && server.error.is_some())
     }
 
@@ -85,7 +85,7 @@ impl App {
     /// 查找已打开的文档，无需重新打开文件即可给出启用提示或自动启动。
     pub(in crate::app) fn lsp_module_changed(&mut self) {
         if self.lsp_enabled() {
-            self.lsp.servers.retain(|_, server| server.client.is_some());
+            self.link.shared.lsp.borrow_mut().forget_exited();
             let ids: Vec<_> = self.editor.documents.iter().map(|doc| doc.id).collect();
             for id in ids {
                 self.probe_lsp(id, false);
@@ -105,7 +105,7 @@ impl App {
         self.lsp.probes.clear();
         self.lsp.pending.clear();
         self.lsp.requested = None;
-        self.lsp.servers.retain(|_, server| server.client.is_some());
+        self.link.shared.lsp.borrow_mut().forget_exited();
         self.request_redraw();
     }
 
@@ -153,7 +153,7 @@ impl App {
         let Ok(key) = probe.server.clone() else {
             return false;
         };
-        if self.lsp.servers.contains_key(&key) {
+        if self.link.shared.lsp.borrow().known(&key) {
             return false;
         }
         let showing = self.notices.cards().iter().any(
@@ -176,7 +176,7 @@ impl App {
             self.lsp.requested = None;
         }
         if !self.lsp_enabled()
-            || self.lsp.servers.contains_key(&key)
+            || self.link.shared.lsp.borrow().known(&key)
             || (!requested && self.state.lsp_ignored.contains(&key.root))
             || !self
                 .editor

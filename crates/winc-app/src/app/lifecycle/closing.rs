@@ -405,7 +405,6 @@ impl App {
     /// 关闭而删除），关闭所有标签和目录，隐藏窗口。以后从最近列表打开该目录时，标签和未保存的
     /// 内容都恢复。
     fn close_window_now(&mut self) {
-        self.stop_all_lsp();
         self.vim_persist();
         self.remember_window();
         self.quit_backups();
@@ -420,6 +419,7 @@ impl App {
             self.close_folder_now();
         }
         self.close_settings();
+        self.leave_lsp();
         self.hide_window();
     }
 

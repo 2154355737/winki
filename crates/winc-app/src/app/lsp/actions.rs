@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use winc_core::Selection;
 use winc_lsp::{CodeAction, InteractiveRequest, Range, Request, ServerCommand};
 
-use super::features::{Feature, Lane, REQUEST_TIMEOUT};
+use super::features::{Feature, Lane};
 use super::workspace::AfterEdit;
 use super::*;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuLabel, MenuTarget, menu_below};
@@ -278,17 +278,16 @@ impl App {
 
     /// 按原服务器的会话执行操作中的命令。
     pub(super) fn execute_lsp_action(&mut self, wake: u64, command: ServerCommand) {
-        let Some(server) = self
-            .lsp
-            .servers
-            .values_mut()
-            .find(|server| server.wake == wake && !server.stopping)
-        else {
+        let owner = self.lsp_owner();
+        let hub = self.lsp_hub();
+        let mut hub = hub.borrow_mut();
+        let Some(key) = hub.find(wake).map(|(key, _)| key.clone()) else {
             return;
         };
-        if let (Some(client), Some(sent)) = (&mut server.client, server.documents.values().next()) {
+        let session = self.lsp.sessions.get(&key);
+        if let Some(sent) = session.and_then(|session| session.documents.values().next()) {
             let request = Request::Interactive(InteractiveRequest::Execute(command));
-            client.request(sent.uri.clone(), sent.revision, request, REQUEST_TIMEOUT);
+            hub.request(&key, owner, sent.uri.clone(), sent.revision, request);
         }
     }
 
