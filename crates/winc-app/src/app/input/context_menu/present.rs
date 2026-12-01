@@ -644,8 +644,12 @@ impl App {
                 MenuEntry::Item(MenuCommand::RenameTerminal, true),
                 MenuEntry::Item(MenuCommand::SplitTerminal, self.terminal_splittable(*id)),
                 MenuEntry::Item(
-                    move_group_command(self.terminal_right()),
+                    move_group_command(self.terminal_group_right()),
                     self.terminal_movable_to_group(),
+                ),
+                MenuEntry::Item(
+                    MenuCommand::MoveTerminalToDock(!self.terminal_group_right()),
+                    true,
                 ),
                 MenuEntry::Item(MenuCommand::MoveTerminalToEditor, true),
                 MenuEntry::Separator,
@@ -664,7 +668,10 @@ impl App {
                     let b = tab.blocks.iter().find(|b| b.id == id)?;
                     Some((!b.text.is_empty(), self.terminal_can_rerun(id)))
                 });
-                let group = (self.terminal_right(), self.terminal_movable_to_group());
+                let group = (
+                    self.terminal_group_right(),
+                    self.terminal_movable_to_group(),
+                );
                 let mut menu =
                     terminal_menu(tab.selection_range().is_some(), running, block, group);
                 if self.terminal.editor_at(self.terminal.group_at).is_some() {
@@ -684,6 +691,21 @@ impl App {
                         if let MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _) = entry {
                             *entry = MenuEntry::Item(MenuCommand::MoveTerminalToPanel, true);
                         }
+                    }
+                } else {
+                    // 两侧面板都在用时只移动单个终端，不再提供整个面板换位置。
+                    if self.terminal.other_dock_in_use() {
+                        menu.retain(|entry| {
+                            !matches!(entry, MenuEntry::Item(MenuCommand::TerminalDock, _))
+                        });
+                    }
+                    if let Some(at) = menu.iter().position(|entry| {
+                        matches!(entry, MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _))
+                    }) {
+                        menu.insert(
+                            at,
+                            MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
+                        );
                     }
                 }
                 menu

@@ -109,13 +109,18 @@ fn sample() -> State {
                     height: 320.0,
                     width: 0.0,
                     maximized: true,
+                    other_open: true,
+                    other_maximized: false,
+                    right: Some(true),
                     groups: vec![
                         TerminalGroup {
+                            other_dock: false,
                             tabs: 1,
                             share: 1.0,
                             editor: None,
                         },
                         TerminalGroup {
+                            other_dock: true,
                             tabs: 1,
                             share: 0.5,
                             editor: None,
@@ -265,6 +270,7 @@ fn a_single_editor_terminal_round_trips_with_a_closed_panel() {
             names: vec!["server".into()],
             shells: vec!["/bin/sh".into()],
             groups: vec![TerminalGroup {
+                other_dock: false,
                 tabs: 1,
                 share: 0.75,
                 editor: Some(TerminalEditor {
@@ -319,21 +325,25 @@ fn mixed_terminal_order_and_terminal_only_panes_round_trip() {
             tabs: vec![PathBuf::from("/mixed"); 5],
             groups: vec![
                 TerminalGroup {
+                    other_dock: false,
                     tabs: 1,
                     share: 1.0,
                     editor: placement(0, 3, false),
                 },
                 TerminalGroup {
+                    other_dock: false,
                     tabs: 2,
                     share: 0.5,
                     editor: placement(1, 0, true),
                 },
                 TerminalGroup {
+                    other_dock: false,
                     tabs: 1,
                     share: 0.75,
                     editor: placement(0, 1, true),
                 },
                 TerminalGroup {
+                    other_dock: false,
                     tabs: 1,
                     share: 1.25,
                     editor: placement(0, 2, false),
@@ -397,11 +407,13 @@ fn editor_placement_is_optional_and_bad_placement_keeps_the_shells() {
 fn legacy_terminal_groups_keep_their_original_json_shape() {
     let groups = [
         TerminalGroup {
+            other_dock: false,
             tabs: 1,
             share: 1.0,
             editor: None,
         },
         TerminalGroup {
+            other_dock: false,
             tabs: 2,
             share: 0.5,
             editor: None,
