@@ -61,7 +61,7 @@ fn auto_pairs_and_skips() {
 }
 
 #[test]
-fn each_auto_pair_switch_controls_insertion_skipping_wrapping_and_backspace() {
+fn each_auto_pair_switch_controls_insertion_skipping_and_backspace() {
     use AutoPair::*;
     let ascii = [
         (Parentheses, '(', ')', "a.py"),
@@ -117,17 +117,11 @@ fn each_auto_pair_switch_controls_insertion_skipping_wrapping_and_backspace() {
                 }
             );
 
+            // 包住选区不受开关影响。
             let mut d = doc(file, "word", 0);
             d.selection = Selection::new(0, 4);
             insert(&mut d, open);
-            assert_eq!(
-                text(&d),
-                if enabled {
-                    format!("{open}word{close}")
-                } else {
-                    open.to_string()
-                }
-            );
+            assert_eq!(text(&d), format!("{open}word{close}"));
         }
     }
 }

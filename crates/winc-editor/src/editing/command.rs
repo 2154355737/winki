@@ -209,11 +209,11 @@ impl Command {
 }
 
 impl Document {
-    /// 在文档上执行 `command`。
+    /// 在文档上执行 `command`，括号和引号的自动配对全部开启。
     ///
-    /// `page_lines` 是翻页命令一次移动的行数（行），`tab_width` 是制表符宽度（列）。
-    /// 只读文档拒绝编辑类命令，此时不做任何事。有多个选区时，除撤销、重做外的命令在每个
-    /// 选区上各执行一次。
+    /// `page_lines` 是翻页命令一次移动的行数（行），`tab_width` 是制表符宽度（列）。只读文档
+    /// 拒绝编辑类命令；有多个选区时，除撤销、重做外的命令在每个选区上各执行一次。按用户设置
+    /// 执行时使用 [`Self::execute_with_auto_pairs`]。
     pub fn execute(&mut self, command: Command, page_lines: usize, tab_width: usize) {
         self.execute_with_auto_pairs(command, page_lines, tab_width, AutoPairs::default());
     }
@@ -592,6 +592,8 @@ fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
 }
 
 /// 输入文字：单个括号或引号自动补全另一半，有选区时包住选区；右半边已在光标之后时直接跳过。
+///
+/// `auto_pairs` 中关掉的字符组不补全、不跳过，有选区时仍包住选区。
 fn insert(
     text: &impl Lines,
     sel: Selection,
@@ -611,13 +613,12 @@ fn insert(
         return edit::replace_selection(text, sel, s, kind);
     };
 
-    if auto_pair_group(c).is_some_and(|pair| !auto_pairs.enabled(pair)) {
-        return edit::replace_selection(text, sel, s, kind);
-    }
-
     let next = text.char_at(sel.head);
     let prev = sel.from().checked_sub(1).and_then(|pos| text.char_at(pos));
     let wrapping = !sel.is_empty();
+    if !wrapping && auto_pair_group(c).is_some_and(|pair| !auto_pairs.enabled(pair)) {
+        return edit::replace_selection(text, sel, s, kind);
+    }
 
     let skips = matches!(c, ')' | ']' | '}' | '"' | '\'' | '`')
         || (language.cjk_pairs && CJK_PAIRS.iter().any(|p| p.1 == c));

@@ -36,6 +36,7 @@ impl AutoPair {
         self.keys().1
     }
 
+    /// 返回节内的键名和带节名的键名。
     pub(super) const fn keys(self) -> (&'static str, &'static str) {
         macro_rules! keys {
             ($name:literal) => {
@@ -69,6 +70,7 @@ impl AutoPairs {
         self.0[pair as usize] = enabled;
     }
 
+    /// 返回该字符组在配置中写明的值；没有写时为 `None`。
     pub(super) fn configured(self, pair: AutoPair) -> Option<bool> {
         self.0[pair as usize]
     }
