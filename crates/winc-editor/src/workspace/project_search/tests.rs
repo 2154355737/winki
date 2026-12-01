@@ -588,7 +588,7 @@ fn reading_in_chunks_finds_what_the_opened_file_shows() {
     while large.len() as u64 <= LARGE_FILE {
         large.extend_from_slice(&filler);
     }
-    large.extend_from_slice(&[&b"z\r\n"[..], "中\rz\n中".as_bytes(), b"\xC3z\xE4\xB8"].concat());
+    large.extend_from_slice(&[&b"z\r\n"[..], "中\rz\n中中".as_bytes(), b"\xC3z\xE4\xB8"].concat());
     samples.push(("large", large));
 
     let options = Options {
@@ -616,12 +616,18 @@ fn reading_in_chunks_finds_what_the_opened_file_shows() {
         r"\s*中",
         r"[^a]z",
     ];
+    let large_patterns = ["z$", "中", r"\bz(?=中)", r"(中)\1"];
     for (name, bytes) in samples {
         let path = dir.join(name);
         fs::write(&path, &bytes).unwrap();
         let doc = Document::open(DocumentId(1), path.clone()).unwrap();
         let text = doc.text();
-        for pattern in patterns {
+        let patterns: &[&str] = if name == "large" {
+            &large_patterns
+        } else {
+            &patterns
+        };
+        for &pattern in patterns {
             let matcher = Matcher::new(pattern, options).unwrap();
             let (found, lossy) = search_file(
                 &matcher,

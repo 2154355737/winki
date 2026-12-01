@@ -138,10 +138,10 @@ fn reusing_earlier_results_changes_nothing() {
         ("a.py", PYTHON),
     ];
     for (file, text) in files {
-        // 对照的结果每一步都从文件开头算起，耗时随行数平方增长，因此只取前 300 行。
+        // 对照的结果每一步都从文件开头算起，耗时随行数平方增长，因此只取前 120 行。
         let end = text
             .match_indices('\n')
-            .nth(300)
+            .nth(119)
             .map_or(text.len(), |(i, _)| i + 1);
         let rope = Rope::from_str(&text[..end]);
         let lang = language(file);

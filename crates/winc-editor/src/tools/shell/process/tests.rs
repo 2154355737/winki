@@ -111,7 +111,7 @@ fn output_held_by_an_escaped_process_times_out_and_forgets_the_pid() {
     let result = run(
         &mut sh(&script),
         Vec::new(),
-        Duration::from_secs(3),
+        Duration::from_millis(400),
         &cancel,
     );
     assert!(matches!(result, Err(RunError::Timeout)), "{result:?}");
