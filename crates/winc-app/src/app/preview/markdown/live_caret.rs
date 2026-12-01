@@ -222,9 +222,6 @@ impl App {
             return false;
         }
         let start = rope.line_to_byte(line);
-        if self.preview.markdown.inserted_slot == Some((doc.id, doc.revision, start)) {
-            return false;
-        }
         let i = parsed.leaves.partition_point(|l| l.range.start < start);
         parsed
             .leaves

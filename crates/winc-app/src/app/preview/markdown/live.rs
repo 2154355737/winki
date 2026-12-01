@@ -372,6 +372,89 @@ impl App {
         (leading || trailing).then_some((leading, trailing))
     }
 
+    /// 可编辑预览中即将执行删除前，若光标（或单行选区）位于独立的一行正文且其后有空行，
+    /// 返回该行行号；删除使该行变空后由 [`Self::live_collapse_emptied_gap`] 收回紧随其后的一条
+    /// 分隔空行，避免预览中凭空多出一个空段落。
+    pub(in crate::app) fn live_collapsible_line(&self) -> Option<usize> {
+        if !self.markdown_live() || self.live_leaf().is_some_and(|l| !l.prose) {
+            return None;
+        }
+        let doc = self.editor.active()?;
+        if !doc.extra_selections().is_empty() {
+            return None;
+        }
+        let rope = doc.text().rope()?;
+        let chars = rope.len_chars();
+        let line = rope.char_to_line(doc.selection.from().min(chars));
+        if rope.char_to_line(doc.selection.to().min(chars)) != line {
+            return None;
+        }
+        let blank = |l: usize| super::writing::line_text(rope, l).trim().is_empty();
+        if blank(line)
+            || (line > 0 && !blank(line - 1))
+            || line + 1 >= rope.len_lines()
+            || !blank(line + 1)
+        {
+            return None;
+        }
+        Some(line)
+    }
+
+    /// 删除使原本独立的第 `line` 行变空后，收回紧随其后的一条分隔空行并并入同一次撤销；返回
+    /// 是否收回了空行。
+    ///
+    /// 与 [`Self::insert_typed_text`] 补齐分隔空行互为逆操作：删空一段后预览保持原来的一个
+    /// 空段落占位而不把后文下推，再次退格即可干净回到上一段末尾，不残留多余空块。
+    pub(in crate::app) fn live_collapse_emptied_gap(&mut self, line: usize) -> bool {
+        let Some(doc) = self.editor.active() else {
+            return false;
+        };
+        if !doc.selection.is_empty() || !doc.extra_selections().is_empty() {
+            return false;
+        }
+        let Some(rope) = doc.text().rope() else {
+            return false;
+        };
+        let head = doc.selection.head.min(rope.len_chars());
+        if line >= rope.len_lines() || rope.char_to_line(head) != line {
+            return false;
+        }
+        let blank = |l: usize| super::writing::line_text(rope, l).trim().is_empty();
+        if !blank(line)
+            || (line > 0 && !blank(line - 1))
+            || line + 1 >= rope.len_lines()
+            || !blank(line + 1)
+        {
+            return false;
+        }
+        let (start, end) = if line + 2 < rope.len_lines() {
+            (rope.line_to_char(line + 1), rope.line_to_char(line + 2))
+        } else {
+            (line_end(rope, line), rope.len_chars())
+        };
+        if start >= end {
+            return false;
+        }
+        let removed = rope.slice(start..end).to_string();
+        let before = doc.selection;
+        let transaction = winc_core::Transaction::new(
+            vec![winc_core::Change {
+                start,
+                removed,
+                inserted: String::new(),
+            }],
+            before,
+            before,
+            winc_core::EditKind::Other,
+        );
+        let Some(doc) = self.editor.active_mut() else {
+            return false;
+        };
+        doc.amend(transaction);
+        doc.history.seal();
+        true
+    }
+
     /// 处理正文（段落、标题、块之间的空行）中的回车：另起一段、列表续一项、空项退出一层；
     /// 按住 ⇧ 时段内换行（见 `winc_preview::markdown::enter`）。
     ///
@@ -760,6 +843,7 @@ impl App {
             self.start_live_editing();
             return true;
         };
+        let collapse = self.live_collapsible_line();
         let (a, b) = (
             rope.byte_to_char(caret - edit.before),
             rope.byte_to_char(caret),
@@ -768,6 +852,11 @@ impl App {
             doc.selection = winc_core::Selection::new(a, b);
         }
         self.run(winc_editor::Command::Insert(edit.text));
+        if let Some(line) = collapse
+            && self.live_collapse_emptied_gap(line)
+        {
+            self.relayout();
+        }
         self.preview.markdown.goal = None;
         self.start_live_editing();
         true

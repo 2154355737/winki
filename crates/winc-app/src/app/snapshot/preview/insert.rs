@@ -155,7 +155,7 @@ fn clicking_insert_above_keeps_single_empty_line_hides_handle_and_undoes_cleanly
     app.on_mouse_move(above.0, above.1);
     super::click(&mut app, above);
     settle(&mut app);
-    assert_eq!(with_caret(&app), "## 标题\n\n|\n\n第一段\n\n第二段\n");
+    assert_eq!(with_caret(&app), "## 标题\n\n|\n第一段\n\n第二段\n");
     assert!(app.live_caret_shown(), "点击后应进入实时编辑并显示光标");
     assert_eq!(app.preview.markdown.drag.hover, None);
     assert_eq!(app.preview.markdown.drag.gutter, None);
@@ -175,7 +175,7 @@ fn clicking_insert_above_keeps_single_empty_line_hides_handle_and_undoes_cleanly
             .unwrap();
         laid.tops[idx]
     };
-    app.run(Command::Insert("新段落".into()));
+    app.insert_typed_text("新段落".into());
     settle(&mut app);
     assert_eq!(doc_text(&app), "## 标题\n\n新段落\n\n第一段\n\n第二段\n");
     let after_typing_top = {
@@ -206,9 +206,87 @@ fn clicking_insert_above_keeps_single_empty_line_hides_handle_and_undoes_cleanly
     settle(&mut app);
     assert_eq!(with_caret(&app), "## 标题\n\n第一段\n\n第二段\n\n|");
 
-    app.run(Command::Insert("尾段".into()));
+    app.insert_typed_text("尾段".into());
     settle(&mut app);
     assert_eq!(doc_text(&app), "## 标题\n\n第一段\n\n第二段\n\n尾段");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 在可编辑预览中按下退格键或向前删除键：预览未处理时交给编辑区，随后等待排版。
+fn press_edit_key(app: &mut App, key: winit::keyboard::NamedKey) {
+    use winit::keyboard::{Key, NamedKey};
+    let k = Key::Named(key);
+    if !app.markdown_key(&k, false) {
+        match key {
+            NamedKey::Backspace => app.run(Command::Backspace { word: false }),
+            NamedKey::Delete => app.run(Command::Delete { word: false }),
+            _ => panic!("未处理按键 {key:?}"),
+        }
+    }
+    settle(app);
+}
+
+#[test]
+fn backspace_after_inserting_block_leaves_no_extra_empty_blocks() {
+    use winit::keyboard::NamedKey;
+
+    let (mut app, dir) = insert_doc("md-insert-backspace", "前文\n\n测试\n", false);
+
+    // 1. 插入新块后不输入直接退格：立刻回到前文末尾，不残留多余空块。
+    hover_handle(&mut app, Element::Block(0));
+    let below = insert_center(&app, Element::Block(0), InsertSide::Below);
+    app.on_mouse_move(below.0, below.1);
+    super::click(&mut app, below);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+    press_edit_key(&mut app, NamedKey::Backspace);
+    assert_eq!(with_caret(&app), "前文|\n\n测试\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        2
+    );
+
+    // 2. 插入新块后输入文字，再逐字退格删空并退回前文：全过程不多出空块。
+    hover_handle(&mut app, Element::Block(0));
+    let below = insert_center(&app, Element::Block(0), InsertSide::Below);
+    app.on_mouse_move(below.0, below.1);
+    super::click(&mut app, below);
+    settle(&mut app);
+    app.insert_typed_text("测".into());
+    app.insert_typed_text("试".into());
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n测试|\n\n测试\n");
+    press_edit_key(&mut app, NamedKey::Backspace);
+    assert_eq!(with_caret(&app), "前文\n\n测|\n\n测试\n");
+    press_edit_key(&mut app, NamedKey::Backspace);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        3,
+        "删空中间段落后应仍只有一个空段落占位"
+    );
+    press_edit_key(&mut app, NamedKey::Backspace);
+    assert_eq!(with_caret(&app), "前文|\n\n测试\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        2,
+        "继续退格删除空块后不应残留多余空块"
+    );
+
+    // 3. 在首块上方插入新块后直接向前删除，或输入再删空：均不残留空块。
+    hover_handle(&mut app, Element::Block(0));
+    let above = insert_center(&app, Element::Block(0), InsertSide::Above);
+    app.on_mouse_move(above.0, above.1);
+    super::click(&mut app, above);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "|\n前文\n\n测试\n");
+    press_edit_key(&mut app, NamedKey::Delete);
+    assert_eq!(with_caret(&app), "|前文\n\n测试\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        2
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

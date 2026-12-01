@@ -332,3 +332,56 @@ fn typing_on_the_first_blank_of_a_run_starts_a_paragraph() {
     assert_eq!(doc_text(&app), "甲\n\n新\n\n乙\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 回归：在块与块之间回车并键入多段后，连续退格删空这些段时自动收回分隔空行，不残留多余空块，
+/// 撤销一次即可连同分隔空行一起恢复。
+#[test]
+fn backspacing_typed_paragraphs_collapses_their_separator_blank_lines() {
+    use winit::keyboard::{Key, NamedKey};
+
+    let press_backspace = |app: &mut App| {
+        if !app.markdown_key(&Key::Named(NamedKey::Backspace), false) {
+            app.run(Command::Backspace { word: false });
+        }
+        settle(app);
+    };
+
+    let (mut app, dir) = live_doc("md-live-backspace-typed", "前文\n\n测试\n");
+    put_caret(&mut app, "前文", true);
+    assert!(app.markdown_key(&Key::Named(NamedKey::Enter), false));
+    settle(&mut app);
+    app.insert_typed_text("一".into());
+    settle(&mut app);
+    assert!(app.markdown_key(&Key::Named(NamedKey::Enter), false));
+    settle(&mut app);
+    app.insert_typed_text("二".into());
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n一\n\n二|\n\n测试\n");
+
+    // 删空「二」：只留一个空段落占位，不把「测试」往下推；再退格回到「一」末尾且无多余空块。
+    press_backspace(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n一\n\n|\n测试\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        4
+    );
+    // 撤销一次连同收回的空行一起恢复。
+    app.run(Command::Undo);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n一\n\n二|\n\n测试\n");
+
+    // 再次连续删空「二」和「一」，最终回到最初的两段且不留多余空块。
+    press_backspace(&mut app);
+    press_backspace(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n一|\n\n测试\n");
+    press_backspace(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+    press_backspace(&mut app);
+    assert_eq!(with_caret(&app), "前文|\n\n测试\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        2
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

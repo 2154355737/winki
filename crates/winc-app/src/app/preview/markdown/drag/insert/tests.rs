@@ -14,10 +14,19 @@ fn apply_with_caret(text: &str, insert: TextInsert) -> String {
     out
 }
 
-fn insert_block(text: &str, block: usize, side: InsertSide) -> String {
+fn insert_block_live(text: &str, block: usize, side: InsertSide) -> String {
+    insert_block_mode(text, block, side, true)
+}
+
+fn insert_block_split(text: &str, block: usize, side: InsertSide) -> String {
+    insert_block_mode(text, block, side, false)
+}
+
+fn insert_block_mode(text: &str, block: usize, side: InsertSide, live: bool) -> String {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let parsed = parse(text);
-    let plan = plan_block_insert(text, &parsed.ranges, block, side, eol).expect("应生成插入方案");
+    let plan =
+        plan_block_insert(text, &parsed.ranges, block, side, eol, live).expect("应生成插入方案");
     apply_with_caret(text, plan)
 }
 
@@ -30,59 +39,89 @@ fn insert_item(text: &str, item: usize, side: InsertSide) -> String {
 
 #[test]
 fn inserts_empty_block_above_first_and_middle_blocks() {
-    assert_eq!(insert_block("甲\n", 0, InsertSide::Above), "|\n\n甲\n");
+    // 可编辑预览：只插入一个空段落行，输入时再由 `insert_typed_text` 补齐与下一块的分隔空行。
+    assert_eq!(insert_block_live("甲\n", 0, InsertSide::Above), "|\n甲\n");
     assert_eq!(
-        insert_block("甲\n\n乙\n", 1, InsertSide::Above),
-        "甲\n\n|\n\n乙\n"
+        insert_block_live("甲\n\n乙\n", 1, InsertSide::Above),
+        "甲\n\n|\n乙\n"
     );
-    // 相邻块之间原本没有空行时补齐空行，保证新块独立。
+    // 相邻块之间原本没有空行时补齐与上一块的分隔空行。
     assert_eq!(
-        insert_block("# 标题\n乙\n", 1, InsertSide::Above),
-        "# 标题\n\n|\n\n乙\n"
+        insert_block_live("# 标题\n乙\n", 1, InsertSide::Above),
+        "# 标题\n\n|\n乙\n"
     );
     // front matter 之后的块上方可插入，不破坏文首的 front matter。
     assert_eq!(
-        insert_block("---\ntitle: a\n---\n\n乙\n", 1, InsertSide::Above),
-        "---\ntitle: a\n---\n\n|\n\n乙\n"
+        insert_block_live("---\ntitle: a\n---\n\n乙\n", 1, InsertSide::Above),
+        "---\ntitle: a\n---\n\n|\n乙\n"
+    );
+    // 分栏模式（左侧源码编辑区）：直接留出两侧分隔空行。
+    assert_eq!(
+        insert_block_split("甲\n", 0, InsertSide::Above),
+        "|\n\n甲\n"
+    );
+    assert_eq!(
+        insert_block_split("甲\n\n乙\n", 1, InsertSide::Above),
+        "甲\n\n|\n\n乙\n"
+    );
+    assert_eq!(
+        insert_block_split("# 标题\n乙\n", 1, InsertSide::Above),
+        "# 标题\n\n|\n\n乙\n"
     );
 }
 
 #[test]
 fn inserts_empty_block_below_blocks_and_at_eof() {
     assert_eq!(
-        insert_block("甲\n\n乙\n", 0, InsertSide::Below),
+        insert_block_live("甲\n\n乙\n", 0, InsertSide::Below),
+        "甲\n\n|\n乙\n"
+    );
+    assert_eq!(
+        insert_block_live("# 标题\n乙\n", 0, InsertSide::Below),
+        "# 标题\n\n|\n乙\n"
+    );
+    // 文末最后一块下方只保留一个空段落位置，不多出尾随空行。
+    assert_eq!(insert_block_live("甲\n", 0, InsertSide::Below), "甲\n\n|");
+    assert_eq!(insert_block_live("甲", 0, InsertSide::Below), "甲\n\n|");
+    // 文末已有多个空行时保留原有尾随空行。
+    assert_eq!(
+        insert_block_live("甲\n\n\n", 0, InsertSide::Below),
+        "甲\n\n|\n\n"
+    );
+    // 代码块下方也能正确插入。
+    assert_eq!(
+        insert_block_live("```rust\nfn main() {}\n```\n\n乙\n", 0, InsertSide::Below),
+        "```rust\nfn main() {}\n```\n\n|\n乙\n"
+    );
+    // 分栏模式：直接留出两侧分隔空行。
+    assert_eq!(
+        insert_block_split("甲\n\n乙\n", 0, InsertSide::Below),
         "甲\n\n|\n\n乙\n"
     );
     assert_eq!(
-        insert_block("# 标题\n乙\n", 0, InsertSide::Below),
-        "# 标题\n\n|\n\n乙\n"
-    );
-    // 文末最后一块下方只保留一个空段落位置，不多出尾随空行。
-    assert_eq!(insert_block("甲\n", 0, InsertSide::Below), "甲\n\n|");
-    assert_eq!(insert_block("甲", 0, InsertSide::Below), "甲\n\n|");
-    // 文末已有多个空行时保留原有尾随空行。
-    assert_eq!(
-        insert_block("甲\n\n\n", 0, InsertSide::Below),
+        insert_block_split("甲\n\n\n", 0, InsertSide::Below),
         "甲\n\n|\n\n\n"
-    );
-    // 代码块和表格下方也能正确插入。
-    assert_eq!(
-        insert_block("```rust\nfn main() {}\n```\n\n乙\n", 0, InsertSide::Below),
-        "```rust\nfn main() {}\n```\n\n|\n\n乙\n"
     );
 }
 
 #[test]
 fn preserves_crlf_line_endings_when_inserting_blocks() {
     assert_eq!(
-        insert_block("甲\r\n\r\n乙\r\n", 1, InsertSide::Above),
-        "甲\r\n\r\n|\r\n\r\n乙\r\n"
+        insert_block_live("甲\r\n\r\n乙\r\n", 1, InsertSide::Above),
+        "甲\r\n\r\n|\r\n乙\r\n"
     );
     assert_eq!(
-        insert_block("甲\r\n\r\n乙\r\n", 0, InsertSide::Below),
+        insert_block_live("甲\r\n\r\n乙\r\n", 0, InsertSide::Below),
+        "甲\r\n\r\n|\r\n乙\r\n"
+    );
+    assert_eq!(
+        insert_block_live("甲\r\n", 0, InsertSide::Below),
+        "甲\r\n\r\n|"
+    );
+    assert_eq!(
+        insert_block_split("甲\r\n\r\n乙\r\n", 1, InsertSide::Above),
         "甲\r\n\r\n|\r\n\r\n乙\r\n"
     );
-    assert_eq!(insert_block("甲\r\n", 0, InsertSide::Below), "甲\r\n\r\n|");
 }
 
 #[test]

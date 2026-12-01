@@ -762,6 +762,15 @@ impl App {
         // Vim 的插入模式记录执行的输入，供次数与点重复重放。
         let input = self.vim_input(&command);
         let history = matches!(command, Command::Undo | Command::Redo);
+        let collapse = matches!(
+            command,
+            Command::Backspace { .. }
+                | Command::Delete { .. }
+                | Command::DeleteToLineStart
+                | Command::DeleteToLineEnd
+        )
+        .then(|| self.live_collapsible_line())
+        .flatten();
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
@@ -770,6 +779,9 @@ impl App {
         // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
         if doc.revision != revision {
             self.end_stale_text_drag();
+            if let Some(line) = collapse {
+                self.live_collapse_emptied_gap(line);
+            }
         }
         if let Some(input) = input {
             self.vim_typed(input);

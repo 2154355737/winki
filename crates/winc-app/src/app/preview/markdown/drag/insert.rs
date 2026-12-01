@@ -32,8 +32,6 @@ pub(super) struct TextInsert {
     pub(super) text: String,
     /// 改动后光标应落到的字节偏移。
     pub(super) caret: usize,
-    /// 紧随新空段落之后的分隔空行字节偏移；尚未输入前由排版隐藏，避免多显示一行空段落。
-    pub(super) hidden_sep: Option<usize>,
 }
 
 impl App {
@@ -78,7 +76,6 @@ impl App {
         };
         doc.apply(transaction);
         doc.goal_cell = None;
-        let (doc_id, revision) = (doc.id, doc.revision);
         if doc.text().line_count() != lines {
             self.relayout();
         }
@@ -86,7 +83,6 @@ impl App {
         let md = &mut self.preview.markdown;
         md.drag.clear_hover();
         md.drag.dismissed_at = Some(mouse);
-        md.inserted_slot = planned.hidden_sep.map(|sep| (doc_id, revision, sep));
         md.selection = None;
         md.goal = None;
         md.line_end = None;
@@ -112,8 +108,9 @@ impl App {
             return None;
         }
         let eol = doc.line_ending.as_str();
+        let live = self.markdown_live();
         match element {
-            Element::Block(block) => plan_block_insert(rope, &laid.ranges, block, side, eol),
+            Element::Block(block) => plan_block_insert(rope, &laid.ranges, block, side, eol, live),
             Element::Item { block, item } => {
                 let range = laid.ranges.get(block)?;
                 let len = rope.len_bytes();
@@ -129,28 +126,31 @@ impl App {
 
 /// 计算在第 `block` 个顶层块上方或下方插入空段落的原文改动。
 ///
-/// 新空行与前后块均以空行相隔，随后输入的文字、标题、列表或围栏块都会成为独立的块，
-/// 不会与相邻块合并。文末最后一块下方不留多余的尾随空行。
+/// 可编辑预览（`live` 为真）只插入一个空段落行：输入文字时由 [`App::insert_typed_text`]
+/// 自动补齐与下一块之间的分隔空行，立即退格或向前删除时不会残留空块；分栏模式（`live` 为假）
+/// 直接在原文中留出两侧分隔空行，在左侧源码编辑区输入时不会与相邻块合并。文末最后一块下方不留
+/// 多余的尾随空行。
 pub(super) fn plan_block_insert<S: Source + ?Sized>(
     source: &S,
     ranges: &[Range<usize>],
     block: usize,
     side: InsertSide,
     eol: &str,
+    live: bool,
 ) -> Option<TextInsert> {
     let len = source.len_bytes();
     let range = ranges.get(block).filter(|range| !range.is_empty())?;
     let start = line_start(source, range.start.min(len));
+    let tail_breaks = if live { 1 } else { 2 };
     match side {
         InsertSide::Above => {
             let lead = eol.repeat(missing_breaks(source, start));
-            let text = format!("{lead}{eol}{eol}");
+            let text = format!("{lead}{}", eol.repeat(tail_breaks));
             let caret = start + lead.len();
             Some(TextInsert {
                 range: start..start,
                 text,
                 caret,
-                hidden_sep: Some(caret + eol.len()),
             })
         }
         InsertSide::Below => {
@@ -175,13 +175,12 @@ pub(super) fn plan_block_insert<S: Source + ?Sized>(
             }
             if has_following {
                 let extra = 2usize.saturating_sub(breaks);
-                let text = eol.repeat(2 + extra);
+                let text = eol.repeat(tail_breaks + extra);
                 let caret = body_end_at + eol.len() * 2;
                 Some(TextInsert {
                     range: body_end_at..body_end_at,
                     text,
                     caret,
-                    hidden_sep: Some(caret + eol.len()),
                 })
             } else if breaks == 0 {
                 let text = eol.repeat(2);
@@ -190,7 +189,6 @@ pub(super) fn plan_block_insert<S: Source + ?Sized>(
                     range: len..len,
                     text,
                     caret,
-                    hidden_sep: None,
                 })
             } else if breaks == 1 {
                 let text = eol.to_owned();
@@ -199,16 +197,14 @@ pub(super) fn plan_block_insert<S: Source + ?Sized>(
                     range: len..len,
                     text,
                     caret,
-                    hidden_sep: None,
                 })
             } else {
-                let text = eol.repeat(2);
+                let text = eol.repeat(tail_breaks);
                 let caret = body_end_at + eol.len() * 2;
                 Some(TextInsert {
                     range: body_end_at..body_end_at,
                     text,
                     caret,
-                    hidden_sep: Some(caret + eol.len()),
                 })
             }
         }
@@ -265,7 +261,6 @@ pub(super) fn plan_list_item_insert(
                 range: base + edit_start..base + edit_end,
                 text,
                 caret,
-                hidden_sep: None,
             })
         } else {
             let text = format!("{new_line}{sep}");
@@ -274,7 +269,6 @@ pub(super) fn plan_list_item_insert(
                 range: base + edit_start..base + edit_start,
                 text,
                 caret,
-                hidden_sep: None,
             })
         }
     } else {
@@ -287,7 +281,6 @@ pub(super) fn plan_list_item_insert(
             range: base + at..base + at,
             text,
             caret,
-            hidden_sep: None,
         })
     }
 }

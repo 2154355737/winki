@@ -481,16 +481,7 @@ pub(crate) fn lay_out(
     let raw = live_raw(app, parsed, live);
     let sections = parsed.sections();
     let folded = (app.editor.active()).and_then(|d| app.preview.markdown.folds.get(&d.id));
-    let mut hidden = hidden_blocks(&sections, folded, live.map(|l| l.block));
-    if let Some((doc_id, rev, sep)) = app.preview.markdown.inserted_slot
-        && (app.editor.active()).is_some_and(|d| d.id == doc_id && d.revision == rev)
-    {
-        for (i, range) in parsed.ranges.iter().enumerate() {
-            if range.start == sep && range.is_empty() {
-                hidden[i] = true;
-            }
-        }
-    }
+    let hidden = hidden_blocks(&sections, folded, live.map(|l| l.block));
     let near = near.filter(|_| parsed.blocks.len() > SHED_BLOCKS);
     let (blocks, tops, starts, chars, y, stale, wanted) = with_cx(app, frame, key, |cx, env| {
         let mut blocks = Vec::with_capacity(parsed.blocks.len());

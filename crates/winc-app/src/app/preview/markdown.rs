@@ -293,11 +293,6 @@ pub(crate) struct MarkdownPreview {
     ///
     /// 输入文字引起的重排不滑动，内容直接到位。
     pub slide: bool,
-    /// 刚通过插入块按钮插入空段落时，紧随其后用于与下一块分隔的空行（文档、版本号、字节偏移）。
-    ///
-    /// 该空行保证随后输入的文字独立成块，但文档尚未继续修改前隐藏其占位，避免屏幕上多显示
-    /// 一行空段落并在输入首个字时跳动；文档版本一旦变化即失效。
-    pub(crate) inserted_slot: Option<(DocumentId, u64, usize)>,
     /// 可编辑的预览中上一帧的文档、光标位置和文档版本号：发生变化表示正在编辑，见
     /// [`App::live_editing`]。
     followed: Option<(DocumentId, usize, u64)>,
@@ -461,7 +456,6 @@ impl Default for MarkdownPreview {
             goal: None,
             line_end: None,
             slide: false,
-            inserted_slot: None,
             followed: None,
             editing: None,
             align: None,
