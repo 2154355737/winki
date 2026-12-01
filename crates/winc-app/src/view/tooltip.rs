@@ -179,7 +179,7 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
         // Markdown 预览中的链接：提示地址，脚注的编号提示脚注的内容；可编辑的预览中另起一行
         // 说明怎样打开。
         Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i) if !app.markdown_link_is_control(i) => {
-            let (rect, url) = app.hits.markdown_links.get(i)?;
+            let (rect, url, _) = app.hits.markdown_links.get(i)?;
             let note = (url.strip_prefix("#fn-"))
                 .and_then(|n| app.preview.markdown.parsed.as_ref()?.footnote_text(n));
             let text = match note {
@@ -336,6 +336,15 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
             let tip = t!("menu-log-show-in-log");
             let label = crate::layout::with_key(tip, Some(Action::GitShowLog));
             Some((commit_hit(target)?, label))
+        }
+        Hover::Log(target @ crate::app::git::log::LogTarget::DetailsToggle) => {
+            let rect = app.hits.log.iter().find(|(_, t)| *t == target)?.0;
+            let label = if app.state.log_details.unwrap_or(true) {
+                t!("git-log-hide-details")
+            } else {
+                t!("git-log-show-details")
+            };
+            Some((rect, label.to_owned()))
         }
         _ => None,
     }

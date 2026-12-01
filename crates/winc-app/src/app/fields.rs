@@ -68,6 +68,7 @@ impl App {
                 Focus::GlobalQuery | Focus::GlobalInclude | Focus::GlobalExclude => {
                     self.global_changed(false);
                 }
+                Focus::SearchDialog | Focus::SearchMask => self.search_dialog_changed(false),
                 Focus::Picker => self.picker_refresh(),
                 Focus::Setting => self.settings_live_font(),
                 Focus::LogFilter => self.log_filter_changed(),

@@ -4,6 +4,7 @@ use super::*;
 
 use std::borrow::Cow;
 
+use winc_config::AutoPair;
 use winc_i18n::t;
 
 mod about;
@@ -83,6 +84,8 @@ pub enum Setting {
     DetectLanguageOnPaste,
     /// 拖动选中的文字来移动或复制（`editor.dragAndDrop`）。
     DragAndDrop,
+    /// 某组括号或引号的自动配对开关。
+    AutoPair(AutoPair),
     /// 粘滞滚动：滚动时在编辑区顶部钉住当前所在的函数、类和标题。
     StickyScroll,
     /// 编辑区光标的形状（`editor.cursorStyle`）。
@@ -126,6 +129,12 @@ pub enum Setting {
     DiffCollapse,
     /// 何时显示空格和制表符。
     RenderWhitespace,
+    /// 竖向括号对引导线（`editor.bracketPairGuides`）。
+    BracketGuides,
+    /// 横向括号对引导线（`editor.bracketPairGuidesHorizontal`）。
+    BracketGuidesHorizontal,
+    /// 用激活色高亮光标所在的括号对（`editor.highlightActiveBracketPair`）。
+    HighlightActiveBracketPair,
     /// 显示状态栏。
     StatusBar,
     /// 编辑器的标签按文件名加宽，不截短文件名。
@@ -389,6 +398,7 @@ impl Setting {
             S::DefaultLanguage => "editor.defaultLanguage",
             S::DetectLanguageOnPaste => "editor.detectLanguageOnPaste",
             S::DragAndDrop => "editor.dragAndDrop",
+            S::AutoPair(pair) => pair.key(),
             S::StickyScroll => "editor.stickyScroll",
             S::CursorStyle => "editor.cursorStyle",
             S::CursorBlinking => "editor.cursorBlinking",
@@ -405,6 +415,9 @@ impl Setting {
             S::DiffInline => "editor.diffInline",
             S::DiffCollapse => "editor.diffCollapseUnchanged",
             S::RenderWhitespace => "editor.renderWhitespace",
+            S::BracketGuides => "editor.bracketPairGuides",
+            S::BracketGuidesHorizontal => "editor.bracketPairGuidesHorizontal",
+            S::HighlightActiveBracketPair => "editor.highlightActiveBracketPair",
             S::StatusBar => "editor.statusBar",
             S::FullTabNames => "editor.fullTabNames",
             S::RestoreWindow => "editor.restoreWindow",
@@ -528,6 +541,7 @@ impl Setting {
             Setting::DefaultLanguage => t!("settings-default-language"),
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
+            Setting::AutoPair(pair) => auto_pair_label(pair),
             Setting::DropFolder => t!("settings-drop-folder"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
@@ -548,6 +562,9 @@ impl Setting {
             Setting::DiffInline => t!("settings-diff-inline"),
             Setting::DiffCollapse => t!("settings-diff-collapse"),
             Setting::RenderWhitespace => t!("settings-render-whitespace"),
+            Setting::BracketGuides => t!("settings-bracket-guides"),
+            Setting::BracketGuidesHorizontal => t!("settings-bracket-guides-horizontal"),
+            Setting::HighlightActiveBracketPair => t!("settings-highlight-active-bracket-pair"),
             Setting::EditorRulers => t!("settings-editor-rulers"),
             Setting::StatusBar => t!("settings-status-bar"),
             Setting::FullTabNames => t!("settings-full-tab-names"),
@@ -701,6 +718,11 @@ impl Setting {
             Setting::DiffInline => Some(t!("settings-diff-inline-desc")),
             Setting::DiffCollapse => Some(t!("settings-diff-collapse-desc")),
             Setting::RenderWhitespace => Some(t!("settings-render-whitespace-desc")),
+            Setting::BracketGuides => Some(t!("settings-bracket-guides-desc")),
+            Setting::BracketGuidesHorizontal => Some(t!("settings-bracket-guides-horizontal-desc")),
+            Setting::HighlightActiveBracketPair => {
+                Some(t!("settings-highlight-active-bracket-pair-desc"))
+            }
             Setting::EditorRulers => Some(t!("settings-editor-rulers-desc")),
             Setting::StatusBar => Some(t!("settings-status-bar-desc")),
             Setting::FullTabNames => Some(t!("settings-full-tab-names-desc")),
@@ -813,6 +835,7 @@ impl Setting {
             | Setting::NewFileOnStartup
             | Setting::DetectLanguageOnPaste
             | Setting::DragAndDrop
+            | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::AutoReveal
             | Setting::PreviewOnClick
@@ -826,6 +849,7 @@ impl Setting {
             | Setting::Minimap
             | Setting::UnsavedChanges
             | Setting::RenderLineEndings
+            | Setting::HighlightActiveBracketPair
             | Setting::CursorBlinking
             | Setting::EditorLigatures
             | Setting::ItalicComments
@@ -893,6 +917,8 @@ impl Setting {
             | Setting::DefaultLanguage
             | Setting::Zoom
             | Setting::RenderWhitespace
+            | Setting::BracketGuides
+            | Setting::BracketGuidesHorizontal
             | Setting::VimClipboard
             | Setting::VimKey(_)
             | Setting::TerminalPosition

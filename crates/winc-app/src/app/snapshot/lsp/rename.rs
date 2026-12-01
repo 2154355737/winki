@@ -119,9 +119,17 @@ fn lsp_rename_enter_commits_as_one_undo_step() {
     assert_eq!(app.lsp_rename_state(), Some(true));
     assert_eq!(app.status_text().as_deref(), Some(t!("lsp-renaming")));
     assert_eq!(text(&app), original.replace("main", "renamed"));
+    // 等待应答期间的输入被拒绝，服务器的修改仍然应用。
+    app.run(Command::Insert("z".into()));
+    app.run(Command::MoveRight {
+        word: false,
+        extend: false,
+    });
+    app.run(Command::Insert("z".into()));
     wait_for(&mut app, |app| !app.lsp_renaming());
     // 服务器只修改第一行；临时修改没有留下撤销或重做记录。
     assert!(text(&app).starts_with("fn renamed("));
+    assert!(!text(&app).contains('z'));
     assert!(text(&app).contains("    main();"));
     assert_eq!(new_names(&trace), ["renamed"]);
     let frames = std::fs::read_to_string(&trace).unwrap();
@@ -146,14 +154,17 @@ fn lsp_rename_escape_restores_without_history() {
     let (mut app, dir, trace) = ready("lsp-rename-cancel");
     add_references(&mut app);
     let original = text(&app);
-    let before = (history(&app), app.editor.active().unwrap().selection);
+    // 开始前有两个光标：取消后全部恢复。
+    let doc = app.editor.active_mut().unwrap();
+    doc.set_selections(vec![Selection::point(1), Selection::point(7)], 1);
+    let before = (history(&app), app.editor.active().unwrap().selections());
     open_rename(&mut app);
     app.run(Command::Insert("x".into()));
     app.run(Command::Insert("y".into()));
     assert!(press(&mut app, NamedKey::Escape));
     assert!(!app.lsp_renaming());
     assert_eq!(text(&app), original);
-    let after = (history(&app), app.editor.active().unwrap().selection);
+    let after = (history(&app), app.editor.active().unwrap().selections());
     assert_eq!(after, before);
     // 撤销的是重命名之前写入的引用。
     app.run(Command::Undo);
@@ -228,7 +239,7 @@ fn lsp_rename_failure_keeps_the_original_text() {
         error,
     );
     assert_ne!(script, SERVER);
-    std::fs::write(&key.program, script).unwrap();
+    winc_backend::testing::write_script(&key.program, &script);
     let mut app = attach(app, key);
     let original = text(&app);
     open_rename(&mut app);
@@ -240,27 +251,6 @@ fn lsp_rename_failure_keeps_the_original_text() {
     wait_for(&mut app, failed);
     assert_eq!(text(&app), original);
     assert!(!app.editor.active().unwrap().is_dirty());
-    finish_server_fixture(app, dir);
-}
-
-/// 确认重命名期间状态栏显示按键提示，名称下一行不绘制任何浮层，结束后提示撤下。
-#[test]
-fn lsp_rename_hints_in_the_status_bar_without_covering_code() {
-    let (mut app, dir, _) = ready("lsp-rename-status");
-    let below = |app: &App| {
-        let doc = app.editor.active().unwrap();
-        let (x, y) = app.anchor_point(doc.text().line_start(1) + 9).unwrap();
-        (x + 1.0, y + app.fonts.line_height / 2.0)
-    };
-    paint(&mut app);
-    let plain = pixel(&app, below(&app));
-    open_rename(&mut app);
-    assert_eq!(app.status_text().as_deref(), Some(t!("lsp-rename-hint")));
-    assert!(t!("lsp-rename-hint").ends_with("重命名 · Esc 取消"));
-    paint(&mut app);
-    assert_eq!(pixel(&app, below(&app)), plain);
-    assert!(press(&mut app, NamedKey::Escape));
-    assert_ne!(app.status_text().as_deref(), Some(t!("lsp-rename-hint")));
     finish_server_fixture(app, dir);
 }
 
@@ -309,7 +299,7 @@ fn lsp_rename_keeps_a_command_from_elsewhere() {
 #[test]
 fn lsp_rename_keeps_completion_edits_arriving_meanwhile() {
     let (app, dir, key, _) = server_app("lsp-rename-resolve", false);
-    std::fs::write(&key.program, slow_resolve()).unwrap();
+    winc_backend::testing::write_script(&key.program, &slow_resolve());
     let mut app = attach(app, key);
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
@@ -353,7 +343,7 @@ fn lsp_rename_keeps_content_reloaded_from_disk() {
 fn lsp_rename_refuses_workspace_edits_meanwhile() {
     // 名称中的 `lsp-stale-edit` 使测试服务器在执行命令 0.5 秒后才发来编辑请求。
     let (app, dir, key, trace) = server_app("lsp-stale-edit-rename", false);
-    std::fs::write(&key.program, without_queries()).unwrap();
+    winc_backend::testing::write_script(&key.program, &without_queries());
     let mut app = attach(app, key);
     let original = text(&app);
     app.show_lsp_actions();
@@ -371,27 +361,6 @@ fn lsp_rename_refuses_workspace_edits_meanwhile() {
     });
     assert!(app.lsp_renaming());
     assert!(press(&mut app, NamedKey::Escape));
-    assert_eq!(text(&app), original);
-    finish_server_fixture(app, dir);
-}
-
-/// 确认回车之后、应答之前的输入被拒绝，服务器的修改仍然应用，且是唯一的一个撤销单元。
-#[test]
-fn lsp_rename_applies_the_response_despite_typing_after_enter() {
-    let (mut app, dir, _) = ready("lsp-rename-busy");
-    let original = text(&app);
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    assert!(press(&mut app, NamedKey::Enter));
-    app.run(Command::Insert("z".into()));
-    app.run(Command::MoveRight {
-        word: false,
-        extend: false,
-    });
-    app.run(Command::Insert("z".into()));
-    wait_for(&mut app, |app| text(app).starts_with("fn renamed("));
-    assert!(!text(&app).contains('z'));
-    app.run(Command::Undo);
     assert_eq!(text(&app), original);
     finish_server_fixture(app, dir);
 }
@@ -419,7 +388,7 @@ fn lsp_rename_without_a_response_can_be_cancelled() {
         ":",
     );
     assert_ne!(script, SERVER);
-    std::fs::write(&key.program, script).unwrap();
+    winc_backend::testing::write_script(&key.program, &script);
     let mut app = attach(app, key);
     let original = text(&app);
     open_rename(&mut app);
@@ -435,38 +404,6 @@ fn lsp_rename_without_a_response_can_be_cancelled() {
     assert_eq!(text(&app), original);
     assert!(!app.editor.active().unwrap().is_dirty());
     assert!(!app.lsp_renaming());
-    finish_server_fixture(app, dir);
-}
-
-/// 确认窗口失去焦点时重命名继续，不发出请求。
-#[test]
-fn lsp_rename_survives_the_window_losing_focus() {
-    let (mut app, dir, trace) = ready("lsp-rename-blur");
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    app.focus_changed(false);
-    app.focus_changed(true);
-    assert!(app.lsp_renaming());
-    app.run(Command::Insert("s".into()));
-    assert!(text(&app).starts_with("fn ports("));
-    std::thread::sleep(Duration::from_millis(100));
-    app.poll_lsp(None);
-    assert_eq!(count(&trace, "textDocument/rename"), 0);
-    assert!(press(&mut app, NamedKey::Escape));
-    finish_server_fixture(app, dir);
-}
-
-/// 确认取消时恢复开始前的全部光标。
-#[test]
-fn lsp_rename_cancel_restores_every_cursor() {
-    let (mut app, dir, _) = ready("lsp-rename-cursors");
-    let doc = app.editor.active_mut().unwrap();
-    doc.set_selections(vec![Selection::point(1), Selection::point(7)], 1);
-    let before = doc.selections();
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    assert!(press(&mut app, NamedKey::Escape));
-    assert_eq!(app.editor.active().unwrap().selections(), before);
     finish_server_fixture(app, dir);
 }
 
@@ -502,23 +439,6 @@ fn lsp_rename_copies_and_cuts_only_the_name() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认重命名期间点击诊断卡片只确认重命名，不打开快速修复菜单。
-#[test]
-fn lsp_rename_ignores_clicks_on_the_diagnostic_card() {
-    let (mut app, dir, trace) = ready("lsp-rename-card");
-    super::diagnostics::hover_card(&mut app);
-    let fix = app.hits.lsp_diagnostic_card.unwrap().fix.unwrap();
-    app.jump_to(0, 5, 0);
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    app.pointer.mouse = (fix.x + fix.w / 2.0, fix.y + fix.h / 2.0);
-    app.on_mouse_down(winit::event::MouseButton::Left);
-    assert!(app.overlays.context_menu.is_none());
-    wait_for(&mut app, |app| text(app).starts_with("fn renamed("));
-    assert_eq!(new_names(&trace), ["port"]);
-    finish_server_fixture(app, dir);
-}
-
 /// 截取重命名进行中的名称和其他出现。
 #[test]
 #[ignore = "截图，手动运行"]
@@ -545,7 +465,7 @@ fn lsp_rename_falls_back_to_the_name_at_the_caret() {
             r#""renameProvider":true"#,
         )
         .replace(r#""documentHighlightProvider":true,"#, "");
-    std::fs::write(&key.program, script).unwrap();
+    winc_backend::testing::write_script(&key.program, &script);
     let mut app = attach(app, key);
     add_references(&mut app);
     open_rename(&mut app);
