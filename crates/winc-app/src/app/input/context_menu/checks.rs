@@ -181,6 +181,14 @@ impl App {
                 winc_config::RenderWhitespace::ALL.get(i)
                     == Some(&self.config.render_whitespace.unwrap_or_default())
             }
+            MenuCommand::BracketGuides(setting, i) => {
+                let current = match setting {
+                    Setting::BracketGuides => self.bracket_pair_guides(),
+                    Setting::BracketGuidesHorizontal => self.bracket_pair_guides_horizontal(),
+                    _ => return Some(false),
+                };
+                winc_config::BracketGuides::ALL.get(i) == Some(&current)
+            }
             MenuCommand::VimClipboard(i) => {
                 winc_config::VimClipboard::ALL.get(i)
                     == Some(&self.config.vim_clipboard.unwrap_or_default())

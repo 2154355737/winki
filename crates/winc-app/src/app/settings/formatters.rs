@@ -65,15 +65,6 @@ impl ToolPlans {
     }
 }
 
-#[cfg(test)]
-impl ToolPlans {
-    /// 标记为有一次计算正在后台进行，使缺少的选择暂不交给后台（测试用：模拟结果尚未送回）。
-    #[cfg_attr(not(unix), allow(dead_code))] // 只有 Unix 上的格式化测试用到
-    pub(in crate::app) fn hold(&mut self) {
-        self.running = true;
-    }
-}
-
 /// 后台为格式化页的一行算出的工具选择。
 #[derive(Debug, Clone)]
 struct Chosen {
@@ -482,6 +473,8 @@ impl App {
             // 右边对齐控件：不长于控件时与控件同宽，字体名更长时向左展开。
             Setting::Language
             | Setting::RenderWhitespace
+            | Setting::BracketGuides
+            | Setting::BracketGuidesHorizontal
             | Setting::VimClipboard
             | Setting::VimKey(_)
             | Setting::GitOpenWorktree
@@ -511,6 +504,9 @@ impl App {
                 let target = match setting {
                     Setting::Language => MenuTarget::Locale,
                     Setting::RenderWhitespace => MenuTarget::Whitespace,
+                    Setting::BracketGuides | Setting::BracketGuidesHorizontal => {
+                        MenuTarget::BracketGuides(setting)
+                    }
                     Setting::VimClipboard => MenuTarget::VimClipboard,
                     Setting::VimKey(c) => MenuTarget::VimKey(c),
                     Setting::GitOpenWorktree => MenuTarget::OpenWorktree,

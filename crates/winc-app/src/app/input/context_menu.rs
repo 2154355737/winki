@@ -122,6 +122,8 @@ pub enum MenuCommand {
     OpenGroup(usize),
     /// 最近列表第几项这一组中的第几个目录（0 为打开的目录）：单独打开它。
     GroupFolder(usize, usize),
+    /// 用系统为该类文件设置的默认应用打开；目录在系统文件管理器中打开。
+    OpenWithDefaultApp,
     /// 在系统文件管理器中显示。
     Reveal,
     OpenInTerminal,
@@ -293,6 +295,9 @@ pub enum MenuCommand {
     /// 设置中「空白符」菜单的一项，参数为
     /// [`RenderWhitespace::ALL`](winc_config::RenderWhitespace::ALL) 中的序号（从 0 起）。
     Whitespace(usize),
+    /// 括号对引导线的设置项，以及 [`BracketGuides::ALL`](winc_config::BracketGuides::ALL) 中的
+    /// 序号（从 0 起）。
+    BracketGuides(Setting, usize),
     /// 设置中「Vim 剪贴板」菜单的一项，参数为
     /// [`VimClipboard::ALL`](winc_config::VimClipboard::ALL) 中的序号（从 0 起）。
     VimClipboard(usize),
@@ -676,6 +681,7 @@ impl MenuCommand {
             MenuCommand::SaveProject => t!("menu-save-project"),
             MenuCommand::OpenGroup(_) => t!("menu-open-group"),
             MenuCommand::GroupFolder(..) => "",
+            MenuCommand::OpenWithDefaultApp => t!("common-open-with-default-app"),
             MenuCommand::Reveal | MenuCommand::LocationReveal => crate::system::reveal_label(),
             MenuCommand::OpenInNewWindow => t!("menu-open-in-new-window"),
             MenuCommand::OpenInTerminal => t!("menu-open-in-terminal"),
@@ -902,6 +908,9 @@ impl MenuCommand {
             MenuCommand::Language(i) | MenuCommand::SkipOnSave(i) => {
                 winc_syntax::languages().get(i).map_or("", |l| l.name)
             }
+            MenuCommand::BracketGuides(_, i) => winc_config::BracketGuides::ALL
+                .get(i)
+                .map_or("", |&choice| crate::layout::bracket_guides_label(choice)),
             MenuCommand::Whitespace(i) => winc_config::RenderWhitespace::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::whitespace_label(choice)),
@@ -1192,6 +1201,8 @@ pub enum MenuTarget {
     NamedTheme(bool),
     /// 设置的编辑器页中的「空白符」。
     Whitespace,
+    /// 设置中的括号对引导线，`Setting::BracketGuides` 为竖向、`BracketGuidesHorizontal` 为横向。
+    BracketGuides(Setting),
     /// 设置的编辑器页中的「Vim 剪贴板」。
     VimClipboard,
     /// 设置的编辑器页中「快捷键冲突」的一行：`Ctrl` 与这个字符的组合。
