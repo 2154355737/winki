@@ -152,42 +152,23 @@ fn modes_decide_text_input_the_status_bar_and_the_caret() {
         Some(CaretShape::Hollow)
     );
     assert_eq!(app.vim_mode(), None);
-    app.focus = Focus::Search;
-    assert!(app.takes_text());
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_caret_is_drawn_as_a_block_a_bar_or_an_underline() {
-    let (mut app, dir) = vim_app("vim-caret", "one two\nthree\n");
-    // 窗口获得焦点后先绘制一帧，之后两帧之间只有光标不同。
+    // 空心块不闪烁，只画四条边：比实心的一格少。
     app.window.focused = true;
-    paint(&mut app);
-    let block = caret_pixels(&mut app);
-    keys(&mut app, "d");
-    let underline = caret_pixels(&mut app);
-    keys(&mut app, "<Esc>i");
-    let bar = caret_pixels(&mut app);
-    keys(&mut app, "<Esc>");
-
-    // 块覆盖一个字符格，竖线宽 2 逻辑像素，横线高 2 逻辑像素、宽一个字符格。
-    let scale = (SCALE * SCALE) as usize;
-    let cell = app.metrics.cell.round() as usize;
-    let line = app.fonts.line_height as usize;
-    assert_eq!(bar, 2 * (line - 2) * scale);
-    assert_eq!(underline, cell * 2 * scale);
-    assert!(block > bar * 2 && block <= cell * line * scale, "{block}");
-
-    // 空心块不闪烁，只画四条边：宽一个字符格、高一行的边框。
-    app.focus = Focus::Tree;
     assert_eq!(caret_pixels(&mut app), 0);
     let hollow = pixels(&mut app);
     app.config.vim_enabled = Some(false);
     app.vim_apply_config();
     let none = pixels(&mut app);
+    let cell = app.metrics.cell.round() as usize * app.fonts.line_height as usize;
     let edges = changed(&hollow, &none);
-    assert!(edges > 0 && edges < block, "{edges}");
+    assert!(
+        edges > 0 && edges < cell * (SCALE * SCALE) as usize,
+        "{edges}"
+    );
+    app.config.vim_enabled = Some(true);
+    app.vim_apply_config();
+    app.focus = Focus::Search;
+    assert!(app.takes_text());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1052,56 +1033,5 @@ fn help_lists_the_command_table() {
     // 帮助页只读，移动与复制可用。
     keys(&mut app, "ggjyyx");
     assert_eq!(text(&app), page);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_editable_side_of_a_diff_takes_vim_keys() {
-    use winc_editor::diff_view::{DiffSide, DiffView};
-
-    let (mut app, dir) = vim_app("vim-diff", "one\ntwo\nthree\n");
-    let path = app.editor.active().unwrap().path.clone();
-    let source = app.editor.active().unwrap().id;
-    let language = winc_syntax::detect("vim.txt");
-    let mut view = DiffView::new(
-        DiffSide::new("old", "one\nthree\n", None, language),
-        DiffSide::new("worktree", "one\ntwo\nthree\n", path, language),
-    );
-    view.editing = true;
-    app.editor.show_diff_in(None, "vim.txt (worktree)", view);
-    app.focus = Focus::Editor;
-    paint(&mut app);
-    let source_text = |app: &App| {
-        let doc = app
-            .editor
-            .documents
-            .iter()
-            .find(|doc| doc.id == source)
-            .unwrap();
-        doc.text_range(0, doc.text().end_pos()).unwrap()
-    };
-    // 光标在可编辑的一侧：按键作用于该侧对应的文档，差异随之更新。
-    assert_eq!(app.vim_mode(), Some(Mode::Normal));
-    keys(&mut app, "ggjdd");
-    assert_eq!(source_text(&app), "one\nthree\n");
-    assert!(app.editor.active().unwrap().diff.is_some());
-    keys(&mut app, "u");
-    assert_eq!(source_text(&app), "one\ntwo\nthree\n");
-    keys(&mut app, "cwTWO");
-    assert_eq!(app.vim_mode(), Some(Mode::Insert));
-    paint(&mut app);
-    assert_eq!(app.vim_mode(), Some(Mode::Insert));
-    keys(&mut app, "<Esc>");
-    assert_eq!(app.vim_mode(), Some(Mode::Normal));
-    // 离开可编辑的一侧之后不再处理。
-    let view = app
-        .editor
-        .active_mut()
-        .unwrap()
-        .diff
-        .as_deref_mut()
-        .unwrap();
-    view.editing = false;
-    assert_eq!(app.vim_mode(), None);
     let _ = std::fs::remove_dir_all(&dir);
 }

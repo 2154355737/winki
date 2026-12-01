@@ -153,6 +153,11 @@ fn history_lists_the_branch_and_its_upstream_below_the_changes() {
     app.pointer.last_click = None;
     app.on_mouse_move(row.x + 40.0, row.y + row.h / 2.0);
     app.press_commit(target);
+    // 第一次按下可能就地读取 Git，耗时超过连击的间隔：第二次按下紧接着第一次（见
+    // `double_click`）。
+    if let Some(last) = &mut app.pointer.last_click {
+        last.at = std::time::Instant::now();
+    }
     app.press_commit(target);
     let view = app.editor.active().unwrap().log.as_deref().unwrap();
     assert_eq!(view.selected_oid(), Some(oid.as_str()));

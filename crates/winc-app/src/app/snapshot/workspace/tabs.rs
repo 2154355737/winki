@@ -1186,7 +1186,7 @@ fn web_pages_get_an_open_in_browser_button() {
     let at = (button.x + button.w / 2.0, button.y + button.h / 2.0);
     app.on_mouse_move(at.0, at.1);
     assert_eq!(app.pointer.hover, crate::app::Hover::Browser);
-    shoot(&mut app, "browser-button");
+    shoot_if_asked(&mut app, "browser-button");
 
     // 没有未保存的修改：直接打开，不提示；有修改时提示浏览器中是上次保存的内容。
     app.status.message = None;

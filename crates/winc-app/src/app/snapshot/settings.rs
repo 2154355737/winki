@@ -1087,6 +1087,13 @@ fn the_about_page_links_out_and_hides_unavailable_updates() {
         app.settings_part_at(x, y),
         Some(SettingsPart::Action(Setting::Updates))
     );
+
+    // 「更新日志」一行与是否支持应用内更新无关，点击后关闭设置。
+    *app.link.shared.update_state.borrow_mut() = UpdateState::Off;
+    assert!(!app.updates_supported());
+    paint(&mut app);
+    click_part(&mut app, SettingsPart::Link(Setting::ReleaseNotes));
+    assert!(!app.settings.open);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1244,18 +1251,6 @@ fn smooth_caret_movement_lists_its_modes() {
     assert!(app.menu_checked(MenuCommand::SmoothCaret(2)));
 
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 「关于」页的「更新日志」一行与是否支持应用内更新无关，点击后关闭设置。
-#[test]
-fn the_about_page_opens_the_release_notes() {
-    let mut app = blank_app(false);
-    app.open_settings();
-    app.settings_show_page(SettingsPage::About);
-    paint(&mut app);
-    assert!(!app.updates_supported());
-    click_part(&mut app, SettingsPart::Link(Setting::ReleaseNotes));
-    assert!(!app.settings.open);
 }
 
 /// 首次设置尚未完成时开始页只有「首次设置」：外观、主题和模块的修改立即生效并写入配置，语言

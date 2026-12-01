@@ -213,8 +213,7 @@ fn the_group_divider_resizes_groups() {
     let divider = app.terminal_group_dividers()[0];
     let at = (divider.x + 1.0, y);
     app.pointer.last_click = None;
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     let shares = &app.terminal.groups;
     assert!((shares[0].share - shares[1].share).abs() < 1e-3);
     let _ = std::fs::remove_dir_all(&dir);

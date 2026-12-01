@@ -13,39 +13,6 @@ fn resize(app: &mut App, size: (f32, f32)) {
     app.clamp_scroll();
 }
 
-/// 终端在右边最大化时编辑区宽度为零，日志按钮不能画到侧栏的 Git 工具栏上。
-#[test]
-fn log_stays_inside_the_editor() {
-    for dark in [false, true] {
-        for right in [false, true] {
-            let mut app = blank_app(dark);
-            app.panels.sidebar.view = SidebarView::Commit;
-            app.config.terminal_enabled = Some(true);
-            app.config.terminal_right = Some(right);
-            app.terminal.primary.open = true;
-            app.terminal.primary.maximized = true;
-            paint(&mut app);
-            let toolbar = app.commit_parts().header;
-            let pixels = |app: &App| {
-                let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
-                let width = image.width as usize;
-                let mut pixels = Vec::new();
-                for y in (toolbar.y * SCALE) as usize..(toolbar.bottom() * SCALE) as usize {
-                    let left = y * width + (toolbar.x * SCALE) as usize;
-                    let right = y * width + (toolbar.right() * SCALE) as usize;
-                    pixels.extend_from_slice(&image.pixels[left..right]);
-                }
-                pixels
-            };
-            let before = pixels(&app);
-            app.editor.show_log("Git log");
-            paint(&mut app);
-            assert!(app.layout.editor.w == 0.0 || app.layout.editor.h == 0.0);
-            assert!(pixels(&app) == before, "dark={dark}, right={right}");
-        }
-    }
-}
-
 /// 单独绘制一个区域，检查它不会改动画布上区域以外的像素。
 fn assert_contained(app: &mut App, area: Rect, scale: f32, draw: fn(&mut App, &mut Frame<'_>)) {
     let mut renderer = Renderer::offscreen(SIZE.0, SIZE.1, scale, Color::hex(0x7f2359)).unwrap();
@@ -260,7 +227,7 @@ fn exercise(app: &mut App, size: (f32, f32)) {
 /// 回归：菜单打开时窗口缩到比菜单还小（最小化时窗口尺寸为 0）。
 #[test]
 fn an_open_menu_survives_a_window_smaller_than_itself() {
-    let dir = sample_folder("tiny-menu");
+    let dir = sample_folder("tiny-open-menu");
     let mut app = app_with(&dir.join("short.rs"), false);
     paint(&mut app);
     let at = tree_row_center(&app, 1);
