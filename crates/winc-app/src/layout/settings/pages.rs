@@ -196,6 +196,7 @@ impl SettingsPage {
                         S::WholeLines,
                         S::AlignColumns,
                         S::EditorLigatures,
+                        S::ItalicComments,
                         S::RenderWhitespace,
                         S::RenderLineEndings,
                     ],
@@ -448,7 +449,7 @@ impl Setting {
             S::EditorFont | S::EditorSize | S::EditorFontWeight | S::TabWidth => {
                 SettingsPage::Editor
             }
-            S::EditorLigatures => SettingsPage::Editor,
+            S::EditorLigatures | S::ItalicComments => SettingsPage::Editor,
             S::LineNumbers | S::WordWrap | S::EditorRulers => SettingsPage::Editor,
             S::AlignColumns => SettingsPage::Editor,
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {

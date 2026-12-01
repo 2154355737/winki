@@ -92,6 +92,7 @@ settings-editor-font = Font
 settings-editor-size = Font Size
 settings-editor-font-weight = Font Weight
 settings-editor-ligatures = Ligatures
+settings-italic-comments = Italic Comments
 settings-tab-width = Tab Width
 settings-auto-save = Auto Save
 settings-auto-save-off = Off
@@ -285,6 +286,7 @@ settings-vim-relative-number-desc = Show distances from the current line on othe
 settings-vim-yank-highlight-desc = Briefly highlight the text that was just yanked
 settings-render-whitespace-desc = Mark spaces and tabs with dots and arrows
 settings-editor-ligatures-desc = Show ->, === and similar as ligatures when the font has them
+settings-italic-comments-desc = Use italic text for code comments
 settings-render-line-endings-desc = Mark line endings: ↓ LF, ↵ CRLF, ← CR
 settings-whole-lines-desc = Don’t cut off lines over 10,000 characters; the rest isn’t highlighted
 settings-word-wrap-desc = Wrap long lines at the editor width

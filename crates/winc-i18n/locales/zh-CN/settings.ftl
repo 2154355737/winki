@@ -92,6 +92,7 @@ settings-editor-font = 字体
 settings-editor-size = 字号
 settings-editor-font-weight = 字重
 settings-editor-ligatures = 连字
+settings-italic-comments = 注释使用斜体
 settings-tab-width = 制表符长度
 settings-auto-save = 自动保存
 settings-auto-save-off = 关闭
@@ -285,6 +286,7 @@ settings-vim-relative-number-desc = 其余各行显示与当前行的距离
 settings-vim-yank-highlight-desc = 复制后短暂高亮被复制的文本
 settings-render-whitespace-desc = 用圆点和箭头标出空格与制表符
 settings-editor-ligatures-desc = 字体支持时把 ->、=== 等显示为连字
+settings-italic-comments-desc = 以斜体显示代码注释
 settings-render-line-endings-desc = 在行尾标出换行符：↓ LF，↵ CRLF，← CR
 settings-whole-lines-desc = 超过 10000 字符的行不截断，超出部分不着色
 settings-word-wrap-desc = 长行按编辑区宽度折行显示

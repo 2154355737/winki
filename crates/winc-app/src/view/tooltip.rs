@@ -500,15 +500,17 @@ fn resolve_code_language(
 /// 按词法标记使用等宽字体绘制一段代码，返回绘制结束时的横坐标。
 fn draw_code_tokens(
     frame: &mut Frame<'_>,
-    p: &Palette,
+    app: &App,
     size: f32,
     (mut x, y): (f32, f32),
     (text, tokens, offset): (&str, &[winc_syntax::Token], usize),
     clip: Rect,
 ) -> f32 {
+    let p = &*app.palette;
     if tokens.is_empty() {
         return frame.text(Font::mono(size), (x, y), text, p.text, clip);
     }
+    let italic_comments = app.config.editor_italic_comments != Some(false);
     let mut token = tokens.partition_point(|item| item.end <= offset);
     let mut run_start = 0;
     let mut run_kind: Option<winc_syntax::TokenKind> = None;
@@ -525,7 +527,7 @@ fn draw_code_tokens(
             && current != kind
         {
             x = frame.text(
-                editor::token_font(current, size),
+                editor::token_font(current, size, italic_comments),
                 (x, y),
                 &text[run_start..byte],
                 p.token(current),
@@ -537,7 +539,7 @@ fn draw_code_tokens(
     }
     if let Some(kind) = run_kind {
         x = frame.text(
-            editor::token_font(kind, size),
+            editor::token_font(kind, size, italic_comments),
             (x, y),
             &text[run_start..],
             p.token(kind),
@@ -781,7 +783,7 @@ pub(in crate::view) fn draw_tip_rows(
                     frame.text(font, (end, y), after, p.text, clip);
                 } else {
                     let tokens = &layout.tokens[*line];
-                    draw_code_tokens(frame, p, size, (x, y), (text, tokens, *offset), clip);
+                    draw_code_tokens(frame, app, size, (x, y), (text, tokens, *offset), clip);
                 }
             }
             TipRow::Text { line, bytes } => {

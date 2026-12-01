@@ -61,6 +61,8 @@ pub enum Setting {
     EditorFontWeight,
     /// 编辑区的连字（`editor.fontLigatures`）。
     EditorLigatures,
+    /// 代码注释使用斜体（`editor.italicComments`）。
+    ItalicComments,
     /// Tab 宽度。
     TabWidth,
     /// 自动保存。
@@ -376,6 +378,7 @@ impl Setting {
             S::EditorSize => "editor.size",
             S::EditorFontWeight => "editor.fontWeight",
             S::EditorLigatures => "editor.fontLigatures",
+            S::ItalicComments => "editor.italicComments",
             S::TabWidth => "editor.tabWidth",
             S::AutoSave => "editor.autoSave",
             S::HotExit => "editor.hotExit",
@@ -514,6 +517,7 @@ impl Setting {
             Setting::EditorSize => t!("settings-editor-size"),
             Setting::EditorFontWeight => t!("settings-editor-font-weight"),
             Setting::EditorLigatures => t!("settings-editor-ligatures"),
+            Setting::ItalicComments => t!("settings-italic-comments"),
             Setting::TabWidth => t!("settings-tab-width"),
             Setting::AutoSave => t!("settings-auto-save"),
             Setting::HotExit => t!("settings-hot-exit"),
@@ -692,6 +696,7 @@ impl Setting {
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),
             Setting::RenderLineEndings => Some(t!("settings-render-line-endings-desc")),
             Setting::EditorLigatures => Some(t!("settings-editor-ligatures-desc")),
+            Setting::ItalicComments => Some(t!("settings-italic-comments-desc")),
             Setting::LineNumbers => Some(t!("settings-line-numbers-desc")),
             Setting::DiffInline => Some(t!("settings-diff-inline-desc")),
             Setting::DiffCollapse => Some(t!("settings-diff-collapse-desc")),
@@ -823,6 +828,7 @@ impl Setting {
             | Setting::RenderLineEndings
             | Setting::CursorBlinking
             | Setting::EditorLigatures
+            | Setting::ItalicComments
             | Setting::Outline
             | Setting::LineNumbers
             | Setting::DiffInline
