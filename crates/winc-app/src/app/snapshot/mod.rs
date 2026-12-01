@@ -25,6 +25,8 @@ mod git;
 mod git_layout;
 mod git_overflow;
 mod input;
+#[cfg(unix)]
+mod lsp;
 #[cfg(target_os = "macos")]
 mod memory;
 mod notices;
@@ -54,12 +56,35 @@ const SIZE: (f32, f32) = (1280.0, 820.0);
 /// 取 2：Retina 屏的默认缩放倍数，图片与滚动条的像素断言按这个倍数计算。
 const SCALE: f32 = 2.0;
 
+/// 本进程中各测试目录名（[`sample_folder`] 的 `name`）属于哪个测试。
+static FOLDER_OWNERS: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// 记下测试目录 `name` 属于当前的测试；已属于另一个测试时 panic。
+///
+/// 两个测试用同一个名字时，并行运行会互相删掉对方的目录，失败只在碰巧同时运行时出现。测试
+/// 线程以测试名命名；只用一个线程运行时测试在主线程上，无法区分，不检查。
+fn claim_folder(name: &str) {
+    let test = std::thread::current().name().unwrap_or("main").to_owned();
+    if test == "main" {
+        return;
+    }
+    let mut owners = FOLDER_OWNERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let owner = owners
+        .entry(name.to_owned())
+        .or_insert_with(|| test.clone());
+    assert_eq!(*owner, test, "测试目录 `{name}` 已被另一个测试使用");
+}
+
 /// 创建测试用的目录并返回其真实路径（macOS 的临时目录 `/var` 是指向 `/private/var` 的链接）。
 ///
 /// 内容固定为一组覆盖常见情形的文件：普通文本、名字很长的文件（文件树里放不下，用于截短与
 /// 悬停展开）、几种按名字识别图标的文件、`src` 子目录，以及含 NUL 字节的 `data.bin`。进程号
 /// 放在上一级目录名中：`name` 对应的目录名会绘制到界面上，不含进程号截图才能逐像素相同。
 fn sample_folder(name: &str) -> PathBuf {
+    claim_folder(name);
     let temp = std::env::temp_dir();
     let dir = winc_config::files::canonicalize(&temp)
         .unwrap_or(temp)
@@ -155,12 +180,21 @@ fn hover_tree_row(app: &mut App, index: usize, x: f32) {
 /// 第一次绘制会记录各可点击区域的位置，据此重新计算鼠标悬停状态；因此再绘制一次，
 /// 使第二帧带有悬停效果。与 `App::redraw` 相同，绘制前先声明底色矩形。
 pub(super) fn paint(app: &mut App) {
+    paint_once(app);
+    app.pointer.hover = app.hover_at(app.pointer.mouse.0, app.pointer.mouse.1);
+    draw(app);
+}
+
+/// 只绘制一帧，不重新计算悬停：在这一帧开始的动画，画面就是它的第一帧，与机器快慢无关。
+pub(super) fn paint_once(app: &mut App) {
     app.vim_sync();
     app.relayout();
+    draw(app);
+}
+
+/// 声明底色矩形并绘制一帧。
+fn draw(app: &mut App) {
     let mut renderer = app.frame.renderer.take().unwrap();
-    app.declare_base(&mut renderer);
-    renderer.draw(|frame| view::draw(app, frame));
-    app.pointer.hover = app.hover_at(app.pointer.mouse.0, app.pointer.mouse.1);
     app.declare_base(&mut renderer);
     renderer.draw(|frame| view::draw(app, frame));
     app.frame.renderer = Some(renderer);
@@ -259,6 +293,18 @@ fn shoot(app: &mut App, name: &str) {
     write_png(&path, renderer.snapshot().unwrap()).unwrap();
     app.frame.renderer = Some(renderer);
     eprintln!("{}", path.display());
+}
+
+/// 绘制一帧；设置了 `WINC_SNAPSHOT_DIR` 时另存为截图 `name`（见 [`shoot`]）。
+///
+/// 供平时运行的测试顺带留图。整窗截图未压缩，调试构建下写一张约需 1 秒（本机实测），没有要求
+/// 时只绘制。
+fn shoot_if_asked(app: &mut App, name: &str) {
+    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
+        shoot(app, name);
+    } else {
+        paint(app);
+    }
 }
 
 /// 创建全局搜索测试用的目录：在 [`sample_folder`] 的基础上，`src/main.rs`、`src/config.rs`、
@@ -384,6 +430,18 @@ fn trash_name() -> &'static str {
     } else {
         "回收站"
     }
+}
+
+/// 在 `at` 处双击：第二次按下紧接着第一次，与两次之间过了多久无关。
+///
+/// 第一次单击可能在当前线程上运行 `git` 等外部程序（测试中后台任务就地执行），负载高时耗时
+/// 超过连击的间隔，第二次按下会被当作单击。
+pub(super) fn double_click(app: &mut App, at: (f32, f32)) {
+    click(app, at);
+    if let Some(last) = &mut app.pointer.last_click {
+        last.at = std::time::Instant::now();
+    }
+    click(app, at);
 }
 
 /// 在 `(x, y)` 处按下并释放左键。
