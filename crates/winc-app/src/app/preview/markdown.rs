@@ -39,7 +39,6 @@ pub(crate) mod laid;
 pub(crate) mod links;
 mod live;
 mod live_caret;
-mod live_gaps;
 mod paste;
 pub(crate) mod resize;
 mod scroll;
@@ -114,41 +113,6 @@ pub(crate) struct LiveLeaf {
     ///
     /// 围栏行只在光标位于其上时显示，因此光标进出这些行时需要重排；在中间各行移动时不重排。
     pub edge: Option<usize>,
-}
-
-/// 可编辑预览中，在空行上输入文字后要补的空行（见 `live`）。
-#[derive(Clone, Copy)]
-pub(in crate::app) struct LiveGaps {
-    /// 输入前光标所在行的起点（字符偏移）。
-    pub start: usize,
-    /// 是否在文字之前补一行。
-    pub leading: bool,
-    /// 是否在文字之后补一行。
-    pub trailing: bool,
-}
-
-/// ⇧ 回车插入段内换行后光标所在的空行。
-#[derive(Clone, Copy)]
-pub(in crate::app) struct SoftBreak {
-    /// 文档。
-    pub doc: DocumentId,
-    /// 光标所在空行的行首（字符偏移）。
-    pub start: usize,
-    /// 设置时的文档总行数：行数变了说明这段内换行已被合并或撤销。
-    pub lines: usize,
-}
-
-/// 在空行上输入文字时补过的空行（见 [`App::live_collapse_typed_gaps`]）。
-#[derive(Clone, Copy)]
-pub(in crate::app) struct TypedGaps {
-    /// 文档。
-    pub doc: DocumentId,
-    /// 输入文字所在的行号（补行之后）；编辑增删行时跟着平移。
-    pub line: usize,
-    /// 是否在文字之前补了一行。
-    pub leading: bool,
-    /// 是否在文字之后补了一行。
-    pub trailing: bool,
 }
 
 /// 可编辑的预览在界面线程上解析的时间预算：60 Hz 下一帧（约 16.7 ms）的四分之一。
@@ -312,12 +276,6 @@ pub(crate) struct MarkdownPreview {
     /// 左侧滚动（滚轮、光标移出屏幕、输入）或预览重排后，下一帧按左侧重新对齐右侧；
     /// 在右侧滚动时直接对齐左侧，并记录该状态。
     pub synced: Option<(DocumentId, f64, f32)>,
-    /// 在空行上输入文字时补上的空行：文字删除到空行后据此逐段收回，见
-    /// [`App::live_collapse_typed_gaps`]。连续新建的几段各记一条。
-    typed_gaps: Vec<TypedGaps>,
-    /// 文字刚删空、下一次退格要把这一段连同分隔空行一起删掉的行
-    /// （文档，行号）；连续删空多段时各记一条，见 [`App::live_backspace`]。
-    emptied: Vec<(DocumentId, usize)>,
     /// 可编辑的预览中拖动选择文字的状态。
     ///
     /// 依次为起点（字符偏移，双击时为起始词的范围）、是否按词扩展、
@@ -331,11 +289,6 @@ pub(crate) struct MarkdownPreview {
     /// 折行处的原文位置同时是上一行的末尾和下一行的开头；光标仍在该位置、文字未修改时画在
     /// 上一行的末尾，见 [`App::live_upstream`]。
     line_end: Option<(usize, u64)>,
-    /// ⇧ 回车插入段内换行后光标所在的空行（见 [`SoftBreak`]）。
-    ///
-    /// 段内换行的空行与段落之间的空行在原文中相同，只能由插入它的操作记下来；在该行上输入
-    /// 时不再补段间空行。
-    pub(in crate::app) soft_break: Option<SoftBreak>,
     /// 下一次重排时各块滑动到新位置（见 [`BlockMotion`]）：表格工具增删行列后置位。
     ///
     /// 输入文字引起的重排不滑动，内容直接到位。
@@ -502,9 +455,6 @@ impl Default for MarkdownPreview {
             live_drag: None,
             goal: None,
             line_end: None,
-            soft_break: None,
-            typed_gaps: Vec::new(),
-            emptied: Vec::new(),
             slide: false,
             followed: None,
             editing: None,
@@ -529,18 +479,6 @@ impl Default for MarkdownPreview {
 }
 
 impl MarkdownPreview {
-    /// 测试用：当前补行记录的行号。
-    #[cfg(test)]
-    pub(crate) fn typed_gap_lines(&self) -> Vec<usize> {
-        self.typed_gaps.iter().map(|typed| typed.line).collect()
-    }
-
-    /// 测试用：切换预览文档，但不经过界面布局。
-    #[cfg(test)]
-    pub(crate) fn reset_for_test(&mut self, doc: Option<DocumentId>) {
-        self.reset(doc);
-    }
-
     /// 标签 `id` 关闭后释放其滚动位置和收起的标题。
     pub(crate) fn forget(&mut self, id: DocumentId) {
         self.scrolls.remove(&id);
@@ -603,15 +541,6 @@ impl MarkdownPreview {
         self.layout = None;
         self.memo = Default::default();
         self.find_doc = None;
-        // 补行、刚删空段落和 ⇧ 回车状态只属于预览的文档：只是隐藏预览时保留，换文档时
-        // 去掉不属于新文档的记录。
-        if let Some(id) = doc {
-            self.typed_gaps.retain(|typed| typed.doc == id);
-            self.emptied.retain(|(doc_id, _)| *doc_id == id);
-            if self.soft_break.is_some_and(|soft| soft.doc != id) {
-                self.soft_break = None;
-            }
-        }
         self.motion = None;
         self.drag = drag::DragState::default();
         self.forget_images();

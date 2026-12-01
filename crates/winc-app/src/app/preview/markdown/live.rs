@@ -298,21 +298,78 @@ impl App {
         true
     }
 
-    /// 记下 ⇧ 回车插入段内换行后光标所在的空行（见 [`MarkdownPreview::soft_break`]）。
-    fn remember_soft_break(&mut self) {
-        let Some(doc) = self.editor.active() else {
+    /// 键入文字 `text`（普通字符和输入法提交）。
+    ///
+    /// 在可编辑预览中块与块之间的空行上输入时，先补上分隔的空行（见 [`Self::live_gaps`]），使
+    /// 输入成为独立的一段；补行与这次输入是同一个撤销单元。其余情况与 `Command::Insert` 相同。
+    pub(in crate::app) fn insert_typed_text(&mut self, text: String) {
+        let Some((leading, trailing)) = self.live_gaps(&text) else {
+            self.run(winc_editor::Command::Insert(text));
+            return;
+        };
+        let Some(doc) = self.editor.active_mut() else {
             return;
         };
         let Some(rope) = doc.text().rope() else {
             return;
         };
+        let head = doc.selection.head;
+        let line = rope.char_to_line(head);
+        let start = rope.line_to_char(line);
+        let end = start + super::writing::line_text(rope, line).chars().count();
+        let blank = rope.slice(start..end).to_string();
+        let ending = doc.line_ending.as_str().chars().count();
+        // 这一行原有的空白留在输入的文字之前：空行整行换成「补行、空白、补行」，光标回到空白
+        // 之后的原处。换行符在插入时按文档的行尾风格转换。
+        let (lead, trail) = (
+            if leading { "\n" } else { "" },
+            if trailing { "\n" } else { "" },
+        );
+        let caret = head + usize::from(leading) * ending;
+        doc.history.begin_group();
+        doc.collapse_selections();
+        doc.selection = winc_core::Selection::new(start, end);
+        self.run(winc_editor::Command::Insert(format!(
+            "{lead}{blank}{trail}"
+        )));
+        if let Some(doc) = self.editor.active_mut() {
+            doc.selection = winc_core::Selection::point(caret);
+        }
+        self.run(winc_editor::Command::Insert(text));
+        if let Some(doc) = self.editor.active_mut() {
+            doc.history.end_group();
+        }
+    }
+
+    /// 在可编辑预览的光标处键入 `text` 前要在这一行前后补的空行（之前，之后）；不用补时为
+    /// `None`。
+    ///
+    /// Markdown 的段落之间要有空行：在块与块之间的空行上输入时，上一行有文字则新字与它连成
+    /// 一段，下一行有文字则与它连成一段，因此在对应的一侧补一行。只处理单个光标、光标所在行只有
+    /// 空白、输入的不只是空白的情况；代码块、公式等按原文显示的块里的空行是内容的一部分，
+    /// ⇧ 回车留下的段内空行属于这一段（见 [`soft_break`]），都不补。只读光标所在行和上下各一行。
+    fn live_gaps(&self, text: &str) -> Option<(bool, bool)> {
+        if !self.markdown_live()
+            || text.contains(['\n', '\r'])
+            || text.chars().all(char::is_whitespace)
+        {
+            return None;
+        }
+        let doc = self.editor.active()?;
+        if !doc.selection.is_empty() || !doc.extra_selections().is_empty() {
+            return None;
+        }
+        let rope = doc.text().rope()?;
         let head = doc.selection.head.min(rope.len_chars());
         let line = rope.char_to_line(head);
-        self.preview.markdown.soft_break = Some(SoftBreak {
-            doc: doc.id,
-            start: rope.line_to_char(line),
-            lines: rope.len_lines(),
-        });
+        let blank = |l: usize| super::writing::line_text(rope, l).trim().is_empty();
+        if !blank(line) || self.live_leaf().is_some_and(|l| !l.prose) || soft_break(doc, rope, head)
+        {
+            return None;
+        }
+        let leading = line > 0 && !blank(line - 1);
+        let trailing = line + 1 < rope.len_lines() && !blank(line + 1);
+        (leading || trailing).then_some((leading, trailing))
     }
 
     /// 处理正文（段落、标题、块之间的空行）中的回车：另起一段、列表续一项、空项退出一层；
@@ -422,12 +479,6 @@ impl App {
             && let Some(doc) = self.editor.active_mut()
         {
             doc.selection = winc_core::Selection::point(caret);
-        }
-        // ⇧ 回车插入段内换行后记下光标所在的空行；普通回车结束段内换行的意图。
-        if shift {
-            self.remember_soft_break();
-        } else {
-            self.preview.markdown.soft_break = None;
         }
         self.preview.markdown.goal = None;
         if source {
@@ -645,45 +696,6 @@ impl App {
             // 看起来不动。一次删到上一行的末尾；隔着空行时与上一块合并。
             if line == 0 || !before.trim().is_empty() {
                 return false;
-            }
-            // 显示为空段落的空行里已有空格、制表符：先按普通文字逐个删除，删完才处理空行。
-            // 列表项去掉记号后留下的缩进不是这种空行，仍按原来的方式合并。
-            if !before.is_empty() && self.live_blank_line(line) {
-                return false;
-            }
-            // 刚删空的段落：上下都是空行时，按整个空段落删除，只留下段落之间的一个空行。
-            if before.is_empty()
-                && line > 0
-                && line + 1 < rope.len_lines()
-                && rope.line(line - 1).chars().all(char::is_whitespace)
-                && rope.line(line + 1).chars().all(char::is_whitespace)
-                && let Some(pos) = self
-                    .preview
-                    .markdown
-                    .emptied
-                    .iter()
-                    .position(|&(doc_id, l)| doc_id == doc.id && l == line)
-            {
-                let Some(above) = (0..line)
-                    .rev()
-                    .find(|&l| !rope.line(l).chars().all(char::is_whitespace))
-                else {
-                    return false;
-                };
-                let from = line_end(rope, above);
-                let start = line_end(rope, line - 1);
-                let end = line_end(rope, line + 1);
-                self.preview.markdown.emptied.remove(pos);
-                if let Some(doc) = self.editor.active_mut() {
-                    doc.selection = winc_core::Selection::new(start, end);
-                }
-                self.run(winc_editor::Command::Insert(String::new()));
-                if let Some(doc) = self.editor.active_mut() {
-                    doc.selection = winc_core::Selection::point(from);
-                }
-                self.preview.markdown.goal = None;
-                self.start_live_editing();
-                return true;
             }
             // 上一行是显示为空段落的空行：按普通删除去掉这一行。
             if before.is_empty() && self.live_blank_line(line - 1) {
@@ -1150,4 +1162,28 @@ fn line_end_text(rope: &ropey::Rope, line: usize, at: usize) -> String {
     let end = rope.line_to_byte(line) + rope.line(line).len_bytes();
     let text = rope.byte_slice(at.min(end)..end).to_string();
     text.trim_end_matches(['\n', '\r']).to_owned()
+}
+
+/// 光标所在的空行是否是 ⇧ 回车刚插入的段内换行：最近一次修改在光标前插入了一个换行（以及
+/// 引用的 `>`、对齐的缩进），光标停在它之后，上一行有文字。
+///
+/// 段内换行留下的空行与段落之间的空行在原文中相同，只能按最近一次修改区分；之后有别的修改时
+/// 按普通空行处理。在空行上按回车同样只插入一个换行，但那时上一行是空行。
+fn soft_break(doc: &winc_editor::Document, rope: &ropey::Rope, head: usize) -> bool {
+    let Some(last) = doc.history.last() else {
+        return false;
+    };
+    let [change] = last.changes.as_slice() else {
+        return false;
+    };
+    let tail = change.inserted.trim_start_matches(['\r', '\n']);
+    let breaks = change.inserted.len() - tail.len();
+    let line = rope.char_to_line(head);
+    line > 0
+        && (1..=2).contains(&breaks)
+        && !tail.contains(['\r', '\n'])
+        && last.after == winc_core::Selection::point(head)
+        && change.start + change.inserted.chars().count() == head
+        && change.start + breaks == rope.line_to_char(line)
+        && !super::writing::line_text(rope, line - 1).trim().is_empty()
 }

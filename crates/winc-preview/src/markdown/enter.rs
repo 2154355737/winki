@@ -5,6 +5,8 @@
 //! ⇧Tab 的列表缩进与退出；`fence` 在围栏行末尾补全闭围栏。只读光标所在行及其上方若干行，
 //! 不依赖解析结果，因此输入快于后台解析时结果仍正确。
 
+use pulldown_cmark::{Event, Parser, Tag};
+
 /// 往上找上一层列表项时最多读取的行数（行，取自调参）。
 ///
 /// 列表项之间隔着很多空行时不再向上找，避免每次回车都扫描到文档开头。
@@ -240,11 +242,12 @@ pub fn enter<'a>(
             after: 0,
             text: format!("\n{before}"),
         },
-        // 段落、标题：另起一段。光标在行尾、下一行仍属于这一段时，把这一行末尾的换行也替换掉，
-        // 下一行成为新的一段，光标落在它的开头；下一行是空行时只多出一行，光标停在新空出的
-        // 一行上；下一行是另一个块的开头（标题、列表等）时不移动它，新的一段在它前面另起。
+        // 段落、标题：另起一段。光标在行尾、下一行是空行或仍属于这一段（见 [`continues`]）时，
+        // 把这一行末尾的换行也替换掉：续行成为新的一段，光标落在它的开头；空行时光标所在的新
+        // 空行之后不多出一个空行。下一行是另一个块的开头时它保持原样，新的一段在它前面另起。
         None => {
-            let joined = after.is_empty() && next.is_some_and(|line| !starts_block(line));
+            let joined = after.is_empty()
+                && next.is_some_and(|next| next.trim().is_empty() || continues(before, next));
             Edit {
                 before: 0,
                 after: usize::from(joined),
@@ -254,75 +257,33 @@ pub fn enter<'a>(
     }
 }
 
-/// `line` 是否像一个新块的开头：标题、列表、引用、围栏代码、公式块、分隔线或 HTML 块。
+/// `next` 是否仍属于以 `line` 结尾的这一段：按预览使用的语法规则解析这两行，`next` 既没有
+/// 开始新块（标题、列表、引用、代码块、分隔线、HTML 块），也没有使 `line` 成为 Setext 标题。
 ///
-/// 这是行首块标记的近似判断，用于段落末尾的回车：下一行仍是这一段的续行时并入新的一段，像
-/// 另一个块的开头时块保持原样，新的一段在它前面另起。它不声称等于解析器的“能否打断段落”
-/// 规则；可编辑预览中补空行不使用它。缩进 4 格以上的是这一段的续行（缩进代码块不能打断段落）。
-fn starts_block(line: &str) -> bool {
-    let body = line.trim_start_matches(' ');
-    if line.len() - body.len() > 3 {
+/// 单独成行的 `$$` 公式在预览中单独成块，同样不算续行。只解析这两行，耗时与两行的长度成正比。
+fn continues(line: &str, next: &str) -> bool {
+    if next.trim_start().starts_with("$$") {
         return false;
     }
-    let body = body.trim_end();
-    if body.is_empty() {
-        return false;
-    }
-    // 引用、公式块、HTML 块、围栏代码块。
-    if body.starts_with(['>', '<']) || body.starts_with("$$") {
-        return true;
-    }
-    if body.starts_with("```") || body.starts_with("~~~") {
-        return true;
-    }
-    // 标题：1 至 6 个 `#`，其后是空白或行尾。
-    if heading(body).is_some() {
-        return true;
-    }
-    // 分隔线、Setext 标题的下划线。
-    if is_rule(body) || body.bytes().all(|b| b == b'=') {
-        return true;
-    }
-    // 列表项：与 [`parse`] 的记号识别一致（记号之后要有空格）。
-    parse(body).marker.is_some()
-}
-
-/// `line` 是否为分隔线：只有三个以上的 `*`、`-` 或 `_`，其间可以有空白。
-fn is_rule(line: &str) -> bool {
-    let mut mark = None;
-    let mut count = 0;
-    for c in line.chars() {
-        if c == ' ' || c == '\t' {
-            continue;
-        }
-        if !matches!(c, '*' | '-' | '_') || mark.is_some_and(|m| m != c) {
-            return false;
-        }
-        mark = Some(c);
-        count += 1;
-    }
-    count >= 3
-}
-
-/// 行首标题标记之后的文字；不是标题时为 `None`。
-///
-/// 至多 3 个空格的缩进、1 至 6 个 `#`，其后是空白或行尾。
-fn heading(line: &str) -> Option<&str> {
-    let body = line.trim_start_matches(' ');
-    if line.len() - body.len() > 3 {
-        return None;
-    }
-    let level = body.bytes().take_while(|&b| b == b'#').count();
-    if !(1..=6).contains(&level) {
-        return None;
-    }
-    let rest = &body[level..];
-    (rest.is_empty() || rest.starts_with([' ', '\t'])).then_some(rest)
+    let text = format!("{line}\n{next}\n");
+    let split = line.len() + 1;
+    Parser::new_ext(&text, super::syntax::options())
+        .into_offset_iter()
+        .find_map(|(event, range)| match event {
+            Event::Start(Tag::Paragraph) => Some(range.start < split && range.end > split),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 /// `text` 是否只有标题的标记：至多 3 个空格的缩进、1 至 6 个 `#`，以及其后的空白。
 fn heading_marker(text: &str) -> bool {
-    heading(text).is_some_and(|rest| !rest.is_empty() && rest.trim().is_empty())
+    let body = text.trim_start_matches(' ');
+    let level = body.bytes().take_while(|&b| b == b'#').count();
+    text.len() - body.len() <= 3
+        && (1..=6).contains(&level)
+        && body.len() > level
+        && body[level..].bytes().all(|b| b == b' ' || b == b'\t')
 }
 
 /// 返回任务项 `line` 中勾选框的位置（字节偏移，指向 `[`）和是否已勾选；不是任务项时为

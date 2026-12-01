@@ -51,7 +51,7 @@ impl App {
                 match focus {
                     focus if focus.is_field() => self.edit_field(|field| field.insert(&text)),
                     Focus::Editor if self.diff_edit_text(&text) => {}
-                    Focus::Editor => self.run(Command::Insert(text)),
+                    Focus::Editor => self.insert_typed_text(text),
                     Focus::Terminal => self.terminal_commit(&text),
                     _ => {}
                 }
