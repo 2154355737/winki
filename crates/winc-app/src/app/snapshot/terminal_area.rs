@@ -52,6 +52,22 @@ fn drag(app: &mut App, from: Rect, to: (f32, f32)) {
 }
 
 #[test]
+fn terminal_paste_follows_the_find_focus() {
+    use super::editor::navigation::press;
+    use crate::keymap::KeyCode::Char;
+
+    use_vscode_keys();
+    let (mut app, dir, _) = terminal_app("terminal-find-paste");
+    app.set_clipboard("output".into(), false);
+
+    assert!(press(&mut app, &["term"], Char('f')));
+    assert_eq!(app.focus, Focus::TerminalFind);
+    assert!(press(&mut app, &["term"], Char('v')));
+    assert_eq!(app.terminal.find.as_ref().unwrap().field.text(), "output");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     let (mut app, dir, file) = terminal_app("terminal-editor-move");
     let size = app.terminal_size();
