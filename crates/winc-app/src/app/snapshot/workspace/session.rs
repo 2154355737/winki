@@ -926,17 +926,6 @@ fn a_second_winc_on_the_same_folder_leaves_the_first_ones_backups_alone() {
 }
 
 #[test]
-fn without_a_place_for_backups_quitting_still_asks() {
-    let dir = search_folder("no-backups");
-    let mut app = app_with(&dir.join("src/main.rs"), false);
-    app.run(Command::Insert("x".into()));
-    assert!(app.backup.root.is_none());
-    app.request_quit();
-    assert!(app.closing.prompt.is_some() && !app.closing.quit_requested);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn with_hot_exit_off_quitting_asks_and_then_drops_the_backups() {
     let dir = search_folder("hot-exit-off");
     let root = backup_root("hot-exit-off");

@@ -135,7 +135,7 @@ fn git_layout_tree_applies_to_other_repositories() {
     app.panels.sidebar.view = SidebarView::Commit;
     paint(&mut app);
     if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
-        shoot(&mut app, "git-layout-other-tree");
+        shoot_if_asked(&mut app, "git-layout-other-tree");
     }
     let dir = tree
         .iter()

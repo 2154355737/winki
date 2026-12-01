@@ -639,7 +639,7 @@ fn a_long_copy_shows_its_progress_and_can_be_cancelled() {
     app.copy_tick(now);
     assert_eq!(app.notices.cards().len(), 2);
     app.close_notice(app.notices.cards()[1].id);
-    shoot(&mut app, "copy-progress");
+    shoot_if_asked(&mut app, "copy-progress");
 
     // 「取消」：复制收到取消，提示收起，不再显示进度；复制结束时说明已取消。
     app.run_top_notice_action();

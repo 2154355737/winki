@@ -46,7 +46,7 @@ fn long_server(dir: &Path) -> String {
 /// 启动返回长说明的服务器，等到文档登记。
 fn long_app(name: &str) -> (App, PathBuf) {
     let (app, dir, key, _) = server_app(name, false);
-    std::fs::write(&key.program, long_server(&dir)).unwrap();
+    winc_backend::testing::write_script(&key.program, &long_server(&dir));
     (attach(app, key), dir)
 }
 

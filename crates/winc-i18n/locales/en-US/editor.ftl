@@ -49,6 +49,7 @@ editor-word-wrap-on-table = Column-aligned tables canâ€™t be wrapped; turn off â
 editor-word-wrap-on = Word wrap on
 editor-word-wrap-off = Word wrap off
 editor-fold-large = The file is too large to fold
+editor-bracket-guides-large = The file is too large to show bracket pair guides
 editor-large-whole-file = The file is too large for this operation on the whole file
 
 ## Bookmarks, symbols, definitions, and usages.

@@ -186,6 +186,9 @@ pub fn tree_menu(
     use MenuEntry::{Item, Separator};
 
     let mut menu = vec![Item(NewFile, true), Item(NewFolder, true), Separator];
+    if kind.is_some() {
+        menu.push(Item(OpenInNewWindow, true));
+    }
     menu.push(Item(Reveal, true));
     menu.push(Item(OpenInTerminal, true));
     if kind != Some(EntryKind::File) {
@@ -587,15 +590,16 @@ pub fn hex_menu(selected: bool) -> Vec<MenuEntry> {
 
 /// 返回编辑区菜单的菜单项：转到定义与引用、书签、格式化与修复、「比较」子菜单、剪切复制粘贴。
 ///
-/// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴，`saved` 为假时不能与
-/// 已保存的版本比较。格式化和修复无法执行时点击后说明原因；没有选区时剪切、复制作用于整行。
-/// 「粘贴」「与剪贴板比较」不检查剪贴板：弹出菜单不应读取其他应用复制的内容。
+/// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴；`saved` 为假时不能与
+/// 已保存的版本比较；`in_repo` 为真时可与分支比较。无法格式化、修复时点击后说明原因；没有选区时
+/// 剪切、复制作用于整行。「粘贴」「与剪贴板比较」不检查剪贴板：弹出菜单不应读取其他应用的内容。
 pub fn editor_menu(
     editable: bool,
     selected: bool,
     bookmarked: bool,
     markdown: bool,
     saved: bool,
+    in_repo: bool,
 ) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
@@ -619,7 +623,10 @@ pub fn editor_menu(
         true => CompareSelectionWithClipboard,
         false => CompareWithClipboard,
     };
-    let compare = vec![Item(clipboard, true), Item(CompareWithSaved, saved)];
+    let mut compare = vec![Item(clipboard, true), Item(CompareWithSaved, saved)];
+    if in_repo {
+        compare.push(Item(CompareWithBranch, true));
+    }
     menu.extend([
         Separator,
         MenuEntry::Submenu(t!("menu-compare").to_owned(), compare),
@@ -825,6 +832,13 @@ pub fn vim_clipboard_menu() -> Vec<MenuEntry> {
 pub fn whitespace_menu() -> Vec<MenuEntry> {
     (0..winc_config::RenderWhitespace::ALL.len())
         .map(|i| MenuEntry::Item(MenuCommand::Whitespace(i), true))
+        .collect()
+}
+
+/// 返回括号对引导线设置 `setting` 的菜单项，当前的选择打勾。
+pub fn bracket_guides_menu(setting: Setting) -> Vec<MenuEntry> {
+    (0..winc_config::BracketGuides::ALL.len())
+        .map(|i| MenuEntry::Item(MenuCommand::BracketGuides(setting, i), true))
         .collect()
 }
 

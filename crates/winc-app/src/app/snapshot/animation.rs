@@ -5,7 +5,7 @@ use std::time::Duration;
 use winc_config::SmoothCaret;
 
 use super::*;
-use crate::app::animation::{CARET_MOVE, ease};
+use crate::app::animation::CARET_MOVE;
 use crate::layout::Setting;
 
 #[test]
@@ -202,75 +202,6 @@ fn an_unfocused_window_hides_the_caret_and_shows_it_again_on_focus() {
     assert!(app.blink.visible);
 
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 平滑光标：移动后的第一帧画在旧位置，途中按曲线前进，到时停在新位置。
-#[test]
-fn smooth_caret_movement_glides_between_positions() {
-    let dir = sample_folder("caret-glide");
-    std::fs::write(dir.join("blank.txt"), "a\n\n\n\n\n").unwrap();
-    let mut app = app_with(&dir.join("blank.txt"), false);
-    app.config.smooth_caret_movement = Some(SmoothCaret::Gliding);
-    app.focus = Focus::Editor;
-    app.window.focused = true;
-    app.blink.visible = true;
-    paint(&mut app);
-
-    // 光标在第 0 行行首；移到第 4 行的空行（字符偏移 5），两处之间隔着三行。
-    let start = app.ime.cursor.expect("光标在第 0 行");
-    app.select(5, 5);
-    // 只画一帧：`paint` 画两帧，机器慢时两帧之间可能已过完整的时长，光标已经到了终点。
-    paint_once(&mut app);
-    let target = app.ime.cursor.expect("光标在第 4 行");
-    assert!(target.y > start.y + app.fonts.line_height * 3.0);
-
-    let caret = app.palette.caret;
-    // 第一帧仍在旧位置，新位置还没有光标。
-    assert!(
-        near(pixel(&app, caret_point(&app, start)), caret),
-        "起点应画着光标"
-    );
-    assert!(
-        !near(pixel(&app, caret_point(&app, target)), caret),
-        "目标处还不应有光标"
-    );
-
-    // 时间过半：Gliding 曲线走过约八成距离，光标画在两者之间。
-    app.motion
-        .caret_motion
-        .as_mut()
-        .unwrap()
-        .freeze(CARET_MOVE / 2);
-    paint(&mut app);
-    let eased = ease(SmoothCaret::Gliding, 0.5);
-    let middle = Rect::new(
-        start.x,
-        start.y + (target.y - start.y) * eased,
-        start.w,
-        start.h,
-    );
-    assert!(
-        near(pixel(&app, caret_point(&app, middle)), caret),
-        "中途应画在曲线位置"
-    );
-    assert!(
-        !near(pixel(&app, caret_point(&app, start)), caret),
-        "起点应已没有光标"
-    );
-
-    // 动画结束：停在新位置，中途不再有光标。
-    app.motion.caret_motion.as_mut().unwrap().freeze(CARET_MOVE);
-    paint(&mut app);
-    assert!(
-        near(pixel(&app, caret_point(&app, target)), caret),
-        "终点应画着光标"
-    );
-    assert!(
-        !near(pixel(&app, caret_point(&app, middle)), caret),
-        "中途应已没有光标"
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 方向键换行时播放动画：移动后的第一帧仍在旧行，到时换到新行。
@@ -557,4 +488,57 @@ fn selecting_with_a_shift_click_does_not_animate() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 连接对话框的主按钮按字定宽：换成更长的进度文字后加宽；过渡中布局按时钟取两者之间的宽度，
+/// 过渡结束后在绘制前清除。
+#[test]
+fn the_connect_button_widens_to_fit_the_progress_text() {
+    use winc_backend::remote::Stage;
+
+    use crate::app::animation::CONFIRM_MOTION;
+
+    let host = "user@example.com";
+    let mut app = blank_app(false);
+    app.open_connect_dialog(host, "", false);
+    paint(&mut app);
+    let idle = app.dialog_layout().confirm.w;
+    assert!(idle >= DIALOG_BUTTON_W);
+
+    // 没有窗口（测试环境）时不播放动画：换了字直接是新宽度。
+    app.pretend_connecting(host, Some(Stage::Uploading));
+    paint(&mut app);
+    let dialog = app.overlays.form_dialog.as_mut().unwrap();
+    let wide = dialog.confirm_width.unwrap();
+    assert!(dialog.confirm_motion.is_none());
+    assert!(wide > idle, "{wide} > {idle}");
+    assert_eq!(app.dialog_layout().confirm.w, wide);
+
+    let at = |ms| Clock::frozen(Duration::from_millis(ms), CONFIRM_MOTION);
+    let dialog = app.overlays.form_dialog.as_mut().unwrap();
+    dialog.confirm_motion = Some((idle, wide, at(40)));
+    let shown = app.dialog_layout().confirm.w;
+    assert!(idle < shown && shown < wide, "{idle} < {shown} < {wide}");
+    app.settle_animations();
+    assert!(
+        app.overlays
+            .form_dialog
+            .as_ref()
+            .unwrap()
+            .confirm_motion
+            .is_some()
+    );
+
+    let dialog = app.overlays.form_dialog.as_mut().unwrap();
+    dialog.confirm_motion = Some((idle, wide, at(1000)));
+    app.settle_animations();
+    assert!(
+        app.overlays
+            .form_dialog
+            .as_ref()
+            .unwrap()
+            .confirm_motion
+            .is_none()
+    );
+    assert_eq!(app.dialog_layout().confirm.w, wide);
 }

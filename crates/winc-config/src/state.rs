@@ -87,6 +87,8 @@ pub struct State {
     pub commit_all_repositories: Option<bool>,
     /// Git 日志左侧是否显示分支面板；`None`（没有选过）时显示。所有窗口共用，下次启动沿用。
     pub log_branches: Option<bool>,
+    /// Git 日志是否显示提交详情栏，`None`（没有选过）时显示。所有窗口共用，下次启动沿用。
+    pub log_details: Option<bool>,
     /// Git 日志详情里改动的文件是否按目录分组；`None`（没有选过）时同提交视图（`commit_tree`）。
     /// 所有窗口共用，下次启动沿用。
     pub log_files_tree: Option<bool>,
@@ -661,6 +663,7 @@ impl State {
             .to_owned();
         state.commit_all_repositories = root.get("commitAllRepositories").and_then(Json::as_bool);
         state.log_branches = root.get("logBranches").and_then(Json::as_bool);
+        state.log_details = root.get("logDetails").and_then(Json::as_bool);
         state.log_files_tree = root.get("logFilesTree").and_then(Json::as_bool);
         state.diff_files_tree = root.get("diffFilesTree").and_then(Json::as_bool);
         state.search_tree = (root.get("searchTree").and_then(Json::as_bool)).unwrap_or(false);
@@ -842,6 +845,9 @@ impl State {
         }
         if let Some(shown) = self.log_branches {
             fields.push(("logBranches", Json::Bool(shown)));
+        }
+        if let Some(shown) = self.log_details {
+            fields.push(("logDetails", Json::Bool(shown)));
         }
         if let Some(tree) = self.log_files_tree {
             fields.push(("logFilesTree", Json::Bool(tree)));

@@ -1,5 +1,5 @@
-//! 导航与键位的测试：命令面板（⇧⌘P）、转到定义（F12）、查找引用（⇧F12）、转到符号、后退与前进、
-//! 快捷键、编辑命令，以及粘滞滚动。
+//! 导航与键位的测试：命令面板（⇧⌘P）、转到定义（F12）、查找引用（⇧F12）、转到符号（⌘F12、⇧⌘O）、
+//! 后退与前进、快捷键、编辑命令，以及粘滞滚动。
 
 use super::*;
 use crate::app::editor::definition::PlacesKind;
@@ -606,13 +606,16 @@ fn go_to_symbol_previews_filters_and_jumps() {
     let names = symbol_names(&app);
     assert_eq!(&names[..3], ["Shop", "total", "x0"]);
     assert_eq!(&names[names.len() - 2..], ["render", "main"]);
-    // 查询为空时选中光标所在的符号。
+    // 查询为空时选中光标所在的符号，并按层级缩进各行。
     assert_eq!(names[app.overlays.picker.selected], "total");
+    assert!(app.overlays.picker.symbols.as_ref().unwrap().indented);
 
     // 筛选：选中靠后的函数时，编辑区同步滚动到该函数，光标位置不变。
     app.overlays.picker.input.set_text("@ren");
     app.picker_refresh();
     assert_eq!(symbol_names(&app), ["render"]);
+    // 按匹配度重排后不再缩进，归属由行尾的上级符号表示。
+    assert!(!app.overlays.picker.symbols.as_ref().unwrap().indented);
     let scrolled = app.editor.active().unwrap().scroll_line;
     assert!(scrolled > 100.0, "{scrolled}");
     assert_eq!(where_am_i(&app).1, 2);
@@ -622,6 +625,15 @@ fn go_to_symbol_previews_filters_and_jumps() {
     assert_eq!(app.editor.active().unwrap().scroll_line, 0.0);
     assert_eq!(where_am_i(&app).1, 2);
     assert!(app.overlays.picker.symbols.is_none());
+    // 删掉 `@` 回到文件列表时同样清理符号列表，重新进入时再按文件顺序缩进。
+    app.open_symbols();
+    app.overlays.picker.input.set_text("@render");
+    app.picker_refresh();
+    assert!(!app.overlays.picker.symbols.as_ref().unwrap().indented);
+    app.overlays.picker.input.set_text("@");
+    app.picker_refresh();
+    assert!(app.overlays.picker.symbols.as_ref().unwrap().indented);
+    app.close_picker();
 
     // 在快速打开中手动输入 `@` 同样进入符号列表；回车跳转并选中名字。
     app.open_symbols();

@@ -178,6 +178,98 @@ fn terminal_clipboard_keys_follow_each_system() {
     );
 }
 
+/// IDEA 方案中连按两下 Shift 是快速打开，在编辑区和终端中都生效。
+#[test]
+fn idea_double_shift_opens_quick_open_in_the_terminal() {
+    let (first, second) = parse_spec("shift shift").unwrap();
+    for os in ALL_OS {
+        let table = Preset::Idea.bindings(os);
+        for context in [Context::Editor, Context::Terminal] {
+            assert_eq!(
+                lookup(&table, second.unwrap(), Some(first), context),
+                Lookup::Run(vec![Action::QuickOpen]),
+                "{os:?} {context:?}"
+            );
+        }
+    }
+}
+
+/// 终端专用的命令改用编辑区的键时，两者各自生效：编辑区执行原来的命令，终端里执行新绑定。
+#[test]
+fn terminal_paste_binding_keeps_the_default_editor_paste() {
+    let paste = parse_spec("ctrl+v").unwrap();
+    let mut custom = Custom::default();
+    custom.set(Action::TerminalPaste, vec![paste]);
+    let table = custom.apply(Preset::VsCode, Os::Linux);
+
+    assert_eq!(
+        lookup(&table, paste.0, None, Context::Editor),
+        Lookup::Run(vec![Action::Paste])
+    );
+    assert_eq!(
+        lookup(&table, paste.0, None, Context::Terminal),
+        Lookup::Run(vec![Action::TerminalPaste])
+    );
+}
+
+/// 全局命令改用终端专用的键时，终端专用的命令让出该键，终端里也执行新命令。
+#[test]
+fn a_global_binding_takes_the_terminal_key() {
+    let os = Os::CURRENT;
+    let base = Preset::VsCode.bindings(os);
+    let terminal = base.iter().find(|b| b.action == Action::NewTerminal);
+    let key = terminal.map(|b| (b.first, b.second)).unwrap();
+    let mut custom = Custom::default();
+    custom.set(Action::Settings, vec![key]);
+    let table = custom.apply(Preset::VsCode, os);
+
+    assert!(!table.iter().any(|b| b.action == Action::NewTerminal));
+    for context in [Context::Editor, Context::Terminal] {
+        assert_eq!(
+            lookup(&table, key.0, None, context),
+            Lookup::Run(vec![Action::Settings]),
+            "{context:?}"
+        );
+    }
+}
+
+/// 全局命令改用的键在终端里交给程序时，终端专用的命令保留该键。
+#[test]
+fn a_global_binding_left_to_terminal_programs_keeps_the_terminal_key() {
+    let key = parse_spec("shift+insert").unwrap();
+    let mut custom = Custom::default();
+    custom.set(Action::Settings, vec![key]);
+    let table = custom.apply(Preset::VsCode, Os::Linux);
+
+    assert_eq!(
+        lookup(&table, key.0, None, Context::Editor),
+        Lookup::Run(vec![Action::Settings])
+    );
+    assert_eq!(
+        lookup(&table, key.0, None, Context::Terminal),
+        Lookup::Run(vec![Action::TerminalPaste])
+    );
+}
+
+/// 终端专用的命令与排在它后面的全局命令都改用同一个键时，两者都保留，与命令的先后顺序无关。
+#[test]
+fn custom_terminal_and_global_bindings_share_a_key() {
+    let key = parse_spec("ctrl+shift+meta+y").unwrap();
+    let mut custom = Custom::default();
+    custom.set(Action::TerminalPaste, vec![key]);
+    custom.set(Action::LspRestart, vec![key]);
+    let table = custom.apply(Preset::VsCode, Os::CURRENT);
+
+    assert_eq!(
+        lookup(&table, key.0, None, Context::Editor),
+        Lookup::Run(vec![Action::LspRestart])
+    );
+    assert_eq!(
+        lookup(&table, key.0, None, Context::Terminal),
+        Lookup::Run(vec![Action::TerminalPaste])
+    );
+}
+
 #[test]
 fn filtered_bindings_do_not_reserve_a_chord_prefix() {
     let first = Stroke {

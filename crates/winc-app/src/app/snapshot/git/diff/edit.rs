@@ -383,8 +383,7 @@ fn the_inline_layout_can_be_toggled_and_edits_only_new_lines() {
     assert_eq!(diff.read_caret().map(|c| c.0), Some(LEFT));
     // 选中、复制的是旧行的内容。
     app.pointer.last_click = None;
-    click(&mut app, old);
-    click(&mut app, old);
+    double_click(&mut app, old);
     let diff = app.editor.active().unwrap().diff.as_deref().unwrap();
     assert_eq!(diff.read_selected().as_deref(), Some("value_5"));
 

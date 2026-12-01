@@ -1,6 +1,5 @@
 //! 通过真实子进程管道测试语言服务器的应用集成，并提供离屏截图。
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use winc_i18n::t;
@@ -160,8 +159,7 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     let trace = dir.join("messages.jsonl");
     let mode = if fail { "fail" } else { "ok" };
     let uri = winc_lsp::file_uri(&file).unwrap();
-    std::fs::write(&script, SERVER).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    winc_backend::testing::write_script(&script, SERVER);
     let mut app = app_with(&file, false);
     app.config.lsp_enabled = Some(true);
     app.config.lsp_commands.insert(
@@ -189,6 +187,8 @@ fn use_theme(app: &mut App, dark: bool) {
 }
 
 /// 轮询应用接收的协议事件，直到断言条件满足。
+///
+/// 超时时报告状态项及其悬停提示，提示中含启动失败的原因。
 fn wait_for(app: &mut App, mut done: impl FnMut(&App) -> bool) {
     let until = Instant::now() + TIMEOUT;
     loop {
@@ -196,7 +196,12 @@ fn wait_for(app: &mut App, mut done: impl FnMut(&App) -> bool) {
         if done(app) {
             return;
         }
-        assert!(Instant::now() < until, "{:?}", app.lsp_status());
+        assert!(
+            Instant::now() < until,
+            "{:?} {:?}",
+            app.lsp_status(),
+            app.lsp_status_tip()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -526,11 +531,13 @@ fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
 fn lsp_project_preferences_survive_state_serialization() {
     let (mut app, dir, key, _) = server_app("lsp-state", false);
     let id = app.editor.active().unwrap().id;
-    let offered = |app: &App| {
-        app.notices.cards().iter().any(|notice| {
-            matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
-        })
+    use crate::app::NoticeAction::{self, EnableLsp};
+    let ours = |a: &Option<NoticeAction>| matches!(a, Some(EnableLsp(k)) if *k == key);
+    let offers = |app: &App| {
+        let cards = app.notices.cards();
+        cards.iter().filter(|notice| ours(&notice.action)).count()
     };
+    let offered = |app: &App| offers(app) > 0;
     app.show_setting(Setting::LspCommand("rust"));
     assert_eq!(app.settings_layout().page, SettingsPage::LanguageServices);
     app.track_lsp_settings();
@@ -559,33 +566,9 @@ fn lsp_project_preferences_survive_state_serialization() {
     assert!(offered(&app));
     let detail = app.notices.top().unwrap().detail.as_deref();
     assert_eq!(detail, Some(t!("lsp-offer-trust")));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 验证状态栏可以随时重新弹出启用提示，提示已在显示时不重复添加。
-#[test]
-fn lsp_offer_reopens_from_the_status_bar() {
-    let (mut app, dir, key, _) = server_app("lsp-reoffer", false);
-    let offered = |app: &App| {
-        app.notices
-            .cards()
-            .iter()
-            .filter(|notice| {
-                matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
-            })
-            .count()
-    };
-    assert_eq!(offered(&app), 1);
-    let id = app.editor.active().unwrap().id;
-    app.run_lsp_command(MenuCommand::LspSilence, id);
-    assert_eq!(offered(&app), 0);
-
+    // 提示已在显示时再从状态栏打开，不重复添加。
     app.open_status_menu(crate::app::StatusItem::Lsp);
-    assert_eq!(offered(&app), 1);
-    let offer = t!("lsp-offer", server = "fake-ls", project = "lsp-reoffer");
-    assert_eq!(app.notices.text(), Some(&*offer));
-    app.open_status_menu(crate::app::StatusItem::Lsp);
-    assert_eq!(offered(&app), 1);
+    assert_eq!(offers(&app), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

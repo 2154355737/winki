@@ -202,6 +202,14 @@ impl SettingsPage {
                     ],
                 ),
                 group(
+                    t!("settings-group-brackets"),
+                    vec![
+                        S::BracketGuides,
+                        S::BracketGuidesHorizontal,
+                        S::HighlightActiveBracketPair,
+                    ],
+                ),
+                group(
                     t!("settings-group-caret"),
                     vec![
                         S::CursorStyle,
@@ -459,6 +467,9 @@ impl Setting {
             S::LineNumbers | S::WordWrap | S::EditorRulers => SettingsPage::Editor,
             S::AlignColumns => SettingsPage::Editor,
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
+                SettingsPage::Editor
+            }
+            S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
                 SettingsPage::Editor
             }
             S::UnsavedChanges => SettingsPage::Editor,

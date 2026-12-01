@@ -47,9 +47,8 @@ impl App {
         let dark = forced_theme(&theme_choice) != Some(Theme::Light);
         let slot = super::appearance::configured_theme_slot(&config, &themes, dark);
         let palette = Arc::clone(&themes.list(dark)[slot].palette);
-        let vim = (config.vim_enabled == Some(true)).then(Box::default);
 
-        Self {
+        let mut app = Self {
             editor,
             terminal: terminal::TerminalPanel::default(),
             run: terminal::run::RunConfigs::default(),
@@ -177,7 +176,7 @@ impl App {
             preview_tab: None,
             startup_file: None,
             clipboard: Default::default(),
-            vim,
+            vim: None,
             bars: crate::app::editor::InputBars {
                 search: Search::default(),
                 find: Default::default(),
@@ -255,7 +254,11 @@ impl App {
                 #[cfg(all(unix, not(target_os = "macos")))]
                 activation: None,
             },
+        };
+        if app.config.vim_enabled == Some(true) {
+            app.vim_apply_config();
         }
+        app
     }
 
     /// 注册 macOS 的系统回调：菜单栏的「设置…」「更新日志」、右键菜单和目录菜单的选中项、`⌘Q`

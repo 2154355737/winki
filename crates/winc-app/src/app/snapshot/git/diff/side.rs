@@ -364,8 +364,7 @@ fn a_read_only_right_side_selects_and_copies_like_the_left() {
     // 选区只有一个：双击左侧时选区切换到左侧。
     app.pointer.last_click = None;
     let left = at(&app, LEFT, 0, 4, false);
-    click(&mut app, left);
-    click(&mut app, left);
+    double_click(&mut app, left);
     assert_eq!(selected(&app), Some((LEFT, "old".to_owned())));
 
     // 单击放置光标，没有选中内容；点击其他位置之前光标一直保留。

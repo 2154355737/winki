@@ -335,7 +335,7 @@ fn a_heading_list_too_long_for_the_view_scrolls_by_the_wheel() {
     wheel(&mut app, -3.0 * f64::from(row.h));
     assert_eq!(listed(&app)[0], 3);
     assert_eq!(app.preview.markdown.scroll(), 0.0);
-    shoot(&mut app, "md-toc-scroll");
+    shoot_if_asked(&mut app, "md-toc-scroll");
 
     // 滚到尽头为止：最后一行是最后一个标题。
     wheel(&mut app, -1.0e5);

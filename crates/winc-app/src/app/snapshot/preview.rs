@@ -15,6 +15,7 @@ mod links;
 mod live;
 mod markdown;
 mod navigation;
+mod new_paragraphs;
 mod options;
 mod pdf;
 #[cfg(any(target_os = "macos", windows))]
@@ -885,51 +886,24 @@ fn heap_breakdown(md: &winc_preview::markdown::Markdown) {
 }
 
 #[test]
-fn the_chosen_preview_mode_applies_to_files_opened_later() {
-    use winc_editor::PreviewMode;
-
-    let dir = sample_folder("preview-mode-remembered");
-    let (a, b, c) = (dir.join("a.md"), dir.join("b.md"), dir.join("c.md"));
-    for path in [&a, &b, &c] {
-        std::fs::write(path, "# 标题\n").unwrap();
-    }
-    let mut app = app_with(&a, false);
-    paint(&mut app);
-    let mode = |app: &App| app.editor.active().unwrap().preview_mode();
-    assert_eq!(mode(&app), PreviewMode::Source);
-
-    // 选择只看预览：记入状态，之后打开的 Markdown 文件同样只看预览。
-    app.choose_preview_mode(PreviewMode::Preview);
-    let saved = |app: &App| app.state.preview_modes.get("markdown").cloned();
-    assert_eq!(saved(&app).as_deref(), Some("preview"));
-    app.open_path(&b);
-    paint(&mut app);
-    assert_eq!(mode(&app), PreviewMode::Preview);
-
-    // 改回源代码：状态清空，之后打开的文件显示源代码。
-    app.choose_preview_mode(PreviewMode::Source);
-    assert_eq!(saved(&app), None);
-    app.open_path(&c);
-    paint(&mut app);
-    assert_eq!(mode(&app), PreviewMode::Source);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn each_kind_of_file_keeps_its_own_preview_mode() {
     use winc_editor::PreviewMode;
 
     let dir = sample_folder("preview-mode-per-kind");
     let (a, b, table) = (dir.join("a.md"), dir.join("b.md"), dir.join("t.csv"));
-    std::fs::write(&a, "# 标题\n").unwrap();
-    std::fs::write(&b, "# 标题\n").unwrap();
+    let c = dir.join("c.md");
+    for path in [&a, &b, &c] {
+        std::fs::write(path, "# 标题\n").unwrap();
+    }
     std::fs::write(&table, "a,b\n1,2\n").unwrap();
     let mut app = app_with(&a, false);
     paint(&mut app);
     let mode = |app: &App| app.editor.active().unwrap().preview_mode();
 
-    // Markdown 选了只看预览，表格选回源代码：各记各的。
+    // Markdown 选了只看预览（记入状态），表格选回源代码：各记各的。
     app.choose_preview_mode(PreviewMode::Preview);
+    let saved = |app: &App| app.state.preview_modes.get("markdown").cloned();
+    assert_eq!(saved(&app).as_deref(), Some("preview"));
     app.open_path(&table);
     paint(&mut app);
     assert_eq!(mode(&app), PreviewMode::Source);
@@ -951,6 +925,13 @@ fn each_kind_of_file_keeps_its_own_preview_mode() {
             PreviewMode::Source
         ]
     );
+
+    // Markdown 改回源代码：状态清空，之后打开的文件显示源代码。
+    app.choose_preview_mode(PreviewMode::Source);
+    assert_eq!(saved(&app), None);
+    app.open_path(&c);
+    paint(&mut app);
+    assert_eq!(mode(&app), PreviewMode::Source);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

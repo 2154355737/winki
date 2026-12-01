@@ -80,6 +80,8 @@ pub(crate) const MARKDOWN_MOTION: Duration = TREE_ANIMATION;
 pub(crate) const PDF_MOTION: Duration = TREE_ANIMATION;
 /// LaTeX 预览右上角编译状态随文字变宽、变窄的时长，取 [`TREE_ANIMATION`]。
 pub(crate) const LATEX_STATUS_MOTION: Duration = TREE_ANIMATION;
+/// 对话框主按钮随文字（例如连接的进度）变宽、变窄的时长，取 [`TREE_ANIMATION`]。
+pub(crate) const CONFIRM_MOTION: Duration = TREE_ANIMATION;
 /// 设置浮层出现的时长（取自调参）：卡片面积远大于小浮窗，时长相应加长。
 pub(super) const DIALOG_IN: Duration = Duration::from_millis(220);
 /// 设置浮层消失的时长（取自调参），短于 [`DIALOG_IN`]。
@@ -383,6 +385,7 @@ impl App {
         settle(&mut self.git.context_row.motion, |m| m.1);
         settle(&mut self.git.commit.motion, |m| m.clock);
         settle(&mut self.git.log.branches_motion, |m| m.1);
+        settle(&mut self.git.log.details_motion, |m| m.1);
         settle(&mut self.git.log.branch_fold, |m| m.clock);
         settle(&mut self.git.log.details_fold, |m| m.clock);
         settle(&mut self.git.log.panel_fold, |m| m.clock);
@@ -424,6 +427,9 @@ impl App {
         settle(&mut self.preview.picture_view.zoom_motion, |m| m.clock);
         settle(&mut self.preview.pdf.strip_motion, |m| m.1);
         settle(&mut self.preview.latex.status_motion, |m| m.2);
+        if let Some(dialog) = &mut self.overlays.form_dialog {
+            settle(&mut dialog.confirm_motion, |m| m.2);
+        }
         settle(&mut self.preview.pdf.tools.motion, |m| m.1);
         settle(&mut self.overlays.picker.fold, |f| f.clock);
         if self.overlays.picker.places_in.is_some_and(|c| c.done()) {
@@ -517,6 +523,7 @@ impl App {
             || self.git.commit.shift.is_some()
             || self.git.commit.motion.is_some()
             || self.git.log.branches_motion.is_some()
+            || self.git.log.details_motion.is_some()
             || self.git.log.branch_fold.is_some()
             || self.git.log.details_fold.is_some()
             || self.git.log.panel_fold.is_some()
@@ -563,6 +570,7 @@ impl App {
             || self.preview.picture_view.zoom_motion.is_some()
             || self.preview.pdf.strip_motion.is_some()
             || self.preview.latex.status_motion.is_some()
+            || (self.overlays.form_dialog.as_ref()).is_some_and(|d| d.confirm_motion.is_some())
             || self.preview.pdf.tools.motion.is_some()
             || self.overlays.picker.fold.is_some()
             || self.overlays.picker.places_in.is_some()
@@ -620,9 +628,9 @@ impl App {
 }
 
 mod caret;
-pub(crate) use caret::CaretTarget;
 #[cfg(test)]
-pub(in crate::app) use caret::{CARET_MOVE, ease};
+pub(in crate::app) use caret::CARET_MOVE;
+pub(crate) use caret::CaretTarget;
 
 mod presence;
 pub use presence::*;

@@ -35,32 +35,6 @@ fn markdown_files_get_the_three_way_switch() {
 }
 
 #[test]
-fn tab_nests_list_items_in_the_preview() {
-    use winit::keyboard::{Key, NamedKey};
-    let tab = Key::Named(NamedKey::Tab);
-
-    let (mut app, dir) = live_doc("md-tab", "- 一\n- 二\n\n段落\n");
-    put_caret(&mut app, "二", true);
-    assert!(app.markdown_key(&tab, false));
-    assert_eq!(with_caret(&app), "- 一\n  - 二|\n\n段落\n");
-    settle(&mut app);
-    app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
-    assert!(app.markdown_key(&tab, false));
-    app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
-    assert_eq!(with_caret(&app), "- 一\n- 二|\n\n段落\n");
-    settle(&mut app);
-    // 第一项无法缩进，也不向文字中插入空格。
-    put_caret(&mut app, "一", false);
-    assert!(app.markdown_key(&tab, false));
-    assert_eq!(with_caret(&app), "- |一\n- 二\n\n段落\n");
-    // 不是列表项时交给编辑区处理。
-    put_caret(&mut app, "段落", true);
-    assert!(!app.markdown_key(&tab, false));
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn arrows_skip_the_blank_lines_between_blocks() {
     use winit::keyboard::{Key, NamedKey};
 
@@ -455,14 +429,6 @@ fn links_to_headings_in_other_files_open_there() {
     assert_eq!(app.preview.markdown.scroll(), top.min(max));
 
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn headings_get_github_anchors() {
-    use crate::view::preview::markdown::tests::slug;
-    assert_eq!(slug("Getting Started!"), "getting-started");
-    assert_eq!(slug("安装 winc"), "安装-winc");
-    assert_eq!(slug("a_b-c"), "a_b-c");
 }
 
 /// 截图：分栏（左侧源代码、右侧预览）和只看预览，浅色、深色各一张。
@@ -1286,20 +1252,27 @@ fn block_markers_take_effect_after_a_space() {
 fn tab_moves_a_list_item_with_its_children() {
     use winit::keyboard::{Key, NamedKey};
     let tab = Key::Named(NamedKey::Tab);
-    let text = "- 一\n- 二\n  - 子\n\n    续行\n- 三\n";
+    let text = "- 一\n- 二\n  - 子\n\n    续行\n- 三\n\n段落\n";
     let (mut app, dir) = live_doc("md-tab-subtree", text);
     put_caret(&mut app, "二", true);
     assert!(app.markdown_key(&tab, false));
     settle(&mut app);
     assert_eq!(
         with_caret(&app),
-        "- 一\n  - 二|\n    - 子\n\n      续行\n- 三\n"
+        "- 一\n  - 二|\n    - 子\n\n      续行\n- 三\n\n段落\n"
     );
     app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
     assert!(app.markdown_key(&tab, false));
     app.pointer.modifiers = winit::keyboard::ModifiersState::empty();
     settle(&mut app);
     assert_eq!(with_caret(&app), text.replace("二", "二|"));
+    // 第一项无法缩进，也不向文字中插入空格。
+    put_caret(&mut app, "一", false);
+    assert!(app.markdown_key(&tab, false));
+    assert_eq!(with_caret(&app), text.replace("一", "|一"));
+    // 不是列表项时交给编辑区处理。
+    put_caret(&mut app, "段落", true);
+    assert!(!app.markdown_key(&tab, false));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

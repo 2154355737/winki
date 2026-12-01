@@ -323,6 +323,25 @@ const EDITOR: &[Field] = &[
     bool_field!("minimap", minimap),
     bool_field!("markUnsavedChanges", mark_unsaved_changes),
     bool_field!("renderLineEndings", render_line_endings),
+    Field {
+        key: "bracketPairGuides",
+        read: |config, value, name, problems| {
+            config.bracket_pair_guides = read_bracket_guides(value, name, problems);
+        },
+        write: |config| config.bracket_pair_guides.map(bracket_guides_json),
+    },
+    Field {
+        key: "bracketPairGuidesHorizontal",
+        read: |config, value, name, problems| {
+            config.bracket_pair_guides_horizontal = read_bracket_guides(value, name, problems);
+        },
+        write: |config| {
+            config
+                .bracket_pair_guides_horizontal
+                .map(bracket_guides_json)
+        },
+    },
+    bool_field!("highlightActiveBracketPair", highlight_active_bracket_pair),
     bool_field!("smoothScrolling", smooth_scrolling),
     Field {
         key: "smoothCaretMovement",
@@ -1345,4 +1364,30 @@ fn read_number(
     }
 
     Some(number as f32)
+}
+
+/// 读取三态的括号对引导线设置：`false`、`true` 或 `"active"`。
+fn read_bracket_guides(
+    value: &Json,
+    name: &str,
+    problems: &mut Vec<String>,
+) -> Option<BracketGuides> {
+    match value {
+        Json::Bool(false) => Some(BracketGuides::Off),
+        Json::Bool(true) => Some(BracketGuides::All),
+        Json::String(text) if text == "active" => Some(BracketGuides::Active),
+        _ => {
+            problems.push(t!("config-bracket-guides-invalid", name = name));
+            None
+        }
+    }
+}
+
+/// 把三态的括号对引导线设置写回配置。
+fn bracket_guides_json(guides: BracketGuides) -> Json {
+    match guides {
+        BracketGuides::Off => Json::Bool(false),
+        BracketGuides::Active => Json::String("active".to_owned()),
+        BracketGuides::All => Json::Bool(true),
+    }
 }

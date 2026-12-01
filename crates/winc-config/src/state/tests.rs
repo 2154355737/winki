@@ -198,6 +198,7 @@ fn sample() -> State {
         commit_sort: "status".into(),
         commit_all_repositories: Some(true),
         log_branches: Some(false),
+        log_details: Some(false),
         log_files_tree: Some(false),
         diff_files_tree: Some(true),
         search_tree: true,

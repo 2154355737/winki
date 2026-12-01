@@ -46,6 +46,7 @@ editor-word-wrap-on-table = 按列对齐的表格不支持自动换行，关闭�
 editor-word-wrap-on = 已开启自动换行
 editor-word-wrap-off = 已关闭自动换行
 editor-fold-large = 文件过大，无法折叠
+editor-bracket-guides-large = 文件过大，无法显示括号对引导线
 editor-large-whole-file = 文件过大，无法对整个文件执行此操作
 
 ## 书签、符号、定义和用法。

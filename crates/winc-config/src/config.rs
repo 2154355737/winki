@@ -138,6 +138,15 @@ pub struct Config {
     ///
     /// 各项的可用范围见 [`Config::RULER_RANGE`]。
     pub editor_rulers: Vec<usize>,
+    /// 竖向括号对引导线：`false` 不显示，`"active"` 只显示光标所在的括号对，`true` 显示所有
+    /// 括号对；默认为不显示。
+    pub bracket_pair_guides: Option<BracketGuides>,
+    /// 横向括号对引导线：取值同 [`Config::bracket_pair_guides`]，默认为 `"active"`。
+    ///
+    /// 只在竖向引导线显示时生效：竖向为 `false` 时不绘制任何括号对引导线。
+    pub bracket_pair_guides_horizontal: Option<BracketGuides>,
+    /// 是否用更深的激活色高亮光标所在的括号对，默认为是。
+    pub highlight_active_bracket_pair: Option<bool>,
     /// 差异单栏显示：新旧内容上下排列，默认为否（左右并排）。
     pub diff_inline: Option<bool>,
     /// 差异中较长的未更改内容折叠为一行，默认为是；关闭后差异打开时就是全部展开的。
@@ -672,6 +681,23 @@ impl RenderWhitespace {
         RenderWhitespace::Trailing,
         RenderWhitespace::All,
     ];
+}
+
+/// 括号对引导线显示哪些括号对。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BracketGuides {
+    /// 不显示。
+    #[default]
+    Off,
+    /// 只显示光标所在的括号对。
+    Active,
+    /// 显示所有括号对。
+    All,
+}
+
+impl BracketGuides {
+    /// 全部取值，顺序与设置中菜单的顺序一致。
+    pub const ALL: [Self; 3] = [Self::Off, Self::Active, Self::All];
 }
 
 /// 编辑区光标的形状；开启 Vim 模式时只用于插入模式。
