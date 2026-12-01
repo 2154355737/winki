@@ -30,7 +30,6 @@ pub(in crate::view) fn draw_combined(app: &mut App, frame: &mut Frame<'_>, index
     let lh = app.fonts.line_height;
     let scroll = app.editor.documents[index].scroll_line.max(0.0);
     let starts = app.combined_starts();
-    let header_rows = app.combined_header_rows();
     let mut hits: Vec<(Rect, CombinedHit)> = Vec::new();
     let mut section_hits = Vec::new();
     let count = app.combined_tab().map_or(0, |t| t.sections.len());
@@ -58,7 +57,7 @@ pub(in crate::view) fn draw_combined(app: &mut App, frame: &mut Frame<'_>, index
         if let (false, Body::Waiting) = (section.folded, &section.body) {
             let row = Rect::new(
                 parts.body.x,
-                y_of(starts[i] + header_rows),
+                y_of(starts[i] + app.combined_header_rows(i)),
                 parts.body.w,
                 lh,
             );
@@ -73,14 +72,13 @@ pub(in crate::view) fn draw_combined(app: &mut App, frame: &mut Frame<'_>, index
                 parts.body,
             );
         }
-        let header = Rect::new(parts.body.x, top, parts.body.w, app.combined_header());
+        let header = Rect::new(parts.body.x, top, parts.body.w, app.combined_header(i));
         draw_section_header(app, frame, i, header, parts.body, false, &mut hits);
     }
 
     // 视口顶边所在那一段的段头已经滚出去时，贴在顶边，看得出正在看哪个文件。段头的那一行
     // 还没滚过顶边（顶边落在它上面的间隔里）时不贴：贴上的一份会和它本身叠在一起。
-    let gap = f64::from(app.combined_gap() / lh);
-    let current = (starts.iter().take(count)).rposition(|&s| s + gap < scroll);
+    let current = (0..count).rfind(|&i| starts[i] + f64::from(app.combined_gap(i) / lh) < scroll);
     if let Some(i) = current {
         // 下一段的间隔上来时把它顶上去。
         let next = y_of(starts[i + 1]);
@@ -196,7 +194,7 @@ fn draw_section_header(
     let rect = if pinned {
         rect
     } else {
-        let gap = Rect::new(rect.x, rect.y, rect.w, app.combined_gap());
+        let gap = Rect::new(rect.x, rect.y, rect.w, app.combined_gap(i));
         if i > 0 {
             draw_gap(frame, p, gap, clip);
         }
@@ -379,7 +377,6 @@ fn draw_combined_scrollbar(
     let total = app.combined_rows().max(1);
     let content = editor_content_height(total, track.h, app.fonts.line_height);
     let ruler = Ruler::new(track, total);
-    let header = app.combined_header_rows();
     let p = &*app.palette;
     for (i, section) in app
         .combined_tab()
@@ -390,7 +387,7 @@ fn draw_combined_scrollbar(
         let (false, Body::Ready(view)) = (section.folded, &section.body) else {
             continue;
         };
-        let base = starts[i] + header;
+        let base = starts[i] + app.combined_header_rows(i);
         for (h, hunk) in view.hunks.iter().enumerate() {
             let span = view.hunk_span(h);
             let rows = (base + span.start).floor() as usize..(base + span.end).ceil() as usize;
@@ -418,6 +415,10 @@ fn draw_gap(frame: &mut Frame<'_>, p: &Palette, gap: Rect, clip: Rect) {
         return;
     }
     frame.surface(clip, p.editor_bg);
+    if gap.h <= 1.0 {
+        frame.rect_clipped(gap, 0.0, p.separator, clip);
+        return;
+    }
     let scale = frame.scale();
     let snap = |v: f32| (v * scale).round() / scale;
     let (top, bottom) = (snap(gap.y), snap(gap.bottom()));

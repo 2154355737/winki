@@ -71,6 +71,9 @@ fn combined_toolbar_folds_all_files() {
         app.editor.active().unwrap().scroll_line,
         app.combined_heads()[2]
     );
+    let step =
+        (app.combined_heads()[3] - app.combined_heads()[2]) * f64::from(app.fonts.line_height);
+    assert!((step - f64::from(crate::app::git::combined::SECTION_ROW + 1.0)).abs() < 0.5);
     assert_eq!(
         view::tests::tooltip(&app).unwrap().1,
         t!("git-combined-expand-files")

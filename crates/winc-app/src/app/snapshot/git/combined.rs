@@ -163,8 +163,9 @@ fn all_changes_line_up_file_by_file() {
     add_big_files(&app.git.root.clone().unwrap());
     app.git_refresh();
     let starts = app.combined_starts();
-    let header = app.combined_header_rows();
-    let hunk = |app: &App, i: usize, h: usize| starts[i] + header + view(app, i).hunk_pos(h);
+    let hunk = |app: &App, i: usize, h: usize| {
+        starts[i] + app.combined_header_rows(i) + view(app, i).hunk_pos(h)
+    };
     let mut seen = Vec::new();
     for _ in 0..3 {
         assert!(app.run_action(Action::NextDifference));
@@ -596,7 +597,7 @@ fn every_frame_keeps_headers_and_bodies_in_place() {
         let mut wrong = Vec::new();
         for (rect, hit) in &app.hits.combined {
             if let CombinedHit::Header(i) = hit {
-                let want = body.y + ((starts[*i] - shown) * lh) as f32 + app.combined_gap();
+                let want = body.y + ((starts[*i] - shown) * lh) as f32 + app.combined_gap(*i);
                 if rect.y > body.y + 1.0 && (rect.y - want).abs() > 0.5 {
                     wrong.push((step, *i, rect.y, want));
                 }
@@ -659,9 +660,9 @@ fn a_header_is_never_pinned_over_itself() {
     app.git_refresh();
     assert!(app.run_action(Action::GitShowAllChanges));
     paint(&mut app);
-    let gap = f64::from(app.combined_gap() / app.fonts.line_height);
     let count = app.combined_tab().unwrap().sections.len();
     for i in 1..count {
+        let gap = f64::from(app.combined_gap(i) / app.fonts.line_height);
         for part in [0.25, 0.5, 0.95] {
             app.set_active_scroll(app.combined_starts()[i] + gap * part);
             paint(&mut app);
@@ -707,7 +708,7 @@ fn scrolling_during_an_unfold_keeps_the_layout() {
             winc_editor::diff_view::SideRow::Line { .. } => None,
         })
         .expect("两处改动之间有折叠的内容");
-    let start = app.combined_starts()[i] + app.combined_header_rows() + 1.0;
+    let start = app.combined_starts()[i] + app.combined_header_rows(i) + 1.0;
     app.set_active_scroll(start);
     paint(&mut app);
     let half = crate::app::animation::Clock::stopped(
@@ -848,7 +849,16 @@ fn only_sections_after_the_first_have_a_gap() {
     assert_eq!(header(&app, 0).y, body.y);
     let first = app.combined_section_area(0).unwrap().0;
     let gap = header(&app, 1).y - first.bottom();
-    assert!((gap - app.combined_gap()).abs() < 0.5, "{gap}");
+    assert!((gap - app.fonts.line_height).abs() < 0.5, "{gap}");
+
+    // 折叠第一段后，第二个段头紧接在一条分隔线下面，正文仍贴着自己的段头。
+    app.fold_combined_section(0, None);
+    paint(&mut app);
+    let gap = header(&app, 1).y - header(&app, 0).bottom();
+    assert!((gap - 1.0).abs() < 0.5, "{gap}");
+    let second = app.combined_section_area(1).unwrap().0;
+    let gap = second.y + crate::app::diff::DIFF_HEADER - header(&app, 1).bottom();
+    assert!(gap.abs() < 0.5, "{gap}");
 }
 
 /// 点段头折叠、展开一段带过渡：过渡中正文按比例变矮（变高），后面的段跟着移动；时钟走完后
@@ -865,7 +875,8 @@ fn folding_a_section_animates_its_height() {
     let i = section_of(&app, "src/big_0.rs");
     let height = |app: &App| app.combined_starts()[i + 1] - app.combined_starts()[i];
     let open = height(&app);
-    let head = app.combined_header_rows();
+    let head = app.combined_header_rows(i);
+    let gap = app.combined_gap(i + 1);
     let rows = open - head;
     let (half, done) = (
         crate::app::animation::Clock::stopped(
@@ -884,6 +895,7 @@ fn folding_a_section_animates_its_height() {
     let shown = app.combined_section_open(i);
     assert!(shown > 0.0 && shown < 1.0, "{shown}");
     assert!((height(&app) - head - rows * f64::from(shown)).abs() < 1e-6);
+    assert!((app.combined_gap(i + 1) - (1.0 + (gap - 1.0) * shown)).abs() < 0.01);
     assert!(!app.combined_tab().unwrap().sections[i].folded);
     // 正文只画在露出的那一截里。
     let (area, _) = app.combined_section_area(i).unwrap();
