@@ -5,6 +5,7 @@ use cpui_render::{Font, Renderer};
 use super::*;
 
 /// 返回鼠标所在元素的提示（提示所依附的区域与文字）；见 `workspace::panel::tooltip`。
+#[cfg(unix)]
 pub(crate) fn tooltip(app: &App) -> Option<(Rect, String)> {
     workspace::panel::tooltip(app)
 }
