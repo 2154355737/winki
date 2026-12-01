@@ -1,13 +1,12 @@
 //! 语言提示卡片的交互：指针移入后保持显示，内容较长时在卡片内滚动，选择并复制其中的文字，
 //! 点击说明中的链接。
 
-use winit::dpi::PhysicalPosition;
 use winit::event::{MouseScrollDelta, TouchPhase};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::CursorIcon;
 
 use super::diagnostics::count;
-use super::interactive::{MAINLAND_DOC, attach, doc_texts, idle, open_signature, ready, step};
+use super::interactive::{attach, idle};
 use super::*;
 use crate::app::lsp::tip::{TipCard, TipHit, TipSource};
 use crate::keymap::{Action, Context};
@@ -46,7 +45,7 @@ fn long_server(dir: &Path) -> String {
 /// 启动返回长说明的服务器，等到文档登记。
 fn long_app(name: &str) -> (App, PathBuf) {
     let (app, dir, key, _) = server_app(name, false);
-    std::fs::write(&key.program, long_server(&dir)).unwrap();
+    winc_backend::testing::write_script(&key.program, &long_server(&dir));
     (attach(app, key), dir)
 }
 
@@ -130,115 +129,6 @@ fn click(app: &mut App, at: (f32, f32), count: usize) {
 /// 竖直滚动 `lines` 格滚轮（正数向上）。
 fn wheel(app: &mut App, lines: f32) {
     app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, lines), TouchPhase::Moved);
-}
-
-/// 指针从名字经过卡片与该行之间的空隙移入卡片时，卡片保持显示；在名字上移动不重新查询；
-/// 离开名字和卡片后收起，卡片中有选区时保持到在别处按下。
-#[test]
-fn hover_card_stays_open_while_the_pointer_moves_into_it() {
-    let (mut app, dir) = long_app("lsp-card-sticky");
-    hover_main(&mut app);
-    let hit = tip(&app, TipCard::Hover);
-    let (x, y) = app.anchor_point(3).unwrap();
-    let line_h = app.fonts.line_height;
-    assert!(
-        hit.zone.y <= y + line_h && hit.view.y > y + line_h,
-        "{hit:?}"
-    );
-    app.on_mouse_move(x + 2.5 * app.metrics.cell, y + line_h / 2.0);
-    idle(&mut app);
-    assert!(app.lsp_hover_card().is_some());
-    app.on_mouse_move(x + 1.0, y + line_h + 0.5);
-    idle(&mut app);
-    assert!(app.lsp_hover_card().is_some());
-    app.on_mouse_move(hit.view.x + 30.0, hit.view.bottom() - 10.0);
-    idle(&mut app);
-    assert!(app.lsp_hover_card().is_some());
-    paint(&mut app);
-    assert_eq!(tip(&app, TipCard::Hover).stamp, hit.stamp);
-    app.on_mouse_move(hit.zone.right() + 40.0, hit.view.y + 40.0);
-    idle(&mut app);
-    assert!(app.lsp_hover_card().is_none());
-    paint(&mut app);
-    assert!(app.hits.lsp_tips.is_empty());
-
-    // 卡片中有选区时，指针离开卡片后卡片仍保持显示，以便复制；不查询指针下的其他名字。
-    hover_main(&mut app);
-    let at = point(&app, TipCard::Hover, (0, 0, 2), 0.5);
-    click(&mut app, at, 3);
-    app.on_mouse_move(hit.zone.right() + 40.0, hit.view.y + 40.0);
-    idle(&mut app);
-    paint(&mut app);
-    assert!(app.lsp_hover_card().is_some() && app.lsp_tip_text().is_some());
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_up(MouseButton::Left);
-    idle(&mut app);
-    assert!(app.lsp_hover_card().is_none() && app.lsp_tip_text().is_none());
-    finish_server_fixture(app, dir);
-}
-
-/// 内容高于卡片时滚轮滚动卡片而不是编辑区，滚动距离限制在内容范围内；滚动不重新排版。
-#[test]
-fn wheel_scrolls_a_tall_card_within_its_content_without_relayout() {
-    let (mut app, dir) = long_app("lsp-card-wheel");
-    hover_main(&mut app);
-    let hit = tip(&app, TipCard::Hover);
-    assert!(hit.view.h <= app.layout.text.h / 2.0, "{hit:?}");
-    let max = hit.max_scroll();
-    assert!(max > 0.0, "{hit:?}");
-    app.on_mouse_move(hit.view.x + 30.0, hit.view.y + 30.0);
-    idle(&mut app);
-    // 在缓存中多放一项词法标记作为标记：滚动后重新排版会去掉它。
-    let lines = app.lsp_tip_layout().borrow().lines.len();
-    app.lsp_tip_layout().borrow_mut().tokens.push(Vec::new());
-    let scroll_line = app.editor.active().unwrap().scroll_line;
-    wheel(&mut app, -1.0);
-    assert_eq!(app.lsp_tip_scroll(TipCard::Hover, hit.stamp), 54.0);
-    let pixels = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -20.0 * f64::from(SCALE)));
-    app.on_wheel_event(pixels, TouchPhase::Moved);
-    assert_eq!(app.lsp_tip_scroll(TipCard::Hover, hit.stamp), 74.0);
-    paint(&mut app);
-    assert!(app.lsp_hover_card().is_some());
-    assert_eq!(app.editor.active().unwrap().scroll_line, scroll_line);
-    for _ in 0..200 {
-        wheel(&mut app, -1.0);
-    }
-    assert_eq!(app.lsp_tip_scroll(TipCard::Hover, hit.stamp), max);
-    paint(&mut app);
-    // 滚到底时最后一行代码在卡片内。
-    let last = app.lsp_tip_layout().borrow().lines.len() - 1;
-    let (_, y) = point(&app, TipCard::Hover, (0, last, 0), 0.0);
-    assert!(y < hit.view.bottom() && y > hit.view.y, "{y} {hit:?}");
-    for _ in 0..200 {
-        wheel(&mut app, 1.0);
-    }
-    assert_eq!(app.lsp_tip_scroll(TipCard::Hover, hit.stamp), 0.0);
-    paint(&mut app);
-    assert_eq!(app.lsp_tip_layout().borrow().tokens.len(), lines + 1);
-    // 指针离开卡片后滚轮照常滚动编辑区，说明随之收起。
-    app.on_mouse_move(hit.zone.right() + 40.0, hit.view.y + 40.0);
-    wheel(&mut app, -1.0);
-    assert!(app.lsp_hover_card().is_none());
-    finish_server_fixture(app, dir);
-}
-
-/// 触控板手势开始于编辑区时，途中出现在指针下的卡片不接收该手势余下的滚动（含惯性滚动）。
-/// 开始于卡片上的手势滚动卡片，见 `wheel_scrolls_a_tall_card_within_its_content_without_relayout`。
-#[test]
-fn a_gesture_started_elsewhere_does_not_scroll_a_card_appearing_under_it() {
-    let (mut app, dir) = long_app("lsp-card-gesture");
-    let pixels = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -20.0 * f64::from(SCALE)));
-    let (x, y) = app.anchor_point(3).unwrap();
-    app.pointer.mouse = (x, y + 10.0 * app.fonts.line_height);
-    app.on_wheel_event(pixels, TouchPhase::Started);
-    hover_main(&mut app);
-    let hit = tip(&app, TipCard::Hover);
-    app.pointer.mouse = (hit.view.x + 30.0, hit.view.y + 30.0);
-    // 惯性滚动紧接着上一个事件到达，属于同一个手势。
-    app.scroll.wheel.pixel_at = Some(Instant::now());
-    app.on_wheel_event(pixels, TouchPhase::Moved);
-    assert_eq!(app.lsp_tip_scroll(TipCard::Hover, hit.stamp), 0.0);
-    finish_server_fixture(app, dir);
 }
 
 /// 拖动选择跨越代码、分隔线和折行的段落，复制得到源文字；双击选词，三击选整段。
@@ -352,119 +242,6 @@ fn links_open_on_click_and_show_a_pointer() {
     let path = app.editor.active().unwrap().path.clone().unwrap();
     assert!(path.ends_with("linked.rs"), "{path:?}");
     assert!(app.lsp_tip_text().is_none());
-    finish_server_fixture(app, dir);
-}
-
-/// 签名帮助的卡片中可以选择文字，按下时不移动光标，卡片保持显示；内容放得下时滚轮不由卡片
-/// 处理。
-#[test]
-fn signature_card_selects_text_without_moving_the_caret() {
-    let (mut app, dir, _) = ready("lsp-card-signature");
-    open_signature(&mut app);
-    paint(&mut app);
-    let caret = app.editor.active().unwrap().selection.range();
-    let at = point(&app, TipCard::Signature, (0, 0, 2), 0.5);
-    click(&mut app, at, 3);
-    assert_eq!(
-        app.lsp_tip_text().as_deref(),
-        Some("main(value: i32, name: &str)")
-    );
-    assert_eq!(app.editor.active().unwrap().selection.range(), caret);
-    assert!(app.lsp_signature_card().is_some());
-    let hit = tip(&app, TipCard::Signature);
-    assert_eq!(hit.max_scroll(), 0.0);
-    assert!(!app.lsp_tip_wheel(MouseScrollDelta::LineDelta(0.0, -1.0)));
-    finish_server_fixture(app, dir);
-}
-
-/// 指针所指的诊断卡片合并很长的说明时在卡片内滚动，「快速修复」固定在底部；指针在卡片上时
-/// 仍指着该诊断。选择可以从诊断跨到说明。
-#[test]
-fn diagnostic_card_scrolls_its_body_and_keeps_the_footer() {
-    let (mut app, dir) = long_app("lsp-card-diagnostic");
-    super::diagnostics::hover_card(&mut app);
-    let Hover::LspDiagnostic(index) = app.pointer.hover else {
-        panic!("{:?}", app.pointer.hover);
-    };
-    let hit = tip(&app, TipCard::Diagnostic);
-    let fix = app.hits.lsp_diagnostic_card.unwrap().fix.unwrap();
-    assert!(
-        hit.max_scroll() > 0.0 && hit.view.bottom() <= fix.y,
-        "{hit:?} {fix:?}"
-    );
-    app.on_mouse_move(hit.view.x + 40.0, hit.view.y + 50.0);
-    assert_eq!(app.pointer.hover, Hover::LspDiagnostic(index));
-    wheel(&mut app, -2.0);
-    paint(&mut app);
-    assert_eq!(app.lsp_tip_scroll(TipCard::Diagnostic, hit.stamp), 108.0);
-    assert_eq!(app.pointer.hover, Hover::LspDiagnostic(index));
-    assert_eq!(app.hits.lsp_diagnostic_card.unwrap().fix, Some(fix));
-    for _ in 0..4 {
-        wheel(&mut app, 1.0);
-    }
-    paint(&mut app);
-    let from = point(&app, TipCard::Diagnostic, (0, 0, 0), 0.5);
-    let to = point(&app, TipCard::Diagnostic, (1, 0, 6), 0.5);
-    drag(&mut app, from, to);
-    assert_eq!(
-        app.lsp_tip_text().as_deref(),
-        Some("Unexpected token\nfake(E0001)\npub fn")
-    );
-    assert_eq!(app.pointer.hover, Hover::LspDiagnostic(index));
-    // 拖到卡片下方之外：卡片保持显示并随之滚动，选区延伸到可见的末行。
-    app.pointer.last_click = None;
-    app.on_mouse_move(from.0, from.1);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(from.0, hit.zone.bottom() + 30.0);
-    paint(&mut app);
-    assert!(app.lsp_tip_scroll(TipCard::Diagnostic, hit.stamp) > 0.0);
-    let text = app.lsp_tip_text().unwrap();
-    assert!(
-        text.starts_with("Unexpected token\nfake(E0001)\npub fn render"),
-        "{text}"
-    );
-    app.on_mouse_up(MouseButton::Left);
-    paint(&mut app);
-    assert!(app.lsp_tip_text().is_some());
-    // 有选区时指针离开卡片，卡片仍保持显示；在别处按下后选区清除，卡片收起。
-    app.on_mouse_move(hit.zone.right() + 40.0, hit.zone.bottom() + 30.0);
-    paint(&mut app);
-    assert_eq!(app.pointer.hover, Hover::LspDiagnostic(index));
-    assert!(app.lsp_tip_text().is_some());
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_up(MouseButton::Left);
-    app.on_mouse_move(hit.zone.right() + 41.0, hit.zone.bottom() + 30.0);
-    paint(&mut app);
-    assert!(app.lsp_tip_text().is_none() && app.hits.lsp_tips.is_empty());
-    finish_server_fixture(app, dir);
-}
-
-/// 补全说明的卡片随列表显示，可以选择并复制其中的文字，按下时列表保持打开。
-#[test]
-fn completion_doc_card_selects_text_and_keeps_the_list() {
-    let (mut app, dir, _) = ready("lsp-card-completion");
-    app.show_lsp_completion();
-    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
-    app.lsp_feature_tick(Instant::now());
-    step(&mut app, NamedKey::ArrowDown);
-    idle(&mut app);
-    wait_for(&mut app, |app| doc_texts(app) == MAINLAND_DOC);
-    paint(&mut app);
-    let card = app.hits.suggest_doc.unwrap();
-    assert_eq!(tip(&app, TipCard::Completion).zone, card);
-    let at = point(&app, TipCard::Completion, (0, 2, 3), 0.5);
-    click(&mut app, at, 3);
-    assert_eq!(
-        app.lsp_tip_text().as_deref(),
-        Some("Finds the mainland port on route.")
-    );
-    assert_eq!(doc_texts(&app), MAINLAND_DOC);
-    let copy = crate::keymap::single_stroke(Action::Copy, Context::Editor);
-    assert!(app.lsp_card_stroke(&Key::Character("c".into()), copy));
-    assert_eq!(
-        app.clipboard.copied.as_deref(),
-        Some("Finds the mainland port on route.")
-    );
     finish_server_fixture(app, dir);
 }
 

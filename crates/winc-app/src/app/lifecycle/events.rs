@@ -126,6 +126,8 @@ impl ApplicationHandler<UserEvent> for App {
             self.touch.window_input = crate::windows::WindowInput::new(&window);
             let maximized = frame.is_some_and(|frame| frame.maximized);
             self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
+            // 同时把窗口的圆角偏好设为圆角：标题栏由应用绘制时，系统默认不一定绘制圆角。
+            self.window.corners_supported = crate::windows::request_round_corners(&window);
         }
 
         // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
@@ -179,6 +181,8 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             };
 
+        #[cfg(test)]
+        let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
         self.start_setup_intro();
@@ -201,6 +205,7 @@ impl ApplicationHandler<UserEvent> for App {
             );
         }
         self.sync_zoom();
+        self.sync_window_corners();
         self.place_traffic_lights();
         // 在窗口显示后询问：提示框依附于窗口。
         #[cfg(target_os = "macos")]
@@ -334,6 +339,7 @@ impl ApplicationHandler<UserEvent> for App {
                     renderer.resize();
                 }
                 self.sync_fullscreen();
+                self.sync_window_corners();
 
                 // 先摆放窗口控制按钮，布局按其本次的位置计算。
                 self.place_traffic_lights();
@@ -429,7 +435,11 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.frame.frame_log.pointer_moved();
                 self.pointer.cursor_inside = true;
-                let scale = self.frame.renderer.as_ref().map_or(1.0, Renderer::scale);
+                let scale = self
+                    .frame
+                    .renderer
+                    .as_ref()
+                    .map_or(1.0, |renderer| renderer.scale());
                 self.on_mouse_move(position.x as f32 / scale, position.y as f32 / scale);
             }
             WindowEvent::CursorLeft { .. } => self.cursor_left(),

@@ -27,7 +27,10 @@ pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo
 pub use remote::{Remote, TagTarget, repository_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced};
 mod discover;
-pub use discover::{find_repositories, find_root, nested_repositories, scan_repositories};
+pub use discover::{
+    are_repositories, find_repositories, find_root, is_repository, nested_repositories,
+    scan_repositories,
+};
 mod history;
 mod line_counts;
 pub use line_counts::LineCounts;
@@ -1141,6 +1144,12 @@ impl Git {
     pub fn publish_target(&self, root: &Path) -> Result<String, String> {
         let remotes = self.remotes(root, &Cancel::default())?;
         let usable: Vec<&String> = remotes.iter().filter(|r| !r.starts_with('-')).collect();
+        if usable.is_empty() {
+            return Err(winc_i18n::t!("git-push-no-remote").to_owned());
+        }
+        if let [only] = usable.as_slice() {
+            return Ok((*only).clone());
+        }
         let preferred = self.preferred_remote(root);
         publish_remote(&usable, &preferred)
             .cloned()

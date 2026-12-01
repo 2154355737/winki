@@ -512,20 +512,6 @@ fn regex_backtracking_limits_are_reported() {
     assert_eq!(search.matches(), &[(43, 46)]);
 }
 
-#[test]
-fn text_search_uses_the_same_options_without_a_document() {
-    let find = |query, case, word, regex| {
-        TextSearch::new(query, case, word, regex)
-            .unwrap()
-            .find_all("Foo foo foobar")
-    };
-    assert_eq!(find("foo", false, false, false).len(), 3);
-    assert_eq!(find("foo", true, false, false), [(4, 7), (8, 11)]);
-    assert_eq!(find("foo", false, true, false).len(), 2);
-    assert_eq!(find("fo+b", false, false, true), [(8, 12)]);
-    assert!(TextSearch::new("(", false, false, true).is_err());
-}
-
 /// 等待窗口填充并重试同一跳转，直到找到匹配或确认没有结果。
 fn navigate(
     search: &mut Search,

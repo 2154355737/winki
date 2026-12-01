@@ -328,6 +328,41 @@ fn remote_local_folders_are_normalised_and_checked() {
     );
 }
 
+/// `editor.extensionLanguages`：扩展名去掉开头的点、转成小写，语言写名字也存成 id；不是扩展名
+/// 的键、认不出的语言和不是字符串的值逐项报告。
+#[test]
+fn extension_languages_are_normalised_and_checked() {
+    let (config, problems) = Config::parse(
+        r#"{"editor": {"extensionLanguages": {
+                ".UX": "Vue",
+                "tpl": "html",
+                "d.ts": "typescript",
+                "": "json",
+                "mdx2": "cobol",
+                "conf": 1
+            }}}"#,
+    );
+    assert_eq!(
+        config.extension_languages,
+        BTreeMap::from([
+            ("tpl".to_string(), "html".to_string()),
+            ("ux".to_string(), "vue".to_string()),
+        ])
+    );
+    for expected in [
+        "editor.extensionLanguages 中的「d.ts」不是扩展名",
+        "editor.extensionLanguages 中的「」不是扩展名",
+        "editor.extensionLanguages 中有无法识别的语言「cobol」",
+        "editor.extensionLanguages.conf 应为字符串",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.contains(expected)),
+            "{expected}：{problems:?}"
+        );
+    }
+    assert_eq!(problems.len(), 4, "{problems:?}");
+}
+
 #[test]
 fn project_configs_only_read_the_format_section() {
     let (config, problems) = Config::parse_project(
@@ -409,6 +444,7 @@ fn round_trips_through_json() {
         restore_folder: Some(false),
         new_file_on_startup: Some(true),
         default_language: Some("markdown".to_string()),
+        extension_languages: BTreeMap::from([("ux".to_string(), "vue".to_string())]),
         detect_language_on_paste: Some(false),
         drag_and_drop: Some(false),
         auto_pairs: AutoPairs::default(),
@@ -421,6 +457,9 @@ fn round_trips_through_json() {
         mark_unsaved_changes: Some(true),
         outline: Some(false),
         render_whitespace: Some(RenderWhitespace::Trailing),
+        bracket_pair_guides: Some(BracketGuides::Active),
+        bracket_pair_guides_horizontal: Some(BracketGuides::All),
+        highlight_active_bracket_pair: Some(false),
         diff_inline: Some(true),
         diff_collapse_unchanged: Some(false),
         line_numbers: Some(false),
@@ -1042,4 +1081,26 @@ fn split_preview_position_defaults_to_right_and_round_trips() {
     assert_eq!(invalid.split_preview_left, None);
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("markdown.splitPreviewPosition"));
+}
+
+/// `editor.bracketPairGuides` 和 `editor.bracketPairGuidesHorizontal` 读三个取值。
+#[test]
+fn bracket_guides_read_their_values() {
+    for (value, expected) in [
+        ("false", BracketGuides::Off),
+        ("true", BracketGuides::All),
+        (r#""active""#, BracketGuides::Active),
+    ] {
+        let text = format!(
+            r#"{{"editor":{{"bracketPairGuides":{value},"bracketPairGuidesHorizontal":{value}}}}}"#
+        );
+        let (config, problems) = Config::parse(&text);
+        assert!(problems.is_empty(), "{value}: {problems:?}");
+        assert_eq!(config.bracket_pair_guides, Some(expected));
+        assert_eq!(config.bracket_pair_guides_horizontal, Some(expected));
+        assert_eq!(Config::parse(&config.to_json()).0, config);
+    }
+    let (config, problems) = Config::parse(r#"{"editor":{"bracketPairGuides":"all"}}"#);
+    assert_eq!(config.bracket_pair_guides, None);
+    assert!(!problems.is_empty());
 }

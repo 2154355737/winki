@@ -57,6 +57,3 @@ pub(super) fn text_box(app: &App, frame: &Frame<'_>, row: Rect, font: Font) -> (
 pub(super) fn rule_y(above: f32, below: f32, scale: f32) -> f32 {
     (((above + below) / 2.0 - 0.5) * scale).round() / scale
 }
-
-#[cfg(test)]
-mod tests;

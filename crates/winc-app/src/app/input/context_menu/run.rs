@@ -267,6 +267,14 @@ impl App {
                     self.set_locale_choice(choice);
                 }
             }
+            MenuTarget::BracketGuides(setting) => {
+                if let MenuCommand::BracketGuides(target, i) = command
+                    && target == setting
+                    && let Some(&choice) = winc_config::BracketGuides::ALL.get(i)
+                {
+                    self.set_bracket_guides(setting, choice);
+                }
+            }
             MenuTarget::Whitespace => {
                 if let MenuCommand::Whitespace(i) = command
                     && let Some(&choice) = winc_config::RenderWhitespace::ALL.get(i)
@@ -651,6 +659,7 @@ impl App {
             }
             MenuCommand::AddFolder => self.ask_add_folder(),
             MenuCommand::RemoveFolder => self.remove_folder(&target),
+            MenuCommand::OpenWithDefaultApp => self.open_with_default_app(&target),
             MenuCommand::Reveal => self.reveal_in_file_manager(&target),
             MenuCommand::OpenInNewWindow => {
                 if let Some(path) = path {
@@ -890,6 +899,11 @@ impl App {
             MenuCommand::CopyFileName => {
                 if let Some(path) = path {
                     self.copy_file_names(&[path]);
+                }
+            }
+            MenuCommand::OpenWithDefaultApp => {
+                if let Some(path) = path {
+                    self.open_with_default_app(&path);
                 }
             }
             MenuCommand::Reveal => {
