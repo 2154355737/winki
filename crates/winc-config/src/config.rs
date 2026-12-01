@@ -26,6 +26,11 @@ pub struct Config {
     ///
     /// 可用范围见 [`Config::EDITOR_SIZE_RANGE`]。
     pub editor_size: Option<f32>,
+    /// 编辑区的行高（逻辑像素）；未设置时按字号等比算出（字号 × 20/13）。
+    ///
+    /// 显式设置后行高不再随字号变化，字号调大时可能小于字身的上下高度，相邻两行会挨在一起。
+    /// 可用范围见 [`Config::LINE_HEIGHT_RANGE`]。
+    pub editor_line_height: Option<f32>,
     /// 编辑区等宽文字的字重，默认为 400，与界面字重无关；终端未设置 `terminal.fontWeight` 时
     /// 同样使用该字重。
     ///
@@ -769,6 +774,11 @@ impl Config {
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。
     pub const EDITOR_SIZE_RANGE: std::ops::RangeInclusive<f32> = 8.0..=32.0;
+    /// 编辑区行高的合法范围（逻辑像素）。
+    ///
+    /// 下限是字号下限时按默认比例算出的行高附近，再小光标和选区都画不下；上限为字号上限的两倍，
+    /// 再大的行距没有实用价值。超出范围的值在读入时忽略并报告；算出度量时取整到整像素。
+    pub const LINE_HEIGHT_RANGE: std::ops::RangeInclusive<f32> = 10.0..=64.0;
     /// 界面字号的合法范围（点）。
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。

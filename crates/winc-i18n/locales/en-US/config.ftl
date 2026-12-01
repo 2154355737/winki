@@ -72,6 +72,7 @@ config-not-bool = { $name } should be true or false; ignored
 config-not-number = { $name } should be a number; ignored
 config-out-of-range = { $setting } is outside the { $label } range ({ $range }); ignored
 config-label-font-size = font size
+config-label-line-height = line height
 config-label-font-weight = font weight
 config-label-background-opacity = background opacity
 config-label-zoom = zoom

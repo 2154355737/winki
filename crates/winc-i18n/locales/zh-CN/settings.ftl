@@ -88,6 +88,7 @@ settings-font-weight = 字重
 settings-ui-zoom = 缩放
 settings-editor-font = 字体
 settings-editor-size = 字号
+settings-editor-line-height = 行高
 settings-editor-font-weight = 字重
 settings-editor-ligatures = 连字
 settings-tab-width = 制表符长度

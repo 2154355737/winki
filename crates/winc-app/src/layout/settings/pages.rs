@@ -169,6 +169,7 @@ impl SettingsPage {
                     vec![
                         S::EditorFont,
                         S::EditorSize,
+                        S::EditorLineHeight,
                         S::EditorFontWeight,
                         S::TabWidth,
                     ],
@@ -423,9 +424,11 @@ impl Setting {
             S::BackgroundImage | S::BackgroundFit | S::BackgroundOpacity | S::NewTheme(_) => {
                 SettingsPage::Appearance
             }
-            S::EditorFont | S::EditorSize | S::EditorFontWeight | S::TabWidth => {
-                SettingsPage::Editor
-            }
+            S::EditorFont
+            | S::EditorSize
+            | S::EditorLineHeight
+            | S::EditorFontWeight
+            | S::TabWidth => SettingsPage::Editor,
             S::EditorLigatures => SettingsPage::Editor,
             S::LineNumbers | S::WordWrap | S::EditorRulers => SettingsPage::Editor,
             S::AlignColumns => SettingsPage::Editor,

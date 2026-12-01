@@ -40,6 +40,10 @@ impl App {
                 self.config.editor_size.unwrap_or(CODE_FONT),
                 Config::EDITOR_SIZE_RANGE,
             ),
+            Setting::EditorLineHeight => (
+                ViewFonts::of(&self.config).line_height,
+                Config::LINE_HEIGHT_RANGE,
+            ),
             Setting::UiSize => (
                 self.config.ui_size.unwrap_or(UI_FONT),
                 Config::UI_SIZE_RANGE,
@@ -97,6 +101,15 @@ impl App {
                 let current = self.config.editor_size.unwrap_or(CODE_FONT);
                 self.config.editor_size = Some(step(current, up, Config::EDITOR_SIZE_RANGE));
                 self.apply_fonts().ok();
+            }
+            // 只改行高，无需重新加载字体。调回按字号算出的行高时清除设置，之后继续随字号变化。
+            Setting::EditorLineHeight => {
+                let current = ViewFonts::of(&self.config).line_height;
+                let code = self.config.editor_size.unwrap_or(CODE_FONT);
+                let auto = ViewFonts::auto_line_height(code);
+                let next = step(current, up, Config::LINE_HEIGHT_RANGE);
+                self.config.editor_line_height = (next != auto).then_some(next);
+                self.apply_font_sizes();
             }
             Setting::UiSize => {
                 let current = self.config.ui_size.unwrap_or(UI_FONT);

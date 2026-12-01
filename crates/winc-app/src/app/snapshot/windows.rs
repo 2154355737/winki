@@ -303,6 +303,15 @@ fn settings_changed_in_one_window_reach_the_others() {
     winc.app(b).settings_toggle(Setting::WordWrap);
     winc.settle_for_test();
     assert_eq!(winc.app(a).config.word_wrap, Some(true));
+
+    // 只改行高时不必重新加载字体，另一个窗口的度量也跟着变。
+    winc.app(a).settings_adjust(Setting::EditorLineHeight, true);
+    let height = winc.app(a).fonts.line_height;
+    let line_height = winc.app(a).config.editor_line_height;
+    assert!(line_height.is_some());
+    winc.settle_for_test();
+    assert_eq!(winc.app(b).config.editor_line_height, line_height);
+    assert_eq!(winc.app(b).fonts.line_height, height);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -126,6 +126,7 @@ fn reads_every_field() {
                 "editor": {
                     "font": "Helvetica Neue",
                     "size": 14.5,
+                    "lineHeight": 21,
                     "tabWidth": 2
                 },
                 "ui": {
@@ -146,6 +147,7 @@ fn reads_every_field() {
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(config.editor_font.as_deref(), Some("Helvetica Neue"));
     assert_eq!(config.editor_size, Some(14.5));
+    assert_eq!(config.editor_line_height, Some(21.0));
     assert_eq!(config.tab_width, Some(2));
     assert_eq!(
         config.ui_font.as_deref(),
@@ -202,6 +204,10 @@ fn bad_values_are_reported_and_ignored() {
     assert!(why[0].contains("超出界面缩放范围（70–200）"), "{why:?}");
     let (zoom, why) = Config::parse(r#"{"ui": {"zoom": 117.5}}"#);
     assert_eq!((zoom.ui_zoom, why.len()), (Some(118), 0));
+    // 行高：超出范围时忽略并报告。
+    let (height, why) = Config::parse(r#"{"editor": {"lineHeight": 100}}"#);
+    assert_eq!(height.editor_line_height, None);
+    assert!(why[0].contains("超出行高范围（10–64）"), "{why:?}");
     assert!(
         problems
             .iter()
@@ -353,6 +359,7 @@ fn round_trips_through_json() {
     let config = Config {
         editor_font: Some("Menlo".to_string()),
         editor_size: Some(14.0),
+        editor_line_height: Some(22.0),
         editor_font_weight: Some(500),
         editor_font_ligatures: Some(true),
         editor_rulers: vec![80, 120],
