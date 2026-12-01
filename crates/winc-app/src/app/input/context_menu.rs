@@ -435,9 +435,11 @@ pub enum MenuCommand {
     GitIgnore(crate::app::git::commit::IgnoreKind),
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
-    /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
+    /// 两个文件的比较：把光标处的一段改动复制到左侧的文件。
     DiffCopyToLeft,
+    /// 两个文件的比较：把光标处的一段改动复制到右侧的文件。
     DiffCopyToRight,
+    /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
     GitRevertHunk,
     /// 文件树、标签上的文件：打开它的 Git 历史。
     FileHistory,

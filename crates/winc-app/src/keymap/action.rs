@@ -315,11 +315,11 @@ pub enum Action {
     /// 重命名光标处的符号。
     LspRename,
     NextDifference,
-    /// 在文件比较中把当前改动复制到左侧。
-    DiffCopyToLeft,
-    /// 在文件比较中把当前改动复制到右侧。
-    DiffCopyToRight,
     PreviousDifference,
+    /// 两个文件的比较中：把光标处的一段改动复制到左侧的文件。
+    DiffCopyToLeft,
+    /// 两个文件的比较中：把光标处的一段改动复制到右侧的文件。
+    DiffCopyToRight,
     /// 差异里的下一个文件。
     NextDiffFile,
     /// 差异里的上一个文件。
@@ -751,9 +751,9 @@ impl Action {
             LspCodeActions => t!("cmd-lsp-code-actions"),
             LspRename => t!("cmd-lsp-rename"),
             NextDifference => t!("cmd-next-difference"),
+            PreviousDifference => t!("cmd-previous-difference"),
             DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
             DiffCopyToRight => t!("cmd-diff-copy-to-right"),
-            PreviousDifference => t!("cmd-previous-difference"),
             NextDiffFile => t!("cmd-next-diff-file"),
             PreviousDiffFile => t!("cmd-previous-diff-file"),
             ToggleDiffLayout => t!("cmd-toggle-diff-layout"),
