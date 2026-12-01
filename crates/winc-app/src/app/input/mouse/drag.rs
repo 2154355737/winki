@@ -176,11 +176,11 @@ impl App {
             }
             Drag::OutlineDivider { start, size } => self.drag_outline_divider(start, size, y),
             Drag::GitPanelDivider { start, size } => self.drag_git_panel(size - (y - start)),
-            Drag::TerminalDivider { start, size } => {
+            Drag::TerminalDivider { dock, start, size } => {
                 // 向上（面板在右侧时向左）拖动使面板变大；按排版允许的范围限制后再记录，
                 // 使记录的尺寸等于绘制的尺寸。拖过编辑区最小尺寸的一半时吸附为最大化，往回拖
                 // 又松开吸附，从最大的平常尺寸继续拖。
-                let right = self.terminal_right();
+                let right = self.dock_right(dock);
                 let wanted = if right {
                     size - (x - start)
                 } else {
@@ -192,19 +192,20 @@ impl App {
                     crate::app::terminal::EDITOR_MIN
                 };
                 // 按平常的大小量一次，量的时候不算正在进行的吸附过渡。
-                let was = self.terminal.maximized;
-                let grow = self.terminal.grow.take();
-                self.terminal.maximized = false;
+                let state = self.terminal.dock_mut(dock);
+                let was = state.maximized;
+                let grow = state.grow.take();
+                state.maximized = false;
                 if right {
                     self.terminal.width = wanted;
                 } else {
-                    self.terminal.height = wanted;
+                    self.terminal.height = wanted.max(crate::app::terminal::MIN_HEIGHT);
                 }
                 self.relayout();
                 let drawn = if right {
-                    self.layout.terminal.w
+                    self.terminal_dock_card(dock).w
                 } else {
-                    self.layout.terminal.h
+                    self.terminal_dock_card(dock).h
                 };
                 if right {
                     self.terminal.width = drawn;
@@ -213,11 +214,13 @@ impl App {
                 }
                 // 吸附、松开吸附时和 ⌘⇧↩ 一样过渡；状态不变时继续原来的过渡。
                 let snap = drawn > 0.0 && wanted - drawn > keep / 2.0;
-                self.terminal.maximized = snap;
-                self.terminal.grow = grow;
-                if snap != was {
-                    self.start_terminal_grow();
+                let state = self.terminal.dock_mut(dock);
+                state.maximized = was;
+                state.grow = grow;
+                if snap && !was {
+                    self.focus_terminal_dock(dock);
                 }
+                self.set_terminal_maximized(dock, snap);
                 self.relayout();
                 self.request_redraw();
             }
