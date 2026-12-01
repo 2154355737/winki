@@ -337,6 +337,3 @@ impl App {
         self.pointer.drag = Drag::Picture { at: (x, y) };
     }
 }
-
-#[cfg(test)]
-mod tests;

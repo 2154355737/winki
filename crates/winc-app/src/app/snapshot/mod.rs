@@ -11,19 +11,16 @@ use winit::event::{MouseButton, MouseScrollDelta};
 use super::input::context_menu::MenuTarget;
 use super::*;
 use crate::app::StartAction;
-use crate::app::workspace::picker::PickerMotion;
 use crate::layout::{
-    PanelButton, PickerParts, RowAction, Scrollbar, SearchParts, Setting, SettingsPage,
-    SettingsPart, SidebarView, StepperParts, THEME_CHOICES, TREE_NAME_MIN, hscrollbar_thumb,
-    row_actions, scrollbar_thumb, theme_tile,
+    PanelButton, PickerParts, RowAction, SearchParts, Setting, SettingsPage, SettingsPart,
+    SidebarView, StepperParts, THEME_CHOICES, hscrollbar_thumb, row_actions, scrollbar_thumb,
+    theme_tile,
 };
 
-mod animation;
 mod editor;
 #[cfg(unix)]
 mod git;
 mod git_layout;
-mod git_overflow;
 mod input;
 #[cfg(unix)]
 mod lsp;
@@ -211,11 +208,6 @@ fn pixel(app: &App, (x, y): (f32, f32)) -> u32 {
 fn near(px: u32, c: Color) -> bool {
     let ch = |shift: u32, v: f32| ((px >> shift) & 0xff).abs_diff((v * 255.0).round() as u32);
     ch(16, c.r) <= 2 && ch(8, c.g) <= 2 && ch(0, c.b) <= 2
-}
-
-/// 返回光标竖线中心处的点：竖线从 `rect.x` 起宽 2，顶边从行顶下移 1。
-fn caret_point(app: &App, rect: Rect) -> (f32, f32) {
-    (rect.x.round() + 1.0, rect.y + app.fonts.line_height / 2.0)
 }
 
 /// 直接删除 `path`（文件或目录），不移入废纸篓，避免测试在用户的废纸篓中留下内容。

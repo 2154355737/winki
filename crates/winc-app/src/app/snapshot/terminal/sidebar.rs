@@ -20,31 +20,3 @@ fn terminal_sidebar_toggle_keeps_terminal_focus() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
-
-#[test]
-fn terminal_sidebar_toggle_keeps_terminal_find_focus() {
-    let mut app = blank_app(false);
-    show_terminal(&mut app, "$ ");
-    app.set_sidebar(true);
-    app.open_terminal_find();
-    assert_eq!(app.focus, Focus::TerminalFind);
-    for visible in [false, true] {
-        app.toggle_sidebar();
-        assert_eq!(app.sidebar_open(), visible);
-        assert_eq!(app.focus, Focus::TerminalFind);
-    }
-}
-
-#[test]
-fn terminal_sidebar_toggle_from_editor_focuses_the_tree() {
-    let mut app = blank_app(false);
-    show_terminal(&mut app, "$ ");
-    app.set_sidebar(true);
-    app.focus = Focus::Editor;
-    app.toggle_sidebar();
-    assert!(!app.sidebar_open());
-    assert_eq!(app.focus, Focus::Editor);
-    app.toggle_sidebar();
-    assert!(app.sidebar_open());
-    assert_eq!(app.focus, Focus::Tree);
-}

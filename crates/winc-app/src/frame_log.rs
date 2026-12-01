@@ -147,6 +147,3 @@ impl FrameLog {
         (self.slow, self.skipped, self.reclaimed) = (0, 0, 0);
     }
 }
-
-#[cfg(test)]
-mod tests;

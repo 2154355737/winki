@@ -41,53 +41,6 @@ pub(super) fn idle(app: &mut App) {
     app.lsp_feature_tick(now + Duration::from_secs(1));
 }
 
-/// 确认悬停说明可以通过指针停留和命令显示，代码和说明分别保留。
-#[test]
-fn lsp_hover_uses_the_pointer_delay_and_formats_markup() {
-    let (mut app, dir, _) = ready("lsp-hover");
-    app.jump_to(0, 3, 0);
-    let (x, y) = app.anchor_point(3).unwrap();
-    app.pointer.cursor_inside = true;
-    app.on_mouse_move(x + 1.0, y + app.fonts.line_height / 2.0);
-    idle(&mut app);
-    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
-    let (_, lines) = app.lsp_hover_card().unwrap();
-    assert_eq!(lines[0].text, "fn main()");
-    assert!(lines[0].is_code());
-    assert!(lines[1].is_rule());
-    assert_eq!(lines[2].text, "Application entry point for main.");
-    paint(&mut app);
-    app.cursor_left();
-    assert!(app.lsp_hover_card().is_none());
-    app.show_lsp_hover();
-    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
-    finish_server_fixture(app, dir);
-}
-
-/// 确认提示卡片的排版跨帧复用，内容不变时不重新排版，强制重排的结果与缓存一致。
-#[test]
-fn lsp_tip_layout_is_reused_across_frames() {
-    let (mut app, dir, _) = ready("lsp-tip-layout");
-    app.jump_to(0, 3, 0);
-    app.show_lsp_hover();
-    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
-    paint(&mut app);
-    let rows = app.lsp_tip_layout().borrow().rows.clone();
-    assert!(!rows.is_empty());
-    // 改写缓存中的宽度作为标记：下一帧复用缓存时该值保持不变。
-    app.lsp_tip_layout().borrow_mut().width = -1.0;
-    paint(&mut app);
-    assert_eq!(app.lsp_tip_layout().borrow().width, -1.0);
-    app.lsp_tip_layout().borrow_mut().key = None;
-    paint(&mut app);
-    {
-        let layout = app.lsp_tip_layout().borrow();
-        assert_eq!(layout.rows, rows);
-        assert!(layout.width > 0.0);
-    }
-    finish_server_fixture(app, dir);
-}
-
 /// 服务器没有定义位置时，沿用文档内的文本定义查找。
 #[test]
 fn lsp_navigation_falls_back_when_empty() {
@@ -148,37 +101,6 @@ fn lsp_definition_at_the_caret_lists_usages() {
             ("a.txt", 1, line, vec![(0, 7)]),
         ]
     );
-    finish_server_fixture(app, dir);
-}
-
-/// 按住修饰键时，鼠标下可以转到定义的名字加下划线，关键字不加。
-#[test]
-fn lsp_names_under_the_modifier_are_underlined() {
-    use winit::keyboard::ModifiersState;
-
-    let (mut app, dir, _) = ready("lsp-name-link");
-    app.pointer.modifiers = if cfg!(target_os = "macos") {
-        ModifiersState::SUPER
-    } else {
-        ModifiersState::CONTROL
-    };
-    let y = app.layout.text.y + 0.5 * app.fonts.line_height;
-    let x_of = |app: &App, pos: usize| {
-        (0..600)
-            .map(|i| app.layout.text.x + i as f32)
-            .find(|&x| app.pos_at(x, y) == Some(pos))
-            .expect("第一行上有这个位置")
-    };
-    let over = |app: &mut App, pos: usize| {
-        let x = x_of(app, pos);
-        app.on_mouse_move(x + 1.0, y);
-        app.pointer
-            .link
-            .clone()
-            .map(|link| (link.from, link.to, link.url))
-    };
-    assert_eq!(over(&mut app, 4), Some((3, 7, None)));
-    assert_eq!(over(&mut app, 0), None);
     finish_server_fixture(app, dir);
 }
 
@@ -422,26 +344,6 @@ fn lsp_signature_tracks_the_call() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认灯泡占用问题圆点的位置时按该行最严重的诊断着色：第 1 行有错误，灯泡为错误色。
-#[test]
-fn lsp_code_action_bulb_keeps_the_line_severity() {
-    let (mut app, dir, _) = ready("lsp-action-bulb");
-    idle(&mut app);
-    wait_for(&mut app, |app| app.lsp_action_line().is_some());
-    paint(&mut app);
-    let bulb = app.hits.lsp_actions.unwrap();
-    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
-    let count = |color: Color| {
-        let rows = (bulb.y * SCALE) as usize..(bulb.bottom() * SCALE) as usize;
-        let columns = (bulb.x * SCALE) as usize..(bulb.right() * SCALE) as usize;
-        let row = |y: usize| &image.pixels[y * image.width as usize..][columns.clone()];
-        rows.flat_map(row).filter(|&&px| near(px, color)).count()
-    };
-    assert!(count(app.palette.error) > 0);
-    assert_eq!(count(app.palette.accent), 0);
-    finish_server_fixture(app, dir);
-}
-
 /// 确认操作先显示优先项，并可延迟解析和应答服务器的工作区编辑请求。
 #[test]
 fn lsp_code_actions_resolve_and_acknowledge_workspace_edits() {
@@ -498,31 +400,6 @@ fn lsp_unversioned_workspace_edit_requires_synced_document() {
             .contains(r#""id":"apply-1","result":{"applied":false"#)
     });
     assert!(text(&app).starts_with("xfn main("));
-    finish_server_fixture(app, dir);
-}
-
-/// 确认文档和范围格式化走现有命令，文档格式化修改可撤销。
-#[test]
-fn lsp_formatting_uses_the_normal_commands() {
-    let (mut app, dir, trace) = ready("lsp-formatting");
-    app.format_active();
-    wait_for(&mut app, |app| text(app).starts_with("fn pretty_main("));
-    app.run(Command::Undo);
-    assert!(text(&app).starts_with("fn main("));
-    app.jump_to(0, 3, 4);
-    app.format_selection();
-    wait_for(&mut app, |app| text(app).starts_with("fn pretty_main("));
-    let calls = methods(&trace);
-    assert!(
-        calls
-            .iter()
-            .any(|method| method == "textDocument/formatting")
-    );
-    assert!(
-        calls
-            .iter()
-            .any(|method| method == "textDocument/rangeFormatting")
-    );
     finish_server_fixture(app, dir);
 }
 

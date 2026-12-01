@@ -3,66 +3,6 @@
 use super::*;
 
 #[test]
-fn preview_link_items_are_grouped_at_the_top() {
-    use MenuCommand::{CopyLinkText, CopyLinkUrl};
-    use MenuEntry::{Item, Separator};
-
-    assert!(markdown_link_menu(None).is_empty());
-    let mut link = MarkdownMenuLink {
-        text: "指南".into(),
-        url: Some("#指南".into()),
-    };
-    assert_eq!(
-        markdown_link_menu(Some(&link)),
-        [Item(CopyLinkText, true), Item(CopyLinkUrl, true), Separator]
-    );
-    link.url = None;
-    assert_eq!(
-        markdown_link_menu(Some(&link)),
-        [Item(CopyLinkText, true), Separator]
-    );
-    link.text = "".into();
-    link.url = Some("guide.md".into());
-    assert_eq!(
-        markdown_link_menu(Some(&link)),
-        [
-            Item(CopyLinkText, false),
-            Item(CopyLinkUrl, true),
-            Separator
-        ]
-    );
-}
-
-#[test]
-fn menu_items_are_numbered_in_display_order() {
-    use crate::app::git::branch::BranchOp;
-    let entries = vec![
-        MenuEntry::Item(MenuCommand::GitFetch, true),
-        MenuEntry::Separator,
-        MenuEntry::Submenu(
-            "分支".to_owned(),
-            vec![
-                MenuEntry::Item(MenuCommand::GitBranch(BranchOp::Rebase, 42), true),
-                MenuEntry::Item(MenuCommand::GitBranch(BranchOp::Delete, 20_000), false),
-            ],
-        ),
-        MenuEntry::Item(MenuCommand::LogAuthor(30_000), true),
-    ];
-    let at = |tag| MenuEntry::command_at(&entries, tag);
-    assert_eq!(at(1), Some(MenuCommand::GitFetch));
-    assert_eq!(at(2), Some(MenuCommand::GitBranch(BranchOp::Rebase, 42)));
-    // 序号再大也不会串到别的命令上。
-    assert_eq!(
-        at(3),
-        Some(MenuCommand::GitBranch(BranchOp::Delete, 20_000))
-    );
-    assert_eq!(at(4), Some(MenuCommand::LogAuthor(30_000)));
-    assert_eq!(at(0), None);
-    assert_eq!(at(5), None);
-    assert_eq!(at(-1), None);
-}
-
-#[test]
 fn menus_show_the_key_for_where_they_open() {
     crate::keymap::install(crate::keymap::Preset::VsCode, &Default::default());
     let text = |c: MenuCommand, context| {

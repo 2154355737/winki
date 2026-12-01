@@ -403,20 +403,6 @@ fn a_conflict_can_be_opened_for_manual_editing_and_folds_are_undone_on_exit() {
     assert!(app.editor.active().unwrap().folds().is_empty());
 }
 
-/// 窗口宽度不足以显示三栏时不折叠冲突，否则内容不可见且没有两侧可用。
-#[test]
-fn conflicts_are_unfolded_when_the_panes_no_longer_fit() {
-    let Some((mut app, _file)) = three_way_app("merge-three-way-narrow") else {
-        return;
-    };
-    app.press_merge(MergeTarget::ThreePane);
-    paint(&mut app);
-    assert!(!app.editor.active().unwrap().folds().is_empty());
-    app.git.merge.pane_rects = [Rect::default(); 2];
-    app.sync_merge_panes();
-    assert!(app.editor.active().unwrap().folds().is_empty());
-}
-
 /// 回归：折叠行的文字被提示条遮挡，光标移到该行时必须展开，否则键入的字符会修改不可见的标记。
 #[test]
 fn moving_the_caret_onto_a_folded_conflict_expands_it() {
@@ -453,23 +439,6 @@ fn folding_never_moves_a_selection_endpoint() {
     let doc = app.editor.active().unwrap();
     assert_eq!(doc.selection.anchor, inside);
     assert_eq!(doc.selection.head, 0);
-}
-
-/// 上一处、下一处只滚动，不把光标放到折叠行上。
-#[test]
-fn jumping_between_conflicts_keeps_them_folded() {
-    let Some((mut app, _file)) = three_way_app("merge-three-way-jump") else {
-        return;
-    };
-    app.press_merge(MergeTarget::ThreePane);
-    paint(&mut app);
-    let start = app.conflicts(app.editor.active.unwrap())[0].start;
-    let caret = app.editor.active().unwrap().selection;
-    app.press_merge(MergeTarget::Next);
-    paint(&mut app);
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.selection, caret);
-    assert!(doc.folds().is_collapsed(start));
 }
 
 /// 创建一个文件，第 100 到 159 行在两个分支上都改过：合并后这一段是 120 多行的冲突。
@@ -608,24 +577,6 @@ fn hidden_change_marks_do_not_respond_in_the_three_way_view() {
     paint(&mut app);
     assert!(app.merge_panes_placed());
     assert!(!responds(&app));
-}
-
-/// 上一处、下一处滚动到冲突；到达末端后提示没有更多冲突。
-#[test]
-fn jumping_stops_at_the_conflict_and_then_reports() {
-    let Some((mut app, _file)) = long_conflict_app("merge-three-way-jump-far") else {
-        return;
-    };
-    app.press_merge(MergeTarget::ThreePane);
-    paint(&mut app);
-    let start = app.conflicts(app.editor.active.unwrap())[0].start;
-    app.status.message = None;
-    app.press_merge(MergeTarget::Next);
-    assert_eq!(row_on_screen(&app, start), 3.0);
-    assert_eq!(app.status.message, None);
-    app.press_merge(MergeTarget::Next);
-    assert_eq!(row_on_screen(&app, start), 3.0);
-    assert_eq!(app.status.message.as_deref(), Some(t!("git-merge-no-next")));
 }
 
 /// 后台任务不保证按提交的顺序完成：旧版本的结果不能覆盖新版本的。

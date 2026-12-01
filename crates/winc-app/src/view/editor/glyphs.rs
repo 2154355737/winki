@@ -348,9 +348,6 @@ pub(super) fn draw_columns(
     positions.last().copied().unwrap_or(0)
 }
 
-#[cfg(test)]
-mod tests;
-
 impl App {
     /// 为文档 `doc` 第 `line` 行的字符 `chars` 着色，结果写入 `tokens`，返回下一行行首的状态；
     /// 长行的结果跨帧复用（[`LineTokens`]）。

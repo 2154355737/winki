@@ -34,8 +34,6 @@ mod fields;
 mod git;
 mod overlays;
 mod popover;
-#[cfg(all(test, unix))]
-pub(crate) use overlays::NOTICE_TEXT_X;
 mod popup_menu;
 pub(crate) mod preview;
 mod settings;

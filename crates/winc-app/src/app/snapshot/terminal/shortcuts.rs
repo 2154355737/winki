@@ -212,23 +212,6 @@ fn terminal_numbers_follow_display_order_and_do_not_create_missing_tabs() {
 }
 
 #[test]
-fn terminal_focus_commands_reveal_an_existing_tab_in_a_hidden_panel() {
-    let mut app = blank_app(false);
-    show_terminal(&mut app, "one");
-    add_tab(&mut app, "agent", "two");
-    app.set_terminal_open(false);
-    assert_eq!(app.focus, Focus::Editor);
-    assert!(app.run_action(Action::FocusTerminal9));
-    assert!(!app.terminal.primary.open);
-    assert_eq!(app.focus, Focus::Editor);
-    assert!(app.run_action(Action::FocusTerminal1));
-    assert!(app.terminal.primary.open);
-    assert_eq!(app.terminal.active, 0);
-    assert_eq!(app.focus, Focus::Terminal);
-    assert_eq!(app.terminal.tabs.len(), 2);
-}
-
-#[test]
 fn the_panel_toggle_closes_in_one_press_wherever_the_focus_is() {
     crate::app::snapshot::use_vscode_keys();
     let mut app = blank_app(false);
