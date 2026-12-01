@@ -205,8 +205,12 @@ impl App {
         self.disk.saves.running.insert(id);
         let sender = self.disk.saves.results.0.clone();
         let owner = crate::elevated::Owner::of(self.window.handle.as_deref());
+        #[cfg(windows)]
+        let owner_use = owner.has_window().then(|| self.window.owner_use.clone());
         self.spawn_blocking_then(UserEvent::Saved, move || {
             let result = crate::elevated::write(&copy, handed.target(), owner);
+            #[cfg(windows)]
+            drop(owner_use);
             let _ = winc_backend::fs::remove_all(&dir);
             let _ = sender.send((id, false, handed.finish(result)));
         });

@@ -125,6 +125,13 @@ impl App {
 
             NewFile => self.new_file(),
             NewWindow => self.new_window(None),
+            ReloadWindow => {
+                if let Some(key) = self.link.key {
+                    self.link
+                        .shared
+                        .request(crate::winc::Request::ReloadWindow(key));
+                }
+            }
             OpenFile => self.pick(Pick::Open),
             OpenFolder => self.pick(Pick::OpenFolder),
             AddFolder => self.ask_add_folder(),

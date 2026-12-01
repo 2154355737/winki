@@ -7,17 +7,51 @@ use super::placement::{
 };
 use super::*;
 
-impl ApplicationHandler<UserEvent> for App {
-    /// 在事件循环结束前保存会话状态；关闭窗口、`⌘Q`、程序坞中的「退出」都经由此处。
-    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        self.prepare_exit();
-    }
-
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.handle.is_some() {
+impl App {
+    /// Reload this window when its native resources can be replaced.
+    pub(crate) fn reload_window(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(windows)]
+        if self.window_owner_busy() {
+            self.notify(
+                NoticeKind::Info,
+                winc_i18n::t!("workspace-reload-window-busy"),
+            );
             return;
         }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            use winit::platform::startup_notify::WindowExtStartupNotify;
+            if self.opening.reload_token.is_some() {
+                return;
+            }
+            if let Some(window) = &self.window.handle
+                && let Ok(serial) = window.request_activation_token()
+            {
+                self.opening.reload_token = Some(serial);
+                return;
+            }
+        }
+        self.create_window(event_loop);
+    }
 
+    /// Create a native window and renderer for this session. On reload, keep the live window
+    /// and its input handlers until the replacement renderer is ready.
+    fn create_window(&mut self, event_loop: &ActiveEventLoop) {
+        if let Err(error) = self.build_window(event_loop) {
+            eprintln!("winc: {error}");
+            if self.window.handle.is_some() {
+                self.notify(
+                    NoticeKind::Error,
+                    winc_i18n::t!("workspace-reload-window-failed", error = error),
+                );
+            } else {
+                self.give_up_window(event_loop);
+            }
+        }
+    }
+
+    fn build_window(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        let reloading = self.window.handle.is_some();
         // 背景图层在创建窗口的同时生成，第一帧绘制时通常已经就绪。窗口大小按上次的估计，
         // 缩放系数按主屏幕的估计，图层的大小允许与实际所需的有出入。
         let expected =
@@ -26,12 +60,16 @@ impl ApplicationHandler<UserEvent> for App {
         let scale = screen.map_or(1.0, |screen| screen.scale_factor() as f32);
         self.request_wallpaper(((expected.0 as f32, expected.1 as f32), scale));
 
-        let title = self
-            .editor
-            .workspace
-            .as_ref()
-            .map_or(crate::layout::PRODUCT_NAME, |w| w.name.as_str());
-        let saved = self.saved_window_frame();
+        let saved = if let Some(window) = self.window.handle.clone() {
+            self.note_window_frame();
+            self.window.frame.map(|frame| WindowFrame {
+                maximized: window.is_maximized(),
+                ..frame
+            })
+        } else {
+            self.saved_window_frame()
+        };
+        let fullscreen = self.is_fullscreen();
         // 从已有窗口打开的新窗口使用记录的大小（没有记录时使用默认大小），位置相对来源窗口向
         // 右下方偏移。偏移后的位置与记录的位置都按当前显示器校验，不在任何显示器上时由系统决定。
         let cascade = self.opening.cascade.take().map(|(at, scale)| WindowFrame {
@@ -51,7 +89,14 @@ impl ApplicationHandler<UserEvent> for App {
         let (width, height) =
             placed.map_or((DEFAULT_WIDTH, DEFAULT_HEIGHT), |p| (p.width, p.height));
         // 建窗口之前能定下的外观；X11、Wayland 上总能定下。
-        let theme = forced_theme(&self.theme_choice).or_else(|| self.system_theme());
+        let theme = forced_theme(&self.theme_choice);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let theme = theme.or_else(|| self.system_theme());
+        let title = self
+            .editor
+            .workspace
+            .as_ref()
+            .map_or(crate::layout::PRODUCT_NAME, |w| w.name.as_str());
         let mut attributes = Window::default_attributes()
             .with_title(title)
             .with_inner_size(LogicalSize::new(width, height))
@@ -102,14 +147,11 @@ impl ApplicationHandler<UserEvent> for App {
                 .with_fullsize_content_view(true);
         }
 
-        let window = match event_loop.create_window(attributes) {
-            Ok(window) => Arc::new(window),
-            Err(e) => {
-                eprintln!("winc: 无法创建窗口：{e}");
-                self.give_up_window(event_loop);
-                return;
-            }
-        };
+        let window = Arc::new(
+            event_loop
+                .create_window(attributes)
+                .map_err(|e| format!("could not create the window: {e}"))?,
+        );
 
         #[cfg(target_os = "macos")]
         {
@@ -117,17 +159,12 @@ impl ApplicationHandler<UserEvent> for App {
             crate::macos::hook_text_input(&window);
             crate::macos::expose_selection(&window);
         }
-        // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
-        // 画好，提交后解除遮蔽（见 `App::redraw`）。
         #[cfg(windows)]
-        {
-            self.touch.window_input = crate::windows::WindowInput::new(&window);
+        let (input, cloaked) = {
+            let input = crate::windows::WindowInput::new(&window);
             let maximized = frame.is_some_and(|frame| frame.maximized);
-            self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
-        }
-
-        // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
-        self.window.frame = saved;
+            (input, crate::windows::show_cloaked(&window, maximized))
+        };
 
         // 测量时窗口透明且鼠标点击穿透，必须在显示之前设置，保证没有任何一帧可见。
         #[cfg(target_os = "macos")]
@@ -137,7 +174,7 @@ impl ApplicationHandler<UserEvent> for App {
 
         // macOS、Windows 上没有固定主题时，窗口建好后才能查询系统外观。
         let theme = theme.or_else(|| window.theme()).unwrap_or(Theme::Dark);
-        self.palette = self.theme_palette(theme == Theme::Dark);
+        let palette = self.theme_palette(theme == Theme::Dark);
 
         let [_, _, terminal] = font_specs(&self.config);
 
@@ -167,19 +204,28 @@ impl ApplicationHandler<UserEvent> for App {
         .collect();
 
         let fonts = self.frame.fonts.clone();
-        let renderer =
-            match Renderer::with_font_system(window.clone(), self.palette.frame_bg, fonts) {
-                Ok(renderer) => renderer,
-                Err(e) => {
-                    eprintln!("winc: 无法初始化渲染：{e}");
-                    self.give_up_window(event_loop);
-                    return;
-                }
-            };
+        let renderer = Renderer::with_font_system(window.clone(), palette.frame_bg, fonts)
+            .map_err(|e| format!("could not initialize the renderer: {e}"))?;
 
+        #[cfg(windows)]
+        {
+            self.touch.window_input = input;
+            self.window.cloaked = cloaked;
+        }
+        self.window.frame = saved;
+        self.palette = palette;
+        #[cfg(target_os = "macos")]
+        self.withdraw_selection();
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
-        self.start_setup_intro();
+        if reloading {
+            self.ime = Default::default();
+            self.cancel_touch();
+            self.drop_drags();
+            window.set_cursor(self.pointer.cursor_icon);
+        } else {
+            self.start_setup_intro();
+        }
         self.note_window_frame();
         window.set_ime_allowed(true);
         #[cfg(target_os = "macos")]
@@ -200,26 +246,31 @@ impl ApplicationHandler<UserEvent> for App {
         }
         self.sync_zoom();
         self.place_traffic_lights();
-        // 在窗口显示后询问：提示框依附于窗口。
-        #[cfg(target_os = "macos")]
-        if let Some(proxy) = &self.link.proxy {
-            let _ = proxy.send_event(UserEvent::OfferMoveToApplications);
-        }
-        self.install_system_hooks();
-        // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、侧栏。
-        self.watch_folder();
-        self.watch_extra_folders();
-        self.load_run_configs_for_window();
-        self.restore_terminal_for_window();
-        self.restore_sidebar_for_window();
+        if reloading {
+            self.reload_window_contents();
+        } else {
+            // 在窗口显示后询问：提示框依附于窗口。
+            #[cfg(target_os = "macos")]
+            if let Some(proxy) = &self.link.proxy {
+                let _ = proxy.send_event(UserEvent::OfferMoveToApplications);
+            }
+            self.install_system_hooks();
+            // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、侧栏。
+            self.watch_folder();
+            self.watch_extra_folders();
+            self.load_run_configs_for_window();
+            self.restore_terminal_for_window();
+            self.restore_sidebar_for_window();
 
-        // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
-        // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
-        if self.config.format_on_save == Some(true) && !self.frame.bench.silent() {
-            self.format.formatter.prepare(|| {});
+            // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
+            // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
+            if self.config.format_on_save == Some(true) && !self.frame.bench.silent() {
+                self.format.formatter.prepare(|| {});
+            }
         }
 
-        if self.editor.active.is_none()
+        if !reloading
+            && self.editor.active.is_none()
             && self.editor.workspace.is_some()
             && self.panels.sidebar.visible
         {
@@ -239,7 +290,12 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         self.relayout();
-        self.ensure_caret_visible();
+        if reloading {
+            self.update_window_title();
+            self.clamp_scroll();
+        } else {
+            self.ensure_caret_visible();
+        }
 
         // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
         self.redraw();
@@ -255,7 +311,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         #[cfg(not(target_os = "macos"))]
         window.set_visible(true);
-        if std::mem::take(&mut self.opening.fullscreen) {
+        if std::mem::take(&mut self.opening.fullscreen) || fullscreen {
             self.enter_fullscreen();
         }
 
@@ -278,6 +334,31 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         window.request_redraw();
+        Ok(())
+    }
+
+    /// Refresh this workspace through its normal disk-change handling. Live documents, panes
+    /// and terminal sessions remain owned by the same App throughout the reload.
+    pub(in crate::app) fn reload_window_contents(&mut self) {
+        self.reload_state();
+        self.restart_exited_watcher();
+        self.apply_changes(winc_editor::Changes {
+            rescan: true,
+            ..Default::default()
+        });
+    }
+}
+
+impl ApplicationHandler<UserEvent> for App {
+    /// 在事件循环结束前保存会话状态；关闭窗口、`⌘Q`、程序坞中的「退出」都经由此处。
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.prepare_exit();
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.handle.is_none() {
+            self.create_window(event_loop);
+        }
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
@@ -306,6 +387,14 @@ impl ApplicationHandler<UserEvent> for App {
             self.rescale_window(*scale_factor, inner_size_writer.clone());
         }
         match event {
+            #[cfg(all(unix, not(target_os = "macos")))]
+            WindowEvent::ActivationTokenDone { serial, token }
+                if self.opening.reload_token == Some(serial) =>
+            {
+                self.opening.reload_token = None;
+                self.opening.activation = Some(token);
+                self.create_window(_event_loop);
+            }
             WindowEvent::CloseRequested => self.request_close_window(),
             WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::Moved(_) => {

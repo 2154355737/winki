@@ -90,6 +90,8 @@ impl WindowProxy {
 pub enum Request {
     /// 新建一个窗口；带目录时在里面打开它，目录已经开在某个窗口里时切到那个窗口。
     NewWindow(Option<PathBuf>),
+    /// Rebuild the native view of the window that issued the command.
+    ReloadWindow(WindowKey),
     /// 启动时为上次开着的目录新建窗口：用该目录记下的大小和位置，不相对当前窗口错开。
     RestoreWindow(PathBuf),
     /// 把这个窗口切到前台（它开着要打开的目录）。
@@ -774,6 +776,11 @@ impl Winc {
                 match request {
                     Request::NewWindow(folder) => {
                         self.new_window(event_loop, folder, None, true);
+                    }
+                    Request::ReloadWindow(key) => {
+                        if let Some(app) = self.by_key(key) {
+                            app.reload_window(event_loop);
+                        }
                     }
                     Request::RestoreWindow(folder) => {
                         self.new_window(event_loop, Some(folder), None, false);

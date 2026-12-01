@@ -25,6 +25,7 @@ impl Action {
             RecordKeys => "Record Keys",
             NewFile => "New File",
             NewWindow => "New Window",
+            ReloadWindow => "Reload Window",
             OpenFile => "Open",
             OpenFolder => "Open Folder",
             AddFolder => "Add Folder to Project",

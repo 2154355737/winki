@@ -86,6 +86,9 @@ pub(crate) struct Opening {
     /// 待使用的激活令牌（见 [`App::set_activation`]）。
     #[cfg(all(unix, not(target_os = "macos")))]
     activation: Option<winit::window::ActivationToken>,
+    /// Outstanding request for a token to focus the replacement window.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    reload_token: Option<winit::event_loop::AsyncRequestSerial>,
 }
 
 /// 本窗口与应用层的联系：事件代理、窗口编号和各窗口共用的状态。

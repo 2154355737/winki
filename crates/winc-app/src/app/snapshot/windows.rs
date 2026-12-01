@@ -24,6 +24,78 @@ fn two_windows(
 }
 
 #[test]
+fn reload_window_preserves_the_session_and_only_targets_its_own_view() {
+    let (mut winc, a, b, dir) = two_windows("windows-reload");
+    winc.app(b).new_file();
+    winc.app(b).run(Command::Insert("other window".into()));
+
+    let app = winc.app(a);
+    let root = app.editor.root().unwrap().to_owned();
+    let saved = app.editor.active().unwrap().id;
+    app.new_file();
+    app.run(Command::Insert("unsaved note".into()));
+    let active = app.editor.active().unwrap().id;
+    let ids: Vec<_> = app.editor.documents.iter().map(|doc| doc.id).collect();
+    std::fs::write(root.join("main.rs"), "new contents from disk").unwrap();
+
+    app.open_palette();
+    app.overlays.picker.input.set_text(">Reload Window");
+    app.palette_refresh();
+    app.palette_accept();
+    assert_eq!(
+        winc.settle_for_test(),
+        (vec![Request::ReloadWindow(a)], false)
+    );
+
+    // Headless tests have no native window. Exercise the same refresh after dispatch.
+    let app = winc.app(a);
+    app.reload_window_contents();
+    assert_eq!(app.editor.root(), Some(root.as_path()));
+    assert_eq!(
+        app.editor
+            .documents
+            .iter()
+            .map(|doc| doc.id)
+            .collect::<Vec<_>>(),
+        ids
+    );
+    let note = app.editor.active().unwrap();
+    assert_eq!(note.id, active);
+    assert!(note.is_dirty());
+    assert_eq!(note.text().rope().unwrap().to_string(), "unsaved note");
+    let main = app
+        .editor
+        .documents
+        .iter()
+        .find(|doc| doc.id == saved)
+        .unwrap();
+    assert_eq!(
+        main.text().rope().unwrap().to_string(),
+        "new contents from disk"
+    );
+    assert_eq!(app.focus, Focus::Editor);
+    app.run_action(crate::keymap::Action::Find);
+    let find_focus = app.focus;
+    assert_ne!(find_focus, Focus::Editor);
+    app.reload_window_contents();
+    assert_eq!(app.focus, find_focus);
+    assert_eq!(winc.keys(), [a, b]);
+    assert_eq!(
+        winc.app(b)
+            .editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        "other window"
+    );
+    drop(winc);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn closing_one_of_two_windows_drops_it_and_the_last_one_stays_hidden() {
     let (mut winc, a, b, dir) = two_windows("windows-close");
     winc.app(b).request_close_window();

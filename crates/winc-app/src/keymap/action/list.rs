@@ -50,6 +50,7 @@ pub const ACTIONS: &[Action] = {
         PreviousResult,
         NewFile,
         NewWindow,
+        ReloadWindow,
         OpenFile,
         OpenFolder,
         OpenProject,

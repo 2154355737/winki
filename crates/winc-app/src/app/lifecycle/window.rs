@@ -10,6 +10,12 @@ use crate::app::scroll::set_scroll_line;
 const BENCH_PREVIEW_STEP: f32 = 60.0;
 
 impl App {
+    /// Whether a background operation can still use this window as its Win32 owner.
+    #[cfg(windows)]
+    pub(crate) fn window_owner_busy(&self) -> bool {
+        Arc::strong_count(&self.window.owner_use) > 1
+    }
+
     /// 是否为光标所在位置最上层的窗口。
     ///
     /// 只在 macOS 上查询，见 [`under_cursor`](crate::macos::under_cursor)；其他系统只把鼠标移动
@@ -1029,6 +1035,9 @@ fn focus_window(window: &Window) {
 /// 系统窗口及其状态：窗口句柄、是否有焦点、是否隐藏、是否由应用绘制窗口按钮、保存的位置。
 pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
+    /// Each background user takes a clone on the UI thread before handing off the owner.
+    #[cfg(windows)]
+    pub(in crate::app) owner_use: Arc<()>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
     pub(crate) focused: bool,
@@ -1068,6 +1077,8 @@ impl Default for WindowState {
     fn default() -> Self {
         Self {
             handle: None,
+            #[cfg(windows)]
+            owner_use: Arc::new(()),
             controls: false,
             focused: true,
             hidden: false,

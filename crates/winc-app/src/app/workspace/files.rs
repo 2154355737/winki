@@ -1334,7 +1334,12 @@ impl App {
             };
             // 对话框的标题不带省略号；打开期间窗口不响应（`DialogOwner`）。
             let mut dialog = rfd::FileDialog::new().set_title(title.trim_end_matches('…'));
-            let main = (self.window.handle.as_deref()).and_then(crate::windows::MainWindow::of);
+            let main = self
+                .window
+                .handle
+                .as_deref()
+                .and_then(crate::windows::MainWindow::of)
+                .map(|main| (main, self.window.owner_use.clone()));
             if let Some(dir) = &dir {
                 dialog = dialog.set_directory(dir);
             }
@@ -1354,7 +1359,9 @@ impl App {
                     let home = winc_editor::wsl::home_dir(&root);
                     dialog = dialog.set_directory(home.unwrap_or(root));
                 }
-                let owner = main.and_then(crate::windows::DialogOwner::new);
+                let owner = main.and_then(|(main, owner_use)| {
+                    crate::windows::DialogOwner::new(main, owner_use)
+                });
                 if let Some(owner) = &owner {
                     dialog = dialog.set_parent(owner);
                 }

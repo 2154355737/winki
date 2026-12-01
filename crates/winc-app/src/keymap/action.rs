@@ -33,6 +33,7 @@ pub enum Action {
 
     NewFile,
     NewWindow,
+    ReloadWindow,
     OpenFile,
     OpenFolder,
     /// 把一个目录加为窗口的附加目录。
@@ -505,6 +506,7 @@ impl Action {
             RecordKeys => t!("cmd-record-keys"),
             NewFile => t!("cmd-new-file"),
             NewWindow => t!("cmd-new-window"),
+            ReloadWindow => t!("cmd-reload-window"),
             OpenFile => t!("cmd-open-file"),
             OpenFolder => t!("cmd-open-folder"),
             AddFolder => t!("cmd-add-folder"),
@@ -864,7 +866,9 @@ impl Action {
             | CopyKeyPath | RevealActiveFile | RevealActiveInTree | OpenInTerminal | Quit => {
                 Group::File
             }
-            NewWindow | OpenRecent | CopyReference | CopyAbsoluteReference => Group::File,
+            NewWindow | ReloadWindow | OpenRecent | CopyReference | CopyAbsoluteReference => {
+                Group::File
+            }
             Undo
             | Redo
             | Cut
