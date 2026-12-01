@@ -92,6 +92,10 @@ pub struct Layout {
     pub terminal: Rect,
     /// 编辑区和终端面板之间的间距：面板在下方时上下拖动调整高度，在右侧时左右拖动调整宽度。
     pub terminal_divider: Rect,
+    /// 默认位置另一侧的终端面板卡片，关闭时尺寸为 0。
+    pub other_terminal: Rect,
+    /// 编辑区和另一侧终端面板之间的间距，拖动时调整该面板尺寸。
+    pub other_terminal_divider: Rect,
     /// 编辑区一栏（顶栏那一行连同下面的编辑区），终端面板最大化时铺满这一栏；面板关闭时尺寸
     /// 为 0。
     pub column: Rect,
@@ -235,6 +239,8 @@ impl Layout {
             status,
             terminal: Rect::default(),
             terminal_divider: Rect::default(),
+            other_terminal: Rect::default(),
+            other_terminal_divider: Rect::default(),
             column: Rect::default(),
             git_panel: Rect::default(),
             git_divider: Rect::default(),

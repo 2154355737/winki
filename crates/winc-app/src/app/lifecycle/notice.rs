@@ -285,7 +285,7 @@ impl App {
     }
 
     /// 执行最新一条提示上按钮对应的操作（测试中代替点击）。
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn run_top_notice_action(&mut self) {
         if let Some(id) = self.notices.top().map(|notice| notice.id) {
             self.run_notice_action(id);

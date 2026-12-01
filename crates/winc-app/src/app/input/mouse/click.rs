@@ -439,7 +439,7 @@ impl App {
                 self.focus = Focus::Editor;
                 self.show_whole_line(line);
             }
-            Target::Blame(line) => self.click_blame(line),
+            Target::Blame(line) | Target::InlineBlame(line) => self.click_blame(line),
             Target::ChangeMark(_) => {
                 self.click_change_mark(x, y);
             }
@@ -522,7 +522,7 @@ impl App {
                     HeaderHit::Position => self.toggle_terminal_position(),
                     HeaderHit::Maximize => self.toggle_terminal_maximized(),
                     HeaderHit::Split => self.split_terminal(),
-                    HeaderHit::Hide => self.click_terminal_button(),
+                    HeaderHit::Hide => self.collapse_terminal_dock(),
                     HeaderHit::Editor => self.move_terminal_to_editor(),
                     HeaderHit::Panel => self.move_terminal_to_panel(),
                     HeaderHit::Run(_) | HeaderHit::Find(_) => {}
@@ -574,16 +574,16 @@ impl App {
                 self.pointer.drag = Drag::GitPanelDivider { start: y, size };
             }
             Target::GitPanel(hit) => self.press_git_panel(hit),
-            Target::TerminalDivider => {
+            Target::TerminalDivider(dock) => {
                 // 最大化、还原途中按下时停在终点，从当前大小开始拖。
-                self.terminal.grow = None;
-                let l = self.layout.terminal;
-                let (start, size) = if self.terminal_right() {
+                self.terminal.dock_mut(dock).grow = None;
+                let l = self.terminal_dock_card(dock);
+                let (start, size) = if self.dock_right(dock) {
                     (x, l.w)
                 } else {
                     (y, l.h)
                 };
-                self.pointer.drag = Drag::TerminalDivider { start, size };
+                self.pointer.drag = Drag::TerminalDivider { dock, start, size };
                 self.terminal_dragging(true);
             }
         }

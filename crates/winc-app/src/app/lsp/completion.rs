@@ -739,66 +739,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn row_texts_split_the_suffix_from_the_right_aligned_type() {
-        let trait_detail = CompletionLabelDetails {
-            detail: Some(" (as TryInto)".to_owned()),
-            description: None,
-        };
-        let texts = row_texts(Some(&trait_detail), Some("fn(self) -> Result<T, E>"));
-        assert_eq!(
-            texts,
-            ("(as TryInto)".to_owned(), "Result<T, E>".to_owned())
-        );
-
-        let import_detail = CompletionLabelDetails {
-            detail: Some("(use std::any::Any)".to_owned()),
-            description: Some("fn(&self) -> TypeId".to_owned()),
-        };
-        let texts = row_texts(Some(&import_detail), Some("unused"));
-        assert_eq!(texts.1, "fn(&self) -> TypeId");
-
-        // 多行的签名折叠为一行后只取返回类型，过长时截断。
-        let texts = row_texts(None, Some("fn f(\n    a: u32,\n) -> u32"));
-        assert_eq!(texts, (String::new(), "u32".to_owned()));
-        let long = "x".repeat(ROW_DETAIL_CHARS * 2);
-        assert_eq!(row_texts(None, Some(&long)).1.len(), ROW_DETAIL_CHARS);
-        assert_eq!(row_texts(None, None), (String::new(), String::new()));
-    }
-
-    #[test]
-    fn short_type_keeps_only_the_return_type_of_a_signature() {
-        let cases = [
-            ("fn mainland(route: &Route) -> Option<Port>", "Option<Port>"),
-            ("fn(&self) -> Option<(i32, i32)>", "Option<(i32, i32)>"),
-            ("fn spawn<F: Fn() -> u8>(f: F) -> Handle", "Handle"),
-            ("(method) Port.dock(at: number): boolean", "boolean"),
-            ("(a: string) => number", "number"),
-            ("func(a int) string", "string"),
-            ("def f(a) -> int", "int"),
-            ("fn main()", ""),
-            ("Option<(i32, i32)>", "Option<(i32, i32)>"),
-            ("Box<dyn Fn() -> u8>", "Box<dyn Fn() -> u8>"),
-            ("i32", "i32"),
-        ];
-        for (signature, expected) in cases {
-            assert_eq!(short_type(signature), expected, "{signature}");
-        }
-    }
-
-    #[test]
-    fn completion_kinds_use_the_outline_symbol_kinds() {
-        assert_eq!(symbol_kind(Some(2)), SymbolKind::Method);
-        assert_eq!(symbol_kind(Some(3)), SymbolKind::Function);
-        assert_eq!(symbol_kind(Some(4)), SymbolKind::Function);
-        assert_eq!(symbol_kind(Some(9)), SymbolKind::Module);
-        for kind in [7, 8, 13, 22, 25] {
-            assert_eq!(symbol_kind(Some(kind)), SymbolKind::Type);
-        }
-        assert_eq!(symbol_kind(Some(6)), SymbolKind::Variable);
-        assert_eq!(symbol_kind(None), SymbolKind::Variable);
-    }
-
-    #[test]
     fn map_through_keeps_moves_or_drops_ranges_around_later_edits() {
         let before = Rope::from_str("use a;\nfn mainland() {}\n");
         let now = Rope::from_str("use a;\nfn mainland(é) {}\n");

@@ -61,6 +61,8 @@ pub struct Hits {
     pub(crate) folded: Vec<(Rect, usize)>,
     /// 超长行截断说明中「显示整行」的可点击区域和行号，绘制时记录。
     pub(crate) long_lines: Vec<(Rect, usize)>,
+    /// 光标所在行末尾的当前行追溯标注的可点击区域和行号，绘制时记录。
+    pub(crate) inline_blame: Option<(Rect, usize)>,
     /// 提交视图中的可点击区域，绘制时更新。
     pub(crate) commit: Vec<(Rect, CommitTarget)>,
     /// 侧栏搜索空状态中「打开目录」按钮的位置。
@@ -115,8 +117,8 @@ pub struct Hits {
     /// 跳转条或 Vim 命令行的位置，绘制时记录。跳转条按前台的布局只绘制一次，其他窗格不能按
     /// 自身的编辑区推算它的位置。
     pub(crate) prompt_bar: Option<Rect>,
-    /// 上一帧绘制的链接（区域和地址），点击时据此查找。
-    pub(crate) markdown_links: Vec<(cpui_render::Rect, String)>,
+    /// 上一帧绘制的链接：区域、地址和跨越折行的完整文字（预览控件没有文字），点击时据此查找。
+    pub(crate) markdown_links: Vec<(cpui_render::Rect, String, Option<Arc<str>>)>,
     /// 上一帧在可编辑的预览中绘制的、原文可以改写的图片。
     pub(crate) markdown_images: Vec<crate::app::preview::markdown::resize::ImageAt>,
     /// 上一帧绘制的本地图片及其文件。
@@ -195,6 +197,7 @@ impl Hits {
             placeholder,
             folded,
             long_lines,
+            inline_blame,
             commit,
             search_open_folder,
             conflict_card,
@@ -265,6 +268,7 @@ impl Hits {
         placeholder.clear();
         folded.clear();
         long_lines.clear();
+        *inline_blame = None;
         commit.clear();
         *search_open_folder = None;
         *conflict_card = None;

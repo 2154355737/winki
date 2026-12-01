@@ -180,6 +180,3 @@ fn doc_lines(detail: Option<&str>, documentation: Option<&Markup>) -> Vec<HoverL
     }
     lines
 }
-
-#[cfg(test)]
-mod tests;

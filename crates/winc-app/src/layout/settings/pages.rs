@@ -201,6 +201,14 @@ impl SettingsPage {
                     ],
                 ),
                 group(
+                    t!("settings-group-brackets"),
+                    vec![
+                        S::BracketGuides,
+                        S::BracketGuidesHorizontal,
+                        S::HighlightActiveBracketPair,
+                    ],
+                ),
+                group(
                     t!("settings-group-caret"),
                     vec![
                         S::CursorStyle,
@@ -208,6 +216,10 @@ impl SettingsPage {
                         S::SmoothCaret,
                         S::DragAndDrop,
                     ],
+                ),
+                group(
+                    t!("settings-group-auto-pair"),
+                    AutoPair::ALL.into_iter().map(S::AutoPair).collect(),
                 ),
                 group(
                     t!("settings-group-new-files"),
@@ -454,9 +466,12 @@ impl Setting {
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
                 SettingsPage::Editor
             }
+            S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
+                SettingsPage::Editor
+            }
             S::UnsavedChanges => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
-            S::CursorBlinking | S::DragAndDrop => SettingsPage::Editor,
+            S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames => SettingsPage::Files,
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor

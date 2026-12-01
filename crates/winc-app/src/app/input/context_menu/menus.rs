@@ -5,6 +5,22 @@ use winc_i18n::t;
 
 use super::*;
 
+/// 返回预览菜单顶部的链接复制项及分隔线。
+pub(super) fn markdown_link_menu(link: Option<&MarkdownMenuLink>) -> Vec<MenuEntry> {
+    use MenuCommand::{CopyLinkText, CopyLinkUrl};
+    use MenuEntry::{Item, Separator};
+
+    let Some(link) = link else {
+        return Vec::new();
+    };
+    let mut entries = vec![Item(CopyLinkText, !link.text.trim().is_empty())];
+    if link.url.is_some() {
+        entries.push(Item(CopyLinkUrl, true));
+    }
+    entries.push(Separator);
+    entries
+}
+
 /// 返回状态栏缩进菜单的菜单项：使用空格还是 Tab、宽度（子菜单，`size_title` 为其标题）、
 /// 转换已有的缩进、从内容中重新检测。
 ///
@@ -131,16 +147,16 @@ pub fn document_language_menu(named: bool, recent: &[String]) -> Vec<MenuEntry> 
 
 /// 去掉 `menu` 中只能在本机执行的项，并合并因此相邻的分隔线。
 ///
-/// 远端主机上的文件无法交给本机的文件管理器，除非它所在的目录挂载在本机（`mounted`，见配置项
-/// `remote.localFolders`），此时显示的是本机上的那一份；`terminal` 为 `false`（终端模块关闭）时
-/// 「在终端中打开」只能启动本机的终端程序，同样去掉。
+/// 远端主机上的文件无法交给本机的文件管理器和默认应用，除非它所在的目录挂载在本机（`mounted`，
+/// 见配置项 `remote.localFolders`），此时作用于本机上的那一份；`terminal` 为 `false`（终端模块
+/// 关闭）时「在终端中打开」只能启动本机的终端程序，同样去掉。
 pub fn without_local_only(menu: Vec<MenuEntry>, terminal: bool, mounted: bool) -> Vec<MenuEntry> {
-    use MenuCommand::{LocationReveal, OpenInTerminal, Reveal};
+    use MenuCommand::{LocationReveal, OpenInTerminal, OpenWithDefaultApp, Reveal};
 
     let mut kept: Vec<MenuEntry> = Vec::with_capacity(menu.len());
     for entry in menu {
         let dropped = match &entry {
-            MenuEntry::Item(Reveal | LocationReveal, _) => !mounted,
+            MenuEntry::Item(OpenWithDefaultApp | Reveal | LocationReveal, _) => !mounted,
             MenuEntry::Item(OpenInTerminal, _) => !terminal,
             MenuEntry::Separator => matches!(kept.last(), None | Some(MenuEntry::Separator)),
             _ => false,
@@ -170,7 +186,10 @@ pub fn tree_menu(
     use MenuEntry::{Item, Separator};
 
     let mut menu = vec![Item(NewFile, true), Item(NewFolder, true), Separator];
-    menu.push(Item(Reveal, true));
+    if kind.is_some() {
+        menu.push(Item(OpenInNewWindow, true));
+    }
+    menu.extend([Item(OpenWithDefaultApp, true), Item(Reveal, true)]);
     menu.push(Item(OpenInTerminal, true));
     if kind != Some(EntryKind::File) {
         menu.push(Item(FindInFolder, true));
@@ -277,6 +296,7 @@ pub fn tab_menu(
         Item(CopyRelativePath, in_workspace),
         Item(CopyFileName, has_path),
         Separator,
+        Item(OpenWithDefaultApp, has_path),
         Item(Reveal, has_path),
         Item(RevealInTree, in_workspace),
     ]
@@ -571,15 +591,16 @@ pub fn hex_menu(selected: bool) -> Vec<MenuEntry> {
 
 /// 返回编辑区菜单的菜单项：转到定义与引用、书签、格式化与修复、「比较」子菜单、剪切复制粘贴。
 ///
-/// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴，`saved` 为假时不能与
-/// 已保存的版本比较。格式化和修复无法执行时点击后说明原因；没有选区时剪切、复制作用于整行。
-/// 「粘贴」「与剪贴板比较」不检查剪贴板：弹出菜单不应读取其他应用复制的内容。
+/// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴；`saved` 为假时不能与
+/// 已保存的版本比较；`in_repo` 为真时可与分支比较。无法格式化、修复时点击后说明原因；没有选区时
+/// 剪切、复制作用于整行。「粘贴」「与剪贴板比较」不检查剪贴板：弹出菜单不应读取其他应用的内容。
 pub fn editor_menu(
     editable: bool,
     selected: bool,
     bookmarked: bool,
     markdown: bool,
     saved: bool,
+    in_repo: bool,
 ) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
@@ -603,7 +624,10 @@ pub fn editor_menu(
         true => CompareSelectionWithClipboard,
         false => CompareWithClipboard,
     };
-    let compare = vec![Item(clipboard, true), Item(CompareWithSaved, saved)];
+    let mut compare = vec![Item(clipboard, true), Item(CompareWithSaved, saved)];
+    if in_repo {
+        compare.push(Item(CompareWithBranch, true));
+    }
     menu.extend([
         Separator,
         MenuEntry::Submenu(t!("menu-compare").to_owned(), compare),
@@ -809,6 +833,13 @@ pub fn vim_clipboard_menu() -> Vec<MenuEntry> {
 pub fn whitespace_menu() -> Vec<MenuEntry> {
     (0..winc_config::RenderWhitespace::ALL.len())
         .map(|i| MenuEntry::Item(MenuCommand::Whitespace(i), true))
+        .collect()
+}
+
+/// 返回括号对引导线设置 `setting` 的菜单项，当前的选择打勾。
+pub fn bracket_guides_menu(setting: Setting) -> Vec<MenuEntry> {
+    (0..winc_config::BracketGuides::ALL.len())
+        .map(|i| MenuEntry::Item(MenuCommand::BracketGuides(setting, i), true))
         .collect()
 }
 

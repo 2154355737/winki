@@ -2,6 +2,7 @@
 //!
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
+mod auto_pairs;
 mod fields;
 mod transfer;
 
@@ -13,6 +14,7 @@ use crate::json::{self, Json};
 use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
+pub use auto_pairs::{AutoPair, AutoPairs};
 pub use transfer::{Imported, export_config, import_config};
 
 /// 用户配置。
@@ -89,6 +91,8 @@ pub struct Config {
     pub detect_language_on_paste: Option<bool>,
     /// 是否可以拖动选中的文字来移动或复制（`editor.dragAndDrop`），默认为是。
     pub drag_and_drop: Option<bool>,
+    /// 按字符组控制括号和引号的自动配对。
+    pub auto_pairs: AutoPairs,
     /// 把目录拖进已打开目录的窗口时怎样处理，默认每次询问。
     pub drop_folder: Option<FolderDrop>,
     /// 「在文件中查找」打开在哪里；没写时按键位方案：`idea` 为对话框，否则为侧栏。
@@ -129,6 +133,15 @@ pub struct Config {
     ///
     /// 各项的可用范围见 [`Config::RULER_RANGE`]。
     pub editor_rulers: Vec<usize>,
+    /// 竖向括号对引导线：`false` 不显示，`"active"` 只显示光标所在的括号对，`true` 显示所有
+    /// 括号对；默认为不显示。
+    pub bracket_pair_guides: Option<BracketGuides>,
+    /// 横向括号对引导线：取值同 [`Config::bracket_pair_guides`]，默认为 `"active"`。
+    ///
+    /// 只在竖向引导线显示时生效：竖向为 `false` 时不绘制任何括号对引导线。
+    pub bracket_pair_guides_horizontal: Option<BracketGuides>,
+    /// 是否用更深的激活色高亮光标所在的括号对，默认为是。
+    pub highlight_active_bracket_pair: Option<bool>,
     /// 差异单栏显示：新旧内容上下排列，默认为否（左右并排）。
     pub diff_inline: Option<bool>,
     /// 差异中较长的未更改内容折叠为一行，默认为是；关闭后差异打开时就是全部展开的。
@@ -274,8 +287,8 @@ pub struct Config {
     pub terminal_right_click: Option<TerminalRightClick>,
     /// 终端里把粗体的前 8 种颜色画成对应的亮色，供依赖粗体表示亮色的程序使用，默认为否。
     pub terminal_bold_is_bright: Option<bool>,
-    /// 终端面板是否放在编辑区右边（配置里的 `"position": "right"`）；否则（`"bottom"` 或
-    /// 没写）放在下面。
+    /// 默认终端面板是否放在编辑区右边（配置里的 `"position": "right"`）；否则（`"bottom"` 或
+    /// 没写）放在下面。新终端和终端按钮使用默认面板，另一侧面板中的终端位置不变。
     pub terminal_right: Option<bool>,
     /// 是否在面板右侧使用竖向列表管理终端，默认为否。
     pub terminal_vertical_tabs: Option<bool>,
@@ -646,6 +659,8 @@ pub enum RenderWhitespace {
     /// 只显示选中文字里的。
     #[default]
     Selection,
+    /// 只显示行首的。
+    Leading,
     /// 只显示行尾的。
     Trailing,
     /// 全部显示。
@@ -654,12 +669,30 @@ pub enum RenderWhitespace {
 
 impl RenderWhitespace {
     /// 全部选项，顺序与设置中菜单的顺序一致。
-    pub const ALL: [RenderWhitespace; 4] = [
+    pub const ALL: [RenderWhitespace; 5] = [
         RenderWhitespace::None,
         RenderWhitespace::Selection,
+        RenderWhitespace::Leading,
         RenderWhitespace::Trailing,
         RenderWhitespace::All,
     ];
+}
+
+/// 括号对引导线显示哪些括号对。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BracketGuides {
+    /// 不显示。
+    #[default]
+    Off,
+    /// 只显示光标所在的括号对。
+    Active,
+    /// 显示所有括号对。
+    All,
+}
+
+impl BracketGuides {
+    /// 全部取值，顺序与设置中菜单的顺序一致。
+    pub const ALL: [Self; 3] = [Self::Off, Self::Active, Self::All];
 }
 
 /// 编辑区光标的形状；开启 Vim 模式时只用于插入模式。

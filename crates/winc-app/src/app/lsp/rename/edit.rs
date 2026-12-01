@@ -171,10 +171,11 @@ impl App {
     fn lsp_rename_execute(&mut self, command: Command) {
         let page = self.page_lines();
         let tab_width = self.editor.active_tab_width();
+        let auto_pairs = self.config.auto_pairs;
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
-        doc.execute_provisional(command, page, tab_width);
+        doc.execute_provisional(command, page, tab_width, auto_pairs);
         if let Some(state) = &mut self.lsp.rename
             && let Some(doc) = self.editor.active()
             && doc.id == state.doc
