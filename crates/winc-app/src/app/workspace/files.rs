@@ -514,18 +514,10 @@ impl App {
     /// 远端的文件在挂载到本机的目录之内时（配置项 `remote.localFolders`）打开本机上的那一份；
     /// 没有挂载时说明无法打开。
     pub(in crate::app) fn open_with_default_app(&mut self, path: &Path) {
-        let local;
-        let path = if winc_backend::is_remote(path) {
-            let Some(mapped) = self.local_folder(path) else {
-                self.notify(NoticeKind::Warning, t!("workspace-remote-local-only"));
-                return;
-            };
-            local = mapped;
-            local.as_path()
-        } else {
-            path
+        let Some(path) = self.local_copy(path, t!("workspace-remote-local-only")) else {
+            return;
         };
-        if let Err(e) = system::open_with_default_app(path) {
+        if let Err(e) = system::open_with_default_app(&path) {
             self.notify(
                 NoticeKind::Error,
                 t!("workspace-open-default-app-failed", error = e.to_string()),
@@ -538,18 +530,10 @@ impl App {
     /// 远端的文件在挂载到本机的目录之内时（配置项 `remote.localFolders`）显示本机上的那一份；
     /// 没有挂载时说明可以怎样设置。
     pub(in crate::app) fn reveal_in_file_manager(&mut self, path: &Path) {
-        let local;
-        let path = if winc_backend::is_remote(path) {
-            let Some(mapped) = self.local_folder(path) else {
-                self.notify(NoticeKind::Warning, t!("workspace-remote-reveal-unmapped"));
-                return;
-            };
-            local = mapped;
-            local.as_path()
-        } else {
-            path
+        let Some(path) = self.local_copy(path, t!("workspace-remote-reveal-unmapped")) else {
+            return;
         };
-        if let Err(e) = system::reveal_in_file_manager(path) {
+        if let Err(e) = system::reveal_in_file_manager(&path) {
             self.notify(
                 NoticeKind::Error,
                 t!(
