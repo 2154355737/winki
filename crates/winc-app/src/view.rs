@@ -34,8 +34,6 @@ mod fields;
 mod git;
 mod overlays;
 mod popover;
-#[cfg(all(test, unix))]
-pub(crate) use overlays::NOTICE_TEXT_X;
 mod popup_menu;
 pub(crate) mod preview;
 mod settings;
@@ -191,7 +189,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if git_full {
         round_editor_corners(app, frame);
         if layout.sidebar.right() > 0.0 {
-            frame.round_surface_corners(layout.sidebar, RADIUS_ISLAND, app.palette.frame_bg);
+            round_island(app, frame, layout.sidebar);
         }
     }
     git::panel::draw_git_panel(app, frame);
@@ -324,27 +322,54 @@ fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
 /// 之前修整过。
 fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: bool) {
     let l = &app.layout;
-    let p = &*app.palette;
 
     if sidebar && l.sidebar.right() > 0.0 {
-        frame.round_surface_corners(l.sidebar, RADIUS_ISLAND, p.frame_bg);
+        round_island(app, frame, l.sidebar);
     }
     if editor {
         round_editor_corners(app, frame);
     }
     for card in [l.terminal, l.other_terminal] {
         if card.h > 0.0 && card.w > 0.0 {
-            frame.round_surface_corners(card, RADIUS_ISLAND, p.frame_bg);
+            round_island(app, frame, card);
         }
     }
     if l.git_panel.h > 0.0 {
-        frame.round_surface_corners(l.git_panel, RADIUS_ISLAND, p.frame_bg);
+        round_island(app, frame, l.git_panel);
     }
 }
 
 /// 修整编辑区卡片（顶栏那一行连同下面的编辑区）的四角，见 [`draw_island_corners`]。
 fn round_editor_corners(app: &App, frame: &mut Frame<'_>) {
-    frame.round_surface_corners(app.editor_card(), RADIUS_ISLAND, app.palette.frame_bg);
+    round_island(app, frame, app.editor_card());
+}
+
+/// 修整卡片 `rect` 的四角，各角的半径见 [`App::island_corners`]。
+///
+/// 半径不同时把卡片分成四块，每块只修整其中的一个角。
+fn round_island(app: &App, frame: &mut Frame<'_>, rect: Rect) {
+    let [tl, tr, br, bl] = app.island_corners(rect);
+    let bg = app.palette.frame_bg;
+    if tl == tr && tr == br && br == bl {
+        frame.round_surface_corners(rect, tl, bg);
+        return;
+    }
+    let hw = rect.w * 0.5;
+    let hh = rect.h * 0.5;
+    let quads = [
+        (tl, Rect::new(rect.x, rect.y, hw, hh)),
+        (tr, Rect::new(rect.x + hw, rect.y, rect.w - hw, hh)),
+        (
+            br,
+            Rect::new(rect.x + hw, rect.y + hh, rect.w - hw, rect.h - hh),
+        ),
+        (bl, Rect::new(rect.x, rect.y + hh, hw, rect.h - hh)),
+    ];
+    for (r, clip) in quads {
+        if r > 0.0 {
+            frame.within(clip, |frame| frame.round_surface_corners(rect, r, bg));
+        }
+    }
 }
 
 /// 拖动文件经过窗口时，为松手后接收该文件的终端面板或编辑区（含标签栏）绘制放置目标底色。
@@ -741,6 +766,12 @@ enum ButtonRole {
     Normal,
     /// 危险操作（如「不保存」）：浅灰底，文字用错误色。
     Destructive,
+}
+
+/// 按文字定宽的对话框、提示框按钮的宽度（逻辑像素）：文字（字号 `size`）加两边的留白，不窄于
+/// [`DIALOG_BUTTON_W`]。
+fn fitted_button_w(frame: &mut Frame<'_>, size: f32, text: &str) -> f32 {
+    (frame.measure(Font::ui(size), text) + 2.0 * DIALOG_BUTTON_PAD).max(DIALOG_BUTTON_W)
 }
 
 /// 绘制对话框、提示框底部的一个按钮，文字居中。

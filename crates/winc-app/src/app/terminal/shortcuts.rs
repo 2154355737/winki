@@ -51,7 +51,7 @@ impl App {
 
     /// 查找当前窗口中的按键，被终端输入策略排除的命令也不占用组合键第一段。
     ///
-    /// macOS 上带 ⌘ 的组合不会发送给程序，让出后按键只会失效，因此不参与让出。
+    /// macOS 上带 ⌘ 的组合和连按两下修饰键不会发送给程序，让出后按键只会失效，因此不参与让出。
     pub(in crate::app) fn lookup_shortcut(
         &self,
         stroke: Stroke,
@@ -87,7 +87,9 @@ impl App {
                 {
                     return false;
                 }
-                if cfg!(target_os = "macos") && binding.first.mods.has(Mods::META) {
+                if binding.double_tap()
+                    || cfg!(target_os = "macos") && binding.first.mods.has(Mods::META)
+                {
                     return true;
                 }
                 // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。

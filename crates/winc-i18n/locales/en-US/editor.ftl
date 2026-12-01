@@ -8,7 +8,6 @@ editor-reading-progress = Reading “{ $name }”… { $percent }%
 editor-reading-failed = Couldn’t load “{ $name }”
 editor-open-in-browser = View in Browser
 editor-open-anyway = Open as Text
-editor-open-with-default-app = Open with Default App
 editor-retry = Retry
 editor-welcome-open = Open File or Folder
 editor-welcome-open-file = Open File
@@ -49,6 +48,7 @@ editor-word-wrap-on-table = Column-aligned tables can’t be wrapped; turn off �
 editor-word-wrap-on = Word wrap on
 editor-word-wrap-off = Word wrap off
 editor-fold-large = The file is too large to fold
+editor-bracket-guides-large = The file is too large to show bracket pair guides
 editor-large-whole-file = The file is too large for this operation on the whole file
 
 ## Bookmarks, symbols, definitions, and usages.

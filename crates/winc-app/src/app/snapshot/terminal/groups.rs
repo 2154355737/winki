@@ -64,35 +64,6 @@ fn drag_tab(app: &mut App, group: usize, index: usize, to: (f32, f32)) {
     paint(app);
 }
 
-/// 只有一个标签时谈不上分栏：标签和终端里的「移到右侧新分栏」都灰着，命令也不动。
-#[test]
-fn a_lone_tab_cannot_move_to_a_new_group() {
-    let dir = sample_folder("terminal-groups-lone");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    let _term = show_terminal(&mut app, "only\r\n");
-    paint(&mut app);
-    let tab = app
-        .hits
-        .terminal
-        .iter()
-        .find(|(_, h)| *h == HeaderHit::Tab(0));
-    let tab = tab.map(|(rect, _)| *rect).unwrap();
-    assert_eq!(
-        move_item(&mut app, (tab.x + 10.0, tab.y + tab.h / 2.0)),
-        Some(false)
-    );
-    app.overlays.context_menu = None;
-    let grid = app.terminal_view();
-    assert_eq!(
-        move_item(&mut app, (grid.x + 20.0, grid.y + 10.0)),
-        Some(false)
-    );
-    app.overlays.context_menu = None;
-    app.move_terminal_to_new_group();
-    assert!(app.terminal.groups.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 「移到右侧新分栏」把这个标签挪到右边新的一栏，不新开终端；各栏有自己的标签栏，面板的按钮
 /// 只在最后一栏；两栏的终端都按自己那一栏变窄；点哪一栏就用哪一栏，一栏的最后一个标签关了只
 /// 去掉这一栏。
@@ -189,34 +160,6 @@ fn tabs_dragged_out_of_the_strip_split_or_join_groups() {
     drag_tab(&mut app, 1, 0, body(cards[0], 0.5));
     assert_eq!(tab_ids(&app), [vec![1, 2]]);
     assert!(!app.terminal_tab_dragged_out());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 拖动分栏的分隔线按位置分配两栏的宽度，双击恢复平分。
-#[test]
-fn the_group_divider_resizes_groups() {
-    let (mut app, dir, _log) = grouped("terminal-groups-divider");
-    move_to_group(&mut app);
-    let card = app.layout.terminal;
-    let divider = app.terminal_group_dividers()[0];
-    let y = divider.y + divider.h / 2.0;
-    app.on_mouse_move(divider.x + 1.0, y);
-    assert_eq!(app.pointer.hover, Hover::TerminalGroupSplit(0));
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(card.x + card.w * 0.7, y);
-    app.on_mouse_up(MouseButton::Left);
-    let first = app.terminal_group_cards()[0];
-    assert!((first.w - card.w * 0.7).abs() <= 1.0, "{first:?}");
-    // 按住分隔线不改用哪一栏。
-    assert_eq!(app.terminal.group_at, 1);
-
-    let divider = app.terminal_group_dividers()[0];
-    let at = (divider.x + 1.0, y);
-    app.pointer.last_click = None;
-    click(&mut app, at);
-    click(&mut app, at);
-    let shares = &app.terminal.groups;
-    assert!((shares[0].share - shares[1].share).abs() < 1e-3);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

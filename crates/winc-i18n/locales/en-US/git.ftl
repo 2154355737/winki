@@ -252,7 +252,15 @@ git-log-details-parents = { $count ->
     [one] Parent
    *[other] Parents
 }
+git-log-details-children = { $count ->
+    [one] Child
+   *[other] Children
+}
 git-log-local-diff-title = { $name } · { $rev } ↔ Local
+git-compare-branch-picker-placeholder = Search branches or tags to compare
+git-compare-branch-missing = “{ $name }” does not exist on “{ $branch }”
+git-compare-branch-identical = “{ $name }” matches “{ $branch }”
+git-compare-branch-title = { $branch } ↔ { $name }
 git-patch-merge = Git doesn’t create patches for merge commits
 git-log-copied-patch = Copied the patch of commit { $commit }
 git-log-patch-failed = Couldn’t create the patch: { $error }
@@ -261,6 +269,8 @@ git-log-details-branches-loading = Looking…
 git-log-details-branches-none = Not on any branch
 git-log-details-branches-more = and { $count } more
 git-log-details-loading-files = Loading changed files…
+git-log-show-details = Show Commit Details
+git-log-hide-details = Hide Commit Details
 git-compare-title = Compare Two Versions
 git-log-path-title = Filter by Path
 git-log-path-label = Path
@@ -616,6 +626,10 @@ git-commit-button-finish-revert = Finish Revert
 git-log-filter-placeholder = Filter by message or hash
 git-log-filter-placeholder-key = Filter by message or hash ({ $key })
 git-log-all-branches = All Branches
+git-log-local-branches = Local Branches
+git-log-remote-branches = Remote Branches
+git-log-filter-local = Local
+git-log-filter-remote = Remote
 git-log-filter-all = All
 git-log-filter-branch = Branch
 git-log-branch-picker-placeholder = Search branches by name
@@ -706,6 +720,7 @@ git-history-title = { $name } · History
 git-lines-history-title = { $name }:{ $start }–{ $end } · History
 git-log-target-not-loaded = The target commit hasn’t loaded yet. Scroll down the list and try again
 git-log-parent-not-loaded = The parent commit hasn’t loaded yet. Scroll down the list and try again
+git-log-loading-target = Loading more history… ({ $count })
 git-log-no-parent = This is the first commit, so it has no parent
 git-log-no-child = No child commit in the list
 git-log-diff-back = Back to Log
