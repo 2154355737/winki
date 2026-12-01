@@ -743,6 +743,12 @@ enum ButtonRole {
     Destructive,
 }
 
+/// 按文字定宽的对话框、提示框按钮的宽度（逻辑像素）：文字（字号 `size`）加两边的留白，不窄于
+/// [`DIALOG_BUTTON_W`]。
+fn fitted_button_w(frame: &mut Frame<'_>, size: f32, text: &str) -> f32 {
+    (frame.measure(Font::ui(size), text) + 2.0 * DIALOG_BUTTON_PAD).max(DIALOG_BUTTON_W)
+}
+
 /// 绘制对话框、提示框底部的一个按钮，文字居中。
 ///
 /// `enabled` 为假时按钮不响应悬停。主按钮不可用时改为灰底淡字，而不用减淡的强调色填充：

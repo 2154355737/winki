@@ -429,3 +429,20 @@ fn drawn_scroll_positions_are_whole_pixels() {
         assert!((px - line * f64::from(lh)).abs() <= 0.5, "{line}");
     }
 }
+
+#[test]
+fn connect_dialog_button_widens_to_fit_its_label() {
+    let window = Rect::new(0.0, 0.0, 1200.0, 800.0);
+    let narrow = DialogLayout::connect_form(window, 0.0);
+    assert_eq!(narrow.confirm.w, DIALOG_BUTTON_W);
+    // 加宽时右边缘不动，「取消」随之左移，两个按钮之间的间隔不变。
+    let wide = DialogLayout::connect_form(window, 130.0);
+    assert_eq!(wide.confirm.w, 130.0);
+    assert_eq!(wide.confirm.right(), narrow.confirm.right());
+    assert_eq!(wide.cancel.w, narrow.cancel.w);
+    assert_eq!(
+        wide.confirm.x - wide.cancel.right(),
+        narrow.confirm.x - narrow.cancel.right()
+    );
+    assert!(wide.cancel.x > wide.card.x);
+}
