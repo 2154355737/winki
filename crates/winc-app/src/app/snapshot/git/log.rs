@@ -401,6 +401,68 @@ fn each_file_list_keeps_its_own_layout_and_the_panel_folds_and_resizes() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 重画并轮询，直到选中提交的详情（改动的文件）取回来。
+fn wait_log_details(app: &mut App) -> Vec<winc_editor::git::CommitFile> {
+    let files = |app: &App| {
+        let view = app.editor.active().unwrap().log.as_deref().unwrap();
+        view.details
+            .as_ref()
+            .filter(|d| Some(d.oid.as_str()) == view.selected_oid())
+            .and_then(|d| d.files.clone())
+    };
+    for _ in 0..1000 {
+        if let Some(files) = files(app) {
+            return files;
+        }
+        paint(app);
+        app.poll_log();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("日志详情没有取回来");
+}
+
+/// 提交里排在最前的是二进制文件时，回车、双击打开的是后面第一个有差异的文件。
+#[test]
+fn a_commits_first_file_skips_binary_files() {
+    let Some((mut app, root)) = git_app("git-log-first-file-binary", false) else {
+        return;
+    };
+    std::fs::write(root.join("a.bin"), [0u8, 1, 2, 3]).unwrap();
+    std::fs::write(root.join("b.txt"), "text\n").unwrap();
+    git_in(&root, &["add", "a.bin", "b.txt"]);
+    git_in(&root, &["commit", "-q", "-m", "Two files"]);
+    app.git_refresh();
+    show_all_log(&mut app);
+    app.select_log_row(0);
+    let files = wait_log_details(&mut app);
+    let at = |name: &str| files.iter().position(|f| f.path.ends_with(name)).unwrap();
+    let (binary, text) = (at("a.bin"), at("b.txt"));
+    // 二进制文件照常列出，只是没有增删行数；排在最前的是它，打开的是 `b.txt`。
+    assert!(files[binary].lines.is_none());
+    assert_eq!(app.log_file_order().first(), Some(&binary));
+    assert_eq!(app.log_first_file(), Some(text));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 改动的文件全是二进制文件时，仍取排在最前的那个：打开时提示无法显示，与以前一样。
+#[test]
+fn a_commits_first_file_falls_back_to_a_binary_file() {
+    let Some((mut app, root)) = git_app("git-log-first-file-only-binary", false) else {
+        return;
+    };
+    std::fs::write(root.join("a.bin"), [0u8, 1, 2, 3]).unwrap();
+    git_in(&root, &["add", "a.bin"]);
+    git_in(&root, &["commit", "-q", "-m", "One binary file"]);
+    app.git_refresh();
+    show_all_log(&mut app);
+    app.select_log_row(0);
+    let files = wait_log_details(&mut app);
+    assert!(files.len() == 1 && files[0].lines.is_none());
+    assert_eq!(app.log_file_order(), [0]);
+    assert_eq!(app.log_first_file(), Some(0));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn uncommitted_changes_sit_above_head_in_the_log() {
     use crate::app::git::log::{LOG_LIST_PAD, LogTarget};

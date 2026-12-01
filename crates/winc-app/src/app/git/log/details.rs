@@ -587,12 +587,20 @@ impl App {
         rows.iter().filter_map(LogFileRow::file).collect()
     }
 
-    /// 详情里排在最前的文件（收起的目录也算）：回车、双击提交时打开它。
+    /// 详情里排在最前的文件（收起的目录也算）：回车、双击提交时打开它。跳过二进制文件（文件列表
+    /// 里它们的增删行数为 `None`，没有差异可显示）；全是二进制文件时仍是排在最前的那个。
     pub(in crate::app) fn log_first_file(&self) -> Option<usize> {
         let files = self.log_shown_files()?;
         let (_, shape) = self.log_details_shape();
         let rows = log_file_rows(self.active_log_root(), files, shape, &HashSet::new());
-        rows.iter().find_map(LogFileRow::file)
+        let mut first = None;
+        for index in rows.iter().filter_map(LogFileRow::file) {
+            if files[index].lines.is_some() {
+                return Some(index);
+            }
+            first.get_or_insert(index);
+        }
+        first
     }
 
     /// 让详情里第 `i` 个文件露出来：按上一帧画出来的文件行推算它在哪，在详情一栏外面就滚。
