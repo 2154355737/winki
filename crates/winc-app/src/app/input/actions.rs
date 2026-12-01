@@ -231,6 +231,8 @@ impl App {
             Undo | Redo | Cut | Copy | Paste if vim_keys.is_some() => {
                 self.vim_feed(vim_keys.unwrap_or_default());
             }
+            // 两个文件的比较只读：撤销、重做作用于从这里复制过去的改动。
+            Undo | Redo if self.file_pair_active() => self.step_file_copy(action == Redo),
             Undo => editing(self, Command::Undo),
             Redo => editing(self, Command::Redo),
             // 文件树中剪切选中的文件或目录：粘贴到文件树时移过去。
@@ -563,6 +565,15 @@ impl App {
                 }
                 self.step_diff_file(action == NextDiffFile);
             }
+            DiffCopyToLeft | DiffCopyToRight => {
+                use winc_editor::diff_view::{LEFT, RIGHT};
+                let side = if action == DiffCopyToLeft {
+                    LEFT
+                } else {
+                    RIGHT
+                };
+                self.copy_file_hunk_here(side);
+            }
             ToggleDiffLayout => {
                 if !self.diff_active() {
                     return false;
@@ -687,6 +698,9 @@ impl App {
             Action::Save | Action::SaveAs
                 if self.editor.active().is_some_and(|doc| doc.terminal) =>
             {
+                return false;
+            }
+            Action::DiffCopyToLeft | Action::DiffCopyToRight if !self.file_pair_active() => {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,

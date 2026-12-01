@@ -1,5 +1,7 @@
 ## 菜单栏与程序坞菜单
 
+menu-edit = 编辑
+menu-emoji-symbols = 表情与符号
 menu-settings = 设置…
 menu-install-command = 安装 winc 命令…
 menu-release-notes = 更新日志

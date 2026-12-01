@@ -331,6 +331,8 @@ pub const ACTIONS: &[Action] = {
         LspRename,
         NextDifference,
         PreviousDifference,
+        DiffCopyToLeft,
+        DiffCopyToRight,
         NextDiffFile,
         PreviousDiffFile,
         ToggleDiffLayout,

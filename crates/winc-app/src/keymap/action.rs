@@ -319,6 +319,10 @@ pub enum Action {
     LspRename,
     NextDifference,
     PreviousDifference,
+    /// 两个文件的比较中：把光标处的一段改动复制到左侧的文件。
+    DiffCopyToLeft,
+    /// 两个文件的比较中：把光标处的一段改动复制到右侧的文件。
+    DiffCopyToRight,
     /// 差异里的下一个文件。
     NextDiffFile,
     /// 差异里的上一个文件。
@@ -751,6 +755,8 @@ impl Action {
             LspRename => t!("cmd-lsp-rename"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
+            DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
+            DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             NextDiffFile => t!("cmd-next-diff-file"),
             PreviousDiffFile => t!("cmd-previous-diff-file"),
             ToggleDiffLayout => t!("cmd-toggle-diff-layout"),
@@ -864,6 +870,7 @@ impl Action {
     pub(crate) fn unbound_scope(self) -> super::When {
         match self {
             Self::CopyAsPrompt => super::When::Tree,
+            Self::DiffCopyToLeft | Self::DiffCopyToRight => super::When::Editor,
             _ => super::When::Global,
         }
     }
@@ -1059,6 +1066,8 @@ impl Action {
             | LspRename
             | NextDifference
             | PreviousDifference
+            | DiffCopyToLeft
+            | DiffCopyToRight
             | NextDiffFile
             | PreviousDiffFile
             | ToggleDiffLayout

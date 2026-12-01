@@ -13,6 +13,7 @@ mod files;
 mod find;
 mod split;
 mod sticky;
+mod transfer;
 
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -1352,31 +1353,7 @@ fn draw_body(
         }
     }
 
-    // 「»」与每段改动左侧的第一行（左侧没有行时为插入线）同高，用左侧替换右侧的该段，即回滚
-    // 该处改动。右侧不是工作区的文件时不绘制。左侧为空（新文件）时同样不绘制：替换会清空整个
-    // 文件，不属于单处改动的操作；新文件的回滚在提交视图中进行。
-    if view.new.path.is_some() && !empty_side[LEFT] {
-        for (h, rows) in view.hunk_rows[LEFT].iter().enumerate() {
-            let mid = if let Some(y) = hunk_y(view, h) {
-                y + lh / 2.0
-            } else if rows.is_empty() {
-                row_y(LEFT, rows.start)
-            } else {
-                row_y(LEFT, rows.start) + lh / 2.0
-            };
-            if mid < body.y || mid > body.bottom() {
-                continue;
-            }
-            // 与右侧的勾选框使用同一套线条图标：强调色、相同的笔宽，仅悬停时显示底色。
-            // 紧贴顶边的按钮（文件开头的插入）下移半个按钮高度，避免被标题栏裁切。
-            let mid = mid.max(body.y + 10.0);
-            let c = (parts.revert_x, mid);
-            let hovered = app.pointer.hover == Hover::Diff(DiffTarget::Revert(h));
-            icons::line_replace(frame, c, hovered.then_some(p.hover), p.accent, body);
-            let rect = Rect::new(c.0 - 10.0, c.1 - 10.0, 20.0, 20.0);
-            hits.push((rect.intersect(body), DiffTarget::Revert(h)));
-        }
-    }
+    transfer::draw_arrows(app, frame, view, parts, hits, row_y, hunk_y);
     drawn
 }
 

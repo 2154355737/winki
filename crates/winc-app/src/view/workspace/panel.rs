@@ -1342,6 +1342,12 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 DiffTarget::FilesLayout => t!("workspace-tip-show-as-list").to_owned(),
                 // 文件栏里截短或改过名的文件：完整路径；其余文件不提示。
                 DiffTarget::File(i) => app.log_diff_file_tip(i)?,
+                DiffTarget::CopyHunk(_, winc_editor::diff_view::LEFT) => {
+                    with_key(t!("cmd-diff-copy-to-left"), Some(Action::DiffCopyToLeft))
+                }
+                DiffTarget::CopyHunk(..) => {
+                    with_key(t!("cmd-diff-copy-to-right"), Some(Action::DiffCopyToRight))
+                }
                 DiffTarget::Revert(_) => with_key(
                     t!("workspace-tip-revert-to-left"),
                     Some(Action::GitRevertChange),

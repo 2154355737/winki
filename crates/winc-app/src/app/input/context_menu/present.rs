@@ -693,7 +693,17 @@ impl App {
                     return;
                 }
                 let blame = self.diff_blamable();
-                diff_menu(right, self.diff_caret_hunk().is_some(), blame)
+                if self.file_pair_active() {
+                    let on_hunk = self.file_pair_hunk().is_some();
+                    vec![
+                        MenuEntry::Item(MenuCommand::Copy, true),
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::DiffCopyToLeft, on_hunk),
+                        MenuEntry::Item(MenuCommand::DiffCopyToRight, on_hunk),
+                    ]
+                } else {
+                    diff_menu(right, self.diff_caret_hunk().is_some(), blame)
+                }
             }
             &MenuTarget::DiffGutter(id) => {
                 if self.editor.active().map(|d| d.id) != Some(id) || !self.diff_blamable() {

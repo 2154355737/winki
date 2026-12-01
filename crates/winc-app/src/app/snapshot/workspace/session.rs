@@ -1432,3 +1432,51 @@ fn tabs_are_restored_when_another_folders_result_arrives_alongside() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
 }
+
+#[test]
+fn switching_folders_recovers_file_edits_and_untitled_drafts() {
+    let a = search_folder("switch-hot-exit-a");
+    let b = sample_folder("switch-hot-exit-b");
+    let backup = backup_root("switch-hot-exit");
+    let file = a.join("src/main.rs");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    let mut app = app_with(&a, false);
+    app.open_path(&file);
+    app.backup.root = Some(backup.clone());
+    app.config.open_folder_in_new_window = Some(false);
+    app.run(Command::Insert("// 未保存\n".into()));
+    app.new_file();
+    app.run(Command::Insert("草稿".into()));
+
+    app.open_path(&b);
+    assert!(app.closing.prompt.is_none());
+    assert_eq!(app.editor.root(), Some(b.as_path()));
+    assert!(app.editor.documents.is_empty());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+
+    app.open_path(&a);
+    assert!(app.closing.prompt.is_none());
+    assert_eq!(app.editor.root(), Some(a.as_path()));
+    let docs = &app.editor.documents;
+    assert_eq!(docs.len(), 2);
+    assert_eq!(
+        docs[0].text().rope().unwrap().to_string(),
+        format!("// 未保存\n{saved}")
+    );
+    assert_eq!(docs[1].text().rope().unwrap().to_string(), "草稿");
+    assert!(docs.iter().all(|doc| doc.is_dirty()));
+    assert_eq!(app.editor.active, Some(1));
+
+    app.config.hot_exit = Some(false);
+    app.open_path(&b);
+    assert!(app.closing.prompt.is_some());
+    assert_eq!(app.editor.root(), Some(a.as_path()));
+    app.answer_save_prompt(SaveChoice::Discard);
+    app.open_path(&a);
+    assert!(app.editor.documents.iter().all(|doc| !doc.is_dirty()));
+
+    drop(app);
+    for path in [a, b, backup] {
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}
