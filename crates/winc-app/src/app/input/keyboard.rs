@@ -1054,7 +1054,7 @@ impl App {
     /// 其余按键交给输入框，因为面板的输入部分就是一个普通的单行输入框。
     fn on_key_picker(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let ctrl = cfg!(target_os = "macos") && self.pointer.modifiers.control_key();
-        // 浏览远端目录时 `⇥` 进入选中的目录，输入为空时 `⌫` 回到上级。
+        // 浏览远端目录时 `⇥` 进入选中的目录，无筛选文字时在目录末尾按 `⌫` 回到上级。
         if self.remote_picker_key(&event.logical_key) {
             return;
         }
