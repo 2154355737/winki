@@ -50,7 +50,8 @@ pub(crate) const DIFF_HEADER: f32 = 36.0;
 const DIFF_MIN_WITH_FILES: f32 = 480.0;
 /// 文件栏最窄的宽度（逻辑像素）；再窄就不显示。
 pub(crate) const DIFF_FILES_MIN: f32 = 200.0;
-/// 跳转到一段改动时，该段上方留出的行数。
+/// 跳转到一段改动时该段上方至少留出的行数（显示行）：留几行上文，看得出改动所在的位置；粘滞
+/// 滚动固定的行更多时改为让出那些行，见 [`App::diff_hunk_scroll`]。
 const HUNK_MARGIN: f64 = 3.0;
 /// 左侧行号左边放置「»」的列宽（逻辑像素）。
 const DIFF_ARROWS: f32 = 22.0;
