@@ -10,7 +10,7 @@ fn preview_mode_keys_are_listed_in_both_presets() {
             | if os == Os::Mac {
                 Mods::META
             } else {
-                Mods::CTRL
+                Mods::SHIFT
             };
         for preset in Preset::ALL {
             let table = preset.bindings(os);

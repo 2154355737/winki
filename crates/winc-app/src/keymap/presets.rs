@@ -119,10 +119,13 @@ use Action::*;
 use When::*;
 
 /// 两套方案共用的键：预览的显示方式、终端面板、查找条和搜索面板的开关、「快捷键」页。
+///
+/// 预览的显示方式在 Windows、Linux 上用 `Shift+Alt`：Windows 把 `AltGr` 当作 `Ctrl+Alt`，
+/// 不少键盘布局用 `AltGr` 加数字输入 `~`、`^` 等字符。
 pub(super) const COMMON: &[PresetRow] = &[
-    row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["ctrl+alt+1"]),
-    row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["ctrl+alt+2"]),
-    row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["ctrl+alt+3"]),
+    row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["shift+alt+1"]),
+    row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
+    row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),
     row(FocusTerminal1, Terminal, &["ctrl+1"], &["ctrl+shift+1"]),
     row(FocusTerminal2, Terminal, &["ctrl+2"], &["ctrl+shift+2"]),
     row(FocusTerminal3, Terminal, &["ctrl+3"], &["ctrl+shift+3"]),

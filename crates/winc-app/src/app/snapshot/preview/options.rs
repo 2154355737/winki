@@ -50,7 +50,7 @@ fn preview_shortcuts_switch_directly_and_use_the_split_width_guard() {
         | if Os::CURRENT == Os::Mac {
             Mods::META
         } else {
-            Mods::CTRL
+            Mods::SHIFT
         };
     let press = |app: &mut App, digit, mode| {
         assert!(app.on_shortcut(Stroke {
