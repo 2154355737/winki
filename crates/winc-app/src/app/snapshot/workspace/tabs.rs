@@ -1271,3 +1271,27 @@ fn shoot_full_tab_names() {
     shoot(&mut app, "tabs-full-names");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn emptied_drafts_close_without_a_save_prompt() {
+    use crate::keymap::Action;
+
+    for action in [
+        Action::CloseTab,
+        Action::CloseAllTabs,
+        Action::CloseWindow,
+        Action::Quit,
+    ] {
+        let mut app = blank_app(false);
+        app.config.hot_exit = Some(false);
+        app.new_file();
+        app.run(Command::Insert("草稿".into()));
+        assert!(app.editor.active().unwrap().is_dirty());
+        app.run(Command::SelectAll);
+        app.run(Command::Backspace { word: false });
+        assert!(!app.editor.active().unwrap().is_dirty());
+        assert!(app.run_action(action));
+        assert!(app.closing.prompt.is_none(), "{action:?}");
+        assert!(app.editor.documents.is_empty() || app.closing.quit_requested);
+    }
+}

@@ -383,6 +383,7 @@ impl App {
         settle(&mut self.git.context_row.motion, |m| m.1);
         settle(&mut self.git.commit.motion, |m| m.clock);
         settle(&mut self.git.log.branches_motion, |m| m.1);
+        settle(&mut self.git.log.details_motion, |m| m.1);
         settle(&mut self.git.log.branch_fold, |m| m.clock);
         settle(&mut self.git.log.details_fold, |m| m.clock);
         settle(&mut self.git.log.panel_fold, |m| m.clock);
@@ -466,8 +467,11 @@ impl App {
         self.tabs.closing.retain(|g| !g.clock.done());
         self.tabs.opening.retain(|(_, c)| !c.done());
         self.terminal.strip.settle();
-        settle(&mut self.terminal.motion, |m| m.clock);
-        settle(&mut self.terminal.grow, |c| *c);
+        for dock in crate::app::terminal::Dock::ALL {
+            let state = self.terminal.dock_mut(dock);
+            settle(&mut state.motion, |m| m.clock);
+            settle(&mut state.grow, |c| *c);
+        }
         settle(&mut self.preview.markdown.motion, |m| m.clock);
         settle(&mut self.http.finished, |f| f.clock);
         self.status.motion.settle();
@@ -514,6 +518,7 @@ impl App {
             || self.git.commit.shift.is_some()
             || self.git.commit.motion.is_some()
             || self.git.log.branches_motion.is_some()
+            || self.git.log.details_motion.is_some()
             || self.git.log.branch_fold.is_some()
             || self.git.log.details_fold.is_some()
             || self.git.log.panel_fold.is_some()
@@ -587,8 +592,10 @@ impl App {
             || !self.tabs.closing.is_empty()
             || !self.tabs.opening.is_empty()
             || self.terminal.strip.animating()
-            || self.terminal.motion.is_some()
-            || self.terminal.grow.is_some()
+            || self.terminal.primary.motion.is_some()
+            || self.terminal.primary.grow.is_some()
+            || self.terminal.other.motion.is_some()
+            || self.terminal.other.grow.is_some()
             || self.motion.module_fx.moving()
             || self.motion.tool_fold.moving()
             || self.scrollbars_animating()

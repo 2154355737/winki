@@ -196,7 +196,7 @@ impl App {
 
     /// 处理关闭请求 `request`：没有修改的标签直接关闭，有未保存修改的先询问。
     ///
-    /// 退出时先备份未保存的内容（热退出），已备份的文档不再询问。
+    /// 退出、关闭目录窗口或切换目录时先备份未保存的内容，已备份的文档不再询问。
     pub(in crate::app) fn request_close(&mut self, request: CloseRequest) {
         // 正在为关闭而保存或格式化时，等待其完成，不重复处理。
         if self.format.then_close.is_some() {
@@ -216,11 +216,14 @@ impl App {
             return;
         }
 
-        // 退出、关闭开着目录的窗口时先写入备份，已备份的文档不再询问（热退出），下次启动或再次
-        // 打开该目录时恢复。没开目录的窗口关闭后，这些备份没有恢复的时机，因此逐个询问。
+        // 已备份的文档在下次启动或再次打开原目录时恢复。没有打开目录的窗口单独关闭时逐个询问。
         let backed_up = match request {
             CloseRequest::Quit => self.back_up_for_quit(),
-            CloseRequest::CloseWindow if self.editor.workspace.is_some() => self.back_up_for_quit(),
+            CloseRequest::CloseWindow | CloseRequest::Switch(_)
+                if self.editor.workspace.is_some() =>
+            {
+                self.back_up_for_quit()
+            }
             _ => {
                 self.keep_no_backups();
                 Default::default()
@@ -386,6 +389,7 @@ impl App {
             }
             CloseRequest::CloseWindow => self.close_window_now(),
             CloseRequest::Switch(folder) => {
+                self.stage_closed_workspace();
                 self.remove_all_tabs();
                 self.close_all_terminal_tabs();
                 self.open_folder_now(&folder);
@@ -409,9 +413,7 @@ impl App {
     fn close_window_now(&mut self) {
         self.vim_persist();
         self.remember_window();
-        self.quit_backups();
-        self.remember_session();
-        self.leave_backups_on_disk();
+        self.stage_closed_workspace();
         for group in &mut self.terminal.groups {
             group.editor = None;
             group.shown = false;
@@ -423,6 +425,13 @@ impl App {
         self.close_settings();
         self.leave_lsp();
         self.hide_window();
+    }
+
+    /// 在移除标签之前，仅保留已确认的备份，记录现场并交还备份目录的锁。
+    fn stage_closed_workspace(&mut self) {
+        self.quit_backups();
+        self.remember_session();
+        self.leave_backups_on_disk();
     }
 
     fn remove_all_tabs(&mut self) {

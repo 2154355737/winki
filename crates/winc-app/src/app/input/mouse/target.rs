@@ -102,6 +102,7 @@ impl App {
         let mut client = vec![
             l.sidebar_button,
             l.terminal_divider,
+            l.other_terminal_divider,
             l.split_divider,
             l.search,
             self.hits.project,
@@ -226,7 +227,7 @@ impl App {
                 | Target::MarkdownHandle(_)
                 | Target::Minimap
                 | Target::Splitter
-                | Target::TerminalDivider
+                | Target::TerminalDivider(_)
                 | Target::GitPanel(crate::app::git::panel::PanelHit::Divider)
                 | Target::OutlineDivider
                 | Target::SplitDivider
@@ -338,6 +339,7 @@ impl App {
             Target::HttpRun(line) => Hover::HttpRun(line),
             Target::LongLine(line) => Hover::LongLine(line),
             Target::Blame(line) => Hover::Blame(line),
+            Target::InlineBlame(line) => Hover::InlineBlame(line),
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
             Target::Editor | Target::Gutter
                 if let Some(index) = self
@@ -349,7 +351,7 @@ impl App {
                 Hover::LspDiagnostic(index)
             }
             Target::Gutter => Hover::Gutter,
-            Target::TerminalDivider => Hover::TerminalDivider,
+            Target::TerminalDivider(dock) => Hover::TerminalDivider(dock),
             Target::GitPanel(hit) => Hover::GitPanel(hit),
             Target::OutlineDivider => Hover::OutlineDivider,
             Target::SplitDivider => Hover::SplitDivider,
@@ -621,7 +623,10 @@ impl App {
         }
         // 终端面板位于右侧时，其标签栏和分隔间距位于顶栏所在的行，需要先于「按下拖动窗口」判断。
         if l.terminal_divider.contains(x, y) {
-            return Target::TerminalDivider;
+            return Target::TerminalDivider(crate::app::terminal::Dock::Primary);
+        }
+        if l.other_terminal_divider.contains(x, y) {
+            return Target::TerminalDivider(crate::app::terminal::Dock::Other);
         }
         if l.split_divider.contains(x, y) {
             return Target::SplitDivider;
@@ -694,6 +699,11 @@ impl App {
         }
         if let Some(line) = hit(&self.hits.long_lines, x, y) {
             return Target::LongLine(line);
+        }
+        if let Some((rect, line)) = self.hits.inline_blame
+            && rect.contains(x, y)
+        {
+            return Target::InlineBlame(line);
         }
         if let Some(line) = self.latex_problem_at(x, y) {
             return Target::LatexProblem(line);
@@ -1208,11 +1218,14 @@ impl App {
                 winc_editor::panes::Axis::Row => CursorIcon::ColResize,
                 winc_editor::panes::Axis::Column => CursorIcon::RowResize,
             }
-        } else if self.active_terminal_split().is_some()
-            || self.active_terminal_group_split().is_some()
-        {
-            // 终端面板在右侧时各终端上下排，分隔线是横的。
-            if self.terminal_right() {
+        } else if let Some(index) = self.active_terminal_group_split() {
+            if self.terminal_group_split_column(index) {
+                CursorIcon::RowResize
+            } else {
+                CursorIcon::ColResize
+            }
+        } else if self.active_terminal_split().is_some() {
+            if self.terminal_group_right() {
                 CursorIcon::RowResize
             } else {
                 CursorIcon::ColResize
@@ -1221,11 +1234,10 @@ impl App {
             || self.pointer.hover == Hover::GitPanel(crate::app::git::panel::PanelHit::Divider)
         {
             CursorIcon::RowResize
-        } else if matches!(self.pointer.drag, Drag::TerminalDivider { .. })
-            || self.pointer.hover == Hover::TerminalDivider
+        } else if let (Drag::TerminalDivider { dock, .. }, _) | (_, Hover::TerminalDivider(dock)) =
+            (&self.pointer.drag, &self.pointer.hover)
         {
-            // 面板位于下方时上下拖动，位于右侧时左右拖动。
-            if self.terminal_right() {
+            if self.dock_right(*dock) {
                 CursorIcon::ColResize
             } else {
                 CursorIcon::RowResize
@@ -1251,6 +1263,7 @@ impl App {
         } else if matches!(
             self.pointer.hover,
             Hover::Log(crate::app::git::log::LogTarget::Line(..))
+                | Hover::InlineBlame(_)
                 | Hover::TerminalBlock(_)
                 | Hover::Diff(crate::app::DiffTarget::Sticky(..))
                 | Hover::MarkdownLink(_)
@@ -1393,6 +1406,8 @@ pub(super) enum Target {
     LongLine(usize),
     /// 逐行追溯的标注，参数为行号（从 0 起）。
     Blame(usize),
+    /// 行尾当前行追溯的标注，参数为行号（从 0 起）。
+    InlineBlame(usize),
     /// 行号栏上标出的改动，参数为改动块的序号。
     ChangeMark(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数为请求行的行号（从 0 起）。
@@ -1408,8 +1423,8 @@ pub(super) enum Target {
     Table,
     /// 终端面板。
     Terminal,
-    /// 编辑区与终端面板之间的间距。
-    TerminalDivider,
+    /// 编辑区与指定停靠面板之间的间距。
+    TerminalDivider(crate::app::terminal::Dock),
     /// Git 面板中可点击的位置。
     GitPanel(crate::app::git::panel::PanelHit),
     /// 文件视图中大纲标题行的上沿。

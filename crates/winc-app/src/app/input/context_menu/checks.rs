@@ -90,7 +90,7 @@ impl App {
             return Some(self.state.commit_reformat);
         }
         if command == MenuCommand::TerminalMaximize {
-            return Some(self.terminal.maximized);
+            return Some(self.terminal.dock(self.terminal_action_dock()).maximized);
         }
         if command == MenuCommand::MarkdownLineNumbers {
             return Some(self.markdown_line_numbers_on());
