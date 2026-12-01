@@ -643,6 +643,28 @@ impl App {
         self.git_read_summaries();
     }
 
+    /// 重新查找仓库并校正当前仓库：没有当前仓库或当前仓库已删除时换到找到的第一个仓库，
+    /// 一个都没有时不再位于仓库中。
+    ///
+    /// 其他程序在打开的目录中新建或删除仓库后，提交视图随之出现或消失，不需要重新打开目录。
+    pub(in crate::app) fn git_rediscover(&mut self) {
+        let stale = self.git_root_stale();
+        self.git_discover();
+        if stale {
+            let root = self.git.repositories.first().cloned();
+            self.git_set_root(root);
+        }
+    }
+
+    /// 是否需要另选当前仓库：没有当前仓库，或当前仓库的 `.git` 已不存在。
+    ///
+    /// 本机的仓库在界面线程上检查一次 `.git`；远端的仓库不在界面线程上访问，按仍然存在处理。
+    fn git_root_stale(&self) -> bool {
+        self.git.root.as_deref().is_none_or(|root| {
+            !winc_backend::is_remote(root) && !winc_backend::fs::exists(root.join(".git"))
+        })
+    }
+
     /// 切换到第 `index` 个仓库。
     pub(in crate::app) fn git_switch_repository(&mut self, index: usize) {
         if let Some(root) = self.git.repositories.get(index).cloned() {
@@ -822,12 +844,18 @@ impl App {
     }
 
     /// 处理目录监视报告的变化：`rescan` 或 `git` 为真时刷新状态和分支，否则仅当 `paths` 中有
-    /// 位于仓库内且未被忽略的路径时刷新状态。
+    /// 位于仓库内且未被忽略的路径时刷新状态。没有当前仓库或当前仓库已删除时改为重新查找仓库。
     ///
     /// 是否被忽略以 `git` 上次给出的忽略列表为准（[`GitState::is_ignored`]）。该列表只含未跟踪的
     /// 路径，因此已跟踪的文件即使匹配忽略规则，其改动仍然触发刷新。不在列表中的新文件触发一次
     /// 刷新，之后即出现在列表中；`.gitignore` 自身不被忽略，其改动触发的刷新会得到新的列表。
     pub(super) fn git_paths_changed(&mut self, paths: &[PathBuf], rescan: bool, git: bool) {
+        // 新建、删除仓库时监视报告 `git`；更深的仓库由后台查找加入。
+        if (rescan || git) && self.git_enabled() && self.git_root_stale() {
+            self.git_rediscover();
+            self.git_scan_repositories();
+            return;
+        }
         let Some(root) = self.git.root.as_deref() else {
             return;
         };
