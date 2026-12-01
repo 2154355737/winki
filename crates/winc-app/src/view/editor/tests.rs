@@ -137,3 +137,20 @@ fn visible_selections_match_a_linear_filter() {
         );
     }
 }
+
+/// 概览标尺按像素取样诊断所在的行：相邻两行至少相隔 `step` 个显示行，取样数不超过显示行数
+/// 除以 `step`；`step` 为 1 时每行都保留。
+#[test]
+fn ruler_samples_problem_lines_once_per_pixel() {
+    let text = "x\n".repeat(10_000);
+    let doc = Document::from_text(DocumentId(1), &text);
+    let lines: Vec<usize> = (0..10_000).collect();
+    let rows: Vec<usize> = sampled_rows(&doc, &lines, 1).collect();
+    assert_eq!(rows, lines);
+    let rows: Vec<usize> = sampled_rows(&doc, &lines, 25).collect();
+    assert_eq!(rows.len(), 10_000 / 25);
+    assert!(rows.windows(2).all(|pair| pair[1] - pair[0] >= 25));
+    let sparse = [3, 4, 500, 9_999];
+    let rows: Vec<usize> = sampled_rows(&doc, &sparse, 25).collect();
+    assert_eq!(rows, [3, 500, 9_999]);
+}

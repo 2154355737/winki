@@ -93,7 +93,7 @@ fn the_editor_sends_code_and_folders_to_the_terminal() {
 
     // ⌃⇧↩ 没有终端时开一个，代码等它起来以后写进去；焦点留在编辑区。没有选区时发光标所在的行。
     app.run_action(crate::keymap::Action::SendToTerminal);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(app.terminal.want, [Vec::<u8>::new()]);
     assert_eq!(
@@ -119,7 +119,7 @@ fn files_dropped_on_the_terminal_are_typed_not_opened() {
     app.focus = Focus::Editor;
     let tabs = app.editor.documents.len();
     let at = cell_center(&app, 0, 4);
-    assert_eq!(app.drop_zone(at.0, at.1), DropZone::Terminal);
+    assert_eq!(app.drop_zone(at.0, at.1), DropZone::Terminal(0));
     app.drop_file_at(&dir.join("a.txt"), at.0, at.1);
     assert_eq!(app.editor.documents.len(), tabs, "没有打开文件");
     assert_eq!(app.focus, Focus::Terminal);
@@ -227,7 +227,7 @@ fn a_lost_pseudo_console_out_of_view_leaves_a_red_dot() {
     assert_eq!(app.terminal.tabs[0].unseen, Some(true));
 
     // 面板保存时正在看的标签断开了。
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     app.terminal_message(FromHelper::Disconnected { tab: second });
     assert_eq!(app.terminal.tabs[1].unseen, Some(true));
 
@@ -382,8 +382,7 @@ fn terminal_tabs_are_renamed_in_place() {
 
     // 双击再改，Esc 不改。
     paint(&mut app);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert_eq!(app.focus, Focus::TerminalRename);
     app.edit_field(|f| f.insert("x"));
     app.finish_terminal_rename(false);
@@ -400,9 +399,9 @@ fn terminal_tabs_are_renamed_in_place() {
 
     // 面板保存时从命令面板改名：先把面板打开。
     app.toggle_terminal();
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     app.run_action(crate::keymap::Action::RenameTerminal);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::TerminalRename);
     // 编辑中途去重命名另一个标签：前一个按输入内容提交。
     app.edit_field(|f| f.insert("one"));
@@ -625,7 +624,7 @@ fn the_terminal_can_sit_right_of_the_editor() {
     let hide = header_hit(&app, HeaderHit::Hide);
     assert!(hide.x > header_hit(&app, HeaderHit::Position).right());
     click(&mut app, (hide.x + 4.0, hide.y + 4.0));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -656,7 +655,7 @@ fn the_status_bar_button_slides_the_panel_out_and_back() {
     app.terminal.frozen = Some(Duration::from_millis(60));
     let at = button(&mut app);
     click(&mut app, at);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     let l = app.layout;
     assert!(open.editor.h < l.editor.h);
     assert!(l.editor.h < open.editor.h + open.terminal.h + ISLAND_GAP);
@@ -666,7 +665,7 @@ fn the_status_bar_button_slides_the_panel_out_and_back() {
 
     // 到头：编辑区占满，面板不画。
     app.terminal.frozen = Some(Duration::from_secs(1));
-    app.terminal.motion = None;
+    app.terminal.primary.motion = None;
     app.relayout();
     assert_eq!(
         app.layout.editor.h,
@@ -676,8 +675,8 @@ fn the_status_bar_button_slides_the_panel_out_and_back() {
     // 再次点击滑回，停在原来的位置。
     let at = button(&mut app);
     click(&mut app, at);
-    assert!(app.terminal.open);
-    assert!(app.terminal.motion.is_some());
+    assert!(app.terminal.primary.open);
+    assert!(app.terminal.primary.motion.is_some());
     assert_eq!(app.layout.editor, open.editor);
     assert_eq!(app.layout.terminal, open.terminal);
 
@@ -691,7 +690,7 @@ fn the_status_bar_button_slides_the_panel_out_and_back() {
     assert_eq!(l.terminal.w, open.terminal.w);
     assert!(open.editor.h < l.editor.h);
     app.terminal.frozen = Some(Duration::from_millis(270));
-    app.terminal.motion = None;
+    app.terminal.primary.motion = None;
     app.toggle_terminal_position();
     app.toggle_terminal_position();
     let l = app.layout;
@@ -752,7 +751,7 @@ fn the_terminal_menu_maximizes_and_the_options_apply() {
         winc_i18n::t!("terminal-dock-bottom")
     );
     app.toggle_terminal_position();
-    app.terminal.motion = None;
+    app.terminal.primary.motion = None;
     app.relayout();
 
     // 最大化：面板铺满编辑区一栏（连同顶栏那一行），编辑区和标签栏不占地方；焦点进面板，
@@ -767,32 +766,32 @@ fn the_terminal_menu_maximizes_and_the_options_apply() {
     app.focus = Focus::Editor;
     right_click(&mut app);
     app.run_menu_command(MenuCommand::TerminalMaximize);
-    assert!(app.terminal.maximized);
+    assert!(app.terminal.primary.maximized);
     assert_eq!(app.layout.terminal, column);
     assert_eq!((app.layout.editor.w, app.layout.tabs.w), (0.0, 0.0));
     assert_eq!(app.layout.terminal_divider, Rect::default());
     assert_eq!(app.focus, Focus::Terminal);
     assert!(app.terminal_session_with_tabs(&[]).unwrap().maximized);
     app.run_action(Action::MaximizeTerminal);
-    assert!(!app.terminal.maximized);
+    assert!(!app.terminal.primary.maximized);
     assert_eq!(app.layout.terminal.h, DEFAULT_HEIGHT);
     assert!(!app.terminal_session_with_tabs(&[]).unwrap().maximized);
 
     // 面板在右边时最大化：同样铺满这一栏。
     app.toggle_terminal_position();
-    app.terminal.motion = None;
+    app.terminal.primary.motion = None;
     app.run_action(Action::MaximizeTerminal);
     assert_eq!(app.layout.terminal, column);
     app.run_action(Action::MaximizeTerminal);
     assert!(app.layout.editor.w >= EDITOR_MIN_WIDTH);
     app.toggle_terminal_position();
-    app.terminal.motion = None;
+    app.terminal.primary.motion = None;
     app.relayout();
 
     // 最大化时切到某个文件：面板还原，让出编辑区。
     app.run_action(Action::MaximizeTerminal);
     app.activate_tab(0);
-    assert!(!app.terminal.maximized);
+    assert!(!app.terminal.primary.maximized);
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(app.layout.terminal.h, DEFAULT_HEIGHT);
 
@@ -866,7 +865,7 @@ fn terminal_tabs_come_back_with_the_folder() {
     app.attach_idle_helper();
     app.restore_terminal(&saved);
     assert_eq!(app.terminal.want, [b"/tmp/a".to_vec(), b"/tmp/b".to_vec()]);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     app.relayout();
     assert_eq!(app.terminal.tabs.len(), 2);
     assert_eq!(app.terminal.active, 1);
@@ -884,7 +883,7 @@ fn terminal_tabs_come_back_with_the_folder() {
         open: false,
         ..saved.clone()
     });
-    assert!(!app.terminal.open && app.terminal.tabs.is_empty());
+    assert!(!app.terminal.primary.open && app.terminal.tabs.is_empty());
     app.toggle_terminal();
     app.relayout();
     assert_eq!(app.terminal.tabs.len(), 2);
@@ -943,7 +942,7 @@ fn switching_folders_swaps_the_terminals() {
     app.switch_folder(&second);
     assert!(app.terminal.tabs.is_empty());
     assert_eq!(app.terminal.want, [Vec::<u8>::new()]);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     // 原目录的标签记进了它的现场，换回去时重开。
     app.terminal.want.clear();
     app.switch_folder(&first);
@@ -953,7 +952,7 @@ fn switching_folders_swaps_the_terminals() {
     add_tab(&mut app, "zsh", "$ ");
     app.close_folder();
     assert!(app.terminal.tabs.is_empty() && app.terminal.want.is_empty());
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
 
     std::fs::remove_dir_all(&first).unwrap();
     std::fs::remove_dir_all(&second).unwrap();
@@ -1082,14 +1081,14 @@ fn notices_and_cards_stay_in_the_maximized_terminal() {
     app.run_action(crate::keymap::Action::MaximizeTerminal);
     for at in [1, 2, 3] {
         let elapsed = SIDEBAR_ANIMATION * at / 4;
-        app.terminal.grow = Some(Clock::stopped(SIDEBAR_ANIMATION, elapsed));
+        app.terminal.primary.grow = Some(Clock::stopped(SIDEBAR_ANIMATION, elapsed));
         app.relayout();
         assert!(app.layout.editor.w > 0.0);
         let area = app.overlay_area();
         assert_eq!((area.y, area.right()), (before.y, before.right()), "{at}");
     }
     assert_eq!(app.layout.editor.y, before.y);
-    app.terminal.grow = None;
+    app.terminal.primary.grow = None;
     app.relayout();
     assert_eq!(app.overlay_area(), app.layout.editor);
     paint(&mut app);
@@ -1225,7 +1224,7 @@ fn snapshot_terminal_right() {
         app.terminal.frozen = Some(std::time::Duration::from_millis(50));
         app.set_terminal_open(false);
         shoot(&mut app, &format!("terminal-right-hiding-{theme}"));
-        app.terminal.motion = None;
+        app.terminal.primary.motion = None;
         app.terminal.tabs[1].unseen = Some(true);
         shoot(&mut app, &format!("terminal-right-hidden-{theme}"));
     }
@@ -1312,8 +1311,8 @@ fn the_first_window_restores_the_terminal_panel() {
         app
     };
     let mut app = open(true);
-    assert!(app.terminal.open);
-    assert!(app.terminal.motion.is_none());
+    assert!(app.terminal.primary.open);
+    assert!(app.terminal.primary.motion.is_none());
     assert_eq!(app.terminal.height, 300.0);
     assert_eq!(app.terminal.want, [b"/tmp/a".to_vec()]);
     app.relayout();
@@ -1321,7 +1320,7 @@ fn the_first_window_restores_the_terminal_panel() {
 
     // 上次保存：恢复后保存，打开面板时才建标签。
     let mut app = open(false);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     app.relayout();
     assert!(app.terminal.tabs.is_empty());
     app.toggle_terminal();

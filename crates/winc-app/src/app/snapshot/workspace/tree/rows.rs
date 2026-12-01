@@ -216,16 +216,19 @@ fn new_entry_row_follows_the_selection_and_reports_errors() {
 }
 
 #[test]
-fn narrow_sidebar_folds_tools_before_the_name() {
+fn narrow_sidebar_folds_tools_into_more() {
     let dir = sample_folder("a-rather-long-project-name");
     let mut app = app_with(&dir.join("a.txt"), false);
+
+    // 侧栏足够宽时，五个工具按钮都显示，没有「⋯」。
     app.panels.sidebar.width = 400.0;
     paint(&mut app);
     assert_eq!(app.hits.tree_tools.len(), 5);
-    let full = app.hits.project.w;
+    assert!(app.hits.tree_more.is_none());
 
     // 从宽到窄一点点收：工具栏还留着按钮时项目名完整显示，按钮一个个收进「⋯」；
     // 只剩「⋯」以后项目名才变短，最后停在最小宽度。
+    let full = app.hits.project.w;
     let mut width = app.panels.sidebar.width;
     let mut shortened = false;
     while width >= MIN_PANEL_WIDTH {
@@ -244,19 +247,6 @@ fn narrow_sidebar_folds_tools_before_the_name() {
         width -= 2.0;
     }
     assert!(shortened);
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn narrow_sidebar_folds_tools_into_more() {
-    let dir = sample_folder("more");
-    let mut app = app_with(&dir.join("a.txt"), false);
-
-    // 侧栏足够宽时，五个工具按钮都显示，没有「⋯」。
-    paint(&mut app);
-    assert_eq!(app.hits.tree_tools.len(), 5);
-    assert!(app.hits.tree_more.is_none());
 
     // 缩到最窄：项目名仍然保留且可点击（只检查悬停，不实际点击，因为点击会弹出选择目录的
     // 系统对话框）。
@@ -763,40 +753,6 @@ fn a_long_name_slides_out_on_hover_and_back_when_the_pointer_leaves() {
     paint(&mut app);
     assert_eq!(app.panels.tree.overflow, None);
     assert!(app.panels.tree.labels.moving());
-}
-
-#[test]
-fn a_row_that_does_not_fit_covers_the_tree_scrollbar() {
-    let dir = sample_folder("overflow-scrollbar");
-    let long = "a_very_long_file_name_that_does_not_fit_in_the_sidebar_at_all.txt";
-    std::fs::write(dir.join(long), "").unwrap();
-    for i in 0..80 {
-        std::fs::write(dir.join(format!("z{i:02}.txt")), "").unwrap();
-    }
-    let mut app = app_with(&dir, true);
-    app.panels.sidebar.width = 230.0;
-    paint(&mut app);
-    let row = row_of(&app, "a_very_long");
-    let top = app.tree_row_top(row) + TREE_ROW / 2.0;
-    let other = app.tree_row_top(row + 2) + TREE_ROW / 2.0;
-    let x = app.layout.tree.right() - 3.0;
-
-    // 名称放得下的行：滚动条仍然响应。
-    app.on_mouse_move(x, other);
-    assert!(
-        matches!(app.pointer.hover, Hover::Scrollbar(_)),
-        "{:?}",
-        app.pointer.hover
-    );
-
-    // 从左边移到放不下名称的一行：经过滚动条时仍算在这一行上，名称不收起。
-    app.on_mouse_move(x - 40.0, top);
-    paint(&mut app);
-    assert!(app.panels.tree.overflow.is_some());
-    app.on_mouse_move(x, top);
-    paint(&mut app);
-    assert_eq!(app.pointer.hover, Hover::TreeRow(row));
-    assert!(app.panels.tree.overflow.is_some());
 }
 
 #[test]

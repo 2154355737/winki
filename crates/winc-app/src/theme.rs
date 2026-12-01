@@ -876,6 +876,9 @@ pub const DIALOG_FIELD_INSET: f32 = 10.0;
 pub const DIALOG_GAP: f32 = 10.0;
 /// 底部按钮（「取消」「创建」）的宽度。
 pub const DIALOG_BUTTON_W: f32 = 72.0;
+/// 按文字定宽的按钮（提示框的按钮、连接对话框的主按钮）文字两边的留白；按钮不窄于
+/// [`DIALOG_BUTTON_W`]。
+pub const DIALOG_BUTTON_PAD: f32 = 14.0;
 /// 「位置」右端选目录按钮（一个目录图标）的宽度。
 pub const DIALOG_CHANGE_W: f32 = 28.0;
 
