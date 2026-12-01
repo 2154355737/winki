@@ -15,6 +15,8 @@ pub enum StartAction {
     Open,
     /// 打开目录（`Ctrl+K Ctrl+O`）；只在选择器不能同时选文件和目录的平台上显示。
     OpenFolder,
+    /// 打开克隆仓库的对话框；只在 Git 模块开着时显示。
+    CloneRepository,
     /// 连接到 SSH 主机；只在远程模块开着时显示。
     Remote,
     /// 打开最近列表中的目录，参数为列表下标（从 0 起）。
@@ -704,6 +706,9 @@ impl App {
             StartAction::NewFile => self.new_file(),
             StartAction::Open => self.pick(Pick::Open),
             StartAction::OpenFolder => self.pick(Pick::OpenFolder),
+            StartAction::CloneRepository => {
+                self.run_action(crate::keymap::Action::GitClone);
+            }
             StartAction::Remote => self.open_remote_picker(),
             StartAction::Language | StartAction::Theme => {
                 use crate::app::input::context_menu::{MenuTarget, menu_below};
