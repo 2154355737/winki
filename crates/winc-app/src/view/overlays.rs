@@ -915,7 +915,7 @@ pub(super) fn draw_kind_icon(
 }
 
 /// 绘制当前文档的符号列表：与大纲相同的种类图标，名称，其后是淡色的上级符号（所属的类型或
-/// 标题），右侧是淡色的符号种类。
+/// 标题），右侧是淡色的符号种类。查询为空时图标和名称一起按层级缩进，不写上级符号。
 fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     let p = &*app.palette;
     let list = parts.list;
@@ -954,24 +954,24 @@ fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
         let clip = row.intersect(list);
         draw_pick_row(app, frame, row, i, clip);
 
-        // 图标与其他列表的文件图标、输入框的放大镜在同一条竖直轴线上。
+        // 查询为空时列表按文件顺序排列，是完整的符号树，图标和名字一起按层级缩进；有查询时按
+        // 匹配度重排，缩进会浮空，改由行尾的上级符号表示归属。
+        let indent = if symbols.indented {
+            symbol_indent(symbol.depth, row.w)
+        } else {
+            0.0
+        };
+        // 第一层的图标与其他列表的文件图标、输入框的放大镜在同一条竖直轴线上。
         let cy = icon_center_y(app, row, app.fonts.ui);
         let (glyph, color) = workspace::outline::symbol_look(p, symbol.kind);
-        icons::symbol(frame, (row.x + PICKER_ICON_X, cy - 7.5), glyph, color, clip);
+        let icon_x = row.x + PICKER_ICON_X + indent;
+        icons::symbol(frame, (icon_x, cy - 7.5), glyph, color, clip);
 
         let label = symbol.kind.label();
         let right = row.right() - 14.0 - frame.measure(Font::ui(app.fonts.ui_small), label);
         ui_text_small(frame, app, right, row, label, p.text_dim, clip);
 
-        // 查询为空时列表按文件顺序排列，是完整的符号树，名字按层级缩进；有查询时按匹配度重排，
-        // 缩进会浮空，改由行尾的上级符号表示归属。
-        let name_x = row.x
-            + PICKER_TEXT_X
-            + if symbols.indented {
-                symbol_indent(symbol.depth, row.w)
-            } else {
-                0.0
-            };
+        let name_x = row.x + PICKER_TEXT_X + indent;
         let room = (right - name_x - 16.0).max(0.0);
         let name = ellipsize(frame, &symbol.name, app.fonts.ui, room);
         let x = ui_text(frame, app, name_x, row, &name, p.text, clip);
