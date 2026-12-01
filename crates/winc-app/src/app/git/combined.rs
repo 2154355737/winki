@@ -208,16 +208,6 @@ impl CombinedTab {
     pub(crate) fn folding(&self) -> bool {
         self.fold.is_some()
     }
-
-    /// 工具栏的增删行数。提交使用 Git 的统计，未提交的更改使用各段已比较的结果。
-    pub(crate) fn stats(&self) -> (usize, usize) {
-        match &self.source {
-            Source::Commit(source) => source.stats,
-            Source::Changes => (self.sections.iter())
-                .filter_map(Section::stats)
-                .fold((0, 0), |(a, r), (x, y)| (a + x, r + y)),
-        }
-    }
 }
 
 /// 「未提交的更改」标签上可以点的地方。

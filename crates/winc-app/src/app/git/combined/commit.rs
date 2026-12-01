@@ -54,6 +54,18 @@ impl Source {
     }
 }
 
+impl CombinedTab {
+    /// 工具栏的增删行数。提交使用 Git 的统计，未提交的更改使用各段已比较的结果。
+    pub(crate) fn stats(&self) -> (usize, usize) {
+        match &self.source {
+            Source::Commit(source) => source.stats,
+            Source::Changes => (self.sections.iter())
+                .filter_map(Section::stats)
+                .fold((0, 0), |(a, r), (x, y)| (a + x, r + y)),
+        }
+    }
+}
+
 impl App {
     /// 合并差异标签正在显示的提交；没有打开、或者显示的是未提交的更改时为 `None`。
     pub(crate) fn combined_commit(&self) -> Option<&CommitSource> {
