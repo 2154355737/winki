@@ -119,7 +119,7 @@ jobs:
           WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
         run: |
           node release/common/sign-updates.mjs --platform "$PLATFORM" --bundle "target/$TARGET/release/bundle"
-          cargo test --locked -p winc-app updates::tests::release_appcast_matches_packages -- --ignored
+          cargo test --locked --target "$TARGET" -p winc-app updates::tests::release_appcast_matches_packages -- --ignored
       - name: Verify Windows signatures
         shell: pwsh
         run: |

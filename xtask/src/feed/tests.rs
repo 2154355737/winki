@@ -50,7 +50,7 @@ fn package_names_give_version_and_architecture() {
 }
 
 #[test]
-fn each_linux_architecture_has_a_feed_of_its_own() {
+fn each_architecture_has_a_feed_of_its_own() {
     assert_eq!(Platform::Linux.feed_file("x86_64"), "appcast-linux.xml");
     assert_eq!(
         Platform::Linux.feed_file("aarch64"),

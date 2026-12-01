@@ -1,6 +1,6 @@
 //! Linux 版（AppImage）和 Windows 版（安装包）的 appcast：`appcast-linux.xml`、
-//! `appcast-linux-arm64.xml`、`appcast-windows.xml`、`appcast-windows-arm64.xml`。应用内更新读取本平台的那一个，从其中取
-//! 更新包与签名。
+//! `appcast-linux-arm64.xml`、`appcast-windows.xml`、`appcast-windows-arm64.xml`。
+//! 应用内更新读取本平台的那一个，从其中取更新包与签名。
 //!
 //! 每个更新包一项，文件名须为 `winc-<版本>-<架构>.AppImage` 或 `winc-<版本>-<架构>-setup.exe`。
 //! 更新包和 appcast 都用 `sign_update` 签名（EdDSA），`sign_update` 把 appcast 的签名写在文件末尾的
