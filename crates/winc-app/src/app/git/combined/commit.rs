@@ -31,7 +31,7 @@ pub(crate) struct CommitSource {
     /// 是否正在读取改动的文件。
     pub(crate) loading: bool,
     /// Git 在列出改动的文件时给出的增删行数合计。
-    pub(super) stats: (usize, usize),
+    pub(crate) stats: (usize, usize),
 }
 
 /// 后台交回合并差异标签的结果。
@@ -50,18 +50,6 @@ impl Source {
         match self {
             Source::Commit(commit) => Some(commit),
             Source::Changes => None,
-        }
-    }
-}
-
-impl CombinedTab {
-    /// 工具栏的增删行数。提交使用 Git 的统计，未提交的更改使用各段已比较的结果。
-    pub(crate) fn stats(&self) -> (usize, usize) {
-        match &self.source {
-            Source::Commit(source) => source.stats,
-            Source::Changes => (self.sections.iter())
-                .filter_map(Section::stats)
-                .fold((0, 0), |(a, r), (x, y)| (a + x, r + y)),
         }
     }
 }
@@ -313,10 +301,8 @@ mod tests {
         assert!(!tab.source.commit().unwrap().loading);
         assert_eq!(tab.sections.len(), 3);
         assert!(tab.sections.iter().all(|s| matches!(s.body, Body::Waiting)));
-        assert_eq!(tab.stats(), (8, 2));
+        assert_eq!(tab.source.commit().unwrap().stats, (8, 2));
         tab.sections[0].body = Body::Skipped("Unrenderable".into());
-        assert_eq!(tab.stats(), (8, 2));
-        tab.source = Source::Changes;
-        assert_eq!(tab.stats(), (0, 0));
+        assert_eq!(tab.source.commit().unwrap().stats, (8, 2));
     }
 }

@@ -5,7 +5,7 @@
 //! 只绘制正文，不绘制差异的标题栏。
 
 use super::*;
-use crate::app::git::combined::{Body, CombinedHit, SECTION_ROW};
+use crate::app::git::combined::{Body, CombinedHit, SECTION_ROW, Section};
 use crate::view::workspace::sidebar::git_color;
 use cpui_render::{Font, Stroke};
 
@@ -331,7 +331,13 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
     }
 
     let sections = app.combined_tab().map_or(&[][..], |t| &t.sections[..]);
-    let (added, removed) = app.combined_tab().map_or((0, 0), |tab| tab.stats());
+    let (added, removed) = sections
+        .iter()
+        .filter_map(Section::stats)
+        .take(if commit.is_some() { 0 } else { sections.len() })
+        .fold(commit.map_or((0, 0), |c| c.stats), |(a, r), (x, y)| {
+            (a + x, r + y)
+        });
     // 标签上已经写着「未提交的更改」或提交，这里只写文件数和增删行数（为 0 的不写），与段头的
     // 箭头左对齐。
     let files = match commit {
