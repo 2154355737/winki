@@ -5,9 +5,11 @@
   3 | let
     | ^^^ keyword
   4 |   name = "world ${pkgs.lib.version}";
+    |   ^^^^ property
     |          ^^^^^^^^^ string
     |                                   ^^ string
   5 |   script = ''
+    |   ^^^^^^ property
     |            ^^ string
   6 |     echo ''${var} ${name}
     | ^^^^^^^^^ string
@@ -16,5 +18,12 @@
     |                         ^ string
   7 |   '';
     | ^^^^ string
-  8 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
+  8 |   services.nginx."a b".enable = name == "x";
+    |   ^^^^^^^^ property
+    |            ^^^^^ property
+    |                  ^^^^^ property
+    |                        ^^^^^^ property
+    |                                         ^^^ string
+  9 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
     | ^^ keyword
+    |                   ^^^^^^^^^^^ property

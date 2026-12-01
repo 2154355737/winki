@@ -19,6 +19,8 @@ mode code
   /\/\*/   comment push block-comment0
   /#.*/   comment
   /''/   string push block-string0
+  /"(?:[^"\\$]|\\.)*"/   property ahead /(?:\.(?:[A-Za-z_][A-Za-z0-9_'\-]*|"(?:[^"\\$]|\\.)*"))*[ \t]*=(?:[^=]|$)/
+  /[A-Za-z_][A-Za-z0-9_'\-]*/   property ahead /(?:\.(?:[A-Za-z_][A-Za-z0-9_'\-]*|"(?:[^"\\$]|\\.)*"))*[ \t]*=(?:[^=]|$)/
   /"/   string push double
   /\/\//   text
   /\.{0,2}\/[A-Za-z0-9_+.\-\/]*|[A-Za-z0-9_+.\-]+\/[A-Za-z0-9_+.\-\/]*/   text
