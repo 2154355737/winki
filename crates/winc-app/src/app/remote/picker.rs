@@ -158,10 +158,22 @@ fn child(dir: &str, name: &str) -> String {
     }
 }
 
-/// 显示当前目录及其后的筛选文字。导航后光标停在末尾，继续键入即可筛选。
-fn show_folder_input(input: &mut TextField, dir: &str, filter: &str) {
-    input.set_text(&child(dir, filter));
+/// 在输入框中显示目录 `dir` 及其后的筛选文字，主目录 `home` 之下写成 `~/…`（见 [`shorten`]）。
+/// 光标停在末尾，继续键入即可筛选。
+fn show_folder_input(input: &mut TextField, (home, dir): (&str, &str), filter: &str) {
+    input.set_text(&child(&shorten(dir, home), filter));
     input.move_to_edge(true, false);
+}
+
+/// 把输入开头的 `~`（单独一个或 `~/…`）换成主目录 `home`；其余输入原样返回。
+fn expand_home(typed: &str, home: &str) -> String {
+    match typed.strip_prefix('~') {
+        Some("") if !home.is_empty() => home.to_owned(),
+        Some(rest) if !home.is_empty() && rest.starts_with('/') => {
+            format!("{}{rest}", home.trim_end_matches('/'))
+        }
+        _ => typed.to_owned(),
+    }
 }
 
 /// 返回目录 `dir` 的上级目录；根目录的上级是它自己。
@@ -295,7 +307,7 @@ impl App {
         let input = &mut self.overlays.picker.input;
         match &stage {
             Stage::Hosts => input.set_text(""),
-            Stage::Browse { dir, .. } => show_folder_input(input, dir, ""),
+            Stage::Browse { home, dir, .. } => show_folder_input(input, (home, dir), ""),
         }
         self.overlays.picker.remote = Some(RemoteList {
             stage,
@@ -322,15 +334,18 @@ impl App {
         let rows = match &mut list.stage {
             Stage::Hosts => self.host_rows(&typed),
             Stage::Browse { target, home, dir } => {
-                // 只解析目录前缀之后新输入的路径；替换整个输入框时则从头解析。
-                let query = typed
+                // 只解析目录前缀之后新输入的路径；替换整个输入框时则从头解析。最后一个 `/` 之前
+                // 是要进入的目录，之后的用来筛选。
+                let expanded = expand_home(&typed, home);
+                let query = expanded
                     .strip_prefix(dir.trim_end_matches('/'))
                     .and_then(|tail| tail.strip_prefix('/'))
-                    .unwrap_or(&typed);
+                    .unwrap_or(&expanded);
                 let filter = if let Some((path, filter)) = query.rsplit_once('/') {
                     *dir = walk(dir, home, if path.is_empty() { "/" } else { path });
-                    if typed != child(dir, filter) {
-                        show_folder_input(&mut self.overlays.picker.input, dir, filter);
+                    if typed != child(&shorten(dir, home), filter) {
+                        let input = &mut self.overlays.picker.input;
+                        show_folder_input(input, (home, dir), filter);
                     }
                     filter
                 } else {
@@ -473,9 +488,10 @@ impl App {
             } else {
                 (t!("workspace-picker-remote-open-here"), RowAction::OpenHere)
             };
+            // 输入框里就是这个目录，不再重复写出。
             rows.push(Row {
                 title: title.to_owned(),
-                detail: shorten(dir, home),
+                detail: String::new(),
                 icon: RowIcon::Open,
                 removable: false,
                 action,
@@ -675,10 +691,10 @@ impl App {
 
     /// 进入目录并在输入框中显示其路径。
     fn remote_picker_go(&mut self, to: String) {
-        if let Some(Stage::Browse { dir, .. }) =
+        if let Some(Stage::Browse { home, dir, .. }) =
             self.overlays.picker.remote.as_mut().map(|l| &mut l.stage)
         {
-            show_folder_input(&mut self.overlays.picker.input, &to, "");
+            show_folder_input(&mut self.overlays.picker.input, (home, &to), "");
             *dir = to;
         }
         self.picker_refresh();
@@ -806,7 +822,8 @@ impl App {
 mod tests {
     use super::*;
 
-    /// 目录阶段的输入框显示当前目录：其后的文字用来筛选，进入、回到上级、改写路径时随之更新。
+    /// 目录阶段的输入框显示当前目录（主目录之下写成 `~/…`）：其后的文字用来筛选，进入、回到
+    /// 上级、改写路径时随之更新。
     #[test]
     fn browse_input_keeps_the_folder_while_filtering_and_navigating() {
         let mut app = App::for_test(Default::default(), Default::default());
@@ -828,9 +845,9 @@ mod tests {
             );
         }
         app.open_remote_browser(target, "/home/me".into());
-        assert_eq!(app.overlays.picker.input.text(), "/home/me/");
+        assert_eq!(app.overlays.picker.input.text(), "~/");
         app.edit_field(|field| field.insert("sr"));
-        assert_eq!(app.overlays.picker.input.text(), "/home/me/sr");
+        assert_eq!(app.overlays.picker.input.text(), "~/sr");
         let rows = &app.overlays.picker.remote.as_ref().unwrap().rows;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "src");
@@ -839,11 +856,11 @@ mod tests {
         let backspace = Key::Named(NamedKey::Backspace);
         assert!(!app.remote_picker_key(&backspace));
         app.remote_picker_accept();
-        assert_eq!(app.overlays.picker.input.text(), "/home/me/src/");
+        assert_eq!(app.overlays.picker.input.text(), "~/src/");
         // `⌫` 像普通输入框一样删字：删去末尾的 `/` 回到上级，按原目录名筛选。
         assert!(!app.remote_picker_key(&backspace));
         app.edit_field(|field| field.delete(crate::field::Unit::Char, false));
-        assert_eq!(app.overlays.picker.input.text(), "/home/me/src");
+        assert_eq!(app.overlays.picker.input.text(), "~/src");
         let list = app.overlays.picker.remote.as_ref().unwrap();
         assert!(matches!(&list.stage, Stage::Browse { dir, .. } if dir == "/home/me"));
         assert_eq!(list.rows.len(), 1);
@@ -856,7 +873,12 @@ mod tests {
         });
         assert_eq!(app.overlays.picker.input.text(), "/home/m");
         assert!(app.remote_picker_key(&Key::Named(NamedKey::Tab)));
-        assert_eq!(app.overlays.picker.input.text(), "/home/me/");
+        assert_eq!(app.overlays.picker.input.text(), "~/");
+        // 删去 `~/` 的 `/`：主目录之上同样回到上级，按主目录的名字筛选。
+        app.edit_field(|field| field.delete(crate::field::Unit::Char, false));
+        assert_eq!(app.overlays.picker.input.text(), "/home/me");
+        app.edit_field(|field| field.insert("/"));
+        assert_eq!(app.overlays.picker.input.text(), "~/");
         app.edit_field(|field| field.insert("../../"));
         assert_eq!(app.overlays.picker.input.text(), "/");
         // 输入为空时 `⌫` 回到上级，根目录没有上级。
