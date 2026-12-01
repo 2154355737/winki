@@ -67,6 +67,8 @@ fn worktrees_show_in_the_location_picker_and_the_branch_menu() {
     let rows = app.overlays.picker.location_rows.clone().unwrap();
     let places: Vec<_> = rows.to_vec();
     assert_eq!(places.len(), 2);
+    // 只有一个仓库时工作树直接列出，没有分组和缩进。
+    assert!(places.iter().all(|place| place.depth == 0));
     assert!(places[0].current);
     assert_eq!(places[1].label, winc_editor::display_name(&linked));
     assert_eq!(places[1].worktree, Some(1));
@@ -412,27 +414,6 @@ fn only_worktrees_of_the_repository_share_its_state() {
     assert!(app.git.shares_repository(&linked));
     assert!(app.git.shares_repository(&root));
     assert!(!app.git.shares_repository(Path::new("/elsewhere")));
-    let _ = std::fs::remove_dir_all(&linked);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 只有一个仓库时工作树直接列出，没有分组标题和缩进。
-#[test]
-fn a_single_repository_lists_its_worktrees_flat() {
-    let Some((mut app, root)) = git_app("git-location-flat", false) else {
-        return;
-    };
-    let linked = add_worktree(&root);
-    app.git_refresh();
-    app.run_action(Action::ShowCommit);
-    app.open_places(false);
-    let rows = app.overlays.picker.location_rows.clone().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().all(|place| place.depth == 0));
-    // 位置行的写法不受影响。
-    app.close_picker();
-    let main = winc_i18n::t!("git-location-main-worktree").to_owned();
-    assert_eq!(app.git_location_label(), (main, None));
     let _ = std::fs::remove_dir_all(&linked);
     let _ = std::fs::remove_dir_all(&root);
 }

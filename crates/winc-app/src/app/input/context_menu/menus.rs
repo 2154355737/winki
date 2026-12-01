@@ -5,6 +5,22 @@ use winc_i18n::t;
 
 use super::*;
 
+/// 返回预览菜单顶部的链接复制项及分隔线。
+pub(super) fn markdown_link_menu(link: Option<&MarkdownMenuLink>) -> Vec<MenuEntry> {
+    use MenuCommand::{CopyLinkText, CopyLinkUrl};
+    use MenuEntry::{Item, Separator};
+
+    let Some(link) = link else {
+        return Vec::new();
+    };
+    let mut entries = vec![Item(CopyLinkText, !link.text.trim().is_empty())];
+    if link.url.is_some() {
+        entries.push(Item(CopyLinkUrl, true));
+    }
+    entries.push(Separator);
+    entries
+}
+
 /// 返回状态栏缩进菜单的菜单项：使用空格还是 Tab、宽度（子菜单，`size_title` 为其标题）、
 /// 转换已有的缩进、从内容中重新检测。
 ///
@@ -170,6 +186,9 @@ pub fn tree_menu(
     use MenuEntry::{Item, Separator};
 
     let mut menu = vec![Item(NewFile, true), Item(NewFolder, true), Separator];
+    if kind.is_some() {
+        menu.push(Item(OpenInNewWindow, true));
+    }
     menu.push(Item(Reveal, true));
     menu.push(Item(OpenInTerminal, true));
     if kind != Some(EntryKind::File) {
@@ -571,15 +590,16 @@ pub fn hex_menu(selected: bool) -> Vec<MenuEntry> {
 
 /// 返回编辑区菜单的菜单项：转到定义与引用、书签、格式化与修复、「比较」子菜单、剪切复制粘贴。
 ///
-/// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴，`saved` 为假时不能与
-/// 已保存的版本比较。格式化和修复无法执行时点击后说明原因；没有选区时剪切、复制作用于整行。
-/// 「粘贴」「与剪贴板比较」不检查剪贴板：弹出菜单不应读取其他应用复制的内容。
+/// `bookmarked` 决定添加、删除书签哪个可用；只读时不能格式化、剪切、粘贴；`saved` 为假时不能与
+/// 已保存的版本比较；`in_repo` 为真时可与分支比较。无法格式化、修复时点击后说明原因；没有选区时
+/// 剪切、复制作用于整行。「粘贴」「与剪贴板比较」不检查剪贴板：弹出菜单不应读取其他应用的内容。
 pub fn editor_menu(
     editable: bool,
     selected: bool,
     bookmarked: bool,
     markdown: bool,
     saved: bool,
+    in_repo: bool,
 ) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
@@ -603,7 +623,10 @@ pub fn editor_menu(
         true => CompareSelectionWithClipboard,
         false => CompareWithClipboard,
     };
-    let compare = vec![Item(clipboard, true), Item(CompareWithSaved, saved)];
+    let mut compare = vec![Item(clipboard, true), Item(CompareWithSaved, saved)];
+    if in_repo {
+        compare.push(Item(CompareWithBranch, true));
+    }
     menu.extend([
         Separator,
         MenuEntry::Submenu(t!("menu-compare").to_owned(), compare),
@@ -746,16 +769,24 @@ pub fn project_menu(
 ///
 /// `listed` 为这一组已列出的语言 ID。
 pub fn language_menu(task: Task, listed: &[&str]) -> Vec<MenuEntry> {
+    add_language_menu(listed, |id| {
+        winc_editor::format::presets(task, id).next().is_some()
+    })
+}
+
+/// 返回「添加语言…」菜单的菜单项：`listed` 以外的语言，`preferred` 为真的（有预设工具或内置
+/// 服务器的）排在前面，与其余语言之间用分隔线隔开。
+pub fn add_language_menu(listed: &[&str], preferred: impl Fn(&str) -> bool) -> Vec<MenuEntry> {
     use MenuEntry::{Item, Separator};
 
-    let (with_presets, others): (Vec<_>, Vec<_>) = winc_syntax::languages()
+    let (first, others): (Vec<_>, Vec<_>) = winc_syntax::languages()
         .iter()
         .enumerate()
         .filter(|(_, l)| !listed.contains(&l.id))
-        .partition(|(_, l)| winc_editor::format::presets(task, l.id).next().is_some());
+        .partition(|(_, l)| preferred(l.id));
     let item = |(i, _)| Item(MenuCommand::Language(i), true);
 
-    let mut menu: Vec<MenuEntry> = with_presets.into_iter().map(item).collect();
+    let mut menu: Vec<MenuEntry> = first.into_iter().map(item).collect();
     if !menu.is_empty() && !others.is_empty() {
         menu.push(Separator);
     }
@@ -801,6 +832,13 @@ pub fn vim_clipboard_menu() -> Vec<MenuEntry> {
 pub fn whitespace_menu() -> Vec<MenuEntry> {
     (0..winc_config::RenderWhitespace::ALL.len())
         .map(|i| MenuEntry::Item(MenuCommand::Whitespace(i), true))
+        .collect()
+}
+
+/// 返回括号对引导线设置 `setting` 的菜单项，当前的选择打勾。
+pub fn bracket_guides_menu(setting: Setting) -> Vec<MenuEntry> {
+    (0..winc_config::BracketGuides::ALL.len())
+        .map(|i| MenuEntry::Item(MenuCommand::BracketGuides(setting, i), true))
         .collect()
 }
 

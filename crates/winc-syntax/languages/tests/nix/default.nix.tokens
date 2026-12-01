@@ -7,14 +7,28 @@
   4 |   name = "world ${pkgs.lib.version}";
     |          ^^^^^^^^^ string
     |                                   ^^ string
-  5 |   script = ''
+  5 |   esc = "\x41 \${name}";
+    |         ^ string
+    |          ^^ escape
+    |            ^^^ string
+    |               ^^ escape
+    |                 ^^^^^^^ string
+  6 |   num = 1.5e-3 + .5 + 42;
+    |         ^^^^^^ number
+    |                  ^^ number
+    |                       ^^ number
+  7 |   foo-in = my-import or-else;
+  8 |   merged = pkgs/* c */ // import ./in/x;
+    |                ^^^^^^^ comment
+    |                           ^^^^^^ builtin
+  9 |   script = ''
     |            ^^ string
-  6 |     echo ''${var} ${name}
+ 10 |     echo ''${var} ${name}
     | ^^^^^^^^^ string
     |          ^^^ escape
     |             ^^^^^^^^ string
     |                         ^ string
-  7 |   '';
+ 11 |   '';
     | ^^^^ string
-  8 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
+ 12 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
     | ^^ keyword

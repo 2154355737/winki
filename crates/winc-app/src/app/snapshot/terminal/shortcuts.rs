@@ -219,10 +219,10 @@ fn terminal_focus_commands_reveal_an_existing_tab_in_a_hidden_panel() {
     app.set_terminal_open(false);
     assert_eq!(app.focus, Focus::Editor);
     assert!(app.run_action(Action::FocusTerminal9));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert!(app.run_action(Action::FocusTerminal1));
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.terminal.active, 0);
     assert_eq!(app.focus, Focus::Terminal);
     assert_eq!(app.terminal.tabs.len(), 2);
@@ -238,22 +238,22 @@ fn the_panel_toggle_closes_in_one_press_wherever_the_focus_is() {
     // 焦点在面板外：进出终端的键先把焦点放进去，面板开关直接收起，焦点留在原处。
     app.focus = Focus::Editor;
     assert!(app.run_action(Action::ToggleTerminal));
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Terminal);
     app.focus = Focus::Editor;
     assert!(app.on_shortcut(toggle));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
 
     // 面板关着时打开并聚焦，标签不增加。
     assert!(app.on_shortcut(toggle));
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Terminal);
     assert_eq!(app.terminal.tabs.len(), 1);
 
     // 焦点在终端里再按一次就收起（#319：其他系统上的 Ctrl+J 也是），再按又打开。
     assert!(app.on_shortcut(toggle));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert!(app.on_shortcut(toggle));
     assert_eq!(app.focus, Focus::Terminal);
 
@@ -261,7 +261,7 @@ fn the_panel_toggle_closes_in_one_press_wherever_the_focus_is() {
     app.config.terminal_application_priority = Some(true);
     assert_eq!(app.binds(toggle), Os::CURRENT == Os::Mac);
     assert!(app.run_action(Action::ToggleTerminalPanel));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
 }
 

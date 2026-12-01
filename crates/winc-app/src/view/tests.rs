@@ -187,6 +187,31 @@ fn tooltip_lines_wrap_to_the_room_and_keep_continuations_in_the_body() {
     );
 }
 
+#[test]
+fn multiline_diagnostic_preserves_newlines_in_hint_and_tooltip() {
+    let measure = |s: &str| s.chars().count() as f32 * 8.0;
+    let message = "mismatched types\nexpected `u32`, found `&str`";
+    assert_eq!(
+        super::editor::hint::hint_lines(message, 400.0, measure),
+        vec!["mismatched types", "expected `u32`, found `&str`"]
+    );
+    assert_eq!(
+        super::editor::hint::hint_lines(
+            "mismatched types\r\nexpected `u32`, found `&str`\n",
+            400.0,
+            measure
+        ),
+        vec!["mismatched types", "expected `u32`, found `&str`"]
+    );
+    assert_eq!(
+        super::tooltip::tip_lines(message, 400.0, 0.0, measure),
+        vec![
+            ("mismatched types", true),
+            ("expected `u32`, found `&str`", false),
+        ]
+    );
+}
+
 /// 同名的最近目录截短上级目录时从开头截去，保留区分彼此的部分，放得下时多保留几级；没有同名
 /// 目录时仍从中间截短。
 #[test]

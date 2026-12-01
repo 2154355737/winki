@@ -70,10 +70,13 @@ fn git_overflow_row_covers_the_splitter_on_a_hovered_file_row() {
         let spill = app.git.commit.overflow.and_then(|o| o.spill).unwrap();
         let splitter = app.layout.splitter;
         let x = splitter.x + splitter.w / 2.0;
-        app.on_mouse_move(x, y);
-        paint(&mut app);
-        assert!(matches!(app.pointer.hover, Hover::Commit(_)));
-        assert!(app.git.commit.overflow.is_some());
+        // 分隔条的整个宽度内都算在这一行上。
+        for at in [splitter.x + 1.0, x, splitter.right() - 1.0] {
+            app.on_mouse_move(at, y);
+            paint(&mut app);
+            assert!(matches!(app.pointer.hover, Hover::Commit(_)), "x = {at}");
+            assert!(app.git.commit.overflow.is_some(), "x = {at}");
+        }
         app.on_mouse_move(spill.x + 40.0, y);
         paint(&mut app);
         assert!(matches!(app.pointer.hover, Hover::Commit(_)));
@@ -82,7 +85,13 @@ fn git_overflow_row_covers_the_splitter_on_a_hovered_file_row() {
         app.on_mouse_down(MouseButton::Left);
         app.on_mouse_up(MouseButton::Left);
         assert!(!matches!(app.pointer.drag, Drag::Splitter { .. }));
+        assert_eq!(app.layout.splitter, splitter);
         assert!(app.git.commit.selected.is_some());
+
+        // 其他行的高度：分隔条照常响应。
+        app.on_mouse_move(x, y + 2.0 * row.h);
+        paint(&mut app);
+        assert_eq!(app.pointer.hover, Hover::Splitter);
 
         // 从编辑区一侧移来：分隔条可以拖动。
         app.on_mouse_move(spill.right() + 40.0, y);
