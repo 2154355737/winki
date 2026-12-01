@@ -25,6 +25,11 @@ fn click_at(app: &mut App, x: f32, y: f32) {
     app.on_mouse_up(MouseButton::Left);
 }
 
+/// 删除测试目录，不检查结果：接上的记录脚本在后台启动，可能在目录清空之后才在其中建文件。
+fn remove_sample(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// 返回当前终端栏所属的停靠面板。
 fn active_dock(app: &App) -> Dock {
     app.terminal.group_dock(app.terminal.group_at)
@@ -208,7 +213,7 @@ fn terminal_session_round_trips_a_closed_default_dock_and_an_open_secondary_dock
         let at = app.terminal.dock_groups(dock).next().unwrap();
         assert_eq!(app.terminal.group_tabs(at)[0].name, name);
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    remove_sample(&dir);
 }
 
 /// 只用默认面板时，更换默认位置会把面板移到新位置。两侧都在用时终端都留在原处，只是默认面板
@@ -297,7 +302,7 @@ fn restored_terminals_stay_on_their_side_after_the_default_position_changes() {
     assert_eq!(active_dock(&app), Dock::Primary);
     assert!(app.dock_right(Dock::Primary));
     assert!(app.terminal.primary.open && !app.terminal.other.open);
-    std::fs::remove_dir_all(dir).unwrap();
+    remove_sample(&dir);
 }
 
 /// 只有另一侧面板有终端时，恢复面板归属和开关状态。
@@ -327,7 +332,7 @@ fn a_single_terminal_on_the_other_side_keeps_its_dock_after_restore() {
     assert_eq!(app.terminal.tab_count(), 1);
     assert_eq!(active_dock(&app), Dock::Other);
     assert!(!app.terminal.primary.open && app.terminal.other.open);
-    std::fs::remove_dir_all(dir).unwrap();
+    remove_sample(&dir);
 }
 
 /// 新建命令使用默认面板，面板上的新建按钮使用所在面板。
@@ -353,7 +358,7 @@ fn terminal_new_command_uses_the_default_dock_and_the_plus_button_stays_local() 
     assert!(app.run_action(Action::NewTerminal));
     assert_eq!(active_dock(&app), Dock::Primary);
     assert_eq!(app.terminal.tabs.len(), 2);
-    std::fs::remove_dir_all(dir).unwrap();
+    remove_sample(&dir);
 }
 
 /// 打开未获焦点的面板时，仅清除其前台标签的未读点。
