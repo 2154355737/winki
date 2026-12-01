@@ -16,6 +16,12 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// 是否为连按两下同一个修饰键（如连按两下 Shift）。单按修饰键不发送给终端里的程序，这类
+    /// 绑定在终端中不与程序争用按键。
+    pub fn double_tap(&self) -> bool {
+        self.first.key == KeyCode::Tap && self.second == Some(self.first)
+    }
+
     /// 焦点在终端里时是否执行这条绑定，不考虑终端专用的绑定占用同一个键（见 [`lookup_allowed`]）。
     ///
     /// 终端专用的绑定和在所有区域生效的绑定执行；全局绑定只在按键不交给终端里的程序、且命令作用
@@ -23,7 +29,8 @@ impl Binding {
     pub fn runs_in_terminal(&self) -> bool {
         self.when.covers(Context::Terminal)
             && (self.when != When::Global
-                || kept_from_terminal(self.first.mods) && self.action.reaches_terminal())
+                || (self.double_tap() || kept_from_terminal(self.first.mods))
+                    && self.action.reaches_terminal())
     }
 
     /// 改由绑定 `new` 使用同一个键时，这条绑定是否让出该键：两者抢同一个键，且这条绑定会在 `new`

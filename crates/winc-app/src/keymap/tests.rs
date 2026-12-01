@@ -178,6 +178,22 @@ fn terminal_clipboard_keys_follow_each_system() {
     );
 }
 
+/// IDEA 方案中连按两下 Shift 是快速打开，在编辑区和终端中都生效。
+#[test]
+fn idea_double_shift_opens_quick_open_in_the_terminal() {
+    let (first, second) = parse_spec("shift shift").unwrap();
+    for os in ALL_OS {
+        let table = Preset::Idea.bindings(os);
+        for context in [Context::Editor, Context::Terminal] {
+            assert_eq!(
+                lookup(&table, second.unwrap(), Some(first), context),
+                Lookup::Run(vec![Action::QuickOpen]),
+                "{os:?} {context:?}"
+            );
+        }
+    }
+}
+
 /// 终端专用的命令改用编辑区的键时，两者各自生效：编辑区执行原来的命令，终端里执行新绑定。
 #[test]
 fn terminal_paste_binding_keeps_the_default_editor_paste() {
