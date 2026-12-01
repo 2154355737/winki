@@ -292,6 +292,9 @@ pub enum Action {
     /// 全部显示或不显示空白符。
     ToggleWhitespace,
     TogglePreview,
+    ShowPreviewSource,
+    ShowPreviewSplit,
+    ShowPreviewOnly,
     /// 把当前标签设为只读或恢复为可以编辑。
     ToggleReadOnly,
     /// 把窗口里的全部标签设为只读或恢复。
@@ -835,6 +838,9 @@ impl Action {
             PreviousError => t!("cmd-previous-error"),
             SendToTerminal => t!("cmd-send-to-terminal"),
             TogglePreview => t!("cmd-toggle-preview"),
+            ShowPreviewSource => t!("cmd-show-preview-source"),
+            ShowPreviewSplit => t!("cmd-show-preview-split"),
+            ShowPreviewOnly => t!("cmd-show-preview-only"),
             ToggleReadOnly => t!("cmd-toggle-read-only"),
             ToggleReadOnlyAll => t!("cmd-toggle-read-only-all"),
         }
@@ -1037,6 +1043,9 @@ impl Action {
             | ToggleStatusBar
             | ToggleWhitespace
             | TogglePreview
+            | ShowPreviewSource
+            | ShowPreviewSplit
+            | ShowPreviewOnly
             | ToggleReadOnly
             | ToggleReadOnlyAll
             | LspStart

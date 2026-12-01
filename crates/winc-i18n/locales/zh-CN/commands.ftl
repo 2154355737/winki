@@ -330,6 +330,9 @@ cmd-send-to-terminal = 终端：运行选中的代码
 cmd-toggle-read-only-all = 切换全部只读
 cmd-toggle-read-only = 切换只读
 cmd-toggle-preview = 切换预览
+cmd-show-preview-source = 仅显示源代码
+cmd-show-preview-split = 分栏显示源代码与预览
+cmd-show-preview-only = 仅显示预览
 
 ## 执行命令时的提示
 

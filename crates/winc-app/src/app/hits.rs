@@ -115,8 +115,8 @@ pub struct Hits {
     /// 跳转条或 Vim 命令行的位置，绘制时记录。跳转条按前台的布局只绘制一次，其他窗格不能按
     /// 自身的编辑区推算它的位置。
     pub(crate) prompt_bar: Option<Rect>,
-    /// 上一帧绘制的链接（区域和地址），点击时据此查找。
-    pub(crate) markdown_links: Vec<(cpui_render::Rect, String)>,
+    /// 上一帧绘制的链接：区域、地址和跨越折行的完整文字（预览控件没有文字），点击时据此查找。
+    pub(crate) markdown_links: Vec<(cpui_render::Rect, String, Option<Arc<str>>)>,
     /// 上一帧在可编辑的预览中绘制的、原文可以改写的图片。
     pub(crate) markdown_images: Vec<crate::app::preview::markdown::resize::ImageAt>,
     /// 上一帧绘制的本地图片及其文件。

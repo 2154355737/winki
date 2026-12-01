@@ -510,6 +510,9 @@ impl App {
             ToggleStickyScroll => self.settings_toggle(crate::layout::Setting::StickyScroll),
             ToggleVimMode => self.settings_toggle(crate::layout::Setting::VimMode),
             TogglePreview => self.toggle_preview(),
+            ShowPreviewSource => self.choose_preview_mode(winc_editor::PreviewMode::Source),
+            ShowPreviewSplit => self.choose_preview_mode(winc_editor::PreviewMode::Split),
+            ShowPreviewOnly => self.choose_preview_mode(winc_editor::PreviewMode::Preview),
             ToggleReadOnly => self.toggle_read_only(),
             ToggleReadOnlyAll => self.set_read_only_all(!self.editor.all_locked()),
             ToggleWordWrap => self.settings_toggle(crate::layout::Setting::WordWrap),
@@ -697,6 +700,9 @@ impl App {
                         .is_some_and(|ws| ws.current_path().is_some());
             }
             Action::RunCurrentFile if !self.may_run_active_file() => return false,
+            Action::ShowPreviewSource | Action::ShowPreviewSplit | Action::ShowPreviewOnly => {
+                return self.editor.active().is_some_and(|doc| doc.can_preview());
+            }
             Action::MoveTerminalToEditor
                 if self.terminal.editor_at(self.terminal.group_at).is_some()
                     || self.terminal.tab().is_none() =>
