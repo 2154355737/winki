@@ -506,6 +506,15 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
+                if path
+                    .as_deref()
+                    .is_some_and(|p| self.git_root_at(p).is_some())
+                {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::GitAction(Action::GitShowLog), true),
+                    ]);
+                }
                 menu
             }
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],

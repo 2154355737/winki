@@ -551,9 +551,22 @@ impl App {
             ChangesShowDiff | ChangesOpenSource | ChangesRollback => {
                 return self.run_changes_action(action);
             }
-            // 面板模式下显示、隐藏 Git 面板，编辑区模式下打开日志标签。
-            GitShowLog if self.git.panel.docked => self.toggle_git_panel(),
-            GitShowLog => self.git_show_log(),
+            GitShowLog => {
+                let selected = self
+                    .editor
+                    .workspace
+                    .as_ref()
+                    .filter(|ws| self.focus == Focus::Tree && !ws.multi_selected())
+                    .and_then(|ws| ws.current_path())
+                    .and_then(|path| self.git_root_at(path));
+                if let Some(root) = selected {
+                    self.git_show_log_for(root);
+                } else if self.git.panel.docked {
+                    self.toggle_git_panel();
+                } else {
+                    self.git_show_log();
+                }
+            }
             GitGoToRevision => self.open_go_to_revision(),
             GitRewordCommit => self.reword_selected_commit(),
             GitGoToChildCommit => self.go_to_log_relative(false),

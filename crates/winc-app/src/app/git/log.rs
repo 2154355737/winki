@@ -686,6 +686,19 @@ impl App {
     /// 打开日志（命令「Git：显示日志」）：在 Git 面板或编辑区的标签中，见
     /// [`App::open_log_document`]；已打开时切换到它。
     pub(in crate::app) fn git_show_log(&mut self) {
+        self.show_repository_log(false);
+    }
+
+    /// 从文件树打开指定仓库的日志。刚切换仓库时，等读到分支再按当前分支打开。
+    pub(in crate::app) fn git_show_log_for(&mut self, root: PathBuf) {
+        let changed = self.git.root.as_ref() != Some(&root);
+        self.git_set_root(Some(root));
+        let wait_for_branches =
+            changed && self.git.branches.is_empty() && self.git.running.is_some();
+        self.show_repository_log(wait_for_branches);
+    }
+
+    fn show_repository_log(&mut self, wait_for_branches: bool) {
         if self.git.root.is_none() {
             self.flash(t!("git-not-a-repository"));
             return;
@@ -697,7 +710,11 @@ impl App {
             if let Some(view) = self.log_document_mut(id).and_then(|d| d.log.as_deref_mut()) {
                 view.restart(root, branches);
             }
-            self.load_log(id);
+            if wait_for_branches {
+                self.git.log.waiting_branches = true;
+            } else {
+                self.load_log(id);
+            }
         }
         self.sync_log_filter();
         self.focus = self.log_focus();

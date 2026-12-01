@@ -24,6 +24,7 @@ mod editor;
 mod git;
 mod git_layout;
 mod git_overflow;
+mod git_repository_log;
 mod input;
 #[cfg(target_os = "macos")]
 mod memory;

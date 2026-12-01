@@ -717,6 +717,12 @@ impl App {
         Some((owner(&path)?, path))
     }
 
+    /// 如果 `path` 正好是已知仓库的根目录，返回仓库路径。
+    pub(in crate::app) fn git_root_at(&self, path: &Path) -> Option<PathBuf> {
+        let (root, path) = self.repo_of(path)?;
+        (root == path).then_some(root)
+    }
+
     /// 将当前仓库切换为 `root`；没有变化时不做任何操作。
     pub(in crate::app) fn git_set_root(&mut self, root: Option<PathBuf>) {
         if root == self.git.root {
