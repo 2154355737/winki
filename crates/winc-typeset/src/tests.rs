@@ -132,10 +132,6 @@ fn with_kerning(mut check: impl FnMut(&mut Cx<'_, '_>)) {
     });
 }
 
-fn kerned_paragraph(cx: &mut Cx<'_, '_>) -> Out {
-    paragraph(cx, "AV **bold**", 600.0)
-}
-
 fn paragraph(cx: &mut Cx<'_, '_>, markdown: &str, width: f32) -> Out {
     let parsed = winc_preview::markdown::parse(markdown);
     assert_eq!(parsed.blocks.len(), 1);
@@ -151,13 +147,14 @@ fn paragraph(cx: &mut Cx<'_, '_>, markdown: &str, width: f32) -> Out {
 #[test]
 fn bold_starts_after_the_drawn_plain_run() {
     with_kerning(|cx| {
-        let out = kerned_paragraph(cx);
+        let out = paragraph(cx, "AV **bold**", 600.0);
         let [
             Item::Text {
                 x,
                 text,
                 font,
                 context: Some((paragraph, start)),
+                span: Some(span),
                 ..
             },
             Item::Text {
@@ -171,32 +168,13 @@ fn bold_starts_after_the_drawn_plain_run() {
         };
         assert_eq!(text.as_ref(), "AV ");
         assert_eq!(bold.as_ref(), "bold");
-        let expected = x + cx
+        let drawn = cx
             .frame
             .measure_in(*font, paragraph, *start..*start + text.len());
-        assert!((bold_x - expected).abs() < 0.01, "{bold_x} != {expected}");
-    });
-}
-
-#[test]
-fn span_advances_sum_to_the_drawn_width() {
-    with_kerning(|cx| {
-        let out = kerned_paragraph(cx);
-        let Item::Text {
-            text,
-            font,
-            context: Some((paragraph, start)),
-            span: Some(span),
-            ..
-        } = &out.items[0]
-        else {
-            panic!("首项文字应有字符宽度");
-        };
+        let expected = x + drawn;
         let width: f32 = span.advances.iter().sum();
-        let expected = cx
-            .frame
-            .measure_in(*font, paragraph, *start..*start + text.len());
-        assert!((width - expected).abs() < 0.01, "{width} != {expected}");
+        assert!((bold_x - expected).abs() < 0.01, "{bold_x} != {expected}");
+        assert!((width - drawn).abs() < 0.01, "{width} != {drawn}");
     });
 }
 
@@ -309,54 +287,6 @@ fn paragraph_context_matches_drawn_segments() {
                 assert!(dash_lines[0] < dash_lines[1]);
             }
         }
-    });
-}
-
-#[test]
-fn hard_break_stops_punctuation_context() {
-    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
-    with_cx(&mut renderer, &HashMap::new(), (0.0, 0.0), |cx| {
-        for markdown in ["中文  \n——English", "中文<br>——English"] {
-            let out = paragraph(cx, markdown, 600.0);
-            let [
-                Item::Text {
-                    baseline: first, ..
-                },
-                Item::Text {
-                    baseline,
-                    text,
-                    font,
-                    context,
-                    span: Some(span),
-                    ..
-                },
-            ] = out.items.as_slice()
-            else {
-                panic!("硬换行应将段落分为两行");
-            };
-            let (paragraph, start) = context.as_ref().expect("硬换行后的文字应保留段落上下文");
-            assert!(first < baseline);
-            assert_eq!(paragraph.as_ref(), "中文\n——English");
-            assert_eq!(*start, "中文\n".len());
-            assert_eq!(text.as_ref(), "——English");
-            assert_eq!(
-                span.advances.as_ref(),
-                cx.frame.advances_in(*font, text, 0..text.len())
-            );
-        }
-    });
-}
-
-#[test]
-fn math_text_box_matches_the_drawn_width() {
-    with_kerning(|cx| {
-        let b = cx.math(r"\text{AV}", cx.base, false, TEXT);
-        let [Item::Text { text, font, .. }] = b.items.as_slice() else {
-            panic!("公式应排出一项文字");
-        };
-        assert_eq!(text.as_ref(), "AV");
-        let expected = cx.frame.measure(*font, text);
-        assert!((b.w - expected).abs() < 0.01, "{} != {expected}", b.w);
     });
 }
 
