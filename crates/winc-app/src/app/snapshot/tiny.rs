@@ -22,8 +22,8 @@ fn log_stays_inside_the_editor() {
             app.panels.sidebar.view = SidebarView::Commit;
             app.config.terminal_enabled = Some(true);
             app.config.terminal_right = Some(right);
-            app.terminal.open = true;
-            app.terminal.maximized = true;
+            app.terminal.primary.open = true;
+            app.terminal.primary.maximized = true;
             paint(&mut app);
             let toolbar = app.commit_parts().header;
             let pixels = |app: &App| {

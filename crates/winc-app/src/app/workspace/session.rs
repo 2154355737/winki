@@ -148,8 +148,8 @@ impl App {
 
     /// 打开目录 `path`。
     ///
-    /// 已经打开了其他目录时先替换：记录当前目录的现场，关闭该目录的标签（有未保存修改的先询问）
-    /// 和终端（有程序在运行的先确认），再打开新目录。`path` 就是当前目录时只显示文件树；已在
+    /// 已经打开了其他目录时先记录其现场，备份或询问未保存的修改，再关闭原目录的标签和终端。
+    /// 终端有程序在运行时先确认。`path` 就是当前目录时只显示文件树；已在
     /// 另一个 winc 窗口里打开时切到该窗口。
     ///
     /// `path` 为项目文件时打开项目；其第一个目录已在当前窗口打开时就地载入项目。
@@ -173,7 +173,6 @@ impl App {
             }
             // 终端随原目录一起关掉（标签记入原目录的现场），有程序在运行时先确认。
             Some(_) => {
-                self.remember_session();
                 let request = CloseRequest::Switch(target);
                 if !self.confirm_terminal_quit(request.clone()) {
                     self.request_close(request);
@@ -729,6 +728,7 @@ impl App {
                     Module::Git => Setting::GitModule,
                     Module::Terminal => Setting::TerminalModule,
                     Module::Remote => Setting::RemoteModule,
+                    Module::Lsp => Setting::LspModule,
                 });
             }
             StartAction::Recent(index) => {

@@ -4,6 +4,68 @@
 use super::*;
 use crate::keymap::{Action, Context};
 
+#[test]
+fn committing_composition_searches_the_dialog_sidebar_and_find_bar() {
+    use winit::event::Ime;
+
+    let dir = search_folder("search-ime");
+    let file = dir.join("src/chinese.txt");
+    std::fs::write(&file, "中文\n").unwrap();
+    let mut app = app_with(&file, false);
+    // 光标放在空的末行，打开搜索时不以光标处的词作为初始查询。
+    app.run(winc_editor::Command::DocEnd { extend: false });
+    paint(&mut app);
+
+    app.open_search_dialog();
+    assert_eq!(app.focus, Focus::SearchDialog);
+    app.on_ime(Ime::Preedit("zhong".into(), None));
+    assert!(app.search_dialog.query.text().is_empty());
+    assert!(app.search_dialog.due.is_none());
+    app.on_ime(Ime::Preedit(String::new(), None));
+    app.on_ime(Ime::Commit("中".into()));
+    assert_eq!(app.search_dialog.query.text(), "中");
+    let due = app.search_dialog.due.expect("提交文字后应安排搜索");
+    app.poll_search_dialog(due);
+    app.search_dialog.engine.wait();
+    app.poll_search_dialog(due);
+    assert_eq!(app.search_dialog.hits.len(), 1);
+
+    app.close_search_dialog();
+    app.open_global_search(false);
+    assert_eq!(app.focus, Focus::GlobalQuery);
+    app.on_ime(Ime::Preedit("zhong".into(), None));
+    assert!(app.panels.global.due.is_none());
+    app.on_ime(Ime::Commit("中".into()));
+    assert_eq!(app.panels.global.query.text(), "中");
+    assert!(app.panels.global.due.is_some());
+    app.panels.global.due = Some(Instant::now());
+    app.tick();
+    finish_search(&mut app);
+    assert_eq!(app.panels.global.engine.total(), 1);
+
+    app.open_search(false);
+    assert_eq!(app.focus, Focus::Search);
+    app.on_ime(Ime::Preedit("zhong".into(), None));
+    assert!(app.bars.search.query.is_empty());
+    app.on_ime(Ime::Commit("中".into()));
+    assert_eq!(app.bars.search.query, "中");
+    assert_eq!(app.bars.search.matches(), &[(0, 1)]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn pasting_into_the_dialog_schedules_a_search() {
+    let dir = search_folder("search-dialog-paste");
+    let mut app = app_with(&dir, false);
+    app.open_search_dialog();
+    app.set_clipboard("load_config".into(), false);
+    app.paste();
+
+    assert_eq!(app.search_dialog.query.text(), "load_config");
+    assert!(app.search_dialog.due.is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 在文件中查找的对话框：搜索、方向键选择、回车打开并选中匹配；拖动空白处移动、拖动边缘改变
 /// 大小；点编辑区不关闭，Esc 关闭。
 #[test]
@@ -122,7 +184,7 @@ fn search_results_move_to_the_bottom_panel() {
     app.dock_search_results();
     paint(&mut app);
     assert!(!app.search_dialog.open);
-    assert!(app.docked_search_shown() && app.terminal.open);
+    assert!(app.docked_search_shown() && app.terminal.primary.open);
     assert_eq!(app.focus, Focus::SearchDock);
     assert_eq!(app.search_dialog.hits.len(), count);
     let dock = app.docked_parts().unwrap();
@@ -174,7 +236,7 @@ fn search_results_move_to_the_bottom_panel() {
 
     app.close_docked_search();
     assert!(!app.search_dialog.docked);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

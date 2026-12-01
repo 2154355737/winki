@@ -68,7 +68,7 @@ fn the_logo_fades_out_before_the_content_fades_in_one_item_after_another() {
     assert_eq!(splash(1.0), None);
 
     // 图标停留期间内容都不显示，结束时全部显示。
-    for index in 0..9 {
+    for index in 0..10 {
         assert_eq!(content_opacity(CONTENT_START, index), 0.0);
         assert_eq!(content_opacity(1.0, index), 1.0);
     }

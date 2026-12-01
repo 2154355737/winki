@@ -1,5 +1,7 @@
 ## Menu bar and Dock menu
 
+menu-edit = Edit
+menu-emoji-symbols = Emoji & Symbols
 menu-settings = Settings…
 menu-install-command = Install winc Command…
 menu-release-notes = Release Notes
@@ -25,6 +27,8 @@ menu-image-original-size = Original Size
 menu-paste-plain = Paste as Plain Text
 menu-open-image = Open Image in New Tab
 menu-copy-image = Copy Image
+menu-copy-link-text = Copy Link Text
+menu-copy-link-url = Copy Link URL
 menu-open-recent-in-new-window = Open “{ $name }” in New Window
 menu-copied-path = Copied path
 menu-copied-relative-path = Copied relative path
@@ -121,6 +125,8 @@ menu-terminal-clear = Clear Terminal
 menu-terminal-maximize = Maximize Panel
 menu-terminal-move-right = Move to New Group Right
 menu-terminal-move-down = Move to New Group Below
+menu-terminal-move-to-right-panel = Move to Right Panel
+menu-terminal-move-to-bottom-panel = Move to Bottom Panel
 menu-terminal-close = Close Terminal
 menu-terminal-copy-command = Copy Command
 menu-terminal-copy-output = Copy Output

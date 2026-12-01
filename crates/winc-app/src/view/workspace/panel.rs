@@ -920,7 +920,11 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         )),
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Maximize) => {
             let rect = app.terminal_hovered_hit(hit)?;
-            let label = if app.terminal.maximized {
+            let label = if app
+                .terminal
+                .dock(app.terminal.group_dock(app.terminal_group_under_pointer()?))
+                .maximized
+            {
                 t!("terminal-restore-panel")
             } else {
                 t!("terminal-maximize-panel")
@@ -934,11 +938,12 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         }
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Position) => {
             let rect = app.terminal_hovered_hit(hit)?;
-            let label = if app.terminal_right() {
-                t!("terminal-dock-bottom")
-            } else {
-                t!("terminal-dock-right")
-            };
+            let label =
+                if app.dock_right(app.terminal.group_dock(app.terminal_group_under_pointer()?)) {
+                    t!("terminal-dock-bottom")
+                } else {
+                    t!("terminal-dock-right")
+                };
             Some((rect, label.to_owned()))
         }
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::SearchDialog) => {
@@ -950,7 +955,12 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.terminal_hovered_hit(hit)?;
             Some((
                 rect,
-                with_key(t!("terminal-hide-panel"), Some(Action::ToggleTerminalPanel)),
+                with_key(
+                    t!("terminal-hide-panel"),
+                    (app.terminal.group_dock(app.terminal_group_under_pointer()?)
+                        == crate::app::terminal::Dock::Primary)
+                        .then_some(Action::ToggleTerminalPanel),
+                ),
             ))
         }
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Run(button)) => {
@@ -984,7 +994,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::StatusMessage => Some((app.hits.status_message?, app.status_text()?.into_owned())),
         Hover::Status(item @ crate::app::StatusItem::Terminal) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            let label = if app.terminal.open {
+            let label = if app.terminal.primary.open {
                 t!("terminal-hide-panel")
             } else {
                 t!("terminal-show-panel")
@@ -1025,6 +1035,10 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 false => t!("cmd-go-to-line"),
             };
             Some((rect, with_key(label, Some(Action::GoToLine))))
+        }
+        Hover::Status(item @ crate::app::StatusItem::Lsp) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            Some((rect, app.lsp_status_tip()?))
         }
         Hover::Status(item @ crate::app::StatusItem::ReadOnly) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
@@ -1342,6 +1356,12 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 DiffTarget::FilesLayout => t!("workspace-tip-show-as-list").to_owned(),
                 // 文件栏里截短或改过名的文件：完整路径；其余文件不提示。
                 DiffTarget::File(i) => app.log_diff_file_tip(i)?,
+                DiffTarget::CopyHunk(_, winc_editor::diff_view::LEFT) => {
+                    with_key(t!("cmd-diff-copy-to-left"), Some(Action::DiffCopyToLeft))
+                }
+                DiffTarget::CopyHunk(..) => {
+                    with_key(t!("cmd-diff-copy-to-right"), Some(Action::DiffCopyToRight))
+                }
                 DiffTarget::Revert(_) => with_key(
                     t!("workspace-tip-revert-to-left"),
                     Some(Action::GitRevertChange),

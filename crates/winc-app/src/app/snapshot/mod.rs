@@ -26,6 +26,8 @@ mod git_combined;
 mod git_layout;
 mod git_overflow;
 mod input;
+#[cfg(unix)]
+mod lsp;
 #[cfg(target_os = "macos")]
 mod memory;
 mod notices;
@@ -156,12 +158,21 @@ fn hover_tree_row(app: &mut App, index: usize, x: f32) {
 /// 第一次绘制会记录各可点击区域的位置，据此重新计算鼠标悬停状态；因此再绘制一次，
 /// 使第二帧带有悬停效果。与 `App::redraw` 相同，绘制前先声明底色矩形。
 pub(super) fn paint(app: &mut App) {
+    paint_once(app);
+    app.pointer.hover = app.hover_at(app.pointer.mouse.0, app.pointer.mouse.1);
+    draw(app);
+}
+
+/// 只绘制一帧，不重新计算悬停：在这一帧开始的动画，画面就是它的第一帧，与机器快慢无关。
+pub(super) fn paint_once(app: &mut App) {
     app.vim_sync();
     app.relayout();
+    draw(app);
+}
+
+/// 声明底色矩形并绘制一帧。
+fn draw(app: &mut App) {
     let mut renderer = app.frame.renderer.take().unwrap();
-    app.declare_base(&mut renderer);
-    renderer.draw(|frame| view::draw(app, frame));
-    app.pointer.hover = app.hover_at(app.pointer.mouse.0, app.pointer.mouse.1);
     app.declare_base(&mut renderer);
     renderer.draw(|frame| view::draw(app, frame));
     app.frame.renderer = Some(renderer);

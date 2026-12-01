@@ -126,7 +126,17 @@ impl App {
                     self.copy_shown_picture();
                 }
             }
-            MenuTarget::Markdown => match command {
+            MenuTarget::Markdown(link) => match command {
+                MenuCommand::CopyLinkText => {
+                    if let Some(link) = link {
+                        self.set_clipboard(link.text.to_string(), false);
+                    }
+                }
+                MenuCommand::CopyLinkUrl => {
+                    if let Some(url) = link.and_then(|link| link.url) {
+                        self.set_clipboard(url, false);
+                    }
+                }
                 MenuCommand::Cut => self.copy(true),
                 MenuCommand::Copy => self.copy(false),
                 MenuCommand::Paste => self.paste(),
@@ -178,6 +188,10 @@ impl App {
                     MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                         self.activate_terminal_tab(index);
                         self.move_terminal_to_new_group();
+                    }
+                    MenuCommand::MoveTerminalToDock(_) => {
+                        self.activate_terminal_tab(index);
+                        self.move_terminal_to_other_dock();
                     }
                     MenuCommand::MoveTerminalToEditor => self.move_terminal_to_editor(),
                     MenuCommand::CloseTerminal => self.close_terminal_tab(index),
@@ -438,6 +452,14 @@ impl App {
             MenuTarget::Tool(task, id) => {
                 self.settings_choose_tool(tool_setting(task, id), command)
             }
+            MenuTarget::LspServer(id) => self.settings_choose_lsp(id, command),
+            MenuTarget::AddLspLanguage => {
+                if let MenuCommand::Language(i) = command
+                    && let Some(&language) = winc_syntax::languages().get(i)
+                {
+                    self.settings_add_lsp_language(language);
+                }
+            }
             MenuTarget::Keymap => match command {
                 MenuCommand::KeymapPreset(preset) => self.set_keymap_preset(preset),
                 MenuCommand::ImportKeymap(i) => self.import_keymap(i),
@@ -517,6 +539,19 @@ impl App {
             MenuTarget::TabList => {
                 if let MenuCommand::ShowTab(i) = command {
                     self.activate_tab(i);
+                }
+            }
+            MenuTarget::Lsp(id) => {
+                self.run_lsp_command(command, id);
+            }
+            MenuTarget::LspActions => {
+                if let MenuCommand::LspApplyAction(index) = command {
+                    self.accept_lsp_action(index);
+                }
+            }
+            MenuTarget::LspProblems => {
+                if let MenuCommand::LspProblem(i) = command {
+                    self.show_lsp_problem(i);
                 }
             }
             MenuTarget::LatexProblems => match command {
@@ -669,6 +704,7 @@ impl App {
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                 self.move_terminal_to_new_group();
             }
+            MenuCommand::MoveTerminalToDock(_) => self.move_terminal_to_other_dock(),
             MenuCommand::MoveTerminalToEditor => self.move_terminal_to_editor(),
             MenuCommand::MoveTerminalToPanel => self.move_terminal_to_panel(),
             MenuCommand::CloseTerminal => self.close_terminal_pane(),
@@ -677,6 +713,9 @@ impl App {
     }
 
     fn run_editor_command(&mut self, command: MenuCommand, id: DocumentId) {
+        if self.run_lsp_command(command, id) {
+            return;
+        }
         if self.editor.active().map(|d| d.id) != Some(id) {
             return;
         }
@@ -702,6 +741,8 @@ impl App {
             MenuCommand::GoToDefinition => self.go_to_definition(),
             MenuCommand::OpenLink => self.open_caret_link(),
             MenuCommand::FindReferences => self.find_references(),
+            MenuCommand::LspCodeActions => self.show_lsp_actions(),
+            MenuCommand::LspRename => self.show_lsp_rename(),
             MenuCommand::AddBookmark => self.set_bookmark(true),
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),

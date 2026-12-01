@@ -11,7 +11,7 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
     let mut app = app_with(&dir.join("short.rs"), false);
     let file = app.editor.active().unwrap().id;
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.height = crate::app::terminal::DEFAULT_HEIGHT;
     app.relayout();
     let mut tab = TermTab::new(1, app.terminal_size());
@@ -69,7 +69,7 @@ fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     let document = app.editor.active().unwrap();
     assert!(document.terminal && !document.shows_text() && !document.edits_text());
     let document = document.id;
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.terminal.editor_document(), Some(document));
     assert_eq!(app.terminal.groups.len(), 1);
     assert_eq!(app.terminal.tab().unwrap().pane_shares(), shares);
@@ -92,7 +92,7 @@ fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     paint(&mut app);
     assert!(app.editor.document(document).is_none());
     assert_eq!(app.editor.active().unwrap().id, file);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.terminal.editor_document(), None);
     assert_eq!(app.terminal.tab().unwrap().pane_shares(), shares);
     let retained = app
@@ -179,7 +179,7 @@ fn terminal_editor_drag_reorders_splits_and_returns_to_the_dock() {
     let body = app.layout.editor;
     app.on_mouse_move(body.x + body.w / 2.0, body.bottom() - 2.0);
     paint(&mut app);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert!(app.terminal.want.is_empty());
     let panel = app.layout.terminal;
     app.on_mouse_move(panel.x + panel.w / 2.0, panel.y + panel.h / 2.0);
@@ -258,7 +258,7 @@ fn terminal_editor_invalid_drop_and_cancellation_leave_the_session_in_place() {
     drag(&mut app, source, outside);
     assert_eq!(app.terminal.editor_document(), Some(terminal));
     assert_eq!(app.terminal.tab().unwrap().id, 1);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
 
     let source = editor_tab(&app, terminal);
     app.pointer.last_click = None;
@@ -266,10 +266,10 @@ fn terminal_editor_invalid_drop_and_cancellation_leave_the_session_in_place() {
     app.on_mouse_down(MouseButton::Left);
     let body = app.layout.editor;
     app.on_mouse_move(body.x + body.w / 2.0, body.bottom() - 2.0);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     app.cancel_tab_drag();
     paint(&mut app);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.terminal.editor_document(), Some(terminal));
     assert_eq!(app.terminal.tab().unwrap().id, 1);
     std::fs::remove_dir_all(dir).unwrap();
@@ -422,7 +422,7 @@ fn the_plus_button_offers_a_terminal_once_one_is_in_the_editor() {
 
     app.move_terminal_to_editor();
     paint(&mut app);
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     let at = plus(&app);
     click(&mut app, at);
     let menu = app.overlays.context_menu.as_ref().map(|m| &m.target);
@@ -445,7 +445,7 @@ fn the_plus_button_offers_a_terminal_once_one_is_in_the_editor() {
     assert_eq!(terminals, 2);
     assert!(app.editor.active().is_some_and(|doc| doc.terminal));
     assert_eq!(app.editor.panes.focused, pane);
-    assert!(!app.terminal.open, "面板没有打开");
+    assert!(!app.terminal.primary.open, "面板没有打开");
     let spawned = app.sent_to_helper(&log).into_iter();
     let spawned = spawned.filter(|m| matches!(m, winc_pty::protocol::ToHelper::Spawn { .. }));
     assert_eq!(spawned.count(), 1);
@@ -461,11 +461,11 @@ fn the_new_editor_terminal_command_works_without_a_panel() {
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.terminal_enabled = Some(true);
     let log = app.attach_recording_helper(&dir);
-    assert!(!app.terminal.open && app.terminal.tab_count() == 0);
+    assert!(!app.terminal.primary.open && app.terminal.tab_count() == 0);
     app.run_action(crate::keymap::Action::NewEditorTerminal);
     paint(&mut app);
     assert!(app.editor.active().is_some_and(|doc| doc.terminal));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     paint(&mut app);
     let sent = app.sent_to_helper(&log);
     let spawned = sent

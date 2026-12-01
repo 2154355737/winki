@@ -292,12 +292,37 @@ pub enum Action {
     /// 全部显示或不显示空白符。
     ToggleWhitespace,
     TogglePreview,
+    ShowPreviewSource,
+    ShowPreviewSplit,
+    ShowPreviewOnly,
     /// 把当前标签设为只读或恢复为可以编辑。
     ToggleReadOnly,
     /// 把窗口里的全部标签设为只读或恢复。
     ToggleReadOnlyAll,
+    /// 启动当前文档的语言服务器。
+    LspStart,
+    /// 停止当前文档的语言服务器。
+    LspStop,
+    /// 重启当前文档的语言服务器。
+    LspRestart,
+    /// 跳到当前文档的下一处诊断。
+    LspNextProblem,
+    /// 跳到当前文档的上一处诊断。
+    LspPreviousProblem,
+    /// 显示光标处的语言服务器说明。
+    LspHover,
+    /// 请求语言服务器补全。
+    LspComplete,
+    /// 显示光标处的代码操作。
+    LspCodeActions,
+    /// 重命名光标处的符号。
+    LspRename,
     NextDifference,
     PreviousDifference,
+    /// 两个文件的比较中：把光标处的一段改动复制到左侧的文件。
+    DiffCopyToLeft,
+    /// 两个文件的比较中：把光标处的一段改动复制到右侧的文件。
+    DiffCopyToRight,
     /// 差异里的下一个文件。
     NextDiffFile,
     /// 差异里的上一个文件。
@@ -371,6 +396,8 @@ pub enum Action {
     ToggleTerminal,
     /// 显示或隐藏终端面板，与焦点位置无关。
     ToggleTerminalPanel,
+    /// 展开或收起另一侧的停靠面板。
+    ToggleOtherTerminalPanel,
     /// 启用终端模块；模块关闭时列出，使内置终端可以从命令面板找到。
     EnableTerminal,
     /// 运行当前选中的配置；运行中时重新运行。
@@ -397,6 +424,8 @@ pub enum Action {
     SplitTerminal,
     /// 终端：把正在看的标签移到正在用的一栏后面新加的一栏（见 `App::move_terminal_to_new_group`）。
     MoveTerminalToGroup,
+    /// 将终端标签移到另一侧的停靠面板。
+    MoveTerminalToOtherDock,
     /// 把当前终端标签移到编辑区，保留运行中的程序。
     MoveTerminalToEditor,
     /// 把编辑区中的终端标签移回终端面板。
@@ -442,6 +471,8 @@ pub enum Module {
     Terminal,
     /// 远程模块。
     Remote,
+    /// 语言服务器模块。
+    Lsp,
 }
 
 impl Action {
@@ -717,8 +748,19 @@ impl Action {
             ToggleLineNumbers => t!("cmd-toggle-line-numbers"),
             ToggleStatusBar => t!("cmd-toggle-status-bar"),
             ToggleWhitespace => t!("cmd-toggle-whitespace"),
+            LspStart => t!("cmd-lsp-start"),
+            LspStop => t!("cmd-lsp-stop"),
+            LspRestart => t!("cmd-lsp-restart"),
+            LspNextProblem => t!("cmd-lsp-next-problem"),
+            LspPreviousProblem => t!("cmd-lsp-previous-problem"),
+            LspHover => t!("cmd-lsp-hover"),
+            LspComplete => t!("cmd-lsp-complete"),
+            LspCodeActions => t!("cmd-lsp-code-actions"),
+            LspRename => t!("cmd-lsp-rename"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
+            DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
+            DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             NextDiffFile => t!("cmd-next-diff-file"),
             PreviousDiffFile => t!("cmd-previous-diff-file"),
             ToggleDiffLayout => t!("cmd-toggle-diff-layout"),
@@ -761,6 +803,7 @@ impl Action {
             GitRevertChange => t!("cmd-git-revert-change"),
             ToggleTerminal => t!("cmd-toggle-terminal"),
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
+            ToggleOtherTerminalPanel => t!("cmd-toggle-other-terminal-panel"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
             RunCurrentFile => t!("cmd-run-current-file"),
@@ -777,6 +820,7 @@ impl Action {
             PreviousTerminal => t!("cmd-previous-terminal"),
             SplitTerminal => t!("cmd-split-terminal"),
             MoveTerminalToGroup => t!("cmd-move-terminal-to-group"),
+            MoveTerminalToOtherDock => t!("cmd-move-terminal-to-other-dock"),
             MoveTerminalToEditor => t!("cmd-move-terminal-to-editor"),
             MoveTerminalToPanel => t!("cmd-move-terminal-to-panel"),
             NextTerminalPane => t!("cmd-next-terminal-pane"),
@@ -806,6 +850,9 @@ impl Action {
             PreviousError => t!("cmd-previous-error"),
             SendToTerminal => t!("cmd-send-to-terminal"),
             TogglePreview => t!("cmd-toggle-preview"),
+            ShowPreviewSource => t!("cmd-show-preview-source"),
+            ShowPreviewSplit => t!("cmd-show-preview-split"),
+            ShowPreviewOnly => t!("cmd-show-preview-only"),
             ToggleReadOnly => t!("cmd-toggle-read-only"),
             ToggleReadOnlyAll => t!("cmd-toggle-read-only-all"),
         }
@@ -829,6 +876,7 @@ impl Action {
     pub(crate) fn unbound_scope(self) -> super::When {
         match self {
             Self::CopyAsPrompt => super::When::Tree,
+            Self::DiffCopyToLeft | Self::DiffCopyToRight => super::When::Editor,
             _ => super::When::Global,
         }
     }
@@ -1008,10 +1056,24 @@ impl Action {
             | ToggleStatusBar
             | ToggleWhitespace
             | TogglePreview
+            | ShowPreviewSource
+            | ShowPreviewSplit
+            | ShowPreviewOnly
             | ToggleReadOnly
             | ToggleReadOnlyAll
+            | LspStart
+            | LspStop
+            | LspRestart
+            | LspNextProblem
+            | LspPreviousProblem
+            | LspHover
+            | LspComplete
+            | LspCodeActions
+            | LspRename
             | NextDifference
             | PreviousDifference
+            | DiffCopyToLeft
+            | DiffCopyToRight
             | NextDiffFile
             | PreviousDiffFile
             | ToggleDiffLayout
@@ -1054,6 +1116,7 @@ impl Action {
             | GitRevertChange
             | ToggleTerminal
             | ToggleTerminalPanel
+            | ToggleOtherTerminalPanel
             | EnableTerminal
             | RunConfiguration
             | RunCurrentFile
@@ -1070,6 +1133,7 @@ impl Action {
             | PreviousTerminal
             | SplitTerminal
             | MoveTerminalToGroup
+            | MoveTerminalToOtherDock
             | MoveTerminalToEditor
             | MoveTerminalToPanel
             | NextTerminalPane
@@ -1272,6 +1336,7 @@ impl Action {
             | Action::GitRevertChange => Some(Module::Git),
             Action::ToggleTerminal
             | Action::ToggleTerminalPanel
+            | Action::ToggleOtherTerminalPanel
             | Action::RunConfiguration
             | Action::RunCurrentFile
             | Action::StopConfiguration
@@ -1286,6 +1351,7 @@ impl Action {
             | Action::PreviousTerminal
             | Action::SplitTerminal
             | Action::MoveTerminalToGroup
+            | Action::MoveTerminalToOtherDock
             | Action::MoveTerminalToEditor
             | Action::MoveTerminalToPanel
             | Action::NextTerminalPane
@@ -1313,6 +1379,15 @@ impl Action {
             | Action::PreviousError
             | Action::SendToTerminal => Some(Module::Terminal),
             Action::RemoteConnect | Action::RemoteDisconnect => Some(Module::Remote),
+            Action::LspStart
+            | Action::LspStop
+            | Action::LspRestart
+            | Action::LspNextProblem
+            | Action::LspPreviousProblem
+            | Action::LspHover
+            | Action::LspComplete
+            | Action::LspCodeActions
+            | Action::LspRename => Some(Module::Lsp),
             _ => None,
         }
     }
