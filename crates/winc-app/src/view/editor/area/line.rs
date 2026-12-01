@@ -37,6 +37,7 @@ impl Screen<'_> {
             guide_indent,
             folded_hits,
             long_hits,
+            inline_blame_hit,
             http_hits,
             lsp_hits,
             faded,
@@ -162,7 +163,12 @@ impl Screen<'_> {
         if self.doc.lsp_attached() {
             self.draw_lsp_diagnostics(frame, (&row, tokens), lsp_hits);
         }
-        self.draw_tail(frame, &row, cells, (folded_hits, long_hits));
+        self.draw_tail(
+            frame,
+            &row,
+            cells,
+            (folded_hits, long_hits, inline_blame_hit),
+        );
         self.draw_carets(frame, &row, ime_cursor, caret);
     }
 
@@ -607,7 +613,11 @@ impl Screen<'_> {
         frame: &mut Frame<'_>,
         row: &Row<'_>,
         cells: usize,
-        (folded_hits, long_hits): (&mut LineHits, &mut LineHits),
+        (folded_hits, long_hits, inline_blame_hit): (
+            &mut LineHits,
+            &mut LineHits,
+            &mut Option<(Rect, usize)>,
+        ),
     ) {
         let (app, p, text_rect) = (self.app, &*self.app.palette, self.text_rect);
         let origin_x = row.x0;
@@ -647,13 +657,13 @@ impl Screen<'_> {
         {
             let x = origin_x + (cells + 2) as f32 * self.cell;
             let size = app.fonts.ui_small;
-            frame.text(
-                Font::ui(size),
-                (x, tail_baseline),
-                text,
-                p.text_dim,
-                text_rect,
-            );
+            let hovered = app.pointer.hover == Hover::InlineBlame(row.line);
+            let color = if hovered { p.text_muted } else { p.text_dim };
+            let end = frame.text(Font::ui(size), (x, tail_baseline), text, color, text_rect);
+            let hit = Rect::new(x, tail_y, (end - x).max(0.0), self.lh).intersect(text_rect);
+            if hit.w > 0.0 && hit.h > 0.0 {
+                *inline_blame_hit = Some((hit, row.line));
+            }
         }
 
         // 折叠行之后绘制一个含三个点的圆角小块，点击后展开。

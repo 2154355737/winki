@@ -301,6 +301,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
 
     app.hits.folded = scratch.folded_hits;
     app.hits.long_lines = scratch.long_hits;
+    app.hits.inline_blame = scratch.inline_blame_hit;
     app.hits.http_runs = scratch.http_hits;
     draw_sticky(app, frame, index);
     minimap::draw_minimap(app, frame, index);
@@ -420,6 +421,8 @@ struct Scratch {
     folded_hits: LineHits,
     /// 截断说明中「显示整行」的位置及其所在的行。
     long_hits: LineHits,
+    /// 行尾当前行追溯标注的位置及其所在的行。
+    inline_blame_hit: Option<(Rect, usize)>,
     /// `.http` 文件行号栏中发送请求的按钮及其所在的请求行。
     http_hits: LineHits,
     /// 这一帧所绘制的诊断及其提示。
@@ -458,6 +461,7 @@ impl Scratch {
             guide_indent: 0,
             folded_hits: Vec::new(),
             long_hits: Vec::new(),
+            inline_blame_hit: None,
             http_hits: Vec::new(),
             lsp_hits: Vec::new(),
             faded: Vec::new(),

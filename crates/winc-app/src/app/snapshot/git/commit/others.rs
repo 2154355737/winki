@@ -876,3 +876,56 @@ fn repository_rows_offer_the_folder_menu_for_their_own_root() {
     assert!(!root.contains(&MenuEntry::Item(MenuCommand::CopyRelativePath, true)));
     let _ = std::fs::remove_dir_all(a.parent().unwrap());
 }
+
+/// 标题行刷新按钮旁的「全部折叠」按钮会折叠所有展开的仓库、分组和目录。
+#[test]
+fn collapse_all_button_collapses_all_repositories_and_folders() {
+    let Some((mut app, a, _b)) = two_repositories("git-collapse-all-repos", false) else {
+        return;
+    };
+    app.run_action(Action::ShowCommit);
+    app.git.commit.set_flat(false);
+    paint(&mut app);
+
+    // 确认按钮位于刷新按钮右侧。
+    let tools = app.commit_parts().tools;
+    assert_eq!(tools[1].1, CommitTarget::Refresh);
+    assert_eq!(tools[2].1, CommitTarget::CollapseAll);
+    assert!(tools[2].0.x > tools[1].0.x);
+
+    // 初始时两个仓库及其目录都展开。
+    assert!(!app.current_section_folded());
+    assert!(!app.other_folded(1, None));
+    assert!(
+        app.commit_other_rows()
+            .iter()
+            .any(|r| matches!(r, OtherRow::Dir(1, ..)))
+    );
+
+    // 点击全部折叠：当前仓库、其他仓库、所有分组和目录全部折叠。
+    app.press_commit(CommitTarget::CollapseAll);
+    assert!(app.current_section_folded());
+    assert!(app.other_folded(1, None));
+    assert!(app.git.commit.group_collapsed(CommitGroup::Changes));
+    assert!(
+        app.git
+            .commit
+            .dir_collapsed(CommitGroup::Changes, Path::new("src"))
+    );
+    assert!(app.other_dir_folded(1, crate::app::OtherGroup::Changes, Path::new("src")));
+    assert_eq!(
+        app.commit_other_rows(),
+        vec![OtherRow::Current, OtherRow::Repository(1)]
+    );
+
+    // 全部展开后恢复显示。
+    app.run_commit_more_command(MenuCommand::CommitExpandAll);
+    assert!(!app.current_section_folded());
+    assert!(!app.other_folded(1, None));
+    assert!(
+        !app.git
+            .commit
+            .dir_collapsed(CommitGroup::Changes, Path::new("src"))
+    );
+    let _ = std::fs::remove_dir_all(a.parent().unwrap());
+}

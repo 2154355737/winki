@@ -383,6 +383,7 @@ impl App {
         settle(&mut self.git.context_row.motion, |m| m.1);
         settle(&mut self.git.commit.motion, |m| m.clock);
         settle(&mut self.git.log.branches_motion, |m| m.1);
+        settle(&mut self.git.log.details_motion, |m| m.1);
         settle(&mut self.git.log.branch_fold, |m| m.clock);
         settle(&mut self.git.log.details_fold, |m| m.clock);
         settle(&mut self.git.log.panel_fold, |m| m.clock);
@@ -517,6 +518,7 @@ impl App {
             || self.git.commit.shift.is_some()
             || self.git.commit.motion.is_some()
             || self.git.log.branches_motion.is_some()
+            || self.git.log.details_motion.is_some()
             || self.git.log.branch_fold.is_some()
             || self.git.log.details_fold.is_some()
             || self.git.log.panel_fold.is_some()

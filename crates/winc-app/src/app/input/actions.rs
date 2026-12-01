@@ -640,6 +640,7 @@ impl App {
                 self.run_branch_command(command);
             }
             GitFileHistory => self.git_current_file_history(),
+            GitCompareWithBranch => self.git_compare_active_with_branch(),
             GitSelectionHistory => self.git_selection_history(),
             GitBlame => self.toggle_blame(),
             GitRevertChange if self.editor.active().is_some_and(|d| d.diff.is_some()) => {

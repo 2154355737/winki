@@ -637,6 +637,11 @@ impl App {
                     self.git_file_history(path);
                 }
             }
+            MenuCommand::CompareWithBranch => {
+                if let Some(path) = path {
+                    self.open_compare_branch_picker(path);
+                }
+            }
             MenuCommand::CommitCheck(on) => self.stage_paths(&[target], on),
             MenuCommand::GitRollbackFile => self.confirm_commit_rollback(vec![target]),
             MenuCommand::NewFile | MenuCommand::NewFolder => {
@@ -646,6 +651,11 @@ impl App {
             MenuCommand::AddFolder => self.ask_add_folder(),
             MenuCommand::RemoveFolder => self.remove_folder(&target),
             MenuCommand::Reveal => self.reveal_in_file_manager(&target),
+            MenuCommand::OpenInNewWindow => {
+                if let Some(path) = path {
+                    self.open_tree_entry_in_new_window(&path);
+                }
+            }
             MenuCommand::OpenInTerminal => self.open_in_terminal(Some(&target)),
             MenuCommand::RunScript => self.run_script(&target),
             MenuCommand::FindInFolder => self.find_in_folder(&target),
@@ -738,6 +748,7 @@ impl App {
                 self.compare_with_clipboard()
             }
             MenuCommand::CompareWithSaved => self.compare_with_saved(),
+            MenuCommand::CompareWithBranch => self.git_compare_active_with_branch(),
             MenuCommand::GoToDefinition => self.go_to_definition(),
             MenuCommand::OpenLink => self.open_caret_link(),
             MenuCommand::FindReferences => self.find_references(),
@@ -812,6 +823,11 @@ impl App {
             MenuCommand::FileHistory => {
                 if let Some(path) = path {
                     self.git_file_history(&path);
+                }
+            }
+            MenuCommand::CompareWithBranch => {
+                if let Some(path) = path {
+                    self.open_compare_branch_picker(path);
                 }
             }
             MenuCommand::CommitCheck(on) => {

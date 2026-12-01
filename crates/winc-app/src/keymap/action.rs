@@ -388,6 +388,8 @@ pub enum Action {
     /// 把当前文件的更改加入暂存区。
     GitStageFile,
     GitFileHistory,
+    /// 将当前文件与指定分支或标签中的版本比较。
+    GitCompareWithBranch,
     /// 当前文件中选中的几行的历史。
     GitSelectionHistory,
     GitBlame,
@@ -797,6 +799,7 @@ impl Action {
             GitUnstageAll => t!("cmd-git-unstage-all"),
             GitStageFile => t!("cmd-git-stage-file"),
             GitFileHistory => t!("cmd-git-file-history"),
+            GitCompareWithBranch => t!("cmd-git-compare-with-branch"),
             GitSelectionHistory => t!("cmd-git-selection-history"),
             GitBlame => t!("cmd-git-blame"),
             ShowCommit => t!("cmd-show-commit"),
@@ -1110,6 +1113,7 @@ impl Action {
             | GitUnstageAll
             | GitStageFile
             | GitFileHistory
+            | GitCompareWithBranch
             | GitSelectionHistory
             | GitBlame
             | ShowCommit
@@ -1330,6 +1334,7 @@ impl Action {
             | Action::GitUnstageAll
             | Action::GitStageFile
             | Action::GitFileHistory
+            | Action::GitCompareWithBranch
             | Action::GitSelectionHistory
             | Action::GitBlame
             | Action::ShowCommit
