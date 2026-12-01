@@ -30,6 +30,8 @@ pub(crate) struct CommitSource {
     title: String,
     /// 是否正在读取改动的文件。
     pub(crate) loading: bool,
+    /// Git 在列出改动的文件时给出的增删行数合计。
+    pub(super) stats: (usize, usize),
 }
 
 /// 后台交回合并差异标签的结果。
@@ -92,6 +94,7 @@ impl App {
             parent: parent.map(str::to_owned),
             title: format!("{} - {subject}", crate::app::git::log::short(oid)),
             loading: true,
+            stats: (0, 0),
         };
         let Some(tab) = self.git.combined.as_mut() else {
             return;
@@ -142,6 +145,9 @@ impl App {
                 return;
             }
         };
+        source.stats = (files.iter())
+            .filter_map(|file| file.lines)
+            .fold((0, 0), |(a, r), (x, y)| (a + x, r + y));
         for file in files {
             tab.next_id += 1;
             tab.sections.push(Section {
@@ -251,5 +257,54 @@ impl App {
     /// 合并差异标签的标题：显示提交时是短提交号和说明的首行。
     pub(super) fn commit_title(&self) -> Option<String> {
         Some(self.combined_tab()?.source.commit()?.title.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commit_totals_are_available_before_file_diffs() {
+        let mut app = App::for_test(
+            winc_editor::Editor::default(),
+            winc_config::Config::default(),
+        );
+        let index = app.editor.show_output("commit", "");
+        app.start_combined_in(index);
+        let tab = app.git.combined.as_mut().unwrap();
+        tab.source = Source::Commit(CommitSource {
+            root: PathBuf::new(),
+            oid: "commit".into(),
+            parent: None,
+            title: "commit".into(),
+            loading: true,
+            stats: (0, 0),
+        });
+        // 保持各段等待比较，以便检查工具栏收到文件列表时的统计。
+        tab.pumping = true;
+
+        let files = [
+            ("a.txt", Change::Modified, Some((3, 2))),
+            ("b.txt", Change::Added, Some((5, 0))),
+            ("c.bin", Change::Modified, None),
+        ]
+        .map(|(path, change, lines)| CommitFile {
+            path: path.into(),
+            from: None,
+            change,
+            lines,
+        });
+        app.commit_files_arrived("commit", Ok(files.into()));
+
+        let tab = app.git.combined.as_mut().unwrap();
+        assert!(!tab.source.commit().unwrap().loading);
+        assert_eq!(tab.sections.len(), 3);
+        assert!(tab.sections.iter().all(|s| matches!(s.body, Body::Waiting)));
+        assert_eq!(tab.stats(), (8, 2));
+        tab.sections[0].body = Body::Skipped("Unrenderable".into());
+        assert_eq!(tab.stats(), (8, 2));
+        tab.source = Source::Changes;
+        assert_eq!(tab.stats(), (0, 0));
     }
 }
