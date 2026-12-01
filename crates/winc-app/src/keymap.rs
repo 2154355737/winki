@@ -458,6 +458,13 @@ impl When {
         self.mask() & other.mask() != 0
     }
 
+    /// 修改快捷键时，同一个键是否需要从范围 `other` 中移除。
+    ///
+    /// 终端专用的绑定只在终端里优先（见 [`lookup_allowed`]），应用绑定仍在其他区域生效。
+    pub fn conflicts_with(self, other: When) -> bool {
+        (self == Self::Terminal) == (other == Self::Terminal) && self.overlaps(other)
+    }
+
     /// 是否覆盖焦点所在的区域 `context`。
     pub fn covers(self, context: Context) -> bool {
         self.mask() & context.bit() != 0

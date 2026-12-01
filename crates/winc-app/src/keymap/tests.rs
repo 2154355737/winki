@@ -141,6 +141,23 @@ fn terminal_clipboard_keys_follow_each_system() {
 }
 
 #[test]
+fn terminal_paste_binding_keeps_the_default_editor_paste() {
+    let paste = parse_spec("ctrl+v").unwrap();
+    let mut custom = Custom::default();
+    custom.set(Action::TerminalPaste, vec![paste]);
+    let table = custom.apply(Preset::VsCode, Os::Linux);
+
+    assert_eq!(
+        lookup(&table, paste.0, None, Context::Editor),
+        Lookup::Run(vec![Action::Paste])
+    );
+    assert_eq!(
+        lookup(&table, paste.0, None, Context::Terminal),
+        Lookup::Run(vec![Action::TerminalPaste])
+    );
+}
+
+#[test]
 fn filtered_bindings_do_not_reserve_a_chord_prefix() {
     let first = Stroke {
         key: KeyCode::Char('k'),

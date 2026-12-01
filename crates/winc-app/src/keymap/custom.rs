@@ -98,8 +98,8 @@ impl Custom {
     /// 返回方案 `preset` 在 `os` 上的绑定表合入改过的键之后的结果，生效范围小的绑定在前。
     ///
     /// 改过的命令在方案中的各生效范围内使用新键；方案中没有该命令时取另一套方案中的范围，
-    /// 都没有时使用该命令的默认范围。范围重叠的同一个键，以及与新键的第一段相同的单键或组合键，
-    /// 都从其他命令上去掉；两个改过的命令抢同一个键时，排在后面的命令得到该键。
+    /// 都没有时使用该命令的默认范围。生效范围有冲突的命令让出同一个键，包括与新键的第一段相同的
+    /// 单键或组合键。两个改过的命令抢同一个键时，排在后面的命令得到该键。
     pub fn apply(&self, preset: Preset, os: Os) -> Vec<Binding> {
         let base = preset.bindings(os);
         let mut others: Option<Vec<Vec<Binding>>> = None;
@@ -113,7 +113,7 @@ impl Custom {
             for &(first, second) in keys {
                 for &when in &scopes {
                     let taken = |b: &Binding| {
-                        b.when.overlaps(when) && clashes((b.first, b.second), (first, second))
+                        b.when.conflicts_with(when) && clashes((b.first, b.second), (first, second))
                     };
                     table.retain(|b| !taken(b));
                     added.retain(|b| b.action == *action || !taken(b));

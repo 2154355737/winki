@@ -292,9 +292,9 @@ impl App {
         let scopes = action_scopes(&table, action);
         let mut found = Vec::new();
         for b in table.iter() {
-            let overlaps = scopes.iter().any(|&when| b.when.overlaps(when));
+            let conflicting_scope = scopes.iter().any(|&when| b.when.conflicts_with(when));
             let clashes = keymap::clashes((b.first, b.second), (first, second));
-            if b.action != action && overlaps && clashes && !found.contains(&b.action) {
+            if b.action != action && conflicting_scope && clashes && !found.contains(&b.action) {
                 found.push(b.action);
             }
         }
