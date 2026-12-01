@@ -151,7 +151,7 @@ fn a_slow_read_shows_what_is_being_read() {
     let load = open_unloaded(&mut app, &path);
     app.disk.loads.since = Some((load.0, Instant::now() - Duration::from_secs(1)));
     assert!(app.holding_frame(Instant::now()).is_none());
-    shoot(&mut app, "loading-slow");
+    shoot_if_asked(&mut app, "loading-slow");
     assert!(app.hits.placeholder.is_empty());
 
     // 知道读了多少时带上百分数和进度条；读到新的位置才重画。
@@ -171,7 +171,7 @@ fn a_slow_read_shows_what_is_being_read() {
     app.frame.dirty = false;
     app.reading_tick(now);
     assert!(!app.frame.dirty);
-    shoot(&mut app, "loading-progress");
+    shoot_if_asked(&mut app, "loading-progress");
 
     deliver(&mut app, load);
     assert!(!app.editor.active().unwrap().is_pending());

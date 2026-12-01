@@ -6,7 +6,7 @@ use crate::app::NoticeKind;
 impl App {
     /// 竖向终端列表的区域，包含新建入口和终端条目；分栏时是正在用的一栏的。
     pub(crate) fn terminal_tab_list(&self) -> Option<Rect> {
-        self.terminal_tab_list_in(self.terminal_group_card_in(self.layout.terminal))
+        self.terminal_tab_list_in(self.terminal_group_card_in(self.active_terminal_dock_card()))
     }
 
     /// 一栏在 `card` 时竖向终端列表的区域。
@@ -45,7 +45,7 @@ impl App {
 
     /// 终端内容使用的面板范围，含顶部工具栏的高度，扣除竖向标签列表。
     pub(crate) fn terminal_content_card(&self) -> Rect {
-        self.terminal_content_card_in(self.layout.terminal)
+        self.terminal_content_card_in(self.active_terminal_dock_card())
     }
 
     /// 面板在 `card` 时终端内容使用的范围（见 [`Self::terminal_content_card`]）。
@@ -54,13 +54,13 @@ impl App {
         let Some(tab) = self.terminal.tab().filter(|t| t.pane_count() > 1) else {
             return card;
         };
-        let cards = super::split::pane_cards(card, &tab.pane_shares(), self.terminal_right());
+        let cards = super::split::pane_cards(card, &tab.pane_shares(), self.terminal_group_right());
         cards.get(tab.pane_at()).copied().unwrap_or(card)
     }
 
     /// 面板中除去竖排标签列表的部分，拆分前的整块。
     pub(crate) fn terminal_whole_card(&self) -> Rect {
-        self.terminal_whole_card_in(self.layout.terminal)
+        self.terminal_whole_card_in(self.active_terminal_dock_card())
     }
 
     /// 面板在 `card` 时正在用的一栏中除去竖排标签列表的部分。
@@ -403,29 +403,6 @@ impl App {
         }
     }
 
-    /// 网格放得下几列几行，以及像素尺寸（物理像素，程序查询时回答它）。
-    pub(in crate::app) fn terminal_size(&self) -> Size {
-        self.grid_size(self.terminal_content_card())
-    }
-
-    /// 内容范围为 `card` 的终端网格放得下几列几行，以及像素尺寸（见 [`Self::terminal_size`]）。
-    pub(in crate::app) fn grid_size(&self, card: Rect) -> Size {
-        let grid = grid_rect(card, self.fonts.terminal_line_height);
-        let cols = (grid.w / self.metrics.terminal_cell).floor().max(2.0);
-        let rows = (grid.h / self.fonts.terminal_line_height).floor().max(1.0);
-        let scale = self
-            .frame
-            .renderer
-            .as_ref()
-            .map_or(1.0, cpui_render::Renderer::scale);
-        Size {
-            cols: cols.min(f32::from(u16::MAX)) as u16,
-            rows: rows.min(f32::from(u16::MAX)) as u16,
-            width: (cols * self.metrics.terminal_cell * scale) as u16,
-            height: (rows * self.fonts.terminal_line_height * scale) as u16,
-        }
-    }
-
     /// 终端的大小是否正随拖动分隔条或侧栏、面板的动画持续变化。
     fn terminal_layout_moving(&self) -> bool {
         self.text_width_changing()
@@ -434,12 +411,6 @@ impl App {
                 crate::app::Drag::TerminalSplit { .. }
                     | crate::app::Drag::TerminalGroupSplit { .. }
             )
-    }
-
-    /// 正在用的一栏的网格放不下一整行的零头（见 [`grid_slack`]）。
-    fn terminal_slack(&self) -> f32 {
-        let card = self.terminal_group_card_in(self.layout.terminal);
-        grid_slack(card, self.fonts.terminal_line_height)
     }
 
     /// 按正在用的一栏的大小记下各标签显示几行，并把新尺寸告诉正在看的标签；返回下一次要补发
@@ -452,8 +423,7 @@ impl App {
         let size = self.terminal_size();
         let slack = self.terminal_slack();
         for tab in &mut self.terminal.tabs {
-            tab.shown = usize::from(size.rows);
-            tab.slack = slack;
+            tab.set_view_size(usize::from(size.rows), slack);
         }
         if !self.terminal.ready {
             return None;
@@ -477,7 +447,7 @@ impl App {
             let size = (sizes.iter())
                 .find(|(id, _)| *id == tab.id)
                 .map_or(size, |(_, size)| *size);
-            tab.shown = usize::from(size.rows);
+            tab.set_view_size(usize::from(size.rows), slack);
             let last = tab.settling;
             let changed = last.is_none_or(|(seen, _)| seen != size);
             if changed {
@@ -516,7 +486,7 @@ impl App {
 
     /// 排版之后：要新建标签时建；尺寸变了告诉每个标签；往上翻着缺历史行时取回来。
     pub(in crate::app) fn sync_terminal(&mut self) {
-        let shown = (0..self.terminal.group_count()).any(|at| self.terminal.group_shown(at));
+        let shown = (0..self.terminal.group_count()).any(|at| self.terminal_group_laid_out(at));
         // 编辑区有终端、或要在编辑区新建终端时，面板收起也要建标签。
         let editor_waiting = !self.terminal.want.is_empty()
             && (self
@@ -538,13 +508,13 @@ impl App {
         let focused = self.terminal.group_at;
         let mut due = None;
         for at in (0..self.terminal.group_count()).filter(|&at| at != focused) {
-            if !self.terminal.group_shown(at) {
+            if !self.terminal_group_laid_out(at) {
                 continue;
             }
             let next = self.with_terminal_group(at, |app| app.size_terminal_group(now));
             due = earliest(due, next);
         }
-        if self.terminal.group_shown(focused) {
+        if self.terminal_group_laid_out(focused) {
             due = earliest(due, self.size_terminal_group(now));
         }
         self.terminal.resize_due = due;
@@ -558,7 +528,11 @@ impl App {
         if self.terminal.error.is_none() && waiting {
             self.blur_terminal_tab();
         }
-        // 只有新建标签时才用到；每次重绘都会运行到这里，不必每次都读取配置和拼接路径。
+        let geometry = if waiting {
+            self.terminal_spawn_geometry()
+        } else {
+            Vec::new()
+        };
         // 待建标签的目录中有尚未询问过的 Python 环境时先询问，回答之后再建。
         let python = (!self.terminal.want.is_empty() && self.terminal_awaited_host().is_none())
             .then(|| self.python_choices())
@@ -618,7 +592,12 @@ impl App {
                     None => Integration::Off,
                 };
                 let shell = chosen.as_deref().or(shell.as_deref());
-                // 在编辑区新建的终端按它将要所在的窗格的大小启动，shell 的第一屏不必重排。
+                let group = columns.get(i).copied().unwrap_or(t.group_at);
+                let (size, slack) = geometry
+                    .get(group)
+                    .copied()
+                    .flatten()
+                    .unwrap_or((size, slack));
                 let size = editors
                     .get(i)
                     .copied()
@@ -650,6 +629,7 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
+                tab.remote_target = host;
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，
                 // 远端的终端不会因目录为空而换成本机的 shell。
                 tab.cwd = dir;
@@ -696,6 +676,12 @@ impl App {
         }
         let mut replaced = Vec::new();
         if t.error.is_none() {
+            let group = t.last_dock_group(Dock::Primary).unwrap_or(0);
+            let (size, slack) = geometry
+                .get(group)
+                .copied()
+                .flatten()
+                .unwrap_or((size, slack));
             for start in std::mem::take(&mut t.run_queue) {
                 t.next_id = t.next_id.wrapping_add(1);
                 let id = t.next_id;
@@ -715,7 +701,7 @@ impl App {
                 tab.slack = slack;
                 tab.name.clone_from(&start.config.name);
                 tab.run = Some(start.config);
-                t.place_tab(t.panel_at, tab, None);
+                t.place_tab(group, tab, None);
                 t.focus_sent = false;
                 replaced.extend(start.replaces.map(|old| (id, old)));
             }
@@ -1031,6 +1017,12 @@ impl App {
                     };
                     self.terminal_alert(id, Some(message));
                 }
+                Event::Open {
+                    path,
+                    directory,
+                    line,
+                    col,
+                } => self.terminal_open(id, &path, directory, line, col),
                 // 命令边界由辅助进程切成块再发（`Blocks`）。
                 Event::Command(_) => {}
             },
@@ -1100,14 +1092,11 @@ impl App {
                     if gone && (t.active > index || t.active >= t.tabs.len()) {
                         t.active = t.active.saturating_sub(1);
                     }
-                    // 别的栏还有标签时只去掉空了的这一栏。
-                    if t.tab_count() == 0 {
-                        self.set_terminal_open(false);
+                    self.tidy_terminal_groups();
+                    if self.terminal.tab_count() == 0 {
                         self.focus = Focus::Editor;
-                        self.relayout();
-                    } else {
-                        self.tidy_terminal_groups();
                     }
+                    self.relayout();
                 }
                 self.notify(NoticeKind::Error, message);
             }
@@ -1237,9 +1226,8 @@ pub(super) fn launch(
     if let Some(at) = winc_backend::locate(&bytes_path(&cwd)) {
         use winc_backend::remote::{Host, Shell};
         // 登录 shell 是 cmd 或 PowerShell 的 Windows 主机：`shell` 是检测到的整条启动命令。
-        if let Some(Host::Windows(login @ (Shell::Cmd | Shell::PowerShell))) =
-            winc_backend::remote::host(&at.target)
-        {
+        let host = winc_backend::remote::host(&at.target);
+        if let Some(Host::Windows(login @ (Shell::Cmd | Shell::PowerShell))) = host {
             return windows_launch(&at, login, shell);
         }
         let ready = crate::app::remote::shell_ready(&at.target);
@@ -1247,7 +1235,7 @@ pub(super) fn launch(
         let shell = shell
             .and_then(super::shells::program_path)
             .filter(|path| path.starts_with('/'));
-        return remote_launch(&at, integration, ready, shell.as_deref());
+        return remote_launch(&at, integration, ready, shell.as_deref(), host);
     }
     // Windows 上 `/` 开头的目录来自 WSL 中的 shell，不是 Windows 程序可用的工作目录。
     let cwd = if windows && cwd.first() == Some(&b'/') {
@@ -1299,23 +1287,26 @@ fn remote_launch(
     integration: Integration,
     ready: bool,
     shell: Option<&str>,
+    host: Option<winc_backend::remote::Host>,
 ) -> Launch {
+    use winc_backend::remote::Host;
+
     // 集成脚本已写到那台主机上（`ready`）时由其中的启动脚本启动 shell（见
     // `winc_pty::scripts`），否则直接启动登录 shell。`shell` 是那台主机上的路径，由调用方
     // 确认过在那台主机上存在。
     let start = match (integration, shell) {
         (Integration::On { prompt, python }, _) if ready => {
-            winc_pty::scripts::remote_command(prompt, python, shell)
+            winc_pty::scripts::remote_command(prompt, python, shell, host == Some(Host::Unix))
         }
         (_, Some(shell)) => format!("exec {} -l", winc_pty::scripts::single_quoted(shell)),
         (_, None) => "exec $SHELL -l".to_owned(),
     };
     // Windows 主机上用 Git Bash 等登录时，目录写成 `C:/…`：那里的 `cd` 接受这种写法。
-    let windows = winc_backend::remote::host(&at.target)
-        .is_some_and(winc_backend::remote::Host::is_windows)
+    let dir = host
+        .is_some_and(Host::is_windows)
         .then(|| winc_backend::host_path::windows_text(&at.path))
-        .flatten();
-    let dir = windows.unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned());
+        .flatten()
+        .unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned());
     let dir = dir.replace('\'', r"'\''");
     let mut args = terminal_ssh_args(at);
     args.push(format!("cd '{dir}' && {start}"));
@@ -1469,10 +1460,14 @@ fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     }
 }
 
-/// 消息是关于哪个终端的；握手没有终端。
+/// 消息需要换到哪个终端所在的栏；打开请求在窗口层处理，不切换终端栏。
 fn message_tab(message: &FromHelper) -> Option<u16> {
     match message {
-        FromHelper::Hello { .. } => None,
+        FromHelper::Hello { .. }
+        | FromHelper::Event {
+            event: Event::Open { .. },
+            ..
+        } => None,
         FromHelper::Frame { tab, .. }
         | FromHelper::History { tab, .. }
         | FromHelper::Event { tab, .. }

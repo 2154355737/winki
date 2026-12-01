@@ -277,8 +277,7 @@ fn dragging_pans_a_zoomed_image_and_double_click_restores_fit() {
 
     // 双击还原为适应预览区域。
     app.pointer.last_click = None;
-    click(&mut app, center);
-    click(&mut app, center);
+    double_click(&mut app, center);
     assert_eq!(placed(&app).0, fit);
     assert_eq!(app.pointer.cursor_icon, CursorIcon::Default);
     std::fs::remove_dir_all(dir).unwrap();

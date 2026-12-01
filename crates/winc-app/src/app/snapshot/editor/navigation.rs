@@ -352,13 +352,14 @@ fn command_palette_runs_commands_and_remembers_them() {
     app.overlays.picker.input.set_text(">");
     app.picker_refresh();
     // 模块关闭时（Git）其命令不列出；开发构建没有要安装的 `winc` 命令，同样不列出。
-    // Markdown 的写作命令只在编辑 Markdown 时列出。
+    // Markdown 的写作命令只在编辑 Markdown 时列出，预览显示方式只在能预览的文件中列出。
     let installable = |a: &&crate::keymap::Action| {
         use crate::keymap::Action::{
-            InstallShellCommand, MoveToSplitDown, MoveToSplitRight, NextPane, PreviousPane,
-            SendHttpRequest, UninstallShellCommand, Unsplit,
+            DiffCopyToLeft, DiffCopyToRight, InstallShellCommand, MoveToSplitDown,
+            MoveToSplitRight, NextPane, PreviousPane, SendHttpRequest, ShowPreviewOnly,
+            ShowPreviewSource, ShowPreviewSplit, UninstallShellCommand, Unsplit,
         };
-        // 窗格的命令只在拆分过、或有不止一个标签时列出；发送请求只在 `.http` 文件中列出。
+        // 窗格、HTTP 请求和复制改动的命令按当前标签和界面状态显示。
         !a.markdown_only()
             && !matches!(
                 a,
@@ -370,6 +371,11 @@ fn command_palette_runs_commands_and_remembers_them() {
                     | MoveToSplitRight
                     | MoveToSplitDown
                     | SendHttpRequest
+                    | ShowPreviewSource
+                    | ShowPreviewSplit
+                    | ShowPreviewOnly
+                    | DiffCopyToLeft
+                    | DiffCopyToRight
             )
     };
     let always = (palette().iter())
@@ -1199,6 +1205,66 @@ fn places_popup_scrolls_by_whole_rows() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 返回当前提示气泡所挂的字符偏移。
+fn hint_anchor(app: &App) -> usize {
+    app.jumps.name_hint.as_ref().unwrap().anchor
+}
+
+/// 核对挂在 `anchor` 处的提示气泡：小三角高 6，尖端离名字所在行 2，横坐标在名字开头右侧 6；
+/// 卡片左边在名字开头左侧 20；小三角两侧的细边框与卡片的细边框颜色相同，没有另画的阴影。
+fn bubble_is_unchanged(app: &App, anchor: usize) {
+    let (card, (tip_x, tip_y)) = app.hits.name_hint.unwrap();
+    let (name_x, top) = app.anchor_point(anchor).unwrap();
+    let line_h = app.fonts.line_height;
+    let (edge, dir) = if card.bottom() <= top {
+        assert_eq!(tip_y, top - 2.0);
+        (card.bottom(), 1.0)
+    } else {
+        assert_eq!(tip_y, top + line_h + 2.0);
+        (card.y, -1.0)
+    };
+    assert_eq!((tip_y - edge) * dir, 6.0);
+    assert_eq!(tip_x, (name_x + 6.0).round());
+    assert_eq!(card.x, (name_x - 20.0).round());
+
+    // 小三角左侧的细边框（见 `draw_bubble`）：外沿离尖端每远 1 向外斜出 `slope`，水平宽 `shift`。
+    // 在离尖端约 3 的一行中只取整个落在边框内的像素：边缘的像素只覆盖一部分，透出下面的文字。
+    let slope = (6.0 + 2f32.sqrt()) / 6.0;
+    let shift = (1.0 + slope * slope).sqrt();
+    let y = edge + dir * 3.0;
+    let row = (y * SCALE).floor() / SCALE;
+    let ends = [(tip_y - row).abs(), (tip_y - row - 1.0 / SCALE).abs()];
+    let (near, far) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+    let first = ((tip_x - near * slope) * SCALE).ceil() as i32;
+    let last = ((tip_x - far * slope + shift) * SCALE).floor() as i32 - 1;
+    assert!(first <= last, "{first} {last}");
+    // 卡片的细边框取左边的中点：小三角只在上下两边。
+    let ring = pixel(app, (card.x - 0.25, card.y + card.h / 2.0));
+    let channels = |c: u32| [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff];
+    for i in first..=last {
+        let side = pixel(app, ((i as f32 + 0.5) / SCALE, y));
+        let diff = (channels(ring).into_iter().zip(channels(side))).map(|(a, b)| a.abs_diff(b));
+        assert!(diff.max().unwrap() <= 2, "{ring:06x} {side:06x}");
+    }
+}
+
+/// 截取「未找到其他用法」的提示气泡，浅色与深色各一张（`name-hint-light`、`name-hint-dark`）。
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_name_hint() {
+    for dark in [false, true] {
+        let dir = navigation_folder("name-hint-shot");
+        let mut app = app_with(&dir, dark);
+        app.open_path(&dir.join("main.py"));
+        caret_on(&mut app, "run", 0);
+        app.go_to_definition();
+        let tag = if dark { "dark" } else { "light" };
+        shoot(&mut app, &format!("name-hint-{tag}"));
+        bubble_is_unchanged(&app, hint_anchor(&app));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn hints_hang_on_the_name_and_go_away() {
     let dir = navigation_folder("name-hint");
@@ -1218,6 +1284,7 @@ fn hints_hang_on_the_name_and_go_away() {
     );
     assert_eq!(app.status.message, None);
     paint(&mut app);
+    bubble_is_unchanged(&app, hint_anchor(&app));
 
     // 点击、滚动时消失（测试中没有动画，直接清除）。
     app.on_mouse_down(MouseButton::Left);

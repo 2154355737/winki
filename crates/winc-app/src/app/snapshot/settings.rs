@@ -330,12 +330,14 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
     assert_eq!(app.settings.selected, Setting::KeySearch);
     assert_eq!(app.settings_layout().page, SettingsPage::Keys);
     assert_eq!(app.focus, Focus::KeySearch);
-    // 向回走一步，回到模块页最后的远程开关，焦点回到浮层；再往回是终端开关和 Git 开关；再走
-    // 一步是 AI 页的最后一项，走过该页的五项后是终端页的最后一项（macOS 上是「Meta 键」，
+    // 向回走一步，回到模块页最后的语言服务器开关，焦点回到浮层。再往回是远程、终端和 Git 开关，
+    // 再走一步是 AI 页的最后一项，走过该页的五项后是终端页的最后一项（macOS 上是「Meta 键」，
     // 其他平台是「终端应用优先」）。
     app.settings_move(false);
-    assert_eq!(app.settings.selected, Setting::RemoteModule);
+    assert_eq!(app.settings.selected, Setting::LspModule);
     assert_eq!(app.focus, Focus::Settings);
+    app.settings_move(false);
+    assert_eq!(app.settings.selected, Setting::RemoteModule);
     app.settings_move(false);
     assert_eq!(app.settings.selected, Setting::TerminalModule);
     app.settings_move(false);
@@ -482,7 +484,10 @@ fn settings_pages_are_listed_on_the_left() {
         .filter(|&page| {
             !matches!(
                 page,
-                SettingsPage::Terminal | SettingsPage::Git | SettingsPage::Remote
+                SettingsPage::Terminal
+                    | SettingsPage::Git
+                    | SettingsPage::Remote
+                    | SettingsPage::LanguageServices
             )
         })
         .collect();
@@ -499,6 +504,7 @@ fn settings_pages_are_listed_on_the_left() {
     app.config.terminal_enabled = Some(true);
     app.config.git_enabled = Some(true);
     app.config.remote_enabled = Some(true);
+    app.config.lsp_enabled = Some(true);
     let layout = app.settings_layout();
     assert_eq!(layout.pages.len(), SettingsPage::ALL.len());
     for &(_, row) in &layout.pages {
@@ -513,6 +519,7 @@ fn settings_pages_are_listed_on_the_left() {
             terminal: 1.0,
             git: 1.0,
             remote: 1.0,
+            lsp: 1.0,
             editing: None,
             scroll: 0.0,
             offset: (0.0, 0.0),
@@ -1080,6 +1087,13 @@ fn the_about_page_links_out_and_hides_unavailable_updates() {
         app.settings_part_at(x, y),
         Some(SettingsPart::Action(Setting::Updates))
     );
+
+    // 「更新日志」一行与是否支持应用内更新无关，点击后关闭设置。
+    *app.link.shared.update_state.borrow_mut() = UpdateState::Off;
+    assert!(!app.updates_supported());
+    paint(&mut app);
+    click_part(&mut app, SettingsPart::Link(Setting::ReleaseNotes));
+    assert!(!app.settings.open);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1239,18 +1253,6 @@ fn smooth_caret_movement_lists_its_modes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 「关于」页的「更新日志」一行与是否支持应用内更新无关，点击后关闭设置。
-#[test]
-fn the_about_page_opens_the_release_notes() {
-    let mut app = blank_app(false);
-    app.open_settings();
-    app.settings_show_page(SettingsPage::About);
-    paint(&mut app);
-    assert!(!app.updates_supported());
-    click_part(&mut app, SettingsPart::Link(Setting::ReleaseNotes));
-    assert!(!app.settings.open);
-}
-
 /// 首次设置尚未完成时开始页只有「首次设置」：外观、主题和模块的修改立即生效并写入配置，语言
 /// 和主题从菜单中选。点击「继续」或按回车进入快捷键一页，选好方案后点击「完成」或按回车换回
 /// 开始操作，状态中记下已经完成。
@@ -1273,8 +1275,8 @@ fn the_start_page_shows_only_first_time_setup_until_it_is_finished() {
         click(app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
         paint(app);
     };
-    // 语言、外观三段、主题、三个模块的开关和「继续」，没有开始操作。
-    assert_eq!(app.hits.start.len(), 1 + 3 + 1 + 3 + 1);
+    // 语言、外观三段、主题、四个模块的开关和「继续」，没有开始操作。
+    assert_eq!(app.hits.start.len(), 1 + 3 + 1 + 4 + 1);
     assert!(!has(&app, StartAction::Settings));
     // 各控件的右端对齐在同一条线上。
     let right = |app: &App, wanted: StartAction| {
@@ -1326,6 +1328,13 @@ fn the_start_page_shows_only_first_time_setup_until_it_is_finished() {
     assert!(app.git_enabled());
     pick(&mut app, StartAction::Module(Module::Git));
     assert!(!app.git_enabled());
+    // 语言服务器模块与其他模块一样默认关闭。
+    assert_eq!(right(&app, StartAction::Module(Module::Lsp)) - 6.0, edge);
+    assert!(!app.lsp_enabled());
+    pick(&mut app, StartAction::Module(Module::Lsp));
+    assert_eq!(app.config.lsp_enabled, Some(true));
+    pick(&mut app, StartAction::Module(Module::Lsp));
+    assert!(!app.lsp_enabled());
 
     // 快捷键一页：各方案在前，默认选中 IDEA 方案；选 VS Code 后完成，写入配置。「返回」回到
     // 上一页，选择保留。

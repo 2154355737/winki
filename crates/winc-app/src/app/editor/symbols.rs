@@ -77,6 +77,7 @@ impl App {
     /// 否则按名字的匹配度（见 [`input::palette::rate`]）排序，匹配度相同时保持文件中的顺序，
     /// 各行不再缩进。
     pub(in crate::app) fn symbols_refresh(&mut self) {
+        self.ask_lsp_symbols();
         let Some(doc) = self.editor.active() else {
             self.overlays.picker.symbols = None;
             self.overlays.picker.hits.clear();
@@ -89,9 +90,14 @@ impl App {
             .as_ref()
             .is_none_or(|l| l.id != doc.id)
         {
-            let items = doc.text().rope().map_or_else(Vec::new, |rope| {
-                symbols::symbols(rope, doc.highlighter.language())
-            });
+            let items = self.lsp_symbols(doc).map_or_else(
+                || {
+                    doc.text().rope().map_or_else(Vec::new, |rope| {
+                        symbols::symbols(rope, doc.highlighter.language())
+                    })
+                },
+                <[Symbol]>::to_vec,
+            );
             self.overlays.picker.symbols = Some(SymbolList {
                 id: doc.id,
                 items,
@@ -142,6 +148,26 @@ impl App {
         }
         self.overlays.picker.hits = scored.into_iter().map(|(_, i)| i).collect();
         self.symbols_preview();
+    }
+
+    /// 用当前服务器符号替换已经打开的列表，同时保留打开前的滚动位置。
+    pub(in crate::app) fn replace_lsp_symbols(&mut self) {
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        let Some(items) = self.lsp_symbols(doc).map(<[Symbol]>::to_vec) else {
+            return;
+        };
+        if let Some(list) = self
+            .overlays
+            .picker
+            .symbols
+            .as_mut()
+            .filter(|list| list.id == doc.id)
+        {
+            list.items = items;
+            self.symbols_refresh();
+        }
     }
 
     /// 将编辑区滚动到选中的符号并预览，光标位置不变；该行已经可见时不滚动。

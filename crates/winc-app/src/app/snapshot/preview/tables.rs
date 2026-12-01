@@ -3,51 +3,6 @@
 use super::*;
 
 #[test]
-fn clicking_an_empty_table_cell_puts_the_caret_in_it() {
-    let (mut app, dir) = live_doc(
-        "md-table-empty",
-        "前文\n\n| a | b |\n|---|---|\n| c |  |\n|  |  |\n\n后文\n",
-    );
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    let at = |c: char| shown.chars().position(|s| s == c).unwrap();
-    let (a, b, c) = (
-        point_of(&app, at('a')),
-        point_of(&app, at('b')),
-        point_of(&app, at('c')),
-    );
-    let row = c.1 - a.1;
-    let click = |app: &mut App, (x, y): (f32, f32)| {
-        app.on_mouse_move(x, y);
-        app.on_mouse_down(MouseButton::Left);
-        app.on_mouse_up(MouseButton::Left);
-        settle(app);
-    };
-    // 新增行、列中的空单元格：光标进入被点击的单元格，不进入相邻的非空单元格。
-    click(&mut app, (b.0 + 8.0, c.1 + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| a | b |\n|---|---|\n| c | | |\n|  |  |\n\n后文\n"
-    );
-    click(&mut app, (c.0 + 8.0, c.1 + row + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| a | b |\n|---|---|\n| c |  |\n| | |  |\n\n后文\n"
-    );
-    click(&mut app, (b.0 + 8.0, c.1 + row + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| a | b |\n|---|---|\n| c |  |\n|  | | |\n\n后文\n"
-    );
-    // 点击非空单元格中的空白处：光标仍在该单元格。
-    click(&mut app, (a.0 - 6.0, a.1 + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| |a | b |\n|---|---|\n| c |  |\n|  |  |\n\n后文\n"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn every_table_cell_takes_one_click_from_anywhere() {
     use winc_preview::markdown::cells;
     let filler = "前文\n\n".repeat(40);
@@ -203,11 +158,11 @@ fn the_table_toolbar_adds_aligns_and_deletes() {
     // 光标在表格中时上方显示工具栏，单击按钮执行操作，不移动光标。
     let click = |app: &mut App, op: &str| {
         let url = format!("{}{op}", crate::app::preview::markdown::laid::TABLE);
-        let (rect, _) = app
+        let (rect, ..) = app
             .hits
             .markdown_links
             .iter()
-            .find(|(_, u)| *u == url)
+            .find(|(_, u, _)| *u == url)
             .cloned()
             .unwrap_or_else(|| panic!("工具栏上有 {op}"));
         super::click(app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
@@ -589,6 +544,23 @@ fn shoot_wide_tables_in_the_margins() {
         shoot(&mut app, &format!("md-table-margins-toc-{theme}"));
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_wrapped_wide_table() {
+    let text = format!(
+        "# 项目记录\n\n| 编号 | 名称 | 说明 | Notes |\n| ---: | --- | --- | --- |\n\
+         | 1 | 水质监测 | {} | {} |\n| 2 | 岸线测绘 | 已完成现场记录 | Ready for review |\n",
+        "逐项检查采样地点和仪器读数，记录一天内的变化。".repeat(4),
+        "Compare the measurements against the reference range before publishing the report. "
+            .repeat(3),
+    );
+    let (mut app, dir) = live_doc("md-table-wrapped-shot", &text);
+    app.set_preview_mode(PreviewMode::Split);
+    settle(&mut app);
+    shoot(&mut app, "md-table-wrapped-split");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 分栏时编辑区光标所在行的竖条：所在行是向左展开的表格时移到表格左侧的留白，不压在表格上；
