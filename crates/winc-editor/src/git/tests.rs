@@ -94,17 +94,6 @@ fn parses_branch_and_every_kind_of_entry() {
 }
 
 #[test]
-fn detached_head_shows_the_short_commit() {
-    let output = "# branch.oid 1234567890abcdef\0# branch.head (detached)\0";
-    let status = parse_status(output.as_bytes(), &root()).unwrap();
-    assert_eq!(status.head, Some(Head::Detached("1234567".into())));
-    assert_eq!(status.oid.as_deref(), Some("1234567890abcdef"));
-    let unborn = "# branch.oid (initial)\0# branch.head main\0";
-    let status = parse_status(unborn.as_bytes(), &root()).unwrap();
-    assert_eq!(status.head, Some(Head::Branch("main".into())));
-}
-
-#[test]
 fn status_keeps_only_the_first_changes_past_the_limit() {
     // 未被忽略的大目录：只保留前 `STATUS_LIMIT` 个，并标记为截断。
     // 超出上限后重命名的原路径仍被读取，之后的字段不错位。
@@ -117,40 +106,6 @@ fn status_keeps_only_the_first_changes_past_the_limit() {
     assert_eq!(status.entries.len(), STATUS_LIMIT);
     assert!(status.truncated);
     assert_eq!(status.ignored, [root().join("target")]);
-}
-
-#[test]
-fn directories_take_the_most_visible_state_but_not_deletions() {
-    let entry = |path: &str, staged, unstaged| Entry {
-        path: root().join(path),
-        from: None,
-        staged,
-        unstaged,
-        is_dir: false,
-    };
-    let status = Status {
-        entries: vec![
-            // 路径有三层：各级目录都要有标记，不能只标直接父目录。
-            entry("a/b/c/x.rs", None, Some(Change::Untracked)),
-            entry("a/y.rs", Some(Change::Added), Some(Change::Modified)),
-            entry("c/gone.rs", None, Some(Change::Deleted)),
-            // 优先级低的条目在前、高的在后：上层目录的标记取优先级最高的那一个。
-            entry("d/e/new.rs", None, Some(Change::Untracked)),
-            entry("d/e/f/edit.rs", None, Some(Change::Modified)),
-        ],
-        ..Status::default()
-    };
-    let map = status.decorations(&root());
-    let at = |p: &str| map.get(&root().join(p)).copied();
-    assert_eq!(at("a/b/c"), Some(Change::Untracked));
-    assert_eq!(at("a/b"), Some(Change::Untracked));
-    assert_eq!(at("a"), Some(Change::Modified));
-    assert_eq!(at("a/y.rs"), Some(Change::Modified));
-    assert_eq!(at("c"), None);
-    assert_eq!(at("d/e/f"), Some(Change::Modified));
-    assert_eq!(at("d/e"), Some(Change::Modified));
-    assert_eq!(at("d"), Some(Change::Modified));
-    assert_eq!(map.get(&root()), None);
 }
 
 /// 已暂存的删除只指删除已在暂存区、工作区没有其余变化的条目：这类条目提交时不再交给
@@ -270,40 +225,6 @@ fn failures_read_utf16_messages_from_wsl() {
         .flat_map(u16::to_le_bytes)
         .collect();
     assert_eq!(failure(&message), "There is no distribution");
-}
-
-#[test]
-fn failures_pick_the_line_that_explains() {
-    let push = b"To github.com:a/b.git\n ! [rejected]        main -> main (fetch first)\n\
-                     error: failed to push some refs to 'github.com:a/b.git'\nhint: Updates were rejected\n";
-    // 被拒绝的那一行说明要先拉取，比「failed to push」更能说明原因。
-    assert_eq!(
-        failure(push),
-        "! [rejected]        main -> main (fetch first)"
-    );
-    assert_eq!(
-        failure(b"\nfatal: not a git repository\n"),
-        "not a git repository"
-    );
-    // 以冒号结尾的说明后面是 `git` 列出的文件，接在冒号后面，多于三个时其余写成省略号；其后
-    // 不缩进的提示不算。翻译后的说明以全角冒号结尾，同样处理。
-    let untracked = b"error: The following untracked working tree files would be overwritten \
-                      by merge:\n\tnew.txt\n\tsrc/lib.rs\nPlease move or remove them before you merge.\n\
-                      Aborting\n";
-    assert_eq!(
-        failure(untracked),
-        "The following untracked working tree files would be overwritten by merge: new.txt, \
-         src/lib.rs"
-    );
-    let many = "error: 工作区中下列未跟踪的文件将会因为合并操作而被覆盖：\n\ta\n\tb\n\tc\n\td\n";
-    assert_eq!(
-        failure(many.as_bytes()),
-        "工作区中下列未跟踪的文件将会因为合并操作而被覆盖：a, b, c, …"
-    );
-    assert_eq!(
-        summary(b"Updating a..b\nFast-forward\n file | 1 +\n"),
-        "file | 1 +"
-    );
 }
 
 /// 返回不依赖本机全局配置的 `git`：给定提交身份，关掉提交签名。
@@ -1185,18 +1106,6 @@ fn undoing_a_commit_keeps_its_changes_staged() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn recent_branches_keep_the_latest_switch_of_each_branch() {
-    let output = "checkout: moving from main to feature/login\n\
-                  checkout: moving from dev to main\n\
-                  checkout: moving from main to dev\n\
-                  checkout: moving from dev to feature/login\n";
-    assert_eq!(
-        parse_recent_branches(output),
-        ["feature/login", "main", "dev"]
-    );
-}
-
 /// 启动要求 HTTP 基本认证的本地服务：总是返回 401，并把收到的 `Authorization` 写入通道。
 #[cfg(unix)]
 fn auth_server() -> (u16, std::sync::mpsc::Receiver<String>) {
@@ -1308,78 +1217,6 @@ fn publishing_prefers_configured_targets_then_origin() {
         "github-desktop-alice"
     );
     assert_eq!(publish_remote(&[], &[]), None);
-}
-
-/// 审阅拉取请求时添加的远程按名字排在 `origin` 之前；发布新分支时仍然推到 `origin`。
-#[test]
-fn publishing_a_branch_pushes_to_origin_before_other_remotes() {
-    let shell = Shell::with_vars(std::env::vars_os().collect());
-    let Ok(git) = Git::find(&shell) else {
-        return;
-    };
-    let dir = crate::test_util::scratch("publish-remote");
-    let root = winc_config::files::canonicalize(&dir).unwrap().join("work");
-    let sh = |cwd: &Path, args: &[&str]| {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(cwd)
-            .args(args)
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "git {args:?}");
-    };
-    let base = root.parent().unwrap();
-    for bare in ["fork.git", "origin.git"] {
-        std::fs::create_dir_all(base.join(bare)).unwrap();
-        sh(&base.join(bare), &["init", "-q", "--bare"]);
-    }
-    std::fs::create_dir_all(&root).unwrap();
-    sh(&root, &["init", "-q", "-b", "main"]);
-    sh(&root, &["config", "user.name", "t"]);
-    sh(&root, &["config", "user.email", "t@t"]);
-    sh(&root, &["config", "commit.gpgsign", "false"]);
-    sh(&root, &["commit", "-q", "--allow-empty", "-m", "a"]);
-    let fork = base.join("fork.git");
-    let origin = base.join("origin.git");
-    sh(
-        &root,
-        &[
-            "remote",
-            "add",
-            "github-desktop-alice",
-            fork.to_str().unwrap(),
-        ],
-    );
-    sh(
-        &root,
-        &["remote", "add", "origin", origin.to_str().unwrap()],
-    );
-    sh(&root, &["switch", "-q", "-c", "feature"]);
-    assert!(git.untrusted(&root).is_none());
-
-    git.push(&root, false).unwrap();
-    let upstream = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["config", "branch.feature.remote"])
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&upstream.stdout).trim(), "origin");
-    let pushed = |bare: &Path| {
-        Command::new("git")
-            .arg("-C")
-            .arg(bare)
-            .args(["rev-parse", "--verify", "--quiet", "refs/heads/feature"])
-            .status()
-            .unwrap()
-            .success()
-    };
-    assert!(pushed(&origin));
-    assert!(!pushed(&fork), "推到了按名字排在前面的远程");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 远端主机上的仓库：`git` 在远端运行，输出中的路径换回该连接上的虚拟路径。

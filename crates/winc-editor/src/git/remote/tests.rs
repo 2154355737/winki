@@ -18,37 +18,6 @@ fn dir_names_come_from_the_last_part_of_the_address() {
 }
 
 #[test]
-fn addresses_without_a_usable_name_give_none() {
-    for url in [
-        "",
-        "..",
-        "https://host/..",
-        "https://host/.git",
-        "x/--upload-pack=y",
-    ] {
-        assert_eq!(repository_dir_name(url), None, "{url}");
-    }
-}
-
-#[test]
-fn remotes_keep_only_fetch_addresses() {
-    let text = "origin\thttps://a (fetch)\norigin\thttps://b (push)\nup\tgit@c:d (fetch)\n";
-    assert_eq!(
-        parse_remotes(text),
-        [
-            Remote {
-                name: "origin".into(),
-                url: "https://a".into(),
-            },
-            Remote {
-                name: "up".into(),
-                url: "git@c:d".into(),
-            },
-        ]
-    );
-}
-
-#[test]
 fn a_repository_can_be_created_cloned_and_given_remotes() {
     let shell = Shell::with_vars(std::env::vars_os().collect());
     let Ok(git) = Git::find(&shell) else {

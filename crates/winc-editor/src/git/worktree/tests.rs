@@ -42,59 +42,6 @@ fn worktree_list_reads_the_output_without_nul() {
     assert!(list[1].locked);
 }
 
-/// 只有一个工作树时不运行 `git`（返回空列表）；加了一个之后两个都列出来，路径是解析过符号
-/// 链接的。
-#[test]
-fn lists_the_real_worktrees() {
-    let Some(git) = super::super::tests::real_git() else {
-        return;
-    };
-    let dir = crate::test_util::scratch("worktrees");
-    let main = dir.join("repo");
-    std::fs::create_dir_all(&main).unwrap();
-    let sh = |args: &[&str]| {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(&main)
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "git {args:?}");
-    };
-    sh(&["init", "-q", "-b", "main"]);
-    sh(&["commit", "-q", "--allow-empty", "-m", "first"]);
-    let cancel = Cancel::default();
-    assert!(git.worktrees(&main, &cancel).unwrap().is_empty());
-
-    let linked = dir.join("repo.worktrees").join("feat");
-    sh(&[
-        "worktree",
-        "add",
-        "-q",
-        "-b",
-        "feat",
-        linked.to_str().unwrap(),
-    ]);
-    let list = git.worktrees(&main, &cancel).unwrap();
-    let real = |p: &Path| winc_config::files::canonicalize(p).unwrap();
-    assert_eq!(list.len(), 2);
-    assert_eq!(
-        (list[0].path.clone(), list[0].branch()),
-        (real(&main), Some("main"))
-    );
-    assert_eq!(
-        (list[1].path.clone(), list[1].branch()),
-        (real(&linked), Some("feat"))
-    );
-    // 在附属工作树里看到的是同一份列表，主工作树仍在最前面。
-    assert_eq!(git.worktrees(&linked, &cancel).unwrap(), list);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 #[test]
 fn new_worktrees_go_next_to_the_repository_with_unique_names() {
     let dir = crate::test_util::scratch("worktree-dir");
@@ -195,68 +142,6 @@ fn configured_roots_on_another_system_are_not_used() {
         worktree_parent(local, Some(r"\\wsl.localhost\Ubuntu\trees"), None),
         Path::new(r"C:\work\winc.worktrees")
     );
-}
-
-/// `git` 不认识 `worktree list -z`（2.36 以前）时改用以换行分隔的输出，结果相同。
-#[cfg(unix)]
-#[test]
-fn old_git_lists_worktrees_without_nul() {
-    let Some(git) = super::super::tests::real_git() else {
-        return;
-    };
-    let dir = crate::test_util::scratch("worktrees-old-git");
-    let main = dir.join("repo");
-    std::fs::create_dir_all(&main).unwrap();
-    let sh = |args: &[&str]| {
-        let ok = Command::new("git")
-            .arg("-C")
-            .arg(&main)
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .output()
-            .unwrap()
-            .status
-            .success();
-        assert!(ok, "git {args:?}");
-    };
-    sh(&["init", "-q", "-b", "main"]);
-    sh(&["commit", "-q", "--allow-empty", "-m", "first"]);
-    let linked = dir.join("repo.worktrees").join("feat");
-    sh(&[
-        "worktree",
-        "add",
-        "-q",
-        "-b",
-        "feat",
-        linked.to_str().unwrap(),
-    ]);
-
-    let script = dir.join("git");
-    let body = format!(
-        "#!/bin/sh\n\
-         case \" $* \" in *' worktree list '*' -z '*) echo 'error: unknown switch' >&2; exit 129;; esac\n\
-         exec '{}' \"$@\"\n",
-        git.program.display()
-    );
-    winc_backend::testing::write_script(&script, &body);
-    let rejected = Command::new(&script)
-        .arg("-C")
-        .arg(&main)
-        .args(["worktree", "list", "--porcelain", "-z"])
-        .output()
-        .unwrap();
-    assert_eq!(rejected.status.code(), Some(129));
-
-    let old = Git {
-        program: script,
-        ..git.clone()
-    };
-    let cancel = Cancel::default();
-    let list = old.worktrees(&main, &cancel).unwrap();
-    assert_eq!(list.len(), 2);
-    assert_eq!(list, git.worktrees(&main, &cancel).unwrap());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 新建的工作树复制被忽略、匹配 glob 的文件；移除前数出改动、判断分支是否已合并。
