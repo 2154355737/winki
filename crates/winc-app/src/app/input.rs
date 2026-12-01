@@ -31,12 +31,11 @@ pub(crate) struct Pointer {
     pub(in crate::app) last_click: Option<Click>,
     /// 上一次在顶栏空白处的按下，用于识别双击。
     pub(in crate::app) title_click: Option<Click>,
-    /// 这次按下是双击普通标签的第二下：按下时的前台窗格和标签。松开左键时取走，没有变成拖动、
+    /// 上一次鼠标按下所在的编辑器标签；与 `last_click` 一起识别同一个标签上的双击。
+    pub(in crate::app) pressed_tab: Option<DocumentId>,
+    /// 这次按下是拆分时双击标签的第二下：按下时的前台窗格和标签。松开左键时取走，没有变成拖动、
     /// 前台仍是这个窗格且标签仍在其中时切换是否展开前台窗格（见 `App::finish_press`）。
     pub(in crate::app) expand_tab: Option<(winc_editor::panes::PaneId, DocumentId)>,
-    /// 紧接在前的那一次左键按下，只在它没有按着多选修饰键、按在标签上时记录：双击标签要求两下
-    /// 按在同一个窗格的同一个标签上。每次左键按下时取走；标签拖动开始移动时清除。
-    pub(in crate::app) tab_press: Option<TabPress>,
     /// 鼠标按下时所在的标签关闭按钮（或中键按下的标签）；松开时仍在同一个标签上才关闭。
     pub(in crate::app) close_pressed: Option<DocumentId>,
     /// 鼠标按下时所在的窗口按钮；松开时仍在同一个按钮上才执行。
@@ -54,20 +53,6 @@ pub(crate) struct Pointer {
     pub(in crate::app) text_drag_doc: Option<(DocumentId, u64)>,
     /// 鼠标是否在窗口内：移进来时置位，离开窗口时清除。
     pub(in crate::app) cursor_inside: bool,
-}
-
-/// 一次没有按着多选修饰键、按在标签上的左键按下（见 [`Pointer::tab_press`]）。
-#[derive(Clone, Copy, Debug)]
-pub(in crate::app) struct TabPress {
-    /// 按下时的前台窗格。
-    pub pane: winc_editor::panes::PaneId,
-    /// 按下的标签。
-    pub doc: DocumentId,
-    /// 按下的时刻。
-    pub at: Instant,
-    /// 这次按下保持的布局结束时窗格的位置变了：下一下在原处按到的已不是同一处，双击按标签认。
-    /// 之后展开的窗格又变、窗格又移动时清除；只在仍展开前台窗格时使用。
-    pub moved: bool,
 }
 
 impl App {

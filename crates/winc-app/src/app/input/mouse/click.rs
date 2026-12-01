@@ -3,7 +3,6 @@
 use super::super::touch;
 use super::*;
 use crate::app::git::panel::PanelHit;
-use crate::app::input::TabPress;
 
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
@@ -13,12 +12,7 @@ impl App {
             self.pointer.expand_tab = None;
         }
         self.end_pane_hold_of(button);
-        // 上一次左键按下若按在标签上，它的记录只给这一次按下比较（见 `Pointer::tab_press`）。
-        let last_tab = if button == MouseButton::Left {
-            self.pointer.tab_press.take()
-        } else {
-            None
-        };
+        let pressed_tab = self.pointer.pressed_tab.take();
         let (x, y) = self.pointer.mouse;
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
         // 编辑会被拒绝。
@@ -350,34 +344,22 @@ impl App {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);
             }
             Target::Tab(index, false) => {
-                // 双击预览标签使其成为普通标签。编辑区已拆分时双击普通标签，松开时切换是否展开
-                // 前台窗格（见 `App::finish_press`）：两下都是按在同一个窗格的同一个标签上、没有
-                // 按着多选的修饰键（`press_tab` 这时不拖动）才算，按住拖动了则只是拖动标签。
-                // 展开前台窗格时，上一下松开时窗格的位置变了（按在压小的窗格上），位置已无从比较：
-                // 双击时限内同一个窗格的同一个标签上的这一下仍保留预览标签，但不切换展开。已退出
-                // 展开时照常按位置判断。
-                let double = self.click_count(x, y) == 2;
+                // 两次按下之间标签栏可能滚动、窗格可能展开，同一位置已是另一个标签：只有两次都按在
+                // 同一个标签上才算双击。双击预览标签使其成为普通标签；拆分时双击其他标签，松开时
+                // 切换是否展开前台窗格（见 `App::finish_press`），按着修饰键时用于多选，不切换。
+                let id = self.editor.documents.get(index).map(|d| d.id);
+                let double = self.click_count(x, y) == 2 && id.is_some() && pressed_tab == id;
                 let preview = self.preview_index() == Some(index);
-                let doc = self.editor.documents.get(index).map(|d| d.id);
-                let plain = !self.command_held() && !self.pointer.modifiers.shift_key();
-                let pane = self.editor.panes.focused;
-                let again = plain
-                    && doc.is_some()
-                    && last_tab.is_some_and(|t| (t.pane, Some(t.doc)) == (pane, doc));
-                let moved = again
-                    && self.editor.panes.expanded
-                    && last_tab.is_some_and(|t| t.moved && t.at.elapsed() < DOUBLE_CLICK);
-                self.pointer.tab_press = doc.filter(|_| plain).map(|doc| TabPress {
-                    pane,
-                    doc,
-                    at: Instant::now(),
-                    moved: false,
-                });
+                self.pointer.pressed_tab = id;
                 self.press_tab(index, (x, y));
-                if (double || moved) && preview {
+                if double && preview {
                     self.keep_tab(index);
-                } else if double && again && self.editor.panes.is_split() {
-                    self.pointer.expand_tab = doc.map(|doc| (pane, doc));
+                } else if double
+                    && self.editor.panes.is_split()
+                    && self.pointer.modifiers.is_empty()
+                {
+                    let pane = self.editor.panes.focused;
+                    self.pointer.expand_tab = id.map(|id| (pane, id));
                 }
             }
             Target::RulerChange(hunk) => self.go_to_change(hunk),

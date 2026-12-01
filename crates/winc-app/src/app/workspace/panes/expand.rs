@@ -26,13 +26,11 @@ pub(crate) fn min_extent(node: &Node, axis: Axis) -> f32 {
     }
 }
 
-/// 展开前台窗格 `front` 时，按 `axis` 拆成 `first`、`second` 两半、沿 `axis` 长 `size`、保存的
-/// 比例为 `share` 的拆分中前一半所占的比例：`front` 所在的一侧最大，另一侧为它的最小尺寸；`front`
-/// 不在这个拆分里时按 `share`，但两侧都不小于各自的最小尺寸。
+/// 返回展开前台窗格 `front` 时，沿 `axis` 长 `size`、保存比例为 `share` 的拆分中 `first` 所占的
+/// 比例：`front` 所在的一侧最大，另一侧为它的最小尺寸；`front` 不在其中时按 `share`，两侧不小于
+/// 各自的最小尺寸。
 ///
-/// `size` 放不下两侧的最小尺寸，或 `front` 不在这个拆分里且 `share` 已使两侧都不小于最小尺寸时为
-/// `None`，按保存的比例划分。前一半的最大长度向下取整，后一半不小于它的最小尺寸，分隔线落在
-/// 整像素上。
+/// 放不下两侧的最小尺寸或 `share` 无需调整时为 `None`；`first` 的长度取整，分隔线落在整像素上。
 pub(crate) fn expanded_share(
     axis: Axis,
     size: f32,
@@ -116,15 +114,10 @@ impl App {
 
     /// 结束一次按下保持的布局（松开，按下没有收到松开，或松开被系统菜单收走）。布局因此改变时，
     /// 在同一处再按，下面已是别的内容：这次按下不计入顶栏的双击（普通点击的连击记录在排版时已
-    /// 作废，见 `App::after_expanded_change`）；保持布局的是左键时，在这次按下的标签记录上记下
-    /// 布局变了（见 `Pointer::tab_press`），这一步在排版之后。
+    /// 作废，见 `App::after_expanded_change`）。
     pub(in crate::app) fn end_pane_hold_after_press(&mut self) {
-        let left = self.panes.hold.is_some_and(|(_, b)| b == MouseButton::Left);
         if self.end_pane_hold() {
             self.pointer.title_click = None;
-            if left && let Some(press) = &mut self.pointer.tab_press {
-                press.moved = true;
-            }
         }
     }
 
@@ -142,15 +135,10 @@ impl App {
     }
 
     /// 排版时展开的窗格变了（`changed`，含开启、关闭展开）且窗格的位置与排版前的 `before` 不同：
-    /// 在同一处再按，下面已是别的内容，普通点击的连击记录作废，按在标签上的上一次按下记下的
-    /// 「布局变了」也已过时（见 `TabPress::moved`）。窗格都没有动时什么也不做，双击照常识别。
+    /// 在同一处再按，下面已是别的内容，连击记录作废。窗格都没有动时双击照常识别。
     pub(super) fn after_expanded_change(&mut self, changed: bool, before: &[PaneRects]) {
-        if !changed || self.panes.rects == before {
-            return;
-        }
-        self.pointer.last_click = None;
-        if let Some(press) = &mut self.pointer.tab_press {
-            press.moved = false;
+        if changed && self.panes.rects != before {
+            self.pointer.last_click = None;
         }
     }
 
@@ -169,3 +157,6 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
