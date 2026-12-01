@@ -47,27 +47,6 @@ fn hover_log_row(app: &mut App, row: usize) {
 }
 
 #[test]
-fn a_new_log_shows_only_the_current_branch() {
-    let Some((mut app, root)) = git_app("git-log-current", false) else {
-        return;
-    };
-    history_repo(&root, 10);
-    app.git_refresh();
-    app.run_action(Action::GitShowLog);
-    paint(&mut app);
-    let log = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert_eq!(log.query.branches, ["main"]);
-    // 仅在 `dev` 上领先的提交不在列表中，最上方是 `main` 上最新的提交。
-    assert_eq!(log.commits[0].subject, "启动日志写到文件里");
-    assert!(
-        log.commits
-            .iter()
-            .all(|c| c.subject != "配置：加入调试开关")
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
 fn log_lists_commits_with_their_graph_and_opens_a_files_diff() {
     use crate::app::git::log::LogTarget;
     use crate::app::git::log::tests::LOG_TITLE;
@@ -1210,6 +1189,17 @@ fn an_open_log_follows_new_commits_and_moved_remote_branches() {
         let log = app.editor.active().unwrap().log.as_deref().unwrap();
         log.commits.first().cloned().unwrap()
     };
+
+    // 新打开的日志只显示当前分支：仅在 `dev` 上领先的提交不在列表中，最上方是 `main` 上最新的
+    // 提交。
+    let log = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(log.query.branches, ["main"]);
+    assert_eq!(first(&app).subject, "启动日志写到文件里");
+    assert!(
+        log.commits
+            .iter()
+            .all(|c| c.subject != "配置：加入调试开关")
+    );
 
     // 提交后无需手动刷新，新提交出现在最上方。
     git_in(&root, &["commit", "-q", "--allow-empty", "-m", "新的提交"]);

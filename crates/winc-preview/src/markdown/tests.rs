@@ -1133,3 +1133,11 @@ fn extra_blank_lines_become_empty_paragraphs() {
     let md = parse(text).with_blank_lines(text);
     assert_eq!(md.blocks.len(), 5);
 }
+
+/// 标题的锚点按 GitHub 的规则生成：小写，空格换成 `-`，去掉标点，保留下划线、连字符和中文。
+#[test]
+fn headings_get_github_anchors() {
+    assert_eq!(slug("Getting Started!"), "getting-started");
+    assert_eq!(slug("安装 winc"), "安装-winc");
+    assert_eq!(slug("a_b-c"), "a_b-c");
+}
