@@ -30,8 +30,6 @@ const REBASE_MESSAGE_H: f32 = 84.0;
 const REWORD_MESSAGE_H: f32 = 124.0;
 /// 交互式变基上移、下移按钮的边长（逻辑像素）。
 const REBASE_MOVE: f32 = 28.0;
-/// 按字加宽的按钮，文字两边的留白（逻辑像素），同提示框的按钮。
-pub const DIALOG_BUTTON_PAD: f32 = 14.0;
 
 /// 对话框里可以点的部件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

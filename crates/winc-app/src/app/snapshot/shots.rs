@@ -611,7 +611,7 @@ fn snapshot_connect_dialog() {
 
     use winc_backend::remote::Stage;
 
-    use crate::app::animation::{CONFIRM_RESIZE, Clock};
+    use crate::app::animation::{CONFIRM_MOTION, Clock};
 
     let stages = [
         ("idle", None),
@@ -643,7 +643,7 @@ fn snapshot_connect_dialog() {
         paint(&mut app);
         let dialog = app.overlays.form_dialog.as_mut().unwrap();
         let to = dialog.confirm_width.unwrap();
-        let clock = Clock::stopped(CONFIRM_RESIZE, Duration::from_millis(40));
+        let clock = Clock::stopped(CONFIRM_MOTION, Duration::from_millis(40));
         dialog.confirm_motion = Some((from, to, clock));
         shoot(&mut app, &format!("connect-dialog-{tag}-growing"));
     }

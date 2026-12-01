@@ -12,9 +12,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::git::form::{Direction, FormKind, FormPlan};
-use crate::layout::{
-    DIALOG_BUTTON_PAD, DialogLayout, DialogPart, QUESTION_LINE_H, REBASE_PILL_W, REBASE_ROW_H,
-};
+use crate::layout::{DialogLayout, DialogPart, QUESTION_LINE_H, REBASE_PILL_W, REBASE_ROW_H};
 
 /// 绘制对话框：遮罩，再绘制卡片（淡入途中按 [`draw_moving_card`] 整张叠上去）。
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
@@ -23,8 +21,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         .filter(|dialog| matches!(dialog.kind, FormKind::Connect))
         .map(|dialog| app.form_plan(dialog).confirm);
     if let Some(text) = confirm {
-        let w = frame.measure(Font::ui(app.fonts.ui), text) + 2.0 * DIALOG_BUTTON_PAD;
-        app.track_confirm_width(w.max(DIALOG_BUTTON_W).ceil());
+        let w = fitted_button_w(frame, app.fonts.ui, text);
+        app.track_confirm_width(w.ceil());
     }
     let layout = app.dialog_layout();
     let p = &*app.palette;

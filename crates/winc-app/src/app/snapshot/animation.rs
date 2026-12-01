@@ -489,3 +489,56 @@ fn selecting_with_a_shift_click_does_not_animate() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 连接对话框的主按钮按字定宽：换成更长的进度文字后加宽；过渡中布局按时钟取两者之间的宽度，
+/// 过渡结束后在绘制前清除。
+#[test]
+fn the_connect_button_widens_to_fit_the_progress_text() {
+    use winc_backend::remote::Stage;
+
+    use crate::app::animation::CONFIRM_MOTION;
+
+    let host = "user@example.com";
+    let mut app = blank_app(false);
+    app.open_connect_dialog(host, "", false);
+    paint(&mut app);
+    let idle = app.dialog_layout().confirm.w;
+    assert!(idle >= DIALOG_BUTTON_W);
+
+    // 没有窗口（测试环境）时不播放动画：换了字直接是新宽度。
+    app.pretend_connecting(host, Some(Stage::Uploading));
+    paint(&mut app);
+    let dialog = app.overlays.form_dialog.as_mut().unwrap();
+    let wide = dialog.confirm_width.unwrap();
+    assert!(dialog.confirm_motion.is_none());
+    assert!(wide > idle, "{wide} > {idle}");
+    assert_eq!(app.dialog_layout().confirm.w, wide);
+
+    let at = |ms| Clock::frozen(Duration::from_millis(ms), CONFIRM_MOTION);
+    let dialog = app.overlays.form_dialog.as_mut().unwrap();
+    dialog.confirm_motion = Some((idle, wide, at(40)));
+    let shown = app.dialog_layout().confirm.w;
+    assert!(idle < shown && shown < wide, "{idle} < {shown} < {wide}");
+    app.settle_animations();
+    assert!(
+        app.overlays
+            .form_dialog
+            .as_ref()
+            .unwrap()
+            .confirm_motion
+            .is_some()
+    );
+
+    let dialog = app.overlays.form_dialog.as_mut().unwrap();
+    dialog.confirm_motion = Some((idle, wide, at(1000)));
+    app.settle_animations();
+    assert!(
+        app.overlays
+            .form_dialog
+            .as_ref()
+            .unwrap()
+            .confirm_motion
+            .is_none()
+    );
+    assert_eq!(app.dialog_layout().confirm.w, wide);
+}

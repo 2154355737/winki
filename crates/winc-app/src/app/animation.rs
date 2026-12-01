@@ -81,7 +81,7 @@ pub(crate) const PDF_MOTION: Duration = TREE_ANIMATION;
 /// LaTeX 预览右上角编译状态随文字变宽、变窄的时长，取 [`TREE_ANIMATION`]。
 pub(crate) const LATEX_STATUS_MOTION: Duration = TREE_ANIMATION;
 /// 对话框主按钮随文字（例如连接的进度）变宽、变窄的时长，取 [`TREE_ANIMATION`]。
-pub(crate) const CONFIRM_RESIZE: Duration = TREE_ANIMATION;
+pub(crate) const CONFIRM_MOTION: Duration = TREE_ANIMATION;
 /// 设置浮层出现的时长（取自调参）：卡片面积远大于小浮窗，时长相应加长。
 pub(super) const DIALOG_IN: Duration = Duration::from_millis(220);
 /// 设置浮层消失的时长（取自调参），短于 [`DIALOG_IN`]。

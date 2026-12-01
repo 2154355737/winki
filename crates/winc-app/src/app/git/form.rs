@@ -17,7 +17,7 @@ use super::log::short;
 use super::question::QuestionView;
 use super::rebase::RebaseForm;
 use super::worktree::NameTarget;
-use crate::app::animation::{CONFIRM_RESIZE, Clock};
+use crate::app::animation::{CONFIRM_MOTION, Clock};
 use crate::app::editor::find::ref_name_field;
 use crate::app::{App, Focus, Hover, TextField, UserEvent};
 use crate::askpass::Prompt;
@@ -384,7 +384,7 @@ impl App {
         }
         let shown = (dialog.confirm_width).map(|_| confirm_shown(dialog));
         let motion = match shown {
-            Some(shown) => self.clock(CONFIRM_RESIZE).map(|c| (shown, target, c)),
+            Some(shown) => self.clock(CONFIRM_MOTION).map(|c| (shown, target, c)),
             None => None,
         };
         if let Some(dialog) = &mut self.overlays.form_dialog {
