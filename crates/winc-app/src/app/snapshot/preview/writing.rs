@@ -234,6 +234,7 @@ fn link_paths_are_suggested_while_typing() {
                 Hit::File(path, _) | Hit::Entry(path, ..) => path.clone(),
                 Hit::Heading(_, _, slug) => format!("#{slug}"),
                 Hit::Command(command) => format!("/{}", command.label()),
+                Hit::LanguageServer(row) => row.label.clone(),
             })
             .collect()
     };
@@ -386,8 +387,8 @@ fn hovering_links_and_footnotes_shows_where_they_go() {
     );
     paint(&mut app);
     let link = |app: &App, url: &str| {
-        let (rect, _) = (app.hits.markdown_links.iter())
-            .find(|(_, u)| u == url)
+        let (rect, ..) = (app.hits.markdown_links.iter())
+            .find(|(_, u, _)| u == url)
             .unwrap()
             .clone();
         rect
@@ -527,8 +528,8 @@ fn headings_fold_their_sections_in_the_preview() {
     app.on_mouse_move(area.x + area.w / 2.0, top + 4.0);
     paint(&mut app);
     shoot(&mut app, "md-fold");
-    let (arrow, _) = (app.hits.markdown_links.iter())
-        .find(|(_, url)| url.ends_with("fold:甲"))
+    let (arrow, ..) = (app.hits.markdown_links.iter())
+        .find(|(_, url, _)| url.ends_with("fold:甲"))
         .unwrap()
         .clone();
     super::click(&mut app, (arrow.x + arrow.w / 2.0, arrow.y + arrow.h / 2.0));
@@ -602,8 +603,8 @@ fn tall_diagrams_shrink_then_fold_until_expanded() {
     shoot(&mut app, "md-tall");
     let link = |app: &App| {
         (app.hits.markdown_links.iter())
-            .find(|(_, url)| url.starts_with(winc_typeset::DETAILS))
-            .map(|(rect, _)| *rect)
+            .find(|(_, url, _)| url.starts_with(winc_typeset::DETAILS))
+            .map(|(rect, ..)| *rect)
             .unwrap()
     };
     let rect = link(&app);
@@ -857,8 +858,8 @@ fn identical_tall_diagrams_expand_separately() {
     let folded = height(&app, 1);
     assert_eq!(height(&app, 2), folded);
     let link = (app.hits.markdown_links.iter())
-        .find(|(_, url)| url.starts_with(winc_typeset::DETAILS))
-        .map(|(rect, _)| *rect)
+        .find(|(_, url, _)| url.starts_with(winc_typeset::DETAILS))
+        .map(|(rect, ..)| *rect)
         .unwrap();
     super::click(&mut app, (link.x + link.w / 2.0, link.y + link.h / 2.0));
     settle(&mut app);
@@ -905,6 +906,34 @@ fn slash_lists_writing_commands() {
     assert!(
         app.preview.markdown.suggest.hits.is_empty() || app.preview.markdown.suggest.at.is_none()
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 输入 `/1`、`/2`、`/3` 直接筛出对应级别的标题；中文输入法的顿号和全角数字同样可用。
+#[test]
+fn slash_numbers_filter_headings_and_fullwidth_input_works() {
+    use crate::app::preview::markdown::slash::Slash;
+    use crate::app::preview::markdown::suggest::Hit;
+    use winit::keyboard::{Key, NamedKey};
+    let (mut app, dir) = source_doc("md-slash-numbers", "");
+    app.track_suggest();
+    let typed = |app: &mut App, text: &str| {
+        app.run(winc_editor::Command::Insert(text.into()));
+        app.track_suggest();
+    };
+    let first = |app: &App| app.preview.markdown.suggest.hits.first().cloned();
+    let enter = |app: &mut App| {
+        paint(app);
+        assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
+    };
+    typed(&mut app, "/1");
+    assert_eq!(first(&app), Some(Hit::Command(Slash::Heading(1))));
+    enter(&mut app);
+    assert_eq!(marked(&app), "# |");
+    typed(&mut app, "\n\n、２");
+    assert_eq!(first(&app), Some(Hit::Command(Slash::Heading(2))));
+    enter(&mut app);
+    assert_eq!(marked(&app), "# \n\n## |");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

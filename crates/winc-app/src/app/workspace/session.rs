@@ -148,8 +148,8 @@ impl App {
 
     /// 打开目录 `path`。
     ///
-    /// 已经打开了其他目录时先替换：记录当前目录的现场，关闭该目录的标签（有未保存修改的先询问）
-    /// 和终端（有程序在运行的先确认），再打开新目录。`path` 就是当前目录时只显示文件树；已在
+    /// 已经打开了其他目录时先记录其现场，备份或询问未保存的修改，再关闭原目录的标签和终端。
+    /// 终端有程序在运行时先确认。`path` 就是当前目录时只显示文件树；已在
     /// 另一个 winc 窗口里打开时切到该窗口。
     ///
     /// `path` 为项目文件时打开项目；其第一个目录已在当前窗口打开时就地载入项目。
@@ -173,7 +173,6 @@ impl App {
             }
             // 终端随原目录一起关掉（标签记入原目录的现场），有程序在运行时先确认。
             Some(_) => {
-                self.remember_session();
                 let request = CloseRequest::Switch(target);
                 if !self.confirm_terminal_quit(request.clone()) {
                     self.request_close(request);
@@ -682,6 +681,23 @@ impl App {
             .request(crate::winc::Request::NewWindow(folder));
     }
 
+    /// 在新窗口中打开文件树中的目录或文件，目录与项目文件按工作区打开，普通文件在新窗口打开该文件。
+    pub(in crate::app) fn open_tree_entry_in_new_window(&mut self, path: &Path) {
+        let is_dir = self
+            .editor
+            .workspace
+            .as_ref()
+            .and_then(|ws| ws.row_of(path).map(|i| ws.rows()[i].kind == EntryKind::Dir))
+            .unwrap_or_else(|| winc_backend::fs::is_dir(path));
+        if is_dir || super::project::is_project(path) {
+            self.new_window(Some(path.to_path_buf()));
+        } else {
+            self.link
+                .shared
+                .request(crate::winc::Request::NewWindowFile(path.to_path_buf()));
+        }
+    }
+
     /// 在新窗口中打开最近列表中的第 `index` 个目录（项目菜单里按住 `⌥`、开始页上按住 `⌥` 单击）。
     pub(in crate::app) fn open_recent_in_new_window(&mut self, index: usize) {
         let Some(folder) = self.state.recent.get(index).cloned() else {
@@ -729,6 +745,7 @@ impl App {
                     Module::Git => Setting::GitModule,
                     Module::Terminal => Setting::TerminalModule,
                     Module::Remote => Setting::RemoteModule,
+                    Module::Lsp => Setting::LspModule,
                 });
             }
             StartAction::Recent(index) => {

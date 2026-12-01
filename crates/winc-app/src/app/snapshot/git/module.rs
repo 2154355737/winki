@@ -744,7 +744,12 @@ fn the_project_leads_the_second_row_and_git_context_sits_below_it() {
     let parts = app.commit_parts();
     assert_eq!(
         parts.tools.map(|(_, t)| t),
-        [CommitTarget::Log, CommitTarget::Refresh, CommitTarget::More]
+        [
+            CommitTarget::Log,
+            CommitTarget::Refresh,
+            CommitTarget::CollapseAll,
+            CommitTarget::More,
+        ]
     );
     assert!(parts.tools[0].0.x >= project.right());
 

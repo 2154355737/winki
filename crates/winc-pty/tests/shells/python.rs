@@ -37,6 +37,7 @@ fn start(shell: &str, t: &Temp, root: &Path, extra: &[(&str, &str)]) -> Option<S
     Some(Shell {
         client,
         blocks: Vec::new(),
+        opens: Vec::new(),
     })
 }
 
