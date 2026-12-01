@@ -56,6 +56,11 @@ fn clicking_table_cells_once_keeps_the_page_still() {
         (b.0 + 8.0, c.1 + row + 4.0),
         "| a | b |\n|---|---|\n| c |  |\n|  | | |",
     );
+    // 点击非空单元格中的空白处：光标仍在该单元格。
+    click(
+        (a.0 - 6.0, a.1 + 4.0),
+        "| |a | b |\n|---|---|\n| c |  |\n|  |  |",
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

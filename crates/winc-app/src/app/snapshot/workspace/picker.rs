@@ -100,49 +100,6 @@ fn rewalking_keeps_a_selected_history_only_file() {
 }
 
 #[test]
-fn picker_lists_matches_and_opens_the_selected_file() {
-    let dir = search_folder("picker");
-    let mut app = app_with(&dir, false);
-
-    // `⌘P`：面板打开、焦点在输入框，列表中是该目录的文件。
-    app.open_picker();
-    assert!(app.overlays.picker.open);
-    assert_eq!(app.focus, Focus::Picker);
-    assert!(
-        app.overlays.picker.hits.len() >= 3,
-        "{:?}",
-        app.overlays.picker.hits
-    );
-
-    // 输入 `cfg`，按文件名模糊匹配，`config.rs` 排在第一位。
-    app.overlays.picker.input.set_text("cfg");
-    app.picker_refresh();
-    assert!(!app.overlays.picker.hits.is_empty());
-    let first = app
-        .overlays
-        .picker
-        .index
-        .file(app.overlays.picker.hits[0])
-        .unwrap()
-        .path
-        .to_owned();
-    assert!(first.ends_with("config.rs"), "{first}");
-
-    // ↩ 打开选中的文件。
-    app.picker_accept();
-    assert!(!app.overlays.picker.open);
-    assert_eq!(app.focus, Focus::Editor);
-    assert!(
-        app.editor
-            .active()
-            .and_then(|d| d.path.as_ref())
-            .is_some_and(|p| p.ends_with("config.rs"))
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn picker_lists_recent_files_first_and_jumps_to_a_line() {
     let dir = search_folder("picker-recent");
     let mut app = app_with(&dir, false);
@@ -179,8 +136,13 @@ fn picker_lists_recent_files_first_and_jumps_to_a_line() {
     app.picker_accept();
     assert_eq!(app.editor.active().unwrap().name(), "Cargo.toml");
 
-    // 查询非空时按匹配度排序，不显示「最近打开」分组。
+    // 查询非空时按文件名模糊匹配和匹配度排序，不显示「最近打开」分组：`cfg` 排在第一的是
+    // `config.rs`。打开时焦点在输入框，回车后回到编辑区。
     app.open_picker();
+    assert_eq!(app.focus, Focus::Picker);
+    app.overlays.picker.input.set_text("cfg");
+    app.picker_refresh();
+    assert!(path(&app, 0).ends_with("config.rs"), "{}", path(&app, 0));
     app.overlays.picker.input.set_text("main");
     app.picker_refresh();
     assert_eq!(app.overlays.picker.recent, 0);
@@ -191,6 +153,7 @@ fn picker_lists_recent_files_first_and_jumps_to_a_line() {
     assert_eq!(app.overlays.picker.goto.as_deref(), Some("2:5"));
     assert_eq!(path(&app, 0), "src/main.rs");
     app.picker_accept();
+    assert_eq!(app.focus, Focus::Editor);
     let doc = app.editor.active().unwrap();
     assert_eq!(doc.name(), "main.rs");
     assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (1, 4));

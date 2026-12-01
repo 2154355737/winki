@@ -681,6 +681,23 @@ impl App {
             .request(crate::winc::Request::NewWindow(folder));
     }
 
+    /// 在新窗口中打开文件树中的目录或文件，目录与项目文件按工作区打开，普通文件在新窗口打开该文件。
+    pub(in crate::app) fn open_tree_entry_in_new_window(&mut self, path: &Path) {
+        let is_dir = self
+            .editor
+            .workspace
+            .as_ref()
+            .and_then(|ws| ws.row_of(path).map(|i| ws.rows()[i].kind == EntryKind::Dir))
+            .unwrap_or_else(|| winc_backend::fs::is_dir(path));
+        if is_dir || super::project::is_project(path) {
+            self.new_window(Some(path.to_path_buf()));
+        } else {
+            self.link
+                .shared
+                .request(crate::winc::Request::NewWindowFile(path.to_path_buf()));
+        }
+    }
+
     /// 在新窗口中打开最近列表中的第 `index` 个目录（项目菜单里按住 `⌥`、开始页上按住 `⌥` 单击）。
     pub(in crate::app) fn open_recent_in_new_window(&mut self, index: usize) {
         let Some(folder) = self.state.recent.get(index).cloned() else {

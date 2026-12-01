@@ -90,6 +90,8 @@ impl WindowProxy {
 pub enum Request {
     /// 新建一个窗口；带目录时在里面打开它，目录已经开在某个窗口里时切到那个窗口。
     NewWindow(Option<PathBuf>),
+    /// 新建一个窗口并在其中打开指定文件。
+    NewWindowFile(PathBuf),
     /// 启动时为上次开着的目录新建窗口：用该目录记下的大小和位置，不相对当前窗口错开。
     RestoreWindow(PathBuf),
     /// 把这个窗口切到前台（它开着要打开的目录）。
@@ -834,6 +836,13 @@ impl Winc {
                     Request::NewWindow(folder) => {
                         self.new_window(event_loop, folder, None, true);
                     }
+                    Request::NewWindowFile(file) => {
+                        if let Some(key) = self.new_window(event_loop, None, None, true)
+                            && let Some(app) = self.by_key(key)
+                        {
+                            app.open_path(&file);
+                        }
+                    }
                     Request::RestoreWindow(folder) => {
                         self.new_window(event_loop, Some(folder), None, false);
                     }
@@ -1039,7 +1048,7 @@ impl Winc {
         folder: Option<PathBuf>,
         token: Option<String>,
         cascade: bool,
-    ) {
+    ) -> Option<WindowKey> {
         let folder = folder.map(|f| winc_editor::given_path(&f));
         if let Some(key) = folder
             .as_ref()
@@ -1049,13 +1058,13 @@ impl Winc {
                 app.set_activation(token);
                 app.raise();
             }
-            return;
+            return Some(key);
         }
         let Some(template) = self.template.clone() else {
             if let Some(app) = self.active_key().and_then(|key| self.by_key(key)) {
                 app.flash(winc_i18n::t!("cmd-one-off-no-new-window"));
             }
-            return;
+            return None;
         };
         // 当前窗口处于全屏时，新窗口同样进入全屏。
         let fullscreen = (self.windows.iter())
@@ -1081,7 +1090,7 @@ impl Winc {
             }
             self.activate(key);
             self.refresh_shared();
-            return;
+            return Some(key);
         }
 
         // 配置用当前窗口的（和配置文件一样，各窗口之间已同步），最近列表重新读。
@@ -1097,7 +1106,7 @@ impl Winc {
             Ok(fonts) => fonts,
             Err(e) => {
                 eprintln!("winc: 无法初始化渲染：{e}");
-                return;
+                return None;
             }
         };
         let mut editor = Editor::default();
@@ -1125,9 +1134,7 @@ impl Winc {
         app.opening.fullscreen = fullscreen;
         self.add(key, app);
         self.activate(key);
-        let Some(app) = self.by_key(key) else {
-            return;
-        };
+        let app = self.by_key(key)?;
         match &folder {
             Some(folder) => app.open_folder_now(folder),
             None => app.start_with_new_file(),
@@ -1135,6 +1142,7 @@ impl Winc {
         app.set_activation(token);
         app.resumed(event_loop);
         self.refresh_shared();
+        Some(key)
     }
 
     /// 退出时记下其他窗口开着的目录（`State::others`），下次启动时各开一个窗口；当前窗口的是

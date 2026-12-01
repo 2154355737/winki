@@ -907,7 +907,7 @@ fn enter_in_markdown_source_continues_quotes_and_lists() {
 /// 代码块中的文字不改。
 #[test]
 fn ordered_lists_are_renumbered_after_lines_change() {
-    let dir = sample_folder("md-renumber");
+    let dir = sample_folder("md-renumber-lines");
     let path = dir.join("LIST.md");
     let list = "1. 甲\n2. 乙\n3. 丙\n4. 丁\n\n```\n1. 代码\n3. 代码\n```\n";
     std::fs::write(&path, list).unwrap();

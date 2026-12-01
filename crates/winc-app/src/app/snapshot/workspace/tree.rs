@@ -285,8 +285,7 @@ fn double_clicking_below_the_tree_creates_a_file_in_the_root() {
 
     // 双击：在根目录插入一行输入名称的输入行，并滚动到该行。
     app.pointer.last_click = None;
-    click(&mut app, blank);
-    click(&mut app, blank);
+    double_click(&mut app, blank);
     let input = app.panels.name_input.as_ref().unwrap();
     let root = app.editor.workspace.as_ref().unwrap().root.clone();
     assert_eq!((&input.dir, input.index, input.depth), (&root, 0, 0));
@@ -310,8 +309,7 @@ fn double_clicking_below_the_tree_creates_a_file_in_the_root() {
     app.panels.tree.scroll = 0.0;
     paint(&mut app);
     let row = (row.0, app.tree_row_top(src) + 5.0);
-    click(&mut app, row);
-    click(&mut app, row);
+    double_click(&mut app, row);
     assert!(app.panels.name_input.is_none());
 
     std::fs::remove_dir_all(&dir).unwrap();
@@ -356,8 +354,7 @@ fn the_splitter_resets_on_double_click_and_snaps_the_sidebar_closed() {
 
     // 双击分隔条恢复默认宽度。
     let x = grab(&app);
-    click(&mut app, (x, y));
-    click(&mut app, (x, y));
+    double_click(&mut app, (x, y));
     assert_eq!(app.panels.sidebar.width, DEFAULT_PANEL_WIDTH);
     paint(&mut app);
 
@@ -392,16 +389,15 @@ fn an_empty_folder_says_so() {
     let mut app = app_with(&dir, false);
     paint(&mut app);
     assert!(app.editor.workspace.as_ref().unwrap().rows().is_empty());
-    shoot(&mut app, "tree-empty");
+    shoot_if_asked(&mut app, "tree-empty");
 
     // 双击空白处在根目录新建文件，并显示输入名称的一行。
     let tree = app.layout.tree;
     let at = (tree.x + tree.w / 2.0, tree.y + 100.0);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert!(app.panels.name_input.is_some());
     paint(&mut app);
-    shoot(&mut app, "tree-empty-creating");
+    shoot_if_asked(&mut app, "tree-empty-creating");
 
     std::fs::remove_dir_all(&dir).unwrap();
 }

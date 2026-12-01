@@ -67,7 +67,7 @@ fn a_branch_can_be_renamed_including_the_current_one() {
     // 输入文字的输入条比跳转到行的宽，长分支名写得下。
     let editor = app.layout.editor;
     assert_eq!(app.prompt_bar().w, 480.0_f32.min(editor.w - 40.0));
-    shoot(&mut app, "git-rename-branch");
+    shoot_if_asked(&mut app, "git-rename-branch");
     assert_eq!(
         app.bars.goto_input.as_ref().unwrap().selected_text(),
         branch.name
@@ -249,7 +249,7 @@ fn a_branch_on_a_commit_merges_from_the_commit_menu() {
     let row = app.log_parts().list;
     app.open_context_menu(MenuTarget::LogCommit(oid), (row.x + 200.0, row.y + 40.0));
     paint(&mut app);
-    shoot(&mut app, "git-log-commit-branch-menu");
+    shoot_if_asked(&mut app, "git-log-commit-branch-menu");
     let dev = (app.git.branches.iter())
         .position(|b| !b.remote && b.name == "dev")
         .unwrap();
