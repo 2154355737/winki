@@ -1144,6 +1144,12 @@ impl Git {
     pub fn publish_target(&self, root: &Path) -> Result<String, String> {
         let remotes = self.remotes(root, &Cancel::default())?;
         let usable: Vec<&String> = remotes.iter().filter(|r| !r.starts_with('-')).collect();
+        if usable.is_empty() {
+            return Err(winc_i18n::t!("git-push-no-remote").to_owned());
+        }
+        if let [only] = usable.as_slice() {
+            return Ok((*only).clone());
+        }
         let preferred = self.preferred_remote(root);
         publish_remote(&usable, &preferred)
             .cloned()
