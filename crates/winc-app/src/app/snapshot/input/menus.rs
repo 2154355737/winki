@@ -346,6 +346,47 @@ fn tab_context_menu_closes_others_right_and_saved() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 「用默认应用打开」对本机的文件、目录、根目录和已保存的标签可用；未命名的标签灰显。WSL
+/// 发行版中的文件由本机的默认应用打开，同样可用。
+#[test]
+fn default_app_menu_is_available_for_local_files_and_folders() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+
+    let dir = sample_folder("ctx-default-app");
+    let file = dir.join("short.rs");
+    let mut app = app_with(&file, false);
+    let saved = app.editor.active().unwrap().id;
+    let offered = |app: &mut App, target| {
+        app.open_context_menu(target, (20.0, 20.0));
+        let commands = menu_commands(app);
+        app.overlays.context_menu = None;
+        (commands.iter()).find_map(|&(command, enabled)| {
+            (command == MenuCommand::OpenWithDefaultApp).then_some(enabled)
+        })
+    };
+    assert_eq!(
+        offered(&mut app, MenuTarget::Tree(Some(file.clone()))),
+        Some(true)
+    );
+    assert_eq!(
+        offered(&mut app, MenuTarget::Tree(Some(dir.join("src")))),
+        Some(true)
+    );
+    assert_eq!(offered(&mut app, MenuTarget::Tree(None)), Some(true));
+    assert_eq!(offered(&mut app, MenuTarget::Tab(saved)), Some(true));
+    if cfg!(windows) {
+        let wsl = PathBuf::from(r"\\wsl.localhost\Ubuntu\workspace\notes.txt");
+        assert_eq!(offered(&mut app, MenuTarget::Tree(Some(wsl))), Some(true));
+    }
+    app.new_file();
+    let untitled = app.editor.active().unwrap().id;
+    assert_eq!(offered(&mut app, MenuTarget::Tab(untitled)), Some(false));
+
+    app.open_with_default_app(&file);
+    assert!(app.notices.is_empty(), "{:?}", app.notices.text());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn bookmark_commands_are_available_in_the_editor_menu() {
     let dir = sample_folder("bookmark-menu");

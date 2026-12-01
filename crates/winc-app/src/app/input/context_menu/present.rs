@@ -998,21 +998,13 @@ impl App {
             | MenuTarget::Repository(path) => Some(path.as_path()),
             _ => None,
         };
-        let mut entries = match place {
+        let entries = match place {
             Some(path) if winc_backend::is_remote(path) => {
                 let mounted = self.local_folder(path).is_some();
                 without_local_only(entries, self.terminal_enabled(), mounted)
             }
             _ => entries,
         };
-        if matches!(&target, MenuTarget::Tree(Some(_)) | MenuTarget::Tab(_))
-            && place.is_some_and(crate::system::can_open_with_default_app)
-            && let Some(at) = entries
-                .iter()
-                .position(|entry| matches!(entry, MenuEntry::Item(MenuCommand::Reveal, _)))
-        {
-            entries.insert(at, MenuEntry::Item(MenuCommand::OpenWithDefaultApp, true));
-        }
 
         // 菜单上显示的快捷键按菜单弹出的位置取：文件树中取文件树的键位，编辑区中取编辑区的键位，
         // 编辑 Markdown 时取 Markdown 的键位（「粘贴为纯文本」只在这里有键）。

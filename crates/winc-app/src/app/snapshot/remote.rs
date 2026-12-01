@@ -1197,6 +1197,7 @@ fn local_only_actions_are_not_offered_on_a_remote_host() {
         app.config.terminal_enabled = Some(terminal);
         let tree = listed(&mut app, MenuTarget::Tree(Some(file.clone())));
         assert!(!tree.contains(&MenuCommand::Reveal), "{tree:?}");
+        assert!(!tree.contains(&MenuCommand::OpenWithDefaultApp), "{tree:?}");
         assert_eq!(tree.contains(&MenuCommand::OpenInTerminal), terminal);
         assert!(tree.contains(&MenuCommand::CopyPath) && tree.contains(&MenuCommand::NewFile));
         let blank = listed(&mut app, MenuTarget::Tree(None));
@@ -1222,18 +1223,30 @@ fn local_only_actions_are_not_offered_on_a_remote_host() {
         notice.as_deref(),
         Some(winc_i18n::t!("workspace-remote-reveal-unmapped"))
     );
+    app.open_with_default_app(&file);
+    let notice = app.notices.take_text();
+    assert_eq!(
+        notice.as_deref(),
+        Some(winc_i18n::t!("workspace-remote-local-only"))
+    );
 
-    // 远端的目录挂载在本机（`remote.localFolders`，这里用同一个目录代替挂载点）：「在文件管理器
-    // 中显示」重新列出，作用于本机上的那一份，不再提示；挂载点之外的文件仍不列出。
+    // 远端的目录挂载在本机（`remote.localFolders`，这里用同一个目录代替挂载点）：「用默认应用
+    // 打开」「在文件管理器中显示」重新列出，作用于本机上的那一份，不再提示；挂载点之外仍不列出。
     let mount = format!("app-remote-local-only:{}/src", dir.display());
     let local = dir.join("src").display().to_string();
     app.config.remote_local_folders.insert(mount, local);
     assert_eq!(app.local_folder(&file), Some(dir.join("src/main.rs")));
     let tree = listed(&mut app, MenuTarget::Tree(Some(file.clone())));
     assert!(tree.contains(&MenuCommand::Reveal), "{tree:?}");
+    assert!(tree.contains(&MenuCommand::OpenWithDefaultApp), "{tree:?}");
     let outside = listed(&mut app, MenuTarget::Tree(Some(root.join("page.html"))));
     assert!(!outside.contains(&MenuCommand::Reveal), "{outside:?}");
+    assert!(
+        !outside.contains(&MenuCommand::OpenWithDefaultApp),
+        "{outside:?}"
+    );
     app.reveal_in_file_manager(&file);
+    app.open_with_default_app(&file);
     assert!(app.notices.is_empty(), "{:?}", app.notices.text());
     app.config.remote_local_folders.clear();
     app.open_in_terminal(Some(&file));

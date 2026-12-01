@@ -658,12 +658,8 @@ impl App {
             }
             MenuCommand::AddFolder => self.ask_add_folder(),
             MenuCommand::RemoveFolder => self.remove_folder(&target),
+            MenuCommand::OpenWithDefaultApp => self.open_with_default_app(&target),
             MenuCommand::Reveal => self.reveal_in_file_manager(&target),
-            MenuCommand::OpenWithDefaultApp
-                if crate::system::can_open_with_default_app(&target) =>
-            {
-                self.open_with_default_app(&target);
-            }
             MenuCommand::OpenInNewWindow => {
                 if let Some(path) = path {
                     self.open_tree_entry_in_new_window(&path);
@@ -870,11 +866,6 @@ impl App {
                     self.run_script(&path);
                 }
             }
-            MenuCommand::OpenWithDefaultApp => {
-                if let Some(path) = path.filter(|p| crate::system::can_open_with_default_app(p)) {
-                    self.open_with_default_app(&path);
-                }
-            }
             MenuCommand::CloseOthers => {
                 let ids = docs.iter().filter(|d| d.id != id).map(|d| d.id).collect();
                 self.close_tabs(ids);
@@ -907,6 +898,11 @@ impl App {
             MenuCommand::CopyFileName => {
                 if let Some(path) = path {
                     self.copy_file_names(&[path]);
+                }
+            }
+            MenuCommand::OpenWithDefaultApp => {
+                if let Some(path) = path {
+                    self.open_with_default_app(&path);
                 }
             }
             MenuCommand::Reveal => {
