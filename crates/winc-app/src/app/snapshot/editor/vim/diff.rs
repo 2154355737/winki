@@ -185,20 +185,35 @@ fn the_editable_side_shows_the_modal_caret_and_saves_its_document() {
     app.editor.show_diff_in(None, "vim.txt (worktree)", diff);
     app.focus = Focus::Editor;
     paint(&mut app);
+    // 按键作用于可编辑一侧对应的文档，差异随之更新。
+    let source = |app: &App| {
+        (app.editor.documents.iter())
+            .find(|doc| doc.path.as_deref() == Some(path.as_path()))
+            .and_then(|doc| doc.text_range(0, doc.text().end_pos()))
+    };
+    assert_eq!(app.vim_mode(), Some(Mode::Normal));
+    keys(&mut app, "ggjdd");
+    assert_eq!(source(&app).as_deref(), Some("one\nthree\n"));
+    assert!(app.editor.active().unwrap().diff.is_some());
+    keys(&mut app, "u");
+    assert_eq!(source(&app).as_deref(), Some("one\ntwo\nthree\n"));
     keys(&mut app, "ggj");
     assert_eq!(caret(&app), Some((RIGHT, 4, CaretShape::Block)));
-    // 插入模式用竖线光标。
+    // 插入模式用竖线光标，重绘之后仍是插入模式。
     keys(&mut app, "cw");
     assert!(app.diff_edit_text("TWO"));
     assert_eq!(caret(&app), None);
+    paint(&mut app);
+    assert_eq!(app.vim_mode(), Some(Mode::Insert));
     keys(&mut app, "<Esc>");
     assert_eq!(caret(&app), Some((RIGHT, 6, CaretShape::Block)));
     // `:w` 保存的是可编辑一侧对应的文档。
     ex(&mut app, "w");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\nTWO\nthree\n");
 
-    // 光标移到只读的左侧：修改被拒绝，提示来自该侧。
+    // 离开可编辑的一侧之后不再处理；光标移到只读的左侧：修改被拒绝，提示来自该侧。
     view(&mut app).editing = false;
+    assert_eq!(app.vim_mode(), None);
     point(&mut app, LEFT, (0, 0));
     keys(&mut app, "x");
     assert_eq!(app.status.message.as_deref(), Some("差异的此侧为只读"));

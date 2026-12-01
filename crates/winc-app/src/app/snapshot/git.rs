@@ -37,18 +37,6 @@ mod rewrite;
 mod trust;
 mod worktree;
 
-/// 在 `at` 处双击：第二次按下紧接着第一次，与两次之间过了多久无关。
-///
-/// 第一次单击可能在当前线程上运行 `git`（测试中后台任务就地执行），负载高时耗时超过连击的
-/// 间隔，第二次按下会被当作单击。
-fn double_click(app: &mut App, at: (f32, f32)) {
-    click(app, at);
-    if let Some(last) = &mut app.pointer.last_click {
-        last.at = std::time::Instant::now();
-    }
-    click(app, at);
-}
-
 /// 机器上没有可用的 git 时跳过该测试并返回 `true`。
 ///
 /// 设置了 `CI` 环境变量时不允许跳过：没装 git 的环境里，Git 的测试会全部静默通过。
@@ -94,13 +82,13 @@ fn make_repo_inner(dir: &Path) -> bool {
     if !git(&["init", "-q", "-b", "main"]) || !git(&["add", "."]) {
         return false;
     }
-    // 仓库自己的配置：winc 提交时不依赖本机的全局身份和签名设置。
-    for (key, value) in [
-        ("user.name", "t"),
-        ("user.email", "t@t"),
-        ("commit.gpgsign", "false"),
-    ] {
-        git(&["config", key, value]);
+    // 仓库自己的配置：winc 提交时不依赖本机的全局身份和签名设置。直接写入配置文件，每个仓库
+    // 少启动三次 git 进程。
+    let config = dir.join(".git/config");
+    let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+    text.push_str("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
+    if std::fs::write(&config, text).is_err() {
+        return false;
     }
     if !git(&["commit", "-q", "-m", "first"]) {
         return false;
@@ -136,6 +124,23 @@ fn choose_in_branch_menu(app: &mut App, command: crate::app::MenuCommand) {
     };
     app.open_context_menu(target, (0.0, 0.0));
     app.run_menu_command(command);
+}
+
+/// 轮询 Git 的后台结果（状态、提交、分支操作），直到 `done` 成立；超过 10 秒时 panic。
+///
+/// 这些结果在后台线程上完成，机器繁忙时晚于测试的下一步。
+fn git_wait(app: &mut App, done: impl Fn(&App) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done(app) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "等待 Git 的后台结果超时"
+        );
+        app.poll_git();
+        app.poll_commit();
+        app.poll_branch_ops();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 /// 按窗口内提示框的第 `button` 个按钮：第一个是默认按钮，最后一个是「取消」。

@@ -103,6 +103,34 @@ fn the_exclude_field_toggles_searching_ignored_files() {
 }
 
 #[test]
+fn global_regex_replace_all_uses_the_same_groups_as_the_preview() {
+    let dir = search_folder("global-regex-replace");
+    let open = dir.join("open.txt");
+    let closed = dir.join("closed.txt");
+    std::fs::write(&open, "Hello World\n").unwrap();
+    std::fs::write(&closed, "Hello World\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.open_path(&open);
+    app.open_global_search(true);
+    app.panels.global.regex = true;
+    app.panels.global.query.set_text(r"(Hello)\s+(World)");
+    app.panels.global.replace.set_text(r"\2 \1");
+    app.run_global_search();
+    finish_search(&mut app);
+    assert_eq!(app.panels.global.engine.total(), 2);
+    let preview = app.panels.global.preview().unwrap();
+    assert_eq!(preview.apply("Hello World", 0..11), "World Hello");
+
+    app.ask_replace_all();
+    finish_search(&mut app);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.name(), "open.txt");
+    assert_eq!(doc.text().substring(0, 100), "World Hello\n");
+    assert_eq!(std::fs::read_to_string(&closed).unwrap(), "World Hello\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn global_search_finds_opens_and_replaces() {
     let dir = search_folder("global");
     let mut app = app_with(&dir, false);
@@ -998,7 +1026,7 @@ fn replace_and_filter_rows_slide_open() {
     assert!(!app.panels.global.rows_moving());
     // 最下面的输入框获得焦点时外圈完整显示，露出范围不裁掉外圈的底边。
     app.focus = Focus::GlobalExclude;
-    shoot(&mut app, "search-rows-open");
+    shoot_if_asked(&mut app, "search-rows-open");
     assert_eq!(
         open.replace_band.h,
         open.replace.bottom() - closed.query.bottom()
@@ -1022,7 +1050,7 @@ fn replace_and_filter_rows_slide_open() {
     assert_eq!(parts.exclude.bottom(), parts.details_band.bottom());
     assert!(parts.results.y > closed.results.y && parts.results.y < open.results.y);
     assert!(app.animating());
-    shoot(&mut app, "search-rows-sliding");
+    shoot_if_asked(&mut app, "search-rows-sliding");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1067,7 +1095,7 @@ fn folding_a_result_file_slides_its_matches() {
     let hidden = motion.hidden();
     assert!(hidden > 0.0 && hidden < count as f32 * TREE_ROW);
     assert!(motion.turned() > 0.0 && motion.turned() < 1.0);
-    shoot(&mut app, "search-result-folding");
+    shoot_if_asked(&mut app, "search-result-folding");
 
     // 结果行重新生成后，不再绘制旧的动画。
     app.panels.global.rebuild_rows();

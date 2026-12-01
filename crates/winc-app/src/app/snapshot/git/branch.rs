@@ -1051,7 +1051,7 @@ fn folding_animates_the_rows_and_the_height() {
     assert!(app.animating());
     paint(&mut app);
     assert!(app.layout.picker.h > closed && app.layout.picker.h < opened);
-    shoot(&mut app, "branch-picker-fold");
+    shoot_if_asked(&mut app, "branch-picker-fold");
 
     // 再按一次鼠标：动画取消，直接到位。
     let inside = app.layout.picker;
@@ -1347,5 +1347,97 @@ fn a_refused_switch_offers_to_trust_the_repository() {
     );
     app.poll_branch_ops();
     assert_eq!(head_name(&app).as_deref(), Some("side"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 在文件树、标签页与编辑区右键菜单中通过「与分支比较…」选择分支或标签，比较分支内容与当前文件。
+#[test]
+fn compare_file_with_branch_uses_open_buffer_and_handles_missing_file() {
+    use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
+
+    let Some((mut app, root)) = git_app("git-compare-branch", false) else {
+        return;
+    };
+    git_in(&root, &["add", "."]);
+    git_in(&root, &["commit", "-q", "-m", "base"]);
+    git_in(&root, &["tag", "v1.0"]);
+    git_in(&root, &["switch", "-c", "feature"]);
+    let file = root.join("src/main.rs");
+    std::fs::write(&file, "fn main() {\n    println!(\"feature\");\n}\n").unwrap();
+    let only_feature = root.join("src/only_feature.rs");
+    std::fs::write(&only_feature, "pub fn only() {}\n").unwrap();
+    git_in(&root, &["add", "."]);
+    git_in(&root, &["commit", "-q", "-m", "feature changes"]);
+    app.git_refresh();
+
+    // 文件树右键菜单列出「与分支比较…」。
+    app.reveal_path(&file);
+    app.open_context_menu(MenuTarget::Tree(Some(file.clone())), (0.0, 0.0));
+    assert!(menu_commands(&app).contains(&(MenuCommand::CompareWithBranch, true)));
+
+    // 打开文件并写入未保存修改，标签页菜单和编辑区比较子菜单都包含该项。
+    app.open_path(&file);
+    let doc_id = app.editor.active().unwrap().id;
+    app.select(0, 0);
+    app.run(winc_editor::Command::Insert("// unsaved\n".into()));
+    app.open_context_menu(MenuTarget::Tab(doc_id), (0.0, 0.0));
+    assert!(menu_commands(&app).contains(&(MenuCommand::CompareWithBranch, true)));
+    app.open_context_menu(MenuTarget::Editor(doc_id), (0.0, 0.0));
+    let in_compare = app
+        .overlays
+        .context_menu
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| {
+            matches!(e, MenuEntry::Submenu(_, items)
+                if items.contains(&MenuEntry::Item(MenuCommand::CompareWithBranch, true)))
+        });
+    assert!(in_compare);
+
+    // 搜索并选择 main 分支：右侧应包含未保存修改，左侧为 main 分支内容。
+    app.run_menu_command(MenuCommand::CompareWithBranch);
+    assert!(app.picker_compares_branch());
+    assert!(!app.picker_has_actions());
+    app.edit_field(|f| f.insert("main"));
+    app.picker_accept();
+    app.poll_compares();
+    let diff = app
+        .editor
+        .active()
+        .and_then(|d| d.diff.as_deref())
+        .expect("已打开与 main 分支的差异");
+    assert_eq!(diff.old.title, "main");
+    assert!(diff.new.text.to_string().starts_with("// unsaved\n"));
+    assert!(!diff.old.text.to_string().contains("feature"));
+
+    // 未打开的文件也可以与标签比较。
+    app.open_context_menu(MenuTarget::Tree(Some(file.clone())), (0.0, 0.0));
+    app.run_menu_command(MenuCommand::CompareWithBranch);
+    app.edit_field(|f| f.insert("v1.0"));
+    app.picker_accept();
+    app.poll_compares();
+    let diff = app
+        .editor
+        .active()
+        .and_then(|d| d.diff.as_deref())
+        .expect("已打开与标签的差异");
+    assert_eq!(diff.old.title, "v1.0");
+
+    // 所选分支上不存在该文件时给出明确提示。
+    let tabs_before = app.editor.tab_count();
+    app.reveal_path(&only_feature);
+    app.open_context_menu(MenuTarget::Tree(Some(only_feature)), (0.0, 0.0));
+    app.run_menu_command(MenuCommand::CompareWithBranch);
+    app.edit_field(|f| f.insert("main"));
+    app.picker_accept();
+    app.poll_compares();
+    assert_eq!(app.editor.tab_count(), tabs_before);
+    let flash = app.status.message.as_deref().unwrap_or("");
+    assert!(
+        flash.contains("only_feature.rs") && flash.contains("main"),
+        "{flash}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

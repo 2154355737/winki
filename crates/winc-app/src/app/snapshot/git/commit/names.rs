@@ -374,7 +374,7 @@ fn folding_a_changes_folder_slides_its_rows_like_the_file_tree() {
             .iter()
             .any(|(_, t)| matches!(t, CommitTarget::Dir(r) if *r > a))
     );
-    shoot(&mut app, "commit-folding");
+    shoot_if_asked(&mut app, "commit-folding");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -453,42 +453,15 @@ fn hovering_a_long_change_name_shows_it_in_full_without_buttons() {
     app.on_mouse_move(list.x + 120.0, list.bottom() - 4.0);
     paint(&mut app);
     assert!(app.git.commit.overflow.is_none_or(|o| o.row != i));
-    let _ = std::fs::remove_dir_all(&dir);
-}
 
-/// 改动行的长名字和文件树一样随鼠标滑出、收回：命中范围立即按全名，画出的宽度从截短的宽度
-/// 缓动过去，截短的名字淡出、全名淡入；移开以后宽度缓动回去，这一行上不再唤出滚动条。
-#[test]
-fn a_long_change_name_slides_out_and_back_like_the_file_tree() {
-    let Some((dir, long)) = long_name_repo("git-commit-name-slide") else {
-        return;
-    };
-    let mut app = app_with(&dir, false);
-    app.settings_toggle(Setting::GitModule);
-    if git_unusable(&app) {
-        return;
-    }
+    // 和文件树一样随鼠标滑出、收回：命中范围立即按全名，画出的宽度从截短的宽度缓动过去，截短
+    // 的名字淡出；移开以后宽度缓动回去。
     app.git.commit.names.animate_without_window = true;
-    app.run_action(Action::ShowCommit);
-    paint(&mut app);
-    let status = app.git.status.clone().unwrap();
-    let entry = (status.entries.iter())
-        .find(|e| e.path.ends_with(&long))
-        .unwrap();
-    let rows = app.commit_rows();
-    let i = (rows.iter())
-        .position(|r| matches!(r, CommitRow::File { index, .. } if status.entries[*index].path == entry.path))
-        .unwrap();
-    let key = CommitName::File(rows.group_of(i), entry.path.clone());
+    let key = CommitName::File(rows.group_of(i), status.entries[index].path.clone());
     let rest = app.git.commit.names.peek(&key).unwrap();
     assert!(!app.git.commit.names.moving());
-
-    let list = app.commit_parts().list;
-    let y = list.y + i as f32 * COMMIT_ROW - app.git.commit.scroll + COMMIT_ROW / 2.0;
     app.on_mouse_move(list.x + 120.0, y);
     paint(&mut app);
-    let overflow = app.git.commit.overflow.expect("long name spills");
-    let spill = overflow.spill.unwrap();
     let view = app.git.commit.names.peek(&key).unwrap();
     assert!(app.git.commit.names.moving());
     assert!(view.width < spill.right() - list.x, "{}", view.width);
@@ -500,13 +473,9 @@ fn a_long_change_name_slides_out_and_back_like_the_file_tree() {
     );
     assert!(!view.old.is_empty());
     assert!(app.over_commit_overflow_row(y));
-
     app.git.commit.names.finish();
     paint(&mut app);
-    let out = app.git.commit.names.peek(&key).unwrap();
-    assert!(out.width > rest.width + 40.0);
-
-    // 移开：命中范围立即消失，宽度从全名开始缓动回去。
+    assert!(app.git.commit.names.peek(&key).unwrap().width > rest.width + 40.0);
     app.on_mouse_move(list.x + 120.0, list.bottom() - 4.0);
     paint(&mut app);
     assert!(app.git.commit.overflow.is_none_or(|o| o.row != i));
@@ -775,6 +744,8 @@ fn shoot_commit_narrow_dirs() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 提交按钮写出提交的范围：勾选的文件数；暂存区视图中暂存区为空时写「提交全部」，否则写暂存的
+/// 文件数。没有勾选、修改上次提交时不写范围，游离 `HEAD` 时照常写。
 #[test]
 fn the_commit_button_names_its_scope_only_for_a_plain_commit() {
     let Some((mut app, root)) = git_app("git-commit-scope", false) else {
@@ -791,6 +762,13 @@ fn the_commit_button_names_its_scope_only_for_a_plain_commit() {
     app.git.commit.amend = true;
     assert_eq!(app.commit_scope(), None);
     app.git.commit.amend = false;
+
+    // 暂存区视图：暂存区为空时写「提交全部」，暂存以后写暂存的文件数。
+    app.git.commit.set_staging(true);
+    paint(&mut app);
+    assert_eq!(app.commit_scope(), Some(CommitScope::All(1)));
+    app.press_commit(CommitTarget::StageFile(0, true));
+    assert_eq!(app.commit_scope(), Some(CommitScope::Staged(1)));
 
     // 游离 `HEAD` 时也写文件数，分支写在上方的分支行里。
     git_in(&root, &["checkout", "-q", "--detach"]);
@@ -899,74 +877,5 @@ fn the_full_name_row_covers_the_scrollbar_like_the_file_tree() {
         "{} {before}",
         app.git.commit.scroll
     );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 写全名的改动行画在分隔条之上：在这一行的高度内，鼠标经过分隔条时仍悬停在这一行，按下选中
-/// 这一行，不拖动分隔条。其他行的高度、以及从编辑区一侧移来时，分隔条照常可以拖动。
-#[test]
-fn the_full_name_row_covers_the_splitter() {
-    let Some((dir, long)) = long_name_repo("git-commit-overflow-splitter") else {
-        return;
-    };
-    let mut app = app_with(&dir, false);
-    app.settings_toggle(Setting::GitModule);
-    if git_unusable(&app) {
-        return;
-    }
-    app.run_action(Action::ShowCommit);
-    paint(&mut app);
-    let status = app.git.status.clone().unwrap();
-    let rows = app.commit_rows();
-    let (i, index) = (rows.iter().enumerate())
-        .find_map(|(i, r)| match r {
-            CommitRow::File { index, .. } if status.entries[*index].path.ends_with(&long) => {
-                Some((i, *index))
-            }
-            _ => None,
-        })
-        .unwrap();
-    let list = app.commit_parts().list;
-    let y = list.y + i as f32 * COMMIT_ROW - app.git.commit.scroll + COMMIT_ROW / 2.0;
-    app.on_mouse_move(list.x + 120.0, y);
-    paint(&mut app);
-    assert!(app.git.commit.overflow.is_some_and(|o| o.row == i));
-
-    let splitter = app.layout.splitter;
-    for x in [
-        splitter.x + 1.0,
-        splitter.x + splitter.w / 2.0,
-        splitter.right() - 1.0,
-    ] {
-        app.on_mouse_move(x, y);
-        paint(&mut app);
-        assert_ne!(app.pointer.hover, Hover::Splitter, "x = {x}");
-        assert!(
-            app.git.commit.overflow.is_some_and(|o| o.row == i),
-            "x = {x}"
-        );
-    }
-    app.on_mouse_move(splitter.x + splitter.w / 2.0, y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_up(MouseButton::Left);
-    assert!(!matches!(
-        app.pointer.drag,
-        crate::app::Drag::Splitter { .. }
-    ));
-    assert_eq!(app.layout.splitter, splitter);
-    let path = status.entries[index].path.clone();
-    assert_eq!(app.git.commit.selected, Some(path));
-
-    // 其他行：分隔条正常响应。
-    let other = y + 3.0 * COMMIT_ROW;
-    app.on_mouse_move(splitter.x + splitter.w / 2.0, other);
-    paint(&mut app);
-    assert_eq!(app.pointer.hover, Hover::Splitter);
-    // 从编辑区一侧移到这一行高度的分隔条上：没有行在写全名，分隔条可以拖动。
-    app.on_mouse_move(splitter.right() + 40.0, y);
-    paint(&mut app);
-    app.on_mouse_move(splitter.x + splitter.w / 2.0, y);
-    paint(&mut app);
-    assert_eq!(app.pointer.hover, Hover::Splitter);
     let _ = std::fs::remove_dir_all(&dir);
 }

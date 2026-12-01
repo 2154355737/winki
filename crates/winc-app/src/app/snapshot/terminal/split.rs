@@ -73,8 +73,7 @@ fn the_split_button_and_dragged_dividers_size_split_terminals() {
     let divider = app.terminal_pane_dividers()[0];
     let at = (divider.x + 1.0, divider.y + divider.h / 2.0);
     app.pointer.last_click = None;
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     let shares = app.terminal.tab().unwrap().pane_shares();
     assert!((shares[0] - shares[1]).abs() < 1e-3, "{shares:?}");
     let _ = std::fs::remove_dir_all(&dir);
