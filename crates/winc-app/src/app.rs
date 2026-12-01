@@ -315,6 +315,8 @@ pub enum UserEvent {
     GitShowLog,
     /// Git 输出有了新的内容：开着的输出标签继续显示。
     GitOutput,
+    /// 正在进行的克隆报告了新的进度。
+    GitProgress,
     /// 提示框中确认提交已勾选的文件并推送。
     GitCommitAndPush,
     /// 「提交并同步」的提示框确认了。
