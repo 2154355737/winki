@@ -3,51 +3,6 @@
 use super::*;
 
 #[test]
-fn clicking_an_empty_table_cell_puts_the_caret_in_it() {
-    let (mut app, dir) = live_doc(
-        "md-table-empty",
-        "前文\n\n| a | b |\n|---|---|\n| c |  |\n|  |  |\n\n后文\n",
-    );
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    let at = |c: char| shown.chars().position(|s| s == c).unwrap();
-    let (a, b, c) = (
-        point_of(&app, at('a')),
-        point_of(&app, at('b')),
-        point_of(&app, at('c')),
-    );
-    let row = c.1 - a.1;
-    let click = |app: &mut App, (x, y): (f32, f32)| {
-        app.on_mouse_move(x, y);
-        app.on_mouse_down(MouseButton::Left);
-        app.on_mouse_up(MouseButton::Left);
-        settle(app);
-    };
-    // 新增行、列中的空单元格：光标进入被点击的单元格，不进入相邻的非空单元格。
-    click(&mut app, (b.0 + 8.0, c.1 + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| a | b |\n|---|---|\n| c | | |\n|  |  |\n\n后文\n"
-    );
-    click(&mut app, (c.0 + 8.0, c.1 + row + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| a | b |\n|---|---|\n| c |  |\n| | |  |\n\n后文\n"
-    );
-    click(&mut app, (b.0 + 8.0, c.1 + row + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| a | b |\n|---|---|\n| c |  |\n|  | | |\n\n后文\n"
-    );
-    // 点击非空单元格中的空白处：光标仍在该单元格。
-    click(&mut app, (a.0 - 6.0, a.1 + 4.0));
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n| |a | b |\n|---|---|\n| c |  |\n|  |  |\n\n后文\n"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn every_table_cell_takes_one_click_from_anywhere() {
     use winc_preview::markdown::cells;
     let filler = "前文\n\n".repeat(40);

@@ -510,8 +510,7 @@ fn dragging_selects_and_command_c_copies() {
 
     // 双击选中整个 `文件:行:列`。
     let at = cell_center(&app, 1, 12);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert!(press(&mut app, &["term"], Char('c')));
     assert_eq!(app.clipboard.copied.as_deref(), Some("src/main.rs:12:5"));
 

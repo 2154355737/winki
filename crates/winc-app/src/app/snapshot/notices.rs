@@ -40,6 +40,33 @@ fn notices_stack_close_and_hold_under_the_pointer() {
     assert!(matches!(app.pointer.hover, Hover::NoticeClose(_)));
     super::click(&mut app, (close.x + 4.0, close.y + 4.0));
     assert_eq!(app.notices.text(), Some("已复制路径"));
+
+    // 提示条记着种类。
+    for kind in [
+        NoticeKind::Info,
+        NoticeKind::Done,
+        NoticeKind::Warning,
+        NoticeKind::Error,
+    ] {
+        app.notify(kind, "无法保存「short.rs」：磁盘已满");
+        assert_eq!(app.notices.kind(), Some(kind));
+    }
+
+    // 隐藏状态栏时临时消息改用一条一般信息的提示，与状态栏中一样只有一条：新消息原地替换旧
+    // 消息，清除时收起，不记入最近的提示。
+    app.on_mouse_move(4.0, 4.0);
+    app.notice_tick(Instant::now() + Duration::from_secs(60));
+    assert!(app.notices.is_empty());
+    app.config.status_bar = Some(false);
+    let logged = app.notices.history().len();
+    app.flash("已复制路径");
+    assert_eq!(app.notices.kind(), Some(NoticeKind::Info));
+    app.flash("已复制相对路径");
+    assert_eq!(app.notices.cards().len(), 1);
+    assert_eq!(app.notices.text(), Some("已复制相对路径"));
+    app.clear_flash();
+    assert!(app.notices.is_empty());
+    assert_eq!(app.notices.history().len(), logged);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

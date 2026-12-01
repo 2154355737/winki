@@ -1051,7 +1051,7 @@ fn folding_animates_the_rows_and_the_height() {
     assert!(app.animating());
     paint(&mut app);
     assert!(app.layout.picker.h > closed && app.layout.picker.h < opened);
-    shoot(&mut app, "branch-picker-fold");
+    shoot_if_asked(&mut app, "branch-picker-fold");
 
     // 再按一次鼠标：动画取消，直接到位。
     let inside = app.layout.picker;

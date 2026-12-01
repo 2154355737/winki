@@ -56,7 +56,14 @@ fn repositories_and_worktrees_are_picked_separately() {
         labels(&app),
         [("a".to_owned(), true), ("b".to_owned(), false)]
     );
+    let rows = app.overlays.picker.location_rows.clone().unwrap();
+    assert!(rows.iter().all(|place| place.depth == 0));
     assert_eq!(app.git_picker_footer(), 0.0);
+    // 选中当前仓库只关闭面板，不改变所在的工作树。
+    let root = app.git.root.clone();
+    app.overlays.picker.selected = 0;
+    app.picker_accept();
+    assert_eq!(app.git.root, root);
     app.close_picker();
 
     // 工作树选择器：只列当前仓库的工作树，底栏里是新建工作树。
@@ -318,20 +325,6 @@ fn files_in_another_repository_show_that_repository_s_history() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 目录本身就是仓库时只用它，子目录没有仓库时不显示仓库一组。
-#[test]
-fn a_single_repository_lists_only_itself() {
-    let dir = search_folder("git-one-repository");
-    if !make_repo(&dir) {
-        return;
-    }
-    let mut app = app_with(&dir, false);
-    app.settings_toggle(Setting::GitModule);
-    assert_eq!(app.git.repositories.len(), 1);
-    assert_eq!(app.git.repositories.first(), app.git.root.as_ref());
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 #[test]
 fn git_module_is_off_until_switched_on_and_clears_when_off() {
     let dir = search_folder("git-module");
@@ -348,6 +341,9 @@ fn git_module_is_off_until_switched_on_and_clears_when_off() {
     if git_unusable(&app) {
         return;
     }
+    // 只有一个仓库：仓库列表里只有它自己。
+    assert_eq!(app.git.repositories.len(), 1);
+    assert_eq!(app.git.repositories.first(), app.git.root.as_ref());
     let status = app.git.status.clone().expect("刷新是就地完成的");
     assert_eq!(status.head, Some(Head::Branch("main".into())));
     let main = app.editor.root().unwrap().join("src/main.rs");
@@ -530,8 +526,7 @@ fn shoot_themes() {
                     + app.metrics.cell * 13.3,
                 parts.body.y + lh * 12.5,
             );
-            click(&mut app, at);
-            click(&mut app, at);
+            double_click(&mut app, at);
             shoot(&mut app, &format!("theme-{name}"));
             // 文件视图加编辑区：文件树与代码并排。
             app.set_sidebar_view(crate::layout::SidebarView::Files);
@@ -1037,55 +1032,6 @@ fn the_location_picker_searches_and_switches() {
     assert_eq!(app.git.root.as_ref(), app.git.repositories.get(2));
 
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn a_repository_with_worktrees_is_one_row_among_repositories() {
-    let Some((mut app, dir)) = nested_repositories("git-location-group") else {
-        return;
-    };
-    let a = app.git.repositories[0].clone();
-    let linked = dir.with_extension("linked");
-    let _ = std::fs::remove_dir_all(&linked);
-    git_in(
-        &a,
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "side",
-            linked.to_str().unwrap(),
-        ],
-    );
-    app.git_refresh();
-    app.run_action(Action::ShowCommit);
-    app.open_places(true);
-    let rows = |app: &App| app.overlays.picker.location_rows.clone().unwrap();
-    let labels =
-        |app: &App| -> Vec<String> { rows(app).iter().map(|place| place.label.clone()).collect() };
-    // 仓库选择器中有多个工作树的仓库同样只占一行，不列出它的工作树。
-    assert_eq!(labels(&app)[0], "a");
-    assert!(!labels(&app).contains(&"主工作树".to_owned()));
-    assert!(rows(&app).iter().all(|place| place.depth == 0));
-    // 选中当前仓库只关闭面板，不改变所在的工作树。
-    let root = app.git.root.clone();
-    app.overlays.picker.selected = 0;
-    app.picker_accept();
-    assert_eq!(app.git.root, root);
-    // 工作树选择器只列当前仓库的工作树。
-    app.close_picker();
-    app.open_places(false);
-    assert_eq!(
-        labels(&app),
-        [
-            "主工作树".to_owned(),
-            "git-location-group.linked".to_owned()
-        ]
-    );
-
-    std::fs::remove_dir_all(&dir).unwrap();
-    let _ = std::fs::remove_dir_all(&linked);
 }
 
 #[test]
