@@ -6,6 +6,7 @@ mod edit;
 mod open;
 mod side;
 mod split;
+mod sticky;
 
 #[test]
 fn readonly_diff_folds_code_and_jumps_between_brackets() {

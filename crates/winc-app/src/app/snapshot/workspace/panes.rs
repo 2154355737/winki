@@ -604,3 +604,95 @@ fn other_panes_neither_mark_nor_report_find_matches() {
     assert!(to <= "foo\nfoo\n".len(), "{to}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 贴近窗口圆角的卡片角与窗口圆角同心，不小于窗口圆角的一半；其余的角，以及窗口没有圆角时，
+/// 半径为 `RADIUS_ISLAND`。
+#[test]
+fn island_corners_adapt_to_outer_window_corners() {
+    let dir = sample_folder("island-adaptive-corners");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.panels.sidebar.visible = true;
+    app.config.status_bar = Some(true);
+    app.relayout();
+    paint(&mut app);
+
+    let r = crate::theme::RADIUS_ISLAND;
+    let frame = app.palette.frame_bg;
+
+    // 窗口圆角为 20：只有贴近窗口顶角的侧栏左上角、编辑区右上角改为 20 - 6 = 14。
+    app.window.corner_radii = [20.0; 4];
+    assert_eq!(
+        app.island_corners(app.layout.sidebar),
+        [14.0, r, r, r],
+        "状态栏打开时侧栏底部不贴窗底"
+    );
+    assert_eq!(
+        app.island_corners(app.editor_card()),
+        [r, 14.0, r, r],
+        "侧栏打开时编辑区左上不贴窗左"
+    );
+    paint(&mut app);
+    let sidebar = app.layout.sidebar;
+    let card = app.editor_card();
+    // 距角 (3, 3) 处：半径 14 的角露出窗口底色，半径 10 的角仍是卡片。
+    assert!(near(pixel(&app, (sidebar.x + 3.0, sidebar.y + 3.0)), frame));
+    assert!(!near(
+        pixel(&app, (sidebar.right() - 3.0, sidebar.y + 3.0)),
+        frame
+    ));
+    assert!(!near(pixel(&app, (card.x + 3.0, card.y + 3.0)), frame));
+    assert!(near(pixel(&app, (card.right() - 3.0, card.y + 3.0)), frame));
+    assert!(!near(
+        pixel(&app, (sidebar.x + 3.0, sidebar.bottom() - 3.0)),
+        frame
+    ));
+
+    // 隐藏状态栏后，侧栏左下角与编辑区右下角也贴近窗口的底角。
+    app.config.status_bar = Some(false);
+    app.relayout();
+    assert_eq!(app.island_corners(app.layout.sidebar), [14.0, r, r, 14.0]);
+    assert_eq!(app.island_corners(app.editor_card()), [r, 14.0, 14.0, r]);
+    paint(&mut app);
+    let sidebar = app.layout.sidebar;
+    let card = app.editor_card();
+    assert!(near(
+        pixel(&app, (sidebar.x + 3.0, sidebar.bottom() - 3.0)),
+        frame
+    ));
+    assert!(near(
+        pixel(&app, (card.right() - 3.0, card.bottom() - 3.0)),
+        frame
+    ));
+
+    // 收起侧栏后，编辑区的左上角贴近窗口的左上角。
+    app.panels.sidebar.visible = false;
+    app.relayout();
+    assert_eq!(
+        app.island_corners(app.editor_card()),
+        [14.0, 14.0, 14.0, 14.0]
+    );
+
+    // 四角的半径各自生效：只有左上角为圆角时，只修整卡片的左上角。
+    app.window.corner_radii = [20.0, 0.0, 0.0, 0.0];
+    assert_eq!(app.island_corners(app.editor_card()), [14.0, r, r, r]);
+
+    // 窗口圆角为 8（Windows 11）：同心半径 8 - 6 = 2 小于一半，取 4。
+    app.window.corner_radii = [8.0; 4];
+    assert_eq!(app.island_corners(app.editor_card()), [4.0; 4]);
+
+    // 窗口圆角为 10：同心半径 10 - 6 = 4 小于一半，取 5。
+    app.window.corner_radii = [10.0; 4];
+    assert_eq!(app.island_corners(app.editor_card()), [5.0; 4]);
+
+    // 界面缩放为 125% 时，窗口圆角先换算为界面的逻辑像素：20 / 1.25 - 6 = 10。
+    app.window.corner_radii = [20.0; 4];
+    app.config.ui_zoom = Some(125);
+    assert_eq!(app.island_corners(app.editor_card()), [10.0; 4]);
+
+    // 窗口没有圆角（最大化、全屏）。
+    app.window.corner_radii = [0.0; 4];
+    app.config.ui_zoom = None;
+    assert_eq!(app.island_corners(app.editor_card()), [r; 4]);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
