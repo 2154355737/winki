@@ -178,6 +178,7 @@ impl App {
             PreviousPane => self.cycle_pane(false),
             SplitTerminal => self.split_terminal(),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
+            MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
             MoveTerminalToEditor => self.move_terminal_to_editor(),
             MoveTerminalToPanel => self.move_terminal_to_panel(),
             NextTerminalPane => self.cycle_terminal_pane(true),
@@ -231,6 +232,8 @@ impl App {
             Undo | Redo | Cut | Copy | Paste if vim_keys.is_some() => {
                 self.vim_feed(vim_keys.unwrap_or_default());
             }
+            // 两个文件的比较只读：撤销、重做作用于从这里复制过去的改动。
+            Undo | Redo if self.file_pair_active() => self.step_file_copy(action == Redo),
             Undo => editing(self, Command::Undo),
             Redo => editing(self, Command::Redo),
             // 文件树中剪切选中的文件或目录：粘贴到文件树时移过去。
@@ -563,6 +566,15 @@ impl App {
                 }
                 self.step_diff_file(action == NextDiffFile);
             }
+            DiffCopyToLeft | DiffCopyToRight => {
+                use winc_editor::diff_view::{LEFT, RIGHT};
+                let side = if action == DiffCopyToLeft {
+                    LEFT
+                } else {
+                    RIGHT
+                };
+                self.copy_file_hunk_here(side);
+            }
             ToggleDiffLayout => {
                 if !self.diff_active() {
                     return false;
@@ -639,6 +651,7 @@ impl App {
             ShowOutline => self.show_outline(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),
+            ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
             RunConfiguration => self.run_current_config(),
             RunCurrentFile => self.run_active_file(),
@@ -648,7 +661,7 @@ impl App {
             ClearTerminal => self.clear_terminal(),
             TerminalCopy => self.terminal_copy(false),
             TerminalPaste => self.terminal_paste(),
-            NewTerminal => self.new_terminal_tab(),
+            NewTerminal => self.new_default_terminal_tab(),
             NewEditorTerminal => self.new_editor_terminal(None),
             CloseTerminal => self.close_terminal_pane(),
             NextTerminal => self.cycle_terminal_tab(true),
@@ -690,6 +703,9 @@ impl App {
             {
                 return false;
             }
+            Action::DiffCopyToLeft | Action::DiffCopyToRight if !self.file_pair_active() => {
+                return false;
+            }
             Action::RunConfiguration if self.editor.root().is_none() => return false,
             // 焦点不在文件树或没有选中项时不可用：快捷键不被占用，交给其他控件处理。
             Action::CopyAsPrompt => {
@@ -704,7 +720,16 @@ impl App {
             Action::ShowPreviewSource | Action::ShowPreviewSplit | Action::ShowPreviewOnly => {
                 return self.editor.active().is_some_and(|doc| doc.can_preview());
             }
-            Action::MoveTerminalToEditor
+            Action::ToggleOtherTerminalPanel
+                if !self
+                    .terminal
+                    .dock_has_tabs(crate::app::terminal::Dock::Other) =>
+            {
+                return false;
+            }
+            // 两侧面板都在用时，各终端分别移到另一侧，不再整体换位置。
+            Action::ToggleTerminalPosition if self.terminal.other_dock_in_use() => return false,
+            Action::MoveTerminalToEditor | Action::MoveTerminalToOtherDock
                 if self.terminal.editor_at(self.terminal.group_at).is_some()
                     || self.terminal.tab().is_none() =>
             {

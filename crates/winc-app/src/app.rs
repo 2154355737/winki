@@ -36,6 +36,7 @@ use animation::{
     TREE_ANIMATION,
 };
 pub(crate) use diff::{DIFF_TEXT_PAD, DiffParts, DiffTarget, HunkKind, diff_parts};
+pub use editor::PromptKind;
 pub use editor::conflict::{ConflictAction, OverwriteChoice};
 pub use editor::editing::BraceKey;
 pub use editor::folding::FoldMotion;
@@ -167,6 +168,9 @@ pub enum UserEvent {
     /// 菜单栏的「设置…」（或 ⌘,）被触发；设置已打开时关闭设置。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenSettings,
+    /// macOS 内容视图在按键以外收到的文本提交。
+    #[cfg(target_os = "macos")]
+    NativeText(String),
     /// 菜单栏的「更新日志」被触发。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenReleaseNotes,
@@ -423,42 +427,6 @@ pub enum UserEvent {
     ReplaceAllConfirmed(usize),
 }
 
-/// 编辑区顶部输入条的当前用途。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PromptKind {
-    /// 跳转到行（`⌃G`）。
-    GoTo,
-    /// 十六进制视图里转到偏移（`⌃G`）。
-    GoToOffset,
-    /// 储藏改动的说明（可为空）。
-    Stash,
-    /// 储藏这些文件的更改时输入说明。
-    StashFiles(Vec<PathBuf>),
-    /// 新 Git 标签的名称；`at` 为标签指向的提交（完整的提交号）。
-    NewTag { at: String },
-    /// 分支的新名称；`old` 为当前名称。
-    RenameBranch { old: String },
-    /// Vim 模式下查找的模式；`forward` 为真时向后文查找。
-    VimSearch { forward: bool },
-    /// Vim 模式的命令行。
-    VimCommand,
-}
-
-impl PromptKind {
-    /// 是否为 Vim 模式的命令行或查找：输入条显示在状态栏所在的一行。
-    pub fn is_vim(&self) -> bool {
-        matches!(self, Self::VimSearch { .. } | Self::VimCommand)
-    }
-
-    /// 是否输入一段文字（储藏说明、标签名、分支名）：输入条更宽。
-    pub fn takes_text(&self) -> bool {
-        matches!(
-            self,
-            Self::Stash | Self::StashFiles(_) | Self::NewTag { .. } | Self::RenameBranch { .. }
-        )
-    }
-}
-
 /// 键盘焦点所在的区域。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -628,6 +596,8 @@ enum Drag {
     ///
     /// 面板位于下方时为纵坐标和高度，位于右侧时为横坐标和宽度。
     TerminalDivider {
+        /// 此次拖动所调整的停靠面板。
+        dock: terminal::Dock,
         start: f32,
         size: f32,
     },

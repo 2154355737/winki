@@ -61,7 +61,7 @@ pub enum Hover {
     Tab(usize, bool),
     Splitter,
     /// 编辑区和终端面板之间的间距（拖动可调整面板大小）。
-    TerminalDivider,
+    TerminalDivider(terminal::Dock),
     /// Git 面板中可点击的位置：标题行的标签和按钮、上沿的间距。
     GitPanel(git::panel::PanelHit),
     /// 文件视图中大纲标题行的上沿（上下拖动可调整大纲的高度）。

@@ -1037,3 +1037,19 @@ fn control_letters_follow_each_editor_on_macos() {
         Lookup::Run(vec![SelectAll])
     );
 }
+
+#[test]
+fn macos_character_palette_stroke_is_unbound() {
+    let stroke = Stroke {
+        key: KeyCode::Space,
+        mods: Mods::CTRL | Mods::META,
+    };
+    for preset in Preset::ALL {
+        let bindings = preset.bindings(Os::Mac);
+        assert!(
+            bindings
+                .iter()
+                .all(|b| b.first != stroke && b.second != Some(stroke))
+        );
+    }
+}

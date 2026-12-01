@@ -439,6 +439,10 @@ pub enum MenuCommand {
     GitIgnore(crate::app::git::commit::IgnoreKind),
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
+    /// 两个文件的比较：把光标处的一段改动复制到左侧的文件。
+    DiffCopyToLeft,
+    /// 两个文件的比较：把光标处的一段改动复制到右侧的文件。
+    DiffCopyToRight,
     /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
     GitRevertHunk,
     /// 文件树、标签上的文件：打开它的 Git 历史。
@@ -605,6 +609,8 @@ pub enum MenuCommand {
     MoveTerminalRight,
     /// 终端：向下分栏（面板在右侧时）。
     MoveTerminalDown,
+    /// 将终端标签移到另一侧的面板。
+    MoveTerminalToDock(bool),
     /// 把终端标签移到编辑区。
     MoveTerminalToEditor,
     /// 把编辑区里的终端标签移回终端面板。
@@ -777,6 +783,8 @@ impl MenuCommand {
             MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
             MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
             MenuCommand::GitIgnore(kind) => kind.label(),
+            MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
+            MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),
             MenuCommand::FileHistory => t!("menu-git-file-history"),
             MenuCommand::LogCheckout => t!("menu-log-checkout"),
@@ -851,6 +859,8 @@ impl MenuCommand {
             MenuCommand::SplitTerminal => t!("cmd-split-terminal"),
             MenuCommand::MoveTerminalRight => t!("menu-terminal-move-right"),
             MenuCommand::MoveTerminalDown => t!("menu-terminal-move-down"),
+            MenuCommand::MoveTerminalToDock(true) => t!("menu-terminal-move-to-right-panel"),
+            MenuCommand::MoveTerminalToDock(false) => t!("menu-terminal-move-to-bottom-panel"),
             MenuCommand::MoveTerminalToEditor => t!("terminal-move-to-editor"),
             MenuCommand::MoveTerminalToPanel => t!("terminal-move-to-panel"),
             MenuCommand::RenameTerminal => t!("cmd-rename-file"),
@@ -1060,10 +1070,13 @@ impl MenuCommand {
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                 Action::MoveTerminalToGroup
             }
+            MenuCommand::MoveTerminalToDock(_) => Action::MoveTerminalToOtherDock,
             MenuCommand::MoveTerminalToEditor => Action::MoveTerminalToEditor,
             MenuCommand::MoveTerminalToPanel => Action::MoveTerminalToPanel,
             MenuCommand::RenameTerminal => Action::RenameTerminal,
             MenuCommand::CloseTerminal => Action::CloseTerminal,
+            MenuCommand::DiffCopyToLeft => Action::DiffCopyToLeft,
+            MenuCommand::DiffCopyToRight => Action::DiffCopyToRight,
             MenuCommand::GitRevertHunk => Action::GitRevertChange,
             MenuCommand::ToggleBlame => Action::GitBlame,
             MenuCommand::GitShowDiff => Action::ChangesShowDiff,

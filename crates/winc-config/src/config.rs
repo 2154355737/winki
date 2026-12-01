@@ -278,8 +278,8 @@ pub struct Config {
     pub terminal_right_click: Option<TerminalRightClick>,
     /// 终端里把粗体的前 8 种颜色画成对应的亮色，供依赖粗体表示亮色的程序使用，默认为否。
     pub terminal_bold_is_bright: Option<bool>,
-    /// 终端面板是否放在编辑区右边（配置里的 `"position": "right"`）；否则（`"bottom"` 或
-    /// 没写）放在下面。
+    /// 默认终端面板是否放在编辑区右边（配置里的 `"position": "right"`）；否则（`"bottom"` 或
+    /// 没写）放在下面。新终端和终端按钮使用默认面板，另一侧面板中的终端位置不变。
     pub terminal_right: Option<bool>,
     /// 是否在面板右侧使用竖向列表管理终端，默认为否。
     pub terminal_vertical_tabs: Option<bool>,

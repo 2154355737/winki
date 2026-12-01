@@ -1,5 +1,7 @@
 ## 菜单栏与程序坞菜单
 
+menu-edit = 编辑
+menu-emoji-symbols = 表情与符号
 menu-settings = 设置…
 menu-install-command = 安装 winc 命令…
 menu-release-notes = 更新日志
@@ -115,6 +117,8 @@ menu-terminal-clear = 清除终端
 menu-terminal-maximize = 最大化面板
 menu-terminal-move-right = 移到右侧新分栏
 menu-terminal-move-down = 移到下方新分栏
+menu-terminal-move-to-right-panel = 移到右侧面板
+menu-terminal-move-to-bottom-panel = 移到底部面板
 menu-terminal-close = 关闭终端
 menu-terminal-copy-command = 复制命令
 menu-terminal-copy-output = 复制输出

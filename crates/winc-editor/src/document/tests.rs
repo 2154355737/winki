@@ -1291,3 +1291,37 @@ fn only_local_files_over_the_limit_open_as_large() {
     assert!(!opens_as_large(&dir.join("missing")));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_empty_draft_is_clean_again_after_deleting_its_text() {
+    let mut doc = Document::empty(DocumentId(1));
+    doc.execute(Command::Insert("草稿".into()), 10, 4);
+    assert!(doc.is_dirty());
+    doc.execute(Command::SelectAll, 10, 4);
+    doc.execute(Command::Backspace { word: false }, 10, 4);
+    assert!(!doc.is_dirty());
+    doc.execute(Command::Undo, 10, 4);
+    assert!(doc.is_dirty());
+    doc.execute(Command::Redo, 10, 4);
+    assert!(!doc.is_dirty());
+}
+
+#[test]
+fn restoring_an_untitled_backup_keeps_an_empty_baseline() {
+    let mut doc = Document::empty(DocumentId(1));
+    assert_eq!(
+        doc.restore_unsaved("草稿", None, Selection::default(), false),
+        Some(false)
+    );
+    assert!(doc.is_dirty());
+    doc.execute(Command::SelectAll, 10, 4);
+    doc.execute(Command::Backspace { word: false }, 10, 4);
+    assert!(!doc.is_dirty());
+
+    let mut output = Document::output(DocumentId(2), "输出", "");
+    output.append_output("草稿");
+    output.make_untitled();
+    output.execute(Command::SelectAll, 10, 4);
+    output.execute(Command::Backspace { word: false }, 10, 4);
+    assert!(output.is_dirty());
+}

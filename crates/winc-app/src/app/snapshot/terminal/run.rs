@@ -119,7 +119,7 @@ fn running_opens_a_tab_and_replaces_it_after_exit() {
     app.focus = Focus::Editor;
     run_current(&mut app);
     assert_eq!(app.focus, Focus::Editor);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.terminal.tabs.len(), 1, "不多开默认的 shell 标签");
     let id = app.terminal.tabs[0].id;
     assert_eq!(app.terminal.tabs[0].label(), "api");
@@ -403,17 +403,17 @@ fn exits_are_reported_only_when_unseen() {
     assert!(app.notices.is_empty());
 
     run_current(&mut app);
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     let id = app.terminal.tabs[0].id;
     app.terminal_message(FromHelper::Exited { tab: id, code: 2 });
     assert_eq!(app.terminal.tabs[0].unseen, Some(true));
     assert!(app.notices.text().unwrap().contains("api"));
 
     app.notices.clear();
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.tabs[0].unseen = None;
     run_current(&mut app);
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     let id = app.terminal.tabs[0].id;
     app.stop_current_config();
     app.terminal_message(FromHelper::Exited { tab: id, code: 137 });
