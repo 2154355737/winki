@@ -11,6 +11,7 @@ mod drag_drop;
 mod epub;
 mod images;
 mod latex;
+mod links;
 mod live;
 mod markdown;
 mod navigation;
@@ -240,11 +241,11 @@ fn details_open_and_close_on_click() {
     assert!(!shown(&app));
     let height = app.preview.markdown.height;
     let toggle = |app: &mut App| {
-        let (rect, _) = app
+        let (rect, ..) = app
             .hits
             .markdown_links
             .iter()
-            .find(|(_, url)| url.starts_with(crate::app::preview::markdown::laid::DETAILS))
+            .find(|(_, url, _)| url.starts_with(crate::app::preview::markdown::laid::DETAILS))
             .cloned()
             .expect("折叠块的标题能点");
         super::click(app, (rect.x + 4.0, rect.y + 4.0));
@@ -732,11 +733,11 @@ fn diagram_view_app(name: &str, k: usize, dark: bool) -> (App, PathBuf) {
     app.on_mouse_move(diagram.x + diagram.w / 2.0, diagram.y + 20.0);
     paint(&mut app);
     let expand = crate::app::preview::markdown::laid::EXPAND;
-    let (button, _) = app
+    let (button, ..) = app
         .hits
         .markdown_links
         .iter()
-        .find(|(_, url)| url == expand)
+        .find(|(_, url, _)| url == expand)
         .cloned()
         .expect("鼠标在图上时有全屏按钮");
     click(

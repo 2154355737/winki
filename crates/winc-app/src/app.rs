@@ -12,6 +12,7 @@ pub(crate) mod git;
 pub(crate) mod hits;
 mod input;
 mod lifecycle;
+pub(crate) mod lsp;
 pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
@@ -34,6 +35,7 @@ use animation::{
     TREE_ANIMATION,
 };
 pub(crate) use diff::{DIFF_TEXT_PAD, DiffParts, DiffTarget, HunkKind, diff_parts};
+pub use editor::PromptKind;
 pub use editor::conflict::{ConflictAction, OverwriteChoice};
 pub use editor::editing::BraceKey;
 pub use editor::folding::FoldMotion;
@@ -143,6 +145,11 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// 语言服务器有事件等待本窗口处理。
+    Lsp(u64),
+    /// 后台完成服务器查找、项目估算或进程采样。
+    LspTask(Box<lsp::Background>),
+
     /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
     Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
@@ -159,6 +166,9 @@ pub enum UserEvent {
     /// 菜单栏的「设置…」（或 ⌘,）被触发；设置已打开时关闭设置。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenSettings,
+    /// macOS 内容视图在按键以外收到的文本提交。
+    #[cfg(target_os = "macos")]
+    NativeText(String),
     /// 菜单栏的「更新日志」被触发。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenReleaseNotes,
@@ -415,42 +425,6 @@ pub enum UserEvent {
     ReplaceAllConfirmed(usize),
 }
 
-/// 编辑区顶部输入条的当前用途。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PromptKind {
-    /// 跳转到行（`⌃G`）。
-    GoTo,
-    /// 十六进制视图里转到偏移（`⌃G`）。
-    GoToOffset,
-    /// 储藏改动的说明（可为空）。
-    Stash,
-    /// 储藏这些文件的更改时输入说明。
-    StashFiles(Vec<PathBuf>),
-    /// 新 Git 标签的名称；`at` 为标签指向的提交（完整的提交号）。
-    NewTag { at: String },
-    /// 分支的新名称；`old` 为当前名称。
-    RenameBranch { old: String },
-    /// Vim 模式下查找的模式；`forward` 为真时向后文查找。
-    VimSearch { forward: bool },
-    /// Vim 模式的命令行。
-    VimCommand,
-}
-
-impl PromptKind {
-    /// 是否为 Vim 模式的命令行或查找：输入条显示在状态栏所在的一行。
-    pub fn is_vim(&self) -> bool {
-        matches!(self, Self::VimSearch { .. } | Self::VimCommand)
-    }
-
-    /// 是否输入一段文字（储藏说明、标签名、分支名）：输入条更宽。
-    pub fn takes_text(&self) -> bool {
-        matches!(
-            self,
-            Self::Stash | Self::StashFiles(_) | Self::NewTag { .. } | Self::RenameBranch { .. }
-        )
-    }
-}
-
 /// 键盘焦点所在的区域。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -594,13 +568,15 @@ pub enum Hover {
     LatexStatus,
     /// 行号栏里 LaTeX 编译出错的红点，参数是行（从 0 起）。
     LatexProblem(usize),
+    /// 悬停在诊断的波浪线或行号标记上。
+    LspDiagnostic(usize),
     Search(SearchButton),
     TreeRow(usize),
     /// 标签序号，以及是否悬停在该标签的关闭按钮上。
     Tab(usize, bool),
     Splitter,
     /// 编辑区和终端面板之间的间距（拖动可调整面板大小）。
-    TerminalDivider,
+    TerminalDivider(terminal::Dock),
     /// Git 面板中可点击的位置：标题行的标签和按钮、上沿的间距。
     GitPanel(git::panel::PanelHit),
     /// 文件视图中大纲标题行的上沿（上下拖动可调整大纲的高度）。
@@ -700,6 +676,7 @@ impl Hover {
                         | StatusItem::GitPanel
                         | StatusItem::Remote
                         | StatusItem::Notices
+                        | StatusItem::Lsp
                         | StatusItem::Settings
                 )
                 | Hover::StatusMessage
@@ -813,6 +790,7 @@ impl Hover {
                 | Hover::Merge(git::merge::MergeTarget::Previous | git::merge::MergeTarget::Next)
                 | Hover::LatexStatus
                 | Hover::LatexProblem(_)
+                | Hover::LspDiagnostic(_)
         )
     }
 }
@@ -894,6 +872,8 @@ enum Drag {
     ///
     /// 面板位于下方时为纵坐标和高度，位于右侧时为横坐标和宽度。
     TerminalDivider {
+        /// 此次拖动所调整的停靠面板。
+        dock: terminal::Dock,
         start: f32,
         size: f32,
     },
@@ -1054,6 +1034,8 @@ pub struct App {
     // 编辑器、配置和历史
     /// 打开的文档、工作区、光标和选区。
     pub editor: Editor,
+    /// 本窗口的语言服务器和文档同步状态。
+    pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。
@@ -1415,7 +1397,9 @@ impl App {
             self.leave_tooltip();
         }
         self.pointer.hover = hover;
-        self.overlays.tooltip.since = hover.has_tooltip().then(Instant::now);
+        let dismissed =
+            self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
+        self.overlays.tooltip.since = (hover.has_tooltip() && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
         self.request_redraw();
@@ -1430,6 +1414,7 @@ impl App {
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();
         self.cancel_markdown_block_drag();
+        self.end_lsp_tip_drag();
         self.pointer.drag = Drag::None;
         self.pointer.close_pressed = None;
         self.pointer.control_pressed = None;

@@ -3,6 +3,37 @@
 use super::*;
 
 #[test]
+fn preview_link_items_are_grouped_at_the_top() {
+    use MenuCommand::{CopyLinkText, CopyLinkUrl};
+    use MenuEntry::{Item, Separator};
+
+    assert!(markdown_link_menu(None).is_empty());
+    let mut link = MarkdownMenuLink {
+        text: "指南".into(),
+        url: Some("#指南".into()),
+    };
+    assert_eq!(
+        markdown_link_menu(Some(&link)),
+        [Item(CopyLinkText, true), Item(CopyLinkUrl, true), Separator]
+    );
+    link.url = None;
+    assert_eq!(
+        markdown_link_menu(Some(&link)),
+        [Item(CopyLinkText, true), Separator]
+    );
+    link.text = "".into();
+    link.url = Some("guide.md".into());
+    assert_eq!(
+        markdown_link_menu(Some(&link)),
+        [
+            Item(CopyLinkText, false),
+            Item(CopyLinkUrl, true),
+            Separator
+        ]
+    );
+}
+
+#[test]
 fn menu_items_are_numbered_in_display_order() {
     use crate::app::git::branch::BranchOp;
     let entries = vec![

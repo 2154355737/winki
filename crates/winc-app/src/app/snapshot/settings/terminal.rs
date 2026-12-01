@@ -281,7 +281,8 @@ fn the_terminal_page_is_listed_only_when_the_module_is_on() {
     app.adopt_config(config);
     assert!(!listed(&app));
     assert_eq!(app.settings_layout().page, SettingsPage::Modules);
-    // 键盘移动同样跳过该页：从模块页第一项往回走过 AI 页的五项，再往回是格式化页。
+    // 键盘移动同样跳过该页：从模块页第一项往回走过 AI 页的五项，再往回是格式化页（语言服务器
+    // 模块默认关闭，其设置页不列出）。
     for _ in 0..6 {
         app.settings_move(false);
     }

@@ -4,6 +4,7 @@ use super::*;
 
 use std::borrow::Cow;
 
+use winc_config::AutoPair;
 use winc_i18n::t;
 
 mod about;
@@ -25,6 +26,8 @@ pub struct Listed {
     pub format: Vec<&'static str>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
+    /// 「服务器」一组列出的语言 id：配置了命令的、内置服务器已安装的，以及在设置中加入的语言。
+    pub lsp: Vec<&'static str>,
     /// 「快捷键冲突」一组列出的键：与 `Ctrl` 组合、Vim 有命令、编辑区也有快捷键的字符；Vim 模式
     /// 关闭时为空，不列出这一组。
     pub vim_keys: Vec<char>,
@@ -81,6 +84,8 @@ pub enum Setting {
     DetectLanguageOnPaste,
     /// 拖动选中的文字来移动或复制（`editor.dragAndDrop`）。
     DragAndDrop,
+    /// 某组括号或引号的自动配对开关。
+    AutoPair(AutoPair),
     /// 粘滞滚动：滚动时在编辑区顶部钉住当前所在的函数、类和标题。
     StickyScroll,
     /// 编辑区光标的形状（`editor.cursorStyle`）。
@@ -206,6 +211,12 @@ pub enum Setting {
     SkipOnSave,
     /// 某种语言（语言 id）的格式化命令。
     FormatCommand(&'static str),
+    /// 为所有项目直接启动语言服务器，不再询问。
+    LspAutoStart,
+    /// 某种语言（语言 id）的语言服务器命令。
+    LspCommand(&'static str),
+    /// 语言服务器一组下面的「添加语言…」。
+    AddLspLanguage,
     /// 某种语言（语言 id）的修复命令。
     FixCommand(&'static str),
     /// 格式化工具一组下面的「添加语言…」。
@@ -297,6 +308,8 @@ pub enum Setting {
     TerminalModule,
     /// 远程模块的开关。
     RemoteModule,
+    /// 语言服务器模块的开关（`lsp.enabled`）。
+    LspModule,
     /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
     RemoteRememberPasswords,
     /// 资源管理器的右键菜单（Windows），记在注册表里。
@@ -321,7 +334,12 @@ impl Setting {
     /// 名称或说明中是否含有 `query`；`query` 须已去掉首尾空白并转为小写，比较时不区分大小写。
     pub fn matches(self, query: &str) -> bool {
         let has = |text: &str| text.to_lowercase().contains(query);
-        has(self.label()) || self.description().is_some_and(|text| has(&text))
+        // 语言服务器的一行同样按内置服务器的名称查找。
+        let server = match self {
+            Setting::LspCommand(id) => winc_lsp::servers_for(id).any(|server| has(server.name)),
+            _ => false,
+        };
+        server || has(self.label()) || self.description().is_some_and(|text| has(&text))
     }
 
     /// 返回搜索 `query` 时列出的设置项，顺序与搜索结果中从上到下的顺序相同（见
@@ -374,6 +392,7 @@ impl Setting {
             S::DefaultLanguage => "editor.defaultLanguage",
             S::DetectLanguageOnPaste => "editor.detectLanguageOnPaste",
             S::DragAndDrop => "editor.dragAndDrop",
+            S::AutoPair(pair) => pair.key(),
             S::StickyScroll => "editor.stickyScroll",
             S::CursorStyle => "editor.cursorStyle",
             S::CursorBlinking => "editor.cursorBlinking",
@@ -427,6 +446,7 @@ impl Setting {
             S::CheckUpdates => "update.autoCheck",
             S::SystemProxy => "network.systemProxy",
             S::FormatOnSave => "format.onSave",
+            S::LspAutoStart => "lsp.autoStart",
             S::FixOnSave => "format.fixOnSave",
             S::SkipOnSave => "format.onSaveExclude",
             S::TerminalShell => "terminal.shell",
@@ -467,8 +487,14 @@ impl Setting {
             S::AiTimeout => "ai.timeout",
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
+            S::LspModule => "lsp.enabled",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
-            S::GitTree | S::FormatCommand(_) | S::FixCommand(_) | S::AddLanguage => return None,
+            S::GitTree
+            | S::FormatCommand(_)
+            | S::FixCommand(_)
+            | S::AddLanguage
+            | S::AddLspLanguage
+            | S::LspCommand(_) => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
@@ -506,6 +532,7 @@ impl Setting {
             Setting::DefaultLanguage => t!("settings-default-language"),
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
+            Setting::AutoPair(pair) => auto_pair_label(pair),
             Setting::DropFolder => t!("settings-drop-folder"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
@@ -561,11 +588,14 @@ impl Setting {
             Setting::FormatOnSave => t!("settings-format-on-save"),
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
-            Setting::FormatCommand(id) | Setting::FixCommand(id) => {
+            Setting::LspAutoStart => t!("settings-lsp-auto-start"),
+            Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
             Setting::VimKey(c) => ctrl_label(c),
-            Setting::AddLanguage | Setting::AddFixLanguage => t!("settings-add-language"),
+            Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
+                t!("settings-add-language")
+            }
             Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
@@ -607,6 +637,7 @@ impl Setting {
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
+            Setting::LspModule => t!("settings-lsp-module"),
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::ExplorerMenu => t!("settings-explorer-menu"),
             Setting::FileAssociations => t!("settings-file-associations"),
@@ -705,8 +736,10 @@ impl Setting {
             Setting::FormatOnSave => Some(t!("settings-format-on-save-desc")),
             Setting::FixOnSave => Some(t!("settings-fix-on-save-desc")),
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),
+            Setting::LspAutoStart => Some(t!("settings-lsp-auto-start-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
+            Setting::LspModule => Some(t!("settings-lsp-module-desc")),
             Setting::RemoteRememberPasswords => Some(t!("settings-remote-remember-passwords-desc")),
             Setting::ExplorerMenu => Some(t!("settings-explorer-menu-desc")),
             Setting::FileAssociations => Some(t!("settings-file-associations-desc")),
@@ -785,6 +818,7 @@ impl Setting {
             | Setting::NewFileOnStartup
             | Setting::DetectLanguageOnPaste
             | Setting::DragAndDrop
+            | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::AutoReveal
             | Setting::PreviewOnClick
@@ -819,6 +853,7 @@ impl Setting {
             | Setting::CheckUpdates
             | Setting::FormatOnSave
             | Setting::FixOnSave
+            | Setting::LspAutoStart
             | Setting::GitModule
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials
@@ -836,6 +871,7 @@ impl Setting {
             | Setting::FileAssociations
             | Setting::TerminalModule
             | Setting::RemoteModule
+            | Setting::LspModule
             | Setting::RemoteRememberPasswords
             | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
@@ -845,6 +881,7 @@ impl Setting {
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
             Setting::FormatCommand(_)
             | Setting::FixCommand(_)
+            | Setting::LspCommand(_)
             | Setting::TerminalShell
             | Setting::GitPath
             | Setting::LatexPath
@@ -878,9 +915,10 @@ impl Setting {
             | Setting::GitPullMode
             | Setting::AiProtocol
             | Setting::Keymap => SettingControl::Choice,
-            Setting::AddLanguage | Setting::AddFixLanguage | Setting::NewTheme(_) => {
-                SettingControl::Action
-            }
+            Setting::AddLanguage
+            | Setting::AddFixLanguage
+            | Setting::AddLspLanguage
+            | Setting::NewTheme(_) => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
             Setting::Version => SettingControl::Product,
             Setting::ReleaseNotes
@@ -1032,6 +1070,8 @@ pub struct SettingsView<'a> {
     pub git: f32,
     /// 分类栏中「远程」一项的显示比例，同 [`Self::terminal`]。
     pub remote: f32,
+    /// 分类栏中「语言服务器」一项的显示比例，同 [`Self::terminal`]。
+    pub lsp: f32,
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
     pub editing: Option<Setting>,
     /// 正文的滚动量（像素）。
@@ -1167,6 +1207,7 @@ impl SettingsLayout {
             terminal,
             git,
             remote,
+            lsp,
             editing,
             scroll,
             offset,
@@ -1175,8 +1216,8 @@ impl SettingsLayout {
         let card = settings_card(window, offset);
 
         let nav = Rect::new(card.x, card.y, SETTINGS_NAV_W.min(card.w), card.h);
-        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「Git」「终端」「远程」三项的高度按显示
-        // 比例收放，下方各项随之滑动。
+        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「语言服务器」「Git」「终端」「远程」四项的
+        // 高度按显示比例收放，下方各项随之滑动。
         let search = Rect::new(
             nav.x + 8.0,
             card.y + (SETTINGS_HEADER - SETTINGS_CONTROL_H) / 2.0,
@@ -1191,6 +1232,7 @@ impl SettingsLayout {
                     SettingsPage::Terminal => terminal,
                     SettingsPage::Git => git,
                     SettingsPage::Remote => remote,
+                    SettingsPage::LanguageServices => lsp,
                     _ => 1.0,
                 };
                 let h = SETTINGS_NAV_ROW * share;
@@ -1230,6 +1272,7 @@ impl SettingsLayout {
                 git: git > 0.0,
                 terminal: terminal > 0.0,
                 remote: remote > 0.0,
+                lsp: lsp > 0.0,
             };
             search_sections(query, listed, modules)
         } else {

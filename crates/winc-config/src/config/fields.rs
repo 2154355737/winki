@@ -31,6 +31,26 @@ macro_rules! bool_field {
     };
 }
 
+/// 自动配对开关的读写规则，按字符组分别保存。
+macro_rules! auto_pair_field {
+    ($group:ident) => {
+        Field {
+            key: AutoPair::$group.keys().0,
+            read: |config, value, name, problems| {
+                config
+                    .auto_pairs
+                    .set(AutoPair::$group, read_bool(value, name, problems));
+            },
+            write: |config| {
+                config
+                    .auto_pairs
+                    .configured(AutoPair::$group)
+                    .map(Json::Bool)
+            },
+        }
+    };
+}
+
 /// 字符串设置的 [`Field`]：键名和 [`Config`] 中对应的字段，读入规则见 [`read_string`]。
 macro_rules! string_field {
     ($key:literal, $field:ident) => {
@@ -104,6 +124,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("remote", REMOTE),
     ("keyboard", KEYBOARD),
     ("format", FORMAT),
+    ("lsp", LSP),
 ];
 
 /// 顶层的单值设置，写在各节之后。
@@ -289,6 +310,13 @@ const EDITOR: &[Field] = &[
     },
     bool_field!("stickyScroll", sticky_scroll),
     bool_field!("dragAndDrop", drag_and_drop),
+    auto_pair_field!(Parentheses),
+    auto_pair_field!(SquareBrackets),
+    auto_pair_field!(Braces),
+    auto_pair_field!(DoubleQuotes),
+    auto_pair_field!(SingleQuotes),
+    auto_pair_field!(Backticks),
+    auto_pair_field!(Cjk),
     bool_field!("wordWrap", word_wrap),
     bool_field!("alignColumns", align_columns),
     bool_field!("wholeLines", whole_lines),
@@ -317,6 +345,7 @@ const EDITOR: &[Field] = &[
             config.render_whitespace = match value.as_str() {
                 Some("none") => Some(RenderWhitespace::None),
                 Some("selection") => Some(RenderWhitespace::Selection),
+                Some("leading") => Some(RenderWhitespace::Leading),
                 Some("trailing") => Some(RenderWhitespace::Trailing),
                 Some("all") => Some(RenderWhitespace::All),
                 _ => {
@@ -329,6 +358,7 @@ const EDITOR: &[Field] = &[
             let value = match config.render_whitespace? {
                 RenderWhitespace::None => "none",
                 RenderWhitespace::Selection => "selection",
+                RenderWhitespace::Leading => "leading",
                 RenderWhitespace::Trailing => "trailing",
                 RenderWhitespace::All => "all",
             };
@@ -1140,6 +1170,19 @@ pub(super) const FORMAT: &[Field] = &[
             read_commands(value, name, &mut config.fix_commands, problems)
         },
         write: |config| commands_json(&config.fix_commands),
+    },
+];
+
+/// 语言服务器的用户配置，命令按语言标识保存。
+const LSP: &[Field] = &[
+    bool_field!("enabled", lsp_enabled),
+    bool_field!("autoStart", lsp_auto_start),
+    Field {
+        key: "commands",
+        read: |config, value, name, problems| {
+            read_commands(value, name, &mut config.lsp_commands, problems)
+        },
+        write: |config| commands_json(&config.lsp_commands),
     },
 ];
 

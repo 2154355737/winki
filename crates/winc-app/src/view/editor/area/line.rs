@@ -5,7 +5,9 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::animation::CaretTarget;
+use crate::app::hits::DiagnosticHit;
 use crate::app::vim::CaretShape;
+use winc_lsp::Severity;
 
 /// 查找光标所在词的其他出现时，在可见列两侧额外检查的字符数（字符）。
 ///
@@ -30,11 +32,15 @@ impl Screen<'_> {
             cells: column_cells,
             fields: column_fields,
             tokens,
+            merged_tokens,
             number,
             guide_indent,
             folded_hits,
             long_hits,
             http_hits,
+            lsp_hits,
+            faded,
+            lsp_actions,
             ime_cursor,
             caret,
         } = scratch;
@@ -136,20 +142,67 @@ impl Screen<'_> {
             prefix: std::cell::OnceCell::new(),
         };
 
-        let line_numbers = self.app.line_numbers_shown();
-        if line_numbers {
-            self.draw_number(frame, &row, number);
-        }
-        self.draw_change_marks(frame, &row);
-        self.draw_blame(frame, &row);
-        if line_numbers {
-            self.draw_bookmark(frame, &row);
-            self.draw_http_run(frame, &row, http_hits);
-            self.draw_fold_arrow(frame, &row);
-        }
+        self.draw_gutter(frame, &row, number, (lsp_actions, http_hits));
         self.draw_guides(frame, &row, guide_indent);
         self.draw_marks(frame, &row);
 
+        self.color_line(
+            &row,
+            (head, long, first_col),
+            state,
+            (tokens, merged_tokens),
+        );
+        self.draw_whitespace(frame, &row);
+        faded.clear();
+        if self.doc.lsp_attached() {
+            self.faded_columns(&row, faded);
+        }
+        let cells = self.draw_content(frame, &row, (tokens, faded));
+        self.draw_line_ending(frame, &row);
+        if self.doc.lsp_attached() {
+            self.draw_lsp_diagnostics(frame, (&row, tokens), lsp_hits);
+        }
+        self.draw_tail(frame, &row, cells, (folded_hits, long_hits));
+        self.draw_carets(frame, &row, ime_cursor, caret);
+    }
+
+    /// 在行号栏中绘制行 `row` 的行号、改动标记、作者、书签或快速修复灯泡、HTTP 请求按钮和折叠
+    /// 箭头；`number` 是复用的行号文字缓冲。
+    fn draw_gutter(
+        &self,
+        frame: &mut Frame<'_>,
+        row: &Row<'_>,
+        number: &mut String,
+        (lsp_actions, http_hits): (&mut Option<Rect>, &mut LineHits),
+    ) {
+        let line_numbers = self.app.line_numbers_shown();
+        if line_numbers {
+            self.draw_number(frame, row, number);
+        }
+        self.draw_change_marks(frame, row);
+        self.draw_blame(frame, row);
+        if line_numbers {
+            if self.doc.lsp_attached() && self.lsp_action == Some(row.line) {
+                *lsp_actions = Some(self.draw_quick_fix(frame, row));
+            } else {
+                self.draw_bookmark(frame, row);
+            }
+            self.draw_http_run(frame, row, http_hits);
+            self.draw_fold_arrow(frame, row);
+        }
+    }
+
+    /// 为行 `row` 着色，结果写入 `tokens`，语言服务器的语义标记经 `merged_tokens` 合并进来。
+    ///
+    /// `head` 是行首最多 `MAX_LINE_CHARS` 个字符，`long` 表示超长行，`first_col` 是 `row.chars` 在
+    /// 行中的起始列；`state` 是行首的高亮状态，着色后更新为下一行行首的状态。
+    fn color_line(
+        &self,
+        row: &Row<'_>,
+        (head, long, first_col): (&[char], bool, usize),
+        state: &mut LineState,
+        (tokens, merged_tokens): (&mut Vec<Token>, &mut Vec<Token>),
+    ) {
         // 只为前 `MAX_LINE_CHARS` 个字符着色，其后按普通文本绘制。超长行不改变下一行的高亮状态，
         // 与高亮状态推算的规则相同（截断处可能位于字符串中间）；不换行时只需着色到编辑区右边缘。
         let mut colored = head.len();
@@ -161,8 +214,14 @@ impl Screen<'_> {
         }
         if first_col < colored {
             let (doc, language) = (self.doc, self.language);
-            let next =
-                (self.app).highlight_cached(doc, line, language, &head[..colored], *state, tokens);
+            let next = (self.app).highlight_cached(
+                doc,
+                row.line,
+                language,
+                &head[..colored],
+                *state,
+                tokens,
+            );
             if !long {
                 *state = next;
             }
@@ -177,11 +236,16 @@ impl Screen<'_> {
         } else {
             tokens.clear();
         }
-        self.draw_whitespace(frame, &row);
-        let cells = self.draw_content(frame, &row, tokens);
-        self.draw_line_ending(frame, &row);
-        self.draw_tail(frame, &row, cells, (folded_hits, long_hits));
-        self.draw_carets(frame, &row, ime_cursor, caret);
+        if self.doc.lsp_attached() {
+            self.app.lsp_highlight_line(
+                self.doc,
+                row.line,
+                first_col,
+                row.chars.len(),
+                tokens,
+                merged_tokens,
+            );
+        }
     }
 
     /// 返回位置 `pos` 在本行中的段号（从 0 起）和 x 坐标。
@@ -263,7 +327,7 @@ impl Screen<'_> {
         }
     }
 
-    /// 绘制查找结果、光标所在词的其他出现和配对的括号。
+    /// 绘制查找结果、光标所在词或重命名符号的其他出现和配对的括号。
     fn draw_marks(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
         let (app, p, lh, text_rect) = (self.app, &*self.app.palette, self.lh, self.text_rect);
         let (line_start, line_end) = (row.line_start, row.line_end);
@@ -318,6 +382,30 @@ impl Screen<'_> {
             }
         }
 
+        // 就地重命名的符号：正在编辑的一处描出选区颜色的细边，其余各处与选中文字的其他出现使用
+        // 相同的底色。名称删空时细边保留 2 逻辑像素的宽度，仍能看出编辑的位置。
+        if let Some(marks) = self.renamed {
+            let ranges = &marks.ranges;
+            let from = ranges.partition_point(|range| range.end < line_start);
+            for (i, range) in ranges.iter().enumerate().skip(from) {
+                if range.start > line_end {
+                    break;
+                }
+                let (start, end) = (range.start.max(line_start), range.end.min(line_end));
+                let primary = i == marks.primary;
+                self.spans(row, start, end, &mut |top, x0, x1| {
+                    let rect = Rect::new(x0, top + 1.0, (x1 - x0).max(2.0), lh - 2.0);
+                    if primary {
+                        let edge = rect.inset(0.5, 0.5);
+                        let shape = Stroke::rounded_rect(edge, 2.5);
+                        frame.stroke(&shape, 1.0, p.selection, text_rect);
+                    } else if x1 > x0 {
+                        frame.rect_clipped(rect, 3.0, p.occurrence, text_rect);
+                    }
+                });
+            }
+        }
+
         // 固定颜色放在光标词的临时底色上方，按下快捷键时不必先移走光标。
         for (a, b, color) in marked_occurrences(app, row.chars, shown) {
             self.spans(row, line_start + a, line_start + b, &mut |top, x0, x1| {
@@ -338,8 +426,16 @@ impl Screen<'_> {
         }
     }
 
-    /// 绘制文字，`tokens` 是本行的高亮结果；返回最后一段绘制到的单元格数。
-    fn draw_content(&self, frame: &mut Frame<'_>, row: &Row<'_>, tokens: &[Token]) -> usize {
+    /// 绘制文字，`tokens` 是本行的高亮结果，`faded` 中的列改用 [`Palette::text_dim`]；返回最后
+    /// 一段绘制到的单元格数。
+    ///
+    /// 按列对齐的表格不支持语言服务器，不处理 `faded`。
+    fn draw_content(
+        &self,
+        frame: &mut Frame<'_>,
+        row: &Row<'_>,
+        (tokens, faded): (&[Token], &[Range<usize>]),
+    ) -> usize {
         let (app, origin_x, tab_width, text_rect) =
             (self.app, self.origin_x, self.tab_width, self.text_rect);
         let (chars, breaks) = (row.chars, &row.breaks);
@@ -361,9 +457,9 @@ impl Screen<'_> {
                 last = draw_glyph_run(
                     app,
                     frame,
-                    (chars, range, tokens),
-                    (origin_x, breaks.indent_of(part)),
-                    base,
+                    (chars, range),
+                    (tokens, faded),
+                    (origin_x, breaks.indent_of(part), base),
                     tab_width,
                     text_rect,
                 );
@@ -383,19 +479,17 @@ impl Screen<'_> {
                 None if row.base > 0 => draw_glyph_run(
                     app,
                     frame,
-                    (chars, 0..chars.len(), tokens),
-                    (row.x0, row.base),
-                    row.baseline,
+                    (chars, 0..chars.len()),
+                    (tokens, faded),
+                    (row.x0, row.base, row.baseline),
                     tab_width,
                     text_rect,
                 ),
-                None => draw_glyphs(
+                None => draw_faded_glyphs(
                     app,
                     frame,
-                    chars,
-                    tokens,
-                    row.x0,
-                    row.baseline,
+                    (chars, tokens, faded),
+                    (row.x0, row.baseline),
                     tab_width,
                     text_rect,
                 ),
@@ -421,9 +515,12 @@ impl Screen<'_> {
         if mode == RenderWhitespace::Selection && selected.is_empty() {
             return;
         }
-        let trailing = match row.ends {
-            true => trailing_whitespace(row.chars),
-            false => row.chars.len(),
+        let boundary = match mode {
+            RenderWhitespace::Leading if row.line_start != row.origin => {
+                self.leading_in_window(row)
+            }
+            RenderWhitespace::Trailing if !row.ends => row.chars.len(),
+            _ => whitespace_boundary(mode, row.chars),
         };
         // 断成多段时只处理可见段：按整行断开的长行可达数 MB。
         let shown = row.shown_cols();
@@ -439,7 +536,7 @@ impl Screen<'_> {
             }
             let pos = row.line_start + col;
             let in_selection = || selected.iter().any(|&(from, to)| (from..to).contains(&pos));
-            if !whitespace_shown(mode, col, trailing, in_selection) {
+            if !whitespace_shown(mode, col, boundary, in_selection) {
                 continue;
             }
             let (part, x) = self.place(row, pos);
@@ -455,6 +552,27 @@ impl Screen<'_> {
             let y = row.y + part as f32 * self.lh;
             draw_whitespace_mark(self.app, frame, c, (x, y), width, self.text_rect);
         }
+    }
+
+    /// 返回窗口内行首空白的长度，先确认窗口之前的字符都属于缩进。
+    fn leading_in_window(&self, row: &Row<'_>) -> usize {
+        let leading = whitespace_boundary(RenderWhitespace::Leading, row.chars);
+        let prefix = row.line_start - row.origin;
+        let head = row.head.slice(..prefix.min(row.head.len_chars()));
+        if leading == 0 || text::leading_whitespace(head) < head.len_chars() {
+            return 0;
+        }
+
+        // 行首缓存很短时分段检查其余前缀，避免把超长行整条读入内存。
+        let start = row.origin + head.len_chars();
+        let text = self.doc.text();
+        let blank = (start..row.line_start).step_by(MAX_LINE_CHARS).all(|from| {
+            let to = (from + MAX_LINE_CHARS).min(row.line_start);
+            text.substring(from, to)
+                .bytes()
+                .all(|c| matches!(c, b' ' | b'\t'))
+        });
+        if blank { leading } else { 0 }
     }
 
     /// 按 `editor.renderLineEndings` 在行尾绘制本行的换行符：↓ 为 LF，↵ 为 CRLF，← 为 CR。
@@ -732,3 +850,148 @@ pub(in crate::view::editor) fn active_guide(
 
 #[cfg(test)]
 mod tests;
+
+impl Screen<'_> {
+    /// 只查询本行的诊断，沿当前断行和显示列绘制波浪下划线，在行号栏绘制最严重一条的问题圆点，并
+    /// 记录两者的命中区域。
+    ///
+    /// 范围为空的诊断至少绘制一笔波浪线（[`CURLY_STEP`]）。标为弃用的范围加删除线（见
+    /// [`Self::draw_strike`]）；标为未使用或弃用、级别低于警告的诊断不绘制波浪线（未使用的文字由
+    /// [`Self::faded_columns`] 变淡）。隐藏行号或本行有书签时不绘制圆点。`tokens` 为本行的词法
+    /// 标记（相对 `row.chars`）。
+    fn draw_lsp_diagnostics(
+        &self,
+        frame: &mut Frame<'_>,
+        (row, tokens): (&Row<'_>, &[Token]),
+        hits: &mut Vec<DiagnosticHit>,
+    ) {
+        let p = &*self.app.palette;
+        let (doc, line) = (self.doc.id, row.line);
+        let mut gutter: Option<(u8, Color, usize)> = None;
+        let diagnostics = self.doc.lsp_diagnostics(line..line + 1).enumerate();
+        for (nth, (range, diagnostic)) in diagnostics {
+            let priority = severity_rank(diagnostic.severity);
+            let color = severity_color(p, diagnostic.severity);
+            if gutter.is_none_or(|(old, _, _)| priority > old) {
+                gutter = Some((priority, color, nth));
+            }
+            let start = range.start.max(row.line_start);
+            let end = range.end.min(row.line_end);
+            if start > end {
+                continue;
+            }
+            let tags = diagnostic.tags;
+            let severe = !matches!(
+                diagnostic.severity,
+                Some(Severity::Information | Severity::Hint)
+            );
+            let curly = severe || !(tags.unnecessary || tags.deprecated);
+            if tags.deprecated {
+                self.draw_strike(frame, (row, tokens), start..end);
+            }
+            self.spans(row, start, end, &mut |y, a, b| {
+                let b = b.max(a + CURLY_STEP);
+                let left = a.max(self.text_rect.x);
+                let right = b.min(self.text_rect.right());
+                if left >= right || y >= self.text_rect.bottom() || y + self.lh <= self.text_rect.y
+                {
+                    return;
+                }
+                if curly {
+                    let line_y = underline_rect(a, b, y, self.lh).y;
+                    draw_curly_underline(frame, (a, b), line_y, color, self.text_rect);
+                }
+                let top = y.max(self.text_rect.y);
+                let bottom = (y + self.lh).min(self.text_rect.bottom());
+                let rect = Rect::new(left, top, right - left, bottom - top);
+                hits.push(DiagnosticHit {
+                    rect,
+                    doc,
+                    line,
+                    nth,
+                    gutter: false,
+                });
+            });
+        }
+        // 灯泡占用同一位置，该行有可用操作时只显示灯泡，灯泡按圆点的颜色着色。
+        if let Some((_, color, nth)) = gutter
+            && self.app.line_numbers_shown()
+            && !self.doc.bookmarks().contains(row.line)
+            && self.lsp_action != Some(row.line)
+        {
+            let rect = self.draw_problem_dot(frame, row, color);
+            hits.push(DiagnosticHit {
+                rect,
+                doc,
+                line,
+                nth,
+                gutter: true,
+            });
+        }
+    }
+}
+
+impl Screen<'_> {
+    /// 为本行的字符偏移 `range` 绘制删除线：线宽 [`TEXT_LINE_WIDTH`]，中线位于小写字母高度的
+    /// 一半，上下对齐物理像素；左右与字符的步进宽度对齐，每段使用该段文字的词法颜色。
+    fn draw_strike(
+        &self,
+        frame: &mut Frame<'_>,
+        (row, tokens): (&Row<'_>, &[Token]),
+        range: Range<usize>,
+    ) {
+        let p = &*self.app.palette;
+        let scale = frame.scale();
+        let middle = row.baseline - row.y - self.app.metrics.mono.x_height / 2.0;
+        let base = row.line_start;
+        let (first, last) = (range.start - base, range.end - base);
+        let mut at = first;
+        let mut run = |a: usize, b: usize, kind: TokenKind| {
+            if a >= b {
+                return;
+            }
+            let color = p.token(kind);
+            self.spans(row, base + a, base + b, &mut |y, x0, x1| {
+                let top = ((y + middle - TEXT_LINE_WIDTH / 2.0) * scale).round() / scale;
+                let line = Rect::new(x0, top, x1 - x0, TEXT_LINE_WIDTH);
+                frame.rect_clipped(line, 0.0, color, self.text_rect);
+            });
+        };
+        for token in tokens.iter().filter(|t| t.end > first && t.start < last) {
+            run(at, token.start.max(at), TokenKind::Text);
+            at = at.max(token.start);
+            run(at, token.end.min(last), token.kind);
+            at = token.end.min(last).max(at);
+        }
+        run(at, last, TokenKind::Text);
+    }
+
+    /// 将本行标为未使用的诊断覆盖的列（相对 `row.chars`）写入 `out`，升序且合并重叠的部分。
+    ///
+    /// 级别为错误或警告的诊断仍以波浪线标出，文字不变淡。只取 `row.chars` 内的列，超长行截断后
+    /// 未显示的部分不计入。
+    fn faded_columns(&self, row: &Row<'_>, out: &mut Vec<Range<usize>>) {
+        let line = row.line;
+        for (range, diagnostic) in self.doc.lsp_diagnostics(line..line + 1) {
+            if !diagnostic.tags.unnecessary
+                || !matches!(
+                    diagnostic.severity,
+                    Some(Severity::Information | Severity::Hint)
+                )
+            {
+                continue;
+            }
+            let len = row.chars.len();
+            let start = range.start.saturating_sub(row.line_start).min(len);
+            let end = range.end.saturating_sub(row.line_start).min(len);
+            if start >= end {
+                continue;
+            }
+            // 诊断按起点排序，只需与上一段比较。
+            match out.last_mut() {
+                Some(last) if start <= last.end => last.end = last.end.max(end),
+                _ => out.push(start..end),
+            }
+        }
+    }
+}

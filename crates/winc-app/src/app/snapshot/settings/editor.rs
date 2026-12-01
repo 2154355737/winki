@@ -72,6 +72,46 @@ fn the_editor_font_weight_is_set_apart_from_the_interface() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn auto_pair_switches_apply_to_the_open_document_and_reset_independently() {
+    use winc_config::AutoPair;
+    use winc_editor::Command;
+
+    let dir = sample_folder("settings-auto-pairs");
+    let path = dir.join("pairs.md");
+    std::fs::write(&path, "").unwrap();
+    let mut app = app_with(&path, false);
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Editor);
+
+    for pair in AutoPair::ALL {
+        let setting = Setting::AutoPair(pair);
+        assert!(app.switch_on(setting));
+        app.settings_toggle(setting);
+        assert!(!app.switch_on(setting));
+    }
+    app.close_settings();
+    let typed = "([{\"'`（";
+    for c in typed.chars() {
+        app.run(Command::Insert(c.to_string()));
+    }
+    let text = |app: &App| {
+        app.editor
+            .active()
+            .unwrap()
+            .text_range(0, usize::MAX)
+            .unwrap()
+    };
+    assert_eq!(text(&app), typed);
+
+    app.settings_reset(Setting::AutoPair(AutoPair::Parentheses));
+    app.run(Command::DocEnd { extend: false });
+    app.run(Command::Insert("(".into()));
+    assert_eq!(text(&app), format!("{typed}()"));
+    assert!(!app.switch_on(Setting::AutoPair(AutoPair::SquareBrackets)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 长行参考线：设置中以逗号分隔的列号按从小到大保存，清空后不显示；无法识别时留在输入框中并
 /// 说明原因，配置不变。参考线画在第 N 列之后。
 #[test]

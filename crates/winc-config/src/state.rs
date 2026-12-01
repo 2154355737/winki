@@ -51,6 +51,12 @@ impl State {
 /// 由程序维护的运行状态：最近目录、各目录的现场和项目工具选择。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct State {
+    /// 用户启用过的语言服务器，每项是项目根目录、可执行文件和参数组成的标识。
+    ///
+    /// 语言服务器可能运行项目中的代码；只有列在这里的服务器才能不经询问自动启动。
+    pub lsp_approved: Vec<String>,
+    /// 已关闭语言服务器启用提示的项目根目录。
+    pub lsp_ignored: Vec<PathBuf>,
     /// 最近打开的目录，最新的在前，不重复。
     pub recent: Vec<PathBuf>,
     /// 最近打开的文件，最新的在前，不重复；所有窗口共用。
@@ -255,6 +261,13 @@ pub struct TerminalSession {
     pub width: f32,
     /// 面板是否最大化（铺满编辑区）。
     pub maximized: bool,
+    /// 另一侧面板的展开状态。
+    pub other_open: bool,
+    /// 另一侧面板的最大化状态。
+    pub other_maximized: bool,
+    /// 保存时默认面板是否在编辑区右边；只在另一侧面板有终端时记录。恢复时默认位置已经换了边，
+    /// 按它对调两侧，各栏回到原来的一侧。
+    pub right: Option<bool>,
     /// 终端各栏，按存储顺序；各栏的 shell 在 `tabs` 中依次接在一起。单个面板栏时为空。
     pub groups: Vec<TerminalGroup>,
 }
@@ -467,6 +480,12 @@ impl State {
                     height: number("height").unwrap_or(0.0) as f32,
                     width: number("width").unwrap_or(0.0) as f32,
                     maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
+                    other_open: t.get("otherOpen").and_then(Json::as_bool).unwrap_or(false),
+                    other_maximized: t
+                        .get("otherMaximized")
+                        .and_then(Json::as_bool)
+                        .unwrap_or(false),
+                    right: t.get("right").and_then(Json::as_bool),
                     groups,
                 })
             });
@@ -596,6 +615,22 @@ impl State {
         };
         // 旧文件和手工修改过的文件里，颜色可能缺失、重复或越界；读入后统一理顺。
         state.assign_badges();
+        state.lsp_approved = root
+            .get("lspApproved")
+            .and_then(Json::as_array)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Json::as_str)
+            .map(str::to_owned)
+            .collect();
+        state.lsp_ignored = root
+            .get("lspIgnored")
+            .and_then(Json::as_array)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Json::as_str)
+            .map(PathBuf::from)
+            .collect();
         for s in root
             .get("sessions")
             .and_then(Json::as_array)
@@ -755,6 +790,24 @@ impl State {
             Json::Array(self.recent.iter().map(path).collect()),
         )];
 
+        if !self.lsp_approved.is_empty() {
+            fields.push((
+                "lspApproved",
+                Json::Array(
+                    self.lsp_approved
+                        .iter()
+                        .cloned()
+                        .map(Json::String)
+                        .collect(),
+                ),
+            ));
+        }
+        if !self.lsp_ignored.is_empty() {
+            fields.push((
+                "lspIgnored",
+                Json::Array(self.lsp_ignored.iter().map(path).collect()),
+            ));
+        }
         if !self.recent_files.is_empty() {
             let files = self.recent_files.iter().map(path).collect();
             fields.push(("recentFiles", Json::Array(files)));
