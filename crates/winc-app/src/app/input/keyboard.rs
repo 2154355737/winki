@@ -212,7 +212,7 @@ impl App {
             Focus::GitPanel if self.log_active() => self.log_key(&event.logical_key),
             Focus::GitPanel => {}
             Focus::Terminal => self.on_key_terminal(event),
-            // 这两个输入框使用终端的键位表，Windows、Linux 的 Ctrl+V 不在表中，在此处理。
+            // 这两个输入框使用终端的键位表，Linux 的 Ctrl+V 留给终端中的程序、不在表中，在此处理。
             Focus::TerminalFind | Focus::TerminalRename if cmd && base == "v" => self.paste(),
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
@@ -551,7 +551,7 @@ impl App {
                     && let Some(text) = event.text
                     && !text.chars().any(char::is_control)
                 {
-                    self.run(Command::Insert(text.to_string()));
+                    self.insert_typed_text(text.to_string());
                 }
                 return;
             }
