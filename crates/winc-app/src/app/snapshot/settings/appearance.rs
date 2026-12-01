@@ -601,7 +601,11 @@ fn deleting_a_custom_theme_confirms_the_file_and_persists_the_fallback() {
 
     let (mut app, root) = theme_app("delete");
     app.new_theme(true);
+    app.set_named_theme(false, 1);
     app.new_theme(false);
+    assert_ne!(app.palette, app.themes.list(false)[0].palette);
+    app.run_action(crate::keymap::Action::SplitRight);
+    assert!(app.editor.panes.is_split());
     app.open_settings();
     app.settings.motion = None;
     app.settings_show_page(SettingsPage::Appearance);
@@ -610,14 +614,32 @@ fn deleting_a_custom_theme_confirms_the_file_and_persists_the_fallback() {
     let file = dir.join("my-theme-2.json");
     let edited_tab = app.editor.active().unwrap().id;
     let index = app.theme_slot(false);
+    let builtin = settings_point(&app, SettingsPart::NamedTheme(false, 0));
+    assert_eq!(
+        app.settings_part_at(builtin.0, builtin.1),
+        Some(SettingsPart::NamedTheme(false, 0))
+    );
+    app.context_click(builtin.0, builtin.1);
+    assert!(app.overlays.context_menu.is_none());
     let point = settings_point(&app, SettingsPart::NamedTheme(false, index));
     app.context_click(point.0, point.1);
+    assert_eq!(
+        menu_commands(&app),
+        [
+            (MenuCommand::EditTheme, true),
+            (MenuCommand::Reveal, true),
+            (MenuCommand::DeleteTheme, true),
+        ]
+    );
     app.run_menu_command(MenuCommand::DeleteTheme);
     let alert = app.overlays.alert.as_ref().unwrap();
+    assert!(alert.buttons[0].destructive);
     assert!(alert.message.contains("我的主题 2"));
     assert!(alert.detail.contains("my-theme-2.json"));
     shoot_if_asked(&mut app, "custom-theme-delete-confirm");
     app.alert_key(&Key::Named(NamedKey::Escape), false);
+    assert!(app.overlays.alert.is_none());
+    assert_eq!(app.focus, Focus::Settings);
     assert!(file.is_file());
     assert_eq!(app.config.light_theme.as_deref(), Some("my-theme-2"));
 
@@ -632,7 +654,17 @@ fn deleting_a_custom_theme_confirms_the_file_and_persists_the_fallback() {
     app.trash = |path| std::fs::rename(path, path.with_extension("trashed"));
     app.alert_key(&Key::Named(NamedKey::Enter), false);
     assert!(file.with_extension("trashed").is_file());
+    assert!(app.overlays.alert.is_none());
+    assert!(app.settings.open);
+    assert_eq!(app.focus, Focus::Settings);
     assert!(app.editor.documents.iter().all(|doc| doc.id != edited_tab));
+    assert!(
+        app.editor
+            .panes
+            .others
+            .iter()
+            .all(|pane| !pane.tabs.contains(&edited_tab))
+    );
     assert!(app.themes.index_of(false, "my-theme-2").is_none());
     assert!(app.themes.index_of(false, "another").is_some());
     assert_eq!(app.config.light_theme, None);
@@ -652,7 +684,7 @@ fn deleting_a_custom_theme_confirms_the_file_and_persists_the_fallback() {
 fn deleting_a_custom_theme_keeps_the_selection_on_failure_or_when_unused() {
     let (mut app, root) = theme_app("delete-error");
     app.new_theme(true);
-    let file = root.join("themes/my-theme.json");
+    let file = app.theme_file(true, app.theme_slot(true)).unwrap();
     app.trash = |_| Err(std::io::Error::other("test trash failure"));
     app.delete_theme(&file);
     assert!(file.is_file());
@@ -667,6 +699,20 @@ fn deleting_a_custom_theme_keeps_the_selection_on_failure_or_when_unused() {
     assert!(app.themes.index_of(true, "my-theme").is_none());
     assert_eq!(app.config.dark_theme, selected);
     assert_eq!(*app.palette, *app.themes.list(true)[1].palette);
+
+    // 确认前文件已在外部被删时，刷新主题列表并保留当前配置。
+    app.new_theme(true);
+    let gone = app.theme_file(true, app.theme_slot(true)).unwrap();
+    let gone_id = app.config.dark_theme.clone();
+    std::fs::remove_file(&gone).unwrap();
+    app.delete_theme(&gone);
+    assert_eq!(app.notices.kind(), Some(NoticeKind::Error));
+    assert!(
+        app.themes
+            .index_of(true, gone_id.as_deref().unwrap())
+            .is_none()
+    );
+    assert_eq!(app.config.dark_theme, gone_id);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -681,7 +727,8 @@ fn deleting_a_custom_theme_for_the_other_appearance_preserves_unsaved_edits() {
     app.set_theme_choice(winc_config::ThemeChoice::Light);
     let light = Arc::clone(&app.palette);
     app.trash = |path| std::fs::rename(path, path.with_extension("trashed"));
-    app.delete_theme(&root.join("themes/my-theme-2.json"));
+    let file = app.theme_file(true, app.theme_slot(true)).unwrap();
+    app.delete_theme(&file);
     assert_eq!(app.config.dark_theme, None);
     assert_eq!(app.config.light_theme.as_deref(), Some("my-theme"));
     assert_eq!(app.palette, light);

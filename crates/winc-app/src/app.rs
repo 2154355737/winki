@@ -211,8 +211,8 @@ pub enum UserEvent {
     /// X11、Wayland 上系统的深浅色外观变了，交给每个窗口（见 `crate::color_scheme`）。
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     SystemThemeChanged(Theme),
-    /// 后台重新读取了用户主题目录：主题列表和读取中遇到的问题。
-    ThemesLoaded(Box<(Themes, Vec<String>)>),
+    /// 后台读取主题目录的开始时刻、主题列表和读取中遇到的问题。
+    ThemesLoaded(Instant, Box<(Themes, Vec<String>)>),
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MenuCommand(isize),
@@ -785,6 +785,8 @@ pub struct App {
     // 外观
     /// 同一进程内各窗口共享的主题列表。
     pub(crate) themes: Arc<Themes>,
+    /// 最近一次在本窗口修改主题文件后重新读取目录的时刻。
+    pub(crate) themes_edited_at: Option<Instant>,
     /// 当前主题的颜色。
     pub palette: Arc<Palette>,
     /// 界面字体和等宽字体的字体、字号。

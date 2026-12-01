@@ -1206,9 +1206,9 @@ impl ApplicationHandler<Envelope> for Winc {
             }
             // 语言服务器由各窗口共用：取出事件后在收尾时交给各窗口。
             UserEvent::Lsp(wake) => self.shared.lsp.borrow_mut().drain(Some(wake)),
-            UserEvent::ThemesLoaded(loaded) => {
+            UserEvent::ThemesLoaded(started, loaded) => {
                 let (themes, problems) = *loaded;
-                self.apply_theme_reload(themes, problems);
+                self.apply_theme_reload(started, themes, problems);
             }
             // 连接由各窗口共用，每个窗口都处理。
             UserEvent::RemoteShells => {

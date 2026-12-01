@@ -72,7 +72,7 @@ impl App {
             self.open_context_menu(MenuTarget::Shortcut(action), (x, y));
             return;
         }
-        // 用户主题的缩略图有管理文件的菜单；内置主题没有对应的文件。
+        // 仅用户主题提供文件管理菜单。
         if self.settings.open
             && let Some(SettingsPart::NamedTheme(dark, index)) = self.settings_part_at(x, y)
             && self.theme_file(dark, index).is_some()
