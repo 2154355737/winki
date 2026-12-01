@@ -14,6 +14,42 @@ pub struct ListItems {
     pub ordered: Option<OrderedList>,
 }
 
+impl ListItems {
+    /// 根据第 `item` 项第一行的写法，生成插到第 `slot` 个位置的新列表项前缀。
+    ///
+    /// 沿用原项的缩进、记号类型、标记后空白以及任务框（始终未勾选）；有序列表按 `slot`
+    /// 编号（各项编号相同时保持原样）。
+    pub fn new_item_prefix(&self, source: &str, item: usize, slot: usize) -> Option<String> {
+        let chunk = source.get(self.ranges.get(item)?.clone())?;
+        let first = chunk.split('\n').next()?.trim_end_matches('\r');
+        let indent_len = first.len() - first.trim_start_matches([' ', '\t']).len();
+        let indent = &first[..indent_len];
+        let rest = &first[indent_len..];
+        let marker_len = match marker(rest)? {
+            Marker::Bullet => 1,
+            Marker::Number { .. } => rest.bytes().take_while(u8::is_ascii_digit).count() + 1,
+        };
+        let after_marker = &rest[marker_len..];
+        let gap_len = after_marker.len() - after_marker.trim_start_matches([' ', '\t']).len();
+        let gap = if gap_len > 0 {
+            &after_marker[..gap_len]
+        } else {
+            " "
+        };
+        let after_gap = &after_marker[gap_len..];
+        let task = ["[ ] ", "[x] ", "[X] "]
+            .iter()
+            .any(|t| after_gap.starts_with(t))
+            || ["[ ]", "[x]", "[X]"].contains(&after_gap);
+        let task_box = if task { "[ ] " } else { "" };
+        let template = format!("{indent}{}{gap}{task_box}", &rest[..marker_len]);
+        match &self.ordered {
+            Some(ordered) => ordered.renumber(&template, slot),
+            None => Some(template),
+        }
+    }
+}
+
 /// 有序列表的编号：起始编号、分隔符，以及各项编号是否相同。
 pub struct OrderedList {
     /// 第一项的编号，解析结果中的列表起始值。

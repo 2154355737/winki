@@ -239,6 +239,7 @@ impl App {
             target,
             Target::MarkdownText(_)
                 | Target::MarkdownHandle(_)
+                | Target::MarkdownInsert(..)
                 | Target::Scrollbar(Scrollbar::Markdown | Scrollbar::MarkdownTable, _)
         );
         if !keeps_preview && self.preview.markdown.focused {
@@ -322,6 +323,9 @@ impl App {
             Target::MarkdownToc(target) => self.press_toc(target),
             Target::MarkdownText(_) => self.click_markdown(x, y),
             Target::MarkdownHandle(element) => self.start_markdown_drag(element, y),
+            Target::MarkdownInsert(element, side) => {
+                self.insert_markdown_block(element, side);
+            }
             Target::ImageHandle => {
                 if let Some(image) = self.image_handle_at(x, y) {
                     self.start_image_resize(image, x);
