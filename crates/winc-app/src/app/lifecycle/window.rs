@@ -1107,6 +1107,13 @@ pub struct WindowState {
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
+    /// 系统窗口四角的圆角半径（系统逻辑像素，不含界面缩放；顺序为左上、右上、右下、左下）。
+    ///
+    /// 由 `App::sync_window_corners` 更新；没有圆角或无法读取时为 0。
+    pub(in crate::app) corner_radii: [f32; 4],
+    /// 系统是否支持窗口圆角（见 `crate::windows::request_round_corners`），窗口创建时确定。
+    #[cfg(windows)]
+    pub(in crate::app) corners_supported: bool,
 }
 
 impl Default for WindowState {
@@ -1129,6 +1136,9 @@ impl Default for WindowState {
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
+            corner_radii: [0.0; 4],
+            #[cfg(windows)]
+            corners_supported: false,
         }
     }
 }
