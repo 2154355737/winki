@@ -8,6 +8,7 @@ fn posted(text: &str, life: Option<u64>) -> Posted {
         key: None,
         kind: NoticeKind::Info,
         text: text.to_owned(),
+        detail: None,
         action: None,
         life: life.map(Duration::from_secs),
     }
@@ -127,6 +128,27 @@ fn taking_the_action_removes_the_notice() {
     assert_eq!(notices.action(), Some(&NoticeAction::GitOutput));
     assert_eq!(notices.take_action(id), Some(NoticeAction::GitOutput));
     assert!(notices.get(id).is_none());
+}
+
+#[test]
+fn notices_with_different_details_are_separate() {
+    let now = Instant::now();
+    let mut notices = Notices::default();
+    let detailed = |detail: &str| Posted {
+        detail: Some(detail.to_owned()),
+        ..posted("enable?", Some(10))
+    };
+    let first = notices.post(detailed("may run code"), now, None, None);
+    assert_eq!(
+        notices.post(detailed("may run code"), now, None, None),
+        first
+    );
+    notices.post(detailed("other"), now, None, None);
+    notices.post(posted("enable?", Some(10)), now, None, None);
+    let details: Vec<_> = (notices.cards().iter())
+        .map(|card| card.detail.as_deref())
+        .collect();
+    assert_eq!(details, [None, Some("other"), Some("may run code")]);
 }
 
 #[test]
