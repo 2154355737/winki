@@ -1209,21 +1209,26 @@ fn bubble_is_unchanged(app: &App, anchor: usize) {
     assert_eq!(tip_x, (name_x + 6.0).round());
     assert_eq!(card.x, (name_x - 20.0).round());
 
-    // 小三角半高处从左向右：第一段与底色不同的像素中最深（深色配色为最浅）的一个是细边框。
-    let px = 1.0 / SCALE;
+    // 小三角左侧的细边框（见 `draw_bubble`）：外沿离尖端每远 1 向外斜出 `slope`，水平宽 `shift`。
+    // 只比较离尖端约 3 的一行中、中心落在这条边框内的像素，其中最深（深色配色为最浅）的一个
+    // 是细边框；气泡外的文字和阴影不参与比较。
+    let slope = (6.0 + 2f32.sqrt()) / 6.0;
+    let shift = (1.0 + slope * slope).sqrt();
     let y = edge + dir * 3.0;
-    let base = pixel(app, (tip_x - 10.0, y));
+    let center = |i: f32| (i + 0.5) / SCALE;
+    let outer = tip_x - (tip_y - center((y * SCALE).floor())).abs() * slope;
+    let first = (outer * SCALE - 0.5).ceil() as i32;
+    let last = ((outer + shift) * SCALE - 0.5).floor() as i32;
     let lum = |c: u32| ((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff);
-    let side = (0..(10.0 * SCALE) as usize)
-        .map(|i| pixel(app, (tip_x - 10.0 + i as f32 * px, y)))
-        .skip_while(|&c| c == base)
-        .take_while(|&c| c != pixel(app, (tip_x, edge + dir * 0.5)))
+    let side = (first..=last)
+        .map(|i| pixel(app, (center(i as f32), y)))
         .reduce(|a, b| match app.palette.dark == (lum(b) > lum(a)) {
             true => b,
             false => a,
         })
         .unwrap();
-    let ring = pixel(app, (card.x + card.w / 2.0, edge + dir * 0.25));
+    // 卡片的细边框取左边的中点：小三角只在上下两边，卡片窄时底边正中会落在三角的底边上。
+    let ring = pixel(app, (card.x - 0.25, card.y + card.h / 2.0));
     let channels = |c: u32| [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff];
     let diff = (channels(ring).into_iter().zip(channels(side))).map(|(a, b)| a.abs_diff(b));
     assert!(diff.max().unwrap() <= 2, "{ring:06x} {side:06x}");

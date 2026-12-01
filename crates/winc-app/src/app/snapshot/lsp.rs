@@ -281,8 +281,8 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     paint(&mut app);
     let menu = app.popup().unwrap().levels[0].rect;
     let window = app.layout.window;
-    let left = crate::app::status::breadcrumb::MENU_TITLE_INSET;
-    assert_eq!(menu.x, (status.x - left).min(window.right() - 8.0 - menu.w));
+    // 问题菜单没有可打勾的行和图标：文字离菜单左边 12。
+    assert_eq!(menu.x, (status.x - 12.0).min(window.right() - 8.0 - menu.w));
     assert!(menu.bottom() <= status.y, "{menu:?} {status:?}");
     assert_eq!(app.overlays.menu_button, Some(MenuButton::Status(item)));
     app.run_menu_command(MenuCommand::LspProblem(1));

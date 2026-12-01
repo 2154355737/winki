@@ -250,7 +250,13 @@ fn lsp_checks_run_the_version_query_of_the_chosen_server() {
 /// 验证设置页提交命令前的检查只看写法：相对路径、空命令和无法拆分的命令被拒绝。
 #[test]
 fn lsp_command_validation_only_reads_the_text() {
-    assert_eq!(validate_lsp_command("/opt/server --stdio"), Ok(()));
+    // Windows 上没有盘符的路径不是绝对路径。
+    let absolute = if cfg!(windows) {
+        "C:/opt/server"
+    } else {
+        "/opt/server"
+    };
+    assert_eq!(validate_lsp_command(&format!("{absolute} --stdio")), Ok(()));
     assert_eq!(validate_lsp_command("winc-missing-server"), Ok(()));
     assert_eq!(
         validate_lsp_command("tools/server"),
