@@ -243,17 +243,13 @@ impl Cx<'_, '_> {
                     _ => Some(cell),
                 };
                 let style = para(r, c);
-                let (word, line, atom) = match cell {
+                let (_, line, atom) = match cell {
                     Some(cell) => self.measure(cell, style),
                     None => (0.0, 0.0, 0.0),
                 };
-                // 可折行的列至少留出四倍字号的宽度。不超过八倍字号的词完整放下，更长的词在
-                // 列内断开。不可拆分的字形或公式需要完整放下。
-                let floor = word
-                    .min(style.size * 8.0)
-                    .max(style.size * 4.0)
-                    .max(atom)
-                    .min(line);
+                // 折行的列不窄于 `WRAP_MIN` 倍字号，更长的词在列内断开；不可拆分的字形或公式
+                // 完整放下。一行放得下的内容不折行。
+                let floor = (style.size * WRAP_MIN).max(atom).min(line);
                 min[c] = min[c].max(floor + padding);
                 max[c] = max[c].max(line + padding);
             }
@@ -264,6 +260,10 @@ impl Cx<'_, '_> {
 
 /// 光标所在的单元格：（行，列，内容在原文中的起点，按排版显示的内容）。
 type CaretCell = (usize, usize, usize, Option<Inline>);
+
+/// 需要折行的列的最窄宽度，为字号的倍数（10）：一行约放下十个汉字或一个短语。再窄时每行只剩
+/// 一两个字，表格被拉得很高；放不下时宁可横向滚动。
+const WRAP_MIN: f32 = 10.0;
 
 /// 把宽度 `width` 分给各列，返回各列的宽度（逻辑像素）。
 ///

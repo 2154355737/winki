@@ -148,11 +148,11 @@ fn wide_tables_wrap_cjk_and_latin_without_widening_short_columns() {
         "长段文字".repeat(12),
         "longunbrokenword".repeat(5)
     );
-    let narrow = lay(&text, 300.0);
+    let narrow = lay(&text, 420.0);
     let wide = lay(&text, 4000.0);
     let out = &narrow[0].0;
     assert!(out.scrolls.is_empty());
-    assert!(tables(&narrow)[0].w <= 300.0);
+    assert!(tables(&narrow)[0].w <= 420.0);
     let cols = |out: &Out| {
         out.items
             .iter()
@@ -162,10 +162,15 @@ fn wide_tables_wrap_cjk_and_latin_without_widening_short_columns() {
             })
             .unwrap()
     };
+    // 表格字号 14，折行的列不窄于 140。
     let (small, large) = (cols(out), cols(&wide[0].0));
     assert_eq!(small[0], large[0]);
-    assert!(small[1] >= 70.0 && small[2] >= 70.0);
+    assert!(small[1] >= 140.0 && small[2] >= 140.0);
     assert!(small[1] < large[1] && small[2] < large[2]);
+    // 按最窄宽度也放不下时不再压窄，横向滚动。
+    let tight = lay(&text, 300.0);
+    assert_eq!(tight[0].0.scrolls.len(), 1);
+    assert!(cols(&tight[0].0)[1] >= 140.0);
     let text = texts(out);
     assert!(text.iter().filter(|t| t.3.contains('长')).count() > 1);
     assert!(
