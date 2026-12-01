@@ -634,7 +634,7 @@ pub fn lookup_allowed(
     // 终端允许带 ⌘（macOS）、Ctrl+Shift（其他系统）的全局快捷键，以及连按两次同一个修饰键。
     // 单按 Ctrl 的组合交给终端程序。
     let reaches = |b: &Binding| {
-        b.first.key == KeyCode::Tap && b.second == Some(b.first)
+        b.double_tap()
             || b.first.mods.has(Mods::META)
             || !cfg!(target_os = "macos") && b.first.mods.has(Mods::CTRL | Mods::SHIFT)
     };

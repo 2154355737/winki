@@ -301,3 +301,27 @@ fn plain_ctrl_c_copies_only_with_a_selection() {
     assert!(!app.on_shortcut(ctrl_c));
     crate::keymap::install(Preset::VsCode, &Custom::default());
 }
+
+/// 连按两下修饰键不发送给程序：IDEA 方案的连按两下 Shift 在提示符下、程序运行中和程序优先时
+/// 都打开快速打开。
+#[test]
+fn double_shift_opens_quick_open_whatever_the_terminal_runs() {
+    let mut app = blank_app(false);
+    crate::keymap::install(crate::keymap::Preset::Idea, &Default::default());
+    show_terminal(&mut app, "output");
+    assert_eq!(app.focus, Focus::Terminal);
+    let shift = key(Mods::SHIFT, KeyCode::Tap);
+    let opens =
+        |app: &App| app.lookup_shortcut(shift, Some(shift)) == Lookup::Run(vec![Action::QuickOpen]);
+    at_prompt(&mut app);
+    assert!(opens(&app));
+    app.terminal
+        .tab_mut()
+        .unwrap()
+        .modes
+        .set(Modes::ALT_SCREEN, true);
+    assert!(!app.terminal_at_prompt());
+    assert!(opens(&app));
+    app.config.terminal_application_priority = Some(true);
+    assert!(opens(&app));
+}

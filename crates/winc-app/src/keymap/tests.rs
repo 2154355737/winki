@@ -178,6 +178,7 @@ fn terminal_clipboard_keys_follow_each_system() {
     );
 }
 
+/// IDEA 方案中连按两下 Shift 是快速打开，在编辑区和终端中都生效。
 #[test]
 fn idea_double_shift_opens_quick_open_in_the_terminal() {
     let (first, second) = parse_spec("shift shift").unwrap();

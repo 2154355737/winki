@@ -16,6 +16,12 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// 是否为连按两下同一个修饰键（如连按两下 Shift）。单按修饰键不发送给终端里的程序，这类
+    /// 绑定在终端中不与程序争用按键。
+    pub fn double_tap(&self) -> bool {
+        self.first.key == KeyCode::Tap && self.second == Some(self.first)
+    }
+
     /// 返回绑定在 `os` 上的显示文字；两段组合键的两段之间用空格连接。
     pub fn label(&self, os: Os) -> String {
         match self.second {
