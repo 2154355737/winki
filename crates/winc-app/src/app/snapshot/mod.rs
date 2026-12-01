@@ -23,7 +23,6 @@ use crate::layout::{
 mod editor;
 #[cfg(unix)]
 mod git;
-mod git_combined;
 mod git_layout;
 mod input;
 #[cfg(unix)]

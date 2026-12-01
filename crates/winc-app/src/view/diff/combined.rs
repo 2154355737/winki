@@ -284,7 +284,41 @@ fn draw_section_header(
     hits.push((rect.intersect(clip), CombinedHit::Header(i)));
 }
 
-/// 绘制工具栏：文件数和总的增删行数、批量折叠和差异操作。
+/// 返回工具栏和段头上按钮 `hit` 的悬停提示（按钮矩形和提示文本）；段头本身没有提示。
+pub(in crate::view) fn tooltip(app: &App, hit: CombinedHit) -> Option<(Rect, String)> {
+    use crate::keymap::Action;
+    use crate::layout::with_key;
+    let rect = app.hits.combined.iter().find(|(_, h)| *h == hit)?.0;
+    let tip = match hit {
+        CombinedHit::OpenFile(_) => t!("git-combined-open-file").to_owned(),
+        CombinedHit::OpenDiff(_) => t!("git-combined-open-diff").to_owned(),
+        CombinedHit::Previous => with_key(
+            t!("git-combined-previous"),
+            Some(Action::PreviousDifference),
+        ),
+        CombinedHit::Next => with_key(t!("git-combined-next"), Some(Action::NextDifference)),
+        CombinedHit::FoldFiles if app.combined_files_folded() => {
+            t!("git-combined-expand-files").to_owned()
+        }
+        CombinedHit::FoldFiles => t!("git-combined-collapse-files").to_owned(),
+        CombinedHit::Collapse if app.combined_collapses() => {
+            t!("workspace-tip-expand-unchanged").to_owned()
+        }
+        CombinedHit::Collapse => t!("workspace-tip-collapse-unchanged").to_owned(),
+        CombinedHit::Layout if app.editor.diff_unified => {
+            t!("workspace-tip-diff-side-by-side").to_owned()
+        }
+        CombinedHit::Layout => t!("workspace-tip-diff-inline").to_owned(),
+        CombinedHit::View => with_key(
+            t!("settings-git-combined-diff"),
+            Some(Action::GitToggleCombinedDiff),
+        ),
+        CombinedHit::Header(_) => return None,
+    };
+    Some((rect, tip))
+}
+
+/// 绘制工具栏：左侧为文件数和总的增删行数，右端为与差异标签的标题栏相同的按钮和「折叠所有文件」。
 fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, CombinedHit)>) {
     let p = &*app.palette;
     frame.surface(bar, p.editor_bg);
@@ -292,7 +326,9 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         Rect::new(bar.x, bar.bottom() - 1.0, bar.w, 1.0),
         p.separator,
     );
-    // 合并差异视图的开关只用于未提交的更改；有文件时才显示批量折叠。
+    // 右端自右向左，与差异标签的标题栏相同：合并差异视图（开着）、单栏与并排、折叠未更改的
+    // 行、下一处、上一处；最左是「折叠所有文件」，有文件时才显示。显示提交时没有合并差异视图的
+    // 开关：该开关只用于未提交的更改。
     let y = bar.y + (bar.h - BUTTON) / 2.0;
     let mut right = bar.right() - 10.0;
     let commit = app.combined_commit();
@@ -328,14 +364,9 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
             }
             CombinedHit::Collapse => icons::collapse_all(frame, c, color, rect),
             CombinedHit::Next => icons::chevron(frame, c, 8.0, Direction::Down, color, rect),
+            // 图标表示点击后的动作，同「折叠未更改的行」。
             CombinedHit::FoldFiles => {
-                let (top, bottom) = if app.combined_files_folded() {
-                    (Direction::Up, Direction::Down)
-                } else {
-                    (Direction::Down, Direction::Up)
-                };
-                icons::chevron(frame, (c.0, c.1 - 3.0), 8.0, top, color, rect);
-                icons::chevron(frame, (c.0, c.1 + 3.0), 8.0, bottom, color, rect);
+                icons::fold_files(frame, c, !app.combined_files_folded(), color, rect);
             }
             _ => icons::chevron(frame, c, 8.0, Direction::Up, color, rect),
         }

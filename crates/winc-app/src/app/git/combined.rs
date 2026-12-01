@@ -292,7 +292,8 @@ impl App {
         CombinedParts { toolbar, body }
     }
 
-    /// 第 `i` 段的段头上方到上一段的间隔（逻辑像素）。上一段折叠时只留一条分隔线。
+    /// 第 `i` 段的段头上方到上一段的间隔（逻辑像素）：上一段展开时一行高，画成斜线纹；折叠时只留
+    /// 1 逻辑像素的分隔线；过渡中按上一段露出的比例取两者之间。
     pub(crate) fn combined_gap(&self, i: usize) -> f32 {
         let open = i
             .checked_sub(1)

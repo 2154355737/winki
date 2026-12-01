@@ -147,7 +147,7 @@ fn all_changes_line_up_file_by_file() {
     app.press_combined(CombinedHit::Header(0));
     assert!(folded(&app)[0]);
     let starts = app.combined_starts();
-    assert!((starts[1] - starts[0] - header).abs() < 1e-9);
+    assert!((starts[1] - starts[0] - app.combined_header_rows(0)).abs() < 1e-9);
     app.pointer.modifiers = winit::keyboard::ModifiersState::ALT;
     app.press_combined(CombinedHit::Header(0));
     assert!(folded(&app).iter().all(|f| !f));
@@ -315,6 +315,48 @@ fn clicks_go_to_the_section_under_the_pointer() {
     paint(&mut app);
     assert_eq!(scroll(&app), before);
     assert_eq!(app.combined_tab().unwrap().current, Some(i));
+}
+
+/// 工具栏上的按钮：还有展开的文件时全部折叠，全部折叠后全部展开；前后都停在视口顶边那个文件
+/// 的段头上。
+#[test]
+fn the_toolbar_folds_and_unfolds_every_file() {
+    let Some((mut app, root)) = git_app("git-combined-fold-files", true) else {
+        return;
+    };
+    // 文件多到全部折叠后段头仍比一屏长，视口顶边才能停在第三个文件上。
+    add_big_files(&root);
+    for i in 0..24 {
+        std::fs::write(root.join(format!("src/small_{i:02}.rs")), "fn f() {}\n").unwrap();
+    }
+    app.git_refresh();
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    let folded = |app: &App| -> Vec<bool> {
+        let sections = &app.combined_tab().unwrap().sections;
+        sections.iter().map(|s| s.folded).collect()
+    };
+    let button = |app: &App| {
+        let (rect, _) = (app.hits.combined.iter())
+            .find(|(_, hit)| *hit == CombinedHit::FoldFiles)
+            .expect("工具栏上有折叠所有文件的按钮");
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    };
+    // 第一段折叠、其余展开时，点按钮折叠其余各段。
+    app.press_combined(CombinedHit::Header(0));
+    let i = 2;
+    app.set_active_scroll(app.combined_heads()[i] + 1.0);
+    paint(&mut app);
+    let at = button(&app);
+    click(&mut app, at);
+    assert!(folded(&app).iter().all(|f| *f));
+    assert_eq!(scroll(&app), app.combined_heads()[i]);
+
+    paint(&mut app);
+    let at = button(&app);
+    click(&mut app, at);
+    assert!(folded(&app).iter().all(|f| !f));
+    assert_eq!(scroll(&app), app.combined_heads()[i]);
 }
 
 /// 回归：平滑滚动中逐帧绘制（绘制时用显示中的滚动位置），开着逐行追溯和自动换行，编辑器里的

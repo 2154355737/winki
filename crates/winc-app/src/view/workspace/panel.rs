@@ -1213,39 +1213,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             app.commit_parts().commit_menu,
             t!("workspace-tip-commit-menu").to_owned(),
         )),
-        Hover::Combined(hit) => {
-            use crate::app::git::combined::CombinedHit;
-            let rect = app.hits.combined.iter().find(|(_, h)| *h == hit)?.0;
-            let tip = match hit {
-                CombinedHit::OpenFile(_) => t!("git-combined-open-file").to_owned(),
-                CombinedHit::OpenDiff(_) => t!("git-combined-open-diff").to_owned(),
-                CombinedHit::Previous => with_key(
-                    t!("git-combined-previous"),
-                    Some(Action::PreviousDifference),
-                ),
-                CombinedHit::Next => {
-                    with_key(t!("git-combined-next"), Some(Action::NextDifference))
-                }
-                CombinedHit::FoldFiles if app.combined_files_folded() => {
-                    t!("git-combined-expand-files").to_owned()
-                }
-                CombinedHit::FoldFiles => t!("git-combined-collapse-files").to_owned(),
-                CombinedHit::Collapse if app.combined_collapses() => {
-                    t!("workspace-tip-expand-unchanged").to_owned()
-                }
-                CombinedHit::Collapse => t!("workspace-tip-collapse-unchanged").to_owned(),
-                CombinedHit::Layout if app.editor.diff_unified => {
-                    t!("workspace-tip-diff-side-by-side").to_owned()
-                }
-                CombinedHit::Layout => t!("workspace-tip-diff-inline").to_owned(),
-                CombinedHit::View => with_key(
-                    t!("settings-git-combined-diff"),
-                    Some(Action::GitToggleCombinedDiff),
-                ),
-                CombinedHit::Header(_) => return None,
-            };
-            Some((rect, tip))
-        }
+        Hover::Combined(hit) => crate::view::diff::combined::tooltip(app, hit),
         Hover::Commit(target) => {
             let rect = app
                 .commit_parts()
