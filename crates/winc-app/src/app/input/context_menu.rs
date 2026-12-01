@@ -123,6 +123,8 @@ pub enum MenuCommand {
     GroupFolder(usize, usize),
     /// 在系统文件管理器中显示。
     Reveal,
+    /// 用系统默认应用打开本机文件或目录。
+    OpenWithDefaultApp,
     OpenInTerminal,
     /// 在终端中运行文件树里的脚本文件。
     RunScript,
@@ -632,6 +634,7 @@ impl MenuCommand {
             MenuCommand::Reveal | MenuCommand::LocationReveal => crate::system::reveal_label(),
             MenuCommand::OpenInTerminal => t!("menu-open-in-terminal"),
             MenuCommand::RunScript => t!("menu-run-in-terminal"),
+            MenuCommand::OpenWithDefaultApp => t!("editor-open-with-default-app"),
             MenuCommand::FindInFolder => t!("cmd-find-in-folder"),
             MenuCommand::CopyPath => t!("cmd-copy-path"),
             MenuCommand::CopyRelativePath => t!("cmd-copy-relative-path"),

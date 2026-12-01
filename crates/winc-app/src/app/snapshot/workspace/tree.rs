@@ -6,6 +6,53 @@ use super::*;
 mod rows;
 
 #[test]
+fn default_app_menu_is_available_for_local_files_and_folders() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+
+    let dir = sample_folder("tree-default-app");
+    let file = dir.join("short.rs");
+    let mut app = app_with(&file, false);
+    let saved = app.editor.active().unwrap().id;
+    let offered = |app: &mut App, target| {
+        app.open_context_menu(target, (20.0, 20.0));
+        let has_command = menu_commands(app).contains(&(MenuCommand::OpenWithDefaultApp, true));
+        app.overlays.context_menu = None;
+        has_command
+    };
+    assert!(offered(&mut app, MenuTarget::Tree(Some(file))));
+    assert!(offered(&mut app, MenuTarget::Tree(Some(dir.join("src")))));
+    assert!(offered(&mut app, MenuTarget::Tab(saved)));
+
+    app.new_file();
+    let unsaved = app.editor.active().unwrap().id;
+    assert!(!offered(&mut app, MenuTarget::Tab(unsaved)));
+    let host = winc_backend::Target::new("desktop-menu-test").unwrap();
+    let remote = winc_backend::virtual_path(&host, b"/workspace/notes.txt");
+    assert!(!offered(&mut app, MenuTarget::Tree(Some(remote))));
+    if cfg!(windows) {
+        let wsl = PathBuf::from(r"\\wsl.localhost\Ubuntu\workspace\notes.txt");
+        assert!(!offered(&mut app, MenuTarget::Tree(Some(wsl))));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_default_app_context_menus() {
+    use crate::app::input::context_menu::MenuTarget;
+
+    let dir = sample_folder("tree-default-app-shots");
+    let file = dir.join("short.rs");
+    let mut app = app_with(&file, false);
+    let saved = app.editor.active().unwrap().id;
+    app.open_context_menu(MenuTarget::Tree(Some(file)), (300.0, 130.0));
+    shoot(&mut app, "default-app-tree-menu");
+    app.open_context_menu(MenuTarget::Tab(saved), (300.0, 130.0));
+    shoot(&mut app, "default-app-tab-menu");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn tree_scrolls_sideways_and_drags() {
     let dir = sample_folder("hscroll");
     let mut app = app_with(&dir.join("a.txt"), true);

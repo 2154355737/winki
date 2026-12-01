@@ -26,6 +26,13 @@ pub fn reveal_label() -> &'static str {
     }
 }
 
+/// 文件树和标签页可以直接交给本机默认应用的路径。
+pub(crate) fn can_open_with_default_app(path: &Path) -> bool {
+    path.is_absolute()
+        && !winc_backend::is_remote(path)
+        && winc_editor::wsl::locate_here(path).is_none()
+}
+
 /// 用系统为该类文件设置的默认应用打开 `path`。
 ///
 /// # Errors

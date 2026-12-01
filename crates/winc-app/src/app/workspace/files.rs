@@ -508,14 +508,7 @@ impl App {
                 };
                 match local {
                     None => self.notify(NoticeKind::Warning, t!("workspace-remote-local-only")),
-                    Some(path) => {
-                        if let Err(e) = system::open_with_default_app(&path) {
-                            self.notify(
-                                NoticeKind::Error,
-                                t!("workspace-open-default-app-failed", error = e.to_string()),
-                            );
-                        }
-                    }
+                    Some(path) => self.open_with_default_app(&path),
                 }
             }
             PlaceholderAction::Reveal => self.reveal_in_file_manager(&path),
@@ -524,6 +517,16 @@ impl App {
 
         self.relayout();
         self.request_redraw();
+    }
+
+    /// 用本机的默认应用打开 `path`，失败时提示原因。
+    pub(in crate::app) fn open_with_default_app(&mut self, path: &Path) {
+        if let Err(e) = system::open_with_default_app(path) {
+            self.notify(
+                NoticeKind::Error,
+                t!("workspace-open-default-app-failed", error = e.to_string()),
+            );
+        }
     }
 
     /// 在系统文件管理器中显示 `path`；失败时提示原因。

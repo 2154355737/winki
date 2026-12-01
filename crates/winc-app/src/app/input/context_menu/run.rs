@@ -611,6 +611,11 @@ impl App {
             MenuCommand::AddFolder => self.ask_add_folder(),
             MenuCommand::RemoveFolder => self.remove_folder(&target),
             MenuCommand::Reveal => self.reveal_in_file_manager(&target),
+            MenuCommand::OpenWithDefaultApp
+                if crate::system::can_open_with_default_app(&target) =>
+            {
+                self.open_with_default_app(&target);
+            }
             MenuCommand::OpenInTerminal => self.open_in_terminal(Some(&target)),
             MenuCommand::RunScript => self.run_script(&target),
             MenuCommand::FindInFolder => self.find_in_folder(&target),
@@ -798,6 +803,11 @@ impl App {
             MenuCommand::RunScript => {
                 if let Some(path) = path {
                     self.run_script(&path);
+                }
+            }
+            MenuCommand::OpenWithDefaultApp => {
+                if let Some(path) = path.filter(|p| crate::system::can_open_with_default_app(p)) {
+                    self.open_with_default_app(&path);
                 }
             }
             MenuCommand::CloseOthers => {
