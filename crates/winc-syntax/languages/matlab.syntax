@@ -8,9 +8,9 @@ indent-unit "    "
 keywords keyword
   break case catch classdef continue else elseif end enumeration events for function global if
   methods otherwise parfor persistent properties return spmd switch try while arguments
+# 虚数单位 `i`、`j` 常用作循环变量，不按内置名着色。
 keywords builtin
-  true false pi Inf NaN eps i j disp fprintf sprintf zeros ones size length numel plot figure
-  hold
+  true false pi Inf NaN eps disp fprintf sprintf zeros ones size length numel plot figure hold
 
 role word before ( -> function
 
