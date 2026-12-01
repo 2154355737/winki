@@ -974,39 +974,6 @@ impl Setting {
     }
 }
 
-/// 设置项右边的控件种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingControl {
-    /// 字体名输入框。
-    Font,
-    /// 加减数值。
-    Stepper,
-    /// 外观（跟随系统、浅色、深色）的缩略图，在名称右边。
-    Themes,
-    /// 一排主题缩略图，在名称下面。
-    ThemeList,
-    /// 开关。
-    Switch,
-    /// 格式化工具、默认 shell：点击后弹出菜单的值；选择「自定义命令…」时换成比字体名输入框
-    /// 更宽的输入框。
-    Command,
-    /// 组下方的文字按钮（「添加语言…」）。
-    Action,
-    /// 点击后弹出菜单的值，显示当前选择（如「语言」「排除的语言」）。
-    Choice,
-    /// 「快捷键」页的搜索框；不按设置行排列，整页单独布局（[`KeysLayout`]）。
-    Search,
-    /// 「关于」页顶部的产品信息：图标、名称和版本号，水平居中，没有左侧的名称；点击版本号复制
-    /// （见 [`ProductParts`]）。
-    Product,
-    /// 只读的主题配色预览。
-    Preview,
-    /// 右侧一段链接文字，后跟外链箭头；点击后在浏览器中打开。
-    Link,
-    /// 右侧的按钮（「检查更新」）。
-    Button,
-}
-
 /// 设置页滚动条的轨道：贴着滚动区域 `area`（正文或快捷键列表）的右边，宽 4，上下各让出 4。
 pub fn settings_track(area: Rect) -> Rect {
     Rect::new(area.right() - 7.0, area.y + 4.0, 4.0, area.h - 8.0)
