@@ -551,7 +551,7 @@ impl App {
                     && let Some(text) = event.text
                     && !text.chars().any(char::is_control)
                 {
-                    self.run(Command::Insert(text.to_string()));
+                    self.insert_typed_text(text.to_string());
                 }
                 return;
             }
