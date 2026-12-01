@@ -261,6 +261,7 @@ fn saving_a_key_takes_it_from_changed_commands() {
     );
 }
 
+/// 终端专用的命令录入编辑区改过的键时不提示冲突，保存后两者都保留该键。
 #[test]
 fn terminal_paste_binding_keeps_a_custom_editor_paste() {
     let mut app = keys_page();
@@ -278,6 +279,25 @@ fn terminal_paste_binding_keeps_a_custom_editor_paste() {
             .contains(&(paste, None))
     );
     assert_eq!(runs(paste), Some(Action::Paste));
+}
+
+/// 全局命令录入终端专用的键时提示冲突，保存后终端专用的命令让出该键。
+#[test]
+fn a_global_key_takes_the_terminal_key() {
+    let mut app = keys_page();
+    let (first, second) = app.current_keys(Action::NewTerminal)[0];
+    assert_eq!(second, None);
+
+    app.start_key_edit(Action::Settings, true);
+    app.key_edit_stroke(first);
+    assert!(app.key_edit_conflicts().contains(&Action::NewTerminal));
+    app.key_edit_stroke(key(KeyCode::Enter, Mods::NONE));
+
+    assert!(app.current_keys(Action::Settings).contains(&(first, None)));
+    assert!(
+        !app.current_keys(Action::NewTerminal)
+            .contains(&(first, None))
+    );
 }
 
 #[test]
