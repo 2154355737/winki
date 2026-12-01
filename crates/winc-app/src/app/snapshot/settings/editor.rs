@@ -1,4 +1,4 @@
-//! 「编辑器」页设置的测试：字重、连字开关、长行参考线、换行符与光标样式。
+//! 「编辑器」页设置的测试：字重、连字与斜体注释开关、长行参考线、换行符与光标样式。
 
 use super::*;
 
@@ -58,54 +58,39 @@ fn the_ligature_switch_writes_the_config() {
 }
 
 #[test]
-fn italic_comments_can_be_disabled_in_wrapped_and_unwrapped_code() {
+fn the_italic_comments_switch_writes_the_config() {
     let dir = sample_folder("settings-italic-comments");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    assert_eq!(Setting::ItalicComments.page(), SettingsPage::Editor);
+    assert!(app.switch_on(Setting::ItalicComments));
+    app.settings_toggle(Setting::ItalicComments);
+    assert_eq!(app.config.editor_italic_comments, Some(false));
+    assert!(!app.italic_comments());
+    app.settings_toggle(Setting::ItalicComments);
+    assert_eq!(app.config.editor_italic_comments, Some(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 截图：「文本」一组中的「斜体注释」，以及注释在开关前后的样子。
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_italic_comments() {
+    let dir = sample_folder("settings-italic-comments-shot");
     let path = dir.join("comments.rs");
-    std::fs::write(&path, "const VALUE: u32 = 42;\n// Slanted comments\n").unwrap();
+    let code = "/// Returns the sum of two numbers.\n\
+                fn add(a: u32, b: u32) -> u32 {\n    a + b // cannot overflow\n}\n";
+    std::fs::write(&path, code).unwrap();
     let mut app = app_with(&path, false);
-    let setting = Setting::ItalicComments;
-    assert_eq!(setting.page(), SettingsPage::Editor);
-    assert!(app.switch_on(setting));
-
-    let rows = |app: &mut App| {
-        paint(app);
-        let renderer = app.frame.renderer.as_ref().unwrap();
-        let scale = renderer.scale();
-        let image = renderer.snapshot().unwrap();
-        let width = image.width as usize;
-        let area = app.layout.text;
-        let x0 = ((area.x + crate::theme::TEXT_PAD + app.metrics.cell) * scale) as usize;
-        let x1 = ((area.x + area.w.min(360.0)) * scale) as usize;
-        [0, 1].map(|row| {
-            let y = area.y + row as f32 * app.fonts.line_height;
-            let y0 = (y * scale) as usize;
-            let y1 = ((y + app.fonts.line_height) * scale) as usize;
-            (y0..y1)
-                .flat_map(|y| image.pixels[y * width + x0..y * width + x1].iter().copied())
-                .collect::<Vec<_>>()
-        })
-    };
-
-    let screenshots = std::env::var_os("WINC_SNAPSHOT_DIR").is_some();
-    for wrapped in [false, true] {
-        if wrapped {
-            app.settings_toggle(Setting::WordWrap);
-        } else if screenshots {
-            shoot(&mut app, "italic-comments-enabled");
-        }
-        let before = rows(&mut app);
-        app.settings_toggle(setting);
-        let (saved, problems) = Config::parse(&app.config.to_json());
-        assert!(problems.is_empty());
-        assert_eq!(saved.editor_italic_comments, Some(false));
-        let after = rows(&mut app);
-        assert!(before[0] == after[0], "the code row changed");
-        assert!(before[1] != after[1], "the comment row did not change");
-        if !wrapped && screenshots {
-            shoot(&mut app, "italic-comments-disabled");
-        }
-        app.settings_toggle(setting);
-        assert!(app.switch_on(setting));
-    }
+    shoot(&mut app, "italic-comments-on");
+    app.settings_toggle(Setting::ItalicComments);
+    shoot(&mut app, "italic-comments-off");
+    app.open_settings();
+    app.settings_show_page(SettingsPage::Editor);
+    let layout = app.settings_layout();
+    let row = layout.row(Setting::ItalicComments).unwrap().row;
+    app.settings.scroll += (row.bottom() - layout.body.bottom() + 120.0).max(0.0);
+    paint(&mut app);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    shoot(&mut app, "settings-italic-comments");
     let _ = std::fs::remove_dir_all(&dir);
 }

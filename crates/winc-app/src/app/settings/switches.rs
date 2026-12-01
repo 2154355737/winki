@@ -30,7 +30,7 @@ impl App {
             Setting::HighlightActiveBracketPair => self.highlight_active_bracket_pair(),
             Setting::CursorBlinking => self.config.cursor_blinking != Some(false),
             Setting::EditorLigatures => self.config.editor_font_ligatures == Some(true),
-            Setting::ItalicComments => self.config.editor_italic_comments != Some(false),
+            Setting::ItalicComments => self.italic_comments(),
             Setting::Outline => self.config.outline != Some(false),
             Setting::LineNumbers => self.line_numbers_shown(),
             Setting::DiffInline => self.config.diff_inline == Some(true),

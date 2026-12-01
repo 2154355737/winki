@@ -519,7 +519,7 @@ fn draw_code_tokens(
     if tokens.is_empty() {
         return frame.text(Font::mono(size), (x, y), text, p.text, clip);
     }
-    let italic_comments = app.config.editor_italic_comments != Some(false);
+    let italic_comments = app.italic_comments();
     let mut token = tokens.partition_point(|item| item.end <= offset);
     let mut run_start = 0;
     let mut run_kind: Option<winc_syntax::TokenKind> = None;

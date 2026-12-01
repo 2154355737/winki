@@ -68,7 +68,7 @@ pub(super) fn draw_glyph_run(
 ) -> usize {
     let p = &*app.palette;
     let cell = app.metrics.cell;
-    let italic_comments = app.config.editor_italic_comments != Some(false);
+    let italic_comments = app.italic_comments();
     let mut cells = start;
     let mut token = tokens.partition_point(|t| t.end <= range.start);
     // emoji 序列随首字符整体绘制；`joined` 之前的字符已经绘制。
@@ -241,7 +241,7 @@ pub(in crate::view) fn draw_faded_glyphs(
     let mut fade = Fade::new(faded);
     let cell = app.metrics.cell;
     let ligatures = app.config.editor_font_ligatures == Some(true);
-    let italic_comments = app.config.editor_italic_comments != Some(false);
+    let italic_comments = app.italic_comments();
     let mut cells = 0;
     let mut token = 0;
     // emoji 序列和连字的一段随首字符整体绘制；`joined` 之前的字符已经绘制。
