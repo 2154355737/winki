@@ -18,10 +18,9 @@ fn count(root: &Path, args: &[&str]) -> usize {
 
 #[test]
 fn log_filters_by_date_and_path_and_lists_the_containing_branches() {
-    let Some((mut app, root)) = git_app("git-log-more-filters", false) else {
+    let Some((mut app, root)) = history_app("git-log-more-filters", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     show_all_log(&mut app);
     paint(&mut app);
     let listed = |app: &App| {
@@ -102,10 +101,9 @@ fn panel_row(app: &mut App, name: &str) -> usize {
 
 #[test]
 fn log_menus_filter_by_me_copy_a_patch_and_compare_a_file_with_local() {
-    let Some((mut app, root)) = git_app("git-log-more-menus", false) else {
+    let Some((mut app, root)) = history_app("git-log-more-menus", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     git_in(&root, &["config", "user.email", "alice@example.com"]);
     app.git_refresh();
     show_all_log(&mut app);
@@ -173,10 +171,9 @@ fn log_menus_filter_by_me_copy_a_patch_and_compare_a_file_with_local() {
 
 #[test]
 fn log_filters_pick_several_branches_and_authors() {
-    let Some((mut app, root)) = git_app("git-log-multi-filters", false) else {
+    let Some((mut app, root)) = history_app("git-log-multi-filters", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     show_all_log(&mut app);
     app.layout.editor.w = app.layout.editor.w.max(1200.0);
     paint(&mut app);
@@ -247,10 +244,9 @@ fn log_filters_pick_several_branches_and_authors() {
 
 #[test]
 fn a_path_filtered_log_keeps_its_graph_and_real_parents() {
-    let Some((mut app, root)) = git_app("git-log-path-graph", false) else {
+    let Some((mut app, root)) = history_app("git-log-path-graph", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     show_all_log(&mut app);
     app.toggle_log_path("src/login.rs".into());
     paint(&mut app);
@@ -281,10 +277,9 @@ fn a_path_filtered_log_keeps_its_graph_and_real_parents() {
 /// 两者共用标题栏下拉的过渡状态时，每帧轮流改写目标，下拉和其后的「文件」不停左右抽动。
 #[test]
 fn log_tabs_in_two_panes_keep_their_own_filter_bars() {
-    let Some((mut app, root)) = git_app("git-log-panes", false) else {
+    let Some((mut app, root)) = history_app("git-log-panes", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     app.run_action(Action::SplitRight);

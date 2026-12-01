@@ -4,9 +4,25 @@ use super::*;
 use crate::app::{CardState, HistoryTarget};
 use winc_editor::git::recent::Side;
 
-/// 在 `root` 中建立一段历史：一个合并进来的分支、一个标签；上游 `origin/main` 停在两个提交
-/// 之前，另有一个只在上游的提交。之后的两个本地提交尚未推送。
-fn history_repo(root: &Path) {
+/// 先建立带上游引用的提交历史，再打开 Git 模块。
+fn commit_history_app(name: &str, dark: bool) -> Option<(App, PathBuf)> {
+    let dir = search_folder(name);
+    let made = use_template(&dir, Template::CommitHistory, |dir| {
+        if !build_repo(dir) {
+            return false;
+        }
+        build_commit_history(dir);
+        true
+    });
+    if !made {
+        skip_without_git("无法用 git 建测试仓库");
+        return None;
+    }
+    open_git_app(&dir, dark)
+}
+
+/// 建立一段含合并和标签的历史。两个本地提交尚未推送，另有一个提交只在上游。
+fn build_commit_history(root: &Path) {
     git_in(root, &["add", "-A"]);
     git_in(root, &["commit", "-q", "-m", "Add entry point"]);
     git_in(root, &["switch", "-q", "-c", "feature"]);
@@ -72,10 +88,9 @@ fn find(app: &App, subject: &str) -> (usize, Side) {
 /// 卡片的内容；右键点在提交上弹出提交菜单。
 #[test]
 fn history_lists_the_branch_and_its_upstream_below_the_changes() {
-    let Some((mut app, root)) = git_app("git-commit-history", false) else {
+    let Some((mut app, root)) = commit_history_app("git-commit-history", false) else {
         return;
     };
-    history_repo(&root);
     app.config.git_commit_history = Some(true);
     std::fs::write(root.join("notes.txt"), "draft\n").unwrap();
     app.git_refresh();
@@ -209,10 +224,9 @@ fn history_lists_the_branch_and_its_upstream_below_the_changes() {
 fn history_commits_offer_the_commit_menu() {
     use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 
-    let Some((mut app, root)) = git_app("git-commit-history-menu", false) else {
+    let Some((mut app, root)) = commit_history_app("git-commit-history-menu", false) else {
         return;
     };
-    history_repo(&root);
     app.config.git_commit_history = Some(true);
     git_in(
         &root,
@@ -364,7 +378,7 @@ fn shoot_commit_history() {
         for subject in ["Set up the build", "Add the license"] {
             git_in(&root, &["commit", "-q", "--allow-empty", "-m", subject]);
         }
-        history_repo(&root);
+        build_commit_history(&root);
         std::fs::write(root.join("notes.txt"), "draft\n").unwrap();
         app.git_refresh();
         app.run_action(Action::ShowCommit);
@@ -414,10 +428,9 @@ fn shoot_commit_history() {
 #[test]
 #[ignore = "截图，手动运行"]
 fn shoot_commit_history_short() {
-    let Some((mut app, root)) = git_app("commit-history-short", false) else {
+    let Some((mut app, root)) = commit_history_app("commit-history-short", false) else {
         return;
     };
-    history_repo(&root);
     app.config.git_commit_history = Some(true);
     for i in 0..40 {
         std::fs::write(root.join(format!("note-{i}.txt")), "x\n").unwrap();

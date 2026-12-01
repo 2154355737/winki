@@ -51,10 +51,9 @@ fn log_lists_commits_with_their_graph_and_opens_a_files_diff() {
     use crate::app::git::log::LogTarget;
     use crate::app::git::log::tests::LOG_TITLE;
 
-    let Some((mut app, root)) = git_app("git-log", false) else {
+    let Some((mut app, root)) = history_app("git-log", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     assert!(show_all_log(&mut app));
     paint(&mut app);
     let view = |app: &App| {
@@ -150,10 +149,9 @@ fn log_lists_commits_with_their_graph_and_opens_a_files_diff() {
 fn stepping_past_the_last_change_opens_the_commits_next_file() {
     use crate::app::git::log::LogTarget;
 
-    let Some((mut app, root)) = git_app("git-log-step", false) else {
+    let Some((mut app, root)) = history_app("git-log-step", 3, false) else {
         return;
     };
-    history_repo(&root, 3);
     std::fs::write(root.join("a.txt"), "one\n").unwrap();
     std::fs::write(root.join("b.txt"), "two\n").unwrap();
     git_in(&root, &["add", "a.txt", "b.txt"]);
@@ -274,11 +272,9 @@ fn a_history_diff_lists_its_files_beside_the_diff_and_keeps_the_sidebar() {
 fn shoot_git_log() {
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
-        let Some((mut app, root)) = git_app_in(&format!("git-log-shot-{theme}"), false, dark)
-        else {
+        let Some((mut app, root)) = history_app(&format!("git-log-shot-{theme}"), 40, dark) else {
             return;
         };
-        history_repo(&root, 40);
         app.run_action(Action::GitShowLog);
         paint(&mut app);
         // 选中带说明正文的提交。
@@ -362,11 +358,9 @@ fn shoot_log_graph() {
 
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
-        let Some((mut app, root)) = git_app_in(&format!("git-log-graph-{theme}"), false, dark)
-        else {
+        let Some((mut app, root)) = history_app(&format!("git-log-graph-{theme}"), 40, dark) else {
             return;
         };
-        history_repo(&root, 40);
         let long = long_subject_row(&mut app, &root);
         hover_log_row(&mut app, long);
         app.overlays.tooltip.since = Some(
@@ -416,10 +410,9 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
     use crate::app::git::log::LogTarget;
     use crate::app::input::context_menu::{MenuCommand, MenuTarget};
 
-    let Some((mut app, root)) = git_app("git-log-filter", false) else {
+    let Some((mut app, root)) = history_app("git-log-filter", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     git_in(
         &root,
         &[
@@ -565,11 +558,9 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
 fn shoot_git_log_crowded_refs() {
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
-        let Some((mut app, root)) = git_app_in(&format!("git-log-refs-{theme}"), false, dark)
-        else {
+        let Some((mut app, root)) = history_app(&format!("git-log-refs-{theme}"), 40, dark) else {
             return;
         };
-        history_repo(&root, 40);
         for args in [
             &["tag", "v3.1.8-fs-proxy-auth"][..],
             &["branch", "github-desktop-fengwm64/v3.1.8-fs-proxy-auth"],
@@ -596,10 +587,9 @@ fn shoot_git_log_crowded_refs() {
 #[test]
 fn a_tag_can_be_created_on_a_commit_from_the_log() {
     use crate::app::input::context_menu::{MenuCommand, MenuEntry};
-    let Some((mut app, root)) = git_app("git-log-tag", false) else {
+    let Some((mut app, root)) = history_app("git-log-tag", 40, false) else {
         return;
     };
-    history_repo(&root, 40);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     let oid = app.editor.active().unwrap().log.as_deref().unwrap().commits[2]
@@ -706,10 +696,9 @@ fn log_rows_left_behind_do_not_swallow_editor_clicks() {
 fn an_open_log_follows_new_commits_and_moved_remote_branches() {
     use winc_editor::git::Ref;
 
-    let Some((mut app, root)) = git_app("git-log-follow", false) else {
+    let Some((mut app, root)) = history_app("git-log-follow", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     let first = |app: &App| {

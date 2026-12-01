@@ -6,10 +6,9 @@ use super::*;
 fn refreshing_the_log_keeps_the_selection_and_its_details() {
     use crate::app::git::log::LogTarget;
 
-    let Some((mut app, root)) = git_app("git-log-refresh", false) else {
+    let Some((mut app, root)) = history_app("git-log-refresh", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     show_all_log(&mut app);
     paint(&mut app);
     app.select_log_row(4);
@@ -93,10 +92,9 @@ fn refreshing_the_log_keeps_the_selection_and_its_details() {
 
 #[test]
 fn the_log_shows_who_wrote_each_commit_and_copies_its_hash() {
-    let Some((mut app, root)) = git_app("git-log-avatar", false) else {
+    let Some((mut app, root)) = history_app("git-log-avatar", 40, false) else {
         return;
     };
-    history_repo(&root, 40);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     use crate::app::git::log::LogTarget;
@@ -128,10 +126,9 @@ fn the_log_shows_who_wrote_each_commit_and_copies_its_hash() {
 #[ignore = "截图，手动运行"]
 fn shoot_git_log_file_keys() {
     use crate::app::git::log::LogTarget;
-    let Some((mut app, root)) = git_app("git-log-file-keys", false) else {
+    let Some((mut app, root)) = history_app("git-log-file-keys", 40, false) else {
         return;
     };
-    history_repo(&root, 40);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     let last = app
@@ -160,10 +157,9 @@ fn a_file_in_the_log_details_has_a_menu_and_a_full_path_tip() {
     use crate::app::git::log::LogTarget;
     use crate::app::input::context_menu::{MenuCommand, MenuTarget};
 
-    let Some((mut app, root)) = git_app("git-log-file-menu", false) else {
+    let Some((mut app, root)) = history_app("git-log-file-menu", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     // 再提交一个藏在很深的目录里的文件：详情里目录写不下。
     let deep = "backend/internal/application/gateway/provider/quality_retry/selector";
     std::fs::create_dir_all(root.join(deep)).unwrap();
@@ -234,10 +230,9 @@ fn a_file_in_the_log_details_has_a_menu_and_a_full_path_tip() {
 
 #[test]
 fn text_in_the_log_details_can_be_selected_and_copied() {
-    let Some((mut app, root)) = git_app("git-log-select", false) else {
+    let Some((mut app, root)) = history_app("git-log-select", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     let row = {
@@ -300,10 +295,9 @@ fn text_in_the_log_details_can_be_selected_and_copied() {
 fn refreshing_the_log_updates_the_repository_state_and_reports_it() {
     use crate::app::git::log::LogTarget;
 
-    let Some((mut app, root)) = git_app("git-log-refresh-state", false) else {
+    let Some((mut app, root)) = history_app("git-log-refresh-state", 3, false) else {
         return;
     };
-    history_repo(&root, 3);
     show_all_log(&mut app);
     paint(&mut app);
     let git = |args: &[&str]| {
@@ -336,10 +330,9 @@ fn refreshing_the_log_updates_the_repository_state_and_reports_it() {
 #[test]
 #[ignore = "截图，手动运行"]
 fn shoot_history_diff() {
-    let Some((mut app, root)) = git_app("git-history-diff-shot", false) else {
+    let Some((mut app, root)) = history_app("git-history-diff-shot", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     std::fs::create_dir_all(root.join("src/auth")).unwrap();
     std::fs::create_dir_all(root.join("docs/guide")).unwrap();
     for (path, text) in [

@@ -1,6 +1,11 @@
 //! Git 模块的测试：共用的仓库与应用搭建，各项功能的测试按功能分在 `git/` 下。
 
+use std::collections::HashMap;
+use std::fs;
+use std::io::{self, ErrorKind};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use winc_editor::diff_view::{RIGHT, SideRow};
 use winc_editor::git::{Change, Head};
@@ -59,6 +64,10 @@ pub(super) fn git_unusable(app: &App) -> bool {
 /// 在 `dir` 中创建只有一次提交的仓库，再修改 `src/main.rs` 并新增 `src/new.rs`。
 ///
 /// 机器上没有可用的 git 时返回 `false`。
+///
+/// # Panics
+///
+/// 无法读取或复制测试文件时 panic。在持续集成环境中，无法运行 git 时也会 panic。
 pub(super) fn make_repo(dir: &Path) -> bool {
     let made = make_repo_inner(dir);
     if !made {
@@ -68,6 +77,269 @@ pub(super) fn make_repo(dir: &Path) -> bool {
 }
 
 fn make_repo_inner(dir: &Path) -> bool {
+    use_template(dir, Template::Initial, build_repo)
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum Template {
+    Initial,
+    Log(i64),
+    Panel,
+    CommitHistory,
+    Conflict,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum EntryContents {
+    Directory,
+    File(Vec<u8>),
+    Symlink(PathBuf, bool),
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct TemplateEntry {
+    path: PathBuf,
+    permissions: u32,
+    contents: EntryContents,
+}
+
+type Templates = HashMap<(Template, Vec<TemplateEntry>), Arc<OnceLock<Option<PathBuf>>>>;
+static TEMPLATES: LazyLock<Mutex<Templates>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static NEXT_TEMPLATE: AtomicUsize = AtomicUsize::new(0);
+
+fn symlink_is_directory(kind: fs::FileType) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+        kind.is_symlink_dir()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = kind;
+        false
+    }
+}
+
+fn template_entry(path: &Path, in_git: bool) -> io::Result<()> {
+    if in_git
+        && (path.extension().is_some_and(|ext| ext == "lock")
+            || path
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().starts_with(b"tmp_obj_")))
+    {
+        return Err(ErrorKind::WouldBlock.into());
+    }
+    Ok(())
+}
+
+fn read_template_entries(
+    root: &Path,
+    dir: &Path,
+    entries: &mut Vec<TemplateEntry>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        let relative = path.strip_prefix(root).unwrap();
+        template_entry(relative, relative.starts_with(".git"))?;
+        let metadata = fs::symlink_metadata(&path)?;
+        let kind = metadata.file_type();
+        #[cfg(unix)]
+        let permissions = {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode()
+        };
+        #[cfg(not(unix))]
+        let permissions = u32::from(metadata.permissions().readonly());
+        let contents = if kind.is_symlink() {
+            EntryContents::Symlink(fs::read_link(&path)?, symlink_is_directory(kind))
+        } else if kind.is_dir() {
+            read_template_entries(root, &path, entries)?;
+            EntryContents::Directory
+        } else {
+            assert!(kind.is_file(), "{}", path.display());
+            EntryContents::File(fs::read(&path)?)
+        };
+        entries.push(TemplateEntry {
+            path: relative.to_path_buf(),
+            permissions,
+            contents,
+        });
+    }
+    Ok(())
+}
+
+fn copy_tree(source: &Path, destination: &Path, in_git: bool) -> io::Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        template_entry(&from, in_git)?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            let target = fs::read_link(&from)?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(target, to)?;
+            #[cfg(windows)]
+            if symlink_is_directory(kind) {
+                std::os::windows::fs::symlink_dir(target, to)?;
+            } else {
+                std::os::windows::fs::symlink_file(target, to)?;
+            }
+        } else if kind.is_dir() {
+            fs::create_dir(&to)?;
+            copy_tree(&from, &to, in_git || entry.file_name() == ".git")?;
+            fs::set_permissions(to, entry.metadata()?.permissions())?;
+        } else if kind.is_file() {
+            fs::copy(from, to)?;
+        } else {
+            return Err(ErrorKind::Unsupported.into());
+        }
+    }
+    Ok(())
+}
+
+fn clear_tree(dir: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if symlink_is_directory(kind) {
+            fs::remove_dir(path)?;
+        } else if kind.is_dir() {
+            clear_tree(&path)?;
+            fs::remove_dir(path)?;
+        } else {
+            #[cfg(windows)]
+            if kind.is_file() {
+                let mut permissions = entry.metadata()?.permissions();
+                if permissions.readonly() {
+                    permissions.set_readonly(false);
+                    fs::set_permissions(&path, permissions)?;
+                }
+            }
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn use_template(dir: &Path, template: Template, build: impl FnOnce(&Path) -> bool) -> bool {
+    // 已建仓库的索引和引用也参与比较，以保留调用方预先建立的提交与暂存状态。
+    let mut entries = Vec::new();
+    match read_template_entries(dir, dir, &mut entries) {
+        Ok(()) => {}
+        // Git 的临时文件或锁文件可能在读目录后消失，跳过这次缓存。
+        Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::WouldBlock) => {
+            return build(dir);
+        }
+        Err(err) => panic!("无法读取仓库模板输入 {}：{err}", dir.display()),
+    }
+    entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    let slot = TEMPLATES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .entry((template, entries))
+        .or_default()
+        .clone();
+    let mut build = Some(build);
+    let mut made = false;
+    let source = slot.get_or_init(|| {
+        made = build.take().unwrap()(dir);
+        if made { save_template(dir) } else { None }
+    });
+    match (build, source) {
+        (None, _) => made,
+        (Some(_), Some(source)) => {
+            clear_tree(dir).unwrap();
+            copy_tree(source, dir, false).unwrap();
+            true
+        }
+        (Some(build), None) => build(dir),
+    }
+}
+
+fn save_template(dir: &Path) -> Option<PathBuf> {
+    let base = std::env::temp_dir()
+        .join(format!("winc-snapshot-{}", std::process::id()))
+        .join("_git_templates");
+    fs::create_dir_all(&base).unwrap();
+    let destination = std::iter::repeat_with(|| NEXT_TEMPLATE.fetch_add(1, Ordering::Relaxed))
+        .map(|index| base.join(index.to_string()))
+        .find(|path| match fs::create_dir(path) {
+            Ok(()) => true,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
+            Err(error) => panic!("无法创建仓库模板 {}：{error}", path.display()),
+        })
+        .unwrap();
+    if let Err(err) = copy_tree(dir, &destination, false) {
+        clear_tree(&destination).unwrap();
+        fs::remove_dir(&destination).unwrap();
+        assert!(
+            matches!(err.kind(), ErrorKind::NotFound | ErrorKind::WouldBlock),
+            "无法复制仓库模板 {}：{err}",
+            dir.display()
+        );
+        return None;
+    }
+    Some(destination)
+}
+
+#[test]
+fn repository_templates_match_inputs_and_are_copied_independently() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let first = sample_folder("git-template-first");
+    let second = sample_folder("git-template-second");
+    let different = sample_folder("git-template-different");
+    for dir in [&first, &second, &different] {
+        fs::write(dir.join("template-fixture"), b"").unwrap();
+    }
+    fs::write(different.join("a.txt"), b"different").unwrap();
+
+    std::thread::scope(|scope| {
+        let (started, entered) = std::sync::mpsc::channel();
+        let (release, finished) = std::sync::mpsc::channel();
+        let first = &first;
+        let build = scope.spawn(move || {
+            use_template(first, Template::Initial, |dir| {
+                started.send(()).unwrap();
+                finished
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("另一个模板未能并行构建");
+                fs::create_dir(dir.join("nested")).unwrap();
+                let path = dir.join("nested/file");
+                fs::write(&path, b"template").unwrap();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+                symlink("nested/file", dir.join("link")).unwrap();
+                true
+            })
+        });
+        entered.recv().unwrap();
+        assert!(!use_template(&different, Template::Initial, |_| false));
+        release.send(()).unwrap();
+        assert!(build.join().unwrap());
+    });
+    fs::write(first.join("nested/file"), b"changed").unwrap();
+
+    assert!(use_template(&second, Template::Initial, |_| panic!(
+        "没有复用模板"
+    )));
+    assert_eq!(fs::read(second.join("link")).unwrap(), b"template");
+    assert_eq!(
+        fs::read_link(second.join("link")).unwrap(),
+        Path::new("nested/file")
+    );
+    assert_eq!(
+        fs::metadata(second.join("nested/file"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755
+    );
+}
+
+fn build_repo(dir: &Path) -> bool {
     let git = |args: &[&str]| {
         Command::new("git")
             .arg("-C")
@@ -138,6 +410,9 @@ fn git_wait(app: &mut App, done: impl Fn(&App) -> bool) {
         app.poll_git();
         app.poll_commit();
         app.poll_branch_ops();
+        if done(app) {
+            break;
+        }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
@@ -193,7 +468,11 @@ fn git_app_in(name: &str, long: bool, dark: bool) -> Option<(App, PathBuf)> {
     if !made {
         return None;
     }
-    let mut app = app_with(&dir, dark);
+    open_git_app(&dir, dark)
+}
+
+fn open_git_app(dir: &Path, dark: bool) -> Option<(App, PathBuf)> {
+    let mut app = app_with(dir, dark);
     app.settings_toggle(Setting::GitModule);
     if git_unusable(&app) {
         return None;
@@ -211,11 +490,25 @@ fn show_all_log(app: &mut App) -> bool {
     shown
 }
 
-/// 日志用的仓库：主线上几次提交，一个功能分支分出去又合回来，一个标签，一个领先的分支，一个
-/// 远程分支。
-///
+/// 先建立带分支、标签及远程引用的仓库，再打开 Git 模块。
+fn history_app(name: &str, days: i64, dark: bool) -> Option<(App, PathBuf)> {
+    let dir = search_folder(name);
+    let made = use_template(&dir, Template::Log(days), |dir| {
+        if !build_repo(dir) {
+            return false;
+        }
+        build_log_history(dir, days);
+        true
+    });
+    if !made {
+        skip_without_git("无法用 git 建测试仓库");
+        return None;
+    }
+    open_git_app(&dir, dark)
+}
+
 /// 提交时间从 `days` 天前起每次往后一天，作者轮换。
-fn history_repo(root: &Path, days: i64) {
+fn build_log_history(root: &Path, days: i64) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

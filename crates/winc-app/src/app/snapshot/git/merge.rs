@@ -9,9 +9,17 @@ use super::*;
 
 /// 在 `dir` 中做一次会冲突的合并：`main` 与 `other` 修改了 `src/main.rs` 的同一行。
 fn conflicted_repo(dir: &Path) -> bool {
+    let made = use_template(dir, Template::Conflict, build_conflicted_repo);
+    if !made {
+        skip_without_git("无法用 git 建测试仓库");
+    }
+    made
+}
+
+fn build_conflicted_repo(dir: &Path) -> bool {
     let text: String = (0..30).map(|i| format!("let value_{i} = {i};\n")).collect();
     std::fs::write(dir.join("src/main.rs"), &text).unwrap();
-    if !make_repo(dir) {
+    if !build_repo(dir) {
         return false;
     }
     let git = |args: &[&str]| {

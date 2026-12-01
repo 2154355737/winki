@@ -7,10 +7,9 @@ fn log_commit_menu_checks_out_branches_picks_reverts_and_resets() {
     use crate::app::git::log::LogTarget;
     use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
 
-    let Some((mut app, root)) = git_app("git-log-ops", false) else {
+    let Some((mut app, root)) = history_app("git-log-ops", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     show_all_log(&mut app);
     paint(&mut app);
     let row_of = |app: &App, subject: &str| {
@@ -134,10 +133,9 @@ fn log_compares_two_commits_or_a_branch_and_the_branch_menu_stashes() {
     use crate::app::input::context_menu::MenuCommand;
     use winc_editor::git::Change;
 
-    let Some((mut app, root)) = git_app("git-compare", false) else {
+    let Some((mut app, root)) = history_app("git-compare", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     let row_of = |app: &App, subject: &str| {
@@ -255,10 +253,9 @@ fn arrows_walk_to_parent_and_child_commits() {
     use crate::app::input::context_menu::{MenuCommand, MenuTarget};
     use crate::keymap::{self, Context};
 
-    let Some((mut app, root)) = git_app("git-log-relatives", false) else {
+    let Some((mut app, root)) = history_app("git-log-relatives", 10, false) else {
         return;
     };
-    history_repo(&root, 10);
     show_all_log(&mut app);
     paint(&mut app);
     let row_of = |app: &App, subject: &str| {

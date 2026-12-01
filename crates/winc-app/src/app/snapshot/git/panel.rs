@@ -6,10 +6,21 @@ use crate::app::git::panel::PanelHit;
 
 /// 打开一个有历史的仓库，切到面板模式（测试默认是编辑区模式），按 ⌘9 显示面板。
 fn panel_app(name: &str, dark: bool) -> Option<(App, PathBuf)> {
-    let (mut app, root) = git_app_in(name, false, dark)?;
-    git_in(&root, &["add", "-A"]);
-    git_in(&root, &["commit", "-q", "-m", "base"]);
-    history_repo(&root, 6);
+    let dir = search_folder(name);
+    let made = use_template(&dir, Template::Panel, |dir| {
+        if !build_repo(dir) {
+            return false;
+        }
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        build_log_history(dir, 6);
+        true
+    });
+    if !made {
+        skip_without_git("无法用 git 建测试仓库");
+        return None;
+    }
+    let (mut app, root) = open_git_app(&dir, dark)?;
     app.config.git_log_placement = Some(winc_config::LogPlacement::Panel);
     app.git.panel.docked = true;
     app.git_refresh();
