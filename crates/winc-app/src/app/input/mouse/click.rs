@@ -3,10 +3,22 @@
 use super::super::touch;
 use super::*;
 use crate::app::git::panel::PanelHit;
+use crate::app::input::TabPress;
 
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        // 同一个键上一次按下没有收到松开：它保持的布局和待切换的展开在命中测试之前结束。
+        if button == MouseButton::Left {
+            self.pointer.expand_tab = None;
+        }
+        self.end_pane_hold_of(button);
+        // 上一次左键按下若按在标签上，它的记录只给这一次按下比较（见 `Pointer::tab_press`）。
+        let last_tab = if button == MouseButton::Left {
+            self.pointer.tab_press.take()
+        } else {
+            None
+        };
         let (x, y) = self.pointer.mouse;
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
         // 编辑会被拒绝。
@@ -77,7 +89,7 @@ impl App {
         if let Some(pane) = self.background_pane_at(x, y)
             && self.pane_divider_at(x, y).is_none()
         {
-            self.focus_pane(pane);
+            self.press_pane(pane, button);
         }
         // 点在终端不在用的一栏上：先改用那一栏；按在分栏的分隔线上是调整大小，不换。
         self.focus_terminal_group_at(x, y);
@@ -338,11 +350,34 @@ impl App {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);
             }
             Target::Tab(index, false) => {
-                // 双击预览标签使其成为普通标签。
+                // 双击预览标签使其成为普通标签。编辑区已拆分时双击普通标签，松开时切换是否展开
+                // 前台窗格（见 `App::finish_press`）：两下都是按在同一个窗格的同一个标签上、没有
+                // 按着多选的修饰键（`press_tab` 这时不拖动）才算，按住拖动了则只是拖动标签。
+                // 展开前台窗格时，上一下松开时窗格的位置变了（按在压小的窗格上），位置已无从比较：
+                // 双击时限内同一个窗格的同一个标签上的这一下仍保留预览标签，但不切换展开。已退出
+                // 展开时照常按位置判断。
                 let double = self.click_count(x, y) == 2;
+                let preview = self.preview_index() == Some(index);
+                let doc = self.editor.documents.get(index).map(|d| d.id);
+                let plain = !self.command_held() && !self.pointer.modifiers.shift_key();
+                let pane = self.editor.panes.focused;
+                let again = plain
+                    && doc.is_some()
+                    && last_tab.is_some_and(|t| (t.pane, Some(t.doc)) == (pane, doc));
+                let moved = again
+                    && self.editor.panes.expanded
+                    && last_tab.is_some_and(|t| t.moved && t.at.elapsed() < DOUBLE_CLICK);
+                self.pointer.tab_press = doc.filter(|_| plain).map(|doc| TabPress {
+                    pane,
+                    doc,
+                    at: Instant::now(),
+                    moved: false,
+                });
                 self.press_tab(index, (x, y));
-                if double {
+                if (double || moved) && preview {
                     self.keep_tab(index);
+                } else if double && again && self.editor.panes.is_split() {
+                    self.pointer.expand_tab = doc.map(|doc| (pane, doc));
                 }
             }
             Target::RulerChange(hunk) => self.go_to_change(hunk),
@@ -624,6 +659,10 @@ impl App {
         if self.window.fullscreen {
             return;
         }
+        // 这次按下交给窗口管理器（拖动窗口可能收不到松开）：它在本程序里的部分到此结束。窗格
+        // 因此移动时，普通点击的连击记录随之作废（见 `App::after_expanded_change`）；顶栏的记录
+        // 保留，在同一处空白再按一下仍是双击顶栏。
+        self.end_pane_hold();
         if self.title_bar_pressed(x, y) && self.title_bar_zooms_at(x) {
             self.title_bar_double_click();
         } else if let Some(window) = &self.window.handle {

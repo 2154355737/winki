@@ -176,6 +176,7 @@ impl App {
             Unsplit => self.unsplit_editor(),
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
+            ToggleExpandedPane => self.toggle_expanded_pane(),
             SplitTerminal => self.split_terminal(),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
             MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
@@ -805,7 +806,10 @@ impl App {
             {
                 return false;
             }
-            Action::Unsplit | Action::NextPane | Action::PreviousPane
+            Action::Unsplit
+            | Action::NextPane
+            | Action::PreviousPane
+            | Action::ToggleExpandedPane
                 if !self.editor.panes.is_split() =>
             {
                 return false;

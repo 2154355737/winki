@@ -40,6 +40,7 @@ cmd-move-to-split-down = 移到下方新窗格
 cmd-unsplit = 合并全部窗格
 cmd-next-pane = 下一个窗格
 cmd-previous-pane = 上一个窗格
+cmd-toggle-expanded-pane = 切换展开前台窗格
 cmd-split-terminal = 拆分终端
 cmd-move-terminal-to-group = 终端：移到新分栏
 cmd-move-terminal-to-other-dock = 终端：移到另一侧面板

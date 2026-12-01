@@ -84,6 +84,7 @@ pub const ACTIONS: &[Action] = {
         Unsplit,
         NextPane,
         PreviousPane,
+        ToggleExpandedPane,
         CloseFolder,
         CloseWindow,
         CopyPath,

@@ -40,6 +40,7 @@ cmd-move-to-split-down = Move to New Split Below
 cmd-unsplit = Join All Splits
 cmd-next-pane = Next Split
 cmd-previous-pane = Previous Split
+cmd-toggle-expanded-pane = Toggle Expanded Split
 cmd-split-terminal = Split Terminal
 cmd-move-terminal-to-group = Terminal: Move to New Group
 cmd-move-terminal-to-other-dock = Terminal: Move to Other Panel

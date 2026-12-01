@@ -72,6 +72,8 @@ pub enum Action {
     Unsplit,
     NextPane,
     PreviousPane,
+    /// 切换是否展开前台窗格（见 `App::toggle_expanded_pane`）。
+    ToggleExpandedPane,
     CloseFolder,
     CloseWindow,
     CopyPath,
@@ -572,6 +574,7 @@ impl Action {
             Unsplit => t!("cmd-unsplit"),
             NextPane => t!("cmd-next-pane"),
             PreviousPane => t!("cmd-previous-pane"),
+            ToggleExpandedPane => t!("cmd-toggle-expanded-pane"),
             CloseFolder => t!("cmd-close-folder"),
             CloseWindow => t!("cmd-close-window"),
             CopyPath => t!("cmd-copy-path"),
@@ -1170,7 +1173,8 @@ impl Action {
             | MoveToSplitDown
             | Unsplit
             | NextPane
-            | PreviousPane => Group::View,
+            | PreviousPane
+            | ToggleExpandedPane => Group::View,
         }
     }
 

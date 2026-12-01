@@ -59,6 +59,7 @@ impl Action {
             Unsplit => "Join All Splits",
             NextPane => "Focus Next Split",
             PreviousPane => "Focus Previous Split",
+            ToggleExpandedPane => "Toggle Split Sizes",
             CloseFolder => "Close Folder",
             CloseWindow => "Close Window",
             CopyPath => "Copy Path",
