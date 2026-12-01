@@ -7,6 +7,7 @@ use crate::app::git::panel::PanelHit;
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        let previous_tab_click = self.pointer.last_tab_click.take();
         let (x, y) = self.pointer.mouse;
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
         // 编辑会被拒绝。
@@ -338,11 +339,27 @@ impl App {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);
             }
             Target::Tab(index, false) => {
-                // 双击预览标签使其成为普通标签。
+                let close_on_double = self.config.close_tab_on_double_click == Some(true);
+                let tab = self
+                    .editor
+                    .documents
+                    .get(index)
+                    .filter(|_| close_on_double && self.pointer.modifiers.is_empty())
+                    .map(|doc| (self.editor.panes.focused, doc.id));
+                // 只在同一窗格中的同一标签连续收到无修饰键的单击时才关闭。
+                if close_on_double && (tab.is_none() || tab != previous_tab_click) {
+                    self.pointer.last_click = None;
+                }
                 let double = self.click_count(x, y) == 2;
-                self.press_tab(index, (x, y));
-                if double {
-                    self.keep_tab(index);
+                if double && tab.is_some() {
+                    self.pointer.last_click = None;
+                    self.close_tab(index);
+                } else {
+                    self.pointer.last_tab_click = tab;
+                    self.press_tab(index, (x, y));
+                    if double && !close_on_double {
+                        self.keep_tab(index);
+                    }
                 }
             }
             Target::RulerChange(hunk) => self.go_to_change(hunk),

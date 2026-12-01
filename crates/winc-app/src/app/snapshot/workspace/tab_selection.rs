@@ -39,6 +39,66 @@ fn selected(app: &App) -> Vec<String> {
 }
 
 #[test]
+fn double_click_close_is_opt_in_and_protects_unsaved_edits() {
+    let dir = sample_folder("tabs-double-click-close");
+    let mut app = app_with(&dir, false);
+    app.open_path(&dir.join("src/main.rs"));
+    app.open_path(&dir.join("short.rs"));
+    app.config.preview_on_click = Some(true);
+    app.preview_tab = app.editor.active().map(|doc| doc.id);
+    paint(&mut app);
+
+    let setting = Setting::CloseTabOnDoubleClick;
+    assert_eq!(setting.page(), SettingsPage::Files);
+    assert!(!app.switch_on(setting));
+    assert_eq!(app.preview_index(), Some(1));
+    let twice = |app: &mut App, index| {
+        let point = tab_point(app, index);
+        click(app, point);
+        app.pointer.last_click.as_mut().unwrap().at = std::time::Instant::now();
+        click(app, point);
+        paint(app);
+    };
+    twice(&mut app, 1);
+    assert_eq!(app.preview_index(), None);
+    assert_eq!(names(&app), ["main.rs", "short.rs"]);
+
+    app.settings_toggle(setting);
+    let (saved, problems) = Config::parse(&app.config.to_json());
+    assert!(problems.is_empty());
+    assert_eq!(saved.close_tab_on_double_click, Some(true));
+
+    app.pointer.modifiers = ModifiersState::SHIFT;
+    twice(&mut app, 1);
+    assert_eq!(names(&app), ["main.rs", "short.rs"]);
+    app.pointer.modifiers = ModifiersState::empty();
+
+    let screenshots = std::env::var_os("WINC_SNAPSHOT_DIR").is_some();
+    if screenshots {
+        shoot(&mut app, "double-click-close-before");
+    }
+    twice(&mut app, 1);
+    assert_eq!(names(&app), ["main.rs"]);
+    if screenshots {
+        shoot(&mut app, "double-click-close-after");
+    }
+
+    app.new_file();
+    app.run(winc_editor::Command::Insert("unsaved work".into()));
+    paint(&mut app);
+    twice(&mut app, 1);
+    assert!(app.closing.prompt.is_some());
+    app.answer_save_prompt(crate::app::SaveChoice::Cancel);
+    let doc = app.editor.active().unwrap();
+    assert!(doc.is_dirty());
+    assert_eq!(
+        doc.text_range(0, usize::MAX).as_deref(),
+        Some("unsaved work")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn tab_menu_copies_file_names_and_disables_copy_for_an_untitled_tab() {
     let dir = sample_folder("tabs-copy-file-name");
     let mut app = app_with(&dir, false);

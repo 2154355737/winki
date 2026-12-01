@@ -80,6 +80,7 @@ impl App {
                 mouse: (0.0, 0.0),
                 drag: Drag::None,
                 last_click: None,
+                last_tab_click: None,
                 title_click: None,
                 close_pressed: None,
                 control_pressed: None,

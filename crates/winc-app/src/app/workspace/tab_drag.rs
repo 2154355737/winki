@@ -124,6 +124,7 @@ impl App {
         }
         let gather = (!drag.moving && drag.grouped).then_some(drag.id);
         drag.moving = true;
+        self.pointer.last_tab_click = None;
         if let Some(id) = gather {
             self.gather_tab_group(id);
         }
