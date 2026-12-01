@@ -5,23 +5,29 @@
   3 | let
     | ^^^ keyword
   4 |   name = "world ${pkgs.lib.version}";
+    |   ^^^^ property
     |          ^^^^^^^^^ string
     |                                   ^^ string
   5 |   esc = "\x41 \${name}";
+    |   ^^^ property
     |         ^ string
     |          ^^ escape
     |            ^^^ string
     |               ^^ escape
     |                 ^^^^^^^ string
   6 |   num = 1.5e-3 + .5 + 42;
+    |   ^^^ property
     |         ^^^^^^ number
     |                  ^^ number
     |                       ^^ number
   7 |   foo-in = my-import or-else;
+    |   ^^^^^^ property
   8 |   merged = pkgs/* c */ // import ./in/x;
+    |   ^^^^^^ property
     |                ^^^^^^^ comment
     |                           ^^^^^^ builtin
   9 |   script = ''
+    |   ^^^^^^ property
     |            ^^ string
  10 |     echo ''${var} ${name}
     | ^^^^^^^^^ string
@@ -30,5 +36,12 @@
     |                         ^ string
  11 |   '';
     | ^^^^ string
- 12 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
+ 12 |   services.nginx."a b".enable = name == "x";
+    |   ^^^^^^^^ property
+    |            ^^^^^ property
+    |                  ^^^^^ property
+    |                        ^^^^^^ property
+    |                                         ^^^ string
+ 13 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
     | ^^ keyword
+    |                   ^^^^^^^^^^^ property
