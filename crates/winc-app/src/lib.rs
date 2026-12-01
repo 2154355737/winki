@@ -317,6 +317,7 @@ pub fn run() {
     (app.editor).set_align_columns(app.config.align_columns != Some(false));
     app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
     app.state = state;
+    app.apply_language_associations();
     if restored_folder {
         app.restore_launch_group();
     }

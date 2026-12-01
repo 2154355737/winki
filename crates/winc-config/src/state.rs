@@ -117,6 +117,8 @@ pub struct State {
     pub markdown_toc_pinned: bool,
     /// 用户最近选择的语言（语言的标识），最近的在前，至多 [`State::RECENT_LANGUAGES`] 种。
     pub recent_languages: Vec<String>,
+    /// 用户为未识别的文件扩展名选择的语言，按扩展名记录语言标识。
+    pub language_associations: BTreeMap<String, String>,
     /// 侧栏宽度（逻辑像素）；`None` 表示没有调整过。所有视图、窗口和仓库共用，下次启动沿用。
     pub panel_width: Option<f32>,
     /// 各类能预览的文件打开时的显示方式：键为种类（`markdown`、`svg`、`table`），值为
@@ -679,6 +681,17 @@ impl State {
             .take(Self::RECENT_LANGUAGES)
             .map(str::to_owned)
             .collect();
+        state.language_associations = root
+            .get("languageAssociations")
+            .and_then(Json::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(extension, value)| {
+                let id = value.as_str()?;
+                (!extension.is_empty() && !id.is_empty())
+                    .then(|| (extension.to_ascii_lowercase(), id.to_owned()))
+            })
+            .collect();
         state.stay_outside_applications = root
             .get("stayOutsideApplications")
             .and_then(Json::as_bool)
@@ -865,6 +878,12 @@ impl State {
         if !self.recent_languages.is_empty() {
             let recent = self.recent_languages.iter().cloned().map(Json::String);
             fields.push(("recentLanguages", Json::Array(recent.collect())));
+        }
+        if !self.language_associations.is_empty() {
+            let associations = self.language_associations.iter();
+            let associations =
+                associations.map(|(ext, id)| (ext.clone(), Json::String(id.clone())));
+            fields.push(("languageAssociations", Json::Object(associations.collect())));
         }
         if self.stay_outside_applications {
             fields.push(("stayOutsideApplications", Json::Bool(true)));

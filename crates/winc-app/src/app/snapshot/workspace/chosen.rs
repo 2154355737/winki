@@ -3,6 +3,61 @@
 use super::session::backup_root;
 use super::*;
 
+#[test]
+fn a_language_selected_for_an_unknown_extension_is_used_after_restart() {
+    let dir = sample_folder("language-associations");
+    let state_path = dir.join("state.json");
+    let open = |app: &mut App, name: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, "<template></template>\n").unwrap();
+        app.open_path(&path);
+        let doc = app.editor.active().unwrap();
+        (doc.id, doc.highlighter.language().id)
+    };
+    let select = |app: &mut App, id: DocumentId, language: &str| {
+        let i = winc_syntax::languages()
+            .iter()
+            .position(|candidate| candidate.id == language)
+            .unwrap();
+        app.run_status_command(MenuCommand::UseLanguage(i), id);
+    };
+
+    let mut app = app_with(&dir, false);
+    app.store.state_path = Some(state_path.clone());
+    let (first, language) = open(&mut app, "first.ux");
+    assert_eq!(language, "text");
+    select(&mut app, first, "vue");
+    assert_eq!(open(&mut app, "second.UX").1, "vue");
+    assert!(app.editor.active().unwrap().chosen_language().is_none());
+
+    let (rust, language) = open(&mut app, "known.rs");
+    assert_eq!(language, "rust");
+    select(&mut app, rust, "vue");
+    assert_eq!(open(&mut app, "other.rs").1, "rust");
+    assert_eq!(open(&mut app, "unrelated.scratch").1, "text");
+    drop(app);
+
+    let mut next = app_with(&dir, false);
+    next.state = State::read(&state_path).unwrap().unwrap();
+    next.store.state_path = Some(state_path.clone());
+    let (third, language) = open(&mut next, "third.ux");
+    assert_eq!(language, "vue");
+    next.run_status_command(MenuCommand::DetectLanguage, third);
+    assert_eq!(
+        next.editor.active().unwrap().highlighter.language().id,
+        "text"
+    );
+    assert_eq!(open(&mut next, "fourth.ux").1, "text");
+    assert!(
+        State::read(&state_path)
+            .unwrap()
+            .unwrap()
+            .language_associations
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 回归：开启热退出时，在状态栏改过语言的未命名文档重新启动后回到纯文本。
 #[test]
 fn chosen_languages_return_after_a_hot_exit() {

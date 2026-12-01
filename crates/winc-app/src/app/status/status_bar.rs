@@ -13,6 +13,16 @@ use crate::app::input::context_menu::{MenuTarget, indent_size_title};
 use crate::app::status::breadcrumb::MENU_TITLE_INSET;
 use crate::app::workspace::watch::DiskBack;
 
+/// 没有内置语言的文件所用的扩展名（小写）。
+fn unrecognized_extension(path: &Path) -> Option<String> {
+    let name = winc_editor::file_name(path)?;
+    if winc_syntax::detect(&name).id != "text" {
+        return None;
+    }
+    let extension = Path::new(name.as_ref()).extension()?.to_str()?;
+    (!extension.is_empty()).then(|| extension.to_ascii_lowercase())
+}
+
 /// 状态栏右侧可点击的项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusItem {
@@ -166,22 +176,27 @@ impl App {
             }
             MenuCommand::UseLanguage(i) => {
                 if let Some(&language) = winc_syntax::languages().get(i) {
-                    self.use_language(language);
-                    self.update_state(move |state| state.remember_language(language.id));
+                    self.choose_document_language(language);
                 }
             }
-            MenuCommand::UsePlainText => self.use_language(winc_syntax::detect("")),
+            MenuCommand::UsePlainText => self.choose_document_language(winc_syntax::detect("")),
             MenuCommand::DetectLanguage => {
-                let name = self
-                    .editor
-                    .active()
-                    .and_then(|d| d.path.as_deref()?.file_name());
+                let path = self.editor.active().and_then(|doc| doc.path.as_deref());
+                let extension = path.and_then(unrecognized_extension);
+                let name = path.and_then(Path::file_name);
                 if let Some(name) = name.and_then(|n| n.to_str()).map(str::to_owned) {
                     self.use_language(winc_syntax::detect(&name));
                     // 回到按文件名识别（含首行的 `#!`），现场与备份不再记下语言。
                     if let Some(doc) = self.editor.active_mut() {
                         doc.set_language(&name);
                     }
+                }
+                if let Some(extension) = extension
+                    && self.state.language_associations.contains_key(&extension)
+                {
+                    self.update_state(move |state| {
+                        state.language_associations.remove(&extension);
+                    });
                 }
             }
             _ => {}
@@ -329,6 +344,56 @@ impl App {
         match doc.change_line_ending(eol) {
             Ok(()) => self.after_whole_file_edit(),
             Err(reason) => self.flash(reason),
+        }
+    }
+
+    /// 采用手动选择的语言，并记住未识别的扩展名与该语言的关联。
+    fn choose_document_language(&mut self, language: &'static winc_syntax::Language) {
+        let extension =
+            (self.editor.active()).and_then(|doc| unrecognized_extension(doc.path.as_deref()?));
+        self.use_language(language);
+        if extension.is_some() || language.id != "text" {
+            self.update_state(move |state| {
+                if language.id != "text" {
+                    state.remember_language(language.id);
+                }
+                if let Some(extension) = extension {
+                    state
+                        .language_associations
+                        .insert(extension, language.id.to_owned());
+                }
+            });
+        }
+    }
+
+    /// 为读好的文件采用上次为其扩展名选择的语言。
+    pub(in crate::app) fn apply_language_association(&mut self, index: usize) {
+        if self.state.language_associations.is_empty() {
+            return;
+        }
+        let Some(doc) = self.editor.documents.get_mut(index) else {
+            return;
+        };
+        if doc.is_pending() || doc.chosen_language().is_some() || !doc.edits_text() {
+            return;
+        }
+        let language = (doc.path.as_deref())
+            .and_then(unrecognized_extension)
+            .and_then(|ext| self.state.language_associations.get(&ext))
+            .and_then(|id| winc_syntax::by_id(id));
+        if let Some(language) = language
+            && language.id != doc.highlighter.language().id
+        {
+            doc.set_detected_language(language);
+        }
+    }
+
+    /// 恢复已经读取的标签时采用保存的扩展名关联。
+    pub(crate) fn apply_language_associations(&mut self) {
+        if !self.state.language_associations.is_empty() {
+            for index in 0..self.editor.documents.len() {
+                self.apply_language_association(index);
+            }
         }
     }
 

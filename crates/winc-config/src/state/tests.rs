@@ -204,6 +204,7 @@ fn sample() -> State {
         pdf_thumbnails_hidden: true,
         markdown_toc_pinned: true,
         recent_languages: vec!["markdown".to_owned(), "json".to_owned()],
+        language_associations: [("ux".into(), "vue".into())].into(),
         vim_marks: vec![('A', PathBuf::from("/a/项目/x.rs"), 12, 3)],
         vim_commands: vec!["%s/a/b/g".into(), "w".into()],
         vim_searches: vec!["\\<词\\>".into()],
