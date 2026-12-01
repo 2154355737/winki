@@ -175,6 +175,7 @@ pub(in crate::git) fn remove_repo(root: &Path) -> io::Result<()> {
             } else if kind.is_file() {
                 let mut permissions = entry.metadata()?.permissions();
                 if permissions.readonly() {
+                    #[allow(clippy::permissions_set_readonly_false)]
                     permissions.set_readonly(false);
                     fs::set_permissions(path, permissions)?;
                 }

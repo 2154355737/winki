@@ -214,6 +214,7 @@ fn clear_tree(dir: &Path) -> io::Result<()> {
             if kind.is_file() {
                 let mut permissions = entry.metadata()?.permissions();
                 if permissions.readonly() {
+                    #[allow(clippy::permissions_set_readonly_false)]
                     permissions.set_readonly(false);
                     fs::set_permissions(&path, permissions)?;
                 }
