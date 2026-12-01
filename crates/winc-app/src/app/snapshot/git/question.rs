@@ -361,7 +361,7 @@ fn a_question_from_a_remote_repository_names_the_host() {
         ("来自远端", "me@devbox")
     );
     assert_eq!(view.values.len(), 3);
-    shoot(&mut app, "git-question-origin");
+    shoot_if_asked(&mut app, "git-question-origin");
 }
 
 #[test]

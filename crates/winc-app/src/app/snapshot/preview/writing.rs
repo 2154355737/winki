@@ -118,7 +118,7 @@ fn the_status_bar_counts_words_in_markdown() {
     select(&mut app, "中文和");
     app.track_words();
     assert_eq!(app.word_count(), Some((11, 3)));
-    shoot(&mut app, "md-words");
+    shoot_if_asked(&mut app, "md-words");
     // 没有选区时字数与光标位置无关。
     let doc = app.editor.active().unwrap();
     let key = (doc.id, doc.revision, 0, 0);
@@ -160,11 +160,11 @@ fn images_resize_by_dragging_the_handle_or_from_the_menu() {
     let (x, y) = (handle.x + handle.w / 2.0, handle.y + handle.h / 2.0);
     app.on_mouse_move(x, y);
     paint(&mut app);
-    shoot(&mut app, "md-image-handle");
+    shoot_if_asked(&mut app, "md-image-handle");
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x - 80.0, y);
     paint(&mut app);
-    shoot(&mut app, "md-image-resizing");
+    shoot_if_asked(&mut app, "md-image-resizing");
     app.on_mouse_up(MouseButton::Left);
     let changed = "<img src=\"wide.png\" alt=\"下载\" width=\"140\">";
     assert!(doc_text(&app).contains(changed), "{}", doc_text(&app));
@@ -234,6 +234,7 @@ fn link_paths_are_suggested_while_typing() {
                 Hit::File(path, _) | Hit::Entry(path, ..) => path.clone(),
                 Hit::Heading(_, _, slug) => format!("#{slug}"),
                 Hit::Command(command) => format!("/{}", command.label()),
+                Hit::LanguageServer(row) => row.label.clone(),
             })
             .collect()
     };
@@ -241,7 +242,7 @@ fn link_paths_are_suggested_while_typing() {
     typed(&mut app, "见 [指南](gui");
     assert_eq!(listed(&app), ["docs/guide.md"]);
     paint(&mut app);
-    shoot(&mut app, "md-suggest");
+    shoot_if_asked(&mut app, "md-suggest");
     assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
     assert_eq!(marked(&app), "见 [指南](docs/guide.md)|");
 
@@ -339,7 +340,7 @@ fn link_paths_complete_folder_by_folder() {
     assert!(root.contains(&"Cargo.toml".to_owned()), "{root:?}");
     assert!(!root.contains(&"NOTES.md".to_owned()), "{root:?}");
     paint(&mut app);
-    shoot(&mut app, "md-suggest-folder");
+    shoot_if_asked(&mut app, "md-suggest-folder");
     enter(&mut app);
     assert_eq!(marked(&app), "见 [指南](./docs/|");
     assert_eq!(listed(&app), ["img/", "guide.md"]);
@@ -386,8 +387,8 @@ fn hovering_links_and_footnotes_shows_where_they_go() {
     );
     paint(&mut app);
     let link = |app: &App, url: &str| {
-        let (rect, _) = (app.hits.markdown_links.iter())
-            .find(|(_, u)| u == url)
+        let (rect, ..) = (app.hits.markdown_links.iter())
+            .find(|(_, u, _)| u == url)
             .unwrap()
             .clone();
         rect
@@ -404,7 +405,7 @@ fn hovering_links_and_footnotes_shows_where_they_go() {
                 - crate::theme::TOOLTIP_DELAY
                 - crate::app::animation::TOOLTIP_FADE,
         );
-        shoot(&mut app, name);
+        shoot_if_asked(&mut app, name);
     }
     assert_eq!(
         app.preview
@@ -452,14 +453,14 @@ fn focus_and_typewriter_modes_follow_the_caret() {
     let visible = app.visible_lines() as f64;
     assert!((doc.scroll_line - (row + 0.5 - visible / 2.0)).abs() < 1.0);
     assert!(clicked < doc.scroll_line);
-    shoot(&mut app, "md-focus-source");
+    shoot_if_asked(&mut app, "md-focus-source");
 
     // 可编辑的预览里同样淡化其余的块。
     app.set_preview_mode(PreviewMode::Preview);
     settle(&mut app);
     app.start_live_editing();
     settle(&mut app);
-    shoot(&mut app, "md-focus-preview");
+    shoot_if_asked(&mut app, "md-focus-preview");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -526,9 +527,9 @@ fn headings_fold_their_sections_in_the_preview() {
     let top = area.y - app.preview.markdown.scroll() + laid.pad + laid.tops[0];
     app.on_mouse_move(area.x + area.w / 2.0, top + 4.0);
     paint(&mut app);
-    shoot(&mut app, "md-fold");
-    let (arrow, _) = (app.hits.markdown_links.iter())
-        .find(|(_, url)| url.ends_with("fold:甲"))
+    shoot_if_asked(&mut app, "md-fold");
+    let (arrow, ..) = (app.hits.markdown_links.iter())
+        .find(|(_, url, _)| url.ends_with("fold:甲"))
         .unwrap()
         .clone();
     super::click(&mut app, (arrow.x + arrow.w / 2.0, arrow.y + arrow.h / 2.0));
@@ -546,7 +547,7 @@ fn headings_fold_their_sections_in_the_preview() {
     let top = area.y - app.preview.markdown.scroll() + laid.pad + laid.tops[heading];
     app.on_mouse_move(area.x + area.w / 2.0, top + 4.0);
     paint(&mut app);
-    shoot(&mut app, "md-fold-split");
+    shoot_if_asked(&mut app, "md-fold-split");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -580,45 +581,6 @@ fn clicking_back_and_forth_does_not_drift() {
     }
     assert_eq!(seen[0..2], seen[2..4], "{seen:?}");
     assert_eq!(seen[0..2], seen[6..8], "{seen:?}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 高于上限的 mermaid 图收起显示，可以展开和收起。
-#[test]
-fn tall_diagrams_shrink_then_fold_until_expanded() {
-    let nodes: String = (0..60)
-        .map(|i| format!("    n{i}[第 {i} 步] --> n{}\n", i + 1))
-        .collect();
-    let text = format!("# 流程\n\n```mermaid\nflowchart TD\n{nodes}```\n\n尾\n");
-    let (mut app, dir) = live_doc("md-tall", &text);
-    let height = |app: &App| {
-        app.preview.markdown.layout.as_ref().unwrap().blocks[1]
-            .block
-            .height
-    };
-    let cap = (app.preview.markdown.area.h * 0.66).round().max(320.0);
-    let folded = height(&app);
-    assert!(folded <= cap + 40.0, "{folded} > {cap}");
-    shoot(&mut app, "md-tall");
-    let link = |app: &App| {
-        (app.hits.markdown_links.iter())
-            .find(|(_, url)| url.starts_with(winc_typeset::DETAILS))
-            .map(|(rect, _)| *rect)
-            .unwrap()
-    };
-    let rect = link(&app);
-    super::click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
-    settle(&mut app);
-    let open = height(&app);
-    assert!(open > folded * 2.0, "{open} <= {folded}");
-    // 展开后点击「收起」恢复收起时的高度。
-    app.preview.markdown.scroll_to(open);
-    settle(&mut app);
-    shoot(&mut app, "md-tall-open");
-    let rect = link(&app);
-    super::click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
-    settle(&mut app);
-    assert_eq!(height(&app), folded);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -702,7 +664,7 @@ fn broken_links_are_marked() {
         [网](https://winc.si/x)\n";
     let (mut app, dir) = live_doc("md-broken-links", text);
     paint(&mut app);
-    shoot(&mut app, "md-broken-links");
+    shoot_if_asked(&mut app, "md-broken-links");
     let check = |app: &mut App, url: &str| app.check_markdown_link(url);
     assert_eq!(check(&mut app, "short.rs"), None);
     assert_eq!(check(&mut app, "missing.md"), Some(Broken::File));
@@ -854,15 +816,32 @@ fn identical_tall_diagrams_expand_separately() {
             .block
             .height
     };
+    // 高于上限的图收起显示。
     let folded = height(&app, 1);
+    let cap = (app.preview.markdown.area.h * 0.66).round().max(320.0);
+    assert!(folded <= cap + 40.0, "{folded} > {cap}");
     assert_eq!(height(&app, 2), folded);
-    let link = (app.hits.markdown_links.iter())
-        .find(|(_, url)| url.starts_with(winc_typeset::DETAILS))
-        .map(|(rect, _)| *rect)
-        .unwrap();
-    super::click(&mut app, (link.x + link.w / 2.0, link.y + link.h / 2.0));
+    // 屏幕上最靠上的「展开」或「收起」：第一张图的。
+    let link = |app: &App| {
+        (app.hits.markdown_links.iter())
+            .filter(|(_, url, _)| url.starts_with(winc_typeset::DETAILS))
+            .map(|(rect, ..)| *rect)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap()
+    };
+    let rect = link(&app);
+    super::click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
     settle(&mut app);
-    assert!(height(&app, 1) > folded * 2.0);
+    let open = height(&app, 1);
+    assert!(open > folded * 2.0, "{open} <= {folded}");
+    assert_eq!(height(&app, 2), folded);
+    // 展开后点击「收起」恢复收起时的高度。
+    app.preview.markdown.scroll_to(open);
+    settle(&mut app);
+    let rect = link(&app);
+    super::click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
+    settle(&mut app);
+    assert_eq!(height(&app, 1), folded);
     assert_eq!(height(&app, 2), folded);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -887,7 +866,7 @@ fn slash_lists_writing_commands() {
     let (second, _) = app.hits.suggest[1];
     app.on_mouse_move(second.x + 40.0, second.y + second.h / 2.0);
     paint(&mut app);
-    shoot(&mut app, "md-slash");
+    shoot_if_asked(&mut app, "md-slash");
     // 空行上的标题命令写入记号。
     typed(&mut app, "h2");
     assert_eq!(first(&app), Some(Hit::Command(Slash::Heading(2))));
@@ -977,7 +956,7 @@ fn selecting_text_shows_the_format_toolbar() {
     let (mut app, dir) = live_doc("md-toolbar", "前文\n\n这是一段要强调的文字。\n");
     select_with_toolbar(&mut app, "强调");
     assert!(app.hits.selection_card.is_some());
-    shoot(&mut app, "md-toolbar");
+    shoot_if_asked(&mut app, "md-toolbar");
     let bold = (app.hits.selection_tools.iter())
         .find(|(_, t)| *t == Tool::Bold)
         .map(|(r, _)| *r)
@@ -1081,7 +1060,7 @@ fn slash_list_scrolls_and_remembers_recent_commands() {
     }
     paint(&mut app);
     assert_eq!(app.preview.markdown.suggest.first, 3);
-    shoot(&mut app, "md-slash-scroll");
+    shoot_if_asked(&mut app, "md-slash-scroll");
     // 滚轮在列表上滚动列表，选中项不变。
     let card = app.hits.suggest_card.unwrap();
     let inside = (card.x + 20.0, card.y + 20.0);

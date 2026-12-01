@@ -141,7 +141,7 @@ fn workbooks_open_as_tables_with_sheet_tabs() {
     // 两张工作表：底部有两个标签，表格画在编辑区中。
     assert_eq!(app.preview.table_layout.sheets.len(), 2);
     assert_eq!(app.preview.table_layout.area, app.layout.editor);
-    shoot(&mut app, "table-workbook");
+    shoot_if_asked(&mut app, "table-workbook");
 
     // 滚轮往下滚；不会滚过底部。
     let area = app.layout.editor;
@@ -259,7 +259,7 @@ fn sheet_tabs_that_do_not_fit_scroll_sideways() {
     let last = layout.sheets[19];
     assert_eq!(last.w, 0.0);
     assert!(layout.sheets.iter().all(|tab| tab.right() <= bar.right()));
-    shoot(&mut app, "table-many-sheets");
+    shoot_if_asked(&mut app, "table-many-sheets");
 
     // 竖直滚轮在标签栏上横向滚动标签，表格不动，不滚过最右端。
     app.pointer.mouse = (bar.x + bar.w / 2.0, bar.y + bar.h / 2.0);
@@ -415,7 +415,7 @@ fn csv_files_switch_between_text_and_table() {
         shown_table(&app).sheets[0].row(0).collect::<Vec<_>>(),
         ["plum", "7"]
     );
-    shoot(&mut app, "table-csv-split");
+    shoot_if_asked(&mut app, "table-csv-split");
 
     // 回到代码：不再有表格。
     app.set_preview_mode(PreviewMode::Source);
@@ -555,7 +555,7 @@ fn cells_are_selected_copied_and_merged_cells_read_in_full() {
     table_key(&mut app, ArrowLeft, false);
     table_key(&mut app, ArrowRight, false);
     assert!(app.preview.table_layout.card.h > 0.0);
-    shoot(&mut app, "table-merged");
+    shoot_if_asked(&mut app, "table-merged");
     // 复制合并区域：左上角那一格的文字。
     app.copy(false);
     let copied = app.clipboard.copied.clone().unwrap();
@@ -762,7 +762,7 @@ fn tables_larger_than_the_view_scroll_by_their_scrollbars() {
     app.on_mouse_move(body.right(), y);
     app.on_mouse_up(MouseButton::Left);
     assert!((app.table_scroll().0 - max.0).abs() < 1.0);
-    shoot(&mut app, "table-scrollbars");
+    shoot_if_asked(&mut app, "table-scrollbars");
 
     // 放得下的表格没有滑块，右边缘的格子仍然点选。
     std::fs::write(dir.join("small.csv"), "a,b\n1,2\n").unwrap();

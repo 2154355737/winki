@@ -270,6 +270,7 @@ const FENCE_ALIASES: &[(&str, &str)] = &[
     ("pwsh", "powershell"),
     ("terraform", "hcl"),
     ("console", "shell"),
+    ("octave", "matlab"),
 ];
 
 /// 返回 Markdown 代码块信息字符串（```` ```rust ````、```` ```js {1,3} ````）指明的语言在

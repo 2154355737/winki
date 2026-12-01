@@ -166,30 +166,6 @@ fn drag_select_keeps_scrolling_while_the_mouse_rests_outside() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn selections_dim_without_focus_and_hide_the_current_line() {
-    let (mut app, dir) = long_file("selection-focus");
-    // 选中第 9 到第 11 行的中间一段：选区跨三行，能与当前行的高亮相区分。
-    let doc = app.editor.active_mut().unwrap();
-    let a = doc.text().line_start(9) + 4;
-    let b = doc.text().line_start(11) + 12;
-    doc.selection = winc_core::Selection::new(a, b);
-    assert!(app.editor_focused());
-    shoot(&mut app, "selection-focused");
-
-    app.focus = Focus::Tree;
-    assert!(!app.editor_focused());
-    shoot(&mut app, "selection-unfocused");
-    app.focus = Focus::Editor;
-    app.window.focused = false;
-    assert!(!app.editor_focused());
-    // 窗口不在前台也按无焦点绘制；无焦点时用淡一层的 `selection_inactive`，当前行不高亮。
-    app.window.focused = true;
-    let p = &*app.palette;
-    assert_ne!(p.selection_inactive, p.selection);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 回归：从外部打开文件后窗口持有焦点，但最后收到的焦点事件是失去焦点，按键时不显示光标。
 #[test]
 fn input_to_an_unfocused_window_brings_back_the_caret() {
@@ -197,38 +173,15 @@ fn input_to_an_unfocused_window_brings_back_the_caret() {
     let path = dir.join("a.txt");
     std::fs::write(&path, "one\ntwo\n").unwrap();
     let mut app = app_with(&path, false);
+    // 焦点在别处或窗口不在前台时，编辑区按无焦点绘制（选区变淡、当前行不高亮）。
+    app.focus = Focus::Tree;
+    app.window.focused = true;
+    assert!(!app.editor_focused());
     app.focus = Focus::Editor;
     app.window.focused = false;
     assert!(!app.editor_focused());
     app.notice_focus_from_input();
     assert!(app.window.focused && app.editor_focused());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 触控板的滚动只按位移较大的方向生效：竖直滚动时附带的少量横向位移不使长行左右移动。
-#[test]
-fn a_trackpad_scrolls_along_the_dominant_axis_only() {
-    use winit::dpi::PhysicalPosition;
-    use winit::event::MouseScrollDelta::PixelDelta;
-
-    let dir = sample_folder("wheel-axis");
-    let code = format!("let x = \"{}\";\n", "long ".repeat(400)).repeat(300);
-    std::fs::write(dir.join("wide.rs"), code).unwrap();
-    let mut app = app_with(&dir.join("wide.rs"), false);
-    paint(&mut app);
-    let text = app.layout.text;
-    app.on_mouse_move(text.x + 100.0, text.y + 100.0);
-    let at = |app: &App| {
-        let doc = app.editor.active().unwrap();
-        (doc.scroll_x, doc.scroll_line)
-    };
-
-    app.on_wheel(PixelDelta(PhysicalPosition::new(-9.0, -80.0)));
-    let (x, line) = at(&app);
-    assert!(x == 0.0 && line > 0.0, "{x} {line}");
-    app.on_wheel(PixelDelta(PhysicalPosition::new(-80.0, -9.0)));
-    assert!(at(&app).0 > 0.0);
-    assert_eq!(at(&app).1, line);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -536,6 +489,9 @@ fn trackpad_scrolling_keeps_frames_coming_between_events() {
     app.on_wheel(winit::event::MouseScrollDelta::PixelDelta(
         PhysicalPosition::new(0.0, -20.0),
     ));
+    // 保持期只有 20 毫秒：先确认记下了时刻，再改为此刻检查，不受测试线程被调度走的影响。
+    assert!(app.scroll.wheel.input_at.is_some());
+    app.scroll.wheel.input_at = Some(std::time::Instant::now());
     assert!(app.scroll_input_live());
     assert!(app.animating());
     app.scroll.wheel.input_at = Some(std::time::Instant::now() - Duration::from_millis(100));

@@ -317,6 +317,7 @@ pub fn run() {
     (app.editor).set_align_columns(app.config.align_columns != Some(false));
     app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
     app.state = state;
+    app.vim_restore_history();
     if restored_folder {
         app.restore_launch_group();
     }

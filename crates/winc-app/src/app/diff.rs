@@ -15,6 +15,8 @@ mod fold;
 mod open;
 mod pointer;
 mod split;
+mod transfer;
+pub(super) use transfer::Transfers;
 
 use crate::app::scroll::set_scroll_line;
 use std::path::Path;
@@ -144,6 +146,11 @@ pub(crate) struct RediffState {
     running: std::collections::HashSet<DocumentId>,
     /// 后台比较结果的通道：发送端交给工作线程，接收端由界面线程轮询。
     results: (Sender<Rediffed>, Receiver<Rediffed>),
+    /// 两个文件的比较在后台重新比较的结果，见 [`App::sync_file_pair`]。
+    pairs: (
+        Sender<transfer::PairRediffed>,
+        Receiver<transfer::PairRediffed>,
+    ),
 }
 
 impl Default for RediffState {
@@ -151,6 +158,7 @@ impl Default for RediffState {
         RediffState {
             running: Default::default(),
             results: channel(),
+            pairs: channel(),
         }
     }
 }
@@ -215,6 +223,8 @@ pub enum DiffTarget {
     Sticky(usize, usize),
     /// 用左侧替换右侧的一段改动（参数为改动序号），即把该处恢复为 `HEAD` 中的内容。
     Revert(usize),
+    /// 复制一段改动：（段号，目标侧）。
+    CopyHunk(usize, usize),
     /// 切换提交时是否包含一段改动（参数为改动序号）。
     Include(usize),
     /// 切换提交时是否包含一行：（侧，行号，从 0 起）。
@@ -403,6 +413,7 @@ impl App {
             }
             DiffTarget::CodeFold(side, line) => self.toggle_diff_code_fold(side, line),
             DiffTarget::Sticky(side, line) => self.click_diff_sticky(side, line),
+            DiffTarget::CopyHunk(hunk, side) => self.copy_file_hunk(hunk, side),
             DiffTarget::Revert(hunk) => self.revert_diff_hunk(hunk),
             DiffTarget::Include(hunk) => self.toggle_diff_hunk(hunk),
             DiffTarget::IncludeLine(side, line) => self.toggle_diff_line(side, line),
@@ -672,40 +683,11 @@ impl App {
         (found.is_some() || doc.text_editable()).then_some(index)
     }
 
-    /// 文档 `index` 在后台读好：右侧跟随它的差异标签重新比较，等它读好的替换随之执行。
-    pub(in crate::app) fn diff_source_loaded(&mut self, index: usize) {
-        let Some(path) = self
-            .editor
-            .documents
-            .get(index)
-            .and_then(|d| d.path.clone())
-        else {
-            return;
-        };
-        let tabs: Vec<DocumentId> = (self.editor.documents.iter())
-            .filter(|d| d.diff.as_deref().and_then(|v| v.new.path.as_deref()) == Some(&path))
-            .map(|d| d.id)
-            .collect();
-        for id in tabs {
-            if let Some(tab) = self.editor.index_of(id) {
-                self.sync_diff_source(tab);
-            }
-        }
-        match self.diff.revert_after_load.take() {
-            Some((tab, waiting, hunk)) if waiting == path => {
-                if self.editor.active().map(|d| d.id) == Some(tab) {
-                    self.revert_diff_hunk(hunk);
-                }
-            }
-            other => self.diff.revert_after_load = other,
-        }
-        self.request_redraw();
-    }
-
     /// 使差异标签 `index` 的右侧与编辑器中的文档同步。
     ///
     /// 文档发生变化（在差异中编辑、在文件的标签中编辑、撤销）时重新比较。
     pub(crate) fn sync_diff_source(&mut self, index: usize) {
+        self.sync_file_pair(index, false);
         self.sync_diff(index, false);
     }
 
@@ -774,6 +756,7 @@ impl App {
     ///
     /// 文档在比较期间再次变化时，下一帧重新比较。
     pub(super) fn poll_rediffs(&mut self) {
+        self.poll_pair_rediffs();
         while let Ok(done) = self.diff.rediff.results.1.try_recv() {
             self.diff.rediff.running.remove(&done.id);
             // 「未提交的更改」中一段的差异只在换进标签时才挂在文档上，平时按文件找到那一段。

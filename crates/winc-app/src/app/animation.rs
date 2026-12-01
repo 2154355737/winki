@@ -383,6 +383,7 @@ impl App {
         settle(&mut self.git.context_row.motion, |m| m.1);
         settle(&mut self.git.commit.motion, |m| m.clock);
         settle(&mut self.git.log.branches_motion, |m| m.1);
+        settle(&mut self.git.log.details_motion, |m| m.1);
         settle(&mut self.git.log.branch_fold, |m| m.clock);
         settle(&mut self.git.log.details_fold, |m| m.clock);
         settle(&mut self.git.log.panel_fold, |m| m.clock);
@@ -466,8 +467,11 @@ impl App {
         self.tabs.closing.retain(|g| !g.clock.done());
         self.tabs.opening.retain(|(_, c)| !c.done());
         self.terminal.strip.settle();
-        settle(&mut self.terminal.motion, |m| m.clock);
-        settle(&mut self.terminal.grow, |c| *c);
+        for dock in crate::app::terminal::Dock::ALL {
+            let state = self.terminal.dock_mut(dock);
+            settle(&mut state.motion, |m| m.clock);
+            settle(&mut state.grow, |c| *c);
+        }
         settle(&mut self.preview.markdown.motion, |m| m.clock);
         settle(&mut self.http.finished, |f| f.clock);
         self.status.motion.settle();
@@ -514,6 +518,7 @@ impl App {
             || self.git.commit.shift.is_some()
             || self.git.commit.motion.is_some()
             || self.git.log.branches_motion.is_some()
+            || self.git.log.details_motion.is_some()
             || self.git.log.branch_fold.is_some()
             || self.git.log.details_fold.is_some()
             || self.git.log.panel_fold.is_some()
@@ -587,8 +592,10 @@ impl App {
             || !self.tabs.closing.is_empty()
             || !self.tabs.opening.is_empty()
             || self.terminal.strip.animating()
-            || self.terminal.motion.is_some()
-            || self.terminal.grow.is_some()
+            || self.terminal.primary.motion.is_some()
+            || self.terminal.primary.grow.is_some()
+            || self.terminal.other.motion.is_some()
+            || self.terminal.other.grow.is_some()
             || self.motion.module_fx.moving()
             || self.motion.tool_fold.moving()
             || self.scrollbars_animating()
@@ -615,9 +622,9 @@ impl App {
 }
 
 mod caret;
-pub(crate) use caret::CaretTarget;
 #[cfg(test)]
-pub(in crate::app) use caret::{CARET_MOVE, ease};
+pub(in crate::app) use caret::CARET_MOVE;
+pub(crate) use caret::CaretTarget;
 
 mod presence;
 pub use presence::*;
@@ -646,6 +653,8 @@ pub struct Tooltip {
     pub(crate) last: std::cell::RefCell<Option<(Rect, String, TipPlace)>>,
     /// 鼠标离开后正在淡出的提示和淡出的时钟。
     pub(crate) leaving: Option<(Rect, String, TipPlace, Clock)>,
+    /// 输入后暂停诊断提示，直到鼠标再次移动。
+    pub(in crate::app) lsp_dismissed: bool,
 }
 
 /// 悬停提示淡入、淡出的时长，取 [`DETAILS_FADE`]：只为缓和出现和消失，比卡片的动画短。
@@ -667,9 +676,24 @@ impl App {
         self.overlays.tooltip.shown && self.tooltip_opacity() < 1.0
     }
 
+    /// 立即关闭诊断提示，避免跳转或滚动后在鼠标下重新显示。
+    pub(in crate::app) fn dismiss_lsp_tooltip(&mut self) {
+        let tip = &mut self.overlays.tooltip;
+        if matches!(self.pointer.hover, Hover::LspDiagnostic(_)) && tip.since.take().is_some() {
+            tip.last.take();
+            tip.leaving = None;
+            tip.shown = false;
+            tip.lsp_dismissed = true;
+            self.request_redraw();
+        }
+    }
+
     /// 悬停的目标变了：正显示着的提示开始淡出。
     pub(super) fn leave_tooltip(&mut self) {
         let last = self.overlays.tooltip.last.take();
+        if matches!(self.pointer.hover, Hover::LspDiagnostic(_)) {
+            return;
+        }
         if let (true, Some((rect, label, place))) = (self.overlays.tooltip.shown, last) {
             let clock = self.clock(TOOLTIP_FADE);
             self.overlays.tooltip.leaving = clock.map(|c| (rect, label, place, c));
