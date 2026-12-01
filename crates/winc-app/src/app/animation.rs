@@ -628,8 +628,6 @@ impl App {
 }
 
 mod caret;
-#[cfg(test)]
-pub(in crate::app) use caret::CARET_MOVE;
 pub(crate) use caret::CaretTarget;
 
 mod presence;

@@ -147,16 +147,16 @@ pub fn document_language_menu(named: bool, recent: &[String]) -> Vec<MenuEntry> 
 
 /// 去掉 `menu` 中只能在本机执行的项，并合并因此相邻的分隔线。
 ///
-/// 远端主机上的文件无法交给本机的文件管理器，除非它所在的目录挂载在本机（`mounted`，见配置项
-/// `remote.localFolders`），此时显示的是本机上的那一份；`terminal` 为 `false`（终端模块关闭）时
-/// 「在终端中打开」只能启动本机的终端程序，同样去掉。
+/// 远端主机上的文件无法交给本机的文件管理器和默认应用，除非它所在的目录挂载在本机（`mounted`，
+/// 见配置项 `remote.localFolders`），此时作用于本机上的那一份；`terminal` 为 `false`（终端模块
+/// 关闭）时「在终端中打开」只能启动本机的终端程序，同样去掉。
 pub fn without_local_only(menu: Vec<MenuEntry>, terminal: bool, mounted: bool) -> Vec<MenuEntry> {
-    use MenuCommand::{LocationReveal, OpenInTerminal, Reveal};
+    use MenuCommand::{LocationReveal, OpenInTerminal, OpenWithDefaultApp, Reveal};
 
     let mut kept: Vec<MenuEntry> = Vec::with_capacity(menu.len());
     for entry in menu {
         let dropped = match &entry {
-            MenuEntry::Item(Reveal | LocationReveal, _) => !mounted,
+            MenuEntry::Item(OpenWithDefaultApp | Reveal | LocationReveal, _) => !mounted,
             MenuEntry::Item(OpenInTerminal, _) => !terminal,
             MenuEntry::Separator => matches!(kept.last(), None | Some(MenuEntry::Separator)),
             _ => false,
@@ -189,7 +189,7 @@ pub fn tree_menu(
     if kind.is_some() {
         menu.push(Item(OpenInNewWindow, true));
     }
-    menu.push(Item(Reveal, true));
+    menu.extend([Item(OpenWithDefaultApp, true), Item(Reveal, true)]);
     menu.push(Item(OpenInTerminal, true));
     if kind != Some(EntryKind::File) {
         menu.push(Item(FindInFolder, true));
@@ -296,6 +296,7 @@ pub fn tab_menu(
         Item(CopyRelativePath, in_workspace),
         Item(CopyFileName, has_path),
         Separator,
+        Item(OpenWithDefaultApp, has_path),
         Item(Reveal, has_path),
         Item(RevealInTree, in_workspace),
     ]

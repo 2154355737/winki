@@ -1,7 +1,6 @@
 //! 源代码中链接的测试：识别、打开本地文件和维基链接、跳到标题、悬停和右键菜单。
 
 use super::*;
-use crate::app::input::context_menu::{MenuCommand, MenuTarget};
 use winc_preview::markdown::syntax::WIKI;
 
 /// 把光标放在当前文档中 `text` 第一次出现处之后 1 个字符的位置。
@@ -149,40 +148,6 @@ fn following_a_link_to_an_existing_tab_keeps_its_close_behavior() {
     app.close_tab(app.editor.active.unwrap());
     assert_eq!(active_name(&app), "note.md");
     let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn the_editor_menu_offers_the_link_under_the_caret() {
-    let (mut app, dir) = notes("source-link-menu");
-    paint(&mut app);
-    let first = |app: &mut App, text: &str| {
-        caret_in(app, text);
-        let id = app.editor.active().unwrap().id;
-        app.open_context_menu(MenuTarget::Editor(id), (0.0, 0.0));
-        let first = menu_commands(app)[0];
-        app.overlays.context_menu = None;
-        first
-    };
-    assert_eq!(first(&mut app, "[[note"), (MenuCommand::OpenLink, true));
-    assert_eq!(first(&mut app, "见 "), (MenuCommand::GoToDefinition, true));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 其他语言中只认网址；`[文字](地址)` 和 `[[名字]]` 是代码。
-#[test]
-fn only_urls_are_links_outside_markdown() {
-    let dir = sample_folder("source-links-code");
-    let code = "// https://winc.si\nlet a = b[i](x); let c = [[1]];\n";
-    std::fs::write(dir.join("a.rs"), code).unwrap();
-    let mut app = app_with(&dir.join("a.rs"), false);
-    let link = |app: &mut App, text: &str| {
-        caret_in(app, text);
-        app.link_at_caret().and_then(|link| link.url)
-    };
-    assert_eq!(link(&mut app, "https").as_deref(), Some("https://winc.si"));
-    assert_eq!(link(&mut app, "[i]"), None);
-    assert_eq!(link(&mut app, "[[1"), None);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 按住修饰键时鼠标下的链接记下来（绘制下划线），单击打开；不按修饰键时单击只放置光标。

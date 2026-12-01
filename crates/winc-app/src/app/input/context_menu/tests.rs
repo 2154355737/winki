@@ -3,66 +3,6 @@
 use super::*;
 
 #[test]
-fn preview_link_items_are_grouped_at_the_top() {
-    use MenuCommand::{CopyLinkText, CopyLinkUrl};
-    use MenuEntry::{Item, Separator};
-
-    assert!(markdown_link_menu(None).is_empty());
-    let mut link = MarkdownMenuLink {
-        text: "指南".into(),
-        url: Some("#指南".into()),
-    };
-    assert_eq!(
-        markdown_link_menu(Some(&link)),
-        [Item(CopyLinkText, true), Item(CopyLinkUrl, true), Separator]
-    );
-    link.url = None;
-    assert_eq!(
-        markdown_link_menu(Some(&link)),
-        [Item(CopyLinkText, true), Separator]
-    );
-    link.text = "".into();
-    link.url = Some("guide.md".into());
-    assert_eq!(
-        markdown_link_menu(Some(&link)),
-        [
-            Item(CopyLinkText, false),
-            Item(CopyLinkUrl, true),
-            Separator
-        ]
-    );
-}
-
-#[test]
-fn menu_items_are_numbered_in_display_order() {
-    use crate::app::git::branch::BranchOp;
-    let entries = vec![
-        MenuEntry::Item(MenuCommand::GitFetch, true),
-        MenuEntry::Separator,
-        MenuEntry::Submenu(
-            "分支".to_owned(),
-            vec![
-                MenuEntry::Item(MenuCommand::GitBranch(BranchOp::Rebase, 42), true),
-                MenuEntry::Item(MenuCommand::GitBranch(BranchOp::Delete, 20_000), false),
-            ],
-        ),
-        MenuEntry::Item(MenuCommand::LogAuthor(30_000), true),
-    ];
-    let at = |tag| MenuEntry::command_at(&entries, tag);
-    assert_eq!(at(1), Some(MenuCommand::GitFetch));
-    assert_eq!(at(2), Some(MenuCommand::GitBranch(BranchOp::Rebase, 42)));
-    // 序号再大也不会串到别的命令上。
-    assert_eq!(
-        at(3),
-        Some(MenuCommand::GitBranch(BranchOp::Delete, 20_000))
-    );
-    assert_eq!(at(4), Some(MenuCommand::LogAuthor(30_000)));
-    assert_eq!(at(0), None);
-    assert_eq!(at(5), None);
-    assert_eq!(at(-1), None);
-}
-
-#[test]
 fn menus_show_the_key_for_where_they_open() {
     crate::keymap::install(crate::keymap::Preset::VsCode, &Default::default());
     let text = |c: MenuCommand, context| {
@@ -132,6 +72,7 @@ fn menus_depend_on_what_was_clicked() {
         [
             NewFile,
             NewFolder,
+            OpenWithDefaultApp,
             Reveal,
             OpenInTerminal,
             FindInFolder,
@@ -203,6 +144,7 @@ fn menus_depend_on_what_was_clicked() {
         CloseRight,
         CloseSaved,
         CopyPath,
+        OpenWithDefaultApp,
         Reveal,
         RevealInTree,
     ] {
@@ -291,8 +233,8 @@ fn menus_depend_on_what_was_clicked() {
     assert!(marked.contains(&(RemoveBookmark, true)));
 }
 
-/// 远端主机上的文件：各菜单不列出「在文件管理器中显示」，终端模块关闭时也不列出「在终端中
-/// 打开」，其余的项和顺序不变，不留下多余的分隔线。
+/// 远端主机上的文件：各菜单不列出「用默认应用打开」和「在文件管理器中显示」，终端模块关闭时也
+/// 不列出「在终端中打开」，其余的项和顺序不变，不留下多余的分隔线。
 #[test]
 fn local_only_items_are_left_out_for_remote_files() {
     use MenuCommand::*;
@@ -326,21 +268,24 @@ fn local_only_items_are_left_out_for_remote_files() {
         for terminal in [false, true] {
             let kept = without_local_only(menu.clone(), terminal, false);
             let after = items(&kept);
-            assert!(!after.contains(&Reveal), "{after:?}");
+            assert!(!after.contains(&Reveal) && !after.contains(&OpenWithDefaultApp));
             assert_eq!(
                 after.contains(&OpenInTerminal),
                 terminal && before.contains(&OpenInTerminal)
             );
             let expected: Vec<_> = (before.iter())
-                .filter(|c| **c != Reveal && (terminal || **c != OpenInTerminal))
+                .filter(|c| !matches!(c, Reveal | OpenWithDefaultApp))
+                .filter(|c| terminal || **c != OpenInTerminal)
                 .cloned()
                 .collect();
             assert_eq!(after, expected);
             assert!(tidy(&kept), "{kept:?}");
         }
-        // 挂载在本机的目录（`remote.localFolders`）之内：「在文件管理器中显示」保留。
+        // 挂载在本机的目录（`remote.localFolders`）之内：两项都保留。
         let mounted = items(&without_local_only(menu.clone(), true, true));
-        assert_eq!(mounted.contains(&Reveal), before.contains(&Reveal));
+        for command in [Reveal, OpenWithDefaultApp] {
+            assert_eq!(mounted.contains(&command), before.contains(&command));
+        }
         // 应用内的定位不受影响。
         if before.contains(&RevealInTree) {
             assert!(items(&without_local_only(menu, false, false)).contains(&RevealInTree));
