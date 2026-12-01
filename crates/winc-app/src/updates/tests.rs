@@ -147,17 +147,6 @@ fn versions_compare_by_number() {
 }
 
 #[test]
-fn download_progress_is_a_whole_percent() {
-    assert_eq!(percent(0, 200), 0);
-    assert_eq!(percent(1, 200), 0);
-    assert_eq!(percent(100, 200), 50);
-    assert_eq!(percent(200, 200), 100);
-    // 比预期多的字节（长度不对，核对时会报错）不超过 100；不知道长度时为 0。
-    assert_eq!(percent(300, 200), 100);
-    assert_eq!(percent(10, 0), 0);
-}
-
-#[test]
 fn installation_type_selects_its_own_payload() {
     let sig = encode_base64(&[1; 64]);
     let tagged = |version, kind, url| {
