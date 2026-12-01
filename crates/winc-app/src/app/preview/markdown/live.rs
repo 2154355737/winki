@@ -780,6 +780,11 @@ impl App {
             if line == 0 || !before.trim().is_empty() {
                 return false;
             }
+            // 显示为空段落的空行里已有空格、制表符：先按普通文字逐个删除，删完才处理空行。
+            // 列表项去掉记号后留下的缩进不是这种空行，仍按原来的方式合并。
+            if !before.is_empty() && self.live_blank_line(line) {
+                return false;
+            }
             // 上一行是显示为空段落的空行：按普通删除去掉这一行。
             if before.is_empty() && self.live_blank_line(line - 1) {
                 return false;
