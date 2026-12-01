@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use ropey::Rope;
+use winc_editor::DocumentId;
 use winc_editor::diff_view::{DiffSide, DiffView, FilePair};
 use winc_editor::encoding::decode_unknown;
 use winc_editor::{LARGE_FILE, display_name, looks_binary};
@@ -38,14 +39,15 @@ struct Compared {
 /// 两个文件的比较的后台结果通道：发送端交给工作线程，接收端由界面线程轮询。
 pub(crate) struct FileCompares {
     results: (mpsc::Sender<Compared>, mpsc::Receiver<Compared>),
-    pub(in crate::app) transfer: Option<crate::app::diff::Transfer>,
+    /// 比较标签中复制改动的状态。
+    pub(in crate::app) transfers: crate::app::diff::Transfers,
 }
 
 impl Default for FileCompares {
     fn default() -> Self {
         Self {
             results: mpsc::channel(),
-            transfer: None,
+            transfers: Default::default(),
         }
     }
 }
@@ -75,20 +77,27 @@ fn read_for_compare(path: &Path) -> Result<String, String> {
     Ok(decode_unknown(&bytes).0)
 }
 
+/// 已打开的文档：（标识，版本号），以及它的内容。
+type OpenedText = ((DocumentId, u64), Rope);
+
 /// 返回比较 `left` 与 `right` 的差异，两栏的标题为 `titles`；读取失败时返回
 /// 提示文字。
 ///
-/// 没有文档内容时读取对应文件，调用条件同 [`read_for_compare`]。
+/// `opened` 是已打开的文档的标识、版本和内容，比较它们而不读文件；其余一侧读取对应文件，
+/// 调用条件同 [`read_for_compare`]。
 fn compare_view(
     paths: [PathBuf; 2],
     titles: [String; 2],
-    texts: [Option<Rope>; 2],
+    opened: [Option<OpenedText>; 2],
 ) -> Result<DiffView, String> {
-    let read = |text: Option<Rope>, path: &Path| match text {
-        Some(text) => Ok(text.to_string()),
+    let versions = opened
+        .each_ref()
+        .map(|o| o.as_ref().map(|(version, _)| *version));
+    let read = |opened: Option<OpenedText>, path: &Path| match opened {
+        Some((_, text)) => Ok(text.to_string()),
         None => read_for_compare(path),
     };
-    let [old, new] = texts;
+    let [old, new] = opened;
     let old = read(old, &paths[0])?;
     let new = read(new, &paths[1])?;
     let language = winc_syntax::detect(&display_name(&paths[1]));
@@ -98,10 +107,7 @@ fn compare_view(
         DiffSide::new(right_title, &new, None, language),
     );
     if paths[0] != paths[1] {
-        view.file_pair = Some(FilePair {
-            paths,
-            versions: [None; 2],
-        });
+        view.file_pair = Some(FilePair { paths, versions });
     }
     Ok(view)
 }
@@ -139,17 +145,17 @@ impl App {
             .map(|(left, right)| {
                 let titles = self.compare_titles(&left, &right);
                 let paths = [&left, &right].map(|path| self.editor.document_path(path));
-                let texts = paths.each_ref().map(|path| {
-                    self.file_compare_document(path)
-                        .and_then(|d| d.text().rope().cloned())
+                let opened = paths.each_ref().map(|path| {
+                    let doc = self.file_compare_document(path)?;
+                    Some(((doc.id, doc.revision), doc.text().rope()?.clone()))
                 });
-                (left, right, titles, paths, texts)
+                (left, right, titles, paths, opened)
             })
             .collect();
         let sender = self.disk.compares.results.0.clone();
         self.spawn_then(UserEvent::FilesCompared, move || {
-            for (left, right, titles, paths, texts) in titled {
-                let view = compare_view(paths, titles, texts);
+            for (left, right, titles, paths, opened) in titled {
+                let view = compare_view(paths, titles, opened);
                 let compared = Compared {
                     origin,
                     left,
@@ -176,10 +182,6 @@ impl App {
                 view,
             } = compared;
             let tree = origin == Origin::Tree;
-            let view = view.map(|mut view| {
-                self.refresh_file_pair(&mut view);
-                view
-            });
             let opened = match view {
                 Ok(view) if tree && view.is_identical() => {
                     self.flash(identical(&left, &right));

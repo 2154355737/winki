@@ -359,17 +359,88 @@ fn a_file_changed_after_comparison_is_refreshed_before_copying() {
     app.go_to_hunk(0);
     assert!(app.run_action(Action::DiffCopyToRight));
     assert_eq!(active_view(&app).new.text.to_string(), "在别处修改\n右\n");
-    let doc = app
-        .editor
-        .documents
-        .iter()
-        .find(|doc| doc.path.as_ref() == Some(&right))
-        .unwrap();
-    assert!(!doc.is_dirty());
+    // 为复制而打开的文件没有改动，复制被拒绝后随即关掉。
+    assert!(
+        !(app.editor.documents.iter()).any(|doc| doc.path.as_ref() == Some(&right)),
+        "复制被拒绝后不应留下目标文件的标签"
+    );
 
     app.go_to_hunk(0);
     assert!(app.run_action(Action::DiffCopyToRight));
     assert!(active_view(&app).is_identical());
     assert_eq!(std::fs::read_to_string(&right).unwrap(), "在别处修改\n右\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 两个文件的换行风格不同：复制过去的行沿用目标文件的风格。
+#[test]
+fn copied_lines_take_the_line_endings_of_the_destination() {
+    let dir = sample_folder("compare-transfer-endings");
+    let left = dir.join("left.txt");
+    let right = dir.join("right.txt");
+    std::fs::write(&left, "同\r\n左一\r\n左二\r\n尾\r\n").unwrap();
+    std::fs::write(&right, "同\n右\n尾\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.compare_files(&left, &right);
+
+    app.go_to_hunk(0);
+    assert!(app.run_action(Action::DiffCopyToRight));
+    let doc = (app.editor.documents.iter())
+        .find(|doc| doc.path.as_ref() == Some(&right))
+        .unwrap();
+    assert_eq!(
+        doc.text().rope().unwrap().to_string(),
+        "同\n左一\n左二\n尾\n"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 比较标签中的撤销、重做作用于从这里复制过去的改动；文件之后另有修改时不撤销，提示到文件的
+/// 标签中撤销。
+#[test]
+fn copies_are_undone_and_redone_from_the_comparison() {
+    let dir = sample_folder("compare-transfer-undo");
+    let left = dir.join("left.txt");
+    let right = dir.join("right.txt");
+    std::fs::write(&left, "同\n左\n").unwrap();
+    std::fs::write(&right, "同\n右\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.compare_files(&left, &right);
+    let text = |app: &App| {
+        let doc = (app.editor.documents.iter())
+            .find(|doc| doc.path.as_ref() == Some(&right))
+            .unwrap();
+        doc.text().rope().unwrap().to_string()
+    };
+
+    app.go_to_hunk(0);
+    assert!(app.run_action(Action::DiffCopyToRight));
+    assert_eq!(text(&app), "同\n左\n");
+    assert!(active_view(&app).is_identical());
+
+    assert!(app.run_action(Action::Undo));
+    assert_eq!(text(&app), "同\n右\n");
+    assert_eq!(active_view(&app).hunks.len(), 1);
+    assert!(app.run_action(Action::Redo));
+    assert_eq!(text(&app), "同\n左\n");
+    assert!(active_view(&app).is_identical());
+
+    // 在文件的标签中又改了一处：比较标签中不再撤销那次复制。
+    let compare = app.editor.active.unwrap();
+    let index = (app.editor.documents.iter())
+        .position(|doc| doc.path.as_ref() == Some(&right))
+        .unwrap();
+    app.activate_tab(index);
+    app.run(Command::Insert("新".into()));
+    let edited = text(&app);
+    app.activate_tab(compare);
+    assert!(app.file_pair_active());
+    assert!(app.run_action(Action::Undo));
+    assert_eq!(text(&app), edited);
+    assert_eq!(
+        app.status.message.as_deref(),
+        Some("复制之后文件又有修改，请在文件的标签页中撤销")
+    );
+
     std::fs::remove_dir_all(dir).unwrap();
 }

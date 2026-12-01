@@ -16,7 +16,7 @@ mod open;
 mod pointer;
 mod split;
 mod transfer;
-pub(super) use transfer::Transfer;
+pub(super) use transfer::Transfers;
 
 use crate::app::scroll::set_scroll_line;
 use std::path::Path;
@@ -144,6 +144,11 @@ pub(crate) struct RediffState {
     running: std::collections::HashSet<DocumentId>,
     /// 后台比较结果的通道：发送端交给工作线程，接收端由界面线程轮询。
     results: (Sender<Rediffed>, Receiver<Rediffed>),
+    /// 两个文件的比较在后台重新比较的结果，见 [`App::sync_file_pair`]。
+    pairs: (
+        Sender<transfer::PairRediffed>,
+        Receiver<transfer::PairRediffed>,
+    ),
 }
 
 impl Default for RediffState {
@@ -151,6 +156,7 @@ impl Default for RediffState {
         RediffState {
             running: Default::default(),
             results: channel(),
+            pairs: channel(),
         }
     }
 }
@@ -658,7 +664,7 @@ impl App {
     ///
     /// 文档发生变化（在差异中编辑、在文件的标签中编辑、撤销）时重新比较。
     pub(crate) fn sync_diff_source(&mut self, index: usize) {
-        self.sync_file_pair(index);
+        self.sync_file_pair(index, false);
         self.sync_diff(index, false);
     }
 
@@ -727,6 +733,7 @@ impl App {
     ///
     /// 文档在比较期间再次变化时，下一帧重新比较。
     pub(super) fn poll_rediffs(&mut self) {
+        self.poll_pair_rediffs();
         while let Ok(done) = self.diff.rediff.results.1.try_recv() {
             self.diff.rediff.running.remove(&done.id);
             // 「未提交的更改」中一段的差异只在换进标签时才挂在文档上，平时按文件找到那一段。

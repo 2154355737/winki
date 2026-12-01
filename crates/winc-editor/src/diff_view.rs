@@ -473,6 +473,24 @@ impl DiffView {
 
     /// 把右侧替换为 `text`；`compared` 是在后台针对同一份 `text` 计算的比较结果。
     pub fn apply(&mut self, text: Rope, compared: Compared) {
+        self.replace_new(text);
+        self.take_compared(compared);
+    }
+
+    /// 替换两侧中给出的一侧或两侧（`None` 的一侧不变）；`compared` 是在后台针对替换后的
+    /// 两侧计算的比较结果。
+    pub fn apply_sides(&mut self, old: Option<Rope>, new: Option<Rope>, compared: Compared) {
+        if let Some(old) = old {
+            self.replace_old(old);
+        }
+        if let Some(new) = new {
+            self.replace_new(new);
+        }
+        self.take_compared(compared);
+    }
+
+    /// 把右侧的文本换成 `text`，更新高亮、折叠和固定显示的行，不重新比较。
+    fn replace_new(&mut self, text: Rope) {
         let first = first_difference(&self.new.text, &text);
         self.new.highlighter.invalidate_from(first);
         self.new.sticky_memo.edited(self.new.revision, first);
@@ -493,12 +511,17 @@ impl DiffView {
         self.new.text = text;
         // 右侧已替换为编辑器中的内容，文件必然存在，即使内容为空。
         self.new.missing = false;
-        self.take_compared(compared);
     }
 
     /// 把左侧替换为 `text` 并重新比较：左侧是暂存区的差异在暂存一段之后使用。
     pub fn set_old_text(&mut self, text: Rope) {
         let compared = Compared::new(&text, &self.new.text);
+        self.replace_old(text);
+        self.take_compared(compared);
+    }
+
+    /// 把左侧的文本换成 `text`，更新高亮和折叠，不重新比较。
+    fn replace_old(&mut self, text: Rope) {
         let first = first_difference(&self.old.text, &text);
         self.old.highlighter.invalidate_from(first);
         self.old.sticky_memo.edited(self.old.revision, first);
@@ -508,7 +531,6 @@ impl DiffView {
         self.follow_code_edit(LEFT, first, delta);
         self.old.text = text;
         self.old.missing = false;
-        self.take_compared(compared);
     }
 
     /// 采用一侧替换后的比较结果 `compared`：改动的段数变化时，已展开的折叠和聚焦的改动作废。
