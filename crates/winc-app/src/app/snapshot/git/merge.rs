@@ -262,32 +262,46 @@ fn three_way_app(name: &str) -> Option<(App, PathBuf)> {
 /// 与 [`three_way_app`] 相同，文件的共同祖先、`side` 和 `main` 分支上的内容由调用方给出。
 fn three_way_app_with(name: &str, base: &str, side: &str, main: &str) -> Option<(App, PathBuf)> {
     let dir = search_folder(name);
-    let run = |args: &[&str]| {
-        Command::new("git")
-            .arg("-C")
-            .arg(&dir)
-            .args(args)
-            .output()
-            .is_ok_and(|o| o.status.success())
-    };
-    let file = dir.join("merged.txt");
-    let mut ready = run(&["init", "-q", "-b", "main"])
-        && run(&["config", "user.name", "t"])
-        && run(&["config", "user.email", "t@t"])
-        && run(&["config", "commit.gpgsign", "false"]);
-    std::fs::write(&file, base).unwrap();
-    ready = ready && run(&["add", "--all"]) && run(&["commit", "-q", "-m", "base"]);
-    ready = ready && run(&["switch", "-q", "-c", "side"]);
-    std::fs::write(&file, side).unwrap();
-    ready = ready && run(&["commit", "-qam", "side"]) && run(&["switch", "-q", "main"]);
-    std::fs::write(&file, main).unwrap();
-    ready = ready && run(&["commit", "-qam", "main"]);
+    let template = Template::ThreeWay(base.to_owned(), side.to_owned(), main.to_owned());
+    let ready = use_template(&dir, template, |root| {
+        let run = |args: &[&str]| {
+            Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(args)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if !run(&["init", "-q", "-b", "main"]) {
+            return false;
+        }
+        use std::io::Write;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(root.join(".git/config"))
+            .unwrap()
+            .write_all(b"[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n")
+            .unwrap();
+        let file = root.join("merged.txt");
+        fs::write(&file, base).unwrap();
+        let ready = run(&["add", "--all"])
+            && run(&["commit", "-q", "-m", "base"])
+            && run(&["switch", "-q", "-c", "side"]);
+        fs::write(&file, side).unwrap();
+        let ready = ready && run(&["commit", "-qam", "side"]) && run(&["switch", "-q", "main"]);
+        fs::write(&file, main).unwrap();
+        if !ready || !run(&["commit", "-qam", "main"]) {
+            return false;
+        }
+        // 合并必然产生冲突，退出码不为零。
+        let _ = run(&["merge", "--no-edit", "side"]);
+        true
+    });
     if !ready {
         skip_without_git("无法用 git 建测试仓库");
         return None;
     }
-    // 合并必然产生冲突，退出码不为 0。
-    let _ = run(&["merge", "--no-edit", "side"]);
+    let file = dir.join("merged.txt");
     let mut app = app_with(&dir, false);
     app.settings_toggle(Setting::GitModule);
     if git_unusable(&app) {

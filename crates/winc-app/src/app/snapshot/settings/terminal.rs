@@ -309,7 +309,7 @@ fn a_font_weight_edited_in_the_config_file_reloads_the_fonts() {
     let (mut app, dir) = terminal_settings("settings-terminal-weight-adopt");
     let mut renderer = Renderer::offscreen(60.0, 40.0, 1.0, Color::hex(0x000000)).unwrap();
     renderer.set_font_system(app.frame.fonts.clone());
-    app.frame.renderer = Some(renderer);
+    app.frame.renderer = Some(OffscreenRenderer::unpooled(renderer));
     app.apply_fonts().unwrap();
     let ink = |app: &mut App, kind: FontKind| {
         let renderer = app.frame.renderer.as_mut().unwrap();

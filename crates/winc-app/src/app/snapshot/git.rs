@@ -87,6 +87,7 @@ enum Template {
     Panel,
     CommitHistory,
     Conflict,
+    ThreeWay(String, String, String),
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -339,9 +340,26 @@ fn repository_templates_match_inputs_and_are_copied_independently() {
     );
 }
 
+fn git_program() -> &'static Path {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        if let Ok(output) = Command::new("/usr/bin/xcode-select").arg("-p").output()
+            && output.status.success()
+        {
+            let dir = String::from_utf8_lossy(&output.stdout);
+            let direct = Path::new(dir.trim()).join("usr/bin/git");
+            if direct.is_file() {
+                return direct;
+            }
+        }
+        PathBuf::from("git")
+    })
+}
+
 fn build_repo(dir: &Path) -> bool {
     let git = |args: &[&str]| {
-        Command::new("git")
+        Command::new(git_program())
             .arg("-C")
             .arg(dir)
             .args(["-c", "user.name=t", "-c", "user.email=t@t"])
@@ -402,6 +420,7 @@ fn choose_in_branch_menu(app: &mut App, command: crate::app::MenuCommand) {
 /// 这些结果在后台线程上完成，机器繁忙时晚于测试的下一步。
 fn git_wait(app: &mut App, done: impl Fn(&App) -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut wait_ms = 1;
     while !done(app) {
         assert!(
             std::time::Instant::now() < deadline,
@@ -413,7 +432,8 @@ fn git_wait(app: &mut App, done: impl Fn(&App) -> bool) {
         if done(app) {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+        wait_ms = if wait_ms == 1 { 2 } else { 5 };
     }
 }
 
@@ -443,7 +463,7 @@ fn press_alert(app: &mut App, button: usize) {
 
 /// 在测试仓库 `dir` 中运行 `git` 命令，失败时 panic。
 pub(super) fn git_in(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git")
+    let ok = Command::new(git_program())
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -525,13 +545,13 @@ fn build_log_history(root: &Path, days: i64) {
         step += 1;
         at += 86_400;
         let date = format!("{at} +0800");
-        let ok = Command::new("git")
+        let ok = Command::new(git_program())
             .arg("-C")
             .arg(root)
             .args(["add", "."])
             .output()
             .is_ok_and(|o| o.status.success())
-            && Command::new("git")
+            && Command::new(git_program())
                 .arg("-C")
                 .arg(root)
                 .args(["-c", &format!("user.name={name}"), "-c"])
@@ -560,7 +580,7 @@ fn build_log_history(root: &Path, days: i64) {
     commit("README.md", "# demo\n\n使用说明\n", "补充使用说明");
     // 合并在第五次提交的那天下午。
     let date = format!("{} +0800", base + 5 * 86_400 + 43_200);
-    let merged = Command::new("git")
+    let merged = Command::new(git_program())
         .arg("-C")
         .arg(root)
         .args(["-c", "user.name=张伟", "-c", "user.email=zhang@example.com"])

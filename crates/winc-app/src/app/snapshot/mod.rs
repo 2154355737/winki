@@ -2,7 +2,10 @@
 //!
 //! 子模块按被测功能划分；本模块提供目录样本、离屏渲染、鼠标与键盘操作、截图等辅助函数。
 
+use std::cell::RefCell;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use cpui_render::{Color, Frame, Rect, Renderer, Snapshot};
 use winit::dpi::PhysicalPosition;
@@ -132,12 +135,26 @@ fn app_with(path: &Path, dark: bool) -> App {
 
 /// 创建刚启动时的离屏界面：没有打开的目录，没有标签，没有历史记录。
 fn blank_app(dark: bool) -> App {
-    let mut app = App::for_test(Editor::default(), Config::default());
+    let mut cold = None;
+    let mut app = App::for_test_with(Editor::default(), Config::default(), |set| {
+        let renderer = Renderer::offscreen_with(SIZE.0, SIZE.1, SCALE, Color::hex(0), set)
+            .unwrap()
+            .with_threads(1);
+        let fonts = renderer.font_system().clone();
+        cold = Some(renderer);
+        fonts
+    });
     app.palette = Arc::clone(&app.themes.list(dark)[0].palette);
-
-    let renderer = offscreen(&app, SIZE, SCALE);
-    app.frame.renderer = Some(renderer);
-    app.measure_fonts();
+    app.frame.renderer = Some(if let Some(mut renderer) = cold {
+        renderer.set_background(app.palette.frame_bg);
+        OffscreenRenderer {
+            renderer: Some(renderer),
+            pooled: true,
+            drawn: false,
+        }
+    } else {
+        offscreen(&app, SIZE, SCALE)
+    });
     // 日志的测试按编辑区模式写：日志是编辑区的标签。Git 面板（默认的面板模式）由
     // `git::panel` 的测试另外检查。配置不改：设置页的测试按全部取默认值检查。
     app.git.panel.docked = false;
@@ -145,13 +162,160 @@ fn blank_app(dark: bool) -> App {
     app
 }
 
-/// 创建离屏渲染器，逻辑尺寸为 `size`，底色为窗口底色。
+thread_local! {
+    static OFFSCREEN_POOL: RefCell<Vec<Renderer>> = const { RefCell::new(Vec::new()) };
+}
+
+/// 测试渲染器。仅通过 `offscreen` 创建的标准单缓冲渲染器可归还。
+pub(in crate::app) struct OffscreenRenderer {
+    renderer: Option<Renderer>,
+    pooled: bool,
+    drawn: bool,
+}
+
+impl OffscreenRenderer {
+    /// 包装自行创建的渲染器，保留其缓冲区设置。
+    pub(in crate::app) fn unpooled(renderer: Renderer) -> Self {
+        Self {
+            renderer: Some(renderer),
+            pooled: false,
+            drawn: false,
+        }
+    }
+
+    /// 绘制帧并记录是否已替换缓冲中的旧画面。
+    pub(in crate::app) fn draw(&mut self, paint: impl FnMut(&mut Frame<'_>)) -> bool {
+        let drawn = self.deref_mut().draw(paint);
+        self.drawn |= drawn;
+        drawn
+    }
+
+    /// 返回最近一次完成的离屏画面。借出的缓冲在首次绘制前显示空画面。
+    pub(in crate::app) fn snapshot(&self) -> Option<&Snapshot> {
+        static BLANK: LazyLock<Snapshot> = LazyLock::new(|| {
+            let (width, height) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
+            Snapshot {
+                pixels: vec![0; (width * height) as usize],
+                width,
+                height,
+            }
+        });
+        if self.pooled && !self.drawn {
+            Some(&BLANK)
+        } else {
+            self.deref().snapshot()
+        }
+    }
+}
+
+impl Deref for OffscreenRenderer {
+    type Target = Renderer;
+
+    fn deref(&self) -> &Renderer {
+        self.renderer.as_ref().unwrap()
+    }
+}
+
+impl DerefMut for OffscreenRenderer {
+    fn deref_mut(&mut self) -> &mut Renderer {
+        self.renderer.as_mut().unwrap()
+    }
+}
+
+impl Drop for OffscreenRenderer {
+    fn drop(&mut self) {
+        if self.pooled && !std::thread::panicking() {
+            let mut renderer = self.renderer.take().unwrap();
+            renderer.set_zoom(1.0);
+            if renderer.scale() == SCALE && renderer.logical_size() == SIZE {
+                let _ = OFFSCREEN_POOL.try_with(|pool| {
+                    let mut pool = pool.borrow_mut();
+                    if pool.len() < 2 {
+                        pool.push(renderer);
+                    }
+                });
+            }
+        }
+    }
+}
+
+/// 创建离屏渲染器，逻辑尺寸为 `size`，与应用共用字体。
 ///
-/// 与真实窗口相同，渲染器与 `app` 共用字体；默认的字体设置里没有终端和预览正文的字体组。
-fn offscreen(app: &App, (w, h): (f32, f32), scale: f32) -> Renderer {
-    let mut renderer = Renderer::offscreen(w, h, scale, app.palette.frame_bg).unwrap();
+/// # Panics
+///
+/// 无法创建离屏渲染器时 panic。
+fn offscreen(app: &App, size: (f32, f32), scale: f32) -> OffscreenRenderer {
+    let (w, h) = size;
+    let pooled = size == SIZE && scale == SCALE;
+    let cached = if pooled {
+        OFFSCREEN_POOL.with(|pool| pool.borrow_mut().pop())
+    } else {
+        None
+    };
+    let mut renderer = if let Some(mut renderer) = cached {
+        renderer.set_background(app.palette.frame_bg);
+        renderer.set_zoom(1.0);
+        renderer.set_wallpaper(None);
+        renderer.set_foreground(true);
+        renderer.set_occluded(false);
+        // 清除尚未消费的覆盖和底色声明，强制下一帧重绘整个画面。
+        renderer.cover_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
+        renderer.base_next_frame(&[]);
+        renderer.invalidate();
+        renderer
+    } else {
+        Renderer::offscreen(w, h, scale, app.palette.frame_bg)
+            .unwrap()
+            .with_threads(1)
+    };
     renderer.set_font_system(app.frame.fonts.clone());
-    renderer
+    OffscreenRenderer {
+        renderer: Some(renderer),
+        pooled,
+        drawn: false,
+    }
+}
+
+#[test]
+fn an_offscreen_buffer_starts_empty_when_reused() {
+    let app = App::for_test(Editor::default(), Config::default());
+    let mut first = offscreen(&app, SIZE, SCALE);
+    first.set_background(Color::hex(0x0055aa));
+    first.draw(|_| {});
+    let buffer = first.snapshot().unwrap().pixels.as_ptr();
+    first.set_zoom(1.25);
+    first.cover_next_frame(Rect::new(0.0, 0.0, 100.0, 100.0));
+    first.damage_next_frame(Rect::new(0.0, 0.0, 1.0, 1.0));
+    drop(first);
+
+    let mut second = offscreen(&app, SIZE, SCALE);
+    assert_eq!(second.scale(), SCALE);
+    assert!(second.snapshot().unwrap().pixels.iter().all(|&p| p == 0));
+    assert_eq!(second.take_reclaimed(), 0);
+    second.draw(|_| {});
+    let frame = second.snapshot().unwrap();
+    assert_eq!(frame.pixels.as_ptr(), buffer);
+    assert!(frame.pixels.iter().all(|&p| near(p, app.palette.frame_bg)));
+}
+
+#[test]
+fn reloading_fonts_does_not_change_another_test_window() {
+    let mut app = blank_app(false);
+    let other = blank_app(false);
+    let original = other.frame.fonts.revision();
+    assert_eq!(app.frame.fonts.revision(), original);
+    app.apply_fonts().unwrap();
+    assert_ne!(app.frame.fonts.revision(), original);
+    assert_eq!(other.frame.fonts.revision(), original);
+    assert_eq!(
+        app.frame
+            .renderer
+            .as_ref()
+            .unwrap()
+            .font_system()
+            .revision(),
+        app.frame.fonts.revision()
+    );
 }
 
 /// 返回文件树中第一个名字以 `prefix` 开头的行的行号（从 0 起）。
@@ -174,12 +338,19 @@ fn hover_tree_row(app: &mut App, index: usize, x: f32) {
 
 /// 绘制一帧。
 ///
-/// 第一次绘制会记录各可点击区域的位置，据此重新计算鼠标悬停状态；因此再绘制一次，
-/// 使第二帧带有悬停效果。与 `App::redraw` 相同，绘制前先声明底色矩形。
+/// 首帧确定悬停目标和文件树的横向滚动范围，也可能同步读出 Git 差异的基准。
 pub(super) fn paint(app: &mut App) {
+    let scroll_x = app.panels.tree.scroll_x;
+    let bases = app.git.changes.loaded_head_bases();
     paint_once(app);
-    app.pointer.hover = app.hover_at(app.pointer.mouse.0, app.pointer.mouse.1);
-    draw(app);
+    let hover = app.hover_at(app.pointer.mouse.0, app.pointer.mouse.1);
+    if hover != app.pointer.hover
+        || scroll_x != app.panels.tree.scroll_x
+        || bases != app.git.changes.loaded_head_bases()
+    {
+        app.pointer.hover = hover;
+        draw(app);
+    }
 }
 
 /// 只绘制一帧，不重新计算悬停：在这一帧开始的动画，画面就是它的第一帧，与机器快慢无关。
