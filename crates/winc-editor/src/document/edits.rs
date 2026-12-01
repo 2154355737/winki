@@ -120,6 +120,16 @@ impl EditLog {
         let first = edits.next()?.bytes.clone()?;
         edits.try_fold(first, |merged, e| merged.then(e.bytes.as_ref()?))
     }
+
+    /// 返回从版本 `revision` 至今（当前版本 `current`）的每一次字节改动，从早到晚排列，不合并；
+    /// 每处位置相对于前一次改动之后的文本。
+    ///
+    /// 版本未变时返回空表；其间有不在日志中的版本，或某次改动有多处时返回 `None`。
+    pub(crate) fn bytes_each_since(&self, revision: u64, current: u64) -> Option<Vec<ByteEdit>> {
+        self.since(revision, current)?
+            .map(|e| e.bytes.clone())
+            .collect()
+    }
 }
 
 #[cfg(test)]

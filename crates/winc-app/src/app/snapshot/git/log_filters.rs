@@ -121,11 +121,15 @@ fn the_branch_panel_lists_branches_like_the_picker_and_filters_by_one() {
     paint(&mut app);
     assert!(app.log_parts().branches.w > 0.0);
 
-    // 「全部分支」在最上面，之后与分支选择器相同：本地一组，当前分支在最前。
+    // 「全部分支」「本地分支」「远程分支」在最上面，之后与分支选择器相同：本地一组，
+    // 当前分支在最前。
     let rows = app.log_branch_rows();
-    assert_eq!(rows[0], BranchRow::All);
+    assert_eq!(
+        rows[..3],
+        [BranchRow::All, BranchRow::LocalAll, BranchRow::RemoteAll]
+    );
     assert!(matches!(
-        rows[1],
+        rows[3],
         BranchRow::Locals {
             recent: false,
             open: true,
@@ -133,7 +137,7 @@ fn the_branch_panel_lists_branches_like_the_picker_and_filters_by_one() {
         }
     ));
     assert!(
-        matches!(&rows[2], BranchRow::Branch { index, .. } if app.git.branches[*index].current)
+        matches!(&rows[4], BranchRow::Branch { index, .. } if app.git.branches[*index].current)
     );
 
     // 远程分支一组平时收起，展开后每个远程一个目录，目录里写去掉远程名的名字。
@@ -569,5 +573,93 @@ fn a_narrow_log_fits_its_header_and_stacks_the_details() {
             );
         }
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 日志的分支筛选支持全部分支、仅本地分支与仅远程分支三种模式，分支面板与标题栏分支选择器同步生效。
+#[test]
+fn log_branch_filter_supports_local_remote_and_all_modes() {
+    use winc_editor::git::BranchScope;
+
+    let Some((mut app, root)) = git_app("git-log-branch-scope", false) else {
+        return;
+    };
+    git_in(&root, &["add", "."]);
+    git_in(&root, &["commit", "-q", "-m", "shared base"]);
+    git_in(&root, &["switch", "-c", "local-only"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "local commit"],
+    );
+    git_in(&root, &["switch", "main"]);
+    git_in(&root, &["checkout", "--detach", "-q", "main"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "remote commit"],
+    );
+    git_in(
+        &root,
+        &["update-ref", "refs/remotes/origin/remote-only", "HEAD"],
+    );
+    git_in(&root, &["switch", "main"]);
+    app.git_refresh();
+    show_all_log(&mut app);
+    paint(&mut app);
+
+    let subjects = |app: &App| -> Vec<String> {
+        app.log_view()
+            .unwrap()
+            .commits
+            .iter()
+            .map(|c| c.subject.clone())
+            .collect()
+    };
+
+    // 全部分支包含本地与远程的提交。
+    let all = subjects(&app);
+    assert!(all.iter().any(|s| s == "local commit"), "{all:?}");
+    assert!(all.iter().any(|s| s == "remote commit"), "{all:?}");
+    assert_eq!(app.log_branch_scope(), Some(BranchScope::All));
+
+    // 通过分支面板选择「本地分支」。
+    let local_row = app
+        .log_branch_rows()
+        .iter()
+        .position(|r| *r == BranchRow::LocalAll)
+        .unwrap();
+    app.press_log(LogTarget::BranchRow(local_row));
+    let locals = subjects(&app);
+    assert_eq!(app.log_branch_scope(), Some(BranchScope::Local));
+    assert!(locals.iter().any(|s| s == "local commit"), "{locals:?}");
+    assert!(!locals.iter().any(|s| s == "remote commit"), "{locals:?}");
+
+    // 通过分支选择器切换到「远程分支」。
+    app.press_log(LogTarget::Branch);
+    assert_eq!(
+        app.overlays.picker.branch_rows.as_ref().unwrap()[app.overlays.picker.selected],
+        BranchRow::LocalAll
+    );
+    let remote_row = app
+        .overlays
+        .picker
+        .branch_rows
+        .as_ref()
+        .unwrap()
+        .iter()
+        .position(|r| *r == BranchRow::RemoteAll)
+        .unwrap();
+    app.overlays.picker.selected = remote_row;
+    app.picker_accept();
+    let remotes = subjects(&app);
+    assert_eq!(app.log_branch_scope(), Some(BranchScope::Remote));
+    assert!(!remotes.iter().any(|s| s == "local commit"), "{remotes:?}");
+    assert!(remotes.iter().any(|s| s == "remote commit"), "{remotes:?}");
+
+    // 清除筛选后恢复全部分支。
+    app.press_log(LogTarget::ClearFilters);
+    assert_eq!(app.log_branch_scope(), Some(BranchScope::All));
+    let all = subjects(&app);
+    assert!(all.iter().any(|s| s == "local commit"), "{all:?}");
+    assert!(all.iter().any(|s| s == "remote commit"), "{all:?}");
     let _ = std::fs::remove_dir_all(&root);
 }

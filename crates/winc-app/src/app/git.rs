@@ -98,7 +98,7 @@ impl SharedGit {
 }
 
 /// 返回后台任务找不到 `git` 时向用户显示的原因。
-pub(super) fn unusable(e: &Unavailable) -> String {
+pub(in crate::app) fn unusable(e: &Unavailable) -> String {
     t!("git-unusable", error = e.to_string())
 }
 
@@ -987,7 +987,7 @@ impl App {
     /// `work` 收到共用的 `git`（尚未找到时在后台查找，找不到时为原因）。`work` 运行 `git` 并等待
     /// 其结束（拉取、推送等待网络，提交等待钩子），因此使用单独的线程，不占用共用的线程池；
     /// 各 Git 功能的后台任务都由此启动。
-    pub(super) fn spawn_git(
+    pub(in crate::app) fn spawn_git(
         &mut self,
         done: UserEvent,
         work: impl FnOnce(Result<Git, Unavailable>) + Send + 'static,

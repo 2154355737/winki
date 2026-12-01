@@ -31,6 +31,7 @@ pub use document::disk::{
 };
 pub use document::encoding::Encoding;
 pub use document::large::LargeText;
+pub use document::lsp::ProblemLines;
 pub use document::progress::ReadProgress;
 pub use document::{
     ByteEdit, COPY_LIMIT, DiskChange, Document, DocumentId, EDIT_LIMIT, LARGE_FILE, OpenError,
@@ -54,7 +55,9 @@ pub use workspace::project_search::{
     FileResult, LineMatch, MAX_RESULTS, MAX_THREADS as MAX_SEARCH_THREADS, ProjectSearch, Query,
     ReplacePreview, Untitled, replace_in_document, replace_in_file, untitled_id, untitled_key,
 };
-pub use workspace::prompt::{MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt};
+pub use workspace::prompt::{
+    MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt, prompt_folder_paths,
+};
 pub use workspace::tree::{
     DirEntry, DirFetch, DirFetched, DirListing, DirScan, EXPAND_DIRS, Entry, EntryKind, Expansion,
     FolderLinks, Workspace, copy_entry, create_at, list_dir, move_at, natural_cmp, rename_at,

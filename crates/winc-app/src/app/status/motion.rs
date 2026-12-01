@@ -50,6 +50,8 @@ pub enum StatusKey {
     Indent,
     /// 语言。
     Language,
+    /// 语言服务器及当前文档的诊断。
+    Lsp,
     /// 新版本提示。
     Update,
 }

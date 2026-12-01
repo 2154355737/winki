@@ -20,6 +20,18 @@ pub(super) fn features_work_in_a_remote_workspace() {
     app.config.remote_enabled = Some(true);
     app.open_folder(&root);
 
+    // 复制目录时由远端按忽略规则列出，直接选中的文件仍可复制。
+    std::fs::write(dir.join(".gitignore"), "*.o\n").unwrap();
+    std::fs::write(dir.join("src/generated.o"), "generated").unwrap();
+    let folder = root.join("src");
+    app.copy_as_prompt(vec![folder.clone()]);
+    let text = app.clipboard_text().unwrap();
+    assert!(text.contains("File: src/main.rs\n"));
+    assert!(!text.contains("generated.o"));
+    app.copy_as_prompt(vec![folder.join("generated.o")]);
+    let text = app.clipboard_text().unwrap();
+    assert!(text.starts_with("File: src/generated.o\n"));
+
     // 快速打开：文件表在后台线程上经连接列出。测试中没有事件循环，这里显式在后台建立。
     app.overlays.picker.index = winc_editor::FileIndex::spawn(&root, || {});
     app.open_picker();
