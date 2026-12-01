@@ -650,6 +650,7 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
+                tab.remote_target = host;
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，
                 // 远端的终端不会因目录为空而换成本机的 shell。
                 tab.cwd = dir;
@@ -1031,6 +1032,12 @@ impl App {
                     };
                     self.terminal_alert(id, Some(message));
                 }
+                Event::Open {
+                    path,
+                    directory,
+                    line,
+                    col,
+                } => self.terminal_open(id, &path, directory, line, col),
                 // 命令边界由辅助进程切成块再发（`Blocks`）。
                 Event::Command(_) => {}
             },
@@ -1237,9 +1244,8 @@ pub(super) fn launch(
     if let Some(at) = winc_backend::locate(&bytes_path(&cwd)) {
         use winc_backend::remote::{Host, Shell};
         // 登录 shell 是 cmd 或 PowerShell 的 Windows 主机：`shell` 是检测到的整条启动命令。
-        if let Some(Host::Windows(login @ (Shell::Cmd | Shell::PowerShell))) =
-            winc_backend::remote::host(&at.target)
-        {
+        let host = winc_backend::remote::host(&at.target);
+        if let Some(Host::Windows(login @ (Shell::Cmd | Shell::PowerShell))) = host {
             return windows_launch(&at, login, shell);
         }
         let ready = crate::app::remote::shell_ready(&at.target);
@@ -1247,7 +1253,7 @@ pub(super) fn launch(
         let shell = shell
             .and_then(super::shells::program_path)
             .filter(|path| path.starts_with('/'));
-        return remote_launch(&at, integration, ready, shell.as_deref());
+        return remote_launch(&at, integration, ready, shell.as_deref(), host);
     }
     // Windows 上 `/` 开头的目录来自 WSL 中的 shell，不是 Windows 程序可用的工作目录。
     let cwd = if windows && cwd.first() == Some(&b'/') {
@@ -1299,23 +1305,26 @@ fn remote_launch(
     integration: Integration,
     ready: bool,
     shell: Option<&str>,
+    host: Option<winc_backend::remote::Host>,
 ) -> Launch {
+    use winc_backend::remote::Host;
+
     // 集成脚本已写到那台主机上（`ready`）时由其中的启动脚本启动 shell（见
     // `winc_pty::scripts`），否则直接启动登录 shell。`shell` 是那台主机上的路径，由调用方
     // 确认过在那台主机上存在。
     let start = match (integration, shell) {
         (Integration::On { prompt, python }, _) if ready => {
-            winc_pty::scripts::remote_command(prompt, python, shell)
+            winc_pty::scripts::remote_command(prompt, python, shell, host == Some(Host::Unix))
         }
         (_, Some(shell)) => format!("exec {} -l", winc_pty::scripts::single_quoted(shell)),
         (_, None) => "exec $SHELL -l".to_owned(),
     };
     // Windows 主机上用 Git Bash 等登录时，目录写成 `C:/…`：那里的 `cd` 接受这种写法。
-    let windows = winc_backend::remote::host(&at.target)
-        .is_some_and(winc_backend::remote::Host::is_windows)
+    let dir = host
+        .is_some_and(Host::is_windows)
         .then(|| winc_backend::host_path::windows_text(&at.path))
-        .flatten();
-    let dir = windows.unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned());
+        .flatten()
+        .unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned());
     let dir = dir.replace('\'', r"'\''");
     let mut args = terminal_ssh_args(at);
     args.push(format!("cd '{dir}' && {start}"));
@@ -1469,10 +1478,14 @@ fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     }
 }
 
-/// 消息是关于哪个终端的；握手没有终端。
+/// 消息需要换到哪个终端所在的栏；打开请求在窗口层处理，不切换终端栏。
 fn message_tab(message: &FromHelper) -> Option<u16> {
     match message {
-        FromHelper::Hello { .. } => None,
+        FromHelper::Hello { .. }
+        | FromHelper::Event {
+            event: Event::Open { .. },
+            ..
+        } => None,
         FromHelper::Frame { tab, .. }
         | FromHelper::History { tab, .. }
         | FromHelper::Event { tab, .. }
