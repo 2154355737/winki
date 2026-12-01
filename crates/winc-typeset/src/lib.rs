@@ -400,6 +400,8 @@ pub enum Item {
         baseline: f32,
         /// 文字内容。
         text: Arc<str>,
+        /// 标点选字所用的段落及文字起点（UTF-8 字节偏移），独立文字项为 `None`。
+        context: Option<(Arc<str>, usize)>,
         /// 字体：种类、字号（逻辑像素）与粗体、斜体。
         font: Font,
         /// 颜色。
@@ -1132,6 +1134,7 @@ impl Cx<'_, '_> {
             x: content_x - size * 0.4 - w,
             baseline,
             text: marker.into(),
+            context: None,
             font: Font::new(self.prose, size),
             color,
             span: None,

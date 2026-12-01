@@ -265,6 +265,7 @@ impl Math<'_, '_, '_> {
             x: 0.0,
             baseline: 0.0,
             text: shown.into(),
+            context: None,
             font: text_font,
             color: env.color,
             span: None,

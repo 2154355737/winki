@@ -133,13 +133,18 @@ fn with_kerning(mut check: impl FnMut(&mut Cx<'_, '_>)) {
 }
 
 fn kerned_paragraph(cx: &mut Cx<'_, '_>) -> Out {
-    let parsed = winc_preview::markdown::parse("AV **bold**");
+    paragraph(cx, "AV **bold**", 600.0)
+}
+
+fn paragraph(cx: &mut Cx<'_, '_>, markdown: &str, width: f32) -> Out {
+    let parsed = winc_preview::markdown::parse(markdown);
+    assert_eq!(parsed.blocks.len(), 1);
     let mut out = Out::default();
     let env = Env {
         color: TEXT,
         depth: 0,
     };
-    cx.block(&parsed.blocks[0], 0.0, 0.0, 600.0, env, &mut out);
+    cx.block(&parsed.blocks[0], 0.0, 0.0, width, env, &mut out);
     out
 }
 
@@ -148,7 +153,13 @@ fn bold_starts_after_the_drawn_plain_run() {
     with_kerning(|cx| {
         let out = kerned_paragraph(cx);
         let [
-            Item::Text { x, text, font, .. },
+            Item::Text {
+                x,
+                text,
+                font,
+                context: Some((paragraph, start)),
+                ..
+            },
             Item::Text {
                 x: bold_x,
                 text: bold,
@@ -160,7 +171,9 @@ fn bold_starts_after_the_drawn_plain_run() {
         };
         assert_eq!(text.as_ref(), "AV ");
         assert_eq!(bold.as_ref(), "bold");
-        let expected = x + cx.frame.measure(*font, text);
+        let expected = x + cx
+            .frame
+            .measure_in(*font, paragraph, *start..*start + text.len());
         assert!((bold_x - expected).abs() < 0.01, "{bold_x} != {expected}");
     });
 }
@@ -172,6 +185,7 @@ fn span_advances_sum_to_the_drawn_width() {
         let Item::Text {
             text,
             font,
+            context: Some((paragraph, start)),
             span: Some(span),
             ..
         } = &out.items[0]
@@ -179,8 +193,157 @@ fn span_advances_sum_to_the_drawn_width() {
             panic!("首项文字应有字符宽度");
         };
         let width: f32 = span.advances.iter().sum();
-        let expected = cx.frame.measure(*font, text);
+        let expected = cx
+            .frame
+            .measure_in(*font, paragraph, *start..*start + text.len());
         assert!((width - expected).abs() < 0.01, "{width} != {expected}");
+    });
+}
+
+#[test]
+fn contextual_punctuation_crosses_styles() {
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    with_cx(&mut renderer, &HashMap::new(), (0.0, 0.0), |cx| {
+        for (markdown, plain, marks, bold_marks) in [
+            ("**中文**——English", "中文——English", "——", 0),
+            ("中文<b>——</b>English", "中文——English", "——", 2),
+            ("他说<b>“OK</b>”", "他说“OK”", "“”", 1),
+        ] {
+            let start = cx.chars;
+            let out = paragraph(cx, markdown, 600.0);
+            let (mut actual, mut bold) = (String::new(), 0);
+            for item in out.items {
+                if let Item::Text {
+                    text,
+                    font,
+                    span: Some(span),
+                    ..
+                } = item
+                {
+                    let (at, _) = plain.char_indices().nth(span.start - start).unwrap();
+                    let range = at..at + text.len();
+                    assert_eq!(text.as_ref(), &plain[range.clone()]);
+                    // 按相同字重和片段范围比较，使字距和连字不影响对标点上下文的检验。
+                    let expected = cx.frame.advances_in(font, plain, range);
+                    for ((c, &width), expected) in
+                        text.chars().zip(span.advances.iter()).zip(expected)
+                    {
+                        if marks.contains(c) {
+                            actual.push(c);
+                            bold += usize::from(font.weight == Font::ui(cx.base).bold().weight);
+                            assert!(
+                                (width - expected).abs() < 0.01,
+                                "{markdown}: {c} {width} != {expected}"
+                            );
+                        }
+                    }
+                }
+            }
+            assert_eq!(actual, marks);
+            assert_eq!(bold, bold_marks);
+        }
+    });
+}
+
+#[test]
+fn paragraph_context_matches_drawn_segments() {
+    let images = HashMap::from([(PathBuf::from("sample.png"), ImageSlot::Loading)]);
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    with_cx(&mut renderer, &images, (0.0, 0.0), |cx| {
+        for (markdown, width, expected) in [
+            ("**中文**——*E*", 0.0, "中文——E"),
+            (
+                "A\tB `C` ![图](sample.png) $x$",
+                600.0,
+                "A B \u{fffc}C\u{fffc} \u{fffc} \u{fffc}",
+            ),
+        ] {
+            let out = paragraph(cx, markdown, width);
+            let mut shared = None;
+            let mut dash_lines = Vec::new();
+            let mut drawn = String::new();
+            for item in &out.items {
+                let Item::Text {
+                    x,
+                    baseline,
+                    text,
+                    context,
+                    font,
+                    color,
+                    span,
+                    ..
+                } = item
+                else {
+                    continue;
+                };
+                let Some(span) = span else {
+                    assert!(context.is_none());
+                    continue;
+                };
+                let (paragraph, start) = context.as_ref().expect("行内文字项应保留段落上下文");
+                let range = *start..*start + text.len();
+                assert_eq!(paragraph.as_ref(), expected);
+                assert_eq!(&paragraph[range.clone()], text.as_ref());
+                assert!(Arc::ptr_eq(shared.get_or_insert(paragraph), paragraph));
+                let end = cx.frame.text_in(
+                    *font,
+                    (*x, *baseline),
+                    paragraph,
+                    range,
+                    *color,
+                    cx.frame.bounds(),
+                );
+                let expected_end = x + span.advances.iter().sum::<f32>();
+                assert!(
+                    (end - expected_end).abs() < 0.01,
+                    "{text}: {end} != {expected_end}"
+                );
+                if text.contains('—') {
+                    dash_lines.push(*baseline);
+                }
+                drawn.push_str(text);
+            }
+            assert_eq!(drawn, expected.replace('\u{fffc}', ""));
+            if width == 0.0 {
+                assert_eq!(dash_lines.len(), 2);
+                assert!(dash_lines[0] < dash_lines[1]);
+            }
+        }
+    });
+}
+
+#[test]
+fn hard_break_stops_punctuation_context() {
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    with_cx(&mut renderer, &HashMap::new(), (0.0, 0.0), |cx| {
+        for markdown in ["中文  \n——English", "中文<br>——English"] {
+            let out = paragraph(cx, markdown, 600.0);
+            let [
+                Item::Text {
+                    baseline: first, ..
+                },
+                Item::Text {
+                    baseline,
+                    text,
+                    font,
+                    context,
+                    span: Some(span),
+                    ..
+                },
+            ] = out.items.as_slice()
+            else {
+                panic!("硬换行应将段落分为两行");
+            };
+            let (paragraph, start) = context.as_ref().expect("硬换行后的文字应保留段落上下文");
+            assert!(first < baseline);
+            assert_eq!(paragraph.as_ref(), "中文\n——English");
+            assert_eq!(*start, "中文\n".len());
+            assert_eq!(text.as_ref(), "——English");
+            assert_eq!(
+                span.advances.as_ref(),
+                cx.frame.advances_in(*font, text, 0..text.len())
+            );
+        }
     });
 }
 

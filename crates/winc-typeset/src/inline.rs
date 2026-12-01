@@ -3,6 +3,7 @@
 //! [`Cx::flow_at`] 排一段行内文字（段落、标题、表格单元格都走这里），图片、行内公式、
 //! 行内代码的留白各是一个不可再分的单位；换行规则见 [`break_lines`]。坐标和尺寸都是逻辑像素。
 
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -40,6 +41,8 @@ fn sequence_start(atoms: &[Atom], c: char, run: usize) -> Option<usize> {
 
 struct Atom {
     kind: AtomKind,
+    /// 在段落上下文中的字节偏移，与原文位置无关。
+    paragraph_at: usize,
     /// 宽度（逻辑像素）。
     width: f32,
     /// 在样式表（`atoms` 返回的第二项）中的序号。
@@ -217,7 +220,12 @@ impl Cx<'_, '_> {
     }
 
     /// 把行内文字拆成一个个字，量好宽度、标好哪里能换行。
-    fn atoms(&mut self, inline: &Inline, para: Para, room: f32) -> (Vec<Atom>, Vec<RunStyle>) {
+    fn atoms(
+        &mut self,
+        inline: &Inline,
+        para: Para,
+        room: f32,
+    ) -> (Vec<Atom>, Vec<RunStyle>, Arc<str>) {
         let mut atoms: Vec<Atom> = Vec::with_capacity(inline.text.len());
         let mut runs = Vec::new();
         let mut images = inline.images.iter();
@@ -234,6 +242,7 @@ impl Cx<'_, '_> {
                         b: Arc::new(b),
                         tex: tex.into(),
                     },
+                    paragraph_at: 0,
                     width,
                     run,
                     brk: true,
@@ -249,6 +258,7 @@ impl Cx<'_, '_> {
             if code {
                 atoms.push(Atom {
                     kind: AtomKind::Pad,
+                    paragraph_at: 0,
                     width: pad,
                     run,
                     brk: true,
@@ -268,6 +278,7 @@ impl Cx<'_, '_> {
                     match self.image(image, room) {
                         Some((path, w, h)) => atoms.push(Atom {
                             kind: AtomKind::Image { path, h },
+                            paragraph_at: 0,
                             width: w,
                             run,
                             brk: true,
@@ -292,6 +303,7 @@ impl Cx<'_, '_> {
                 if c == '\n' {
                     atoms.push(Atom {
                         kind: AtomKind::Newline,
+                        paragraph_at: 0,
                         width: 0.0,
                         run,
                         brk: true,
@@ -310,6 +322,7 @@ impl Cx<'_, '_> {
                 }
                 atoms.push(Atom {
                     kind: AtomKind::Pad,
+                    paragraph_at: 0,
                     width: pad,
                     run,
                     brk: false,
@@ -319,7 +332,19 @@ impl Cx<'_, '_> {
                 });
             }
         }
-        self.measure_runs(&mut atoms, &runs);
+        // 借用块文字的缓冲区构造上下文，段落内各项共享一份独立的文字。
+        let start = self.text.len();
+        for atom in &mut atoms {
+            atom.paragraph_at = self.text.len() - start;
+            self.text.push(match atom.kind {
+                AtomKind::Char(c) => c,
+                AtomKind::Newline => '\n',
+                _ => '\u{fffc}',
+            });
+        }
+        let paragraph: Arc<str> = self.text[start..].into();
+        self.text.truncate(start);
+        self.measure_runs(&mut atoms, &runs, &paragraph);
         mark_word_breaks(&mut atoms);
         // 图片后面可以换行。
         for i in 1..atoms.len() {
@@ -330,33 +355,34 @@ impl Cx<'_, '_> {
                 atoms[i].brk = true;
             }
         }
-        (atoms, runs)
+        (atoms, runs, paragraph)
     }
 
     /// 按绘制方式测量每段连续同样式文字，非字符原子隔开各段。
     ///
     /// 整段绘制时有字距、连字和随上下文选择的字体，逐字量出的宽度与之不同，后面的文字会错位。
     /// 仅在段内含有 [`needs_shaping`] 判定的字符时标记整形字形簇，禁止在簇内断行。
-    fn measure_runs(&mut self, atoms: &mut [Atom], runs: &[RunStyle]) {
+    fn measure_runs(&mut self, atoms: &mut [Atom], runs: &[RunStyle], paragraph: &str) {
         let mut i = 0;
         while i < atoms.len() {
-            let run = atoms[i].run;
-            let chars: Vec<char> = atoms[i..]
-                .iter()
-                .map_while(|a| match a.kind {
-                    AtomKind::Char(c) if a.run == run => Some(c),
-                    _ => None,
-                })
-                .collect();
-            let len = chars.len();
-            if len == 0 {
+            if !matches!(atoms[i].kind, AtomKind::Char(_)) {
                 i += 1;
                 continue;
             }
-            let segment = &mut atoms[i..i + len];
-            i += len;
+            let start = i;
+            let run = atoms[i].run;
+            while i < atoms.len()
+                && atoms[i].run == run
+                && matches!(atoms[i].kind, AtomKind::Char(_))
+            {
+                i += 1;
+            }
+            let end = atoms.get(i).map_or(paragraph.len(), |a| a.paragraph_at);
+            let range = atoms[start].paragraph_at..end;
+            let segment = &mut atoms[start..i];
+            let len = segment.len();
             let font = runs[run].font;
-            let widths = self.frame.advances(font, &chars);
+            let widths = self.frame.advances_in(font, paragraph, range.clone());
             // 即使回退为逐字绘制，表情序列的宽度仍归到首字符。
             let mut first = 0;
             for (k, width) in widths.into_iter().enumerate() {
@@ -367,16 +393,16 @@ impl Cx<'_, '_> {
                     first = k;
                 }
             }
-            if !chars.iter().copied().any(needs_shaping) {
+            let text = &paragraph[range];
+            if !text.chars().any(needs_shaping) {
                 continue;
             }
-            let text: String = chars.iter().collect();
             // 字节偏移对应的字符序号：簇以字节范围给出。
             let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
             let index = |byte: usize| starts.partition_point(|&at| at < byte);
             let mut inner = Vec::new();
-            let dir = Direction::of(&text);
-            self.frame.clusters(font, &text, dir, |cluster| {
+            let dir = Direction::of(text);
+            self.frame.clusters(font, text, dir, |cluster| {
                 inner.push(index(cluster.range.start) + 1..index(cluster.range.end));
             });
             for range in inner {
@@ -404,6 +430,7 @@ impl Cx<'_, '_> {
             }
             atoms.push(Atom {
                 kind: AtomKind::Char(c),
+                paragraph_at: 0,
                 width: 0.0,
                 run,
                 brk: false,
@@ -419,6 +446,7 @@ impl Cx<'_, '_> {
         };
         atoms.push(Atom {
             kind: AtomKind::Char(c),
+            paragraph_at: 0,
             width: 0.0,
             run,
             brk,
@@ -440,7 +468,7 @@ impl Cx<'_, '_> {
         para: Para,
         out: &mut Vec<Item>,
     ) -> Flow {
-        let (atoms, runs) = self.atoms(inline, para, width);
+        let (atoms, runs, paragraph) = self.atoms(inline, para, width);
         let lines = break_lines(&atoms, width);
         let links = inline_links(inline);
         // 没有文字的段落（只有记号的列表项）仍记下原文位置，可编辑的预览中光标落在该行。
@@ -520,12 +548,22 @@ impl Cx<'_, '_> {
                 Align::Right => (width - used).max(0.0),
                 Align::None | Align::Left => 0.0,
             };
-            self.emit_line(atoms, &runs, &mut pen, baseline, (top, height), &links, out);
+            self.emit_line(
+                atoms,
+                &runs,
+                &paragraph,
+                &mut pen,
+                baseline,
+                (top, height),
+                &links,
+                out,
+            );
             if let Some(source) = anchor {
                 out.push(Item::Text {
                     x: pen,
                     baseline,
                     text: "".into(),
+                    context: None,
                     font: Font::new(self.prose, para.size),
                     color: para.color,
                     span: Some(Span {
@@ -551,6 +589,7 @@ impl Cx<'_, '_> {
         &mut self,
         atoms: &[Atom],
         runs: &[RunStyle],
+        paragraph: &Arc<str>,
         pen: &mut f32,
         baseline: f32,
         (top, height): (f32, f32),
@@ -570,12 +609,14 @@ impl Cx<'_, '_> {
                 let atom = &atoms[j];
                 match &atom.kind {
                     AtomKind::Char(c) => {
-                        if !text.text.is_empty() && text.source.is_some() != atom.source.is_some() {
-                            flush_text(out, &mut text, at, st);
+                        if !text.range.is_empty() && text.source.is_some() != atom.source.is_some()
+                        {
+                            flush_text(out, &mut text, at, st, paragraph);
                         }
-                        if text.text.is_empty() {
+                        if text.range.is_empty() {
                             text.x = *pen;
                             text.start = self.chars;
+                            text.range.start = atom.paragraph_at;
                             text.source = atom.source;
                         } else if let (Some(at), Some(source)) = (text.source, atom.source)
                             && source != text.next
@@ -584,13 +625,13 @@ impl Cx<'_, '_> {
                             text.jumps.push((k, source.saturating_sub(at)));
                         }
                         text.next = atom.source.map_or(text.next, |s| s + c.len_utf8() as u32);
-                        text.text.push(*c);
+                        text.range.end = atom.paragraph_at + c.len_utf8();
                         text.advances.push(atom.width);
                         self.text.push(*c);
                         self.chars += 1;
                     }
                     AtomKind::Image { path, h } => {
-                        flush_text(out, &mut text, at, st);
+                        flush_text(out, &mut text, at, st, paragraph);
                         out.push(Item::Image {
                             rect: Rect::new(*pen, baseline - h, atom.width, *h),
                             path: path.clone(),
@@ -598,7 +639,7 @@ impl Cx<'_, '_> {
                         });
                     }
                     AtomKind::Math { b, tex } => {
-                        flush_text(out, &mut text, at, st);
+                        flush_text(out, &mut text, at, st, paragraph);
                         let x = *pen;
                         out.extend(b.items.iter().map(|item| item.moved(x, baseline, 0)));
                         // 公式中没有可定位的字：点击公式时光标移到公式的原文处。
@@ -611,12 +652,14 @@ impl Cx<'_, '_> {
                         self.text.push_str(tex);
                         self.chars += tex.chars().count();
                     }
-                    AtomKind::Pad | AtomKind::Newline => flush_text(out, &mut text, at, st),
+                    AtomKind::Pad | AtomKind::Newline => {
+                        flush_text(out, &mut text, at, st, paragraph)
+                    }
                 }
                 *pen += atom.width;
                 j += 1;
             }
-            flush_text(out, &mut text, at, st);
+            flush_text(out, &mut text, at, st, paragraph);
             // 末尾的空格不算进底色、删除线和链接的范围。
             let trailing: f32 = atoms[i..j]
                 .iter()
@@ -697,7 +740,7 @@ impl Cx<'_, '_> {
 
     /// 返回行内文字的最长词宽、自然行宽和不能拆分或缩小的最大排版单元宽度，单位为逻辑像素。
     pub(crate) fn measure_raw(&mut self, inline: &Inline, para: Para) -> (f32, f32, f32) {
-        let (atoms, _) = self.atoms(inline, para, f32::INFINITY);
+        let (atoms, _, _) = self.atoms(inline, para, f32::INFINITY);
         let (mut longest_word, mut word, mut line, mut longest_line) = (0f32, 0f32, 0f32, 0f32);
         let mut widest_atom = 0.0_f32;
         for atom in &atoms {
@@ -726,7 +769,7 @@ impl Cx<'_, '_> {
 /// 一行里攒着的一段同样式的文字：文字、每个字的宽度、在块文字里的起点、横坐标。
 #[derive(Default)]
 struct Pending {
-    text: String,
+    range: Range<usize>,
     advances: Vec<f32>,
     start: usize,
     x: f32,
@@ -738,15 +781,23 @@ struct Pending {
 }
 
 /// 攒着的一段文字（同一样式、中间没有图片）推成一项；没有原文位置的空格不画（块文字里仍然有）。
-fn flush_text(out: &mut Vec<Item>, text: &mut Pending, baseline: f32, st: RunStyle) {
+fn flush_text(
+    out: &mut Vec<Item>,
+    text: &mut Pending,
+    baseline: f32,
+    st: RunStyle,
+    paragraph: &Arc<str>,
+) {
     let pending = std::mem::take(text);
-    if pending.text.trim_end().is_empty() && pending.source.is_none() {
+    let text = &paragraph[pending.range.clone()];
+    if text.trim_end().is_empty() && pending.source.is_none() {
         return;
     }
     out.push(Item::Text {
         x: pending.x,
         baseline,
-        text: pending.text.into(),
+        text: text.into(),
+        context: Some((Arc::clone(paragraph), pending.range.start)),
         font: st.font,
         color: st.color,
         span: Some(Span {
@@ -764,7 +815,7 @@ fn source_of(inline: &Inline, at: usize) -> Option<u32> {
 }
 
 /// 返回各行的范围：按 `width`（逻辑像素）把 `atoms` 分成行。
-fn break_lines(atoms: &[Atom], width: f32) -> Vec<std::ops::Range<usize>> {
+fn break_lines(atoms: &[Atom], width: f32) -> Vec<Range<usize>> {
     let mut lines = Vec::new();
     let mut start = 0;
     let mut i = 0;

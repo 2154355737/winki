@@ -136,6 +136,7 @@ impl Item {
                 x,
                 baseline,
                 text,
+                context,
                 font,
                 color,
                 span,
@@ -143,6 +144,7 @@ impl Item {
                 x: x + dx,
                 baseline: baseline + dy,
                 text: Arc::clone(text),
+                context: context.clone(),
                 font: *font,
                 color: *color,
                 span: span.as_ref().map(|s| Span {
