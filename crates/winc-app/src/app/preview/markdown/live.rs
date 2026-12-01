@@ -298,6 +298,23 @@ impl App {
         true
     }
 
+    /// 记下 ⇧ 回车插入段内换行后光标所在的空行（见 [`MarkdownPreview::soft_break`]）。
+    fn remember_soft_break(&mut self) {
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        let Some(rope) = doc.text().rope() else {
+            return;
+        };
+        let head = doc.selection.head.min(rope.len_chars());
+        let line = rope.char_to_line(head);
+        self.preview.markdown.soft_break = Some(SoftBreak {
+            doc: doc.id,
+            start: rope.line_to_char(line),
+            lines: rope.len_lines(),
+        });
+    }
+
     /// 处理正文（段落、标题、块之间的空行）中的回车：另起一段、列表续一项、空项退出一层；
     /// 按住 ⇧ 时段内换行（见 `winc_preview::markdown::enter`）。
     ///
@@ -405,6 +422,12 @@ impl App {
             && let Some(doc) = self.editor.active_mut()
         {
             doc.selection = winc_core::Selection::point(caret);
+        }
+        // ⇧ 回车插入段内换行后记下光标所在的空行；普通回车结束段内换行的意图。
+        if shift {
+            self.remember_soft_break();
+        } else {
+            self.preview.markdown.soft_break = None;
         }
         self.preview.markdown.goal = None;
         if source {
@@ -622,6 +645,45 @@ impl App {
             // 看起来不动。一次删到上一行的末尾；隔着空行时与上一块合并。
             if line == 0 || !before.trim().is_empty() {
                 return false;
+            }
+            // 显示为空段落的空行里已有空格、制表符：先按普通文字逐个删除，删完才处理空行。
+            // 列表项去掉记号后留下的缩进不是这种空行，仍按原来的方式合并。
+            if !before.is_empty() && self.live_blank_line(line) {
+                return false;
+            }
+            // 刚删空的段落：上下都是空行时，按整个空段落删除，只留下段落之间的一个空行。
+            if before.is_empty()
+                && line > 0
+                && line + 1 < rope.len_lines()
+                && rope.line(line - 1).chars().all(char::is_whitespace)
+                && rope.line(line + 1).chars().all(char::is_whitespace)
+                && let Some(pos) = self
+                    .preview
+                    .markdown
+                    .emptied
+                    .iter()
+                    .position(|&(doc_id, l)| doc_id == doc.id && l == line)
+            {
+                let Some(above) = (0..line)
+                    .rev()
+                    .find(|&l| !rope.line(l).chars().all(char::is_whitespace))
+                else {
+                    return false;
+                };
+                let from = line_end(rope, above);
+                let start = line_end(rope, line - 1);
+                let end = line_end(rope, line + 1);
+                self.preview.markdown.emptied.remove(pos);
+                if let Some(doc) = self.editor.active_mut() {
+                    doc.selection = winc_core::Selection::new(start, end);
+                }
+                self.run(winc_editor::Command::Insert(String::new()));
+                if let Some(doc) = self.editor.active_mut() {
+                    doc.selection = winc_core::Selection::point(from);
+                }
+                self.preview.markdown.goal = None;
+                self.start_live_editing();
+                return true;
             }
             // 上一行是显示为空段落的空行：按普通删除去掉这一行。
             if before.is_empty() && self.live_blank_line(line - 1) {

@@ -12,6 +12,7 @@ mod epub;
 mod images;
 mod latex;
 mod live;
+mod live_gaps;
 mod markdown;
 mod navigation;
 mod options;
@@ -210,6 +211,37 @@ fn put_caret(app: &mut App, needle: &str, after: bool) {
     let pos = doc.text().rope().unwrap().byte_to_char(byte);
     doc.selection = winc_core::Selection::point(pos);
     settle(app);
+}
+
+/// 将光标放到第 `line` 行行首（从 0 起），等待排版完成。
+fn put_caret_at_line(app: &mut App, line: usize) {
+    let pos = app
+        .editor
+        .active()
+        .unwrap()
+        .text()
+        .rope()
+        .unwrap()
+        .line_to_char(line);
+    app.editor.active_mut().unwrap().selection = winc_core::Selection::point(pos);
+    settle(app);
+}
+
+/// 把光标放到第 `line` 行末尾。
+fn put_caret_at_line_end(app: &mut App, line: usize) {
+    let doc = app.editor.active_mut().unwrap();
+    let rope = doc.text().rope().unwrap();
+    let text = rope.line(line).to_string();
+    let end = rope.line_to_char(line) + text.trim_end_matches(['\n', '\r']).chars().count();
+    doc.selection = winc_core::Selection::point(end);
+}
+
+/// 在可编辑的预览中按退格：预览不处理时交给编辑区。
+fn press_backspace(app: &mut App) {
+    use winit::keyboard::{Key, NamedKey};
+    if !app.markdown_key(&Key::Named(NamedKey::Backspace), false) {
+        app.run(winc_editor::Command::Backspace { word: false });
+    }
 }
 
 /// 返回在光标处插入 `|` 后的文档文字。

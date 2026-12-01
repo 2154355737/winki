@@ -319,3 +319,75 @@ fn task_boxes_are_found_after_quotes_and_markers() {
     assert_eq!(task_box("> 1. [x] 乙"), Some((5, true)));
     assert_eq!(task_box("- 丙"), None);
 }
+
+/// 段落末尾的回车：下一行是另一个块的开头时块保持原样，新的一段在它前面另起；仍是这一段的
+/// 续行时并入新的一段。
+#[test]
+fn a_paragraph_does_not_swallow_the_next_block() {
+    for next in [
+        "# 标题",
+        "###### 标题",
+        "- 项",
+        "* 项",
+        "+ 项",
+        "1. 项",
+        "1) 项",
+        "> 引用",
+        "```",
+        "~~~",
+        "---",
+        "***",
+        "<div>",
+        "$$",
+    ] {
+        let text = format!("甲|\n{next}");
+        assert_eq!(press(&text), format!("甲\n\n|\n{next}"), "{next}");
+    }
+    // 段落的续行（包括缩进和行首的强调）并入新的一段；空行只多一行。
+    assert_eq!(press("甲|\n续行"), "甲\n\n|续行");
+    assert_eq!(press("甲|\n  续行"), "甲\n\n|  续行");
+    assert_eq!(press("甲|\n*强调*开头"), "甲\n\n|*强调*开头");
+    assert_eq!(press("甲|\n\n乙"), "甲\n\n|\n乙");
+}
+
+/// 识别会打断段落的新块；不像块标记的行是段落的续行。
+#[test]
+fn block_starts_are_recognized() {
+    for line in [
+        "# 标题",
+        "###### 标题",
+        "> 引用",
+        "- 项",
+        "* 项",
+        "+ 项",
+        "1. 项",
+        "1) 项",
+        "9. 项",
+        "```",
+        "```rust",
+        "~~~",
+        "---",
+        "***",
+        "___",
+        "===",
+        "<div>",
+        "$$",
+    ] {
+        assert!(starts_block(line), "{line:?}");
+    }
+    for line in [
+        "",
+        "普通文字",
+        "*强调*",
+        "-项",
+        "1.项",
+        "#标题",
+        "####### 标题",
+        "  续行",
+        "    code",
+        "---x",
+        "a | b",
+    ] {
+        assert!(!starts_block(line), "{line:?}");
+    }
+}

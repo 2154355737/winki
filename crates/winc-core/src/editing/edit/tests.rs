@@ -480,6 +480,75 @@ fn typing_merges_and_seals_after_save() {
     assert!(!history.is_dirty());
 }
 
+/// 可编辑预览在光标之后补一行（trailing 补行）之后继续键入：补行与两次键入仍在同一个撤销
+/// 单元中，撤销一次即回到输入之前。
+#[test]
+fn typing_merges_after_a_gap_behind_the_caret() {
+    let mut rope = Rope::new();
+    let mut history = History::default();
+
+    let t = replace_selection(&rope, Selection::point(0), "a", EditKind::Typing);
+    t.apply(&mut rope);
+    history.push(t);
+    // 在 `a` 之后插入换行，光标仍停在 `a` 之后。
+    let gap = Transaction::new(
+        vec![Change {
+            start: 1,
+            removed: String::new(),
+            inserted: "\n".to_string(),
+        }],
+        Selection::point(1),
+        Selection::point(1),
+        EditKind::Other,
+    );
+    gap.apply(&mut rope);
+    history.amend(gap);
+    assert_eq!(rope.to_string(), "a\n");
+
+    let t = replace_selection(&rope, Selection::point(1), "b", EditKind::Typing);
+    t.apply(&mut rope);
+    history.push(t);
+    assert_eq!(rope.to_string(), "ab\n");
+    assert_eq!(history.undo.len(), 1);
+    assert_eq!(history.undo[0].changes.len(), 2);
+    history.undo(&mut rope).unwrap();
+    assert_eq!(rope.to_string(), "");
+}
+
+/// 可编辑预览在光标之前补一行（leading 补行）之后继续键入：光标随补行移动，但两次键入与
+/// 补行仍在同一个撤销单元中。
+#[test]
+fn typing_merges_after_a_gap_before_the_caret() {
+    let mut rope = Rope::new();
+    let mut history = History::default();
+
+    let t = replace_selection(&rope, Selection::point(0), "a", EditKind::Typing);
+    t.apply(&mut rope);
+    history.push(t);
+    // 在 `a` 之前插入换行，光标随文字后移。
+    let gap = Transaction::new(
+        vec![Change {
+            start: 0,
+            removed: String::new(),
+            inserted: "\n".to_string(),
+        }],
+        Selection::point(1),
+        Selection::point(2),
+        EditKind::Other,
+    );
+    gap.apply(&mut rope);
+    history.amend(gap);
+    assert_eq!(rope.to_string(), "\na");
+
+    let t = replace_selection(&rope, Selection::point(2), "b", EditKind::Typing);
+    t.apply(&mut rope);
+    history.push(t);
+    assert_eq!(rope.to_string(), "\nab");
+    assert_eq!(history.undo.len(), 1);
+    history.undo(&mut rope).unwrap();
+    assert_eq!(rope.to_string(), "");
+}
+
 #[test]
 fn a_sealed_version_can_be_marked_saved_later() {
     let mut rope = Rope::new();

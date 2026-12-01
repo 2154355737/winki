@@ -7,6 +7,7 @@ use winc_i18n::t;
 
 use super::*;
 
+use crate::app::preview::markdown::LiveGaps;
 use crate::app::scroll::editor::TopRow;
 
 /// 括号配对缓存的键：文档、版本号和光标位置都不变时，配对结果不变。
@@ -707,8 +708,15 @@ impl App {
 
     /// 对当前文档执行编辑命令 `command`，并更新布局、滚动位置和光标闪烁状态。
     ///
-    /// 文档不可编辑时在状态栏提示原因，不执行命令。
+    /// 文档不可编辑时在状态栏提示原因，不执行命令。键入文字见 [`App::insert_typed_text`]。
     pub(in crate::app) fn run(&mut self, command: Command) {
+        self.run_with_gaps(command, None);
+    }
+
+    /// 执行 `command`；`gaps` 是键入前记下的、输入后要补的空行（见 [`App::live_typed_gaps`]）。
+    ///
+    /// 只有键入文字（[`App::insert_typed_text`]）带上 `gaps`，其余命令传 `None`，不为它们补行。
+    pub(in crate::app) fn run_with_gaps(&mut self, command: Command, gaps: Option<LiveGaps>) {
         let page = self.page_lines();
         let tab_width = self.editor.active_tab_width();
         let lines_before = self.line_count();
@@ -735,13 +743,64 @@ impl App {
         // Vim 的插入模式记录执行的输入，供次数与点重复重放。
         let input = self.vim_input(&command);
         let history = matches!(command, Command::Undo | Command::Redo);
-        let Some(doc) = self.editor.active_mut() else {
-            return;
+        // 删除把补行所在段落删空时，随后收回当时补上的空行；删除前这一行还有文字才处理。
+        let collapse = !history && gaps.is_none() && self.live_typed_line_has_text();
+        // 非补行的编辑增删行后，后面的补行记录行号要跟着移动；补行本身的行数变化在
+        // `live_apply_gaps` 里处理。
+        let shift = if history || gaps.is_some() {
+            None
+        } else {
+            self.editor.active().and_then(|doc| {
+                let rope = doc.text().rope()?;
+                let head = doc.selection.head.min(rope.len_chars());
+                let line = rope.char_to_line(head);
+                let text = rope.line(line).to_string();
+                let had_text = !text.trim_matches(['\n', '\r']).trim().is_empty();
+                let at_line_start = head == rope.line_to_char(line);
+                Some((doc.id, rope.len_lines(), line, at_line_start, had_text))
+            })
         };
-        let revision = doc.revision;
-        doc.execute(command, page, tab_width);
+        // 补行在 `doc` 的借用结束之后进行：`live_apply_gaps` 需要再次借用文档。
+        let (changed, revision) = {
+            let Some(doc) = self.editor.active_mut() else {
+                return;
+            };
+            let revision = doc.revision;
+            doc.execute(command, page, tab_width);
+            (doc.revision != revision, revision)
+        };
+        if changed && let Some(gaps) = gaps {
+            self.live_apply_gaps(gaps);
+        }
+        let collapsed = if changed && collapse {
+            self.live_collapse_typed_gaps()
+        } else {
+            false
+        };
+        if changed {
+            if history {
+                // 撤销、重做由历史恢复文字与补行；只去掉不再对应文字的临时记录。
+                self.live_prune_typed_gaps();
+                self.live_prune_emptied();
+                self.preview.markdown.soft_break = None;
+            } else if let Some((doc_id, before_lines, before_line, at_line_start, had_text)) = shift
+            {
+                self.live_shift_typed_gaps(before_lines, before_line, at_line_start);
+                self.live_shift_emptied(before_lines, before_line, at_line_start);
+                self.live_prune_emptied();
+                self.live_prune_soft_break();
+                // 原有段落删文字删空时，记下这一行；下一次退格连同分隔空行一起删掉。
+                if had_text && !collapsed {
+                    self.live_note_emptied(doc_id, before_line);
+                }
+            } else {
+                // 补行命令已在 `live_apply_gaps` 里平移记录，这里只清理临时状态。
+                self.live_prune_emptied();
+                self.live_prune_soft_break();
+            }
+        }
         // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
-        if doc.revision != revision {
+        if changed {
             self.end_stale_text_drag();
         }
         if let Some(input) = input {

@@ -154,12 +154,13 @@ impl History {
                     can_merge(last, &transaction)
                 })
         {
-            // 紧邻的插入直接追加到上一处修改的 `inserted` 末尾：逐字符各记一处修改，会使每个
-            // 字符多占一个 `Change` 和一次堆分配，撤销栈随键入量线性增大。
-            // 多光标的修改各在一处，只能整组追加。分组期间不经 `can_merge`，在此判断是否紧邻。
+            // 紧接在上一处插入之后的修改直接追加到它的 `inserted` 末尾：逐字符各记一处修改，
+            // 会使每个字符多占一个 `Change` 和一次堆分配，撤销栈随键入量线性增大。
+            // 其余情况（光标不在上一处末尾的键入、补在光标前后的空行、多光标的修改）各自是
+            // 一处修改，坐标各自对应应用时的文字，作为单独的一处修改追加到同一个撤销单元。
             let single = transaction.extra_after.is_empty();
             let added = match (last.changes.last_mut(), transaction.changes.as_slice()) {
-                (Some(prev), [next]) if single && (!(grouping || amend) || extends(prev, next)) => {
+                (Some(prev), [next]) if single && extends(prev, next) => {
                     let before = heap(&prev.inserted);
                     prev.inserted.push_str(&next.inserted);
                     heap(&prev.inserted) - before
@@ -282,7 +283,8 @@ fn extends(prev: &Change, next: &Change) -> bool {
     next.removed.is_empty() && next.start == prev.start + prev.inserted.chars().count()
 }
 
-/// 是否可以把 `next` 并入 `last`：两者都是键入，间隔不超过 [`MERGE_WINDOW`]，且插入位置首尾相接。
+/// 是否可以把 `next` 并入 `last`：两者都是键入，间隔不超过 [`MERGE_WINDOW`]，且插入位置首尾
+/// 相接，或光标自上一次键入之后没有移动。
 fn can_merge(last: &Transaction, next: &Transaction) -> bool {
     if last.kind != EditKind::Typing || next.kind != EditKind::Typing {
         return false;
@@ -307,9 +309,16 @@ fn can_merge(last: &Transaction, next: &Transaction) -> bool {
         return false;
     };
 
-    // 只合并紧邻的纯插入；插入内容含空白时不合并，使撤销以词为单位。
-    change.removed.is_empty()
-        && prev.removed.is_empty()
-        && change.start == prev.start + prev.inserted.chars().count()
-        && !change.inserted.contains(char::is_whitespace)
+    // 只合并纯插入；插入内容含空白时不合并，使撤销以词为单位。
+    if !change.removed.is_empty()
+        || !prev.removed.is_empty()
+        || change.inserted.contains(char::is_whitespace)
+    {
+        return false;
+    }
+    // 紧接在上一处插入之后：逐字符键入，最后一次修改的末尾就是光标处。
+    let contiguous = change.start == prev.start + prev.inserted.chars().count();
+    // 可编辑预览的补行把空行插在光标之前或之后，最后一次修改因此不再是刚键入的字，但光标
+    // 没有移动，两次键入仍属连续键入，合并到同一个撤销单元（补行由 `amend` 并入上一次键入）。
+    contiguous || last.after == next.before
 }
