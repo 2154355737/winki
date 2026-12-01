@@ -114,7 +114,9 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(target_os = "macos")]
         {
             crate::macos::keep_title_bar_drags(&window);
-            crate::macos::hook_text_input(&window);
+            if let Some(proxy) = self.link.proxy.clone() {
+                crate::macos::hook_text_input(&window, proxy);
+            }
             crate::macos::expose_selection(&window);
         }
         // 命中测试回调须在窗口显示之前安装。窗口遮蔽期间显示并最大化，第一帧在用户看到窗口之前
@@ -372,13 +374,20 @@ impl ApplicationHandler<UserEvent> for App {
                 self.set_occluded(occluded);
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                self.pointer.modifiers = modifiers.state();
+                let state = modifiers.state();
+                if !state.difference(self.pointer.modifiers).is_empty() {
+                    self.dismiss_lsp_tooltip();
+                }
+                self.pointer.modifiers = state;
                 let pressed = winit::keyboard::ModifiersKeyState::Pressed;
                 self.pointer.option_side = (
                     modifiers.lalt_state() == pressed,
                     modifiers.ralt_state() == pressed,
                 );
-                if self.terminal.open || self.terminal_in_editor() {
+                if self.terminal.primary.open
+                    || self.terminal.other.open
+                    || self.terminal_in_editor()
+                {
                     self.update_terminal_link();
                 }
                 self.update_text_link();
@@ -502,7 +511,12 @@ impl App {
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
-            UserEvent::Definitions => self.poll_definitions(),
+            UserEvent::Definitions => {
+                self.poll_definitions();
+                self.poll_lsp_places();
+            }
+            UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
+            UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::FilesChanged => self.files_changed(),
             UserEvent::GitQuestion => self.poll_git_questions(),
             UserEvent::RemoteQuestion => self.poll_remote_questions(),
@@ -668,6 +682,12 @@ impl App {
                 self.show_window();
                 self.open_settings();
             }
+            #[cfg(target_os = "macos")]
+            UserEvent::NativeText(text) => {
+                if self.takes_text() {
+                    self.on_ime(winit::event::Ime::Commit(text));
+                }
+            }
             UserEvent::InstallShellCommand => self.install_shell_command(),
             UserEvent::OpenReleaseNotes => {
                 self.open_release_notes(crate::release_notes::Scope::All);
@@ -704,6 +724,7 @@ impl App {
     pub(crate) fn tick(&mut self) -> Option<Instant> {
         let now = Instant::now();
         self.track_navigation();
+        self.check_lsp_rename();
 
         if self.status.until.is_some_and(|t| now >= t) {
             self.status.message = None;
@@ -899,6 +920,7 @@ impl App {
 
         earliest(&mut wake, self.log_tick(now));
         earliest(&mut wake, self.definition_tick(now));
+        earliest(&mut wake, self.lsp_feature_tick(now));
 
         if let Some(at) = self.frame.next_frame {
             if now >= at {

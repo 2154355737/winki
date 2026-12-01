@@ -1,4 +1,5 @@
-//! Nix 与 HCL 字符串的词法测试：缩进字符串的转义、`$$`、跨行的字符串和插值、带 `'` 的名字。
+//! Nix 与 HCL 的词法测试：缩进字符串的转义、`$$`、跨行的字符串和插值、名字中的 `'` 与 `-`、
+//! 路径和数字。
 
 use super::*;
 
@@ -354,4 +355,57 @@ fn nix_path_ends_before_an_indented_string() {
         lex("a.nix", "attrs //more''", LineState::Normal).1,
         LineState::Normal
     );
+}
+
+/// 名字中可以有 `-`：其中的关键字、内置名和数字不单独着色，`a-''` 是一个名字而不开始缩进字符串。
+#[test]
+fn nix_names_include_hyphens() {
+    let (tokens, state) = lex(
+        "a.nix",
+        "foo-in my-import or-else python3-12 a-'' in",
+        LineState::Normal,
+    );
+    assert_eq!(tokens, [("in".into(), TokenKind::Keyword)]);
+    assert_eq!(state, LineState::Normal);
+}
+
+/// `/` 之后必须是路径字符才是路径：`a//b` 是合并运算符，`a/* c */` 中是注释。
+#[test]
+fn nix_slashes_need_a_path_character() {
+    let (tokens, _) = lex(
+        "a.nix",
+        "defaults//rec { } // pkgs/* c */",
+        LineState::Normal,
+    );
+    assert_eq!(
+        tokens,
+        [
+            ("rec".into(), TokenKind::Keyword),
+            ("/* c */".into(), TokenKind::Comment),
+        ]
+    );
+}
+
+/// 数字只有 Nix 的整数和小数：`0x1f`、`1_000` 只有开头的整数部分是数字。
+#[test]
+fn nix_numbers_follow_the_nix_lexer() {
+    let numbers = texts(
+        "a.nix",
+        "1.5e-3 + .5 + 1. + 0.25E+2 + 42 + 0x1f + 1_000",
+        LineState::Normal,
+        TokenKind::Number,
+    );
+    assert_eq!(numbers, ["1.5e-3", ".5", "1.", "0.25E+2", "42", "0", "1"]);
+}
+
+/// 双引号字符串中 `\` 加任意一个字符都是转义，Nix 没有十六进制、Unicode 和八进制转义。
+#[test]
+fn nix_escapes_are_one_character() {
+    let escapes = texts(
+        "a.nix",
+        r#""\x41 \u{1F600} \123 \${x}""#,
+        LineState::Normal,
+        TokenKind::Escape,
+    );
+    assert_eq!(escapes, [r"\x", r"\u", r"\1", r"\$"]);
 }

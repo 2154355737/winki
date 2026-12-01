@@ -8,22 +8,40 @@
     |   ^^^^ property
     |          ^^^^^^^^^ string
     |                                   ^^ string
-  5 |   script = ''
+  5 |   esc = "\x41 \${name}";
+    |   ^^^ property
+    |         ^ string
+    |          ^^ escape
+    |            ^^^ string
+    |               ^^ escape
+    |                 ^^^^^^^ string
+  6 |   num = 1.5e-3 + .5 + 42;
+    |   ^^^ property
+    |         ^^^^^^ number
+    |                  ^^ number
+    |                       ^^ number
+  7 |   foo-in = my-import or-else;
+    |   ^^^^^^ property
+  8 |   merged = pkgs/* c */ // import ./in/x;
+    |   ^^^^^^ property
+    |                ^^^^^^^ comment
+    |                           ^^^^^^ builtin
+  9 |   script = ''
     |   ^^^^^^ property
     |            ^^ string
-  6 |     echo ''${var} ${name}
+ 10 |     echo ''${var} ${name}
     | ^^^^^^^^^ string
     |          ^^^ escape
     |             ^^^^^^^^ string
     |                         ^ string
-  7 |   '';
+ 11 |   '';
     | ^^^^ string
-  8 |   services.nginx."a b".enable = name == "x";
+ 12 |   services.nginx."a b".enable = name == "x";
     |   ^^^^^^^^ property
     |            ^^^^^ property
     |                  ^^^^^ property
     |                        ^^^^^^ property
     |                                         ^^^ string
-  9 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
+ 13 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
     | ^^ keyword
     |                   ^^^^^^^^^^^ property
