@@ -10,6 +10,7 @@
 use std::f32::consts::FRAC_PI_2;
 use std::ops::Range;
 
+use winc_editor::git::BranchScope;
 use winc_i18n::t;
 
 use super::super::popup_menu::band_ink;
@@ -586,7 +587,7 @@ fn draw_branch_rows(
                     frame,
                     &line,
                     t!("menu-log-all-branches"),
-                    winc_editor::git::BranchScope::All,
+                    BranchScope::All,
                 );
             }
             BranchRow::LocalAll => {
@@ -595,7 +596,7 @@ fn draw_branch_rows(
                     frame,
                     &line,
                     t!("git-log-local-branches"),
-                    winc_editor::git::BranchScope::Local,
+                    BranchScope::Local,
                 );
             }
             BranchRow::RemoteAll => {
@@ -604,7 +605,7 @@ fn draw_branch_rows(
                     frame,
                     &line,
                     t!("git-log-remote-branches"),
-                    winc_editor::git::BranchScope::Remote,
+                    BranchScope::Remote,
                 );
             }
             // 和提交视图的组标题一样：小一号的次要色字，右端一个写数量的小圆角徽标。
@@ -693,7 +694,7 @@ fn draw_log_branch_row(
     frame: &mut Frame<'_>,
     line: &Line,
     label: &str,
-    scope: winc_editor::git::BranchScope,
+    scope: BranchScope,
 ) {
     let (check, text) = line.columns(0);
     if app.log_branch_scope() == Some(scope) {

@@ -98,9 +98,6 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
 
     // 逐行追溯绘制在行号栏左侧额外的一栏中。
     app.update_blame(id);
-    if let Hover::InlineBlame(line) = app.pointer.hover {
-        app.request_inline_blame_message(line);
-    }
     let blame_w = app.blame_width();
     let blame = (blame_w > 0.0).then(|| app.blame_of(id)).flatten();
     // 提交时间的范围：最旧的提交色条最淡，最新的最深。

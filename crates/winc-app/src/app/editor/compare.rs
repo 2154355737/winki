@@ -9,13 +9,13 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ropey::Rope;
 use winc_editor::diff_view::{BlameSource, DiffSide, DiffView, RIGHT};
-use winc_editor::encoding::decode_unknown;
 use winc_editor::format::Cancel;
-use winc_editor::{Document, Encoding, LARGE_FILE, PreviewKind, looks_binary};
+use winc_editor::{Document, Encoding, LARGE_FILE, PreviewKind};
 use winc_i18n::t;
 
 use super::*;
 
+use crate::app::git::log::{revision_text, worktree_text};
 use crate::app::scroll::set_scroll_line;
 
 /// 比较时放在左侧、作为参照的内容。
@@ -364,36 +364,12 @@ fn compare_branch(
     right_buffer: Option<(Rope, u64)>,
     language: &'static winc_syntax::Language,
 ) -> Result<DiffView, String> {
-    let failed = |e: String| t!("git-read-file-failed", name = name, error = e);
-    let old = git
-        .content_at(root, rev, path, &Cancel::default())
-        .map_err(failed)?;
-    let Some(old_bytes) = old else {
-        return Err(t!(
-            "git-compare-branch-missing",
-            name = name,
-            branch = label
-        ));
-    };
-    if old_bytes.len() as u64 > LARGE_FILE {
-        return Err(t!("git-diff-too-large", name = name));
-    }
-    if looks_binary(&old_bytes) {
-        return Err(t!("git-diff-binary", name = name));
-    }
-    let old_text = decode_unknown(&old_bytes).0;
+    let cancel = Cancel::default();
+    let old_text = revision_text(git, (root, rev, path), name, &cancel)?
+        .ok_or_else(|| t!("git-compare-branch-missing", name = name, branch = label))?;
     let (new_text, revision) = match right_buffer {
         Some((rope, revision)) => (rope.to_string(), Some(revision)),
-        None => {
-            let bytes = winc_backend::fs::read(path).map_err(|e| failed(e.to_string()))?;
-            if bytes.len() as u64 > LARGE_FILE {
-                return Err(t!("git-diff-too-large", name = name));
-            }
-            if looks_binary(&bytes) {
-                return Err(t!("git-diff-binary", name = name));
-            }
-            (decode_unknown(&bytes).0, None)
-        }
+        None => (worktree_text(path, name)?, None),
     };
     let blame = |rev: Option<&str>| BlameSource {
         root: root.to_path_buf(),

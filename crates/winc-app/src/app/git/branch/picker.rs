@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use cpui_render::Rect;
-use winc_editor::git::{Branch, Status};
+use winc_editor::git::{Branch, BranchScope, Status};
 use winc_i18n::t;
 
 use super::{TagOp, local_name};
@@ -886,9 +886,9 @@ impl App {
     fn applied_log_filter_row(&self, rows: &[BranchRow]) -> Option<usize> {
         if let Some(scope) = self.log_branch_scope() {
             let target = match scope {
-                winc_editor::git::BranchScope::All => BranchRow::All,
-                winc_editor::git::BranchScope::Local => BranchRow::LocalAll,
-                winc_editor::git::BranchScope::Remote => BranchRow::RemoteAll,
+                BranchScope::All => BranchRow::All,
+                BranchScope::Local => BranchRow::LocalAll,
+                BranchScope::Remote => BranchRow::RemoteAll,
             };
             if let Some(pos) = rows.iter().position(|row| *row == target) {
                 return Some(pos);
@@ -960,7 +960,7 @@ impl App {
             return rows;
         }
         // 日志的分支筛选：与平时同样的分组、目录（日志左侧的分支面板也是这样），最上面是
-        // 「全部分支」「仅本地分支」「仅远程分支」，没有「最近」一组（见 `without_recent`），
+        // 「全部分支」「本地分支」「远程分支」，没有「最近」一组（见 `without_recent`），
         // 筛选不新建分支。
         let scopes: &[BranchRow] = if query.is_empty() {
             &[BranchRow::All, BranchRow::LocalAll, BranchRow::RemoteAll]
@@ -1000,14 +1000,14 @@ impl App {
         let row = (self.overlays.picker.branch_rows.as_ref())
             .and_then(|rows| rows.get(self.overlays.picker.selected))
             .cloned();
-        // 文件与分支比较：选分支或标签后与目标文件比较，分组和目录仍然展开或收起。
+        // 文件与分支比较：选分支或标签后与目标文件比较，分组和目录仍然展开或收起。读取时写出
+        // 完整的引用名：短名称在标签、本地分支、远程分支同名时按 Git 的顺序解析，可能指向别处。
         if self.picker_compares_branch() {
             let chosen = match &row {
-                Some(BranchRow::Branch { index, .. }) => self
-                    .git
-                    .branches
-                    .get(*index)
-                    .map(|b| (b.name.clone(), b.name.clone())),
+                Some(BranchRow::Branch { index, .. }) => self.git.branches.get(*index).map(|b| {
+                    let kind = if b.remote { "remotes" } else { "heads" };
+                    (format!("refs/{kind}/{}", b.name), b.name.clone())
+                }),
                 Some(BranchRow::Tag(index)) => self
                     .git
                     .tags
@@ -1038,7 +1038,6 @@ impl App {
         // 日志的分支筛选：选分支、标签只看它的提交，选范围行按全部、仅本地或仅远程筛选，
         // 组、目录仍然展开或收起。
         if self.picker_filters_log() {
-            use winc_editor::git::BranchScope;
             let scope = match &row {
                 Some(BranchRow::All) => Some(BranchScope::All),
                 Some(BranchRow::LocalAll) => Some(BranchScope::Local),

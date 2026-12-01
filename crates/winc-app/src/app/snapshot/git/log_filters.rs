@@ -121,7 +121,7 @@ fn the_branch_panel_lists_branches_like_the_picker_and_filters_by_one() {
     paint(&mut app);
     assert!(app.log_parts().branches.w > 0.0);
 
-    // 「全部分支」「仅本地分支」「仅远程分支」在最上面，之后与分支选择器相同：本地一组，
+    // 「全部分支」「本地分支」「远程分支」在最上面，之后与分支选择器相同：本地一组，
     // 当前分支在最前。
     let rows = app.log_branch_rows();
     assert_eq!(
@@ -621,7 +621,7 @@ fn log_branch_filter_supports_local_remote_and_all_modes() {
     assert!(all.iter().any(|s| s == "remote commit"), "{all:?}");
     assert_eq!(app.log_branch_scope(), Some(BranchScope::All));
 
-    // 通过分支面板选择「仅本地分支」。
+    // 通过分支面板选择「本地分支」。
     let local_row = app
         .log_branch_rows()
         .iter()
@@ -633,7 +633,7 @@ fn log_branch_filter_supports_local_remote_and_all_modes() {
     assert!(locals.iter().any(|s| s == "local commit"), "{locals:?}");
     assert!(!locals.iter().any(|s| s == "remote commit"), "{locals:?}");
 
-    // 通过分支选择器切换到「仅远程分支」。
+    // 通过分支选择器切换到「远程分支」。
     app.press_log(LogTarget::Branch);
     assert_eq!(
         app.overlays.picker.branch_rows.as_ref().unwrap()[app.overlays.picker.selected],

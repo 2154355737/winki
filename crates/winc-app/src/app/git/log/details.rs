@@ -598,8 +598,7 @@ impl App {
     /// 让详情里第 `i` 个文件露出来：按上一帧画出来的文件行推算它在哪，在详情一栏外面就滚。
     pub(super) fn reveal_log_file(&mut self, i: usize) {
         let area = self.log_parts().details;
-        // 最下面一行小字（比较的提示）占 30 逻辑像素。
-        let bottom = area.bottom() - 30.0;
+        let bottom = area.bottom() - DETAILS_FOOTER;
         // 目录标题行和文件行一样高：按两个文件在各行里的位置之差推算。
         let rows = self.log_file_layout();
         let at = |i: usize| rows.iter().position(|r| r.file() == Some(i));
@@ -622,30 +621,32 @@ impl App {
         }
     }
 
-    /// 返回已加载提交中以 `oid` 为父提交的子提交号列表，结果按提交号与列表快照缓存。
+    /// 返回已读取的提交中以 `oid` 为父提交的提交号，按日志中的顺序。
+    ///
+    /// 结果缓存到日志重新读取、读到新的一批或改查其他提交为止：每帧绘制详情时都会调用。
     pub(crate) fn log_child_oids(
         &self,
         view: &winc_editor::git::log::LogView,
         oid: &str,
     ) -> Rc<[String]> {
-        let generation = view.generation();
-        let len = view.commits.len();
-        let mut cache = self.git.log.children_cache.borrow_mut();
-        if let Some((g, cached_oid, cached_len, children)) = cache.as_ref()
-            && *g == generation
-            && *cached_len == len
-            && cached_oid == oid
+        let (generation, loaded) = (view.generation(), view.commits.len());
+        let mut cache = self.git.log.children.borrow_mut();
+        if let Some(c) = cache.as_ref()
+            && (c.generation, c.loaded, c.parent.as_str()) == (generation, loaded, oid)
         {
-            return Rc::clone(children);
+            return Rc::clone(&c.oids);
         }
-        let children: Rc<[String]> = view
-            .commits
-            .iter()
+        let oids: Rc<[String]> = (view.commits.iter())
             .filter(|c| c.parents.iter().any(|p| p == oid))
             .map(|c| c.oid.clone())
             .collect();
-        *cache = Some((generation, oid.to_owned(), len, Rc::clone(&children)));
-        children
+        *cache = Some(Children {
+            generation,
+            loaded,
+            parent: oid.to_owned(),
+            oids: Rc::clone(&oids),
+        });
+        oids
     }
 
     /// 点击详情中的第 `i` 个子提交链接，跳转到该子提交。

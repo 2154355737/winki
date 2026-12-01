@@ -525,12 +525,14 @@ impl App {
                     .lines()
                     .contains(&doc.text().line_of(doc.selection.head));
                 let markdown = doc.preview_kind() == Some(winc_editor::PreviewKind::Markdown);
+                let in_repo = doc.path.as_deref().is_some_and(|p| self.in_repo(p));
                 let mut menu = editor_menu(
                     doc.readonly_reason().is_none(),
                     !doc.selection.is_empty(),
                     bookmarked,
                     markdown,
                     doc.path.is_some(),
+                    in_repo,
                 );
                 // 光标在链接上时第一项是「打开链接」。
                 if self.link_at_caret().is_some() {
@@ -542,17 +544,8 @@ impl App {
                     menu.extend(lsp);
                     menu.extend(self.lsp_editor_commands(*id));
                 }
-                // Git 模块开着、文件在仓库里：「比较」子菜单加上「与分支比较」，最后是所选代码的
-                // 历史和「逐行追溯」开关。
-                if doc.path.as_deref().is_some_and(|p| self.in_repo(p)) {
-                    let compare_title = t!("menu-compare");
-                    for entry in &mut menu {
-                        if let MenuEntry::Submenu(title, items) = entry
-                            && title == compare_title
-                        {
-                            items.push(MenuEntry::Item(MenuCommand::CompareWithBranch, true));
-                        }
-                    }
+                // Git 模块开着、文件在仓库里：最后是所选代码的历史和「逐行追溯」开关。
+                if in_repo {
                     let history = Action::GitSelectionHistory;
                     menu.extend([
                         MenuEntry::Separator,

@@ -378,7 +378,7 @@ fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
     let view = app.editor.active().unwrap().log.as_deref().unwrap();
     assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
 
-    // 回到文件并编辑为未提交的行：不显示提示，点击不做处理。
+    // 回到文件并编辑为未提交的行：不显示标注的点击区域和提示。
     app.open_path(&root.join("src/server.rs"));
     let pos = app.editor.active().unwrap().text().line_start(1);
     app.select(pos, pos);
@@ -389,8 +389,6 @@ fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
     paint(&mut app);
     assert_eq!(app.hits.inline_blame, None);
     assert_eq!(app.inline_blame_tip(1), None);
-    app.click_inline_blame(1);
-    assert!(!app.log_active());
     let _ = std::fs::remove_dir_all(&root);
 }
 

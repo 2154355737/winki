@@ -209,9 +209,9 @@ impl App {
             _ => None,
         };
         let scope = match row {
-            BranchRow::All => Some(winc_editor::git::BranchScope::All),
-            BranchRow::LocalAll => Some(winc_editor::git::BranchScope::Local),
-            BranchRow::RemoteAll => Some(winc_editor::git::BranchScope::Remote),
+            BranchRow::All => Some(BranchScope::All),
+            BranchRow::LocalAll => Some(BranchScope::Local),
+            BranchRow::RemoteAll => Some(BranchScope::Remote),
             _ => None,
         };
         let fold = match row {
@@ -227,7 +227,7 @@ impl App {
             match self.command_held() {
                 // 按住 `⌘` 点：在已选的分支里加上或去掉它，同时看几个分支。
                 true => self.change_log_query(|q| {
-                    q.branch_scope = winc_editor::git::BranchScope::All;
+                    q.branch_scope = BranchScope::All;
                     match q.branches.iter().position(|b| *b == name) {
                         Some(at) => _ = q.branches.remove(at),
                         None => q.branches.push(name),
@@ -237,16 +237,14 @@ impl App {
                     let same = self.log_branch_filter() == Some(name.as_str());
                     let chosen = (!same).then_some(name).into_iter().collect();
                     self.change_log_query(|q| {
-                        q.branch_scope = winc_editor::git::BranchScope::All;
+                        q.branch_scope = BranchScope::All;
                         q.branches = chosen;
                     });
                 }
             }
         } else if let Some(scope) = scope {
-            let next = if scope != winc_editor::git::BranchScope::All
-                && self.log_branch_scope() == Some(scope)
-            {
-                winc_editor::git::BranchScope::All
+            let next = if scope != BranchScope::All && self.log_branch_scope() == Some(scope) {
+                BranchScope::All
             } else {
                 scope
             };

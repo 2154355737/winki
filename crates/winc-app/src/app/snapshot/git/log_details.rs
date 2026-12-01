@@ -786,7 +786,7 @@ fn unloaded_parent_and_graph_line_auto_load_history_with_bound() {
     app.reload_log(app.log_doc().unwrap().id);
     paint(&mut app);
     assert_eq!(app.log_view().unwrap().commits.len(), BATCH);
-    app.seek_log_parent_with_limit(base.clone(), BATCH);
+    app.seek_log(crate::app::git::log::SeekGoal::Parent(base.clone()), BATCH);
     assert_ne!(app.log_view().unwrap().selected_oid(), Some(base.as_str()));
     assert_eq!(
         app.status.message.as_deref(),

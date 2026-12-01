@@ -24,7 +24,7 @@ use winc_i18n::t;
 
 use super::log::{display_at, local_text, short};
 use super::unusable;
-use crate::app::{App, NoticeKind, UserEvent};
+use crate::app::{App, Hover, NoticeKind, UserEvent};
 
 /// 逐行追溯一栏的宽度（逻辑像素）。
 ///
@@ -35,6 +35,11 @@ pub(crate) const BLAME_W: f32 = 176.0;
 ///
 /// 取自调参：连续输入期间不反复运行 `git`。在此之前按改动原地平移上一次的结果。
 const BLAME_IDLE: Duration = Duration::from_secs(1);
+
+/// 缓存的完整提交说明最多涉及的提交数（个），超过时整体清空。
+///
+/// 有约束：只为使缓存不随运行时间增长；悬停过的提交通常远少于此数，取值不影响显示。
+const MESSAGE_CACHE: usize = 128;
 
 /// 一次逐行追溯的结果及其对应的文本。
 struct Entry {
@@ -447,6 +452,10 @@ impl App {
             };
             self.git.blame.messages.insert(loaded.oid, state);
         }
+        // 悬停期间追溯结果更新或缓存被清空时，补读悬停中的提交的完整说明。
+        if let Hover::InlineBlame(line) = self.pointer.hover {
+            self.request_inline_blame_message(line);
+        }
         self.request_redraw();
     }
 
@@ -496,7 +505,7 @@ impl App {
         Some((rect, blame_label(&commit)))
     }
 
-    /// 处理对逐行追溯第 `line` 行的点击：在日志标签中选中对应的提交。
+    /// 处理对逐行追溯一栏或行尾标注中第 `line` 行的点击：在日志标签中选中对应的提交。
     ///
     /// 文件在另一个仓库里时（打开的目录里有几个仓库）先切换到那个仓库：提交在它的日志里。
     pub(in crate::app) fn click_blame(&mut self, line: usize) {
@@ -522,7 +531,7 @@ impl App {
         let Some((root, _)) = self.editor.active().and_then(|doc| self.blame_path(doc.id)) else {
             return;
         };
-        if self.git.blame.messages.len() >= 128 {
+        if self.git.blame.messages.len() >= MESSAGE_CACHE {
             self.git.blame.messages.clear();
         }
         let oid = commit.oid;
@@ -570,17 +579,6 @@ impl App {
             "{message}\n{} · {abs} ({rel})\n{}",
             commit.author, commit.oid
         )
-    }
-
-    /// 处理对行尾当前行追溯第 `line` 行的点击：跳转到该提交，尚未提交的行不做处理。
-    pub(in crate::app) fn click_inline_blame(&mut self, line: usize) {
-        let Some(commit) = self.blame_commit(line).filter(|c| !c.uncommitted) else {
-            return;
-        };
-        let root = (self.editor.active())
-            .and_then(|doc| self.blame_path(doc.id))
-            .map(|(root, _)| root);
-        self.show_blamed_commit(&commit, root);
     }
 
     /// 在日志标签中选中逐行追溯里的提交 `commit`；尚未提交的行说明原因。

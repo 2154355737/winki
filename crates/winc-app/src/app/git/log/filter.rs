@@ -181,7 +181,7 @@ impl App {
     }
 
     /// 当前日志未指定具体分支时的筛选范围（全部分支、仅本地分支或仅远程分支）。
-    pub(crate) fn log_branch_scope(&self) -> Option<winc_editor::git::BranchScope> {
+    pub(crate) fn log_branch_scope(&self) -> Option<BranchScope> {
         let query = &self.log_doc()?.log.as_deref()?.query;
         query.branches.is_empty().then_some(query.branch_scope)
     }

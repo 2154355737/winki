@@ -17,6 +17,8 @@ mod repository;
 mod time;
 mod tree;
 
+use arrive::LOG_SEEK_LIMIT;
+pub(in crate::app) use arrive::SeekGoal;
 pub(crate) use frame::LogFrame;
 pub(crate) use tree::FILES_TITLE;
 
@@ -40,7 +42,7 @@ use winc_editor::diff_view::{BlameSource, DiffSide, DiffView};
 use winc_editor::encoding::decode_unknown;
 use winc_editor::format::Cancel;
 use winc_editor::git::log::{Arrival, Compare, Details};
-use winc_editor::git::{Commit, CommitFile, Git, LogQuery, LogStream, Ref};
+use winc_editor::git::{BranchScope, Commit, CommitFile, Git, LogQuery, LogStream, Ref};
 use winc_editor::{DocumentId, LARGE_FILE, looks_binary};
 use winc_i18n::t;
 use winit::keyboard::{Key, NamedKey};
@@ -60,6 +62,8 @@ pub(crate) fn log_title() -> &'static str {
 pub(crate) const LOG_HEADER: f32 = 36.0;
 /// 筛选输入框与分支按钮之间的间距（逻辑像素）。
 pub(crate) const LOG_FILTER_GAP: f32 = 8.0;
+/// 详情一栏最下面一行快捷键或比较提示的高度（逻辑像素）。
+pub(crate) const DETAILS_FOOTER: f32 = 30.0;
 /// 详情一栏的最小宽度与最大宽度（逻辑像素）。
 ///
 /// 取自调参：300 可容纳提交说明和文件名；宽于 520 时提交列表过窄。拖动分隔线后不受上限
@@ -146,9 +150,18 @@ impl LogParts {
         )
     }
 
-    /// 标题栏左侧控件最远可占用的右边界（逻辑像素）：右端依次排着详情开关、刷新和「⋯」。
+    /// 标题栏右端的第 `i` 个按钮（从右往左数，从 0 起）：依次是详情栏开关、刷新和「⋯」。
+    ///
+    /// 按钮边长 24、彼此相隔 4，最右一个离右边缘 10（逻辑像素）。
+    pub(crate) fn header_tool(&self, i: usize) -> Rect {
+        let (size, gap) = (24.0, 4.0);
+        let x = self.header.right() - 10.0 - size - i as f32 * (size + gap);
+        Rect::new(x, self.header.y + (self.header.h - size) / 2.0, size, size)
+    }
+
+    /// 标题栏左侧各项最远画到的位置：「⋯」按钮左边留 8（逻辑像素）。
     pub(crate) fn header_limit(&self) -> f32 {
-        self.header.right() - 10.0 - 24.0 - 4.0 - 24.0 - 4.0 - 24.0 - 8.0
+        self.header_tool(2).x - 8.0
     }
 
     /// 标题栏左侧的提交筛选输入框，在分支面板按钮右边。
@@ -628,9 +641,20 @@ pub(crate) struct LogState {
     waiting_branches: bool,
     /// 详情栏中已折行的提交说明，绘制时填入（见 [`Wrapped`]）。
     pub(crate) wrapped: std::cell::RefCell<Option<std::rc::Rc<Wrapped>>>,
-    /// 当前选中提交在已加载提交中的子提交缓存：（重取次数，提交号，已加载条数，子提交号列表）。
-    #[allow(clippy::type_complexity, reason = "缓存键与结果直观对应")]
-    pub(super) children_cache: std::cell::RefCell<Option<(u64, String, usize, Rc<[String]>)>>,
+    /// 选中提交在已读取的提交中的子提交，绘制详情时填入（见 [`Children`]）。
+    pub(super) children: std::cell::RefCell<Option<Children>>,
+}
+
+/// 一个提交在已读取的提交中的子提交；日志重新读取、读到新的一批或改选提交后重新计算。
+pub(super) struct Children {
+    /// 日志的读取次数（见 `LogView::generation`）。
+    generation: u64,
+    /// 已读取的提交数。
+    loaded: usize,
+    /// 父提交的完整提交号。
+    parent: String,
+    /// 子提交的完整提交号，按日志中的顺序。
+    oids: Rc<[String]>,
 }
 
 /// 详情栏中已折行的提交说明：各行在原文中的字节范围。
@@ -718,7 +742,7 @@ impl Default for LogState {
             streams: HashMap::new(),
             waiting_branches: false,
             wrapped: Default::default(),
-            children_cache: Default::default(),
+            children: Default::default(),
         }
     }
 }
@@ -1113,7 +1137,7 @@ impl App {
                         self.clear_log_compare();
                         self.jump_log_row(target);
                     }
-                    None => self.seek_log_line(row, line),
+                    None => self.seek_log(SeekGoal::Line { row, line }, LOG_SEEK_LIMIT),
                 }
             }
             LogTarget::Parent(i) => {
@@ -1125,7 +1149,7 @@ impl App {
                 });
                 match target {
                     Some((_, Some(row))) => self.jump_log_row(row),
-                    Some((parent, None)) => self.seek_log_parent(parent),
+                    Some((parent, None)) => self.seek_log(SeekGoal::Parent(parent), LOG_SEEK_LIMIT),
                     None => {}
                 }
             }
@@ -1205,7 +1229,7 @@ impl App {
                 self.change_log_query(|q| {
                     q.text.clear();
                     q.branches.clear();
-                    q.branch_scope = winc_editor::git::BranchScope::All;
+                    q.branch_scope = BranchScope::All;
                     q.authors.clear();
                     q.pin = None;
                     q.since_days = None;
@@ -1408,6 +1432,40 @@ impl App {
     }
 }
 
+/// 读取文件 `path` 在版本 `rev` 中的文字；该版本中没有这个文件时为 `None`。
+///
+/// 读取失败、超过 [`LARGE_FILE`] 或是二进制内容时返回说明原因的文字，`name` 为其中的文件名。
+/// 运行 `git`，应在后台线程调用。
+pub(in crate::app) fn revision_text(
+    git: &Git,
+    (root, rev, path): (&Path, &str, &Path),
+    name: &str,
+    cancel: &Cancel,
+) -> Result<Option<String>, String> {
+    let bytes = git
+        .content_at(root, rev, path, cancel)
+        .map_err(|e| t!("git-read-file-failed", name = name, error = e))?;
+    bytes.map(|b| checked_text(&b, name)).transpose()
+}
+
+/// 读取工作区中的文件 `path` 的文字；限制同 [`revision_text`]。读取磁盘，应在后台线程调用。
+pub(in crate::app) fn worktree_text(path: &Path, name: &str) -> Result<String, String> {
+    let bytes = winc_backend::fs::read(path)
+        .map_err(|e| t!("git-read-file-failed", name = name, error = e.to_string()))?;
+    checked_text(&bytes, name)
+}
+
+/// 把文件内容 `bytes` 解码为文字；超过 [`LARGE_FILE`] 或是二进制内容时返回说明原因的文字。
+fn checked_text(bytes: &[u8], name: &str) -> Result<String, String> {
+    if bytes.len() as u64 > LARGE_FILE {
+        return Err(t!("git-diff-too-large", name = name));
+    }
+    if looks_binary(bytes) {
+        return Err(t!("git-diff-binary", name = name));
+    }
+    Ok(decode_unknown(bytes).0)
+}
+
 /// 在后台准备一个文件在两个版本之间的差异。
 ///
 /// 左侧为 `old` 中的版本（重命名的文件取旧路径；`None` 表示根提交之前，内容为空），
@@ -1421,19 +1479,7 @@ pub(in crate::app) fn commit_diff(
 ) -> Result<DiffView, String> {
     let name = winc_editor::display_name(&file.path).into_owned();
     let cancel = Cancel::default();
-    let read = |rev: &str, path: &Path| -> Result<Option<String>, String> {
-        let bytes = git
-            .content_at(root, rev, path, &cancel)
-            .map_err(|e| t!("git-read-file-failed", name = name.as_str(), error = e))?;
-        match bytes {
-            Some(b) if b.len() as u64 > LARGE_FILE => {
-                Err(t!("git-diff-too-large", name = name.as_str()))
-            }
-            Some(b) if looks_binary(&b) => Err(t!("git-diff-binary", name = name.as_str())),
-            Some(b) => Ok(Some(decode_unknown(&b).0)),
-            None => Ok(None),
-        }
-    };
+    let read = |rev: &str, path: &Path| revision_text(git, (root, rev, path), &name, &cancel);
     let old_path: PathBuf = file.from.clone().unwrap_or_else(|| file.path.clone());
     let old = match old_rev {
         Some(rev) => read(rev, &old_path)?,

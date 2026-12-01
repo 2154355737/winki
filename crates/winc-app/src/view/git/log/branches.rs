@@ -86,15 +86,12 @@ pub(super) fn draw_branches(
         let hovered = fold.is_none() && idle && app.pointer.hover == Hover::Log(target);
         let named = |name: Option<&String>| name.is_some_and(|n| filter.contains(n));
         let chosen = match row {
-            BranchRow::All => {
-                filter.is_empty() && view.query.branch_scope == winc_editor::git::BranchScope::All
-            }
+            BranchRow::All => filter.is_empty() && view.query.branch_scope == BranchScope::All,
             BranchRow::LocalAll => {
-                filter.is_empty() && view.query.branch_scope == winc_editor::git::BranchScope::Local
+                filter.is_empty() && view.query.branch_scope == BranchScope::Local
             }
             BranchRow::RemoteAll => {
-                filter.is_empty()
-                    && view.query.branch_scope == winc_editor::git::BranchScope::Remote
+                filter.is_empty() && view.query.branch_scope == BranchScope::Remote
             }
             BranchRow::Branch { index, .. } => named(app.git.branches.get(*index).map(|b| &b.name)),
             BranchRow::Tag(index) => named(app.git.tags.get(*index)),

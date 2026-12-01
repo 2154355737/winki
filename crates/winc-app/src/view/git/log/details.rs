@@ -10,7 +10,7 @@ use std::rc::Rc;
 use winc_i18n::t;
 
 use super::*;
-use crate::app::git::log::Wrapped;
+use crate::app::git::log::{DETAILS_FOOTER, Wrapped};
 
 /// 提示中「单击比较」所按修饰键的写法（见 `App::command_held`）。
 const COMMAND: &str = if cfg!(target_os = "macos") {
@@ -80,7 +80,7 @@ pub(super) fn draw_details(
         return draw_compare(app, frame, view, compare, area, (hits, long_files));
     }
     // 最下面一行快捷键提示在 `draw_details_footer` 里画（不跟着内容淡入）。
-    let area = Rect::new(area.x, area.y, area.w, area.h - 30.0);
+    let area = Rect::new(area.x, area.y, area.w, area.h - DETAILS_FOOTER);
     let Some(selected) = view.selected.and_then(|i| view.commits.get(i)) else {
         // 和其他空列表共用 `draw_empty_state`。
         draw_empty_state(
@@ -472,14 +472,19 @@ pub(super) fn draw_details_footer(
     let p = &*app.palette;
     let area = parts.details;
     if area.w <= 0.0
-        || area.h < 30.0
+        || area.h < DETAILS_FOOTER
         || view.commits.is_empty()
         || view.compare.is_some()
         || view.selected.is_none()
     {
         return;
     }
-    let row = Rect::new(area.x, area.bottom() - 30.0, area.w, 30.0);
+    let row = Rect::new(
+        area.x,
+        area.bottom() - DETAILS_FOOTER,
+        area.w,
+        DETAILS_FOOTER,
+    );
     frame.rect(Rect::new(area.x, row.y, area.w, 1.0), p.separator);
     let mut items: Vec<(String, &str)> = if app.git.log.file.is_some() {
         vec![
