@@ -147,6 +147,7 @@ menu-log-tags = 标签
 menu-git-roll-back = 回滚
 menu-git-stash-files = 储藏…
 menu-git-ignore = 加入 .gitignore
+menu-git-exclude = 加入 .git/info/exclude
 menu-git-ignore-file = 此文件
 menu-git-ignore-extension = 此扩展名的全部文件
 menu-git-ignore-folder = 所在的目录

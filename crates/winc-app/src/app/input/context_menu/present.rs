@@ -506,6 +506,15 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
+                if let (Some(path), Some(kind)) = (path.as_deref(), kind) {
+                    let is_dir = kind == EntryKind::Dir;
+                    if self.git_exclude_rule(path, is_dir).is_some() {
+                        if kind == EntryKind::Dir {
+                            menu.push(MenuEntry::Separator);
+                        }
+                        menu.push(MenuEntry::Item(MenuCommand::GitExclude { is_dir }, true));
+                    }
+                }
                 menu
             }
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],

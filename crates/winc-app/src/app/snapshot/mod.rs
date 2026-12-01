@@ -22,6 +22,7 @@ mod animation;
 mod editor;
 #[cfg(unix)]
 mod git;
+mod git_exclude;
 mod git_layout;
 mod git_overflow;
 mod input;

@@ -602,6 +602,7 @@ impl App {
                     self.git_file_history(path);
                 }
             }
+            MenuCommand::GitExclude { is_dir } => self.git_exclude(&target, is_dir),
             MenuCommand::CommitCheck(on) => self.stage_paths(&[target], on),
             MenuCommand::GitRollbackFile => self.confirm_commit_rollback(vec![target]),
             MenuCommand::NewFile | MenuCommand::NewFolder => {

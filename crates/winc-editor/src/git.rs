@@ -11,6 +11,7 @@ pub mod recent;
 
 mod branch;
 mod commit;
+mod exclude;
 mod output;
 mod parse;
 mod pathspec;

@@ -157,6 +157,7 @@ menu-log-tags = Tags
 menu-git-roll-back = Roll Back
 menu-git-stash-files = Stash…
 menu-git-ignore = Add to .gitignore
+menu-git-exclude = Add to .git/info/exclude
 menu-git-ignore-file = This File
 menu-git-ignore-extension = All Files with This Extension
 menu-git-ignore-folder = Containing Folder

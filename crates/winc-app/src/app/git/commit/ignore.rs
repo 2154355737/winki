@@ -1,9 +1,10 @@
-//! 把未跟踪的文件加入 `.gitignore`，以及储藏选中的文件。
+//! 添加忽略规则，以及储藏选中的文件。
 
 use winc_editor::git::Change;
 
 use super::*;
 use crate::app::NoticeKind;
+use crate::app::git::branch::Then;
 
 /// 加入 `.gitignore` 的范围。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -28,6 +29,39 @@ impl IgnoreKind {
 }
 
 impl App {
+    /// 返回文件树条目所属的仓库和可加入 `info/exclude` 的规则。
+    pub(in crate::app) fn git_exclude_rule(
+        &self,
+        path: &Path,
+        is_dir: bool,
+    ) -> Option<(PathBuf, String)> {
+        if !self.git_enabled() {
+            return None;
+        }
+        let (root, path) = self.repo_of(path)?;
+        let relative = path.strip_prefix(&root).ok()?;
+        if relative.as_os_str().is_empty() {
+            return None;
+        }
+        let rule = ignore_line(relative, is_dir, IgnoreKind::File)?;
+        (!rule.contains(['\r', '\n'])).then_some((root, rule))
+    }
+
+    /// 把选中的文件或目录加入所属仓库的本地忽略文件。
+    pub(in crate::app) fn git_exclude(&mut self, path: &Path, is_dir: bool) {
+        let Some((root, rule)) = self.git_exclude_rule(path, is_dir) else {
+            return;
+        };
+        self.git_operate_in(
+            root,
+            t!("git-op-add-exclude", pattern = rule.as_str()),
+            move |git, root| {
+                git.add_to_exclude(root, &rule)?;
+                Ok((String::new(), Then::Nothing))
+            },
+        );
+    }
+
     /// 返回文件 `path` 可以加入 `.gitignore` 的各种范围；不是未跟踪的文件时为空。
     ///
     /// 没有扩展名的文件没有「此扩展名」，仓库根目录下的文件没有「所在目录」；未跟踪的目录只能

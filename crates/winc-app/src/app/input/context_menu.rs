@@ -400,6 +400,9 @@ pub enum MenuCommand {
     GitStashFiles,
     /// 提交视图：把未跟踪的文件按给定的范围加入 `.gitignore`。
     GitIgnore(crate::app::git::commit::IgnoreKind),
+    GitExclude {
+        is_dir: bool,
+    },
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
     /// 差异里的文字：把光标处的一处改动换回 `HEAD` 的样子。
@@ -721,6 +724,7 @@ impl MenuCommand {
             MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
             MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
             MenuCommand::GitIgnore(kind) => kind.label(),
+            MenuCommand::GitExclude { .. } => t!("menu-git-exclude"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),
             MenuCommand::FileHistory => t!("menu-git-file-history"),
             MenuCommand::LogCheckout => t!("menu-log-checkout"),
