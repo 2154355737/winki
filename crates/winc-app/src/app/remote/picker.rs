@@ -6,10 +6,10 @@
 //!   直接写 `用户@主机` 或 `主机:目录`。选中最近的目录直接打开，选中主机则连接后进入下一阶段；
 //!   `⇥` 在连接对话框中修改选中主机的地址和端口。最近的目录、只来自最近目录的主机可以用行尾
 //!   的「✕」移除；配置中的主机在最后一行「编辑 SSH 配置文件」打开的文件里修改。
-//! - **目录**：列出当前目录的子目录和项目文件，第一行是「打开此目录」。输入框显示当前目录，
-//!   路径后面的文字用来筛选；输入 `/`
-//!   进入匹配的目录，也可以写绝对路径、`~/…` 或 `../`。`⇥` 进入选中的目录，未筛选时 `⌫` 回到
-//!   上级，`↩` 执行选中的一行，按住 `⌘`（其他系统是 `Ctrl`）的 `↩` 直接打开选中的目录。
+//! - **目录**：列出当前目录的子目录和项目文件，第一行是「打开此目录」。输入框显示当前目录的
+//!   路径，其后的文字用来筛选；输入 `/` 进入匹配的目录，也可以改写路径，或写绝对路径、`~/…`、
+//!   `../`。删去路径末尾的 `/` 即回到上级并按原目录名筛选。`⇥` 进入选中的目录，输入为空时 `⌫`
+//!   回到上级，`↩` 执行选中的一行，按住 `⌘`（其他系统是 `Ctrl`）的 `↩` 直接打开选中的目录。
 //!
 //! 目录内容在后台读取并按目录缓存，选中的子目录提前读取，进入时通常不必等待。
 
@@ -697,7 +697,7 @@ impl App {
     }
 
     /// 处理面板特有的按键，返回是否已处理。主机阶段 `⇥` 在连接对话框中修改选中的主机；目录
-    /// 阶段 `⇥` 进入选中的目录，光标在目录末尾且没有筛选文字时 `⌫` 回到上级。
+    /// 阶段 `⇥` 进入选中的目录，输入为空时 `⌫` 回到上级。
     pub(in crate::app) fn remote_picker_key(&mut self, key: &Key) -> bool {
         let Some(list) = self.overlays.picker.remote.as_ref() else {
             return false;
@@ -712,7 +712,6 @@ impl App {
             self.connect_from_picker(&edited, false);
             return true;
         };
-        let input = &self.overlays.picker.input;
         match key {
             Key::Named(NamedKey::Tab) => {
                 match row.map(|row| &row.action) {
@@ -722,11 +721,7 @@ impl App {
                 }
                 true
             }
-            Key::Named(NamedKey::Backspace)
-                if input.text().is_empty()
-                    || (input.text().strip_suffix('/') == Some(dir.trim_end_matches('/'))
-                        && input.selection() == (input.text().len(), input.text().len())) =>
-            {
+            Key::Named(NamedKey::Backspace) if self.overlays.picker.input.text().is_empty() => {
                 if dir != "/" {
                     self.remote_picker_go(parent(dir));
                 }
@@ -811,6 +806,7 @@ impl App {
 mod tests {
     use super::*;
 
+    /// 目录阶段的输入框显示当前目录：其后的文字用来筛选，进入、回到上级、改写路径时随之更新。
     #[test]
     fn browse_input_keeps_the_folder_while_filtering_and_navigating() {
         let mut app = App::for_test(Default::default(), Default::default());
@@ -844,20 +840,29 @@ mod tests {
         assert!(!app.remote_picker_key(&backspace));
         app.remote_picker_accept();
         assert_eq!(app.overlays.picker.input.text(), "/home/me/src/");
-        app.overlays.picker.input.select_all();
+        // `⌫` 像普通输入框一样删字：删去末尾的 `/` 回到上级，按原目录名筛选。
         assert!(!app.remote_picker_key(&backspace));
-        app.overlays.picker.input.move_to_edge(true, false);
-        assert!(app.remote_picker_key(&backspace));
-        assert_eq!(app.overlays.picker.input.text(), "/home/me/");
+        app.edit_field(|field| field.delete(crate::field::Unit::Char, false));
+        assert_eq!(app.overlays.picker.input.text(), "/home/me/src");
+        let list = app.overlays.picker.remote.as_ref().unwrap();
+        assert!(matches!(&list.stage, Stage::Browse { dir, .. } if dir == "/home/me"));
+        assert_eq!(list.rows.len(), 1);
+        assert_eq!(list.rows[0].title, "src");
 
-        app.edit_field(|field| field.insert("/home/m"));
+        // 整段改写成另一个路径：按新路径进入并筛选。
+        app.edit_field(|field| {
+            field.select_all();
+            field.insert("/home/m")
+        });
         assert_eq!(app.overlays.picker.input.text(), "/home/m");
         assert!(app.remote_picker_key(&Key::Named(NamedKey::Tab)));
         assert_eq!(app.overlays.picker.input.text(), "/home/me/");
         app.edit_field(|field| field.insert("../../"));
         assert_eq!(app.overlays.picker.input.text(), "/");
+        // 输入为空时 `⌫` 回到上级，根目录没有上级。
+        app.overlays.picker.input.set_text("");
         assert!(app.remote_picker_key(&backspace));
-        assert_eq!(app.overlays.picker.input.text(), "/");
+        assert_eq!(app.overlays.picker.input.text(), "");
     }
 
     #[test]

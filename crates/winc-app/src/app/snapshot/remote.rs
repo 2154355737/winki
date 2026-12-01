@@ -152,6 +152,10 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
         format!("{}/src/", link.display())
     );
     assert_eq!(titles(&app), ["打开此目录", ".."]);
+    app.edit_field(|field| {
+        field.select_all();
+        field.delete(crate::field::Unit::Char, false)
+    });
     assert!(app.remote_picker_key(&Key::Named(NamedKey::Backspace)));
     assert_eq!(
         app.overlays.picker.input.text(),
