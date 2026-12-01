@@ -141,6 +141,16 @@ pub fn whitespace_label(choice: winc_config::RenderWhitespace) -> &'static str {
     }
 }
 
+/// 返回括号对引导线设置中选项 `choice` 的名字。
+pub fn bracket_guides_label(choice: winc_config::BracketGuides) -> &'static str {
+    use winc_config::BracketGuides::{Active, All, Off};
+    match choice {
+        Off => t!("settings-bracket-guides-off"),
+        Active => t!("settings-bracket-guides-active"),
+        All => t!("settings-bracket-guides-all"),
+    }
+}
+
 /// 返回「Meta 键」设置中选项 `choice` 的名字。
 pub fn option_as_meta_label(choice: winc_config::OptionAsMeta) -> &'static str {
     use winc_config::OptionAsMeta::{Both, Left, None, Right};

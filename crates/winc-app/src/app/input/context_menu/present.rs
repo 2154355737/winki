@@ -388,6 +388,7 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::NamedTheme(*dark, i), true))
                 .collect(),
             MenuTarget::Whitespace => whitespace_menu(),
+            MenuTarget::BracketGuides(setting) => bracket_guides_menu(*setting),
             MenuTarget::VimClipboard => vim_clipboard_menu(),
             MenuTarget::VimKey(_) => [true, false]
                 .map(|vim| MenuEntry::Item(MenuCommand::VimKeyOwner(vim), true))
@@ -1033,6 +1034,7 @@ impl App {
                 | MenuTarget::Locale
                 | MenuTarget::NamedTheme(_)
                 | MenuTarget::Whitespace
+                | MenuTarget::BracketGuides(_)
                 | MenuTarget::VimClipboard
                 | MenuTarget::VimKey(_)
                 | MenuTarget::OpenWorktree
@@ -1062,6 +1064,7 @@ impl App {
         let control = match target {
             MenuTarget::Locale => Some(Setting::Language),
             MenuTarget::Whitespace => Some(Setting::RenderWhitespace),
+            MenuTarget::BracketGuides(setting) => Some(setting),
             MenuTarget::VimClipboard => Some(Setting::VimClipboard),
             MenuTarget::VimKey(c) => Some(Setting::VimKey(c)),
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
