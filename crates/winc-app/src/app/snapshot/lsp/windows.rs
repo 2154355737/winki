@@ -294,6 +294,11 @@ fn a_file_open_in_two_windows_is_served_in_one_and_handed_over_on_close() {
         Some(t!("lsp-elsewhere-short", server = "fake-ls"))
     );
     assert_eq!(app.lsp_status_tip().as_deref(), Some(t!("lsp-elsewhere")));
+    // 未向服务器打开该文件的窗口不能就地重命名，只提示无法重命名。
+    app.show_lsp_rename();
+    assert!(!app.lsp_renaming());
+    let hint = (app.jumps.name_hint.as_ref()).map(|hint| hint.text.as_str());
+    assert_eq!(hint, Some(t!("lsp-rename-unavailable")));
 
     // 第一个窗口关闭该文档后，第二个窗口中的文档以其当前文本重新打开。
     winc.app(b).run(winc_editor::Command::Insert("x".into()));
@@ -377,8 +382,9 @@ fn edits_to_files_open_in_another_window_are_refused_even_when_not_attached() {
     app.jump_to(0, 5, 0);
     app.show_lsp_rename();
     wait(&mut winc, |winc| winc.app(a).lsp_renaming());
-    winc.app(a).edit_field(|field| field.insert("renamed"));
-    winc.app(a).submit_lsp_rename();
+    winc.app(a)
+        .run(winc_editor::Command::Insert("renamed".into()));
+    winc.app(a).commit_lsp_rename();
     let failed = |app: &App| {
         (app.jumps.name_hint.as_ref()).is_some_and(|hint| hint.text == t!("lsp-edit-failed"))
     };

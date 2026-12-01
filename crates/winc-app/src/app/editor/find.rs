@@ -624,7 +624,6 @@ impl App {
 
     /// 关闭跳转条以及文件树中的名称输入行。
     pub(in crate::app) fn close_prompt(&mut self) {
-        self.cancel_lsp_rename();
         self.bars.goto_input = None;
         self.panels.name_input = None;
         self.ime.field_preedit.clear();

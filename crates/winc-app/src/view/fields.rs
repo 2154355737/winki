@@ -331,40 +331,10 @@ pub(super) fn draw_bar_field(
     placeholder: &str,
     focused: bool,
 ) -> Option<Rect> {
-    draw_field_in(app, frame, (area, false), field, placeholder, focused)
-}
-
-/// 绘制输入代码的输入框：与 [`draw_bar_field`] 相同，文字使用编辑区的等宽字体和字号，与代码中
-/// 同一段文字的宽度相同；占位文字仍使用界面字体。
-pub(super) fn draw_code_field(
-    app: &App,
-    frame: &mut Frame<'_>,
-    area: Rect,
-    field: &mut TextField,
-    placeholder: &str,
-    focused: bool,
-) -> Option<Rect> {
-    draw_field_in(app, frame, (area, true), field, placeholder, focused)
-}
-
-/// 在 `area` 中绘制输入框；`code` 为真时文字使用编辑区的等宽字体。
-fn draw_field_in(
-    app: &App,
-    frame: &mut Frame<'_>,
-    (area, code): (Rect, bool),
-    field: &mut TextField,
-    placeholder: &str,
-    focused: bool,
-) -> Option<Rect> {
     let p = &*app.palette;
-    let (font, metrics) = match code {
-        true => (Font::mono(app.fonts.code), app.metrics.mono),
-        false => (Font::ui(app.fonts.ui), app.metrics.ui),
-    };
-    let baseline = baseline_in(area, metrics.ascent, metrics.descent);
-    let put = |frame: &mut Frame<'_>, x: f32, text: &str, color: Color| match code {
-        true => frame.text(font, (x, baseline), text, color, area),
-        false => ui_text(frame, app, x, area, text, color, area),
+    let font = Font::ui(app.fonts.ui);
+    let put = |frame: &mut Frame<'_>, x: f32, text: &str, color: Color| {
+        ui_text(frame, app, x, area, text, color, area)
     };
     let preedit = if focused {
         app.ime.field_preedit.as_str()

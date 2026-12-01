@@ -181,6 +181,7 @@ fn item(line: usize, start: usize, last: usize, end: usize, message: &str) -> Di
         message: message.into(),
         source: None,
         code: None,
+        tags: Default::default(),
     }
 }
 
@@ -290,4 +291,61 @@ fn diagnostic_endpoint_index_matches_sequential_shifts() {
             assert_eq!(actual, expected);
         }
     }
+}
+
+/// 返回不经缓存、由当前诊断直接统计的错误和警告所在行。
+fn fresh_problem_lines(doc: &Document) -> ProblemLines {
+    let text = doc.text.rope().unwrap();
+    ProblemLines::collect(text, doc.lsp_diagnostics(0..usize::MAX))
+}
+
+/// 验证缓存的问题行按级别分组、同行取最严重一级、不含信息和提示，并在编辑后与直接统计的
+/// 结果一致。
+#[test]
+fn problem_lines_cache_matches_a_fresh_count_after_edits() {
+    let mut doc = document("a\r\nb\nc\nd\ne\n");
+    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::Incremental)
+        .unwrap();
+    let with = |severity, line| Diagnostic {
+        severity,
+        ..item(line, 0, line, 1, "x")
+    };
+    let items = vec![
+        with(Some(Severity::Warning), 0),
+        with(Some(Severity::Error), 0),
+        with(None, 1),
+        with(Some(Severity::Information), 2),
+        with(Some(Severity::Hint), 3),
+        with(Some(Severity::Information), 4),
+        with(Some(Severity::Warning), 4),
+    ];
+    assert!(doc.set_lsp_diagnostics(doc.revision, items));
+    let lines = doc.lsp_problem_lines().unwrap();
+    assert_eq!(lines.errors, [0]);
+    assert_eq!(lines.warnings, [1, 4]);
+
+    // 行内修改、插入换行、删除跨行内容、拆开和合并 CRLF 之后，缓存与直接统计一致。
+    let edits: [(usize, usize, &str); 5] = [
+        (4, 4, "xy"),
+        (3, 3, "\n\n"),
+        (2, 6, ""),
+        (1, 1, "z"),
+        (1, 2, ""),
+    ];
+    for (from, to, text) in edits {
+        doc.selection = Selection::new(from, to);
+        if text.is_empty() {
+            doc.execute(Command::Backspace { word: false }, 10, 4);
+        } else {
+            doc.execute(Command::Insert(text.into()), 10, 4);
+        }
+        assert_eq!(
+            doc.lsp_problem_lines().unwrap(),
+            &fresh_problem_lines(&doc),
+            "{:?}",
+            doc.text.rope()
+        );
+    }
+    doc.detach_lsp();
+    assert!(doc.lsp_problem_lines().is_none());
 }

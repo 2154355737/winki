@@ -62,6 +62,10 @@ lsp-server-detail = { $path } · { $detail }
 
 lsp-format-failed = 语言服务器无法格式化此文本
 lsp-no-actions = 此位置无可用的代码操作
-lsp-rename-placeholder = 新名称
+lsp-quick-fix = 快速修复
+lsp-actions-refactor = 重构
+lsp-actions-other = 其他
+lsp-rename-hint = { common-key-enter } 重命名 · Esc 取消
+lsp-renaming = 正在重命名…
 lsp-rename-unavailable = 语言服务器无法重命名此位置的符号
 lsp-edit-failed = 无法应用语言服务器返回的修改

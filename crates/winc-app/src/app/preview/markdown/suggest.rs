@@ -32,8 +32,8 @@ pub(crate) enum Hit {
     Heading(u8, String, String),
     /// 写作命令。
     Command(super::slash::Slash),
-    /// 语言服务器候选：下标、名称、说明和协议类别。
-    LanguageServer(usize, String, String, Option<u32>),
+    /// 语言服务器候选。
+    LanguageServer(crate::app::lsp::CompletionRow),
 }
 
 /// 补全的对象：链接地址，或 `/` 之后的命令名。
@@ -328,8 +328,8 @@ impl App {
             return;
         };
         let hit = hit.clone();
-        if let Hit::LanguageServer(index, ..) = hit {
-            self.accept_lsp_completion(index);
+        if let Hit::LanguageServer(row) = hit {
+            self.accept_lsp_completion(row.index);
             return;
         }
         let query = suggest.basis.as_ref().map(|(query, _)| query.clone());

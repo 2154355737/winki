@@ -24,9 +24,21 @@ impl App {
         if self.pointer.mouse != (x, y) {
             self.overlays.tooltip.lsp_dismissed = false;
         }
+        // 诊断卡片中的「快速修复」在指针进出时改变底色。
+        let (old_x, old_y) = self.pointer.mouse;
+        if let Some(fix) = self.hits.lsp_diagnostic_card.and_then(|card| card.fix)
+            && fix.contains(old_x, old_y) != fix.contains(x, y)
+        {
+            self.request_redraw();
+        }
         self.pointer.mouse = (x, y);
         self.update_scrollbar_hover(x, y);
         self.track_pdf_tools(x, y);
+        // 在语言提示卡片中拖动选择文字：悬停的目标不变，卡片保持显示。
+        if self.lsp_tip_drag(x, y) {
+            self.update_cursor_icon();
+            return;
+        }
 
         // 鼠标离开顶栏时解除关闭标签期间锁定的宽度，标签重新排布。
         if y >= TOP_BAR_END && self.tabs.width_lock.take().is_some() {

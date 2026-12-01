@@ -1,10 +1,13 @@
 //! 语言服务器补全的触发、版本校验和本地筛选。
+//!
+//! 选中候选的说明卡片及其延迟获取见 `doc`。
 
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use winc_core::{EditKind, Selection, Transaction};
 use winc_editor::ByteEdit;
+use winc_editor::symbols::SymbolKind;
 use winc_lsp::{
     Completion, CompletionEdit, CompletionItem, CompletionLabelDetails, CompletionTrigger,
     PositionEncoding, Request, TextEdit,
@@ -13,6 +16,8 @@ use winc_lsp::{
 use super::features::{Feature, Lane};
 use super::*;
 use crate::app::preview::markdown::suggest::{Hit, Kind};
+
+mod doc;
 
 /// 连续输入后请求补全的等待时间（毫秒，120）。
 ///
@@ -23,6 +28,12 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 ///
 /// 超长行上的连续标识符不会使查询成本随行长增长。
 const PREFIX_CHARS: usize = 128;
+
+/// 列表行中类型说明保留的字符数（字符，160）。
+///
+/// 列表最宽 420 逻辑像素，小号界面字体一行容纳不到 80 个字符；超出部分绘制时省略，限制长度可以
+/// 约束每帧测量的文字量。
+const ROW_DETAIL_CHARS: usize = 160;
 
 /// 补全列表最多同时保留的匹配项（项，128）。
 ///
@@ -56,6 +67,10 @@ struct List {
     items: Vec<CompletionItem>,
     /// 候选用于筛选的小写名称，与候选按相同顺序保存。
     filters: Vec<String>,
+    /// 列表的序号，每次收到新的候选列表时递增；延迟获取的说明按此核对所属列表。
+    serial: u64,
+    /// 各候选是否已经获取过说明，与候选按相同顺序保存。
+    resolved: Vec<bool>,
 }
 
 /// 把服务器按请求时文本给出的范围换算到接受候选时文本所需的快照。
@@ -114,6 +129,40 @@ pub(super) struct CompletionState {
     due: Option<(Instant, CompletionTrigger)>,
     /// 仍可应用的候选和原始快照。
     list: Option<List>,
+    /// 最近一个候选列表的序号。
+    serial: u64,
+    /// 选中候选的说明卡片。
+    doc: doc::DocState,
+}
+
+/// 补全列表中一行语言服务器候选的显示内容。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CompletionRow {
+    /// 候选在完整列表中的下标。
+    pub(crate) index: usize,
+    /// 候选名称。
+    pub(crate) label: String,
+    /// 紧随名称显示的补充（`labelDetails.detail`），例如参数列表；没有时为空。
+    pub(crate) suffix: String,
+    /// 靠右显示的简短类型（`labelDetails.description`，没有时为 `detail` 中的返回类型）；没有时
+    /// 为空。完整的签名只在说明卡片中显示。
+    pub(crate) detail: String,
+    /// 协议中的候选类别。
+    pub(crate) kind: Option<u32>,
+}
+
+impl CompletionRow {
+    /// 创建候选 `item`（完整列表中的第 `index` 项）在列表中的一行。
+    fn new(index: usize, item: &CompletionItem) -> Self {
+        let (suffix, detail) = row_texts(item.label_details.as_ref(), item.detail.as_deref());
+        Self {
+            index,
+            label: item.label.clone(),
+            suffix,
+            detail,
+            kind: item.kind,
+        }
+    }
 }
 
 impl App {
@@ -210,6 +259,7 @@ impl App {
         self.lsp.completion.list = None;
         self.lsp.completion.due = None;
         self.cancel_lsp(Lane::Completion);
+        self.clear_completion_doc();
         let suggest = &mut self.preview.markdown.suggest;
         if matches!(suggest.at, Some((_, _, Kind::LanguageServer))) {
             suggest.at = None;
@@ -307,13 +357,17 @@ impl App {
                     .to_lowercase()
             })
             .collect();
+        self.clear_completion_doc();
+        self.lsp.completion.serial += 1;
         self.lsp.completion.list = Some(List {
             cursor,
             text,
             encoding,
             incomplete: completion.incomplete,
+            resolved: vec![false; completion.items.len()],
             items: completion.items,
             filters,
+            serial: self.lsp.completion.serial,
         });
         self.show_completion_rows(cursor);
     }
@@ -337,14 +391,7 @@ impl App {
             .enumerate()
             .filter(|(_, (_, filter))| filter.starts_with(&query))
             .take(MATCHES)
-            .map(|(i, (item, _))| {
-                Hit::LanguageServer(
-                    i,
-                    item.label.clone(),
-                    completion_detail(item.label_details.as_ref(), item.detail.as_deref()),
-                    item.kind,
-                )
-            })
+            .map(|(i, (item, _))| Hit::LanguageServer(CompletionRow::new(i, item)))
             .collect();
         let suggest = &mut self.preview.markdown.suggest;
         suggest.at = Some((cursor.doc, cursor.start, Kind::LanguageServer));
@@ -592,25 +639,99 @@ fn order(item: &CompletionItem) -> &str {
     item.sort_text.as_deref().unwrap_or(&item.label)
 }
 
-/// 组合候选标签的附加说明与次要说明，去掉首尾空白并避免重复。
-fn completion_detail(
+/// 返回列表行中紧随名称的补充和靠右的简短类型，均折叠为一行。
+///
+/// 补充取 `labelDetails.detail`，协议规定其为紧随名称的简短补充（通常是参数）。类型取
+/// `labelDetails.description`；没有时取 `detail` 中的返回类型（见 [`short_type`]），完整的签名只在
+/// 说明卡片中显示。类型与补充相同时不重复显示。
+fn row_texts(
     label_details: Option<&CompletionLabelDetails>,
     detail: Option<&str>,
-) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    let candidates = [
-        label_details.and_then(|details| details.detail.as_deref()),
-        label_details.and_then(|details| details.description.as_deref()),
-        detail,
-    ];
-    for text in candidates {
-        if let Some(piece) = text.map(str::trim).filter(|piece| !piece.is_empty())
-            && !parts.contains(&piece)
-        {
-            parts.push(piece);
+) -> (String, String) {
+    let suffix = label_details
+        .and_then(|details| details.detail.as_deref())
+        .map(|text| capped(collapse(text)))
+        .unwrap_or_default();
+    let description = label_details
+        .and_then(|details| details.description.as_deref())
+        .filter(|text| !text.trim().is_empty())
+        .map(collapse);
+    let right = description
+        .or_else(|| detail.map(|text| short_type(&collapse(text)).to_owned()))
+        .map(capped)
+        .filter(|text| *text != suffix.trim())
+        .unwrap_or_default();
+    (suffix, right)
+}
+
+/// 返回签名 `signature`（已折叠为一行）中的返回类型；不是签名时原样返回。
+///
+/// 括号外第一个 `->` 或 `=>` 之后为返回类型；没有箭头时取括号外最后一对圆括号之后的部分，去掉开头的
+/// `:`（如 `(method) f(a: string): number`、`func(a int) string`）。没有返回类型的签名返回空串。
+/// 尖括号计入嵌套，`Option<(i32, i32)>` 这类类型中的圆括号不视为参数列表。
+fn short_type(signature: &str) -> &str {
+    let mut depth = 0usize;
+    let mut after_params = None;
+    let mut previous = ' ';
+    for (at, c) in signature.char_indices() {
+        match c {
+            '>' if depth == 0 && matches!(previous, '-' | '=') => {
+                return signature[at + 1..].trim();
+            }
+            // 括号内的箭头属于参数或类型参数，不改变嵌套层数。
+            '>' if matches!(previous, '-' | '=') => {}
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => {
+                depth = depth.saturating_sub(1);
+                if c == ')' && depth == 0 {
+                    after_params = Some(at + 1);
+                }
+            }
+            _ => {}
         }
+        previous = c;
     }
-    parts.join(" ")
+    match after_params {
+        Some(at) => {
+            let rest = signature[at..].trim_start();
+            rest.strip_prefix(':').unwrap_or(rest).trim()
+        }
+        None => signature,
+    }
+}
+
+/// 把连续的空白（包括换行）折叠为一个空格，去掉首尾空白。
+fn collapse(text: &str) -> String {
+    let mut out = String::new();
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+/// 最多保留 `text` 的前 [`ROW_DETAIL_CHARS`] 个字符。
+fn capped(mut text: String) -> String {
+    if let Some((end, _)) = text.char_indices().nth(ROW_DETAIL_CHARS) {
+        text.truncate(end);
+    }
+    text
+}
+
+/// 把协议中的候选类别归入大纲使用的符号种类，列表与大纲中同类名字的图标相同。
+///
+/// 依据协议的 `CompletionItemKind`：方法为方法，函数和构造函数为函数，模块为模块，类、接口、
+/// 枚举、结构体和类型参数为类型，其余（字段、变量、常量、关键字等）为变量。
+pub(crate) fn symbol_kind(kind: Option<u32>) -> SymbolKind {
+    match kind {
+        Some(2) => SymbolKind::Method,
+        Some(3 | 4) => SymbolKind::Function,
+        Some(9) => SymbolKind::Module,
+        Some(7 | 8 | 13 | 22 | 25) => SymbolKind::Type,
+        _ => SymbolKind::Variable,
+    }
 }
 
 #[cfg(test)]
@@ -618,23 +739,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn completion_detail_formats_label_details_for_secondary_column() {
+    fn row_texts_split_the_suffix_from_the_right_aligned_type() {
         let trait_detail = CompletionLabelDetails {
             detail: Some(" (as TryInto)".to_owned()),
             description: None,
         };
-        assert_eq!(completion_detail(Some(&trait_detail), None), "(as TryInto)");
+        let texts = row_texts(Some(&trait_detail), Some("fn(self) -> Result<T, E>"));
+        assert_eq!(
+            texts,
+            ("(as TryInto)".to_owned(), "Result<T, E>".to_owned())
+        );
 
         let import_detail = CompletionLabelDetails {
             detail: Some("(use std::any::Any)".to_owned()),
             description: Some("fn(&self) -> TypeId".to_owned()),
         };
-        assert_eq!(
-            completion_detail(Some(&import_detail), Some("fn(&self) -> TypeId")),
-            "(use std::any::Any) fn(&self) -> TypeId"
-        );
+        let texts = row_texts(Some(&import_detail), Some("unused"));
+        assert_eq!(texts.1, "fn(&self) -> TypeId");
 
-        assert_eq!(completion_detail(None, Some("fn() -> u32")), "fn() -> u32");
+        // 多行的签名折叠为一行后只取返回类型，过长时截断。
+        let texts = row_texts(None, Some("fn f(\n    a: u32,\n) -> u32"));
+        assert_eq!(texts, (String::new(), "u32".to_owned()));
+        let long = "x".repeat(ROW_DETAIL_CHARS * 2);
+        assert_eq!(row_texts(None, Some(&long)).1.len(), ROW_DETAIL_CHARS);
+        assert_eq!(row_texts(None, None), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn short_type_keeps_only_the_return_type_of_a_signature() {
+        let cases = [
+            ("fn mainland(route: &Route) -> Option<Port>", "Option<Port>"),
+            ("fn(&self) -> Option<(i32, i32)>", "Option<(i32, i32)>"),
+            ("fn spawn<F: Fn() -> u8>(f: F) -> Handle", "Handle"),
+            ("(method) Port.dock(at: number): boolean", "boolean"),
+            ("(a: string) => number", "number"),
+            ("func(a int) string", "string"),
+            ("def f(a) -> int", "int"),
+            ("fn main()", ""),
+            ("Option<(i32, i32)>", "Option<(i32, i32)>"),
+            ("Box<dyn Fn() -> u8>", "Box<dyn Fn() -> u8>"),
+            ("i32", "i32"),
+        ];
+        for (signature, expected) in cases {
+            assert_eq!(short_type(signature), expected, "{signature}");
+        }
+    }
+
+    #[test]
+    fn completion_kinds_use_the_outline_symbol_kinds() {
+        assert_eq!(symbol_kind(Some(2)), SymbolKind::Method);
+        assert_eq!(symbol_kind(Some(3)), SymbolKind::Function);
+        assert_eq!(symbol_kind(Some(4)), SymbolKind::Function);
+        assert_eq!(symbol_kind(Some(9)), SymbolKind::Module);
+        for kind in [7, 8, 13, 22, 25] {
+            assert_eq!(symbol_kind(Some(kind)), SymbolKind::Type);
+        }
+        assert_eq!(symbol_kind(Some(6)), SymbolKind::Variable);
+        assert_eq!(symbol_kind(None), SymbolKind::Variable);
     }
 
     #[test]

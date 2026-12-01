@@ -234,7 +234,7 @@ fn link_paths_are_suggested_while_typing() {
                 Hit::File(path, _) | Hit::Entry(path, ..) => path.clone(),
                 Hit::Heading(_, _, slug) => format!("#{slug}"),
                 Hit::Command(command) => format!("/{}", command.label()),
-                Hit::LanguageServer(_, label, ..) => label.clone(),
+                Hit::LanguageServer(row) => row.label.clone(),
             })
             .collect()
     };

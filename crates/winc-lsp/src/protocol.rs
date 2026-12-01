@@ -22,6 +22,17 @@ pub struct Diagnostic {
     pub source: Option<String>,
     /// 诊断编号的显示文本。
     pub code: Option<String>,
+    /// 服务器附加的标记。
+    pub tags: DiagnosticTags,
+}
+
+/// 诊断的附加标记，对应协议的 `DiagnosticTag`。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DiagnosticTags {
+    /// 范围内的代码未被使用（协议值 1）。
+    pub unnecessary: bool,
+    /// 范围内的代码已弃用（协议值 2）。
+    pub deprecated: bool,
 }
 
 /// 同一文档的一次诊断发布。
@@ -190,6 +201,13 @@ pub struct CompletionItem {
     pub(crate) original: Option<OriginalItem>,
 }
 
+impl CompletionItem {
+    /// 是否保留了候选原文，可以向声明支持的服务器获取详情。
+    pub fn resolvable(&self) -> bool {
+        self.original.is_some()
+    }
+}
+
 /// 可供再次发送的补全候选原文。来自同一响应的候选共用缓冲区。
 #[derive(Clone)]
 pub(crate) struct OriginalItem {
@@ -335,8 +353,21 @@ pub(crate) fn diagnostics(value: Value<'_>) -> Option<Diagnostics> {
     })
 }
 
-/// 解码一条诊断。将整数编号转为可显示的文字，未识别的级别视为未指定。
+/// 解码一条诊断。将整数编号转为可显示的文字，未识别的级别视为未指定，未识别的标记忽略。
 fn diagnostic(value: Value<'_>) -> Option<Diagnostic> {
+    let mut tags = DiagnosticTags::default();
+    for tag in value
+        .field("tags")
+        .and_then(Value::array)
+        .into_iter()
+        .flatten()
+    {
+        match tag.number::<u32>() {
+            Some(1) => tags.unnecessary = true,
+            Some(2) => tags.deprecated = true,
+            _ => {}
+        }
+    }
     let severity = match value.field("severity").and_then(Value::number::<u32>) {
         Some(1) => Some(Severity::Error),
         Some(2) => Some(Severity::Warning),
@@ -353,6 +384,7 @@ fn diagnostic(value: Value<'_>) -> Option<Diagnostic> {
             code.text()
                 .or_else(|| code.number::<i32>().map(|n| n.to_string()))
         }),
+        tags,
     })
 }
 
@@ -615,6 +647,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn diagnostic_decodes_tags_source_and_numeric_code() {
+        let raw = concat!(
+            r#"{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":9}},"#,
+            r#""severity":4,"message":"unused import","source":"rustc","code":425,"#,
+            r#""tags":[2,1,7]}"#,
+        );
+        let item = diagnostic(Value(raw)).unwrap();
+        assert_eq!(item.severity, Some(Severity::Hint));
+        assert_eq!(item.source.as_deref(), Some("rustc"));
+        assert_eq!(item.code.as_deref(), Some("425"));
+        assert_eq!(
+            item.tags,
+            DiagnosticTags {
+                unnecessary: true,
+                deprecated: true,
+            }
+        );
+        let raw = r#"{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"message":"m","code":"E0425"}"#;
+        let item = diagnostic(Value(raw)).unwrap();
+        assert_eq!(item.code.as_deref(), Some("E0425"));
+        assert_eq!(item.tags, DiagnosticTags::default());
+    }
+
+    #[test]
     fn completion_item_decodes_label_details_without_mutating_label_or_edit() {
         let raw = concat!(
             r#"{"label":"try_into","#,
@@ -632,5 +688,27 @@ mod tests {
                 description: Some("fn(self) -> Result<T, Self::Error>".to_owned()),
             })
         );
+    }
+
+    /// 补全候选的说明可以是 Markdown 内容或纯文本字符串，与次要说明分别保留。
+    #[test]
+    fn completion_item_keeps_detail_and_both_documentation_forms() {
+        let raw = concat!(
+            r#"{"label":"push","detail":"fn push(&mut self, value: T)","#,
+            r#""documentation":{"kind":"markdown","value":"Appends an **element**."}}"#,
+        );
+        let item = completion_item(Value(raw), None).unwrap();
+        assert_eq!(item.detail.as_deref(), Some("fn push(&mut self, value: T)"));
+        let doc = item.documentation.unwrap();
+        assert_eq!(doc.kind, MarkupKind::Markdown);
+        assert_eq!(doc.value, "Appends an **element**.");
+
+        let raw = r#"{"label":"len","documentation":"Returns the length."}"#;
+        let doc = completion_item(Value(raw), None)
+            .unwrap()
+            .documentation
+            .unwrap();
+        assert_eq!(doc.kind, MarkupKind::PlainText);
+        assert_eq!(doc.value, "Returns the length.");
     }
 }

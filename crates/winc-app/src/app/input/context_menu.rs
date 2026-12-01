@@ -20,6 +20,7 @@ use crate::icons;
 use crate::keymap::{self, Action, Context, Stroke};
 use crate::layout::hit;
 
+mod checks;
 mod labels;
 mod menu_icon;
 mod menus;
@@ -205,6 +206,8 @@ pub enum MenuCommand {
     LspCodeActions,
     /// 执行服务器返回的一项代码操作。
     LspApplyAction(usize),
+    /// 代码操作菜单中一组的标题，参数为该组第一项的下标。
+    LspActionGroup(usize),
     /// 为符号输入新名称。
     LspRename,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
@@ -708,7 +711,8 @@ impl MenuCommand {
             MenuCommand::LspProblem(_)
             | MenuCommand::LspProblemFile(_)
             | MenuCommand::LspProblemsHidden
-            | MenuCommand::LspApplyAction(_) => "",
+            | MenuCommand::LspApplyAction(_)
+            | MenuCommand::LspActionGroup(_) => "",
             MenuCommand::LspCodeActions => t!("cmd-lsp-code-actions"),
             MenuCommand::LspRename => t!("cmd-lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),

@@ -51,6 +51,7 @@ pub(crate) use parked::Parked;
 pub(crate) mod large;
 mod preview;
 pub(crate) mod progress;
+mod provisional;
 #[cfg(test)]
 mod tests;
 
@@ -1383,6 +1384,7 @@ impl Document {
         if self.readonly || self.locked || self.all_locked {
             return;
         }
+        let transaction = self.leave_provisional_for(transaction);
 
         // 只有一处改动时记下字节范围，按改动前的文本换算。
         let bytes = match (&transaction.changes[..], self.text.rope()) {

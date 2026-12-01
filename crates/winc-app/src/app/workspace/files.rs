@@ -920,8 +920,11 @@ impl App {
             let Some(doc) = self.editor.document(id) else {
                 continue;
             };
-            let candidate =
-                doc.is_dirty() && doc.title.is_none() && doc.unwritable_reason().is_none();
+            // 处于临时编辑中（就地重命名）的内容在结束时撤回，不写入文件。
+            let candidate = doc.is_dirty()
+                && doc.title.is_none()
+                && doc.unwritable_reason().is_none()
+                && !doc.in_provisional();
             // 文件已从磁盘上删除：不自动写回，改为提示一次重新创建的方法；文件恢复后被再次删除时
             // 重新提示。
             if candidate && doc.deleted_on_disk() {
@@ -971,6 +974,13 @@ impl App {
         quiet: bool,
         background: bool,
     ) -> bool {
+        // 就地重命名尚未结束：文本中是临时修改，结束时撤回或由服务器的编辑替换。
+        if self.editor.document(id).is_some_and(|d| d.in_provisional()) {
+            if !quiet {
+                self.flash(t!("lsp-renaming"));
+            }
+            return false;
+        }
         // 后台还在存上一次：需要在后台再存的，等这次存完再存一次；需要马上存的，先等这次保存完成，
         // 两次写入不会先后颠倒。
         if self.saving(id) {

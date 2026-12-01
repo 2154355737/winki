@@ -3,6 +3,7 @@
 //! 服务器进程由各窗口共用，见 `hub`。
 
 mod actions;
+pub(crate) mod card;
 mod commands;
 mod completion;
 mod edits;
@@ -16,6 +17,7 @@ mod semantic;
 mod settings;
 mod signature;
 mod symbols;
+pub(crate) mod tip;
 mod workspace;
 
 use std::cell::RefCell;
@@ -29,8 +31,10 @@ use winc_i18n::t;
 use winc_lsp::{Capabilities, Client, Diagnostics, ProgressToken, ProgressValue};
 
 use super::{App, UserEvent};
+pub(crate) use completion::{CompletionRow, symbol_kind};
 pub(crate) use hub::Hub;
 use hub::{Delivery, Owner, Server};
+pub(crate) use rename::RenameMarks;
 
 /// 工作区内的一种服务器命令。共享可执行文件的语言可以使用同一个进程。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -117,22 +121,28 @@ pub(crate) struct Manager {
     checks: settings::ServerChecks,
     /// 鼠标或光标处的语言说明。
     hover: hover::HoverState,
-    /// 悬停说明与签名帮助共用的卡片排版缓存。
+    /// 悬停说明、签名帮助与诊断卡片共用的说明排版缓存。
     tip: std::cell::RefCell<hover::TipLayout>,
+    /// 语言提示卡片的滚动位置与选区。
+    tips: tip::TipView,
     /// 当前调用的签名帮助。
     signature: signature::SignatureState,
     /// 语言服务器的补全查询及候选。
     completion: completion::CompletionState,
     /// 光标处可执行的代码操作。
     actions: actions::Actions,
-    /// 正在编辑的新名称。
-    rename: Option<rename::RenameInput>,
+    /// 诊断卡片的缓存及其位置上的代码操作。
+    card: card::CardState,
+    /// 正在就地重命名的符号。
+    rename: Option<rename::Renaming>,
     /// 语义标记的查询和文档缓存。
     semantic: semantic::Semantic,
     /// 供符号列表、大纲与粘滞滚动共用的缓存。
     symbols: symbols::Symbols,
     /// 用户从状态栏要求显示启用提示的服务器，提示不受本项目不再询问的限制。
     requested: Option<ServerKey>,
+    /// 正在后台读取预览行的定义或引用列表。
+    previews: Option<navigation::PlacePreviews>,
 }
 
 impl Manager {
@@ -473,8 +483,10 @@ impl App {
             }
             return;
         }
+        // 临时编辑（就地重命名）的修改不发给服务器，结束时连同撤回一并发送。
         if let Some(sent) = session.documents.get_mut(&id)
             && doc.revision != sent.revision
+            && !doc.in_provisional()
         {
             send_changes(client, doc, sent);
         } else if !doc.lsp_attached() && !self.lsp.elsewhere.contains(&id) {
@@ -538,6 +550,7 @@ impl App {
                     && doc.lsp_attached()
                 {
                     if doc.revision != sent.revision
+                        && !doc.in_provisional()
                         && let Some(client) = hub.get(&key).and_then(|s| s.client.as_ref())
                     {
                         send_changes(client, doc, sent);

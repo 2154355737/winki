@@ -40,6 +40,10 @@ impl App {
     /// 左键按在关闭按钮上、或中键按在标签上之后，松开时鼠标仍在同一个标签上才关闭该标签；
     /// 左键按在窗口按钮上之后，松开时鼠标仍在同一个按钮上才执行该按钮。
     pub(in crate::app) fn on_mouse_up(&mut self, button: MouseButton) {
+        if button == MouseButton::Left && self.lsp_tip_mouse_up() {
+            self.update_cursor_icon();
+            return;
+        }
         // 「未提交的更改」中按下时交给了某一段：松开也交给它。
         if self.combined_mouse_up(button) {
             return;
@@ -140,9 +144,19 @@ impl App {
     ///
     /// 触控板的手势阶段 `phase` 用于区分两次手势：调整字号与滚动的方向都在手势开始时确定。
     pub(in crate::app) fn on_wheel_event(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
-        self.dismiss_lsp_tooltip();
         let fresh = self.note_wheel_gesture(delta, phase);
         let (x, y) = self.pointer.mouse;
+        // 可以滚动的语言提示卡片在鼠标下：滚动卡片，卡片保持显示。触控板的手势只在开始于卡片上时
+        // 滚动卡片：开始于别处的手势（含惯性滚动）途中，卡片可能出现在指针下。
+        let pixels = matches!(delta, MouseScrollDelta::PixelDelta(_));
+        let over_tip = !self.covered_by_overlay(x, y) && self.lsp_tip_scrolls_at(x, y);
+        if fresh {
+            self.scroll.wheel.on_tip = over_tip;
+        }
+        if over_tip && (!pixels || self.scroll.wheel.on_tip) && self.lsp_tip_wheel(delta) {
+            return;
+        }
+        self.dismiss_lsp_tooltip();
         // 在文件中查找的对话框（或底部面板的「搜索」）在鼠标下、上面没有盖着别的东西时才交给它：
         // 设置、对话框、提示框、菜单和命令面板都在它上面。
         let search =

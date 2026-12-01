@@ -1444,6 +1444,7 @@ impl App {
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();
         self.cancel_markdown_block_drag();
+        self.end_lsp_tip_drag();
         self.pointer.drag = Drag::None;
         self.pointer.close_pressed = None;
         self.pointer.control_pressed = None;

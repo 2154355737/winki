@@ -1187,6 +1187,65 @@ fn places_popup_scrolls_by_whole_rows() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 返回当前提示气泡所挂的字符偏移。
+fn hint_anchor(app: &App) -> usize {
+    app.jumps.name_hint.as_ref().unwrap().anchor
+}
+
+/// 核对挂在 `anchor` 处的提示气泡：小三角高 6，尖端离名字所在行 2，横坐标在名字开头右侧 6；
+/// 卡片左边在名字开头左侧 20；小三角两侧的细边框与卡片的细边框颜色相同，没有另画的阴影。
+fn bubble_is_unchanged(app: &App, anchor: usize) {
+    let (card, (tip_x, tip_y)) = app.hits.name_hint.unwrap();
+    let (name_x, top) = app.anchor_point(anchor).unwrap();
+    let line_h = app.fonts.line_height;
+    let (edge, dir) = if card.bottom() <= top {
+        assert_eq!(tip_y, top - 2.0);
+        (card.bottom(), 1.0)
+    } else {
+        assert_eq!(tip_y, top + line_h + 2.0);
+        (card.y, -1.0)
+    };
+    assert_eq!((tip_y - edge) * dir, 6.0);
+    assert_eq!(tip_x, (name_x + 6.0).round());
+    assert_eq!(card.x, (name_x - 20.0).round());
+
+    // 小三角半高处从左向右：第一段与底色不同的像素中最深（深色配色为最浅）的一个是细边框。
+    let px = 1.0 / SCALE;
+    let y = edge + dir * 3.0;
+    let base = pixel(app, (tip_x - 10.0, y));
+    let lum = |c: u32| ((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff);
+    let side = (0..(10.0 * SCALE) as usize)
+        .map(|i| pixel(app, (tip_x - 10.0 + i as f32 * px, y)))
+        .skip_while(|&c| c == base)
+        .take_while(|&c| c != pixel(app, (tip_x, edge + dir * 0.5)))
+        .reduce(|a, b| match app.palette.dark == (lum(b) > lum(a)) {
+            true => b,
+            false => a,
+        })
+        .unwrap();
+    let ring = pixel(app, (card.x + card.w / 2.0, edge + dir * 0.25));
+    let channels = |c: u32| [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff];
+    let diff = (channels(ring).into_iter().zip(channels(side))).map(|(a, b)| a.abs_diff(b));
+    assert!(diff.max().unwrap() <= 2, "{ring:06x} {side:06x}");
+}
+
+/// 截取「未找到其他用法」的提示气泡，浅色与深色各一张（`name-hint-light`、`name-hint-dark`）。
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_name_hint() {
+    for dark in [false, true] {
+        let dir = navigation_folder("name-hint-shot");
+        let mut app = app_with(&dir, dark);
+        app.open_path(&dir.join("main.py"));
+        caret_on(&mut app, "run", 0);
+        app.go_to_definition();
+        let tag = if dark { "dark" } else { "light" };
+        shoot(&mut app, &format!("name-hint-{tag}"));
+        bubble_is_unchanged(&app, hint_anchor(&app));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn hints_hang_on_the_name_and_go_away() {
     let dir = navigation_folder("name-hint");
@@ -1206,6 +1265,7 @@ fn hints_hang_on_the_name_and_go_away() {
     );
     assert_eq!(app.status.message, None);
     paint(&mut app);
+    bubble_is_unchanged(&app, hint_anchor(&app));
 
     // 点击、滚动时消失（测试中没有动画，直接清除）。
     app.on_mouse_down(MouseButton::Left);

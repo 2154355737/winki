@@ -506,7 +506,10 @@ impl App {
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
-            UserEvent::Definitions => self.poll_definitions(),
+            UserEvent::Definitions => {
+                self.poll_definitions();
+                self.poll_lsp_places();
+            }
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::LspTask(task) => self.lsp_task(*task),
             UserEvent::FilesChanged => self.files_changed(),
@@ -710,6 +713,7 @@ impl App {
     pub(crate) fn tick(&mut self) -> Option<Instant> {
         let now = Instant::now();
         self.track_navigation();
+        self.check_lsp_rename();
 
         if self.status.until.is_some_and(|t| now >= t) {
             self.status.message = None;

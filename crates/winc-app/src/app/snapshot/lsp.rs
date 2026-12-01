@@ -10,7 +10,10 @@ use crate::app::lsp::ServerKey;
 
 use super::*;
 
+mod cards;
+mod diagnostics;
 mod interactive;
+mod rename;
 mod settings;
 mod windows;
 
@@ -21,6 +24,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 固定应答初始化、打开文档和关闭请求的测试服务器。
 ///
+/// 代码操作依次为来源、重构（不可用）和快速修复三类，菜单按类别分组后快速修复在前。
 /// 在退出前将收到的消息逐条记录，供测试核对同步顺序。第三个参数为 `every` 时为每个打开的文档
 /// 发布诊断，否则只为第一个参数的 URI 发布。
 const SERVER: &str = r#"#!/bin/sh
@@ -32,7 +36,7 @@ send() {
     printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
 }
 diagnose() {
-    send "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"$1\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}},\"severity\":1,\"message\":\"Unexpected token\"},{\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":9}},\"severity\":2,\"message\":\"Unused value\"}]}}"
+    send "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"$1\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":6}},\"severity\":1,\"message\":\"Unexpected token\",\"source\":\"fake\",\"code\":\"E0001\"},{\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":9}},\"severity\":2,\"message\":\"Unused value\"}]}}"
 }
 reply() {
     id=${body#*'"id":'}
@@ -52,7 +56,7 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             sync='"textDocumentSync":{"openClose":true,"change":2,"save":{"includeText":true}}'
             edits='"documentFormattingProvider":true,"documentRangeFormattingProvider":true,"renameProvider":{"prepareProvider":true}'
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
-            cards='"hoverProvider":true,"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]}'
+            cards='"hoverProvider":true,"documentHighlightProvider":true,"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]}'
             symbols='"documentSymbolProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":["parameter","function"],"tokenModifiers":[]},"full":{"delta":true},"range":true}'
             send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards,$symbols}}}"
             ;;
@@ -74,8 +78,13 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
         *'"method":"textDocument/definition"'*|*'"method":"textDocument/references"'*)
             target="{\"uri\":\"$uri\",\"range\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":7}}}"
             second="{\"uri\":\"$uri\",\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":11}}}"
-            case "$uri" in
+            whole='{"start":{"line":0,"character":0},"end":{"line":3,"character":0}}'
+            other="{\"uri\":\"${uri%/*}/a.txt\",\"range\":{\"start\":{\"line\":1,\"character\":4},\"end\":{\"line\":1,\"character\":11}}}"
+            case "$uri:$body" in
                 *lsp-empty-nav*) reply '[]' ;;
+                *lsp-whole-nav*) reply "[{\"targetUri\":\"$uri\",\"targetRange\":$whole,\"targetSelectionRange\":$whole}]" ;;
+                *lsp-self-nav*'"textDocument/definition"'*) reply "[$target]" ;;
+                *lsp-self-nav*) reply "[$other,$second]" ;;
                 *) reply "[$target,$target,$second]" ;;
             esac
             ;;
@@ -83,10 +92,16 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             reply '{"contents":{"kind":"markdown","value":"```rust\nfn main()\n```\n\n---\n\n**Application entry point** for `main`."}}'
             ;;
         *'"method":"textDocument/completion"'*)
-            reply '{"isIncomplete":false,"items":[{"label":"mainland","kind":3,"detail":"fn()","textEdit":{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"mainland"}},{"label":"main_other","kind":6}]}'
+            reply '{"isIncomplete":false,"items":[{"label":"mainland","kind":3,"detail":"fn mainland(route: &Route) -> Option<Port>","textEdit":{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"mainland"}},{"label":"main_other","kind":6,"labelDetails":{"description":"Option<String>"}}]}'
             ;;
         *'"method":"completionItem/resolve"'*)
-            reply '{"label":"mainland","additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"// imported\n"}]}'
+            reply '{"label":"mainland","documentation":{"kind":"markdown","value":"Finds the **mainland** port on `route`.\n\nReturns `None` when the route stays offshore."},"additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"// imported\n"}]}'
+            ;;
+        *'"method":"textDocument/documentHighlight"'*)
+            highlight() {
+                printf '{"range":{"start":{"line":%s,"character":%s},"end":{"line":%s,"character":%s}},"kind":%s}' "$1" "$2" "$1" "$3" "$4"
+            }
+            reply "[$(highlight 0 3 7 3),$(highlight 2 4 8 2),$(highlight 3 16 20 2)]"
             ;;
         *'"method":"textDocument/signatureHelp"'*)
             reply '{"signatures":[{"label":"main(value: i32, name: &str)","parameters":[{"label":[5,15],"documentation":"Value to display"},{"label":"name: &str"}]}],"activeParameter":0}'
@@ -103,7 +118,10 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             reply "{\"changes\":{\"$uri\":$edit,\"$other\":$edit}}"
             ;;
         *'"method":"textDocument/codeAction"'*)
-            reply '[{"title":"Organize declarations","command":{"command":"sample.fix","title":"Organize declarations"}},{"title":"Replace name with a preferred form","isPreferred":true,"data":1}]'
+            organize='{"title":"Organize declarations","kind":"source.organizeImports","command":{"command":"sample.fix","title":"Organize declarations"}}'
+            extract='{"title":"Extract into function","kind":"refactor.extract","disabled":{"reason":"Select a complete expression"}}'
+            replace='{"title":"Replace name with a preferred form","kind":"quickfix","isPreferred":true,"data":1}'
+            reply "[$organize,$extract,$replace]"
             ;;
         *'"method":"codeAction/resolve"'*)
             reply '{"title":"Replace name with a preferred form","command":{"command":"sample.fix","title":"Replace name with a preferred form"}}'
@@ -164,6 +182,12 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     (app, dir, key, trace)
 }
 
+/// 换用浅色（`dark` 为假）或深色的第一套配色，供同一场景分别截取浅色与深色。
+fn use_theme(app: &mut App, dark: bool) {
+    app.palette = Arc::clone(&app.themes.list(dark)[0].palette);
+    paint(app);
+}
+
 /// 轮询应用接收的协议事件，直到断言条件满足。
 fn wait_for(app: &mut App, mut done: impl FnMut(&App) -> bool) {
     let until = Instant::now() + TIMEOUT;
@@ -189,9 +213,9 @@ fn methods(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的说明。
+/// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的诊断卡片。
 ///
-/// 说明与跳转到诊断时使用同一种气泡，不遮挡诊断所在的一行。
+/// 卡片与跳转到诊断时使用同一种气泡，不遮挡诊断所在的一行。
 fn hover_diagnostic(app: &mut App) {
     paint(app);
     let rect = app.hits.lsp_diagnostics.first().unwrap().rect;
@@ -200,9 +224,10 @@ fn hover_diagnostic(app: &mut App) {
     let Hover::LspDiagnostic(index) = app.pointer.hover else {
         panic!("{:?}", app.pointer.hover);
     };
-    let tip = app.lsp_diagnostic_tip(index).unwrap();
-    assert_eq!(tip.message, "Unexpected token");
-    assert_eq!(tip.severity, Some(winc_lsp::Severity::Error));
+    let card = app.lsp_pointer_card(index).unwrap();
+    assert_eq!(card.entries[0].message, "Unexpected token");
+    assert_eq!(card.entries[0].severity, Some(winc_lsp::Severity::Error));
+    drop(card);
     app.overlays.tooltip.since = Some(Instant::now() - Duration::from_secs(1));
     paint(app);
     let card = app.hits.lsp_card.unwrap();
@@ -233,9 +258,9 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
 
     assert!(app.run_action(crate::keymap::Action::LspNextProblem));
     assert_eq!(app.editor.active().unwrap().selection.head, 3);
-    let hint = app.jumps.name_hint.as_ref().unwrap();
-    assert_eq!(hint.text, "Unexpected token");
-    assert_eq!(hint.severity, Some(winc_lsp::Severity::Error));
+    let card = app.jumps.name_hint.as_ref().unwrap().card.as_ref().unwrap();
+    assert_eq!(card.entries[0].message, "Unexpected token");
+    assert_eq!(card.entries[0].severity, Some(winc_lsp::Severity::Error));
 
     app.run_lsp_command(MenuCommand::LspProblems, id);
     assert_eq!(
@@ -326,6 +351,7 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
         message: character.to_string(),
         source: None,
         code: None,
+        tags: Default::default(),
     })
     .collect();
     assert!(doc.set_lsp_diagnostics(doc.revision, diagnostics.clone()));
@@ -373,6 +399,7 @@ fn lsp_problem_menu_is_capped() {
             message: i.to_string(),
             source: None,
             code: None,
+            tags: Default::default(),
         })
         .collect();
     let doc = app.editor.active_mut().unwrap();
@@ -847,6 +874,7 @@ fn lsp_problem_keys_do_not_move_the_caret_from_the_git_panel() {
         message: "error".into(),
         source: None,
         code: None,
+        tags: Default::default(),
     };
     assert!(doc.set_lsp_diagnostics(doc.revision, vec![diagnostic]));
     app.config.lsp_enabled = Some(true);

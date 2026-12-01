@@ -15,6 +15,8 @@ pub struct InteractiveOptions {
     pub rename: bool,
     /// 是否可以先验证重命名位置。
     pub prepare_rename: bool,
+    /// 是否支持查找文档内同一符号的其他出现。
+    pub highlights: bool,
     /// 是否支持代码操作。
     pub code_actions: bool,
     /// 是否可以延迟获取代码操作内容。
@@ -106,10 +108,12 @@ pub struct ServerCommand {
 }
 
 /// 可作为一次操作应用的修复或重构。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeAction {
     /// 菜单中显示的标题。
     pub title: String,
+    /// 协议的操作类别，例如 `quickfix`、`refactor.extract`；服务器未给出时为 `None`。
+    pub kind: Option<String>,
     /// 是否应优先列出。
     pub preferred: bool,
     /// 当前不能应用的原因。
@@ -191,6 +195,7 @@ pub(super) fn options(caps: Value<'_>, provider: impl Fn(&str) -> bool) -> Inter
         prepare_rename: caps
             .field("renameProvider")
             .is_some_and(|v| flag(v, "prepareProvider")),
+        highlights: provider("documentHighlightProvider"),
         code_actions: provider("codeActionProvider"),
         resolve_action: caps
             .field("codeActionProvider")
@@ -290,6 +295,7 @@ pub(crate) fn code_action(value: Value<'_>) -> Option<CodeAction> {
     let original = (edit.is_none() && command.is_none()).then(|| value.0.to_owned());
     Some(CodeAction {
         title: value.field("title")?.text()?,
+        kind: value.field("kind").and_then(Value::text),
         preferred: value.field("isPreferred").is_some_and(Value::is_true),
         disabled: value
             .field("disabled")
@@ -319,6 +325,15 @@ pub(crate) fn prepare_rename(value: Value<'_>) -> Option<RenameTarget> {
             range: range(value.field("range").unwrap_or(value))?,
             placeholder: value.field("placeholder").and_then(Value::text),
         })
+    }
+}
+
+/// 解码同一符号在文档内的各处出现，只保留范围；空值表示没有出现。
+pub(crate) fn highlights(value: Value<'_>) -> Option<Vec<Range>> {
+    if value.is_null() {
+        Some(Vec::new())
+    } else {
+        list(value, |item| range(item.field("range")?))
     }
 }
 
@@ -452,6 +467,8 @@ pub enum InteractiveRequest {
     Symbols,
     /// 验证改名位置。
     PrepareRename(Position),
+    /// 查找该位置的符号在文档内的各处出现。
+    Highlights(Position),
     /// 请求修改名称。
     Rename {
         /// 要改名的位置。
@@ -487,6 +504,8 @@ pub enum InteractiveResponse {
     Symbols(Vec<DocumentSymbol>),
     /// 服务器认可的改名位置。
     PrepareRename(Option<RenameTarget>),
+    /// 同一符号在文档内各处出现的范围。
+    Highlights(Vec<Range>),
     /// 重命名带来的工作区修改。
     Rename(Option<WorkspaceEdit>),
     /// 当前可用的操作。
@@ -516,6 +535,8 @@ pub(crate) enum InteractiveKind {
     Symbols,
     /// 改名位置。
     PrepareRename,
+    /// 符号的各处出现。
+    Highlights,
     /// 重命名。
     Rename,
     /// 代码操作列表。
@@ -540,6 +561,7 @@ impl InteractiveRequest {
             Self::Format(_) => K::Format,
             Self::Symbols => K::Symbols,
             Self::PrepareRename(_) => K::PrepareRename,
+            Self::Highlights(_) => K::Highlights,
             Self::Rename { .. } => K::Rename,
             Self::Actions { .. } => K::Actions,
             Self::ResolveAction(_) => K::ResolvedAction,
@@ -557,6 +579,7 @@ impl InteractiveRequest {
             Self::Format(_) => caps.formatting,
             Self::Symbols => caps.symbols,
             Self::PrepareRename(_) => caps.prepare_rename,
+            Self::Highlights(_) => caps.highlights,
             Self::Rename { .. } => caps.rename,
             Self::Actions { .. } => caps.code_actions,
             Self::ResolveAction(action) => caps.resolve_action && action.original.is_some(),
@@ -583,6 +606,7 @@ pub(crate) fn interactive_response(
         K::Symbols => R::Symbols(symbols(value)?),
         K::PrepareRename if value.is_null() => R::PrepareRename(None),
         K::PrepareRename => R::PrepareRename(Some(prepare_rename(value)?)),
+        K::Highlights => R::Highlights(highlights(value)?),
         K::Rename if value.is_null() => R::Rename(None),
         K::Rename => R::Rename(Some(workspace_edit(value)?)),
         K::Actions => R::Actions(code_actions(value)?),

@@ -12,6 +12,7 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
         Q::Format(_) => "textDocument/formatting",
         Q::Symbols => "textDocument/documentSymbol",
         Q::PrepareRename(_) => "textDocument/prepareRename",
+        Q::Highlights(_) => "textDocument/documentHighlight",
         Q::Rename { .. } => "textDocument/rename",
         Q::Actions { .. } => "textDocument/codeAction",
         Q::Signature(_) => "textDocument/signatureHelp",
@@ -53,7 +54,7 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
                 range(out, span);
             }
         }
-        Q::PrepareRename(pos) => named_position(out, *pos),
+        Q::PrepareRename(pos) | Q::Highlights(pos) => named_position(out, *pos),
         Q::Rename {
             position: pos,
             name,
@@ -94,6 +95,18 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
                         Hint => 4,
                     };
                     let _ = write!(out, r#","severity":{number}"#);
+                }
+                let tags = [(item.tags.unnecessary, 1), (item.tags.deprecated, 2)];
+                if tags.iter().any(|&(set, _)| set) {
+                    out.push_str(r#","tags":["#);
+                    let mut first = true;
+                    for (_, value) in tags.iter().filter(|&&(set, _)| set) {
+                        if !std::mem::take(&mut first) {
+                            out.push(',');
+                        }
+                        let _ = write!(out, "{value}");
+                    }
+                    out.push(']');
                 }
                 out.push('}');
             }
@@ -161,3 +174,6 @@ pub(super) fn edit_reply(out: &mut String, id: ServerRequestId, result: Result<(
     }
     out.push_str("}}");
 }
+
+#[cfg(test)]
+mod tests;

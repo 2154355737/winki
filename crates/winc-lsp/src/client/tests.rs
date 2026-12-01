@@ -89,6 +89,22 @@ impl Fake {
                 .0,
             r#"["utf-32","utf-16"]"#
         );
+        let text = params
+            .field("capabilities")
+            .unwrap()
+            .field("textDocument")
+            .unwrap();
+        let tags = text
+            .field("publishDiagnostics")
+            .and_then(|v| v.field("tagSupport"))
+            .and_then(|v| v.field("valueSet"))
+            .unwrap();
+        assert_eq!(tags.0, "[1,2]");
+        let actions = text.field("codeAction").unwrap();
+        for flag in ["isPreferredSupport", "disabledSupport"] {
+            assert!(actions.field(flag).is_some_and(Value::is_true), "{flag}");
+        }
+        assert!(actions.field("codeActionLiteralSupport").is_some());
         (client, fake, wakes)
     }
 
@@ -155,6 +171,39 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
         matches!(&client.drain()[..], [Event::Log(log), Event::Log(skipped)]
         if log.message == "ready" && skipped.kind == 2 && !skipped.show)
     );
+}
+
+/// 初始化请求声明补全说明的两种格式、可延迟获取的字段，以及文档高亮。
+#[test]
+fn initialize_declares_completion_documentation_and_highlights() {
+    let message = writer::initialize("file:///work", FOLDER);
+    let text = params(&message)
+        .field("capabilities")
+        .and_then(|caps| caps.field("textDocument"))
+        .unwrap();
+    let item = text
+        .field("completion")
+        .and_then(|completion| completion.field("completionItem"))
+        .unwrap();
+    assert_eq!(
+        item.field("documentationFormat").unwrap().0,
+        r#"["markdown","plaintext"]"#
+    );
+    let properties = item
+        .field("resolveSupport")
+        .and_then(|support| support.field("properties"))
+        .and_then(Value::array)
+        .unwrap()
+        .filter_map(Value::text)
+        .collect::<Vec<_>>();
+    for name in ["documentation", "detail", "additionalTextEdits"] {
+        assert!(properties.iter().any(|p| p == name), "{name}");
+    }
+    assert!(
+        item.field("labelDetailsSupport")
+            .is_some_and(Value::is_true)
+    );
+    assert!(text.field("documentHighlight").is_some());
 }
 
 /// 正文不是有效的 UTF-8 JSON 时，读取线程跳过该条消息，之后的消息仍然送达。

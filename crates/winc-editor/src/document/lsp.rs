@@ -2,10 +2,11 @@
 
 mod diagnostics;
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 use ropey::Rope;
-use winc_lsp::{Change, Diagnostic, DocumentChanges, PositionEncoding, SyncKind};
+use winc_lsp::{Change, Diagnostic, DocumentChanges, PositionEncoding, Severity, SyncKind};
 
 use super::Document;
 use super::edits::ByteEdit;
@@ -23,6 +24,59 @@ pub(crate) struct Attached {
     full: bool,
     /// 按当前文本中的字符位置查询的诊断。
     diagnostics: Diagnostics,
+    /// 错误和警告起点所在的行，首次查询时由 `diagnostics` 计算；诊断更新或行的划分改变时清空。
+    problems: OnceCell<ProblemLines>,
+}
+
+/// 错误和警告起点所在的行（从 0 起），每组升序且不重复。
+///
+/// 同一行既有错误又有警告时只计入错误；未标明级别的诊断按警告计入，信息和提示级诊断不计入。
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ProblemLines {
+    /// 有错误的行。
+    pub errors: Vec<usize>,
+    /// 有警告、没有错误的行。
+    pub warnings: Vec<usize>,
+}
+
+impl ProblemLines {
+    /// 由按起点排序的诊断及其字符范围统计各行最严重的级别。
+    fn collect<'a>(
+        text: &Rope,
+        items: impl Iterator<Item = (Range<usize>, &'a Diagnostic)>,
+    ) -> Self {
+        let mut lines = Self::default();
+        let mut current: Option<(usize, bool)> = None;
+        for (range, item) in items {
+            let error = match item.severity {
+                Some(Severity::Error) => true,
+                Some(Severity::Warning) | None => false,
+                Some(Severity::Information | Severity::Hint) => continue,
+            };
+            let line = text.char_to_line(range.start.min(text.len_chars()));
+            current = match current {
+                Some((at, worst)) if at == line => Some((at, worst || error)),
+                Some(done) => {
+                    lines.push(done);
+                    Some((line, error))
+                }
+                None => Some((line, error)),
+            };
+        }
+        if let Some(done) = current {
+            lines.push(done);
+        }
+        lines
+    }
+
+    /// 将一行按是否有错误加入对应的分组。
+    fn push(&mut self, (line, error): (usize, bool)) {
+        if error {
+            self.errors.push(line);
+        } else {
+            self.warnings.push(line);
+        }
+    }
 }
 
 impl Attached {
@@ -63,6 +117,17 @@ impl Attached {
                 self.full = true;
             }
         }
+        // 诊断起点只在行内移动时，所在的行不变，不必重新统计。CR 与 LF 相邻时合并为一个换行，
+        // 因此修改紧接 CR 之后的位置同样可能改变行的划分。
+        let lines_changed = inserted.contains(['\n', '\r'])
+            || text.is_none_or(|text| {
+                let line = |at: usize| text.char_to_line(at.min(text.len_chars()));
+                line(start) != line(end)
+                    || start.checked_sub(1).and_then(|at| text.get_char(at)) == Some('\r')
+            });
+        if lines_changed {
+            self.problems.take();
+        }
         self.diagnostics.edit(start, end, inserted);
     }
 }
@@ -100,6 +165,7 @@ impl Document {
             pending: Vec::new(),
             full: false,
             diagnostics: Diagnostics::default(),
+            problems: OnceCell::new(),
         }));
         self.text.rope().cloned()
     }
@@ -141,6 +207,7 @@ impl Document {
             lsp.pending.clear();
             lsp.full = lsp.sync != SyncKind::None;
             lsp.diagnostics = Diagnostics::default();
+            lsp.problems.take();
         }
     }
 
@@ -158,7 +225,20 @@ impl Document {
             let range = lsp.encoding.char_range(text, item.range)?;
             Some((range, item))
         }));
+        lsp.problems.take();
         true
+    }
+
+    /// 返回错误和警告起点所在的行，供概览标尺绘制。未跟踪此文档时返回 `None`。
+    ///
+    /// 结果在诊断更新或编辑改变行的划分后的首次调用时重新统计，耗时与诊断数成正比；
+    /// 其余调用直接返回缓存。
+    pub fn lsp_problem_lines(&self) -> Option<&ProblemLines> {
+        let lsp = self.lsp.as_ref()?;
+        let text = self.text.rope()?;
+        Some(lsp.problems.get_or_init(|| {
+            ProblemLines::collect(text, lsp.diagnostics.intersect(0, text.len_chars(), true))
+        }))
     }
 
     /// 返回与可见行范围相交的诊断，按字符起点排序。行范围从 0 起，末端不含。

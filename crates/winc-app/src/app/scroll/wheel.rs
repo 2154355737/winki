@@ -121,6 +121,8 @@ pub struct Wheel {
     pub(in crate::app) pixel_at: Option<Instant>,
     /// 当前触控板手势锁定的方向；手势尚未产生位移时为 `None`。
     pub(crate) axis: Option<Axis>,
+    /// 当前触控板手势是否开始于可以滚动的语言提示卡片上；只有这样的手势滚动卡片。
+    pub(in crate::app) on_tip: bool,
     /// 最近一次触控板或触摸滚动的时刻，见 [`SCROLL_INPUT_HOLD`]。
     pub(in crate::app) input_at: Option<Instant>,
     /// 编辑区横向滚动中尚未体现在滚动位置上的距离（逻辑像素）。
@@ -154,6 +156,9 @@ impl App {
     ///
     /// 用于没有手势信息的来源（触摸滚动）；窗口的滚轮事件经 [`Self::scroll_by_wheel`] 处理。
     pub(in crate::app) fn on_wheel(&mut self, delta: MouseScrollDelta) {
+        if self.lsp_tip_wheel(delta) {
+            return;
+        }
         self.dismiss_lsp_tooltip();
         self.scroll_by_wheel(delta, false);
     }

@@ -639,7 +639,7 @@ impl App {
         });
     }
 
-    /// 打开 `place` 所在的文件，并选中其中的名字 `name`。
+    /// 打开 `place` 所在的文件，并选中其中的名字 `name`；服务器给出的范围跨行时只放光标。
     pub(in crate::app) fn open_place(&mut self, place: &Place, name: &str) {
         if let Some((encoding, range)) = place.protocol_range {
             self.open_path_then(&place.path, move |app| {
@@ -647,11 +647,15 @@ impl App {
                     return;
                 };
                 if let Some(chars) = encoding.char_range(rope, range) {
-                    let (line, col) = (
-                        range.start.line,
-                        chars.start - rope.line_to_char(range.start.line),
-                    );
-                    app.jump_to(line, col, chars.len());
+                    let line = range.start.line;
+                    let col = chars.start - rope.line_to_char(line);
+                    // 跨行的范围是整个文件或整段声明，不是名字：只把光标放到开头。
+                    let len = if range.end.line == line {
+                        chars.len()
+                    } else {
+                        0
+                    };
+                    app.jump_to(line, col, len);
                 }
             });
             return;
@@ -867,7 +871,7 @@ fn filter_file(
 }
 
 /// 把同一文件同一行的几处用法合并成一项，名字的范围合在一起；`items` 已按文件和行号排序。
-fn merge_lines(items: &mut Vec<Place>) {
+pub(in crate::app) fn merge_lines(items: &mut Vec<Place>) {
     items.dedup_by(|next, kept| {
         let same = next.path == kept.path && next.line == kept.line;
         if same {

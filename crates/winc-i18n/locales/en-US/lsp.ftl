@@ -71,6 +71,10 @@ lsp-server-detail = { $path } · { $detail }
 
 lsp-format-failed = The language server could not format this text
 lsp-no-actions = No code actions available at this position
-lsp-rename-placeholder = New name
+lsp-quick-fix = Quick Fix
+lsp-actions-refactor = Refactor
+lsp-actions-other = Other
+lsp-rename-hint = { common-key-enter } Rename · Esc Cancel
+lsp-renaming = Renaming…
 lsp-rename-unavailable = The language server can’t rename the symbol at this position
 lsp-edit-failed = Could not apply the edits from the language server

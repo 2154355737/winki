@@ -359,11 +359,14 @@ impl App {
         // 与状态栏的其他菜单相同：从状态项弹出，菜单项文字与状态项文字左对齐。
         let item = crate::app::StatusItem::Lsp;
         match self.hits.status.iter().find(|&&(_, i)| i == item) {
-            Some(&(rect, _)) => self.open_button_menu(
-                MenuButton::Status(item),
-                MenuTarget::LspProblems,
-                (rect.x - MENU_TITLE_INSET, rect.y),
-            ),
+            Some(&(rect, _)) => {
+                self.open_button_menu(
+                    MenuButton::Status(item),
+                    MenuTarget::LspProblems,
+                    (rect.x - MENU_TITLE_INSET, rect.y),
+                );
+                self.align_popup(rect.x, None);
+            }
             None => {
                 let at = (self.layout.editor.right(), self.layout.editor.bottom());
                 self.open_context_menu(MenuTarget::LspProblems, at);

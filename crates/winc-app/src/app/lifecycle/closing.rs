@@ -87,6 +87,7 @@ impl App {
     /// 处理用户发起的退出：开了关闭前确认（`confirm_close`）时先询问，之后同
     /// [`App::request_quit`]。
     pub(crate) fn ask_quit(&mut self) {
+        self.cancel_lsp_rename();
         if !self.ask_before_close(CloseRequest::Quit) {
             self.request_quit();
         }
@@ -95,6 +96,7 @@ impl App {
     /// 处理关闭窗口：标题栏左侧的关闭按钮、`⇧⌘W`，以及没有标签时的 `⌘W`；开了关闭前确认
     /// 时先询问。
     pub(in crate::app) fn request_close_window(&mut self) {
+        self.cancel_lsp_rename();
         if !self.ask_before_close(CloseRequest::CloseWindow) {
             self.close_window_confirmed();
         }

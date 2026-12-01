@@ -73,6 +73,9 @@ impl App {
         if event.state != ElementState::Pressed {
             return;
         }
+        if self.lsp_tip_key(event) {
+            return;
+        }
         self.dismiss_lsp_tooltip();
         // 按键后不再显示格式工具栏，鼠标重新选中时再显示。
         self.preview.markdown.toolbar = None;
@@ -91,6 +94,7 @@ impl App {
         self.reset_blink();
         self.request_redraw();
         self.scroll.keyed = true;
+        self.check_lsp_rename();
 
         if matches!(event.logical_key, Key::Named(NamedKey::Escape))
             && self.tree_dragging().is_some()
@@ -118,6 +122,10 @@ impl App {
         }
         // 窗口内的提示框、菜单打开时，按键只给它们。
         if self.alert_key(&event.logical_key, cmd) || self.popup_key(event) {
+            return;
+        }
+        // 就地重命名时回车确认、`Esc` 取消，先于 Vim 层和键位表。
+        if self.lsp_rename_key(&event.logical_key) {
             return;
         }
         // 标签页切换列表打开时，选择用的按键先给它。
@@ -150,7 +158,9 @@ impl App {
         // Vim 模式开启时，编辑区的按键先交给 Vim 层，列表中的移动按键换成方向键；Vim 层不处理
         // 的按键继续按原有的顺序处理。
         // 两步组合键的第二步仍由键位表处理；Vim 没有带 `Alt` 的命令，应用绑定的 `Alt` 组合归应用。
+        // 就地重命名期间按键照常输入，不交给 Vim 层。
         if self.vim.is_some()
+            && !self.lsp_renaming()
             && self.pending_chord.is_none()
             && !self.alt_shortcut(event, &base)
             && (self.vim_key_event(event) || self.vim_list_key(&event.logical_key, &base))
@@ -207,6 +217,51 @@ impl App {
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
         }
+    }
+
+    /// 先于其他按键处理交给语言提示卡片的按键 `event`，返回是否已处理，见
+    /// [`Self::lsp_card_stroke`]。
+    fn lsp_tip_key(&mut self, event: &KeyEvent) -> bool {
+        let base = match event.key_without_modifiers() {
+            Key::Character(s) => s.to_lowercase(),
+            _ => String::new(),
+        };
+        let stroke = self.stroke_of(
+            &event.logical_key,
+            &base,
+            event.physical_key,
+            event.location,
+        );
+        self.lsp_card_stroke(&event.logical_key, stroke)
+    }
+
+    /// 处理交给语言提示卡片的按键 `key`（对应快捷键 `stroke`），返回是否已处理。
+    ///
+    /// 卡片中有选区时，复制的快捷键复制所选的文字，卡片保持显示；单独按下修饰键不做处理，
+    /// 以便按下组合键；其余按键清除选区。`Esc` 收起悬停说明和诊断卡片。未处理的按键之后照常
+    /// 处理，没有选区时复制的快捷键仍作用于编辑区。
+    pub(in crate::app) fn lsp_card_stroke(&mut self, key: &Key, stroke: Option<Stroke>) -> bool {
+        if self.lsp_tip_selected() && self.pending_chord.is_none() {
+            if matches!(
+                key,
+                Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super)
+            ) {
+                return true;
+            }
+            let copy = stroke.is_some_and(|stroke| {
+                matches!(self.lookup_shortcut(stroke, None), Lookup::Run(actions)
+                    if actions.contains(&Action::Copy))
+            });
+            if copy && self.copy_lsp_tip() {
+                return true;
+            }
+            self.clear_lsp_tip_selection();
+        }
+        if matches!(key, Key::Named(NamedKey::Escape)) {
+            self.dismiss_lsp_tooltip();
+            self.dismiss_lsp_hover();
+        }
+        false
     }
 
     /// 返回当前焦点对应的键位上下文，键位表按它划分适用范围。
@@ -755,14 +810,6 @@ impl App {
 
     /// 处理跳转条和文件树「输入名字」行中的按键。
     fn on_key_prompt(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
-        if self.lsp_renaming() {
-            match event.logical_key {
-                Key::Named(NamedKey::Escape) => self.cancel_lsp_rename(),
-                Key::Named(NamedKey::Enter) => self.submit_lsp_rename(),
-                _ => self.on_key_field(event, base, cmd),
-            }
-            return;
-        }
         let name_input = self.panels.name_input.is_some();
         // Vim 模式的命令行与查找：`Esc` 与在空的输入框中退格放弃输入，历史、补全与寄存器的
         // 插入由 `vim_prompt_key` 处理。

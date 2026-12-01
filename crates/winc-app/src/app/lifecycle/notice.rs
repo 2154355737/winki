@@ -150,6 +150,13 @@ impl App {
         if let Some(hint) = self.chord_hint() {
             return Some(Cow::Owned(hint));
         }
+        // 就地重命名期间显示确认与取消的按键，确认之后显示正在等待服务器应答。
+        if let Some(committed) = self.lsp_rename_state() {
+            return Some(Cow::Borrowed(match committed {
+                true => t!("lsp-renaming"),
+                false => t!("lsp-rename-hint"),
+            }));
+        }
         if let Some(message) = &self.status.message {
             return Some(Cow::Borrowed(message));
         }

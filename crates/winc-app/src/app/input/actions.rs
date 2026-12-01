@@ -24,6 +24,10 @@ impl App {
         if !self.action_available(action) {
             return false;
         }
+        // 就地重命名期间，编辑名称的命令由 `run` 限制在名称之内，其余命令先确认重命名。
+        if self.lsp_renaming() && !renames_inline(action) {
+            self.commit_lsp_rename();
+        }
         // 「未提交的更改」中编辑的命令（复制、粘贴、撤销等）交给当前段，按差异标签处理。
         if action.group() == crate::keymap::Group::Edit
             && let Some(done) = self.in_combined_current(|app| app.run_action(action))
@@ -77,7 +81,8 @@ impl App {
         }
 
         // Vim 的普通与可视模式下，撤销、重做、复制、剪切、粘贴由 Vim 层按对应的命令执行。
-        let vim_keys = if self.vim.is_some() && self.focus == Focus::Editor {
+        let vim_keys = if self.vim.is_some() && self.focus == Focus::Editor && !self.lsp_renaming()
+        {
             self.vim_equivalent(action)
         } else {
             None
@@ -843,4 +848,28 @@ impl App {
             SidebarView::Commit => self.commit_view_focus(),
         };
     }
+}
+
+/// 命令 `action` 在就地重命名期间是否只编辑名称或在名称内移动光标，不必先确认重命名。
+fn renames_inline(action: Action) -> bool {
+    use Action::*;
+    matches!(
+        action,
+        LspRename
+            | Copy
+            | Cut
+            | Paste
+            | MarkdownPastePlain
+            | Undo
+            | Redo
+            | SelectAll
+            | CursorLeft
+            | CursorRight
+            | CursorHome
+            | CursorEnd
+            | DeleteLeft
+            | DeleteRight
+            | DeleteAllLeft
+            | DeleteAllRight
+    )
 }

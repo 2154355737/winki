@@ -163,6 +163,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             Indent::Spaces(n) => n,
         };
         let visible = segments.first().map_or(0, |r| r.start)..segments.last().map_or(0, |r| r.end);
+        let renamed = (!show_matches).then(|| app.lsp_rename_marks(doc)).flatten();
         let screen = Screen {
             app,
             doc,
@@ -188,9 +189,10 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             language: doc.highlighter.language(),
             focused: app.focus == Focus::Editor,
             show_matches,
-            // 光标所在的词在屏幕上其他位置的出现。查找条打开时只标注查找结果，避免两种底色混杂；
-            // 屏幕上只有该词本身时不标注。
-            occurrences: (!show_matches)
+            // 光标所在的词在屏幕上其他位置的出现。查找条打开时只标注查找结果，重命名时只标注
+            // 服务器给出的出现，避免两种底色混杂；屏幕上只有该词本身时不标注。
+            renamed,
+            occurrences: (!show_matches && renamed.is_none())
                 .then(|| Occurrences::of(doc))
                 .flatten()
                 .filter(|o| o.count(text, &segments) >= 2),
@@ -354,6 +356,8 @@ struct Screen<'a> {
     focused: bool,
     /// 是否标注查找结果。
     show_matches: bool,
+    /// 就地重命名时该符号在文档中的各处出现；未在重命名时为 `None`。
+    renamed: Option<&'a crate::app::lsp::RenameMarks>,
     occurrences: Option<Occurrences>,
     /// 光标旁的括号和与之配对的括号（字符偏移）。
     brace: Option<(usize, usize)>,
@@ -420,6 +424,8 @@ struct Scratch {
     http_hits: LineHits,
     /// 这一帧所绘制的诊断及其提示。
     lsp_hits: Vec<crate::app::hits::DiagnosticHit>,
+    /// 逐行复用：本行标为未使用的诊断覆盖的列（相对 `Row::chars`），升序且互不重叠。
+    faded: Vec<Range<usize>>,
     /// 当前文档可用的快速修复按钮。
     lsp_actions: Option<Rect>,
     /// 主光标的位置；输入法候选框跟随该位置。
@@ -454,6 +460,7 @@ impl Scratch {
             long_hits: Vec::new(),
             http_hits: Vec::new(),
             lsp_hits: Vec::new(),
+            faded: Vec::new(),
             lsp_actions: None,
             ime_cursor: None,
             caret: CaretDraw::default(),

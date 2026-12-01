@@ -15,6 +15,7 @@ impl App {
             MenuCommand::LspProblemFile(i) => self.lsp_problem_file(i),
             MenuCommand::LspProblemsHidden => self.lsp_problems_hidden_label(),
             MenuCommand::LspApplyAction(i) => self.lsp_action_label(i),
+            MenuCommand::LspActionGroup(i) => self.lsp_action_group_label(i),
             MenuCommand::LatexProblem(i) => self.latex_problem_label(i),
             MenuCommand::NamedTheme(dark, i) => {
                 MenuLabel::plain(self.themes.list(dark).get(i).map_or("", ThemeEntry::name))

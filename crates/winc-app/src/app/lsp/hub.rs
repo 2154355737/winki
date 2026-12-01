@@ -455,8 +455,14 @@ impl Hub {
                     | InteractiveRequest::Rename { .. }
             )
         );
+        let timeout = match &request {
+            Request::Interactive(
+                InteractiveRequest::Execute(_) | InteractiveRequest::Rename { .. },
+            ) => super::features::WORKSPACE_REQUEST_TIMEOUT,
+            _ => super::features::REQUEST_TIMEOUT,
+        };
         let client = server.client.as_mut()?;
-        let id = client.request(uri, revision, request, super::features::REQUEST_TIMEOUT)?;
+        let id = client.request(uri, revision, request, timeout)?;
         server.askers.insert(id, owner);
         if edits {
             server.editor = Some(owner);

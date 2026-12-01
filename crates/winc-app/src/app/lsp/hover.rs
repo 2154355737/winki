@@ -8,6 +8,7 @@ use winc_lsp::{Hover, Markup, MarkupKind, PositionEncoding, Request};
 use winc_preview::markdown::{Block, IMAGE_MARK, Inline};
 
 use super::features::{Feature, Lane};
+use super::tip::{TextMap, TipCard};
 use super::*;
 
 /// 说明卡片的查询位置和版本。
@@ -19,8 +20,8 @@ struct Anchor {
     revision: u64,
     /// 卡片所附的字符位置。
     at: usize,
-    /// 鼠标触发时记录的窗口位置。
-    mouse: Option<(f32, f32)>,
+    /// 鼠标触发时所指名字的字符范围（起点，终点）；由命令触发时为 `None`。
+    word: Option<(usize, usize)>,
 }
 
 /// 悬停说明的计时及可见结果。
@@ -39,7 +40,7 @@ pub(super) struct HoverState {
 }
 
 /// 语言服务器说明行的显示类别。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum HoverKind {
     /// 普通正文行。
     Text,
@@ -55,12 +56,14 @@ pub(crate) enum HoverKind {
 }
 
 /// 一行语言服务器说明。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct HoverLine {
     /// 去掉行内标记后的文字，分隔线时为空。
     pub(crate) text: String,
     /// 该行的显示类别。
     pub(crate) kind: HoverKind,
+    /// 正文中可以打开的链接：在 `text` 中的字节范围及地址，按起点排列；代码行和分隔线为空。
+    pub(crate) links: Vec<(Range<usize>, String)>,
 }
 
 impl HoverLine {
@@ -69,6 +72,7 @@ impl HoverLine {
         Self {
             text,
             kind: HoverKind::Text,
+            links: Vec::new(),
         }
     }
 
@@ -77,6 +81,7 @@ impl HoverLine {
         Self {
             text,
             kind: HoverKind::Code { lang, first },
+            links: Vec::new(),
         }
     }
 
@@ -85,6 +90,7 @@ impl HoverLine {
         Self {
             text: String::new(),
             kind: HoverKind::Rule,
+            links: Vec::new(),
         }
     }
 
@@ -97,6 +103,26 @@ impl HoverLine {
     /// 判断该行是否为分隔线。
     pub(crate) fn is_rule(&self) -> bool {
         matches!(self.kind, HoverKind::Rule)
+    }
+
+    /// 在正文前加上 `prefix`（列表的编号或圆点），链接随之后移，之后截断到 [`LINE_CHARS`] 个字符。
+    fn prefix(&mut self, prefix: &str) {
+        self.text.insert_str(0, prefix);
+        for (range, _) in &mut self.links {
+            *range = range.start + prefix.len()..range.end + prefix.len();
+        }
+        self.clip();
+    }
+
+    /// 将正文截断到 [`LINE_CHARS`] 个字符以内，去掉截断后超出正文的链接部分。
+    fn clip(&mut self) {
+        if let Some((end, _)) = self.text.char_indices().nth(LINE_CHARS) {
+            self.text.truncate(end);
+            self.links.retain_mut(|(range, _)| {
+                range.end = range.end.min(end);
+                range.start < range.end
+            });
+        }
     }
 }
 
@@ -128,8 +154,8 @@ pub(crate) enum TipRow {
 pub(crate) struct TipKey {
     /// 字号（逻辑像素）。
     pub(crate) size: f32,
-    /// 卡片的最大宽度和最大内容高度（逻辑像素）。
-    pub(crate) bounds: (f32, f32),
+    /// 卡片的最大宽度（逻辑像素）。内容不受高度限制，超出卡片最大高度的部分在卡片内滚动。
+    pub(crate) width: f32,
     /// 界面字体与等宽字体的上伸高度和字符宽度（逻辑像素），代表当前使用的字体。
     pub(crate) fonts: [f32; 4],
     /// 卡片是否位于光标上方（签名帮助）。
@@ -140,7 +166,7 @@ pub(crate) struct TipKey {
     pub(crate) fallback: Option<&'static str>,
 }
 
-/// 语言提示卡片的排版结果，说明内容与排版条件均未变化时跨帧复用。
+/// 语言提示卡片的排版结果，说明内容与排版条件均未变化时跨帧复用；滚动只改变绘制的起点。
 ///
 /// 颜色在绘制时按当前主题取得，主题不影响排版。
 #[derive(Default)]
@@ -149,8 +175,14 @@ pub(crate) struct TipLayout {
     pub(crate) lines: Vec<HoverLine>,
     /// 排版所依据的其余条件；尚未排版时为 `None`。
     pub(crate) key: Option<TipKey>,
+    /// 说明内容的标识（`lines` 的哈希值），内容变化时改变；选区和滚动位置只对同一内容有效。
+    pub(crate) stamp: u64,
     /// 折行后的各行。
     pub(crate) rows: Vec<TipRow>,
+    /// 各行的上沿（逻辑像素，相对第一行的上沿），与 `rows` 一一对应。
+    pub(crate) tops: Vec<f32>,
+    /// 各行文字的位置，供选择、复制和点击链接使用；段落与 `lines` 一一对应。
+    pub(crate) map: TextMap,
     /// 各说明行的词法标记，与 `lines` 按相同顺序；非代码行为空。
     pub(crate) tokens: Vec<Vec<winc_syntax::Token>>,
     /// 最宽一行的宽度（逻辑像素）。
@@ -164,23 +196,28 @@ impl TipLayout {
     pub(crate) fn matches(&self, lines: &[HoverLine], key: &TipKey) -> bool {
         self.key.as_ref() == Some(key) && self.lines == lines
     }
-}
 
-/// 一张语言服务器卡片最多保留的源文本行数（行，12）。
-///
-/// 悬停卡需要保留签名和简短说明，也要给编辑区留出足够的空间。
-const HOVER_LINES: usize = 12;
+    /// 返回上沿在 `top` 到 `bottom`（逻辑像素，相对第一行的上沿）之间可见的行的序号范围。
+    ///
+    /// 包含 `top` 的一行也算可见。
+    pub(crate) fn visible(&self, top: f32, bottom: f32) -> Range<usize> {
+        let start = self.tops.partition_point(|&y| y <= top).saturating_sub(1);
+        let end = self.tops.partition_point(|&y| y < bottom);
+        start..end.max(start)
+    }
+}
 
 /// 每行最多保留的字符数（个，480）。
 ///
 /// 长行由提示卡折行，限制源文本长度可以约束窗口线程上的测量和分配。
 const LINE_CHARS: usize = 480;
 
-/// Markdown 说明在解析前保留的字符数（字符，`HOVER_LINES * LINE_CHARS * 2`）。
+/// 一次说明在解析和排版前保留的字节数（字节，32 KiB）。
 ///
-/// 卡片最多显示 [`HOVER_LINES`] 行、每行 [`LINE_CHARS`] 个字符，超出的内容不显示；取两倍余量
-/// 容纳标记语法本身占用的字符，同时使界面线程上的解析开销与说明的总长度无关。
-const MARKDOWN_CHARS: usize = HOVER_LINES * LINE_CHARS * 2;
+/// 解析与逐字测量都在界面线程上进行，开销与字节数成正比。卡片最宽 700 逻辑像素
+/// （`TOOLTIP_MAX_WIDTH`），一行约 100 个字符，32 KiB 约 330 行，远超卡片的最大高度；
+/// 超出的部分不显示，末尾以「…」一行标明。
+const MARKUP_BYTES: usize = 32 * 1024;
 
 /// 查找名字时在所指字符两侧读取的字符数（字符，256）。
 ///
@@ -206,19 +243,20 @@ impl App {
         }
     }
 
-    /// 在鼠标停稳时为正文中的名字发起查询。
+    /// 在鼠标停稳时为正文中的名字发起查询；指针离开所查的名字和说明卡片时收起说明。
+    ///
+    /// 指针在诊断卡片或说明卡片上时保留已有的说明，不重新查询：说明与诊断合并在诊断卡片中
+    /// 显示，移入卡片后可以滚动和选择其中的文字。
     pub(super) fn lsp_hover_tick(&mut self, now: Instant) -> Option<Instant> {
-        let mouse = self.mouse();
-        let point = (self.cursor_inside()
-            && self.focus == crate::app::Focus::Editor
-            && !self.dragging()
-            && !self.modal_open()
-            && !self.overlays.picker.open
-            && self.layout.text.contains(mouse.0, mouse.1)
-            && !matches!(self.pointer.hover, crate::app::Hover::LspDiagnostic(_)))
-        .then_some(mouse);
+        if matches!(self.pointer.hover, crate::app::Hover::LspDiagnostic(_))
+            && self.lsp_in_pointer_card()
+        {
+            return None;
+        }
+        let in_card = self.lsp_tip_holds(TipCard::Hover);
+        let point = self.hover_point().filter(|_| !in_card);
         if self.lsp.hover.anchor.is_some_and(|anchor| {
-            anchor.mouse.is_some_and(|at| Some(at) != point)
+            (!in_card && anchor.word.is_some_and(|word| !self.on_word(point, word)))
                 || !self
                     .editor
                     .active()
@@ -239,12 +277,32 @@ impl App {
         let (x, y) = point?;
         let at = self.pos_at(x, y)?;
         let range = name_range(self.editor.active()?, at)?;
-        self.request_hover(range.start, point);
+        self.request_hover(range.start, Some((range.start, range.end)));
         None
     }
 
+    /// 返回可以查询说明的鼠标位置：鼠标在窗口内、位于编辑区的文字区域，焦点在编辑区，
+    /// 没有拖动、对话框或快速打开面板。
+    fn hover_point(&self) -> Option<(f32, f32)> {
+        let mouse = self.mouse();
+        (self.cursor_inside()
+            && self.focus == crate::app::Focus::Editor
+            && !self.dragging()
+            && !self.modal_open()
+            && !self.overlays.picker.open
+            && self.layout.text.contains(mouse.0, mouse.1))
+        .then_some(mouse)
+    }
+
+    /// 鼠标位置 `point` 是否落在名字 `word`（起点，终点）上；终点处也算在内。
+    fn on_word(&self, point: Option<(f32, f32)>, (start, end): (usize, usize)) -> bool {
+        point
+            .and_then(|(x, y)| self.pos_at(x, y))
+            .is_some_and(|at| (start..=end).contains(&at))
+    }
+
     /// 将已经定位的名字交给服务器查询。
-    fn request_hover(&mut self, at: usize, mouse: Option<(f32, f32)>) {
+    fn request_hover(&mut self, at: usize, word: Option<(usize, usize)>) {
         let Some(doc) = self.editor.active() else {
             return;
         };
@@ -252,7 +310,7 @@ impl App {
             doc: doc.id,
             revision: doc.revision,
             at,
-            mouse,
+            word,
         };
         if self.lsp.hover.anchor == Some(anchor) {
             return;
@@ -279,11 +337,9 @@ impl App {
     /// 只展示当前查询对应的说明。
     pub(super) fn lsp_hover_result(&mut self, encoding: PositionEncoding, hover: Option<Hover>) {
         if !self.lsp.hover.anchor.is_some_and(|anchor| {
-            anchor.mouse.is_none_or(|point| {
-                self.cursor_inside()
-                    && self.mouse() == point
-                    && self.layout.text.contains(point.0, point.1)
-            })
+            anchor
+                .word
+                .is_none_or(|word| self.on_word(self.hover_point(), word))
         }) {
             return;
         }
@@ -310,27 +366,6 @@ impl App {
         &self.lsp.tip
     }
 
-    /// 返回指针下第 `index` 个诊断的说明、级别和说明所挂的字符偏移。指针已离开该诊断的命中范围
-    /// 时返回 `None`。
-    ///
-    /// 说明挂在诊断在该行的起点上；跨行的诊断从上一行开始时，挂在该行的行首。
-    pub(crate) fn lsp_diagnostic_tip(&self, index: usize) -> Option<DiagnosticTip<'_>> {
-        let (x, y) = self.mouse();
-        let hit = self
-            .hits
-            .lsp_diagnostics
-            .get(index)
-            .filter(|hit| hit.rect.contains(x, y))?;
-        let doc = self.editor.document(hit.doc)?;
-        let (range, diagnostic) = doc.lsp_diagnostics(hit.line..hit.line + 1).nth(hit.nth)?;
-        Some(DiagnosticTip {
-            doc: hit.doc,
-            at: range.start.max(doc.text().line_start(hit.line)),
-            message: &diagnostic.message,
-            severity: diagnostic.severity,
-        })
-    }
-
     /// 返回当前版本上可绘制的说明及其位置。
     pub(crate) fn lsp_hover_card(&self) -> Option<(usize, &[HoverLine])> {
         let anchor = self.lsp.hover.anchor?;
@@ -343,26 +378,30 @@ impl App {
             || doc.revision != anchor.revision
             || !doc.lsp_attached()
             || self.lsp.hover.lines.is_empty()
-            || anchor
-                .mouse
-                .is_some_and(|point| self.mouse() != point || !self.cursor_inside())
+            || (anchor.word.is_some() && !self.cursor_inside())
         {
             return None;
         }
         Some((display, &self.lsp.hover.lines))
     }
-}
 
-/// 指针下的一条诊断：说明卡片所需的内容和位置。
-pub(crate) struct DiagnosticTip<'a> {
-    /// 诊断所在的文档。
-    pub(crate) doc: DocumentId,
-    /// 说明所挂的字符偏移。
-    pub(crate) at: usize,
-    /// 诊断说明。
-    pub(crate) message: &'a str,
-    /// 诊断级别，服务器未标明时为 `None`。
-    pub(crate) severity: Option<winc_lsp::Severity>,
+    /// 返回由指针触发、可与诊断合并显示的说明。
+    ///
+    /// 与 [`Self::lsp_hover_card`] 不同，指针移出所查的名字后仍然返回：指针移入诊断卡片时说明
+    /// 保持显示，离开卡片时由悬停计时收起。
+    pub(crate) fn lsp_pointer_hover(&self) -> Option<&[HoverLine]> {
+        let anchor = self
+            .lsp
+            .hover
+            .anchor
+            .filter(|anchor| anchor.word.is_some())?;
+        let (doc, revision, query, _) = self.lsp.hover.cached?;
+        let active = self.editor.active()?;
+        ((doc, revision, query) == (anchor.doc, anchor.revision, anchor.at)
+            && (active.id, active.revision) == (doc, revision)
+            && !self.lsp.hover.lines.is_empty())
+        .then_some(&self.lsp.hover.lines[..])
+    }
 }
 
 /// 返回指定字符所在的语言名字范围。只读取该字符两侧各 [`NAME_WINDOW`] 个字符。
@@ -379,25 +418,28 @@ pub(super) fn name_range(doc: &Document, at: usize) -> Option<Range<usize>> {
 }
 
 /// 将语言服务器返回的标记内容转换为可供提示卡片绘制的行列表。
+///
+/// 各项合计只取开头 [`MARKUP_BYTES`] 个字节，有内容被略去时末尾加一行「…」。
 pub(super) fn markup_lines(items: &[Markup]) -> Vec<HoverLine> {
     let mut rows = Vec::new();
+    let mut budget = MARKUP_BYTES;
+    let mut cut = false;
     for item in items {
-        if rows.len() >= HOVER_LINES {
-            break;
-        }
+        let (value, clipped) = clip_markup(&item.value, budget);
+        budget -= value.len();
+        cut |= clipped;
         match &item.kind {
             MarkupKind::Markdown => {
-                let parsed = winc_preview::markdown::parse(markdown_prefix(&item.value));
+                let parsed = winc_preview::markdown::parse(value);
                 push_blocks(&parsed.blocks, &mut rows);
             }
             MarkupKind::Code(lang) => {
                 let lang = (!lang.is_empty()).then(|| lang.clone());
-                push_code_lines(&item.value, lang, &mut rows);
+                push_code_lines(value, lang, &mut rows);
             }
             MarkupKind::PlainText => {
-                for line in item.value.lines() {
-                    let text = clip_line(line);
-                    if text.is_empty()
+                for line in value.lines() {
+                    if line.is_empty()
                         && (rows.is_empty()
                             || rows
                                 .last()
@@ -405,12 +447,14 @@ pub(super) fn markup_lines(items: &[Markup]) -> Vec<HoverLine> {
                     {
                         continue;
                     }
-                    rows.push(HoverLine::text(text));
-                    if rows.len() >= HOVER_LINES {
-                        break;
-                    }
+                    let mut row = HoverLine::text(line.to_owned());
+                    row.clip();
+                    rows.push(row);
                 }
             }
+        }
+        if cut {
+            break;
         }
     }
     while rows
@@ -419,15 +463,15 @@ pub(super) fn markup_lines(items: &[Markup]) -> Vec<HoverLine> {
     {
         rows.pop();
     }
+    if cut && !rows.is_empty() {
+        rows.push(HoverLine::text("…".to_owned()));
+    }
     rows
 }
 
 /// 递归展开解析后的 Markdown 块列表，按行写入 `rows`。
 fn push_blocks(blocks: &[Block], rows: &mut Vec<HoverLine>) {
     for block in blocks {
-        if rows.len() >= HOVER_LINES {
-            return;
-        }
         match block {
             Block::Paragraph(inline) | Block::Heading(_, inline) => {
                 push_inline(inline, rows);
@@ -446,34 +490,29 @@ fn push_blocks(blocks: &[Block], rows: &mut Vec<HoverLine>) {
             }
             Block::List(start, items) => {
                 for (index, item) in items.iter().enumerate() {
-                    if rows.len() >= HOVER_LINES {
-                        return;
-                    }
                     let before = rows.len();
                     push_blocks(&item.blocks, rows);
                     if let Some(first) = rows.get_mut(before)
                         && first.kind == HoverKind::Text
                     {
-                        let prefix = match start {
-                            Some(base) => format!("{}. ", base + index as u64),
-                            None => "• ".to_owned(),
-                        };
-                        first.text = clip_line(&format!("{prefix}{}", first.text));
+                        match start {
+                            Some(base) => first.prefix(&format!("{}. ", base + index as u64)),
+                            None => first.prefix("• "),
+                        }
                     }
                 }
             }
             Block::Table(_, table_rows, _) => {
                 for cells in table_rows {
-                    if rows.len() >= HOVER_LINES {
-                        return;
-                    }
                     let line: Vec<String> = cells
                         .iter()
-                        .map(flatten_inline)
+                        .map(|cell| flatten_inline(cell).0)
                         .filter(|cell| !cell.is_empty())
                         .collect();
                     if !line.is_empty() {
-                        rows.push(HoverLine::text(clip_line(&line.join(" | "))));
+                        let mut row = HoverLine::text(line.join(" | "));
+                        row.clip();
+                        rows.push(row);
                     }
                 }
             }
@@ -491,61 +530,114 @@ fn push_blocks(blocks: &[Block], rows: &mut Vec<HoverLine>) {
 }
 
 /// 将代码块文本按行加入 `rows`，保留首行标记供词法高亮重置状态。
-fn push_code_lines(text: &str, lang: Option<String>, rows: &mut Vec<HoverLine>) {
+pub(super) fn push_code_lines(text: &str, lang: Option<String>, rows: &mut Vec<HoverLine>) {
     for (index, line) in text.lines().enumerate() {
-        if rows.len() >= HOVER_LINES {
-            return;
-        }
-        rows.push(HoverLine::code(clip_line(line), lang.clone(), index == 0));
+        let mut row = HoverLine::code(line.to_owned(), lang.clone(), index == 0);
+        row.clip();
+        rows.push(row);
     }
 }
 
-/// 将单段行内文字折叠为普通正文行并加入 `rows`。
+/// 将单段行内文字折叠为普通正文行并加入 `rows`，保留其中的链接。
 fn push_inline(inline: &Inline, rows: &mut Vec<HoverLine>) {
-    if rows.len() >= HOVER_LINES {
-        return;
-    }
-    let text = flatten_inline(inline);
+    let (text, links) = flatten_inline(inline);
     if !text.is_empty() {
-        rows.push(HoverLine::text(clip_line(&text)));
+        let mut row = HoverLine::text(text);
+        row.links = links;
+        row.clip();
+        rows.push(row);
     }
 }
 
-/// 将行内文本中的软换行折叠为空格，并去掉图片占位字符。
-fn flatten_inline(inline: &Inline) -> String {
+/// 将行内文本中的软换行折叠为空格并去掉图片占位字符，返回折叠后的文字及其中可以打开的链接
+/// （字节范围与地址）。
+///
+/// 每段两端的空白和图片占位字符一并去掉；相邻且地址相同的链接合并为一段。
+fn flatten_inline(inline: &Inline) -> (String, Vec<(Range<usize>, String)>) {
+    let text = inline.text.as_str();
+    let skip = |c: char| c.is_whitespace() || c == IMAGE_MARK;
     let mut out = String::new();
-    for segment in inline.text.split('\n') {
-        let cleaned = segment.replace(IMAGE_MARK, "");
-        let part = cleaned.trim();
-        if part.is_empty() {
-            continue;
+    // 原文每个字节偏移对应的折叠后位置，供链接的边界换算。
+    let mut at = vec![0; text.len() + 1];
+    let mut base = 0;
+    for segment in text.split('\n') {
+        let lead = segment.len() - segment.trim_start_matches(skip).len();
+        let tail = segment.trim_end_matches(skip).len();
+        let mut opened = false;
+        for (i, c) in segment.char_indices() {
+            if i >= lead && i < tail && c != IMAGE_MARK {
+                if !opened && !out.is_empty() {
+                    out.push(' ');
+                }
+                opened = true;
+                at[base + i] = out.len();
+                out.push(c);
+            } else {
+                at[base + i] = out.len();
+            }
+            for k in 1..c.len_utf8() {
+                at[base + i + k] = out.len();
+            }
         }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(part);
+        base += segment.len();
+        at[base] = out.len();
+        base += 1;
     }
-    out
+    let mut links: Vec<(Range<usize>, String)> = Vec::new();
+    let mut from = 0;
+    for run in &inline.runs {
+        let end = run.end.min(text.len());
+        let url = (usize::from(run.style.link).checked_sub(1))
+            .and_then(|index| inline.links.get(index))
+            .filter(|url| openable(url));
+        if let Some(url) = url
+            && from < end
+        {
+            let range = at[from]..at[end];
+            match links.last_mut() {
+                Some((last, prev)) if prev == url && last.end >= range.start => {
+                    last.end = range.end;
+                }
+                _ if range.start < range.end => links.push((range, url.clone())),
+                _ => {}
+            }
+        }
+        from = end;
+    }
+    for (range, _) in &mut links {
+        while range.end > range.start && out.as_bytes()[range.end - 1] == b' ' {
+            range.end -= 1;
+        }
+    }
+    links.retain(|(range, _)| range.start < range.end);
+    (out, links)
 }
 
-/// 返回 Markdown 说明在解析前保留的开头部分：不超过 [`MARKDOWN_CHARS`] 个字符，在行尾截断。
+/// 链接地址是否可以从说明中打开：带协议的绝对地址或 `mailto:`。
+///
+/// 相对地址相对于服务器内部的文档位置，无法可靠地解析，不作为链接显示。
+fn openable(url: &str) -> bool {
+    url.contains("://") || url.starts_with("mailto:")
+}
+
+/// 返回 `text` 的开头部分：不超过 `budget` 个字节，在行尾截断，以及是否略去了内容。
 ///
 /// 最后一个换行距上限超过 [`LINE_CHARS`] 个字符时在上限处的字符边界截断，超长的行仍保留
 /// 可以显示的开头。
-fn markdown_prefix(text: &str) -> &str {
-    let Some((end, _)) = text.char_indices().nth(MARKDOWN_CHARS) else {
-        return text;
-    };
+fn clip_markup(text: &str, budget: usize) -> (&str, bool) {
+    if text.len() <= budget {
+        return (text, false);
+    }
+    let mut end = budget;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
     let head = &text[..end];
-    match head.rfind('\n') {
+    let head = match head.rfind('\n') {
         Some(line) if head[line + 1..].chars().nth(LINE_CHARS).is_none() => &head[..line],
         _ => head,
-    }
-}
-
-/// 将单行文字截断到 [`LINE_CHARS`] 个字符以内。
-fn clip_line(line: &str) -> String {
-    line.chars().take(LINE_CHARS).collect()
+    };
+    (head, true)
 }
 
 #[cfg(test)]
@@ -601,37 +693,74 @@ mod tests {
     }
 
     #[test]
-    fn markdown_prefix_cuts_long_hover_text_at_a_line_end() {
-        // 每段一行，截断后仍足以填满卡片。
-        let long = "word\n\n".repeat(MARKDOWN_CHARS);
-        let head = markdown_prefix(&long);
-        assert!(head.chars().count() <= MARKDOWN_CHARS && long.starts_with(head));
+    fn long_hover_text_is_kept_up_to_the_byte_cap_and_marked() {
+        // 每段一行：保留的段数远超卡片一屏，超出上限的部分以「…」一行标明。
+        let long = "word\n\n".repeat(MARKUP_BYTES);
+        let (head, cut) = clip_markup(&long, MARKUP_BYTES);
+        assert!(cut && head.len() <= MARKUP_BYTES && long.starts_with(head));
         assert!(head.ends_with("word\n"));
         let markup = Markup {
             kind: MarkupKind::Markdown,
             value: long.clone(),
         };
-        assert_eq!(markup_lines(&[markup]).len(), HOVER_LINES);
-        let line = "é".repeat(MARKDOWN_CHARS + 1);
-        assert_eq!(markdown_prefix(&line).chars().count(), MARKDOWN_CHARS);
-        assert_eq!(markdown_prefix("short"), "short");
+        let lines = markup_lines(&[markup]);
+        assert_eq!(lines.len(), MARKUP_BYTES / 6 + 1);
+        assert_eq!(lines.last().unwrap().text, "…");
+        let line = "é".repeat(MARKUP_BYTES);
+        let (head, cut) = clip_markup(&line, MARKUP_BYTES + 1);
+        assert!(cut && head.len() == MARKUP_BYTES);
+        assert_eq!(clip_markup("short", MARKUP_BYTES), ("short", false));
     }
 
     #[test]
-    fn markdown_prefix_keeps_a_long_line_inside_a_code_block() {
-        let code = "x".repeat(MARKDOWN_CHARS + LINE_CHARS);
+    fn hover_text_keeps_more_than_a_screen_of_rows() {
+        let value = (0..40)
+            .map(|i| format!("Line {i}.\n\n"))
+            .collect::<String>();
+        let lines = markup_lines(&[Markup {
+            kind: MarkupKind::Markdown,
+            value,
+        }]);
+        assert_eq!(lines.len(), 40);
+        assert_eq!(lines[39].text, "Line 39.");
+    }
+
+    #[test]
+    fn a_long_line_inside_a_code_block_keeps_its_start() {
+        let code = "x".repeat(MARKUP_BYTES + LINE_CHARS);
         let markup = Markup {
             kind: MarkupKind::Markdown,
             value: format!("```rust\n{code}\n```\n"),
         };
+        let lines = markup_lines(&[markup]);
         assert_eq!(
-            markup_lines(&[markup]),
-            vec![HoverLine::code(
-                "x".repeat(LINE_CHARS),
-                Some("rust".into()),
-                true
-            )]
+            lines[0],
+            HoverLine::code("x".repeat(LINE_CHARS), Some("rust".into()), true)
         );
+        assert_eq!(lines.last().unwrap().text, "…");
+    }
+
+    #[test]
+    fn markdown_links_keep_their_ranges_in_the_flattened_text() {
+        let content = concat!(
+            "See [the docs](https://example.com/docs) and\n",
+            "![logo](a.png) [local](other.md) for `Vec`.\n\n",
+            "- [Item](https://example.com/item) first\n",
+        );
+        let lines = markup_lines(&[Markup {
+            kind: MarkupKind::Markdown,
+            value: content.to_owned(),
+        }]);
+        let first = &lines[0];
+        assert_eq!(first.text, "See the docs and local for Vec.");
+        // 相对地址无法从说明中打开，不作为链接。
+        assert_eq!(first.links.len(), 1);
+        let (range, url) = &first.links[0];
+        assert_eq!(&first.text[range.clone()], "the docs");
+        assert_eq!(url, "https://example.com/docs");
+        let item = &lines[1];
+        assert_eq!(item.text, "• Item first");
+        assert_eq!(&item.text[item.links[0].0.clone()], "Item");
     }
 
     #[test]

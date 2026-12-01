@@ -22,8 +22,8 @@ pub struct NameHint {
     pub doc: DocumentId,
     /// 气泡挂在文档中的位置（字符偏移）：光标所在名字或诊断的开头。
     pub anchor: usize,
-    /// 说明诊断时为诊断的级别，卡片中以行号栏问题圆点的颜色标出；普通提示为 `None`。
-    pub severity: Option<winc_lsp::Severity>,
+    /// 说明诊断时为该位置的诊断卡片，气泡显示卡片而不显示 `text`；普通提示为 `None`。
+    pub(crate) card: Option<crate::app::lsp::card::DiagnosticCard>,
     /// 到这一刻开始淡出。
     until: Instant,
     /// 出现的动画；结束后为 `None`。
@@ -47,21 +47,18 @@ impl App {
         self.show_hint(anchor, text, None);
     }
 
-    /// 在当前文档的字符偏移 `anchor` 处弹出一条诊断的说明，卡片中标出诊断的级别。
-    ///
-    /// 未标明级别的诊断与行号栏的问题圆点相同，按警告标出。
-    pub(in crate::app) fn hint_diagnostic(
-        &mut self,
-        anchor: usize,
-        text: String,
-        severity: Option<winc_lsp::Severity>,
-    ) {
-        let severity = severity.unwrap_or(winc_lsp::Severity::Warning);
-        self.show_hint(anchor, text, Some(severity));
+    /// 在诊断卡片所挂的位置弹出该卡片。
+    pub(in crate::app) fn hint_diagnostic(&mut self, card: crate::app::lsp::card::DiagnosticCard) {
+        self.show_hint(card.at, String::new(), Some(card));
     }
 
     /// 在当前文档的 `anchor` 处弹出提示气泡；没有打开文档时不弹出。
-    fn show_hint(&mut self, anchor: usize, text: String, severity: Option<winc_lsp::Severity>) {
+    fn show_hint(
+        &mut self,
+        anchor: usize,
+        text: String,
+        card: Option<crate::app::lsp::card::DiagnosticCard>,
+    ) {
         let Some(doc) = self.editor.active() else {
             return;
         };
@@ -71,7 +68,7 @@ impl App {
             text,
             doc: id,
             anchor,
-            severity,
+            card,
             until: Instant::now() + HINT_DURATION,
             fade_in,
             fade_out: None,
@@ -85,7 +82,7 @@ impl App {
             .jumps
             .name_hint
             .as_ref()
-            .is_some_and(|hint| hint.severity.is_some())
+            .is_some_and(|hint| hint.card.is_some())
         {
             self.jumps.name_hint = None;
             self.request_redraw();

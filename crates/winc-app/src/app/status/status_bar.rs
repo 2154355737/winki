@@ -130,6 +130,7 @@ impl App {
             target,
             (rect.x - MENU_TITLE_INSET, rect.y),
         );
+        self.align_popup(rect.x, None);
     }
 
     /// 执行状态栏菜单中选中的 `command`；`id` 不再是当前文档时忽略。

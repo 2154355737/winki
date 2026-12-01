@@ -170,7 +170,8 @@ impl App {
                 .iter()
                 .find(|doc| doc.path.as_ref() == Some(&path))
             {
-                if doc.readonly_reason().is_some() {
+                // 处于临时编辑中（就地重命名）的文档在结束时撤回全部修改，不接受其他编辑。
+                if doc.readonly_reason().is_some() || doc.in_provisional() {
                     return None;
                 }
                 let sent = session.and_then(|session| session.documents.get(&doc.id));
@@ -233,7 +234,9 @@ impl App {
         if self.editor.all_locked()
             || !edit.open.iter().all(|job| {
                 self.editor.document(job.id).is_some_and(|doc| {
-                    doc.revision == job.revision && doc.readonly_reason().is_none()
+                    doc.revision == job.revision
+                        && doc.readonly_reason().is_none()
+                        && !doc.in_provisional()
                 })
             })
             || edit.loaded.iter().any(|new| {

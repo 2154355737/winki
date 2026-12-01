@@ -5,16 +5,17 @@ use winc_syntax::{Token, TokenKind};
 use winit::keyboard::NamedKey;
 
 use super::*;
+use crate::app::editor::definition::PlacesKind;
 use crate::app::preview::markdown::suggest::Hit;
 
 /// 等到语言服务器完成初始化和文档登记。
-fn ready(name: &str) -> (App, PathBuf, PathBuf) {
+pub(super) fn ready(name: &str) -> (App, PathBuf, PathBuf) {
     let (app, dir, key, trace) = server_app(name, false);
     (attach(app, key), dir, trace)
 }
 
 /// 启动服务器，等到文档登记后把光标放在 `main` 之后。
-fn attach(mut app: App, key: ServerKey) -> App {
+pub(super) fn attach(mut app: App, key: ServerKey) -> App {
     app.enable_lsp(key);
     wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
     app.jump_to(0, 7, 0);
@@ -23,7 +24,7 @@ fn attach(mut app: App, key: ServerKey) -> App {
 }
 
 /// 返回解析补全候选时在后台等待 0.5 秒再应答、不阻塞其他请求的服务器脚本。
-fn slow_resolve() -> String {
+pub(super) fn slow_resolve() -> String {
     let reply = r#""// imported\n"}]}'"#;
     SERVER
         .replace(
@@ -34,7 +35,7 @@ fn slow_resolve() -> String {
 }
 
 /// 推进一次停留计时和相邻的防抖请求。
-fn idle(app: &mut App) {
+pub(super) fn idle(app: &mut App) {
     let now = Instant::now();
     app.lsp_feature_tick(now);
     app.lsp_feature_tick(now + Duration::from_secs(1));
@@ -101,12 +102,106 @@ fn lsp_navigation_falls_back_when_empty() {
     finish_server_fixture(app, dir);
 }
 
+/// 服务器给出跨行的目标范围（整个文件）时，跳转后只放光标，不选中。
+#[test]
+fn lsp_definition_of_a_whole_file_places_the_caret() {
+    let (mut app, dir, _) = ready("lsp-whole-nav");
+    app.jump_to(1, 4, 0);
+    app.go_to_definition();
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().selection.head == 0
+    });
+    assert!(app.editor.active().unwrap().selection.is_empty());
+    finish_server_fixture(app, dir);
+}
+
+/// 光标原本就在定义上时转到定义改为列出用法：当前文件的排在前面，未打开的文件读出那一行作预览。
+#[test]
+fn lsp_definition_at_the_caret_lists_usages() {
+    let (mut app, dir, trace) = ready("lsp-self-nav");
+    app.go_to_definition();
+    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
+    assert!(
+        methods(&trace)
+            .iter()
+            .any(|m| m == "textDocument/references")
+    );
+    let places = app.overlays.picker.places.as_ref().unwrap();
+    assert_eq!(places.kind, PlacesKind::Usages);
+    let rows: Vec<_> = (places.items.iter())
+        .map(|p| {
+            (
+                p.relative.as_str(),
+                p.line,
+                p.preview.as_str(),
+                (p.marks.iter())
+                    .map(|m| (m.start, m.end))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let line = "println!(\"hello\");";
+    assert_eq!(
+        rows,
+        [
+            ("short.rs", 1, line, vec![(0, 7)]),
+            ("a.txt", 1, line, vec![(0, 7)]),
+        ]
+    );
+    finish_server_fixture(app, dir);
+}
+
+/// 按住修饰键时，鼠标下可以转到定义的名字加下划线，关键字不加。
+#[test]
+fn lsp_names_under_the_modifier_are_underlined() {
+    use winit::keyboard::ModifiersState;
+
+    let (mut app, dir, _) = ready("lsp-name-link");
+    app.pointer.modifiers = if cfg!(target_os = "macos") {
+        ModifiersState::SUPER
+    } else {
+        ModifiersState::CONTROL
+    };
+    let y = app.layout.text.y + 0.5 * app.fonts.line_height;
+    let x_of = |app: &App, pos: usize| {
+        (0..600)
+            .map(|i| app.layout.text.x + i as f32)
+            .find(|&x| app.pos_at(x, y) == Some(pos))
+            .expect("第一行上有这个位置")
+    };
+    let over = |app: &mut App, pos: usize| {
+        let x = x_of(app, pos);
+        app.on_mouse_move(x + 1.0, y);
+        app.pointer
+            .link
+            .clone()
+            .map(|link| (link.from, link.to, link.url))
+    };
+    assert_eq!(over(&mut app, 4), Some((3, 7, None)));
+    assert_eq!(over(&mut app, 0), None);
+    finish_server_fixture(app, dir);
+}
+
 /// 确认完整补全在继续输入时本地筛选，接受候选后一次撤销全部修改。
 #[test]
 fn lsp_completion_filters_locally_and_undoes_as_one_edit() {
     let (mut app, dir, trace) = ready("lsp-completion");
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    // 行中只有名称和靠右的简短类型，完整的签名留给说明卡片。
+    let rows: Vec<(&str, &str, &str)> = (app.preview.markdown.suggest.hits.iter())
+        .filter_map(|hit| match hit {
+            Hit::LanguageServer(row) => Some((&*row.label, &*row.suffix, &*row.detail)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("main_other", "", "Option<String>"),
+            ("mainland", "", "Option<Port>")
+        ]
+    );
     app.run(Command::Insert("l".into()));
     idle(&mut app);
     assert_eq!(app.preview.markdown.suggest.hits.len(), 1);
@@ -195,6 +290,110 @@ fn lsp_completion_resolve_after_an_unchanged_name_undoes_alone() {
     finish_server_fixture(app, dir);
 }
 
+/// 返回补全说明卡片当前的各行文字。
+pub(super) fn doc_texts(app: &App) -> Vec<String> {
+    app.lsp_completion_doc()
+        .map(|(lines, _)| lines.iter().map(|line| line.text.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// 按一次方向键并推进选中项的计时，不越过获取说明前的停留时间。
+pub(super) fn step(app: &mut App, key: NamedKey) {
+    paint(app);
+    assert!(app.suggest_key(&winit::keyboard::Key::Named(key)));
+    app.lsp_feature_tick(Instant::now());
+}
+
+/// 返回服务器收到的 `method` 请求数。
+pub(super) fn count(trace: &Path, method: &str) -> usize {
+    methods(trace).iter().filter(|m| *m == method).count()
+}
+
+/// 候选 `mainland` 获取说明后卡片中的各行。
+pub(super) const MAINLAND_DOC: [&str; 4] = [
+    "fn mainland(route: &Route) -> Option<Port>",
+    "",
+    "Finds the mainland port on route.",
+    "Returns None when the route stays offshore.",
+];
+
+/// 确认选中项停留之后才获取说明，签名作为代码行、文档作为正文显示在列表旁，不遮挡光标所在行；
+/// 获取过的候选不再请求；列表的一行在右侧显示类型；卡片随列表关闭。
+#[test]
+fn lsp_completion_doc_card_resolves_the_selected_item_after_a_pause() {
+    let (mut app, dir, trace) = ready("lsp-completion-doc");
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    app.lsp_feature_tick(Instant::now());
+    // 第一项 `main_other` 没有签名和文档，停留时间未到时不显示卡片，也不请求。
+    assert!(app.lsp_completion_doc().is_none());
+    step(&mut app, NamedKey::ArrowDown);
+    assert_eq!(count(&trace, "completionItem/resolve"), 0);
+    idle(&mut app);
+    wait_for(&mut app, |app| doc_texts(app) == MAINLAND_DOC);
+    assert_eq!(count(&trace, "completionItem/resolve"), 1);
+    // 经过尚未获取的候选后回到已获取过的候选：不发出请求，卡片内容不变。
+    step(&mut app, NamedKey::ArrowUp);
+    assert_eq!(doc_texts(&app), MAINLAND_DOC);
+    step(&mut app, NamedKey::ArrowDown);
+    idle(&mut app);
+    assert_eq!(count(&trace, "completionItem/resolve"), 1);
+    paint(&mut app);
+    let card = app.hits.suggest_doc.unwrap();
+    let list = app.hits.suggest_card.unwrap();
+    let caret = app.ime.cursor.unwrap();
+    assert_eq!((card.x, card.y), (list.right() + 4.0, list.y));
+    assert!(card.y >= caret.bottom());
+    // 类型靠右：第一行（`main_other`，未选中）在右侧内边距处有文字。
+    let row = app.hits.suggest[0].0;
+    let y = row.y + row.h / 2.0;
+    let ink = (0..40)
+        .map(|dx| list.right() - 4.0 - dx as f32)
+        .find(|&x| !near(pixel(&app, (x, y)), app.palette.popup_bg))
+        .unwrap();
+    assert!(ink >= list.right() - 16.0, "{ink} {}", list.right());
+    // 说明卡片的排版跨帧复用，且不占用悬停说明的缓存。
+    let (_, cache) = app.lsp_completion_doc().unwrap();
+    cache.borrow_mut().width = -1.0;
+    paint(&mut app);
+    let (_, cache) = app.lsp_completion_doc().unwrap();
+    assert_eq!(cache.borrow().width, -1.0);
+    assert!(app.lsp_tip_layout().borrow().key.is_none());
+    app.dismiss_lsp_completion();
+    paint(&mut app);
+    assert!(app.lsp_completion_doc().is_none() && app.hits.suggest_doc.is_none());
+    finish_server_fixture(app, dir);
+}
+
+/// 确认等待说明时卡片保留原有内容；选中项在应答之前改变时取消请求，迟到的应答不生效。
+#[test]
+fn lsp_completion_doc_cancels_on_selection_change_and_keeps_old_content() {
+    let (app, dir, key, trace) = server_app("lsp-completion-doc-cancel", false);
+    std::fs::write(&key.program, slow_resolve()).unwrap();
+    let mut app = attach(app, key);
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+    step(&mut app, NamedKey::ArrowDown);
+    idle(&mut app);
+    wait_for(&mut app, |app| doc_texts(app) == MAINLAND_DOC);
+    // `main_other` 的请求发出后、应答之前，卡片仍显示 `mainland` 的说明。
+    step(&mut app, NamedKey::ArrowUp);
+    idle(&mut app);
+    wait_for(&mut app, |_| count(&trace, "completionItem/resolve") == 2);
+    assert_eq!(doc_texts(&app), MAINLAND_DOC);
+    step(&mut app, NamedKey::ArrowDown);
+    wait_for(&mut app, |_| count(&trace, "$/cancelRequest") == 1);
+    // 被取消的应答到达后仍未记为已获取：再次选中时重新请求。
+    std::thread::sleep(Duration::from_millis(600));
+    app.poll_lsp(None);
+    step(&mut app, NamedKey::ArrowUp);
+    idle(&mut app);
+    wait_for(&mut app, |_| count(&trace, "completionItem/resolve") == 3);
+    wait_for(&mut app, |app| doc_texts(app).len() == 2);
+    assert_eq!(doc_texts(&app)[0], MAINLAND_DOC[2]);
+    finish_server_fixture(app, dir);
+}
+
 /// 确认当前签名参数的位置，调用内输入时不闪烁，离开括号后关闭说明。
 #[test]
 fn lsp_signature_tracks_the_call() {
@@ -248,15 +447,15 @@ fn lsp_code_action_bulb_keeps_the_line_severity() {
 fn lsp_code_actions_resolve_and_acknowledge_workspace_edits() {
     let (mut app, dir, trace) = ready("lsp-code-actions");
     show_actions(&mut app);
-    // 菜单在光标所在行的下方，菜单项文字与代码的第 0 列对齐，不贴着行号栏。
+    // 菜单在光标所在行的下方，细边框外沿落在该行的下边界；菜单中没有选项或开关，不留打勾的一列，
+    // 菜单项文字离左边 12，与代码的第 0 列对齐。
     paint(&mut app);
     let menu = app.popup().unwrap().levels[0].rect;
-    let inset = crate::app::status::breadcrumb::MENU_TITLE_INSET;
-    assert_eq!(menu.x + inset, app.layout.text.x + app.text_pad());
+    assert_eq!(menu.x + 12.0, app.layout.text.x + app.text_pad());
     let (_, y) = app
         .anchor_point(app.editor.active().unwrap().selection.head)
         .unwrap();
-    assert!(menu.y > y + app.fonts.line_height, "{menu:?}");
+    assert_eq!(menu.y - 1.0, y + app.fonts.line_height, "{menu:?}");
     assert_eq!(
         app.lsp_action_label(0).title,
         "Replace name with a preferred form"
@@ -299,64 +498,6 @@ fn lsp_unversioned_workspace_edit_requires_synced_document() {
             .contains(r#""id":"apply-1","result":{"applied":false"#)
     });
     assert!(text(&app).starts_with("xfn main("));
-    finish_server_fixture(app, dir);
-}
-
-/// 确认重命名输入框中的文字与名称左对齐，并使用编辑区的等宽字体：原名与代码中的名称同宽。
-#[test]
-fn lsp_rename_field_aligns_with_the_name() {
-    let (mut app, dir, _) = ready("lsp-rename-field");
-    open_rename(&mut app);
-    paint(&mut app);
-    let (x, _) = app.anchor_point(3).unwrap();
-    let cell = app.metrics.cell;
-    let view = &app.lsp_rename_field().unwrap().view;
-    assert_eq!(view.origin, x);
-    let width = view.stops.last().unwrap().1;
-    assert!((width - 4.0 * cell).abs() < 0.01, "{width} {cell}");
-    finish_server_fixture(app, dir);
-}
-
-/// 确认重命名同时修改已打开和未打开的文件，不写回磁盘。
-#[test]
-fn lsp_rename_opens_modified_files_without_saving() {
-    let (mut app, dir, trace) = ready("lsp-rename-symbol");
-    use_vscode_keys();
-    assert!(editor::navigation::press(
-        &mut app,
-        &[],
-        crate::keymap::KeyCode::F(2)
-    ));
-    wait_for(&mut app, App::lsp_renaming);
-    assert_eq!(app.lsp_rename_field().unwrap().text(), "main");
-    app.edit_field(|field| field.insert("renamed"));
-    app.submit_lsp_rename();
-    wait_for(&mut app, |app| text(app).starts_with("fn renamed("));
-    let other = app
-        .editor
-        .documents
-        .iter()
-        .find(|doc| doc.path.as_deref() == Some(dir.join("a.txt").as_path()))
-        .unwrap();
-    assert!(other.is_dirty());
-    assert!(
-        other
-            .text()
-            .rope()
-            .unwrap()
-            .to_string()
-            .starts_with("fn renamed(")
-    );
-    assert!(
-        std::fs::read_to_string(dir.join("a.txt"))
-            .unwrap()
-            .starts_with("fn main(")
-    );
-    assert!(
-        methods(&trace)
-            .iter()
-            .any(|method| method == "textDocument/prepareRename")
-    );
     finish_server_fixture(app, dir);
 }
 
@@ -452,65 +593,89 @@ fn lsp_symbols_feed_the_picker_and_sticky_ranges() {
     finish_server_fixture(app, dir);
 }
 
-/// 截取带有代码和普通说明的悬停提示。
+/// 截取带有代码和普通说明的悬停提示；浅色与深色各一张，深色的文件名以 `-dark` 结尾（以下同）。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_hover() {
-    let (mut app, dir, _) = ready("shot-lsp-hover");
-    app.jump_to(0, 3, 0);
-    app.show_lsp_hover();
-    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
-    shoot(&mut app, "lsp-hover");
-    finish_server_fixture(app, dir);
+    for dark in [false, true] {
+        let tag = if dark { "-dark" } else { "" };
+        let (mut app, dir, _) = ready("shot-lsp-hover");
+        use_theme(&mut app, dark);
+        app.jump_to(0, 3, 0);
+        app.show_lsp_hover();
+        wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+        shoot(&mut app, &format!("lsp-hover{tag}"));
+        finish_server_fixture(app, dir);
+    }
 }
 
 /// 截取带类别图标和签名说明的补全卡片。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_completion() {
-    let (mut app, dir, _) = ready("shot-lsp-completion");
-    app.show_lsp_completion();
-    wait_for(&mut app, |app| {
-        matches!(
-            app.preview.markdown.suggest.hits.first(),
-            Some(Hit::LanguageServer(..))
-        )
-    });
-    shoot(&mut app, "lsp-completion");
-    finish_server_fixture(app, dir);
+    for dark in [false, true] {
+        let tag = if dark { "-dark" } else { "" };
+        let (mut app, dir, _) = ready("shot-lsp-completion");
+        use_theme(&mut app, dark);
+        app.show_lsp_completion();
+        wait_for(&mut app, |app| {
+            matches!(
+                app.preview.markdown.suggest.hits.first(),
+                Some(Hit::LanguageServer(..))
+            )
+        });
+        shoot(&mut app, &format!("lsp-completion{tag}"));
+        finish_server_fixture(app, dir);
+    }
+}
+
+/// 截取补全列表旁选中候选的说明卡片。
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_lsp_completion_doc() {
+    for dark in [false, true] {
+        let tag = if dark { "-dark" } else { "" };
+        let (mut app, dir, _) = ready("shot-lsp-completion-doc");
+        use_theme(&mut app, dark);
+        app.show_lsp_completion();
+        wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
+        step(&mut app, NamedKey::ArrowDown);
+        idle(&mut app);
+        wait_for(&mut app, |app| doc_texts(app) == MAINLAND_DOC);
+        shoot(&mut app, &format!("lsp-completion-doc{tag}"));
+        finish_server_fixture(app, dir);
+    }
 }
 
 /// 截取强调活动参数的签名提示。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_signature() {
-    let (mut app, dir, _) = ready("shot-lsp-signature");
-    open_signature(&mut app);
-    shoot(&mut app, "lsp-signature");
-    finish_server_fixture(app, dir);
+    for dark in [false, true] {
+        let tag = if dark { "-dark" } else { "" };
+        let (mut app, dir, _) = ready("shot-lsp-signature");
+        use_theme(&mut app, dark);
+        open_signature(&mut app);
+        shoot(&mut app, &format!("lsp-signature{tag}"));
+        finish_server_fixture(app, dir);
+    }
 }
 
 /// 截取编辑区行号栏的快速修复灯泡和操作菜单。
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_lsp_code_actions() {
-    let (mut app, dir, _) = ready("shot-lsp-code-actions");
-    idle(&mut app);
-    wait_for(&mut app, |app| app.lsp_action_line().is_some());
-    shoot(&mut app, "lsp-code-action-bulb");
-    show_actions(&mut app);
-    shoot(&mut app, "lsp-code-action-menu");
-    finish_server_fixture(app, dir);
-}
-
-/// 截取名称处预填原名的输入框。
-#[test]
-#[ignore = "截图，手动运行"]
-fn snapshot_lsp_rename() {
-    let (mut app, dir, _) = ready("shot-lsp-rename");
-    open_rename(&mut app);
-    shoot(&mut app, "lsp-rename-inline");
-    finish_server_fixture(app, dir);
+    for dark in [false, true] {
+        let tag = if dark { "-dark" } else { "" };
+        let (mut app, dir, _) = ready("shot-lsp-code-actions");
+        use_theme(&mut app, dark);
+        idle(&mut app);
+        wait_for(&mut app, |app| app.lsp_action_line().is_some());
+        shoot(&mut app, &format!("lsp-code-action-bulb{tag}"));
+        show_actions(&mut app);
+        shoot(&mut app, &format!("lsp-code-action-menu{tag}"));
+        finish_server_fixture(app, dir);
+    }
 }
 
 /// 截取服务器格式化后仍可编辑的文档。
@@ -552,7 +717,7 @@ fn snapshot_lsp_document_symbols() {
 }
 
 /// 输入左括号并等到签名可绘制。
-fn open_signature(app: &mut App) {
+pub(super) fn open_signature(app: &mut App) {
     app.jump_to(1, 0, 0);
     app.run(Command::Insert("\n    main\n".into()));
     app.jump_to(2, 8, 0);
@@ -566,12 +731,6 @@ fn open_signature(app: &mut App) {
 fn show_actions(app: &mut App) {
     app.show_lsp_actions();
     wait_for(app, |app| app.overlays.context_menu.is_some());
-}
-
-/// 通过实际命令请求准备重命名，并等到输入框打开。
-fn open_rename(app: &mut App) {
-    app.show_lsp_rename();
-    wait_for(app, App::lsp_renaming);
 }
 
 /// 打开现有符号列表，并等到服务器返回结果。
@@ -600,7 +759,7 @@ fn token_at(app: &App, line: usize) -> Option<TokenKind> {
 }
 
 /// 返回当前测试文档的全文。
-fn text(app: &App) -> String {
+pub(super) fn text(app: &App) -> String {
     app.editor
         .active()
         .unwrap()

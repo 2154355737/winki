@@ -7,6 +7,34 @@ use crate::app::git::panel::PanelHit;
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        let (x, y) = self.pointer.mouse;
+        // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
+        // 编辑会被拒绝。
+        if self.lsp_renaming() {
+            self.lsp_rename_mouse_down(button, (x, y));
+            if self.lsp_renaming()
+                && matches!(self.target_at(x, y), Target::LspFix | Target::LspTip(_))
+            {
+                return;
+            }
+        }
+        // 语言提示卡片上的按下先于收起卡片处理：点「快速修复」打开代码操作菜单，在卡片其余部分
+        // 选择文字，不移动光标。
+        match self.target_at(x, y) {
+            Target::LspFix if button == MouseButton::Left => {
+                self.clear_lsp_tip_selection();
+                if let Some(card) = self.hits.lsp_diagnostic_card {
+                    self.open_lsp_quick_fix(card.doc, card.at);
+                }
+                return;
+            }
+            Target::LspFix => return,
+            Target::LspTip(index) => {
+                self.lsp_tip_mouse_down(index, button);
+                return;
+            }
+            _ => self.clear_lsp_tip_selection(),
+        }
         self.dismiss_lsp_tooltip();
         self.dismiss_lsp_hover();
         self.scroll.keyed = false;
@@ -15,15 +43,6 @@ impl App {
             self.relayout();
         }
         let (x, y) = self.pointer.mouse;
-        if self.lsp_renaming() {
-            if button == MouseButton::Left
-                && self.hits.lsp_rename.is_some_and(|rect| rect.contains(x, y))
-            {
-                self.click_field(x, y);
-                return;
-            }
-            self.cancel_lsp_rename();
-        }
         if button == MouseButton::Left
             && self
                 .hits
@@ -239,7 +258,11 @@ impl App {
         // 分支：快速打开面板开着时点其他位置关掉快速打开面板，正在输入名字时点其他位置
         // 先提交名字。
         match target {
-            Target::Blocked | Target::Notice(_) | Target::None => {}
+            Target::Blocked
+            | Target::Notice(_)
+            | Target::LspFix
+            | Target::LspTip(_)
+            | Target::None => {}
             Target::NoticeButton(id) => self.run_notice_action(id),
             Target::NoticeClose(id) => self.close_notice(id),
             Target::Change(target) => self.press_change(target),

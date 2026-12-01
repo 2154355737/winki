@@ -11,6 +11,12 @@ use super::*;
 /// 给正在索引的服务器留出应答时间，同时限制等待回退操作的时长。
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// 重命名与执行命令的时限（秒，30）。
+///
+/// 两者要遍历整个工作区，耗时随项目规模增长，大型项目常需数秒；等待期间文档只读，用户可按
+/// `Esc` 随时取消，因此取较长的上限，只防止服务器无应答时一直等待。
+pub(super) const WORKSPACE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// 待处理请求的键。同一类别的新查询替换旧查询。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Lane {
@@ -24,12 +30,18 @@ pub(super) enum Lane {
     Signature,
     /// 查询文本补全候选。
     Completion,
+    /// 获取补全列表中选中候选的说明。
+    CompletionDoc,
     /// 光标处可用的代码操作。
     Actions,
+    /// 诊断卡片位置上的代码操作。
+    CardActions,
     /// 延迟解析单项操作。
     ResolveAction,
     /// 验证和提交符号名称。
     Rename,
+    /// 重命名时符号在文档内的其他出现。
+    Highlights,
     /// 完整语义标记及增量。
     SemanticFull,
     /// 当前文档的符号。
@@ -52,14 +64,25 @@ pub(super) enum Feature {
     Completion,
     /// 获取已插入候选的附加修改。每次接受候选各自等待应答，继续输入和再次接受都不取消。
     ResolveCompletion(Box<completion::Resolving>),
+    /// 获取补全列表中选中候选的说明。
+    CompletionDoc {
+        /// 候选所属列表的序号。
+        serial: u64,
+        /// 候选在完整列表中的下标。
+        index: usize,
+    },
     /// 光标处可用的代码操作。
     Actions,
+    /// 诊断卡片位置（字符偏移）上的代码操作，不要求光标未动。
+    CardActions(usize),
     /// 延迟解析单项操作。
     ResolveAction,
     /// 验证和提交符号名称。
     Rename,
     /// 查询名称的可编辑范围。
     PrepareRename,
+    /// 查询名称（当前文本中的字符范围）在文档内的其他出现，应答后开始就地重命名。
+    Highlights(std::ops::Range<usize>),
     /// 更新完整语义标记。
     SemanticFull,
     /// 当前文档的符号。
@@ -68,8 +91,8 @@ pub(super) enum Feature {
     SemanticRange(std::ops::Range<usize>),
     /// 查找定义或引用，失败时执行文本查找。
     Navigate {
-        /// 请求的是引用而非定义。
-        references: bool,
+        /// 查询的目的。
+        goal: super::navigation::Goal,
         /// 发起请求时光标所在的名字。
         name: String,
     },
@@ -85,9 +108,12 @@ impl Feature {
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
             Self::ResolveCompletion(_) => return None,
+            Self::CompletionDoc { .. } => Lane::CompletionDoc,
             Self::Actions => Lane::Actions,
+            Self::CardActions(_) => Lane::CardActions,
             Self::ResolveAction => Lane::ResolveAction,
             Self::PrepareRename | Self::Rename => Lane::Rename,
+            Self::Highlights(_) => Lane::Highlights,
             Self::SemanticFull => Lane::SemanticFull,
             Self::Symbols => Lane::Symbols,
             Self::SemanticRange(_) => Lane::SemanticRange,
@@ -132,6 +158,7 @@ impl App {
             self.lsp.hover = Default::default();
             self.lsp.signature = Default::default();
             self.lsp.actions = Default::default();
+            self.lsp.card = Default::default();
             self.dismiss_lsp_completion();
             self.lsp.completion = Default::default();
             self.cancel_lsp_rename();
@@ -145,6 +172,10 @@ impl App {
         &mut self,
         now: std::time::Instant,
     ) -> Option<std::time::Instant> {
+        // 就地重命名期间不查询悬停说明、补全等：临时修改不发给服务器。
+        if self.lsp_renaming() {
+            return None;
+        }
         let caps = self.lsp_caps()?;
         let hover = caps.hover;
         let signature = caps.interactive.signature.is_some();
@@ -155,6 +186,9 @@ impl App {
         let a = hover.then(|| self.lsp_hover_tick(now)).flatten();
         let b = signature.then(|| self.lsp_signature_tick(now)).flatten();
         let c = completion.then(|| self.lsp_completion_tick(now)).flatten();
+        let g = completion
+            .then(|| self.lsp_completion_doc_tick(now))
+            .flatten();
         let d = actions.then(|| self.lsp_action_tick(now)).flatten();
         let e = semantic.then(|| self.lsp_semantic_tick(now)).flatten();
         let f = symbols.then(|| self.lsp_symbols_tick(now)).flatten();
@@ -164,6 +198,7 @@ impl App {
             .chain(d)
             .chain(e)
             .chain(f)
+            .chain(g)
             .min()
     }
 
@@ -186,10 +221,29 @@ impl App {
         feature: Feature,
         make: impl FnOnce(&Document, &Capabilities) -> Option<Request>,
     ) -> bool {
+        let Some(id) = self.editor.active().map(|doc| doc.id) else {
+            return false;
+        };
+        self.request_lsp_in(id, feature, make)
+    }
+
+    /// 按文档 `id` 的状态构造请求，发送前同步已捕获的修改。
+    ///
+    /// 临时修改不发给服务器：处于临时编辑中的文档只发出确认重命名的请求，且不同步修改，服务器的
+    /// 文本仍是开始重命名之前的内容。
+    pub(super) fn request_lsp_in(
+        &mut self,
+        id: DocumentId,
+        feature: Feature,
+        make: impl FnOnce(&Document, &Capabilities) -> Option<Request>,
+    ) -> bool {
         let owner = self.lsp_owner();
         let hub = self.lsp_hub();
         let mut hub = hub.borrow_mut();
-        let Some(doc) = self.editor.active_mut().filter(|doc| doc.lsp_attached()) else {
+        let renaming = matches!(feature, Feature::Rename);
+        let Some(doc) = (self.editor.document_mut(id))
+            .filter(|doc| doc.lsp_attached() && (renaming || !doc.in_provisional()))
+        else {
             return false;
         };
         let Some(key) = self
@@ -224,6 +278,7 @@ impl App {
             return false;
         };
         if sent.revision != doc.revision
+            && !doc.in_provisional()
             && let Some(client) = hub.get(key).and_then(|s| s.client.as_ref())
         {
             send_changes(client, doc, sent);
@@ -264,11 +319,53 @@ impl App {
                 }
                 return;
             }
+            // 卡片位置与光标无关，由卡片的查询依据核对。
+            Feature::CardActions(at) => {
+                let actions = match result {
+                    Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => actions,
+                    _ => Vec::new(),
+                };
+                let key = (pending.doc, pending.revision, at);
+                self.lsp_card_actions_result(wake, key, actions);
+                return;
+            }
             // 主编辑已经插入，附加修改映射过此后的输入，不要求版本和选区未变。
             Feature::ResolveCompletion(resolving) => {
                 if let Ok(Response::Resolved(item)) = result {
                     self.lsp_completion_resolved(*resolving, *item);
                 }
+                return;
+            }
+            // 说明属于候选列表，由列表序号核对；列表随输入本地筛选时版本已变，说明仍然有效。
+            Feature::CompletionDoc { serial, index } => {
+                let item = match result {
+                    Ok(Response::Resolved(item)) => Some(*item),
+                    _ => None,
+                };
+                self.lsp_completion_doc_result(serial, index, item);
+                return;
+            }
+            // 查询失败时只编辑名称本身；文档、版本或选区已变时放弃重命名。
+            Feature::Highlights(span) => {
+                let ranges = match result {
+                    Ok(Response::Interactive(InteractiveResponse::Highlights(ranges))) => ranges,
+                    _ => Vec::new(),
+                };
+                if self.editor.active().is_some_and(|doc| {
+                    (doc.id, doc.revision, doc.selection)
+                        == (pending.doc, pending.revision, pending.selection)
+                }) {
+                    self.lsp_rename_highlights(span, pending.encoding, ranges);
+                }
+                return;
+            }
+            // 由等待应答的重命名核对文档；失败、拒绝和超时都按没有编辑处理。
+            Feature::Rename => {
+                let edit = match result {
+                    Ok(Response::Interactive(InteractiveResponse::Rename(edit))) => edit,
+                    _ => None,
+                };
+                self.lsp_rename_response(wake, pending.doc, edit);
                 return;
             }
             feature => feature,
@@ -304,7 +401,11 @@ impl App {
             Feature::SemanticFull
             | Feature::SemanticRange(_)
             | Feature::Symbols
-            | Feature::ResolveCompletion(_) => unreachable!(),
+            | Feature::CardActions(_)
+            | Feature::ResolveCompletion(_)
+            | Feature::CompletionDoc { .. }
+            | Feature::Highlights(_)
+            | Feature::Rename => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {
                     Ok(Response::Interactive(InteractiveResponse::PrepareRename(target))) => target,
@@ -312,14 +413,6 @@ impl App {
                 };
                 self.lsp_rename_target(pending.encoding, target);
             }
-            Feature::Rename => {
-                if let Ok(Response::Interactive(InteractiveResponse::Rename(Some(edit)))) = result {
-                    self.apply_lsp_workspace(wake, edit, workspace::AfterEdit::Rename);
-                } else {
-                    self.hint_at_name(t!("lsp-edit-failed"));
-                }
-            }
-
             Feature::Actions => {
                 let actions = match result {
                     Ok(Response::Interactive(InteractiveResponse::Actions(actions))) => actions,
@@ -372,8 +465,8 @@ impl App {
                 self.hint_at_name(t!("lsp-format-failed"));
             }
 
-            Feature::Navigate { references, name } => {
-                self.lsp_navigation_result(references, name, pending.encoding, result);
+            Feature::Navigate { goal, name } => {
+                self.lsp_navigation_result(goal, name, pending.encoding, result);
             }
         }
     }

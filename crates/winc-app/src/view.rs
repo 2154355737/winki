@@ -32,8 +32,8 @@ mod diff;
 mod editor;
 mod fields;
 mod git;
-mod lsp;
 mod overlays;
+mod popover;
 #[cfg(all(test, unix))]
 pub(crate) use overlays::NOTICE_TEXT_X;
 mod popup_menu;
@@ -145,6 +145,8 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if settings::draw_cached(app, frame) || settings::draw_scrolling(app, frame) {
         return;
     }
+    // 上一帧没有绘制或内容已改变的语言提示卡片回到顶部，其中的选区清除。
+    app.lsp_tips_settle();
     app.hits.clear();
     frame.base(&base(app));
     let layout = app.layout;
@@ -235,7 +237,6 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     editor::hint::draw_name_hint(app, frame);
-    lsp::draw_rename(app, frame);
     workspace::tab_switch::draw(app, frame);
 
     draw_notices(app, frame);
@@ -1172,13 +1173,16 @@ fn fade_down(frame: &mut Frame<'_>, rect: Rect, color: Color) {
     }
 }
 
+/// 文字装饰线（波浪下划线、删除线）的线宽（逻辑像素，1）。
+const TEXT_LINE_WIDTH: f32 = 1.0;
+
 /// 波浪下划线每一笔的水平跨度（逻辑像素，2），即半个周期。
 ///
 /// 每笔在上下两个高度之间斜行，相邻两笔方向相反，连成周期 4、高 2 的折线，在常见字号下起伏清楚。
 const CURLY_STEP: f32 = 2.0;
 
-/// 在 `x0..x1`（逻辑像素）、上沿为 `y` 处绘制波浪下划线，线宽 1 逻辑像素，折线在 `y - 0.5` 与
-/// `y + 1.5` 之间起伏，中线与同一位置 1 像素高的直线下划线重合。
+/// 在 `x0..x1`（逻辑像素）、上沿为 `y` 处绘制波浪下划线，线宽 [`TEXT_LINE_WIDTH`]，折线在
+/// `y - 0.5` 与 `y + 1.5` 之间起伏，中线与同一位置 1 像素高的直线下划线重合。
 ///
 /// 只为落在 `clip` 左右范围内的部分生成线段，一行很宽时不按整段分配。波形的相位从 `x0` 起算，
 /// 裁剪位置变化时波形不错动。
@@ -1205,7 +1209,7 @@ fn draw_curly_underline(
             Stroke::Line(x, a, (x + CURLY_STEP).min(x1), b)
         })
         .collect();
-    frame.stroke(&wave, 1.0, color, clip);
+    frame.stroke(&wave, TEXT_LINE_WIDTH, color, clip);
 }
 
 /// 在 `row` 的右端垂直居中绘制快捷键的圆角键帽。
