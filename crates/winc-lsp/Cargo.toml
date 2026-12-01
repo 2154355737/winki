@@ -9,6 +9,8 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+globset.workspace = true
+notify.workspace = true
 ropey.workspace = true
 
 # 按进程组终止服务器及其派生的进程。

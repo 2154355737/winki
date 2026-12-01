@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 use std::io::{self, BufReader, Read};
+use std::path::Path;
 
 use crate::json::Value;
 use crate::{protocol, transport};
@@ -55,9 +56,11 @@ impl<'a> Message<'a> {
 pub(super) fn run(
     stdout: impl Read,
     send: &Sender<Input>,
-    shared: &Shared,
+    shared: &Arc<Shared>,
+    root: &Path,
     folder: &str,
 ) -> io::Result<()> {
+    let mut files = files::FileWatch::new(root.to_path_buf(), send.clone(), Arc::clone(shared));
     let mut stdout = BufReader::new(stdout);
     let mut body = Vec::new();
     loop {
@@ -100,6 +103,11 @@ pub(super) fn run(
                             ));
                         }
                     } else {
+                        match method.as_ref() {
+                            "client/registerCapability" => files.register(params),
+                            "client/unregisterCapability" => files.unregister(params),
+                            _ => {}
+                        }
                         let _ = send.send(Input::Reply(answer(id, &method, params, folder)));
                     }
                 }
@@ -175,7 +183,7 @@ pub(super) fn run(
 }
 
 /// 把客户端发现的问题作为警告级别的日志交给应用，不请求显示。
-fn warn(shared: &Shared, message: &str) {
+pub(super) fn warn(shared: &Shared, message: &str) {
     /// 协议日志级别 `MessageType.Warning` 的取值，依据 LSP 规范。
     const WARNING: u32 = 2;
     shared.push(Event::Log(LogMessage {
@@ -228,7 +236,9 @@ fn answer(id: Value<'_>, method: &str, params: Value<'_>, folder: &str) -> Strin
                 reply.push_str(r#""error":{"code":-32602,"message":"Invalid params"}}"#);
             }
         }
-        "window/workDoneProgress/create" | "client/registerCapability" => {
+        "window/workDoneProgress/create"
+        | "client/registerCapability"
+        | "client/unregisterCapability" => {
             reply.push_str(r#""result":null}"#);
         }
         "workspace/workspaceFolders" => {

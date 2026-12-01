@@ -1,6 +1,7 @@
 //! 客户端协议测试，使用管道模拟服务器，并验证进程失去响应时的清理。
 
 use std::io::{BufReader, PipeWriter, pipe};
+use std::path::Path;
 use std::sync::mpsc::Receiver;
 
 use crate::json::Value;
@@ -32,6 +33,12 @@ struct Fake {
 impl Fake {
     /// 连接读写线程和测试服务器，收到并检查客户端的初始化请求。
     fn start() -> (Client, Self, Receiver<()>) {
+        Self::start_at(Path::new("/work"))
+    }
+
+    /// 同 [`Fake::start`]，服务器根目录为 `root`：文件监视以它为相对模式的起点。
+    fn start_at(root: &Path) -> (Client, Self, Receiver<()>) {
+        let root = root.to_path_buf();
         let (wake, wakes) = mpsc::channel();
         let (client, input) = Client::channel(move || {
             let _ = wake.send(());
@@ -41,7 +48,7 @@ impl Fake {
         let send = client.send.clone();
         let shared = Arc::clone(&client.shared);
         std::thread::spawn(move || {
-            let result = reader::run(client_in, &send, &shared, FOLDER);
+            let result = reader::run(client_in, &send, &shared, &root, FOLDER);
             let _ = send.send(Input::Closed(result));
         });
         let shared = Arc::clone(&client.shared);
@@ -166,7 +173,14 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
         "extra":[1,]
     }"#;
     transport::write(&mut frames, invalid).unwrap();
-    reader::run(frames.as_slice(), &client.send, &client.shared, FOLDER).unwrap();
+    reader::run(
+        frames.as_slice(),
+        &client.send,
+        &client.shared,
+        Path::new("/work"),
+        FOLDER,
+    )
+    .unwrap();
     assert!(
         matches!(&client.drain()[..], [Event::Log(log), Event::Log(skipped)]
         if log.message == "ready" && skipped.kind == 2 && !skipped.show)
@@ -218,12 +232,74 @@ fn reader_skips_an_invalid_message_and_keeps_reading() {
         r#"{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"after"}}"#,
     )
     .unwrap();
-    reader::run(frames.as_slice(), &client.send, &client.shared, FOLDER).unwrap();
+    reader::run(
+        frames.as_slice(),
+        &client.send,
+        &client.shared,
+        Path::new("/work"),
+        FOLDER,
+    )
+    .unwrap();
     let events = client.drain();
     assert!(
         matches!(&events[..], [Event::Log(a), Event::Log(b), Event::Log(after)]
         if a.kind == 2 && b.kind == 2 && after.message == "after")
     );
+}
+
+/// 服务器登记监视模式后，其他程序新建、删除的匹配文件报告给服务器；撤销登记后不再监视。
+#[test]
+#[cfg(unix)]
+fn registered_watchers_report_file_changes() {
+    let dir = std::env::temp_dir().join(format!("winc-lsp-watch-{}", std::process::id()));
+    // 不解析符号链接：macOS 的临时目录经过链接，系统按真实路径报告，测试据此覆盖路径换算。
+    std::fs::create_dir_all(&dir).unwrap();
+    let (_client, mut server, _wakes) = Fake::start_at(&dir);
+    server.initialize("{}");
+    server.send(
+        r#"{"jsonrpc":"2.0","id":"w","method":"client/registerCapability","params":{"registrations":[{"id":"files","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.rs"}]}}]}}"#,
+    );
+    server.response(r#""w""#);
+
+    let file = dir.join("lib.rs");
+    std::fs::write(dir.join("notes.txt"), "").unwrap();
+    std::fs::write(&file, "").unwrap();
+    let uri = crate::file_uri(&file).unwrap();
+    let changes = |message: &str| {
+        let value = Value::parse(message).unwrap();
+        let changes = value.field("params").unwrap().field("changes").unwrap();
+        (changes.array().unwrap())
+            .map(|c| {
+                let kind = c.field("type").unwrap().number::<u8>().unwrap();
+                (c.field("uri").unwrap().text().unwrap(), kind)
+            })
+            .collect::<Vec<_>>()
+    };
+    let created = server.receive("workspace/didChangeWatchedFiles");
+    assert_eq!(changes(&created), [(uri.clone(), 1)]);
+    std::fs::remove_file(&file).unwrap();
+    let deleted = server.receive("workspace/didChangeWatchedFiles");
+    assert_eq!(changes(&deleted), [(uri, 3)]);
+
+    server.send(
+        r#"{"jsonrpc":"2.0","id":"u","method":"client/unregisterCapability","params":{"unregisterations":[{"id":"files","method":"workspace/didChangeWatchedFiles"}]}}"#,
+    );
+    assert_eq!(
+        Value::parse(&server.response(r#""u""#))
+            .unwrap()
+            .field("result")
+            .unwrap()
+            .0,
+        "null"
+    );
+    std::fs::write(dir.join("later.rs"), "").unwrap();
+    assert!(
+        server
+            .messages
+            .recv_timeout(Duration::from_millis(500))
+            .is_err()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// 验证初始化、双向请求、取消、超时和正常关闭的消息次序与内容。

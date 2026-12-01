@@ -1,5 +1,6 @@
 //! 客户端句柄、请求表与后台事件的交接。
 
+mod files;
 mod reader;
 mod writer;
 
@@ -550,6 +551,8 @@ enum Input {
     Reply(String),
     /// 待编码的工作区编辑应答。
     EditReply(crate::ServerRequestId, Result<(), String>),
+    /// 已编码的文件变化通知。
+    Watched(String),
     /// 读取结束或收集线程发现连接无法继续。
     Closed(io::Result<()>),
 }

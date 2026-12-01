@@ -52,7 +52,7 @@ pub(super) fn process(
     if lock(&shared.state).stopping {
         return Ok(());
     }
-    let mut process = Process::spawn(command.current_dir(root))?;
+    let mut process = Process::spawn(command.current_dir(&root))?;
     lock(&shared.state).pid = Some(process.0.id());
     let stdin = process
         .0
@@ -75,7 +75,7 @@ pub(super) fn process(
     let reader = std::thread::Builder::new()
         .name("winc-lsp-reader".into())
         .spawn(move || {
-            let result = reader::run(stdout, &read_send, &read_shared, &folder);
+            let result = reader::run(stdout, &read_send, &read_shared, &root, &folder);
             let _ = read_send.send(Input::Closed(result));
         })?;
     let stderr_shared = Arc::clone(shared);
@@ -364,6 +364,7 @@ pub(super) fn run(
                 exit_sent = true;
             }
             Input::Reply(reply) if !exit_sent => out = reply,
+            Input::Watched(message) if !stopping && caps.is_some() => out = message,
             Input::EditReply(id, result) if !exit_sent => {
                 // 服务器收到应答后即认为文档已含该编辑。编辑可能涉及多个文档，
                 // 因此先发出全部待同步的全文。
@@ -665,7 +666,8 @@ pub(super) fn initialize(uri: &str, folder: &str) -> String {
     let _ = write!(out, r#","workspaceFolders":[{folder}]"#);
     out.push_str(concat!(
         r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
-        r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true}},"#,
+        r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"#,
+        r#""didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true}},"#,
         r#""window":{"workDoneProgress":true},"#,
         r#""textDocument":{"publishDiagnostics":{"versionSupport":true,"tagSupport":{"valueSet":[1,2]}},"#,
         r#""definition":{"linkSupport":true},"#,

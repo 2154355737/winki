@@ -3446,7 +3446,9 @@ dependencies = [
 name = "winc-lsp"
 version = "0.0.0"
 dependencies = [
+ "globset",
  "libc",
+ "notify",
  "ropey",
  "windows-sys 0.59.0",
 ]
