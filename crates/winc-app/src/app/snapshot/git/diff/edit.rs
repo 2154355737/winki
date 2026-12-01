@@ -383,8 +383,7 @@ fn the_inline_layout_can_be_toggled_and_edits_only_new_lines() {
     assert_eq!(diff.read_caret().map(|c| c.0), Some(LEFT));
     // 选中、复制的是旧行的内容。
     app.pointer.last_click = None;
-    click(&mut app, old);
-    click(&mut app, old);
+    double_click(&mut app, old);
     let diff = app.editor.active().unwrap().diff.as_deref().unwrap();
     assert_eq!(diff.read_selected().as_deref(), Some("value_5"));
 
@@ -488,7 +487,7 @@ fn diffs_render_whitespace_like_the_editor() {
     }
     let mut app = app_with(&dir.join("src/main.rs"), false);
     app.settings_toggle(Setting::GitModule);
-    app.run(winc_editor::Command::Insert("use std::fs;\n".into()));
+    app.run(winc_editor::Command::Insert("\tuse std::fs;\n".into()));
     app.run_action(Action::GitShowChanges);
     paint(&mut app);
     assert!(app.editor.active().unwrap().diff.is_some());
@@ -496,7 +495,10 @@ fn diffs_render_whitespace_like_the_editor() {
     let none = pixels_with(&mut app, RenderWhitespace::None);
     // 没有选区时，「选中时」的效果等同于「不显示」。
     assert_eq!(none, pixels_with(&mut app, RenderWhitespace::Selection));
-    assert!(changed(&none, &pixels_with(&mut app, RenderWhitespace::All)) > 0);
+    let leading = pixels_with(&mut app, RenderWhitespace::Leading);
+    let all = pixels_with(&mut app, RenderWhitespace::All);
+    assert!(changed(&none, &leading) > 0);
+    assert!(changed(&none, &all) > changed(&none, &leading));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

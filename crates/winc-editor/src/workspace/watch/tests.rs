@@ -1,5 +1,5 @@
-//! 目录监视的测试：只上报仓库状态文件之外的变化、变化过多时改为重扫、隐藏目录的变化被丢弃、附属
-//! 工作树能看到主仓库 `.git` 的变化。
+//! 目录监视的测试：只上报仓库状态文件（以及 `.git` 本身）之外的变化、变化过多时改为重扫、隐藏
+//! 目录的变化被丢弃、附属工作树能看到主仓库 `.git` 的变化。
 
 use std::fs;
 use std::sync::mpsc;
@@ -27,6 +27,7 @@ fn wait_for(watcher: &Watcher, woken: &mpsc::Receiver<()>, want: &[&Path]) -> Ve
 fn only_repository_state_files_count_as_git_changes() {
     let root = Path::new("/r");
     for yes in [
+        ".git",
         ".git/HEAD",
         ".git/index",
         ".git/packed-refs",

@@ -372,6 +372,27 @@ fn regex_replace_expands_groups_and_escapes() {
 }
 
 #[test]
+fn replace_all_expands_backslash_groups_only_in_regex_mode() {
+    let mut doc = Document::from_text(DocumentId(1), "Hello World\r\nTest 2");
+    doc.line_ending = winc_core::LineEnding::CrLf;
+    let mut search = query(r"(?<first>\w+)\s(\w+)");
+    search.regex = true;
+    search.replacement = r"\2 \10 [\0] \\1 \9 $2 ${first} <$9>\n\t".into();
+    assert_eq!(search.replace_all(&mut doc), Ok(2));
+    assert_eq!(
+        doc.text().substring(0, 200),
+        "World Hello0 [Hello World] \\1 \\9 World Hello <>\r\n\t\r\n\
+         2 Test0 [Test 2] \\1 \\9 2 Test <>\r\n\t"
+    );
+
+    search.query = "World".into();
+    search.regex = false;
+    search.replacement = r"\1 \\1".into();
+    assert_eq!(search.replace_all(&mut doc), Ok(3));
+    assert!(doc.text().substring(0, 200).starts_with(r"\1 \\1 Hello0"));
+}
+
+#[test]
 fn replacing_after_a_query_change_restarts_the_search() {
     let mut doc = Document::from_text(DocumentId(1), "foo bar");
     let mut search = query("foo");
