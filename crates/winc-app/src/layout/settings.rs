@@ -943,7 +943,8 @@ impl Setting {
             | Setting::ReplaceTheme
             | Setting::CancelTheme => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
-            Setting::Version | Setting::ThemePreview => SettingControl::Product,
+            Setting::Version => SettingControl::Product,
+            Setting::ThemePreview => SettingControl::Preview,
             Setting::ReleaseNotes
             | Setting::Website
             | Setting::Repository
@@ -998,6 +999,8 @@ pub enum SettingControl {
     /// 「关于」页顶部的产品信息：图标、名称和版本号，水平居中，没有左侧的名称；点击版本号复制
     /// （见 [`ProductParts`]）。
     Product,
+    /// 只读的主题配色预览。
+    Preview,
     /// 右侧一段链接文字，后跟外链箭头；点击后在浏览器中打开。
     Link,
     /// 右侧的按钮（「检查更新」）。
@@ -1442,7 +1445,7 @@ impl SettingsLayout {
             SettingControl::Product => (ProductParts::new(row.row).version.contains(x, y))
                 .then_some(SettingsPart::Copy(row.setting)),
             SettingControl::Link => Some(SettingsPart::Link(row.setting)),
-            SettingControl::Search => None,
+            SettingControl::Search | SettingControl::Preview => None,
         }
     }
 }
@@ -1470,7 +1473,7 @@ fn row_height(
         {
             SETTINGS_ROW_TALL
         }
-        SettingControl::Product if setting == Setting::ThemePreview => 104.0,
+        SettingControl::Preview => 104.0,
         SettingControl::Product => SETTINGS_PRODUCT_H,
         _ => match setting.description().filter(|_| described) {
             Some(text) => {

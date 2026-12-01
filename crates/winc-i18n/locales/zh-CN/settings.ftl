@@ -82,6 +82,7 @@ settings-theme = 模式
 settings-light-theme = 浅色主题
 settings-dark-theme = 深色主题
 theme-import = 导入 VS Code 配色主题…
+theme-import-files = VS Code 配色主题
 theme-import-file = 选择本地主题文件…
 theme-import-preview = 主题预览
 theme-import-save = 保存并应用

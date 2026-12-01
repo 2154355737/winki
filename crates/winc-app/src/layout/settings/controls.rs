@@ -39,7 +39,7 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
             (SETTINGS_CHOICE_W, SETTINGS_CONTROL_H)
         }
         // 产品信息铺满整行。
-        SettingControl::Product => return row,
+        SettingControl::Product | SettingControl::Preview => return row,
         SettingControl::Button => (SETTINGS_BUTTON_W, SETTINGS_CONTROL_H),
         SettingControl::Switch => (SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),
         SettingControl::Stepper => (SETTINGS_STEP_W * 2.0 + SETTINGS_VALUE_W, SETTINGS_CONTROL_H),

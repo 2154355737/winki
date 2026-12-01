@@ -765,6 +765,7 @@ impl App {
             | SettingControl::Choice
             | SettingControl::Search
             | SettingControl::Product
+            | SettingControl::Preview
             | SettingControl::Link
             | SettingControl::Button => {}
         }
@@ -836,6 +837,7 @@ impl App {
             | SettingControl::Choice
             | SettingControl::Button => self.settings_open_menu(setting),
             SettingControl::Product => self.settings_copy_value(setting),
+            SettingControl::Preview => {}
             SettingControl::Link => self.settings_open_link(setting),
             SettingControl::Stepper | SettingControl::Themes | SettingControl::ThemeList => {
                 self.settings_step(true)

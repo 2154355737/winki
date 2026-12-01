@@ -82,6 +82,7 @@ settings-theme = Mode
 settings-light-theme = Light Theme
 settings-dark-theme = Dark Theme
 theme-import = Import VS Code color theme…
+theme-import-files = VS Code color themes
 theme-import-file = Choose a local theme file…
 theme-import-preview = Theme preview
 theme-import-save = Save and apply

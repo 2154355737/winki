@@ -328,12 +328,6 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
     let selected = app.settings.keyboard
         && app.settings.selected == row.setting
         && matches!(app.focus, Focus::Settings | Focus::Setting);
-    if row.setting == Setting::ThemePreview {
-        if let Some(theme) = &app.settings.theme_preview {
-            draw_import_preview(app, frame, row.row, clip, theme);
-        }
-        return None;
-    }
     let action = row.setting.control() == SettingControl::Action;
     let hovered = app.settings.hover == Some(SettingsPart::Action(row.setting));
     if action && (hovered || selected) {
@@ -393,7 +387,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
     let tall = row.row.h >= SETTINGS_ROW_TALL;
     match row.setting.control() {
         // 主题的缩略图排满整行，名称是上面的组标题。
-        SettingControl::ThemeList | SettingControl::Product => {}
+        SettingControl::ThemeList | SettingControl::Product | SettingControl::Preview => {}
         _ if tall => {
             let (top, bottom) = two_lines(row.row);
             let end = ui_text(frame, app, x, top, row.setting.label(), p.text, clip);
@@ -496,6 +490,12 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         SettingControl::Action | SettingControl::Search => None,
         SettingControl::Link => {
             draw_link(app, frame, row, clip);
+            None
+        }
+        SettingControl::Preview => {
+            if let Some(theme) = &app.settings.theme_preview {
+                draw_import_preview(app, frame, row.row, clip, theme);
+            }
             None
         }
         SettingControl::Product => {

@@ -1261,15 +1261,15 @@ impl App {
                     (choose, t!("cmd-open-project"))
                 }
                 Pick::ImportTheme | Pick::ImportSettings => {
-                    let title = if matches!(kind, Pick::ImportTheme) {
-                        t!("theme-import-file")
+                    let (title, filter) = if matches!(kind, Pick::ImportTheme) {
+                        (t!("theme-import-file"), t!("theme-import-files"))
                     } else {
-                        t!("cmd-import-settings")
+                        (t!("cmd-import-settings"), t!("settings-files"))
                     };
                     let choose = Choose::Open {
                         directory: false,
                         dir: None,
-                        types: Some((t!("settings-files"), SETTINGS_EXTENSIONS)),
+                        types: Some((filter, SETTINGS_EXTENSIONS)),
                     };
                     (choose, title)
                 }
@@ -1364,7 +1364,12 @@ impl App {
                 dialog = dialog.add_filter(name, winc_config::PROJECT_EXTENSIONS);
             }
             if matches!(kind, Pick::ImportSettings | Pick::ImportTheme) {
-                dialog = dialog.add_filter(t!("settings-files"), SETTINGS_EXTENSIONS);
+                let filter = if matches!(kind, Pick::ImportTheme) {
+                    t!("theme-import-files")
+                } else {
+                    t!("settings-files")
+                };
+                dialog = dialog.add_filter(filter, SETTINGS_EXTENSIONS);
             }
             // 对话框有自己的消息循环，在后台线程上等待关闭，事件循环正常运行。
             std::thread::spawn(move || {
