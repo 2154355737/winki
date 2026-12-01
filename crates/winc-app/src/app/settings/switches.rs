@@ -36,7 +36,7 @@ impl App {
             Setting::DiffCollapse => self.config.diff_collapse_unchanged != Some(false),
             Setting::StatusBar => self.config.status_bar != Some(false),
             Setting::FullTabNames => self.config.full_tab_names != Some(false),
-            Setting::CloseTabOnDoubleClick => self.config.close_tab_on_double_click == Some(true),
+            Setting::CloseTabOnDoubleClick => self.close_tab_on_double_click(),
             Setting::RestoreWindow => self.config.restore_window != Some(false),
             Setting::Animations => self.animations_on(),
             Setting::SmoothScrolling => self.smooth_scrolling(),

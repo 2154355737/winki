@@ -29,8 +29,8 @@ pub(crate) struct Pointer {
     pub(in crate::app) drag: Drag,
     /// 上一次鼠标按下，用于识别连击。
     pub(in crate::app) last_click: Option<Click>,
-    /// 上一次无修饰键单击的标签及其窗格，用于双击关闭。
-    pub(in crate::app) last_tab_click: Option<(winc_editor::panes::PaneId, DocumentId)>,
+    /// 上一次鼠标按下所在的编辑器标签；与 `last_click` 一起识别同一个标签上的双击。
+    pub(in crate::app) pressed_tab: Option<DocumentId>,
     /// 上一次在顶栏空白处的按下，用于识别双击。
     pub(in crate::app) title_click: Option<Click>,
     /// 鼠标按下时所在的标签关闭按钮（或中键按下的标签）；松开时仍在同一个标签上才关闭。

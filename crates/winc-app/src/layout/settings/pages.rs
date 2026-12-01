@@ -246,7 +246,7 @@ impl SettingsPage {
             SettingsPage::Files => vec![
                 group(
                     t!("settings-group-tabs"),
-                    vec![S::PreviewOnClick, S::FullTabNames, S::CloseTabOnDoubleClick],
+                    vec![S::PreviewOnClick, S::CloseTabOnDoubleClick, S::FullTabNames],
                 ),
                 group(t!("settings-group-opening"), vec![S::DropFolder]),
                 group(

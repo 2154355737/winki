@@ -137,7 +137,7 @@ pub enum Setting {
     StatusBar,
     /// 编辑器的标签按文件名加宽，不截短文件名。
     FullTabNames,
-    /// 双击标签时关闭该标签。
+    /// 双击编辑器的标签时关闭该标签（`editor.closeTabOnDoubleClick`）。
     CloseTabOnDoubleClick,
     /// 记住窗口大小和位置。
     RestoreWindow,
