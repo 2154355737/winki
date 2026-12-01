@@ -93,6 +93,10 @@ impl App {
             width: t.width,
             maximized: t.primary.maximized,
             other_maximized: t.other.maximized && groups.iter().any(|g| g.other_dock),
+            right: groups
+                .iter()
+                .any(|g| g.other_dock)
+                .then(|| self.terminal_right()),
             groups: if groups.len() > 1 || groups.iter().any(|g| g.editor.is_some() || g.other_dock)
             {
                 groups
@@ -231,10 +235,19 @@ impl App {
             t.other.maximized = false;
         }
         let editor_sessions = t.groups.iter().any(|group| group.editor.is_some());
+        let (mut open, mut other_open) = (session.open, other && session.other_open);
+        // 保存之后默认位置换了边：对调两侧，各栏回到原来的一侧。
+        if session
+            .right
+            .is_some_and(|right| right != self.terminal_right())
+        {
+            self.terminal.swap_docks();
+            (open, other_open) = (other_open, open);
+        }
         self.sync_terminal_editor_visibility();
-        self.set_terminal_open(session.open);
-        self.set_dock_open(Dock::Other, other && session.other_open);
-        if session.open || self.terminal.other.open || editor_sessions {
+        self.set_terminal_open(open);
+        self.set_dock_open(Dock::Other, other_open);
+        if open || other_open || editor_sessions {
             self.start_terminal();
         }
     }

@@ -79,6 +79,27 @@ impl TerminalPanel {
     pub(in crate::app) fn dock_visible(&self, dock: Dock) -> bool {
         self.dock(dock).open && self.fullscreen_dock().is_none_or(|full| full == dock)
     }
+
+    /// 另一侧面板是否在用：有标签、开着或正在动画中。
+    pub(crate) fn other_dock_in_use(&self) -> bool {
+        self.dock_has_tabs(Dock::Other) || self.other.open || self.other.motion.is_some()
+    }
+
+    /// 交换两个面板的归属：原来另一侧的面板成为默认面板，各栏和展开、最大化状态随之对调。
+    ///
+    /// 默认位置改变时调用，两侧的终端都留在原来的位置。
+    pub(super) fn swap_docks(&mut self) {
+        std::mem::swap(&mut self.primary, &mut self.other);
+        for group in self
+            .groups
+            .iter_mut()
+            .filter(|group| group.editor.is_none())
+        {
+            group.dock = group.dock.opposite();
+        }
+        self.primary.motion = None;
+        self.other.motion = None;
+    }
 }
 
 impl App {
@@ -368,16 +389,21 @@ impl App {
         }
     }
 
-    /// 切换默认面板的位置（编辑区右边或下面），写回配置文件并重新排版。
-    ///
-    /// 两侧都有终端时，面板交换位置，各自保留标签和展开状态。仅默认面板开着时，先在原来的位置
-    /// 收起，再从新位置出来。
+    /// 切换默认面板的位置（编辑区右边或下面），写回配置文件并重新排版（见
+    /// [`Self::terminal_position_changed`]）。
     pub(in crate::app) fn toggle_terminal_position(&mut self) {
         self.config.terminal_right = Some(!self.terminal_right());
         self.save_config();
-        if self.terminal.dock_has_tabs(Dock::Other) || self.terminal.other.motion.is_some() {
-            self.terminal.primary.motion = None;
-            self.terminal.other.motion = None;
+        self.terminal_position_changed();
+        self.relayout();
+        self.request_redraw();
+    }
+
+    /// `terminal.position` 已经改变：只用默认面板时，面板换到新位置，开着时先在原处收起再从新
+    /// 位置出来；另一侧面板也在用时，两侧的终端都留在原处，只有默认面板换成新位置的那一个。
+    pub(in crate::app) fn terminal_position_changed(&mut self) {
+        if self.terminal.other_dock_in_use() {
+            self.terminal.swap_docks();
         } else if self.terminal.primary.open {
             self.terminal.primary.motion =
                 self.panel_clock(MOVE_ANIMATION).map(|clock| PanelMotion {
@@ -386,7 +412,5 @@ impl App {
                     clock,
                 });
         }
-        self.relayout();
-        self.request_redraw();
     }
 }

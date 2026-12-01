@@ -712,6 +712,8 @@ impl App {
             {
                 return false;
             }
+            // 两侧面板都在用时，各终端分别移到另一侧，不再整体换位置。
+            Action::ToggleTerminalPosition if self.terminal.other_dock_in_use() => return false,
             Action::MoveTerminalToEditor | Action::MoveTerminalToOtherDock
                 if self.terminal.editor_at(self.terminal.group_at).is_some()
                     || self.terminal.tab().is_none() =>

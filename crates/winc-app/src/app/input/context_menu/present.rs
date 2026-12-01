@@ -692,13 +692,21 @@ impl App {
                             *entry = MenuEntry::Item(MenuCommand::MoveTerminalToPanel, true);
                         }
                     }
-                } else if let Some(at) = menu.iter().position(|entry| {
-                    matches!(entry, MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _))
-                }) {
-                    menu.insert(
-                        at,
-                        MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
-                    );
+                } else {
+                    // 两侧面板都在用时只移动单个终端，不再提供整个面板换位置。
+                    if self.terminal.other_dock_in_use() {
+                        menu.retain(|entry| {
+                            !matches!(entry, MenuEntry::Item(MenuCommand::TerminalDock, _))
+                        });
+                    }
+                    if let Some(at) = menu.iter().position(|entry| {
+                        matches!(entry, MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _))
+                    }) {
+                        menu.insert(
+                            at,
+                            MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
+                        );
+                    }
                 }
                 menu
             }

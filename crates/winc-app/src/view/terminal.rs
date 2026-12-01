@@ -692,7 +692,10 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     let vertical = app.terminal_tab_list().is_some();
     let slot = BUTTON + TAB_GAP;
     let hide = Rect::new(end - BUTTONS_END - BUTTON, button_y, BUTTON, BUTTON);
-    let position = Rect::new(hide.x - slot, button_y, BUTTON, BUTTON);
+    // 两侧面板都在用时不显示换位置：各终端分别移到另一侧面板。
+    let position = (!app.terminal.other_dock_in_use())
+        .then(|| Rect::new(hide.x - slot, button_y, BUTTON, BUTTON));
+    let buttons_x = position.map_or(hide.x, |position| position.x);
     // 面板窄时依次省去拆分、移到编辑器标签、最大化，给标签留出 `TABS_KEPT`。
     let dock = app.terminal.group_dock(app.terminal.group_at);
     let docked = dock == Dock::Primary && app.docked_search_shown();
@@ -703,9 +706,9 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
         false => TABS_KEPT + slot * f32::from(u8::from(shell_menu)),
     };
     let fixed = slot * f32::from(u8::from(docked)) + tabs;
-    let spare = position.x - TAB_GAP - left - fixed;
+    let spare = buttons_x - TAB_GAP - left - fixed;
     let kept = ((spare / slot).floor().max(0.0) as usize).min(3);
-    let mut x = position.x;
+    let mut x = buttons_x;
     let mut next = |shown: bool| {
         shown.then(|| {
             x -= slot;
@@ -822,18 +825,20 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     }
 
     // 切换面板的位置（编辑区右边或下面），图标绘制的是点下去以后的位置。
-    if app.pointer.hover == Hover::TerminalHeader(HeaderHit::Position) {
-        frame.rect_clipped(position, RADIUS_ROW, p.hover, header);
+    if let Some(position) = position {
+        if app.pointer.hover == Hover::TerminalHeader(HeaderHit::Position) {
+            frame.rect_clipped(position, RADIUS_ROW, p.hover, header);
+        }
+        let center = (position.x + BUTTON / 2.0, position.y + BUTTON / 2.0);
+        icons::panel(
+            frame,
+            center,
+            !app.terminal_group_right(),
+            p.text_muted,
+            header,
+        );
+        hits.push((position, HeaderHit::Position));
     }
-    let center = (position.x + BUTTON / 2.0, position.y + BUTTON / 2.0);
-    icons::panel(
-        frame,
-        center,
-        !app.terminal_group_right(),
-        p.text_muted,
-        header,
-    );
-    hits.push((position, HeaderHit::Position));
 
     // 最右端：收起面板，箭头朝面板收进去的那一边。
     if app.pointer.hover == Hover::TerminalHeader(HeaderHit::Hide) {

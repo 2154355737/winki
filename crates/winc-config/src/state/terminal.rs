@@ -13,7 +13,7 @@ pub struct TerminalGroup {
     pub share: f32,
     /// 这一栏在编辑器中的位置；没有时停靠在终端面板里。
     pub editor: Option<TerminalEditor>,
-    /// 该栏是否停靠在默认位置的另一侧。
+    /// 该栏是否停靠在保存时默认位置的另一侧（默认位置见 `TerminalSession::right`）。
     pub other_dock: bool,
 }
 

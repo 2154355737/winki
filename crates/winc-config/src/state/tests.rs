@@ -109,8 +109,9 @@ fn sample() -> State {
                     height: 320.0,
                     width: 0.0,
                     maximized: true,
-                    other_open: false,
+                    other_open: true,
                     other_maximized: false,
+                    right: Some(true),
                     groups: vec![
                         TerminalGroup {
                             other_dock: false,
@@ -119,7 +120,7 @@ fn sample() -> State {
                             editor: None,
                         },
                         TerminalGroup {
-                            other_dock: false,
+                            other_dock: true,
                             tabs: 1,
                             share: 0.5,
                             editor: None,

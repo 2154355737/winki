@@ -211,9 +211,10 @@ fn terminal_session_round_trips_a_closed_default_dock_and_an_open_secondary_dock
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 更换默认位置时移动单个面板，或交换两个面板的位置。
+/// 只用默认面板时，更换默认位置会把面板移到新位置。两侧都在用时终端都留在原处，只是默认面板
+/// 换成新位置上的那一个；整个面板换位置的按钮和命令不再提供。
 #[test]
-fn terminal_position_swaps_two_docks_and_still_moves_a_single_dock() {
+fn terminal_position_moves_a_single_dock_and_keeps_two_docks_in_place() {
     let mut app = blank_app(false);
     show_terminal(&mut app, "$ ");
     assert!(app.layout.terminal.y > app.layout.editor.y);
@@ -227,14 +228,76 @@ fn terminal_position_swaps_two_docks_and_still_moves_a_single_dock() {
     app.set_terminal_position(true);
     assert!(app.layout.terminal.x > app.layout.editor.right());
     assert_eq!(app.layout.other_terminal, Rect::default());
+
     add_tab(&mut app, "sh", "$ ");
     app.move_terminal_to_other_dock();
+    paint(&mut app);
     let (right, bottom) = (app.layout.terminal, app.layout.other_terminal);
+    let position =
+        |app: &App| (app.hits.terminal.iter()).any(|(_, hit)| *hit == HeaderHit::Position);
+    assert!(!position(&app));
+    assert!(!app.action_available(Action::ToggleTerminalPosition));
+    let grid = app.terminal_grid();
+    app.on_mouse_move(grid.x + 12.0, grid.y + 12.0);
+    app.on_mouse_down(MouseButton::Right);
+    app.on_mouse_up(MouseButton::Right);
+    let commands = menu_commands(&app);
+    assert!(commands.contains(&(MenuCommand::MoveTerminalToDock(true), true)));
+    assert!(
+        !commands
+            .iter()
+            .any(|(c, _)| *c == MenuCommand::TerminalDock)
+    );
+    app.overlays.context_menu = None;
+
+    // 设置页改默认位置：两个面板都不动，底部的面板成为默认面板。
     app.set_terminal_position(false);
-    assert_eq!(app.layout.terminal, bottom);
-    assert_eq!(app.layout.other_terminal, right);
+    assert_eq!(
+        (app.layout.terminal, app.layout.other_terminal),
+        (bottom, right)
+    );
     assert_eq!(app.terminal.tab().unwrap().id, 2);
+    assert_eq!(active_dock(&app), Dock::Primary);
+    // 配置文件改默认位置同样如此。
+    let mut config = app.config.clone();
+    config.terminal_right = Some(true);
+    app.adopt_config(config);
+    assert_eq!(
+        (app.layout.terminal, app.layout.other_terminal),
+        (right, bottom)
+    );
     assert_eq!(active_dock(&app), Dock::Other);
+}
+
+/// 现场记下默认面板所在的一侧：恢复时默认位置已经换了边，终端仍回到原来的一侧。
+#[test]
+fn restored_terminals_stay_on_their_side_after_the_default_position_changes() {
+    let dir = sample_folder("terminal-docks-position-restore");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    show_terminal(&mut app, "$ ");
+    assert!(app.run_action(Action::MoveTerminalToOtherDock));
+    assert!(app.dock_right(active_dock(&app)));
+    let saved = app.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(saved.right, Some(false));
+    let mut state = State::default();
+    state.set_session(Session {
+        folder: dir.clone(),
+        terminal: Some(saved),
+        ..Session::default()
+    });
+    let state = State::parse(&state.to_json());
+    let session = state.session_for(&dir).unwrap().terminal.as_ref().unwrap();
+    app.close_all_terminal_tabs();
+    app.config.terminal_right = Some(true);
+    app.restore_terminal(session);
+    app.terminal.error = None;
+    app.attach_recording_helper(&dir);
+    paint(&mut app);
+    assert_eq!(app.terminal.tab_count(), 1);
+    assert_eq!(active_dock(&app), Dock::Primary);
+    assert!(app.dock_right(Dock::Primary));
+    assert!(app.terminal.primary.open && !app.terminal.other.open);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// 只有另一侧面板有终端时，恢复面板归属和开关状态。
