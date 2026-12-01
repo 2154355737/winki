@@ -282,7 +282,8 @@ fn decode_in<'a>(bytes: &'a [u8], region: Option<&str>) -> Decoded<'a> {
 
     let mut detector = chardetng::EncodingDetector::new();
     let (sample, last) = detection_sample(bytes);
-    // 截断的样本可能停在多字节字符中间；只有读到文件末尾才标记结束，避免排除正确的编码。
+    // 样本截在文件中间时，末尾可能是不完整的多字节字符：只在样本到达文件末尾时告知输入已
+    // 结束，否则正确的编码会因末尾的半个字符被排除。
     detector.feed(sample, last);
     let guess = detector.guess(region.map(str::as_bytes), false);
     // `encoding_rs` 的 GBK 解码器与 GB18030 相同（识别四字节扩展），编码器却只能写出 GBK 的
@@ -309,8 +310,8 @@ fn decode_in<'a>(bytes: &'a [u8], region: Option<&str>) -> Decoded<'a> {
 /// 结果不随样本长度改变。
 const DETECT_SAMPLE: usize = 64 << 10;
 
-/// 返回交给 `chardetng` 猜测编码的一段字节：从第一个非 ASCII 字节所在行的行首起，最多
-/// [`DETECT_SAMPLE`] 字节，并返回样本是否包含文件末尾。
+/// 返回（交给 `chardetng` 猜测编码的一段字节，这段字节是否到达文件末尾）：从第一个非 ASCII
+/// 字节所在行的行首起，最多 [`DETECT_SAMPLE`] 字节。
 ///
 /// 纯 ASCII 的部分不提供区分编码的信息，跳过；保留所在行的行首，使非 ASCII 字符前后的拉丁字母
 /// 仍参与判断。
