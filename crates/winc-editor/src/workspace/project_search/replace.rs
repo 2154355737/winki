@@ -73,8 +73,11 @@ pub struct ReplacePreview {
     template: PreviewTemplate,
 }
 
+/// 预览用的替换模板。
 enum PreviewTemplate {
+    /// 纯文本模式：按字面替换。
     Literal(String),
+    /// 正则模式：已编译的查询和替换模板。
     Regex(Pattern, Replacement),
 }
 

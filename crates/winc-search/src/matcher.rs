@@ -25,7 +25,9 @@ pub struct Options {
 
 /// 已处理字符转义的正则替换模板及其中反斜杠分组引用的位置。
 pub struct Replacement {
+    /// 处理过 `\n`、`\t`、`\\` 转义的文字；反斜杠分组引用（如 `\1`）按原文保留。
     text: String,
+    /// 反斜杠分组引用：（在 `text` 中的字节偏移，组号 0 到 9），按偏移升序。
     groups: Vec<(usize, usize)>,
 }
 
@@ -63,6 +65,10 @@ impl Replacement {
         &self.text
     }
 
+    /// 按一次匹配展开模板。
+    ///
+    /// `group_count` 为模式的分组数（含整个匹配），`group` 取某一组匹配到的文字（该组未参与
+    /// 匹配时为 `None`），`expand_dollars` 展开一段文字中的 `$` 引用并追加到输出。
     fn expand<'a>(
         &self,
         group_count: usize,
