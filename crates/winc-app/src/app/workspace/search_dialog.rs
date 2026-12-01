@@ -175,12 +175,6 @@ pub(crate) struct DockParts {
 }
 
 impl SearchDialog {
-    /// 测试用：丢掉预览区的缓存，下一次重新读取。
-    #[cfg(test)]
-    pub(crate) fn context_forget(&mut self) {
-        self.context = None;
-    }
-
     fn query_of(&self) -> Query {
         Query {
             text: self.query.text().to_owned(),

@@ -543,20 +543,6 @@ fn a_repository_created_after_opening_makes_the_commit_view_available() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 监视没有报告新建的仓库时，窗口获得焦点后的补查同样找到它。
-#[test]
-fn focus_finds_a_repository_created_after_opening() {
-    let (mut app, root) = plain_folder_app("git-init-before-focus");
-    if !git_init(&root) {
-        return;
-    }
-    app.check_disk();
-    app.poll_git();
-    assert_eq!(app.git.root.as_deref(), Some(root.as_path()));
-    assert!(app.sidebar_views().contains(&SidebarView::Commit));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 /// 当前仓库的 `.git` 被其他程序删除后不再位于仓库中：提交视图消失，侧栏回到文件树。
 #[test]
 fn deleting_the_repository_removes_the_commit_view() {

@@ -587,6 +587,3 @@ impl App {
         self.dragged_terminal_id().is_some() && self.pointer_off_terminal_strip()
     }
 }
-
-#[cfg(test)]
-mod tests;

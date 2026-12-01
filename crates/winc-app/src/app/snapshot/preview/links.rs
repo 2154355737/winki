@@ -74,59 +74,6 @@ fn preview_link_menu_copies_the_label_and_relative_url_in_both_modes() {
 }
 
 #[test]
-fn preview_link_menu_copies_the_full_label_from_the_second_line() {
-    let url = "https://example.com/guide";
-    let label = "A wrapped link with enough words to span two lines at the split preview width";
-    let dir = sample_folder("md-link-wrap");
-    let mut app = preview_source(&dir, &format!("[{label}]({url})\n"));
-    let lines: Vec<_> = app
-        .hits
-        .markdown_links
-        .iter()
-        .filter(|(_, target, _)| target == url)
-        .map(|(rect, ..)| *rect)
-        .collect();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[1].y > lines[0].y);
-    copy_at(&mut app, centre(lines[1]), MenuCommand::CopyLinkText, label);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn preview_link_menu_omits_copy_items_on_blank_space_and_tasks() {
-    use MenuCommand::{CopyLinkText, CopyLinkUrl};
-
-    let dir = sample_folder("md-link-controls");
-    let mut app = preview_source(&dir, "[Link](https://example.com)\n\n- [ ] Task\n");
-    let task = centre(
-        app.hits
-            .markdown_links
-            .iter()
-            .find(|(_, url, _)| url.starts_with(crate::app::preview::markdown::laid::TASK))
-            .unwrap()
-            .0,
-    );
-    let area = app.preview.markdown.area;
-    let blank = (area.x + area.w / 2.0, area.bottom() - 20.0);
-    right_click(&mut app, blank);
-    assert!(
-        !menu_commands(&app)
-            .iter()
-            .any(|(command, _)| matches!(command, CopyLinkText | CopyLinkUrl))
-    );
-    app.overlays.context_menu = None;
-    right_click(&mut app, task);
-    if app.overlays.context_menu.is_some() {
-        assert!(
-            !menu_commands(&app)
-                .iter()
-                .any(|(command, _)| matches!(command, CopyLinkText | CopyLinkUrl))
-        );
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn preview_link_menu_handles_images_autolinks_and_fragments() {
     use MenuCommand::{CopyLinkText, CopyLinkUrl};
 

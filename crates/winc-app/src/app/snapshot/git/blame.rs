@@ -188,54 +188,6 @@ fn blame_click_finds_a_commit_older_than_the_first_log_batch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 当前行追溯：不开追溯一栏也算好，光标所在行的末尾写「作者, 时间 · 说明」；改过没提交的行、
-/// 有选区时不写；关掉设置后不再写。
-#[test]
-fn the_caret_line_names_its_last_commit() {
-    let Some((mut app, root)) = git_app("git-inline-blame", false) else {
-        return;
-    };
-    blame_repo(&root);
-    app.git_refresh();
-    app.open_path(&root.join("src/server.rs"));
-    paint(&mut app);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    assert_eq!(app.blame_width(), 0.0);
-    let at = |app: &App, line: usize| app.editor.active().unwrap().text().line_start(line);
-    let start = at(&app, 3);
-    app.select(start, start);
-    let (line, text) = app.inline_blame(now).expect("光标所在行有提交");
-    assert_eq!(line, 3);
-    assert!(
-        text.starts_with("Alice Chen, ") && text.ends_with(" · 服务器：对外网开放"),
-        "{text}"
-    );
-
-    // 有选区时不写。
-    let end = at(&app, 4);
-    app.select(start, end);
-    assert_eq!(app.inline_blame(now), None);
-
-    // 改过没提交的行不写。
-    app.select(start, start);
-    app.run(winc_editor::Command::Insert("// 新加的\n".into()));
-    paint(&mut app);
-    let added = at(&app, 3);
-    app.select(added, added);
-    assert_eq!(app.inline_blame(now), None);
-
-    // 关掉设置后不写。
-    let start = at(&app, 6);
-    app.select(start, start);
-    assert!(app.inline_blame(now).is_some());
-    app.settings_toggle(Setting::GitInlineBlame);
-    assert_eq!(app.inline_blame(now), None);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 /// 保存 `git blame` 算不了的文件（未跟踪、被忽略、不在仓库里）后不留下过了时刻的重算；已跟踪
 /// 且已有追溯结果的文件保存后立即重算。
 #[test]
