@@ -178,6 +178,15 @@ fn background_panes_keep_their_top_bar_controls_out_of_the_caption() {
         assert!(app.touch_window_at(x, y).is_none(), "({x}, {y})");
         assert!(!app.title_bar_double_click_zooms(x), "({x}, {y})");
     }
+    // 鼠标停在后台窗格上时，悬停判断与绘制会临时把该窗格换到前台；换回后其标签栏控件不变，
+    // 仍按客户区处理。
+    let tab = controls[0];
+    app.pointer.cursor_inside = true;
+    app.on_mouse_move(tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
+    assert_eq!(app.panes.hover, Some(left.id));
+    assert_eq!(app.background_tab_controls().collect::<Vec<_>>(), controls);
+    paint(&mut app);
+    assert_eq!(app.background_tab_controls().collect::<Vec<_>>(), controls);
     verify_caption_controls(&app);
 
     // 向下拆分后前台为下方窗格；上方窗格在后台，其标签栏位于顶栏。
@@ -186,24 +195,6 @@ fn background_panes_keep_their_top_bar_controls_out_of_the_caption() {
     paint(&mut app);
     paint(&mut app);
     assert!(app.background_tab_controls().any(|r| r.y < TOP_BAR_END));
-    verify_caption_controls(&app);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 鼠标停在后台窗格上时，悬停判断与绘制会临时把该窗格换到前台；换回后其标签栏控件仍按客户区处理。
-#[test]
-fn hovering_a_background_pane_keeps_its_tabs_out_of_the_caption() {
-    let (mut app, dir) = split_with_background_preview("caption-hover");
-    let left = app.panes.rects[0];
-    assert_ne!(left.id, app.editor.panes.focused);
-    let before: Vec<_> = app.background_tab_controls().collect();
-    let tab = before[0];
-    app.pointer.cursor_inside = true;
-    app.on_mouse_move(tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
-    assert_eq!(app.panes.hover, Some(left.id));
-    assert_eq!(app.background_tab_controls().collect::<Vec<_>>(), before);
-    paint(&mut app);
-    assert_eq!(app.background_tab_controls().collect::<Vec<_>>(), before);
     verify_caption_controls(&app);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -225,7 +216,7 @@ fn caption_controls_cover_top_bar_targets() {
     paint(&mut app);
     verify(&app);
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal
         .tabs
         .push(crate::app::terminal::TermTab::new(1, app.terminal_size()));
@@ -532,7 +523,7 @@ fn native_touch_caption_matches_application_targets() {
     paint(&mut app);
     verify(&app);
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal
         .tabs
         .push(crate::app::terminal::TermTab::new(1, app.terminal_size()));

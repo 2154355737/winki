@@ -42,7 +42,7 @@ fn links_in_markdown_source_open_from_the_caret() {
     let (mut app, dir) = notes("source-links");
     let url_at = |app: &mut App, text: &str| {
         caret_in(app, text);
-        app.link_at_caret().map(|link| link.url)
+        app.link_at_caret().and_then(|link| link.url)
     };
     // 网址只识别，不在测试中打开浏览器。
     let url = "https://winc.si/zh-cn/";
@@ -110,6 +110,48 @@ fn links_in_markdown_source_open_from_the_caret() {
 }
 
 #[test]
+fn closing_new_link_tabs_retraces_the_markdown_links() {
+    let (mut app, dir) = notes("link-tab-chain");
+    let near = dir.join("near");
+    std::fs::write(near.join("note.md"), "[数据](data.csv)").unwrap();
+    // 两次跳转时，来源都不是标签栏最后一个。
+    app.open_path(&near.join("v1.2 notes.md"));
+    app.open_path(&near.join("index.md"));
+    caret_in(&mut app, "[[note");
+    assert!(app.open_link_at_caret());
+    assert_eq!(active_name(&app), "note.md");
+
+    app.open_path(&dir.join("far/deep/note.md"));
+    app.open_path(&near.join("note.md"));
+    caret_in(&mut app, "[数据]");
+    assert!(app.open_link_at_caret());
+    assert_eq!(active_name(&app), "data.csv");
+    app.close_tab(app.editor.active.unwrap());
+    assert_eq!(
+        app.editor.active().unwrap().path,
+        Some(near.join("note.md"))
+    );
+    app.close_tab(app.editor.active.unwrap());
+    assert_eq!(active_name(&app), "index.md");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn following_a_link_to_an_existing_tab_keeps_its_close_behavior() {
+    let (mut app, dir) = notes("link-tab-existing");
+    let near = dir.join("near");
+    app.open_path(&near.join("note.md"));
+    app.open_path(&near.join("data.csv"));
+    app.open_path(&near.join("index.md"));
+    caret_in(&mut app, "[数据]");
+    assert!(app.open_link_at_caret());
+    assert_eq!(active_name(&app), "data.csv");
+    app.close_tab(app.editor.active.unwrap());
+    assert_eq!(active_name(&app), "note.md");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_editor_menu_offers_the_link_under_the_caret() {
     let (mut app, dir) = notes("source-link-menu");
     paint(&mut app);
@@ -135,7 +177,7 @@ fn only_urls_are_links_outside_markdown() {
     let mut app = app_with(&dir.join("a.rs"), false);
     let link = |app: &mut App, text: &str| {
         caret_in(app, text);
-        app.link_at_caret().map(|link| link.url)
+        app.link_at_caret().and_then(|link| link.url)
     };
     assert_eq!(link(&mut app, "https").as_deref(), Some("https://winc.si"));
     assert_eq!(link(&mut app, "[i]"), None);
@@ -172,7 +214,7 @@ fn clicking_with_the_modifier_opens_the_link_under_the_mouse() {
     };
     app.update_text_link();
     let link = app.pointer.link.clone().expect("鼠标在链接上");
-    assert_eq!(link.url, format!("{WIKI}note"));
+    assert_eq!(link.url, Some(format!("{WIKI}note")));
     paint(&mut app);
     // 与上一次单击隔开，避免记为双击。
     app.pointer.last_click = None;

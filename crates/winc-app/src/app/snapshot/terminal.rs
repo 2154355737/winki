@@ -3,12 +3,16 @@
 
 mod blocks;
 mod cursor;
+mod docks;
 mod editor;
 mod find;
 mod groups;
 mod input;
+mod reopen;
+mod resize;
 mod run;
 mod shortcuts;
+mod sidebar;
 mod split;
 mod tabs;
 
@@ -26,7 +30,7 @@ const NONCE: &str = "0123456789abcdef";
 /// 打开终端面板，屏幕内容是本地终端仿真读入 `bytes` 之后的结果（不启动辅助进程）。
 pub(super) fn show_terminal(app: &mut App, bytes: &str) -> winc_pty::Terminal {
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.height = terminal::DEFAULT_HEIGHT;
     app.relayout();
     let term = add_tab(app, "zsh", bytes);
@@ -95,7 +99,7 @@ fn only_messages_for_what_is_shown_need_a_repaint() {
     assert!(!t.message_is_shown(&bell));
 
     // 面板收起后，正在看的标签也不显示。
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     assert!(!app.terminal.message_is_shown(&blocks(active)));
 }
 
@@ -121,7 +125,7 @@ fn the_visible_state_follows_what_the_tab_strip_and_status_bar_show() {
     assert_ne!(app.terminal.visible_state(), before);
 
     // 面板收起后，标签名不可见，未读标记仍然显示在状态栏上。
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     let closed = app.terminal.visible_state();
     app.terminal_message(title("spinner"));
     assert_eq!(app.terminal.visible_state(), closed);
@@ -250,7 +254,10 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     let gap = app.layout.terminal_divider;
     let (x, y) = (gap.x + 200.0, gap.y + gap.h / 2.0);
     app.on_mouse_move(x, y);
-    assert_eq!(app.pointer.hover, Hover::TerminalDivider);
+    assert_eq!(
+        app.pointer.hover,
+        Hover::TerminalDivider(terminal::Dock::Primary)
+    );
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x, y - 50.0);
     app.on_mouse_up(MouseButton::Left);
@@ -265,7 +272,7 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x, near);
     app.on_mouse_up(MouseButton::Left);
-    assert!(!app.terminal.maximized);
+    assert!(!app.terminal.primary.maximized);
     assert_eq!(app.layout.editor.h, terminal::EDITOR_MIN);
     assert_eq!(app.terminal.height, app.layout.terminal.h);
 
@@ -275,7 +282,7 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     app.on_mouse_move(x, y);
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(x, 0.0);
-    assert!(app.terminal.maximized);
+    assert!(app.terminal.primary.maximized);
     assert_eq!(app.layout.editor.w, 0.0);
     assert_eq!(
         app.layout.terminal.y,
@@ -285,7 +292,7 @@ fn clicks_move_the_focus_and_the_gap_resizes_the_panel() {
     // 同一次拖动中往回拖：松开吸附，从最小高度继续拖。
     app.on_mouse_move(x, y + 100.0);
     app.on_mouse_up(MouseButton::Left);
-    assert!(!app.terminal.maximized);
+    assert!(!app.terminal.primary.maximized);
     assert_eq!(app.layout.editor.h, terminal::EDITOR_MIN + 100.0);
 
     std::fs::remove_dir_all(&dir).unwrap();
@@ -323,17 +330,17 @@ fn only_command_shortcuts_reach_past_the_terminal() {
 
     // ⌃` 在终端里也认：焦点在终端时收起面板，焦点回编辑区；再按一次又打开。
     assert!(press(&mut app, &["ctrl"], Char('`')));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert!(press(&mut app, &["ctrl"], Char('`')));
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Terminal);
 
     // 模块关着时 ⌃` 不是快捷键，什么也不发生。
     app.stop_terminal();
     app.config.terminal_enabled = Some(false);
     assert!(!press(&mut app, &["ctrl"], Char('`')));
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.layout.terminal.h, 0.0);
 
     std::fs::remove_dir_all(&dir).unwrap();
@@ -389,7 +396,7 @@ fn tabs_switch_close_and_take_the_panel_with_the_last_one() {
     assert!(press(&mut app, &["term"], Char('w')));
     assert_eq!(app.editor.documents.len(), documents);
     assert!(app.terminal.tabs.is_empty());
-    assert!(!app.terminal.open);
+    assert!(!app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(app.layout.terminal.h, 0.0);
 
@@ -503,8 +510,7 @@ fn dragging_selects_and_command_c_copies() {
 
     // 双击选中整个 `文件:行:列`。
     let at = cell_center(&app, 1, 12);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert!(press(&mut app, &["term"], Char('c')));
     assert_eq!(app.clipboard.copied.as_deref(), Some("src/main.rs:12:5"));
 
@@ -950,48 +956,6 @@ fn only_the_tab_in_view_reflows_when_the_width_changes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 大小连续变化时（例如拖着窗口边缘）：静止之后的第一次变化立即发，紧接着的变化等大小稳定后
-/// 只发最后的尺寸；中途回到已发出的尺寸时不发。
-#[test]
-fn rapid_size_changes_send_only_the_final_size() {
-    let dir = sample_folder("terminal-resize-burst");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    let log = app.attach_recording_helper(&dir);
-    let resized = |app: &App| {
-        (app.sent_to_helper(&log).iter())
-            .filter_map(|m| match m {
-                winc_pty::protocol::ToHelper::Resize { size, .. } => Some(size.cols),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    };
-    settle_terminal_size(&mut app);
-    let start = app.terminal_size().cols;
-    let toggle = |app: &mut App| {
-        app.toggle_sidebar();
-        app.relayout();
-        // 上一个尺寸重排好的一帧已经回来。
-        app.terminal.tabs[0].resizing = None;
-    };
-    toggle(&mut app);
-    let wide = app.terminal_size().cols;
-    assert_ne!(wide, start);
-    assert_eq!(resized(&app), [wide]);
-    // 紧接着的几次变化：调试构建中两次之间可能超过 `RESIZE_SETTLE`，先把上一次变化记为刚刚发生。
-    for _ in 0..3 {
-        let tab = &mut app.terminal.tabs[0];
-        tab.settling = tab
-            .settling
-            .map(|(size, _)| (size, std::time::Instant::now()));
-        toggle(&mut app);
-    }
-    assert_eq!(resized(&app), [wide], "仍在变化时不发");
-    settle_terminal_size(&mut app);
-    assert_eq!(resized(&app), [wide, start]);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 #[test]
 fn reverse_video_keeps_default_text_visible() {
     let image = |bytes: &str| {
@@ -1112,7 +1076,7 @@ fn restored_remote_tabs_wait_for_the_shell_setup() {
     let dir = sample_folder("terminal-remote-setup");
     let mut app = app_with(&dir.join("short.rs"), true);
     app.config.terminal_enabled = Some(true);
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.height = terminal::DEFAULT_HEIGHT;
     let log = app.attach_recording_helper(&dir);
     let started = |app: &App| -> Vec<String> {
@@ -1467,7 +1431,7 @@ fn a_maximized_terminal_on_the_right_leaves_the_sidebar_toggle_usable() {
     app.config.terminal_right = Some(true);
     app.toggle_sidebar();
     app.panels.sidebar.motion = None;
-    app.terminal.maximized = true;
+    app.terminal.primary.maximized = true;
     app.relayout();
     let (l, toggle) = (app.layout, app.layout.sidebar_button);
     assert_eq!(l.editor.w, 0.0);
@@ -1484,6 +1448,7 @@ fn a_maximized_terminal_on_the_right_leaves_the_sidebar_toggle_usable() {
         (toggle.x + toggle.w / 2.0, toggle.y + toggle.h / 2.0),
     );
     assert!(app.panels.sidebar.visible, "点开关展开侧栏");
+    assert_eq!(app.focus, Focus::Terminal);
 
     // ⌘P 面板没有编辑区可放，浮在整栏中间。
     app.run_action(crate::keymap::Action::QuickOpen);

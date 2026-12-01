@@ -333,6 +333,12 @@ fn every_markdown_extension_is_detected() {
 #[test]
 fn every_language_names_a_file_of_its_own() {
     for language in languages() {
+        // `.m` 识别为 Objective-C，MATLAB 只能由代码块信息字符串或手动选择得到，没有对应的文件名。
+        if language.id == "matlab" {
+            assert_eq!(language.file_name("untitled"), None);
+            assert_eq!(detect("untitled.m").id, "objective-c");
+            continue;
+        }
         let name = language.file_name("untitled").expect(language.id);
         assert_eq!(detect(&name).id, language.id, "{name}");
     }
