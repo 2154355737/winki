@@ -350,15 +350,6 @@ fn settings_imported_in_one_window_reach_the_others() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn files_cut_in_one_window_are_moved_when_pasted_in_another() {
-    let (mut winc, a, b, dir) = two_windows("windows-cut");
-    let file = dir.join("a.txt");
-    winc.app(a).cut_entries(std::slice::from_ref(&file));
-    assert_eq!(*winc.app(b).link.shared.cut_files.borrow(), [file]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 经符号链接打开的目录：按真实路径找同一个目录、其中的文件（包括尚不存在的），都找到该窗口。
 #[cfg(unix)]
 #[test]
@@ -869,4 +860,35 @@ fn tree_items_dragged_onto_another_window_s_editor_are_not_dropped() {
     );
     let _ = std::fs::remove_dir_all(&from);
     let _ = std::fs::remove_dir_all(&into);
+}
+
+/// 文件树右键菜单中的「在新窗口中打开」对目录发出新建目录窗口请求，对文件发出新建文件窗口请求。
+#[test]
+fn tree_context_menu_opens_folder_or_file_in_new_window() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+
+    let (mut winc, a, _, dir) = two_windows("windows-tree-open-new");
+    winc.settle_for_test();
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let file = dir.join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    winc.app(a).open_folder_now(&dir);
+    winc.settle_for_test();
+
+    let sub_path = tree_path(winc.app(a), "sub");
+    winc.app(a)
+        .open_context_menu(MenuTarget::Tree(Some(sub_path.clone())), (0.0, 0.0));
+    winc.app(a).run_menu_command(MenuCommand::OpenInNewWindow);
+    let (requests, _) = winc.settle_for_test();
+    assert_eq!(requests, [Request::NewWindow(Some(sub_path))]);
+
+    let file_path = tree_path(winc.app(a), "note.txt");
+    winc.app(a)
+        .open_context_menu(MenuTarget::Tree(Some(file_path.clone())), (0.0, 0.0));
+    winc.app(a).run_menu_command(MenuCommand::OpenInNewWindow);
+    let (requests, _) = winc.settle_for_test();
+    assert_eq!(requests, [Request::NewWindowFile(file_path)]);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

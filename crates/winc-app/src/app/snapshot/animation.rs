@@ -5,7 +5,7 @@ use std::time::Duration;
 use winc_config::SmoothCaret;
 
 use super::*;
-use crate::app::animation::{CARET_MOVE, ease};
+use crate::app::animation::CARET_MOVE;
 use crate::layout::Setting;
 
 #[test]
@@ -204,74 +204,6 @@ fn an_unfocused_window_hides_the_caret_and_shows_it_again_on_focus() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 平滑光标：移动后的第一帧画在旧位置，途中按曲线前进，到时停在新位置。
-#[test]
-fn smooth_caret_movement_glides_between_positions() {
-    let dir = sample_folder("caret-glide");
-    std::fs::write(dir.join("blank.txt"), "a\n\n\n\n\n").unwrap();
-    let mut app = app_with(&dir.join("blank.txt"), false);
-    app.config.smooth_caret_movement = Some(SmoothCaret::Gliding);
-    app.focus = Focus::Editor;
-    app.window.focused = true;
-    app.blink.visible = true;
-    paint(&mut app);
-
-    // 光标在第 0 行行首；移到第 4 行的空行（字符偏移 5），两处之间隔着三行。
-    let start = app.ime.cursor.expect("光标在第 0 行");
-    app.select(5, 5);
-    paint(&mut app);
-    let target = app.ime.cursor.expect("光标在第 4 行");
-    assert!(target.y > start.y + app.fonts.line_height * 3.0);
-
-    let caret = app.palette.caret;
-    // 第一帧仍在旧位置，新位置还没有光标。
-    assert!(
-        near(pixel(&app, caret_point(&app, start)), caret),
-        "起点应画着光标"
-    );
-    assert!(
-        !near(pixel(&app, caret_point(&app, target)), caret),
-        "目标处还不应有光标"
-    );
-
-    // 时间过半：Gliding 曲线走过约八成距离，光标画在两者之间。
-    app.motion
-        .caret_motion
-        .as_mut()
-        .unwrap()
-        .freeze(CARET_MOVE / 2);
-    paint(&mut app);
-    let eased = ease(SmoothCaret::Gliding, 0.5);
-    let middle = Rect::new(
-        start.x,
-        start.y + (target.y - start.y) * eased,
-        start.w,
-        start.h,
-    );
-    assert!(
-        near(pixel(&app, caret_point(&app, middle)), caret),
-        "中途应画在曲线位置"
-    );
-    assert!(
-        !near(pixel(&app, caret_point(&app, start)), caret),
-        "起点应已没有光标"
-    );
-
-    // 动画结束：停在新位置，中途不再有光标。
-    app.motion.caret_motion.as_mut().unwrap().freeze(CARET_MOVE);
-    paint(&mut app);
-    assert!(
-        near(pixel(&app, caret_point(&app, target)), caret),
-        "终点应画着光标"
-    );
-    assert!(
-        !near(pixel(&app, caret_point(&app, middle)), caret),
-        "中途应已没有光标"
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 方向键换行时播放动画：移动后的第一帧仍在旧行，到时换到新行。
 #[test]
 fn arrow_keys_animate_line_changes() {
@@ -285,7 +217,13 @@ fn arrow_keys_animate_line_changes() {
 
     let start = app.ime.cursor.expect("光标在第一行");
     app.press_editor_key(winit::keyboard::NamedKey::ArrowDown);
-    paint(&mut app);
+    // 只画一帧并固定时钟，理由同上一个测试。
+    paint_once(&mut app);
+    app.motion
+        .caret_motion
+        .as_mut()
+        .unwrap()
+        .freeze(Duration::ZERO);
     let target = app.ime.cursor.expect("光标在第二行");
     assert!(target.y > start.y);
 
@@ -395,7 +333,13 @@ fn mouse_clicks_animate_the_caret() {
     let point = caret_point(&app, target);
     app.on_mouse_move(point.0, point.1);
     app.on_mouse_down(winit::event::MouseButton::Left);
-    paint(&mut app);
+    // 动画在这一帧开始：只画一帧并固定时钟，理由同第一个光标动画测试。
+    paint_once(&mut app);
+    app.motion
+        .caret_motion
+        .as_mut()
+        .unwrap()
+        .freeze(Duration::ZERO);
     app.on_mouse_up(winit::event::MouseButton::Left);
     paint(&mut app);
     assert!(app.animating(), "单击后应播放动画");

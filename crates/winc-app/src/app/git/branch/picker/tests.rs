@@ -64,6 +64,8 @@ fn outline(rows: &[BranchRow]) -> Vec<String> {
     rows.iter()
         .map(|row| match row {
             BranchRow::All => "All".to_owned(),
+            BranchRow::LocalAll => "LocalAll".to_owned(),
+            BranchRow::RemoteAll => "RemoteAll".to_owned(),
             BranchRow::Locals { recent: true, .. } => "Recent".to_owned(),
             BranchRow::Locals { recent: false, .. } => "Local".to_owned(),
             BranchRow::Remotes { count, open } => {

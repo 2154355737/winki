@@ -45,11 +45,13 @@ pub mod editorconfig;
 mod edits;
 pub mod encoding;
 mod indentation;
+pub(crate) mod lsp;
 mod parked;
 pub(crate) use parked::Parked;
 pub(crate) mod large;
 mod preview;
 pub(crate) mod progress;
+mod provisional;
 #[cfg(test)]
 mod tests;
 
@@ -536,10 +538,14 @@ pub struct Document {
     /// 未命名文档在标签上显示的名字（见 [`Document::make_untitled`]）；为 `None` 时显示
     /// `untitled`。有路径时不使用。
     pub untitled_name: Option<String>,
+    /// 未命名文档的初始文本是否为空。
+    empty_origin: bool,
     /// 阅读标签的内容：编辑区显示排版后的 Markdown，没有可切换的源代码，文本为空。
     pub reading: Option<Reading>,
     /// 文本每变化一次加 1，搜索结果等缓存据此判断是否失效。
     pub revision: u64,
+    /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
+    pub(crate) lsp: Option<Box<lsp::Attached>>,
     /// 滚动位置的首行（行，从 0 起，可以是小数，用于平滑滚动）。
     pub scroll_line: f64,
     /// 横向滚动的偏移（像素）。
@@ -666,8 +672,10 @@ impl Document {
             rendered: false,
             title: None,
             untitled_name: None,
+            empty_origin: text.rope().is_some_and(|rope| rope.len_chars() == 0),
             reading: None,
             revision: 0,
+            lsp: None,
             scroll_line: 0.0,
             scroll_x: 0.0,
             extra: Default::default(),
@@ -747,6 +755,7 @@ impl Document {
         }
         if let Some(title) = self.title.take() {
             self.untitled_name = Some(title);
+            self.empty_origin = self.text.end_pos() == 0;
             self.readonly = false;
         }
     }
@@ -1312,6 +1321,7 @@ impl Document {
     /// 是否有未保存的修改。
     pub fn is_dirty(&self) -> bool {
         self.history.is_dirty()
+            && !(self.path.is_none() && self.empty_origin && self.text.end_pos() == 0)
     }
 
     /// 最近一次读写时磁盘文件的修改时间。
@@ -1379,6 +1389,7 @@ impl Document {
         if self.readonly || self.locked || self.all_locked {
             return;
         }
+        let transaction = self.leave_provisional_for(transaction);
 
         // 只有一处改动时记下字节范围，按改动前的文本换算。
         let bytes = match (&transaction.changes[..], self.text.rope()) {
@@ -1399,6 +1410,7 @@ impl Document {
             whole: &mut self.whole,
             marks: &mut self.marks,
             parked: &mut self.parked,
+            lsp: &mut self.lsp,
         });
         self.selection = transaction.after.clamped(self.text.end_pos());
         let extra = transaction.extra_after.clone();

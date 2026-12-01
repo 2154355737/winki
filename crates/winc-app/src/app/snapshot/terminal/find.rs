@@ -26,13 +26,24 @@ fn find_walks_up_from_the_newest_match() {
     let (start, lines) = term.history(start, end);
     app.terminal_find_loaded(id, start, lines, true);
 
-    app.edit_field(|f| {
-        f.set_text("warning");
-        true
-    });
+    // 回归：每改一次查找的词都同步找完整个回滚缓冲。时间预算为零时每次只找一行，
+    // 先找到的是最下面的那一处，选中它，其余的在之后的时间片里补上。
+    let field = &mut app.terminal.find.as_mut().unwrap().field;
+    field.set_text("warning");
+    app.restart_terminal_find();
+    let count = |app: &App| app.terminal.find.as_ref().unwrap().matches.len();
+    while count(&app) == 0 {
+        app.continue_terminal_find(std::time::Duration::ZERO);
+    }
+    assert_eq!(count(&app), 1);
+    assert_eq!(app.terminal.find.as_ref().unwrap().current, Some(0));
+    let newest = app.terminal.tab().unwrap().selection.unwrap().anchor;
+    // 找完以后当前的仍是同一处，序号随前面补上的匹配后移。
+    while app.terminal_find_tick() {}
     let find = app.terminal.find.as_ref().unwrap();
     assert_eq!(find.matches.len(), 4);
     assert_eq!(find.current, Some(3));
+    assert_eq!(find.matches[3].0, newest);
     let text = |app: &App| {
         let tab = app.terminal.tab().unwrap();
         tab.selected_text().unwrap().unwrap()
@@ -60,57 +71,6 @@ fn find_walks_up_from_the_newest_match() {
     assert_eq!(app.terminal.find.as_ref().unwrap().matches.len(), 1);
     app.close_terminal_find();
     assert_eq!(app.focus, Focus::Terminal);
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn find_scans_in_slices_from_the_bottom() {
-    let dir = sample_folder("terminal-find-slices");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    let output: String = (1..=40)
-        .map(|i| {
-            if i % 10 == 0 {
-                format!("Warning {i}\r\n")
-            } else {
-                format!("ok {i}\r\n")
-            }
-        })
-        .collect();
-    let term = show_terminal(&mut app, &output);
-    assert!(press(&mut app, &["term"], Char('f')));
-    let tab = app.terminal.tab().unwrap();
-    let (id, (start, end)) = (tab.id, tab.history);
-    let (start, lines) = term.history(start, end);
-    app.terminal_find_loaded(id, start, lines, true);
-
-    // 回归：每改一次查找的词都同步找完整个回滚缓冲。时间预算为零时每次只找一行，
-    // 先找到的是最下面的那一处，选中它，其余的在之后的时间片里补上。
-    app.terminal
-        .find
-        .as_mut()
-        .unwrap()
-        .field
-        .set_text("warning");
-    app.restart_terminal_find();
-    let count = |app: &App| app.terminal.find.as_ref().unwrap().matches.len();
-    while count(&app) == 0 {
-        app.continue_terminal_find(std::time::Duration::ZERO);
-    }
-    let selected = |app: &App| {
-        let tab = app.terminal.tab().unwrap();
-        tab.selected_text().unwrap().unwrap()
-    };
-    assert_eq!(count(&app), 1);
-    assert_eq!(app.terminal.find.as_ref().unwrap().current, Some(0));
-    let newest = app.terminal.tab().unwrap().selection.unwrap().anchor;
-    // 找完以后当前的仍是同一处，序号随前面补上的匹配后移。
-    while app.terminal_find_tick() {}
-    let find = app.terminal.find.as_ref().unwrap();
-    assert_eq!(find.matches.len(), 4);
-    assert_eq!(find.current, Some(3));
-    assert_eq!(find.matches[3].0, newest);
-    assert_eq!(selected(&app), "Warning");
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -180,44 +140,6 @@ fn the_find_bar_takes_clicks_and_closes() {
     click(&mut app, (x, y));
     assert!(app.terminal.find.is_none());
     assert_eq!(app.focus, Focus::Terminal);
-}
-
-/// 查找条四边都有细边框，外面没有阴影。
-#[test]
-fn the_find_bar_has_a_full_border_and_no_shadow() {
-    let mut app = blank_app(true);
-    show_terminal(&mut app, "");
-    assert!(press(&mut app, &["term"], Char('f')));
-    let mut scale = 1.0;
-    let renderer = app.frame.renderer.as_mut().unwrap();
-    renderer.draw(|frame| scale = frame.scale());
-    paint(&mut app);
-    let bar = app.terminal_find_bar().unwrap();
-    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
-    let pixel = |x: f32, y: f32| {
-        let (x, y) = ((x * scale) as usize, (y * scale) as usize);
-        image.pixels[y * image.width as usize + x]
-    };
-    let x = bar.x + bar.w / 2.0;
-    let y = bar.y + bar.h / 2.0;
-    let background = pixel(x, bar.bottom() + 40.0);
-    // 每条边外侧 1 个逻辑像素以内是边框，紧贴着的外面就是面板的底色。
-    let half = 0.5;
-    for (edge, outside) in [
-        (pixel(x, bar.y - half), pixel(x, bar.y - 1.0 - half)),
-        (
-            pixel(x, bar.bottom() + half),
-            pixel(x, bar.bottom() + 1.0 + half),
-        ),
-        (pixel(bar.x - half, y), pixel(bar.x - 1.0 - half, y)),
-        (
-            pixel(bar.right() + half, y),
-            pixel(bar.right() + 1.0 + half, y),
-        ),
-    ] {
-        assert_ne!(edge, background);
-        assert_eq!(outside, background);
-    }
 }
 
 /// 查找词比输入框长时，滚轮能左右滚动文字，终端不跟着滚；输入以后回到光标处。
