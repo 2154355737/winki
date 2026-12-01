@@ -409,3 +409,18 @@ fn nix_escapes_are_one_character() {
     );
     assert_eq!(escapes, [r"\x", r"\u", r"\1", r"\$"]);
 }
+
+/// `=` 左边的名字和不含插值的字符串是属性名，`=` 可以在行末；比较中的 `==`、带插值的键不算。
+#[test]
+fn nix_attribute_names_before_equals_are_properties() {
+    let properties = |line: &str| texts("a.nix", line, LineState::Normal, TokenKind::Property);
+    assert_eq!(properties("a.\"b c\".d-e = 1;"), ["a", "\"b c\"", "d-e"]);
+    assert_eq!(properties("foo ="), ["foo"]);
+    assert_eq!(properties("{ or = 1; }"), ["or"]);
+    assert!(properties("if a == b then c else d").is_empty());
+    let (tokens, _) = lex("a.nix", r#""${dyn}" = 1;"#, LineState::Normal);
+    assert!(
+        tokens.iter().all(|(_, kind)| *kind != TokenKind::Property),
+        "{tokens:?}"
+    );
+}
