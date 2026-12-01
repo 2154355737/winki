@@ -722,9 +722,7 @@ impl App {
             StartAction::NewFile => self.new_file(),
             StartAction::Open => self.pick(Pick::Open),
             StartAction::OpenFolder => self.pick(Pick::OpenFolder),
-            StartAction::CloneRepository => {
-                self.run_action(crate::keymap::Action::GitClone);
-            }
+            StartAction::CloneRepository => self.open_clone_dialog(),
             StartAction::Remote => self.open_remote_picker(),
             StartAction::Language | StartAction::Theme => {
                 use crate::app::input::context_menu::{MenuTarget, menu_below};
