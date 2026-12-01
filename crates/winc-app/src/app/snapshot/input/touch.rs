@@ -83,6 +83,21 @@ fn the_system_title_bar_leaves_no_window_button_regions_in_the_top_bar() {
     }
 }
 
+/// 返回左右拆分的窗口：左侧窗格在后台，当前标签为可预览的 `notes.md`，右侧窗格在前台。
+#[cfg(windows)]
+fn split_with_background_preview(name: &str) -> (App, PathBuf) {
+    let dir = sample_folder(name);
+    std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.window.controls = true;
+    app.open_path(&dir.join("notes.md"));
+    app.run_action(crate::keymap::Action::SplitRight);
+    app.open_path(&dir.join("short.rs"));
+    paint(&mut app);
+    paint(&mut app);
+    (app, dir)
+}
+
 #[test]
 fn touch_scroll_stays_in_the_panel_where_it_started() {
     let dir = sample_folder("touch-scroll-tree");
