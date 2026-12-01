@@ -746,6 +746,7 @@ impl App {
                     Module::Git => Setting::GitModule,
                     Module::Terminal => Setting::TerminalModule,
                     Module::Remote => Setting::RemoteModule,
+                    Module::Lsp => Setting::LspModule,
                 });
             }
             StartAction::Recent(index) => {

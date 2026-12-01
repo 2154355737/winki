@@ -5,6 +5,22 @@ use winc_i18n::t;
 
 use super::*;
 
+/// 返回预览菜单顶部的链接复制项及分隔线。
+pub(super) fn markdown_link_menu(link: Option<&MarkdownMenuLink>) -> Vec<MenuEntry> {
+    use MenuCommand::{CopyLinkText, CopyLinkUrl};
+    use MenuEntry::{Item, Separator};
+
+    let Some(link) = link else {
+        return Vec::new();
+    };
+    let mut entries = vec![Item(CopyLinkText, !link.text.trim().is_empty())];
+    if link.url.is_some() {
+        entries.push(Item(CopyLinkUrl, true));
+    }
+    entries.push(Separator);
+    entries
+}
+
 /// 返回状态栏缩进菜单的菜单项：使用空格还是 Tab、宽度（子菜单，`size_title` 为其标题）、
 /// 转换已有的缩进、从内容中重新检测。
 ///
@@ -749,16 +765,24 @@ pub fn project_menu(
 ///
 /// `listed` 为这一组已列出的语言 ID。
 pub fn language_menu(task: Task, listed: &[&str]) -> Vec<MenuEntry> {
+    add_language_menu(listed, |id| {
+        winc_editor::format::presets(task, id).next().is_some()
+    })
+}
+
+/// 返回「添加语言…」菜单的菜单项：`listed` 以外的语言，`preferred` 为真的（有预设工具或内置
+/// 服务器的）排在前面，与其余语言之间用分隔线隔开。
+pub fn add_language_menu(listed: &[&str], preferred: impl Fn(&str) -> bool) -> Vec<MenuEntry> {
     use MenuEntry::{Item, Separator};
 
-    let (with_presets, others): (Vec<_>, Vec<_>) = winc_syntax::languages()
+    let (first, others): (Vec<_>, Vec<_>) = winc_syntax::languages()
         .iter()
         .enumerate()
         .filter(|(_, l)| !listed.contains(&l.id))
-        .partition(|(_, l)| winc_editor::format::presets(task, l.id).next().is_some());
+        .partition(|(_, l)| preferred(l.id));
     let item = |(i, _)| Item(MenuCommand::Language(i), true);
 
-    let mut menu: Vec<MenuEntry> = with_presets.into_iter().map(item).collect();
+    let mut menu: Vec<MenuEntry> = first.into_iter().map(item).collect();
     if !menu.is_empty() && !others.is_empty() {
         menu.push(Separator);
     }

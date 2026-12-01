@@ -648,6 +648,8 @@ pub struct Tooltip {
     pub(crate) last: std::cell::RefCell<Option<(Rect, String, TipPlace)>>,
     /// 鼠标离开后正在淡出的提示和淡出的时钟。
     pub(crate) leaving: Option<(Rect, String, TipPlace, Clock)>,
+    /// 输入后暂停诊断提示，直到鼠标再次移动。
+    pub(in crate::app) lsp_dismissed: bool,
 }
 
 /// 悬停提示淡入、淡出的时长，取 [`DETAILS_FADE`]：只为缓和出现和消失，比卡片的动画短。
@@ -669,9 +671,24 @@ impl App {
         self.overlays.tooltip.shown && self.tooltip_opacity() < 1.0
     }
 
+    /// 立即关闭诊断提示，避免跳转或滚动后在鼠标下重新显示。
+    pub(in crate::app) fn dismiss_lsp_tooltip(&mut self) {
+        let tip = &mut self.overlays.tooltip;
+        if matches!(self.pointer.hover, Hover::LspDiagnostic(_)) && tip.since.take().is_some() {
+            tip.last.take();
+            tip.leaving = None;
+            tip.shown = false;
+            tip.lsp_dismissed = true;
+            self.request_redraw();
+        }
+    }
+
     /// 悬停的目标变了：正显示着的提示开始淡出。
     pub(super) fn leave_tooltip(&mut self) {
         let last = self.overlays.tooltip.last.take();
+        if matches!(self.pointer.hover, Hover::LspDiagnostic(_)) {
+            return;
+        }
         if let (true, Some((rect, label, place))) = (self.overlays.tooltip.shown, last) {
             let clock = self.clock(TOOLTIP_FADE);
             self.overlays.tooltip.leaving = clock.map(|c| (rect, label, place, c));

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::diff::DIFF_HSCROLL;
+use crate::app::lsp::tip::TipCard;
 use crate::app::workspace::search_dialog::DialogPart;
 use crate::layout::PanelButton;
 
@@ -246,6 +247,12 @@ impl App {
         if self.modal_open() {
             return Hover::None;
         }
+        // 诊断卡片中有选区时指针可以离开卡片，仍指着该诊断。
+        if let hover @ Hover::LspDiagnostic(_) = self.pointer.hover
+            && self.lsp_tip_holds(TipCard::Diagnostic)
+        {
+            return hover;
+        }
 
         // 拖动滚动条时鼠标会经过文件树的行和编辑区，悬停保持在这根滚动条上，下方的内容不高亮。
         // 拖动文件树中的项或标签时没有悬停目标；文件树中高亮的是放置目标目录，而不是鼠标所在的行。
@@ -311,6 +318,11 @@ impl App {
             Target::LatexSource => Hover::None,
             Target::Tab(index, on_close) => Hover::Tab(index, on_close),
             Target::RulerChange(hunk) => Hover::RulerChange(hunk),
+            // 指针从诊断移到诊断卡片上时仍指着该诊断，卡片保持显示。
+            Target::LspFix | Target::LspTip(_) => match self.pointer.hover {
+                hover @ Hover::LspDiagnostic(_) if self.lsp_tip_holds(TipCard::Diagnostic) => hover,
+                _ => Hover::None,
+            },
             Target::Crumb(index) => Hover::Crumb(index),
             Target::Status(item) => Hover::Status(item),
             Target::StatusMessage => Hover::StatusMessage,
@@ -328,6 +340,15 @@ impl App {
             Target::Blame(line) => Hover::Blame(line),
             Target::InlineBlame(line) => Hover::InlineBlame(line),
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
+            Target::Editor | Target::Gutter
+                if let Some(index) = self
+                    .hits
+                    .lsp_diagnostics
+                    .iter()
+                    .position(|hit| hit.rect.contains(x, y)) =>
+            {
+                Hover::LspDiagnostic(index)
+            }
             Target::Gutter => Hover::Gutter,
             Target::TerminalDivider => Hover::TerminalDivider,
             Target::GitPanel(hit) => Hover::GitPanel(hit),
@@ -395,6 +416,17 @@ impl App {
         {
             return hit(&self.hits.suggest, x, y).map_or(Target::Blocked, Target::Suggest);
         }
+        // 候选的说明卡片：滚动、选择其中的文字，遮挡下方的文字。
+        if self
+            .hits
+            .suggest_doc
+            .is_some_and(|card| card.contains(x, y))
+            && !under_panel
+        {
+            return self
+                .lsp_tip_at(x, y)
+                .map_or(Target::Blocked, Target::LspTip);
+        }
         if let Some(card) = self.hits.selection_card
             && card.contains(x, y)
             && !under_panel
@@ -411,11 +443,26 @@ impl App {
         }
         if let Some(hit) = self.hits.notices.iter().find(|hit| hit.card.contains(x, y)) {
             let at = |rect: Option<cpui_render::Rect>| rect.is_some_and(|rect| rect.contains(x, y));
-            return match (at(hit.button), at(hit.close)) {
-                (true, _) => Target::NoticeButton(hit.id),
-                (_, true) => Target::NoticeClose(hit.id),
-                _ => Target::Notice(hit.id),
-            };
+            if at(hit.button) {
+                return Target::NoticeButton(hit.id);
+            }
+            if at(hit.close) {
+                return Target::NoticeClose(hit.id);
+            }
+            return Target::Notice(hit.id);
+        }
+        // 诊断卡片中的「快速修复」打开代码操作菜单。
+        if let Some(fix) = self.hits.lsp_diagnostic_card.and_then(|card| card.fix)
+            && fix.contains(x, y)
+            && !under_panel
+        {
+            return Target::LspFix;
+        }
+        // 语言提示卡片：滚动、选择其中的文字和点击链接，遮挡下方的文字。
+        if let Some(index) = self.lsp_tip_at(x, y)
+            && !under_panel
+        {
+            return Target::LspTip(index);
         }
         // 合并冲突的按钮既位于卡片上，也位于冲突标记行上。
         if let Some(target) = hit(&self.hits.merge, x, y).filter(|_| !under_panel) {
@@ -1085,6 +1132,11 @@ impl App {
             return;
         }
 
+        // 语言提示卡片上：链接显示手形，文字显示文本光标，其余位置显示箭头。
+        if let Some(icon) = self.lsp_tip_cursor(x, y) {
+            self.set_cursor_icon(icon);
+            return;
+        }
         // 在文件中查找的对话框上：边缘显示改变大小的指针，输入框上显示文本光标，其余位置显示箭头。
         let edge = match self.pointer.drag {
             Drag::SearchDialogEdge { edge, .. } => Some(Some(DialogPart::Edge(edge.0, edge.1))),
@@ -1319,6 +1371,10 @@ pub(super) enum Target {
     Tab(usize, bool),
     /// 概览标尺上的改动，参数为改动块的序号。
     RulerChange(usize),
+    /// 诊断卡片中的「快速修复」。
+    LspFix,
+    /// 语言提示卡片及其与所附一行之间的空隙，参数为卡片在本帧命中范围中的序号。
+    LspTip(usize),
     /// 状态栏路径中的一段，参数为段号（从 0 起）。
     Crumb(usize),
     /// 状态栏右侧的一项。

@@ -24,7 +24,9 @@ concurrency:
 jobs:
   dispatch:
     name: Dispatch release on its tag
-    if: inputs.release_tag != '' && github.ref_type != 'tag'
+    if: >-
+      github.repository == 'DEEIX-AI/Winc'
+      && inputs.release_tag != '' && github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -40,7 +42,10 @@ jobs:
 
   prepare:
     name: Prepare shared inputs
-    if: inputs.release_tag == '' || github.ref_type == 'tag'
+    # Forks have no signing secrets; the later jobs need this one and are skipped with it.
+    if: >-
+      github.repository == 'DEEIX-AI/Winc'
+      && (inputs.release_tag == '' || github.ref_type == 'tag')
     uses: ./.github/workflows/release-prepare.yml
     with:
       release-tag: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
