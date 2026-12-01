@@ -179,7 +179,7 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
         // Markdown 预览中的链接：提示地址，脚注的编号提示脚注的内容；可编辑的预览中另起一行
         // 说明怎样打开。
         Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i) if !app.markdown_link_is_control(i) => {
-            let (rect, url) = app.hits.markdown_links.get(i)?;
+            let (rect, url, _) = app.hits.markdown_links.get(i)?;
             let note = (url.strip_prefix("#fn-"))
                 .and_then(|n| app.preview.markdown.parsed.as_ref()?.footnote_text(n));
             let text = match note {

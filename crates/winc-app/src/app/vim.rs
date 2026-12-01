@@ -457,6 +457,7 @@ impl App {
         };
         View {
             tab_width,
+            auto_pairs: self.config.auto_pairs,
             page: rows.saturating_sub(1).max(1),
             visible,
             text_width: ((self.layout.text.w / self.metrics.cell.max(1.0)) as usize).max(1),

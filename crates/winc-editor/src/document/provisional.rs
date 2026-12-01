@@ -3,6 +3,7 @@
 //! 用于在文档中就地预览、确认之后再由其他途径应用的修改，例如就地重命名符号。
 
 use ropey::Rope;
+use winc_config::AutoPairs;
 use winc_core::edit::Transaction;
 use winc_core::{Lines, Selection};
 
@@ -16,12 +17,18 @@ impl Document {
         self.history.begin_provisional();
     }
 
-    /// 作为临时编辑自身的修改执行 `command`；参数同 [`Document::execute`]。
+    /// 作为临时编辑自身的修改执行 `command`；参数同 [`Document::execute_with_auto_pairs`]。
     ///
     /// 临时编辑期间其他途径到来的修改按 [`Document::end_provisional`] 的说明处理。
-    pub fn execute_provisional(&mut self, command: Command, page_lines: usize, tab_width: usize) {
+    pub fn execute_provisional(
+        &mut self,
+        command: Command,
+        page_lines: usize,
+        tab_width: usize,
+        auto_pairs: AutoPairs,
+    ) {
         self.history.set_provisional_editing(true);
-        self.execute(command, page_lines, tab_width);
+        self.execute_with_auto_pairs(command, page_lines, tab_width, auto_pairs);
         self.history.set_provisional_editing(false);
     }
 

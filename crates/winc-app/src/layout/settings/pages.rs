@@ -210,6 +210,10 @@ impl SettingsPage {
                     ],
                 ),
                 group(
+                    t!("settings-group-auto-pair"),
+                    AutoPair::ALL.into_iter().map(S::AutoPair).collect(),
+                ),
+                group(
                     t!("settings-group-new-files"),
                     vec![S::DefaultLanguage, S::DetectLanguageOnPaste],
                 ),
@@ -456,7 +460,7 @@ impl Setting {
             }
             S::UnsavedChanges => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
-            S::CursorBlinking | S::DragAndDrop => SettingsPage::Editor,
+            S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames | S::CloseTabOnDoubleClick => SettingsPage::Files,
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor

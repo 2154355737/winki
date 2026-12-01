@@ -330,6 +330,9 @@ cmd-send-to-terminal = Terminal: Run Selected Code
 cmd-toggle-read-only-all = Toggle Read-Only for All Files
 cmd-toggle-read-only = Toggle Read-Only
 cmd-toggle-preview = Toggle Preview
+cmd-show-preview-source = Show Source Only
+cmd-show-preview-split = Show Source and Preview
+cmd-show-preview-only = Show Preview Only
 
 ## Command feedback
 
