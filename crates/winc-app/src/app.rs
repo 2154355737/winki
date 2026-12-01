@@ -12,6 +12,7 @@ pub(crate) mod git;
 pub(crate) mod hits;
 mod input;
 mod lifecycle;
+pub(crate) mod lsp;
 pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
@@ -143,6 +144,11 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// 语言服务器有事件等待本窗口处理。
+    Lsp(u64),
+    /// 后台完成服务器查找、项目估算或进程采样。
+    LspTask(Box<lsp::Background>),
+
     /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
     Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
@@ -597,6 +603,8 @@ pub enum Hover {
     LatexStatus,
     /// 行号栏里 LaTeX 编译出错的红点，参数是行（从 0 起）。
     LatexProblem(usize),
+    /// 悬停在诊断的波浪线或行号标记上。
+    LspDiagnostic(usize),
     Search(SearchButton),
     TreeRow(usize),
     /// 标签序号，以及是否悬停在该标签的关闭按钮上。
@@ -703,6 +711,7 @@ impl Hover {
                         | StatusItem::GitPanel
                         | StatusItem::Remote
                         | StatusItem::Notices
+                        | StatusItem::Lsp
                         | StatusItem::Settings
                 )
                 | Hover::StatusMessage
@@ -816,6 +825,7 @@ impl Hover {
                 | Hover::Merge(git::merge::MergeTarget::Previous | git::merge::MergeTarget::Next)
                 | Hover::LatexStatus
                 | Hover::LatexProblem(_)
+                | Hover::LspDiagnostic(_)
         )
     }
 }
@@ -1057,6 +1067,8 @@ pub struct App {
     // 编辑器、配置和历史
     /// 打开的文档、工作区、光标和选区。
     pub editor: Editor,
+    /// 本窗口的语言服务器和文档同步状态。
+    pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。
@@ -1418,7 +1430,9 @@ impl App {
             self.leave_tooltip();
         }
         self.pointer.hover = hover;
-        self.overlays.tooltip.since = hover.has_tooltip().then(Instant::now);
+        let dismissed =
+            self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
+        self.overlays.tooltip.since = (hover.has_tooltip() && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
         self.request_redraw();
@@ -1433,6 +1447,7 @@ impl App {
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();
         self.cancel_markdown_block_drag();
+        self.end_lsp_tip_drag();
         self.pointer.drag = Drag::None;
         self.pointer.close_pressed = None;
         self.pointer.control_pressed = None;

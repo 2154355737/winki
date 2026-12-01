@@ -87,6 +87,7 @@ impl App {
     /// 处理用户发起的退出：开了关闭前确认（`confirm_close`）时先询问，之后同
     /// [`App::request_quit`]。
     pub(crate) fn ask_quit(&mut self) {
+        self.cancel_lsp_rename();
         if !self.ask_before_close(CloseRequest::Quit) {
             self.request_quit();
         }
@@ -95,6 +96,7 @@ impl App {
     /// 处理关闭窗口：标题栏左侧的关闭按钮、`⇧⌘W`，以及没有标签时的 `⌘W`；开了关闭前确认
     /// 时先询问。
     pub(in crate::app) fn request_close_window(&mut self) {
+        self.cancel_lsp_rename();
         if !self.ask_before_close(CloseRequest::CloseWindow) {
             self.close_window_confirmed();
         }
@@ -421,6 +423,7 @@ impl App {
             self.close_folder_now();
         }
         self.close_settings();
+        self.leave_lsp();
         self.hide_window();
     }
 
@@ -473,6 +476,7 @@ impl App {
             // 前台窗格的标签都关掉了：窗格跟着去掉。
             self.drop_empty_pane();
             self.forget_closed_panes();
+            self.lsp_documents_changed();
             self.relayout();
             self.request_redraw();
         }
@@ -489,6 +493,7 @@ impl App {
             self.vim_store_marks(id);
         }
         if let Some(doc) = self.editor.close(index) {
+            self.lsp_documents_changed();
             self.forget_git_document(doc.id, doc.path.as_deref());
             self.preview.markdown.forget(doc.id);
             self.preview.latex.forget(doc.id);
