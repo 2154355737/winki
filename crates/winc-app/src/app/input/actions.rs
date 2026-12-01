@@ -24,6 +24,10 @@ impl App {
         if !self.action_available(action) {
             return false;
         }
+        // 就地重命名期间，编辑名称的命令由 `run` 限制在名称之内，其余命令先确认重命名。
+        if self.lsp_renaming() && !renames_inline(action) {
+            self.commit_lsp_rename();
+        }
         // 「未提交的更改」中编辑的命令（复制、粘贴、撤销等）交给当前段，按差异标签处理。
         if action.group() == crate::keymap::Group::Edit
             && let Some(done) = self.in_combined_current(|app| app.run_action(action))
@@ -77,7 +81,8 @@ impl App {
         }
 
         // Vim 的普通与可视模式下，撤销、重做、复制、剪切、粘贴由 Vim 层按对应的命令执行。
-        let vim_keys = if self.vim.is_some() && self.focus == Focus::Editor {
+        let vim_keys = if self.vim.is_some() && self.focus == Focus::Editor && !self.lsp_renaming()
+        {
             self.vim_equivalent(action)
         } else {
             None
@@ -521,6 +526,22 @@ impl App {
             }
             ToggleMinimap => self.settings_toggle(crate::layout::Setting::Minimap),
             // 差异标签里在两侧的改动之间跳；普通文件里在行号栏标出的改动之间跳。
+            LspHover => self.show_lsp_hover(),
+            LspComplete => self.show_lsp_completion(),
+            LspCodeActions => self.show_lsp_actions(),
+            LspRename => self.show_lsp_rename(),
+            LspNextProblem | LspPreviousProblem => self.step_lsp_problem(action == LspNextProblem),
+            LspStart | LspStop | LspRestart => {
+                let Some(id) = self.editor.active().map(|doc| doc.id) else {
+                    return false;
+                };
+                let command = match action {
+                    LspStart => crate::app::MenuCommand::LspStart,
+                    LspStop => crate::app::MenuCommand::LspStop,
+                    _ => crate::app::MenuCommand::LspRestart,
+                };
+                self.run_lsp_command(command, id);
+            }
             NextDifference | PreviousDifference => {
                 let forward = action == NextDifference;
                 if self.combined_active() {
@@ -696,6 +717,21 @@ impl App {
             }
             // 编辑提交说明只在日志里可用；其余位置同一个键执行其他命令。
             Action::GitRewordCommit if !self.log_focused() => return false,
+            // 日志中的 F2 只编辑提交说明，不重命名符号。
+            Action::LspRename if self.log_focused() => return false,
+            // 语言服务器作用于编辑区文档的命令在 Git 面板中不可用，同一个键交给面板处理。
+            Action::LspNextProblem
+            | Action::LspPreviousProblem
+            | Action::LspHover
+            | Action::LspComplete
+            | Action::LspCodeActions
+            | Action::LspRename
+                if self.focus == Focus::GitPanel =>
+            {
+                return false;
+            }
+            // 没有支持代码操作的服务器时不可用：IDEA 方案中同一个键 `⌥↩` 选中全部匹配。
+            Action::LspCodeActions if !self.lsp_code_actions_available() => return false,
             // Git 面板中的日志获得焦点时，编辑、查找文字的命令不作用于编辑区的文档；复制和查找
             // 按日志处理（复制提交号、筛选），日志自己的命令照常执行。
             _ if self.focus == Focus::GitPanel
@@ -773,6 +809,7 @@ impl App {
             Some(crate::keymap::Module::Git) => self.git_enabled(),
             Some(crate::keymap::Module::Terminal) => self.terminal_enabled(),
             Some(crate::keymap::Module::Remote) => self.remote_enabled(),
+            Some(crate::keymap::Module::Lsp) => self.lsp_enabled(),
             None => true,
         }
     }
@@ -817,4 +854,28 @@ impl App {
             SidebarView::Commit => self.commit_view_focus(),
         };
     }
+}
+
+/// 命令 `action` 在就地重命名期间是否只编辑名称或在名称内移动光标，不必先确认重命名。
+fn renames_inline(action: Action) -> bool {
+    use Action::*;
+    matches!(
+        action,
+        LspRename
+            | Copy
+            | Cut
+            | Paste
+            | MarkdownPastePlain
+            | Undo
+            | Redo
+            | SelectAll
+            | CursorLeft
+            | CursorRight
+            | CursorHome
+            | CursorEnd
+            | DeleteLeft
+            | DeleteRight
+            | DeleteAllLeft
+            | DeleteAllRight
+    )
 }

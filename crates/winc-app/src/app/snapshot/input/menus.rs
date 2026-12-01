@@ -895,3 +895,101 @@ fn the_encoding_menu_offers_unicode_escapes_for_properties() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 窗口内的菜单只在含有选项或开关（打勾或可以打勾）时留出打勾的一列：文字离左边 24，否则离左边
+/// 12，与右边的留白相同。是否留出按筛选前的全部行决定，键入文字筛选时文字不左右移动。
+#[test]
+fn popup_menus_reserve_the_check_column_only_for_choices() {
+    use crate::app::input::context_menu::{ContextMenu, MenuLabel, MenuTarget};
+    use crate::app::{PopupMenu, PopupRow};
+
+    let dir = sample_folder("menu-check-column");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    let row = |title: &str, checkable: bool| PopupRow::Item {
+        label: MenuLabel::plain(title),
+        icon: None,
+        key: String::new(),
+        enabled: true,
+        checked: false,
+        checkable,
+        tag: 1,
+    };
+    for (checkable, inset) in [(false, 12.0), (true, 24.0)] {
+        let rows = vec![row("Alpha", checkable), row("Beta", false)];
+        app.overlays.context_menu = Some(ContextMenu {
+            target: MenuTarget::LspActions,
+            entries: Vec::new(),
+            branches: Vec::new(),
+            stashes: Vec::new(),
+            popup: Some(PopupMenu::new(rows, (0.0, 200.0), (false, false))),
+        });
+        app.align_popup(300.0, None);
+        paint(&mut app);
+        assert_eq!(app.popup().unwrap().levels[0].rect.x, 300.0 - inset);
+        app.popup_logical_key(&winit::keyboard::Key::Character("b".into()));
+        paint(&mut app);
+        let popup = app.popup().unwrap();
+        assert!(!popup.query.is_empty());
+        assert_eq!(popup.levels[0].rect.x, 300.0 - inset);
+    }
+
+    // 状态栏的缩进菜单列出选项：文字与状态项的文字对齐，留出打勾的一列。
+    app.dismiss_popup();
+    paint(&mut app);
+    let item = crate::app::StatusItem::Indent;
+    let status = (app.hits.status.iter())
+        .find(|&&(_, i)| i == item)
+        .unwrap()
+        .0;
+    app.open_status_menu(item);
+    paint(&mut app);
+    assert_eq!(app.popup().unwrap().levels[0].rect.x + 24.0, status.x);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 子菜单行按其中能否有选项决定是否留出打勾的一列，不看当前是否打勾：只在子菜单中有选项的菜单每次
+/// 打开时文字位置相同。
+#[test]
+fn submenus_reserve_the_check_column_by_what_they_can_hold() {
+    use crate::app::input::context_menu::{ContextMenu, MenuLabel, MenuTarget};
+    use crate::app::{PopupMenu, PopupRow};
+
+    let dir = sample_folder("menu-check-submenu");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    let item = |checkable: bool| PopupRow::Item {
+        label: MenuLabel::plain("Alpha"),
+        icon: None,
+        key: String::new(),
+        enabled: true,
+        checked: false,
+        checkable,
+        tag: 1,
+    };
+    let submenu = |checked: bool, rows: Vec<PopupRow>| PopupRow::Submenu {
+        label: MenuLabel::plain("Beta"),
+        icon: None,
+        checked,
+        rows,
+    };
+    let open = |app: &mut App, rows: Vec<PopupRow>| {
+        app.overlays.context_menu = Some(ContextMenu {
+            target: MenuTarget::LspActions,
+            entries: Vec::new(),
+            branches: Vec::new(),
+            stashes: Vec::new(),
+            popup: Some(PopupMenu::new(rows, (0.0, 200.0), (false, false))),
+        });
+        app.align_popup(300.0, None);
+        paint(app);
+        let x = app.popup().unwrap().levels[0].rect.x;
+        app.dismiss_popup();
+        x
+    };
+    for checked in [false, true] {
+        let rows = vec![item(false), submenu(checked, vec![item(true)])];
+        assert_eq!(open(&mut app, rows), 300.0 - 24.0, "{checked}");
+    }
+    let rows = vec![item(false), submenu(false, vec![item(false)])];
+    assert_eq!(open(&mut app, rows), 300.0 - 12.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

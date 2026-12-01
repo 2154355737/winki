@@ -20,6 +20,7 @@ use crate::icons;
 use crate::keymap::{self, Action, Context, Stroke};
 use crate::layout::hit;
 
+mod checks;
 mod labels;
 mod menu_icon;
 mod menus;
@@ -181,6 +182,34 @@ pub enum MenuCommand {
     ShowTab(usize),
     /// LaTeX 编译的错误列表：打开出错的文件并跳到那一行，参数为第几个错误。
     LatexProblem(usize),
+    /// 启动当前文档的语言服务器。
+    LspStart,
+    /// 停止当前文档的语言服务器。
+    LspStop,
+    /// 重新启动当前文档的语言服务器。
+    LspRestart,
+    /// 显示服务器日志。
+    LspLog,
+    /// 列出所有运行中服务器的诊断。
+    LspProblems,
+    /// 停用此项目的语言服务器：停止服务器并清除启用记录，再次打开时重新询问。
+    LspRevoke,
+    /// 不再为此项目显示语言服务器启动提示。
+    LspSilence,
+    /// 打开问题列表中的一项。
+    LspProblem(usize),
+    /// 问题列表中的文件标题，参数为该组第一项的下标。
+    LspProblemFile(usize),
+    /// 问题列表末尾的说明：超过上限而未列出的条数。
+    LspProblemsHidden,
+    /// 打开光标处的代码操作。
+    LspCodeActions,
+    /// 执行服务器返回的一项代码操作。
+    LspApplyAction(usize),
+    /// 代码操作菜单中一组的标题，参数为该组第一项的下标。
+    LspActionGroup(usize),
+    /// 为符号输入新名称。
+    LspRename,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -335,6 +364,10 @@ pub enum MenuCommand {
     ToolInstall,
     /// 设置中某种语言的格式化工具：把这种语言从列表中移除。
     ToolRemove,
+    /// 设置中某种语言的语言服务器：内置服务器，参数为 [`winc_lsp::SERVERS`] 中的序号（从 0 起）。
+    LspServerChoice(usize),
+    /// 设置中某种语言的语言服务器：删除配置的命令，恢复按内置顺序选取。
+    LspDefault,
     IndentUsingSpaces,
     IndentUsingTabs,
     /// 缩进宽度：空格缩进时为空格数，制表符缩进时为一个 Tab 占的列数。
@@ -672,6 +705,20 @@ impl MenuCommand {
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
+            MenuCommand::LspStart => t!("cmd-lsp-start"),
+            MenuCommand::LspStop => t!("cmd-lsp-stop"),
+            MenuCommand::LspRestart => t!("cmd-lsp-restart"),
+            MenuCommand::LspLog => t!("lsp-log"),
+            MenuCommand::LspProblems => t!("lsp-problems"),
+            MenuCommand::LspRevoke => t!("lsp-revoke"),
+            MenuCommand::LspSilence => t!("lsp-silence"),
+            MenuCommand::LspProblem(_)
+            | MenuCommand::LspProblemFile(_)
+            | MenuCommand::LspProblemsHidden
+            | MenuCommand::LspApplyAction(_)
+            | MenuCommand::LspActionGroup(_) => "",
+            MenuCommand::LspCodeActions => t!("cmd-lsp-code-actions"),
+            MenuCommand::LspRename => t!("cmd-lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
@@ -936,6 +983,8 @@ impl MenuCommand {
             MenuCommand::ToolCustom => t!("format-tool-custom-command"),
             MenuCommand::ToolInstall => t!("format-install-link"),
             MenuCommand::ToolRemove => t!("format-tool-remove"),
+            MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
+            MenuCommand::LspDefault => t!("settings-reset"),
             MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
             MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
             MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]
@@ -1017,6 +1066,8 @@ impl MenuCommand {
             MenuCommand::GoToDefinition => Action::GoToDefinition,
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
+            MenuCommand::LspCodeActions => Action::LspCodeActions,
+            MenuCommand::LspRename => Action::LspRename,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
             MenuCommand::Format => Action::Format,
@@ -1169,6 +1220,10 @@ pub enum MenuTarget {
     Font(Setting),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
     Tool(Task, &'static str),
+    /// 设置的语言服务器页中一种语言（语言 id）的服务器。
+    LspServer(&'static str),
+    /// 设置的语言服务器页中「服务器」一组下面的「添加语言…」。
+    AddLspLanguage,
     /// 状态栏中一个文档的缩进。
     Indent(DocumentId),
     /// 状态栏中一个文档的行尾。
@@ -1205,6 +1260,12 @@ pub enum MenuTarget {
     NewTab,
     /// LaTeX 预览右上角的错误数弹出的错误列表。
     LatexProblems,
+    /// 状态栏中的语言服务器菜单。
+    Lsp(DocumentId),
+    /// 按文件分组的语言服务器问题列表。
+    LspProblems,
+    /// 光标处的代码操作菜单。
+    LspActions,
     /// 终端面板标签栏上的运行配置列表。
     RunConfigs,
     /// 终端面板标签栏上可选的 shell。
