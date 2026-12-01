@@ -3,6 +3,7 @@
 //! 鼠标位置、鼠标下的窗口和系统拖放。
 
 mod cloak;
+mod corners;
 mod display_link;
 // 测试中以 `TreeState::dragged_out` 代替系统的拖放。
 #[cfg_attr(test, allow(dead_code))]
@@ -14,6 +15,7 @@ mod reveal;
 mod touch;
 
 pub use cloak::{set_cloaked, show_cloaked};
+pub use corners::{corner_radius, request_round_corners};
 pub use display_link::DisplayLink;
 #[cfg_attr(test, allow(unused_imports))]
 pub use drag::drag_files;
@@ -177,54 +179,4 @@ pub fn work_size(monitor: isize) -> Option<(f64, f64)> {
         f64::from(work.right - work.left),
         f64::from(work.bottom - work.top),
     ))
-}
-
-/// 返回系统窗口四角的圆角半径（系统逻辑像素，顺时针为左上、右上、右下、左下）。
-///
-/// 最大化、全屏或未启用系统圆角时返回全 0。
-#[allow(unsafe_code)] // IsZoomed、DwmGetWindowAttribute
-pub fn window_corners(window: &winit::window::Window) -> [f32; 4] {
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWCP_ROUND,
-        DWMWCP_ROUNDSMALL, DwmGetWindowAttribute,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::IsZoomed;
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    if window.is_maximized() || window.fullscreen().is_some() {
-        return [0.0; 4];
-    }
-    let Ok(handle) = window.window_handle() else {
-        return [0.0; 4];
-    };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return [0.0; 4];
-    };
-    let hwnd = handle.hwnd.get() as HWND;
-    // SAFETY: `hwnd` 来自仍然存活的 `window`。
-    if unsafe { IsZoomed(hwnd) } != 0 {
-        return [0.0; 4];
-    }
-    let mut pref: i32 = 0;
-    // SAFETY: `hwnd` 是存活窗口的句柄；`DWMWA_WINDOW_CORNER_PREFERENCE` 向 `pref` 写入一个
-    // 4 字节的 `DWM_WINDOW_CORNER_PREFERENCE` 枚举值。
-    let hr = unsafe {
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-            (&raw mut pref).cast(),
-            size_of::<i32>() as u32,
-        )
-    };
-    if hr < 0 {
-        return [0.0; 4];
-    }
-    let radius = match pref {
-        DWMWCP_DONOTROUND => 0.0,
-        DWMWCP_ROUND | DWMWCP_DEFAULT => 8.0,
-        DWMWCP_ROUNDSMALL => 4.0,
-        _ => 0.0,
-    };
-    [radius; 4]
 }

@@ -124,6 +124,8 @@ impl ApplicationHandler<UserEvent> for App {
             self.touch.window_input = crate::windows::WindowInput::new(&window);
             let maximized = frame.is_some_and(|frame| frame.maximized);
             self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
+            // 同时把窗口的圆角偏好设为圆角：标题栏由应用绘制时，系统默认不一定绘制圆角。
+            self.window.corners_supported = crate::windows::request_round_corners(&window);
         }
 
         // 窗口初始即为最大化时无法测量还原后的大小，先使用记录的大小。
@@ -258,7 +260,6 @@ impl ApplicationHandler<UserEvent> for App {
         window.set_visible(true);
         if std::mem::take(&mut self.opening.fullscreen) {
             self.enter_fullscreen();
-            self.sync_window_corners();
         }
 
         // 显示链接绑定窗口所在的屏幕，因此在窗口显示之后才创建。

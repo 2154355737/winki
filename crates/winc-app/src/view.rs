@@ -341,7 +341,9 @@ fn round_editor_corners(app: &App, frame: &mut Frame<'_>) {
     round_island(app, frame, app.editor_card());
 }
 
-/// 修整一张岛屿卡片的四角：毗邻系统窗口圆角的角随窗口圆角同心自适应，其余角保持 `RADIUS_ISLAND`。
+/// 修整卡片 `rect` 的四角，各角的半径见 [`App::island_corners`]。
+///
+/// 半径不同时把卡片分成四块，每块只修整其中的一个角。
 fn round_island(app: &App, frame: &mut Frame<'_>, rect: Rect) {
     let [tl, tr, br, bl] = app.island_corners(rect);
     let bg = app.palette.frame_bg;

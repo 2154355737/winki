@@ -603,8 +603,8 @@ fn other_panes_neither_mark_nor_report_find_matches() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 毗邻窗口四角的岛屿圆角随系统窗口圆角同心自适应（不低于窗口圆角的一半且不超过窗口圆角），
-/// 内部角与无圆角窗口保持 `RADIUS_ISLAND`。
+/// 贴近窗口圆角的卡片角与窗口圆角同心，不小于窗口圆角的一半；其余的角，以及窗口没有圆角时，
+/// 半径为 `RADIUS_ISLAND`。
 #[test]
 fn island_corners_adapt_to_outer_window_corners() {
     let dir = sample_folder("island-adaptive-corners");
@@ -617,8 +617,8 @@ fn island_corners_adapt_to_outer_window_corners() {
     let r = crate::theme::RADIUS_ISLAND;
     let frame = app.palette.frame_bg;
 
-    // 大圆角窗口（如 macOS 26 的 20pt）：仅贴近窗口顶角的侧栏左上、编辑区右上增大到 14。
-    app.window.corners = [20.0; 4];
+    // 窗口圆角为 20：只有贴近窗口顶角的侧栏左上角、编辑区右上角改为 20 - 6 = 14。
+    app.window.corner_radii = [20.0; 4];
     assert_eq!(
         app.island_corners(app.layout.sidebar),
         [14.0, r, r, r],
@@ -632,7 +632,7 @@ fn island_corners_adapt_to_outer_window_corners() {
     paint(&mut app);
     let sidebar = app.layout.sidebar;
     let card = app.editor_card();
-    // 距角落 (3, 3) 像素处：14px 圆角外露窗口底色，10px 圆角仍在卡片内部。
+    // 距角 (3, 3) 处：半径 14 的角露出窗口底色，半径 10 的角仍是卡片。
     assert!(near(pixel(&app, (sidebar.x + 3.0, sidebar.y + 3.0)), frame));
     assert!(!near(
         pixel(&app, (sidebar.right() - 3.0, sidebar.y + 3.0)),
@@ -645,7 +645,7 @@ fn island_corners_adapt_to_outer_window_corners() {
         frame
     ));
 
-    // 隐藏状态栏后，侧栏左下与编辑区右下也贴近窗口底边，自动适配到 14。
+    // 隐藏状态栏后，侧栏左下角与编辑区右下角也贴近窗口的底角。
     app.config.status_bar = Some(false);
     app.relayout();
     assert_eq!(app.island_corners(app.layout.sidebar), [14.0, r, r, 14.0]);
@@ -662,7 +662,7 @@ fn island_corners_adapt_to_outer_window_corners() {
         frame
     ));
 
-    // 收起侧栏后，编辑区左上贴近窗口左上角并自动接管适配。
+    // 收起侧栏后，编辑区的左上角贴近窗口的左上角。
     app.panels.sidebar.visible = false;
     app.relayout();
     assert_eq!(
@@ -670,21 +670,25 @@ fn island_corners_adapt_to_outer_window_corners() {
         [14.0, 14.0, 14.0, 14.0]
     );
 
-    // Windows 11（8px 圆角）：同心差值 8 - 6 = 2 小于外圆角一半，按 `outer * 0.5` 保底为 4px。
-    app.window.corners = [8.0; 4];
+    // 四角的半径各自生效：只有左上角为圆角时，只修整卡片的左上角。
+    app.window.corner_radii = [20.0, 0.0, 0.0, 0.0];
+    assert_eq!(app.island_corners(app.editor_card()), [14.0, r, r, r]);
+
+    // 窗口圆角为 8（Windows 11）：同心半径 8 - 6 = 2 小于一半，取 4。
+    app.window.corner_radii = [8.0; 4];
     assert_eq!(app.island_corners(app.editor_card()), [4.0; 4]);
 
-    // macOS 15（10pt 圆角）：同心差值 10 - 6 = 4 小于外圆角一半，按 `outer * 0.5` 保底为 5px。
-    app.window.corners = [10.0; 4];
+    // 窗口圆角为 10：同心半径 10 - 6 = 4 小于一半，取 5。
+    app.window.corner_radii = [10.0; 4];
     assert_eq!(app.island_corners(app.editor_card()), [5.0; 4]);
 
-    // 界面缩放 125% 时，系统逻辑圆角先除以缩放倍数再扣减边距（20 / 1.25 - 6 = 10）。
-    app.window.corners = [20.0; 4];
+    // 界面缩放为 125% 时，窗口圆角先换算为界面的逻辑像素：20 / 1.25 - 6 = 10。
+    app.window.corner_radii = [20.0; 4];
     app.config.ui_zoom = Some(125);
     assert_eq!(app.island_corners(app.editor_card()), [10.0; 4]);
 
-    // 最大化 / 全屏（无圆角窗口）：全部回退到 `RADIUS_ISLAND`。
-    app.window.corners = [0.0; 4];
+    // 窗口没有圆角（最大化、全屏）。
+    app.window.corner_radii = [0.0; 4];
     app.config.ui_zoom = None;
     assert_eq!(app.island_corners(app.editor_card()), [r; 4]);
 
