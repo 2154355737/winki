@@ -499,11 +499,10 @@ impl App {
                     menu.insert(at + 1, MenuEntry::Item(MenuCommand::RunScript, true));
                 }
                 // Git 模块开着、文件在仓库里：最后加「与分支比较」和「显示文件历史」，有更改的
-                // 文件再加暂存与回滚。
-                if let Some(path) = path.as_deref()
-                    && kind == Some(EntryKind::File)
-                    && self.in_repo(path)
-                {
+                // 文件再加暂存与回滚。未跟踪的文件和目录再加两种忽略规则的子菜单。
+                let file_in_repo = (path.as_deref())
+                    .filter(|path| kind == Some(EntryKind::File) && self.in_repo(path));
+                if let Some(path) = file_in_repo {
                     menu.extend([
                         MenuEntry::Separator,
                         MenuEntry::Item(MenuCommand::CompareWithBranch, true),
@@ -511,15 +510,11 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
-                if let (Some(path), Some(kind)) = (path.as_deref(), kind) {
-                    let is_dir = kind == EntryKind::Dir;
-                    if self.git_exclude_rule(path, is_dir).is_some() {
-                        if kind == EntryKind::Dir {
-                            menu.push(MenuEntry::Separator);
-                        }
-                        menu.push(MenuEntry::Item(MenuCommand::GitExclude { is_dir }, true));
-                    }
+                let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
+                if !ignore.is_empty() && file_in_repo.is_none() {
+                    menu.push(MenuEntry::Separator);
                 }
+                menu.extend(ignore_menus(&ignore));
                 menu
             }
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
@@ -797,6 +792,7 @@ impl App {
                         MenuEntry::Item(MenuCommand::FileHistory, true),
                     ]);
                     menu.extend(self.git_change_items(path));
+                    menu.extend(ignore_menus(&self.ignore_kinds(path)));
                 }
                 menu
             }
