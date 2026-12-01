@@ -73,11 +73,11 @@ fn nested_repositories_are_not_untracked_files() {
     std::fs::create_dir_all(dir.join("libs/b")).unwrap();
     std::fs::create_dir_all(dir.join("notes")).unwrap();
     std::fs::write(dir.join("a.rs"), "a\n").unwrap();
-    sh(&dir, &["init", "-q", "-b", "main"]);
+    init_repo(&dir);
     sh(&dir, &["add", "a.rs"]);
     sh(&dir, &["commit", "-q", "-m", "first"]);
     std::fs::write(dir.join("libs/b/b.rs"), "b\n").unwrap();
-    sh(&dir.join("libs/b"), &["init", "-q", "-b", "main"]);
+    init_repo(&dir.join("libs/b"));
     std::fs::write(dir.join("notes/n.md"), "n\n").unwrap();
 
     let root = winc_config::files::canonicalize(&dir).unwrap();
@@ -85,7 +85,7 @@ fn nested_repositories_are_not_untracked_files() {
     let paths: Vec<_> = status.entries.iter().map(|e| e.path.clone()).collect();
     assert_eq!(paths, [root.join("notes/n.md")]);
     assert_eq!(status.nested, [root.join("libs/b")]);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = remove_repo(&dir);
 }
 
 /// 只有 `info/exclude` 的残缺 `.git` 目录不算仓库，往上找到外层的仓库。

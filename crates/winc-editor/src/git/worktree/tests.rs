@@ -1,6 +1,7 @@
 //! 工作树的测试：解析 `worktree list` 的输出、默认目录与避免重名、复制被忽略的文件、移除前的
 //! 检查结果。
 
+use super::super::tests::fixtures::{init_repo, remove_repo};
 use super::*;
 
 #[test]
@@ -68,7 +69,7 @@ fn new_worktrees_go_next_to_the_repository_with_unique_names() {
         worktree_dir(&main, None, None, "fix"),
         taken.with_file_name("fix-3")
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = remove_repo(&dir);
 }
 
 /// 子模块（Git 目录在外层仓库的 `.git` 里）的新工作树放在最外层仓库旁边，目录名带上子模块的
@@ -97,7 +98,7 @@ fn submodule_worktrees_go_next_to_the_superproject() {
     );
     assert_eq!(worktree_anchor(&vendored), vendored);
     assert_eq!(worktree_anchor(&app), app);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = remove_repo(&dir);
 }
 
 /// 配置的目录以 `~/` 开头时放在仓库所在系统的主目录下；主目录未知时用默认位置。
@@ -166,7 +167,7 @@ fn copies_ignored_files_and_checks_before_removing() {
             .success();
         assert!(ok, "git {args:?}");
     };
-    sh(&["init", "-q", "-b", "main"]);
+    init_repo(&main);
     std::fs::write(main.join(".gitignore"), ".env*\ntarget/\nconfig/\n").unwrap();
     std::fs::write(main.join("README"), "hi").unwrap();
     sh(&["add", "."]);
@@ -281,5 +282,5 @@ fn copies_ignored_files_and_checks_before_removing() {
     assert!(git.check_worktree(&main, &list[i], &cancel).unwrap().merged);
     commit(&linked);
     assert!(!git.check_worktree(&main, &list[i], &cancel).unwrap().merged);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = remove_repo(&dir);
 }
