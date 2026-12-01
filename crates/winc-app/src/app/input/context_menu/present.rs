@@ -72,7 +72,7 @@ impl App {
             self.open_context_menu(MenuTarget::Shortcut(action), (x, y));
             return;
         }
-        // 用户主题的缩略图：编辑文件、在文件管理器中显示；内置主题没有文件，没有菜单。
+        // 用户主题的缩略图有管理文件的菜单；内置主题没有对应的文件。
         if self.settings.open
             && let Some(SettingsPart::NamedTheme(dark, index)) = self.settings_part_at(x, y)
             && self.theme_file(dark, index).is_some()
@@ -842,6 +842,7 @@ impl App {
             MenuTarget::ThemeFile(..) => vec![
                 MenuEntry::Item(MenuCommand::EditTheme, true),
                 MenuEntry::Item(MenuCommand::Reveal, true),
+                MenuEntry::Item(MenuCommand::DeleteTheme, true),
             ],
             &MenuTarget::Shortcut(action) => {
                 let has_keys = !self.current_keys(action).is_empty();

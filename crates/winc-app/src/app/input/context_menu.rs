@@ -176,6 +176,8 @@ pub enum MenuCommand {
     ResetAllShortcuts,
     /// 「外观」页：在编辑区打开用户主题的文件。
     EditTheme,
+    /// 「外观」页：确认后将用户主题文件移到回收站。
+    DeleteTheme,
     /// 在文件树中显示并选中该文件。
     RevealInTree,
     /// 标签列表：切换到指定标签，参数为 `documents` 的下标。
@@ -713,6 +715,7 @@ impl MenuCommand {
             MenuCommand::KeymapPreset(preset) => preset.title(),
             MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
             MenuCommand::EditTheme => t!("menu-edit-theme"),
+            MenuCommand::DeleteTheme => t!("menu-delete-theme"),
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),

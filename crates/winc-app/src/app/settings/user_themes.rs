@@ -1,4 +1,4 @@
-//! 用户主题文件的入口：在设置中新建主题、打开主题文件编辑。主题目录在配置文件旁边，保存后由
+//! 用户主题文件的入口：在设置中新建、编辑和删除主题。主题目录在配置文件旁边，保存后由
 //! 主题目录的监视重新读取，各窗口随之更新。
 
 use std::fs;
@@ -23,8 +23,7 @@ impl App {
         match create_theme_file(&dir, source) {
             Ok((id, path)) => {
                 // 先在本窗口读入新主题再选用；其他窗口由主题目录的监视更新。
-                let (themes, _) = crate::theme::Themes::load(Some(&dir));
-                self.reload_themes(Arc::new(themes));
+                self.reload_user_themes(&dir);
                 if let Some(index) = self.themes.index_of(dark, &id) {
                     self.set_named_theme(dark, index);
                 }
@@ -50,6 +49,86 @@ impl App {
     pub(in crate::app) fn theme_file(&self, dark: bool, index: usize) -> Option<PathBuf> {
         let entry = self.themes.list(dark).get(index)?;
         entry.path().map(Path::to_path_buf)
+    }
+
+    /// 在确认框里同时显示主题名和文件名，确认操作始终指向该文件。
+    pub(in crate::app) fn ask_delete_theme(&mut self, dark: bool, index: usize) {
+        let Some(entry) = self.themes.list(dark).get(index) else {
+            return;
+        };
+        let Some(path) = entry.path().map(Path::to_path_buf) else {
+            return;
+        };
+        let message = t!("settings-theme-delete-confirm", name = entry.name());
+        let detail = t!(
+            "settings-theme-delete-detail",
+            name = winc_editor::display_name(&path)
+        );
+        self.show_confirm(&message, &detail, t!("common-trash-move"), move |ok| {
+            ok.then(|| UserEvent::DeleteTheme(path.clone()))
+        });
+    }
+
+    /// 文件成功移入回收站后，清除该主题的配置并刷新本窗口的列表。
+    pub(in crate::app) fn delete_theme(&mut self, path: &Path) {
+        let (Some(dir), Some(id)) = (path.parent(), path.file_stem().and_then(|s| s.to_str()))
+        else {
+            return;
+        };
+        self.wait_for_saves();
+        let document_path = self.editor.document_path(path);
+        let result = if crate::system::has_no_trash(path, cfg!(windows)) {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                t!("settings-theme-no-trash"),
+            ))
+        } else {
+            winc_backend::fs::symlink_metadata(path).and_then(|metadata| {
+                if !metadata.is_file() {
+                    return Err(io::Error::other(t!("settings-theme-not-file")));
+                }
+                (self.trash)(path)
+            })
+        };
+        if let Err(error) = result {
+            self.notify(
+                NoticeKind::Error,
+                t!(
+                    "common-trash-delete-failed",
+                    name = winc_editor::display_name(path),
+                    error = error.to_string()
+                ),
+            );
+            return;
+        }
+        if let Some(doc) = self
+            .editor
+            .documents
+            .iter()
+            .find(|doc| doc.path.as_ref() == Some(&document_path) && !doc.is_dirty())
+        {
+            self.close_documents(&[doc.id]);
+        }
+        self.forget_recent(&[document_path]);
+        let mut changed = false;
+        for choice in [&mut self.config.light_theme, &mut self.config.dark_theme] {
+            if choice.as_deref() == Some(id) {
+                *choice = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_config();
+        }
+        self.reload_user_themes(dir);
+    }
+
+    fn reload_user_themes(&mut self, dir: &Path) {
+        let (themes, problems) = crate::theme::Themes::load(Some(dir));
+        self.reload_themes(Arc::new(themes));
+        if !problems.is_empty() {
+            self.notify(NoticeKind::Warning, problems.join("\n"));
+        }
     }
 
     /// 返回用户主题目录：配置文件所在目录下的 `themes`；没有配置文件时为 `None`。

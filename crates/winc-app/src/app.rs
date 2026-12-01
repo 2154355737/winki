@@ -217,6 +217,8 @@ pub enum UserEvent {
     MenuCommand(isize),
     /// 删除确认框中确认了删除，参数是要删除的各个路径，以及是否不经废纸篓直接删除。
     Delete(Vec<PathBuf>, bool),
+    /// 已确认移到回收站的用户主题文件。等待确认时主题列表可能已经重新排序。
+    DeleteTheme(PathBuf),
     /// 「要保存修改吗」提示框中的一个按钮被点击。
     SaveChoice(SaveChoice),
     /// 状态栏路径的目录菜单中选中了一个文件。
