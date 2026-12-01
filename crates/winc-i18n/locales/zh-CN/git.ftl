@@ -228,7 +228,14 @@ git-log-details-commit = 提交
 git-log-details-parents = { $count ->
    *[other] 父提交
 }
+git-log-details-children = { $count ->
+   *[other] 子提交
+}
 git-log-local-diff-title = { $name } · { $rev } ↔ 本地
+git-compare-branch-picker-placeholder = 搜索要比较的分支或标签
+git-compare-branch-missing = 「{ $name }」在「{ $branch }」上不存在
+git-compare-branch-identical = 「{ $name }」与「{ $branch }」内容相同
+git-compare-branch-title = { $branch } ↔ { $name }
 git-patch-merge = Git 不为合并提交生成补丁
 git-log-copied-patch = 已复制提交 { $commit } 的补丁
 git-log-patch-failed = 无法生成补丁：{ $error }
@@ -237,6 +244,8 @@ git-log-details-branches-loading = 正在查找…
 git-log-details-branches-none = 不在任何分支上
 git-log-details-branches-more = 等另外 { $count } 个
 git-log-details-loading-files = 正在读取更改的文件…
+git-log-show-details = 显示提交详情
+git-log-hide-details = 隐藏提交详情
 git-compare-title = 比较两个版本
 git-log-path-title = 按路径筛选
 git-log-path-label = 路径
@@ -499,6 +508,10 @@ git-commit-button-finish-revert = 完成还原
 git-log-filter-placeholder = 按说明或提交号筛选
 git-log-filter-placeholder-key = 按说明或提交号筛选（{ $key }）
 git-log-all-branches = 全部分支
+git-log-local-branches = 本地分支
+git-log-remote-branches = 远程分支
+git-log-filter-local = 本地
+git-log-filter-remote = 远程
 git-log-filter-all = 全部
 git-log-filter-branch = 分支
 git-log-branch-picker-placeholder = 搜索分支名
@@ -583,6 +596,7 @@ git-history-title = { $name } · 历史
 git-lines-history-title = { $name }:{ $start }–{ $end } · 历史
 git-log-target-not-loaded = 目标提交尚未加载，请向下滚动列表后重试
 git-log-parent-not-loaded = 父提交尚未加载，请向下滚动列表后重试
+git-log-loading-target = 正在加载更多历史…（{ $count }）
 git-log-no-parent = 这是第一个提交，没有父提交
 git-log-no-child = 列表里没有它的子提交
 git-log-diff-back = 返回日志
