@@ -323,7 +323,7 @@ fn files_dragged_over_the_window_mark_where_they_will_land() {
     app.on_mouse_move(x, y);
     app.hover_file();
     assert_eq!(app.file_hover(), Some(&DropZone::Tree(path_of(&app, lib))));
-    shoot(&mut app, "drop-hover-tree");
+    shoot_if_asked(&mut app, "drop-hover-tree");
 
     // 拖到编辑区中部：松手是打开，整个编辑区连同标签栏铺底色。
     let editor = app.layout.editor;
@@ -332,7 +332,7 @@ fn files_dragged_over_the_window_mark_where_they_will_land() {
     assert!(app.file_hover_tick(Instant::now()).is_some());
     let open = |edge| Some(DropZone::Open(Some(PaneDrop { pane, edge })));
     assert_eq!(app.file_hover().cloned(), open(None));
-    shoot(&mut app, "drop-hover-editor");
+    shoot_if_asked(&mut app, "drop-hover-editor");
 
     // 离左边四分之一宽处仍在窗格中打开：只有贴着边缘的窄条拆分。
     app.on_mouse_move(editor.x + editor.w / 4.0, editor.y + editor.h / 2.0);

@@ -351,30 +351,15 @@ fn the_three_way_view_shows_both_sides_next_to_the_file() {
     // 没有冲突标记但文件尚未标记为已解决时，两侧仍然显示。
     assert!(app.merge_panes_shown());
 
-    // 标记为已解决后两侧收起。
+    // 标记为已解决后两侧收起，并忘掉这次合并的两侧：再次冲突时不显示上一次的版本。
     app.press_merge(MergeTarget::MarkResolved);
     app.git_refresh();
     paint(&mut app);
     assert!(!app.merge_panes_shown());
+    assert!(app.git.merge.panes.is_none());
     assert_eq!(app.git.merge.pane_rects[0].w, 0.0);
     assert_eq!(app.layout.editor.w, editor_w);
     assert!(std::fs::read_to_string(&file).unwrap().contains("FIVE"));
-}
-
-#[test]
-fn the_three_way_view_can_be_closed() {
-    let Some((mut app, _file)) = three_way_app("merge-three-way-close") else {
-        return;
-    };
-    let editor_w = app.layout.editor.w;
-    app.press_merge(MergeTarget::ThreePane);
-    paint(&mut app);
-    assert!(app.git.merge.pane_rects[0].w > 0.0);
-    // 关闭后文档恢复原来的宽度。
-    app.press_merge(MergeTarget::ThreePane);
-    paint(&mut app);
-    assert!(!app.merge_panes_shown());
-    assert_eq!(app.layout.editor.w, editor_w);
 }
 
 #[test]
@@ -394,6 +379,7 @@ fn a_conflict_can_be_opened_for_manual_editing_and_folds_are_undone_on_exit() {
     let Some((mut app, _file)) = three_way_app("merge-three-way-edit") else {
         return;
     };
+    let editor_w = app.layout.editor.w;
     app.press_merge(MergeTarget::ThreePane);
     paint(&mut app);
     let start = app.conflicts(app.editor.active.unwrap())[0].start;
@@ -409,9 +395,11 @@ fn a_conflict_can_be_opened_for_manual_editing_and_folds_are_undone_on_exit() {
     paint(&mut app);
     assert!(!app.editor.active().unwrap().folds().is_collapsed(start));
 
+    // 关闭三栏：文档恢复原来的宽度。
     app.press_merge(MergeTarget::ThreePane);
     paint(&mut app);
     assert!(!app.merge_panes_shown());
+    assert_eq!(app.layout.editor.w, editor_w);
     assert!(app.editor.active().unwrap().folds().is_empty());
 }
 
@@ -482,23 +470,6 @@ fn jumping_between_conflicts_keeps_them_folded() {
     let doc = app.editor.active().unwrap();
     assert_eq!(doc.selection, caret);
     assert!(doc.folds().is_collapsed(start));
-}
-
-/// 回归：解决之后再次冲突时，两侧不能显示上一次合并的版本。
-#[test]
-fn a_finished_merge_forgets_its_side_panes() {
-    let Some((mut app, _file)) = three_way_app("merge-three-way-forget") else {
-        return;
-    };
-    app.press_merge(MergeTarget::ThreePane);
-    paint(&mut app);
-    assert!(app.git.merge.panes.is_some());
-    app.press_merge(MergeTarget::Pick(0, Pick::Ours));
-    paint(&mut app);
-    app.press_merge(MergeTarget::MarkResolved);
-    app.git_refresh();
-    paint(&mut app);
-    assert!(app.git.merge.panes.is_none());
 }
 
 /// 创建一个文件，第 100 到 159 行在两个分支上都改过：合并后这一段是 120 多行的冲突。

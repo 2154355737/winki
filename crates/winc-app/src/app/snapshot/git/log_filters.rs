@@ -178,7 +178,7 @@ fn the_branch_panel_lists_branches_like_the_picker_and_filters_by_one() {
         app.on_mouse_down(MouseButton::Left);
         app.on_mouse_move(x + 60.0, y);
         assert_eq!(app.git.log.branches_w, Some(before + 60.0));
-        shoot(&mut app, "git-log-branches-wide");
+        shoot_if_asked(&mut app, "git-log-branches-wide");
         app.on_mouse_move(x + 5000.0, y);
         app.on_mouse_up(MouseButton::Left);
         let parts = app.log_parts();
@@ -495,7 +495,7 @@ fn log_columns_can_be_hidden_shown_and_widened() {
     app.state.log_branches = Some(false);
     app.git.log.details_w = Some(300.0);
     paint(&mut app);
-    shoot(&mut app, "log-columns");
+    shoot_if_asked(&mut app, "log-columns");
     let _ = std::fs::remove_dir_all(&root);
 }
 

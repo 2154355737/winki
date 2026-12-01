@@ -352,8 +352,7 @@ fn text_in_the_log_details_can_be_selected_and_copied() {
         .cloned()
         .unwrap();
     let at = (email.x + 2.0, email.row.y + email.row.h / 2.0);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert_eq!(
         app.log_selected_text().as_deref(),
         Some(email.text.as_str())

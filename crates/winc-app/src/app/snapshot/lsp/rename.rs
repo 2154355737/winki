@@ -119,9 +119,17 @@ fn lsp_rename_enter_commits_as_one_undo_step() {
     assert_eq!(app.lsp_rename_state(), Some(true));
     assert_eq!(app.status_text().as_deref(), Some(t!("lsp-renaming")));
     assert_eq!(text(&app), original.replace("main", "renamed"));
+    // 等待应答期间的输入被拒绝，服务器的修改仍然应用。
+    app.run(Command::Insert("z".into()));
+    app.run(Command::MoveRight {
+        word: false,
+        extend: false,
+    });
+    app.run(Command::Insert("z".into()));
     wait_for(&mut app, |app| !app.lsp_renaming());
     // 服务器只修改第一行；临时修改没有留下撤销或重做记录。
     assert!(text(&app).starts_with("fn renamed("));
+    assert!(!text(&app).contains('z'));
     assert!(text(&app).contains("    main();"));
     assert_eq!(new_names(&trace), ["renamed"]);
     let frames = std::fs::read_to_string(&trace).unwrap();
@@ -146,14 +154,17 @@ fn lsp_rename_escape_restores_without_history() {
     let (mut app, dir, trace) = ready("lsp-rename-cancel");
     add_references(&mut app);
     let original = text(&app);
-    let before = (history(&app), app.editor.active().unwrap().selection);
+    // 开始前有两个光标：取消后全部恢复。
+    let doc = app.editor.active_mut().unwrap();
+    doc.set_selections(vec![Selection::point(1), Selection::point(7)], 1);
+    let before = (history(&app), app.editor.active().unwrap().selections());
     open_rename(&mut app);
     app.run(Command::Insert("x".into()));
     app.run(Command::Insert("y".into()));
     assert!(press(&mut app, NamedKey::Escape));
     assert!(!app.lsp_renaming());
     assert_eq!(text(&app), original);
-    let after = (history(&app), app.editor.active().unwrap().selection);
+    let after = (history(&app), app.editor.active().unwrap().selections());
     assert_eq!(after, before);
     // 撤销的是重命名之前写入的引用。
     app.run(Command::Undo);
@@ -375,27 +386,6 @@ fn lsp_rename_refuses_workspace_edits_meanwhile() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认回车之后、应答之前的输入被拒绝，服务器的修改仍然应用，且是唯一的一个撤销单元。
-#[test]
-fn lsp_rename_applies_the_response_despite_typing_after_enter() {
-    let (mut app, dir, _) = ready("lsp-rename-busy");
-    let original = text(&app);
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    assert!(press(&mut app, NamedKey::Enter));
-    app.run(Command::Insert("z".into()));
-    app.run(Command::MoveRight {
-        word: false,
-        extend: false,
-    });
-    app.run(Command::Insert("z".into()));
-    wait_for(&mut app, |app| text(app).starts_with("fn renamed("));
-    assert!(!text(&app).contains('z'));
-    app.run(Command::Undo);
-    assert_eq!(text(&app), original);
-    finish_server_fixture(app, dir);
-}
-
 /// 确认隐式确认重命名的编辑命令只确认，不在临时文本上执行。
 #[test]
 fn lsp_rename_commits_without_running_the_committing_edit() {
@@ -453,20 +443,6 @@ fn lsp_rename_survives_the_window_losing_focus() {
     app.poll_lsp(None);
     assert_eq!(count(&trace, "textDocument/rename"), 0);
     assert!(press(&mut app, NamedKey::Escape));
-    finish_server_fixture(app, dir);
-}
-
-/// 确认取消时恢复开始前的全部光标。
-#[test]
-fn lsp_rename_cancel_restores_every_cursor() {
-    let (mut app, dir, _) = ready("lsp-rename-cursors");
-    let doc = app.editor.active_mut().unwrap();
-    doc.set_selections(vec![Selection::point(1), Selection::point(7)], 1);
-    let before = doc.selections();
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    assert!(press(&mut app, NamedKey::Escape));
-    assert_eq!(app.editor.active().unwrap().selections(), before);
     finish_server_fixture(app, dir);
 }
 

@@ -548,6 +548,8 @@ fn panes_crossfade_when_split_and_merged() {
 
     app.run_action(Action::SplitRight);
     assert!(app.panes.motion.is_some());
+    // 固定时钟再绘制：`paint` 画两帧，机器慢时两帧之间可能已过完整的时长，过渡已结束。
+    app.freeze_pane_motion(std::time::Duration::ZERO);
     paint(&mut app);
     let right = app.panes.rects[1].whole;
     let line = app.panes.dividers[0].line;

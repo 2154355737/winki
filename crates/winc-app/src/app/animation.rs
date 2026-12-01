@@ -615,9 +615,9 @@ impl App {
 }
 
 mod caret;
-pub(crate) use caret::CaretTarget;
 #[cfg(test)]
-pub(in crate::app) use caret::{CARET_MOVE, ease};
+pub(in crate::app) use caret::CARET_MOVE;
+pub(crate) use caret::CaretTarget;
 
 mod presence;
 pub use presence::*;

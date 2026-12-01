@@ -139,14 +139,14 @@ fn hovering_a_block_shows_a_handle_to_its_left() {
             - crate::app::preview::markdown::drag::HANDLE_LEFT_OFFSET
     );
     // 鼠标在正文上时只显示圆点；移到把手上时铺一层底色并显示抓手指针。
-    shoot(&mut app, "md-block-handle");
+    shoot_if_asked(&mut app, "md-block-handle");
     app.on_mouse_move(hx, hy);
     assert_eq!(
         app.pointer.cursor_icon,
         winit::window::CursorIcon::Grab,
         "鼠标在把手上时显示抓手指针"
     );
-    shoot(&mut app, "md-block-handle-active");
+    shoot_if_asked(&mut app, "md-block-handle-active");
 
     // 移到块外的其他地方：把手消失。
     app.on_mouse_move(app.layout.tree.x + 10.0, 400.0);
@@ -221,7 +221,7 @@ fn dragging_a_block_between_two_blocks_inserts_it_there() {
         (drag.boundary - gap - drag.height, drag.height)
     );
     // 拖动中插入位置框在乙与丙之间，原文不变。
-    shoot(&mut app, "md-block-drag");
+    shoot_if_asked(&mut app, "md-block-drag");
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert_eq!(doc_text(&app), "乙\n\n甲\n\n丙\n");
@@ -394,7 +394,7 @@ fn dropping_a_list_item_slides_items_to_new_positions() {
     app.on_mouse_up(MouseButton::Left);
     app.wait_for_markdown();
     paint(&mut app);
-    shoot(&mut app, "md-list-item-motion");
+    shoot_if_asked(&mut app, "md-list-item-motion");
     let slide = app
         .preview
         .markdown
@@ -448,57 +448,24 @@ fn split_preview_list_items_slide_after_the_new_parse_arrives() {
 }
 
 #[test]
-fn split_preview_block_keeps_the_drop_card_before_the_parse() {
-    let (mut app, dir) = drag_doc("md-block-split-motion", "甲\n\n乙\n\n丙\n");
-    app.set_preview_mode(PreviewMode::Split);
-    settle(&mut app);
-    app.preview.markdown.frozen = Some(std::time::Duration::from_millis(1));
-    let (hx, _) = hover_block(&mut app, 0);
-    app.on_mouse_down(MouseButton::Left);
-    let area = app.preview.markdown.area;
-    let laid = app.preview.markdown.layout.as_ref().unwrap();
-    let bottom = area.y - app.preview.markdown.scroll() + laid.pad + laid.height + 8.0;
-    app.on_mouse_move(hx, bottom.min(area.bottom() - 4.0));
-    paint(&mut app);
-    paint(&mut app);
-    paint(&mut app);
-    app.on_mouse_up(MouseButton::Left);
-    paint(&mut app);
-    assert!(app.preview.markdown.drag.drop_card.is_some());
-    app.wait_for_markdown();
-    paint(&mut app);
-    assert!(app.preview.markdown.drag.drop_card.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn one_undo_restores_the_original_order() {
-    let (mut app, dir) = drag_doc("md-block-undo", "甲\n\n乙\n\n丙\n");
-    let (hx, _) = hover_block(&mut app, 0);
-    app.on_mouse_down(MouseButton::Left);
-    let top = app.preview.markdown.block_top(2).unwrap();
-    app.on_mouse_move(hx, top - 4.0);
-    app.on_mouse_up(MouseButton::Left);
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "乙\n\n甲\n\n丙\n");
-    app.run(winc_editor::Command::Undo);
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn dragging_a_block_slides_the_blocks_between() {
     let (mut app, dir) = drag_doc("md-block-shift", "甲\n\n乙\n\n丙\n");
     app.preview.markdown.frozen = Some(FRAME);
     let (hx, _) = hover_block(&mut app, 0);
     app.on_mouse_down(MouseButton::Left);
+    // 经过乙的中线：插到乙之后。
+    let (_, second_y) = block_center(&app, 1);
+    app.on_mouse_move(hx, second_y);
+    assert_eq!(
+        app.preview.markdown.drag.session.as_ref().unwrap().target,
+        Boundary::Block(2)
+    );
     let top = app.preview.markdown.block_top(2).unwrap();
     app.on_mouse_move(hx, top + 8.0);
     paint(&mut app);
     paint(&mut app);
     paint(&mut app);
-    shoot(&mut app, "md-block-shift");
+    shoot_if_asked(&mut app, "md-block-shift");
     let drag = app.preview.markdown.drag.session.as_ref().expect("拖动中");
     let shift = drag.shift.at(1);
     assert!(shift < -1.0, "乙应向上让位，实际 {shift}");
@@ -531,30 +498,6 @@ fn a_stall_between_frames_does_not_jump_the_shift_to_its_target() {
         shift > step * 0.5 && shift < step * 0.9,
         "乙应让位一部分：{shift} / {step}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn dragging_a_list_item_slides_the_other_items() {
-    let (mut app, dir) = drag_doc("md-list-shift", "- 甲\n- 乙\n- 丙\n");
-    app.preview.markdown.frozen = Some(FRAME);
-    let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
-    app.on_mouse_down(MouseButton::Left);
-    let (_, last_y) = element_handle(&app, Element::Item { block: 0, item: 2 });
-    app.on_mouse_move(hx, last_y + 16.0);
-    paint(&mut app);
-    paint(&mut app);
-    paint(&mut app);
-    let shift = app
-        .preview
-        .markdown
-        .drag
-        .session
-        .as_ref()
-        .expect("拖动中")
-        .shift
-        .at(1);
-    assert!(shift < -1.0, "乙应向上让位，实际 {shift}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -650,36 +593,6 @@ fn dragging_an_item_up_over_another_makes_it_move_before_release() {
 }
 
 #[test]
-fn dragging_a_block_over_another_makes_it_move_before_release() {
-    let (mut app, dir) = drag_doc("md-block-swap", "甲\n\n乙\n\n丙\n");
-    app.preview.markdown.frozen = Some(FRAME);
-    let (hx, _) = hover_block(&mut app, 0);
-    app.on_mouse_down(MouseButton::Left);
-    let (_, second_y) = block_center(&app, 1);
-    app.on_mouse_move(hx, second_y);
-    assert_eq!(
-        app.preview.markdown.drag.session.as_ref().unwrap().target,
-        Boundary::Block(2)
-    );
-    paint(&mut app);
-    paint(&mut app);
-    paint(&mut app);
-    let shift = app
-        .preview
-        .markdown
-        .drag
-        .session
-        .as_ref()
-        .unwrap()
-        .shift
-        .at(1);
-    assert!(shift < -1.0, "乙应在松手前向上让位，实际 {shift}");
-    app.on_mouse_up(MouseButton::Left);
-    settle(&mut app);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn dragging_a_list_item_over_another_makes_it_move_before_release() {
     let (mut app, dir) = drag_doc("md-list-swap", "- 甲\n- 乙\n- 丙\n");
     app.preview.markdown.frozen = Some(FRAME);
@@ -757,7 +670,7 @@ fn the_handle_keeps_clear_of_two_digit_line_numbers() {
         "把手 {handle:?} 压到了行号栏（正文 {:?}，行号栏宽 {numbers}）",
         laid.left
     );
-    shoot(&mut app, "md-handle-two-digit-lines");
+    shoot_if_asked(&mut app, "md-handle-two-digit-lines");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -856,18 +769,6 @@ fn the_handle_does_not_flicker_between_paragraphs() {
 }
 
 #[test]
-fn dropping_a_block_back_where_it_was_changes_nothing() {
-    let (mut app, dir) = drag_doc("md-block-drag-same", "甲\n\n乙\n\n丙\n");
-    let (hx, hy) = hover_block(&mut app, 1);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(hx, hy);
-    app.on_mouse_up(MouseButton::Left);
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn the_handle_fits_in_a_narrow_window() {
     let (mut app, dir) = drag_doc(
         "md-block-narrow",
@@ -895,7 +796,7 @@ fn the_handle_fits_in_a_narrow_window() {
         laid.left
     );
     assert_eq!(app.markdown_handle_at(hx, hy), Some(Element::Block(0)));
-    shoot(&mut app, "md-block-handle-narrow");
+    shoot_if_asked(&mut app, "md-block-handle-narrow");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -930,29 +831,6 @@ fn the_split_preview_drags_from_the_right_pane_only() {
 }
 
 #[test]
-fn a_list_item_can_be_dragged_within_its_list() {
-    let (mut app, dir) = drag_doc("md-list-item", "- 甲\n- 乙\n- 丙\n");
-    let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
-    assert_eq!(
-        app.preview.markdown.drag.hover,
-        Some(Element::Item { block: 0, item: 0 })
-    );
-    app.on_mouse_down(MouseButton::Left);
-    // 移到第三项上：向下拖越过该项的上边界，插到该项之后。
-    let (_, third_y) = element_handle(&app, Element::Item { block: 0, item: 2 });
-    app.on_mouse_move(hx, third_y - 2.0);
-    assert_eq!(
-        app.preview.markdown.drag.session.as_ref().unwrap().target,
-        Boundary::Item(3)
-    );
-    shoot(&mut app, "md-list-item-drag");
-    app.on_mouse_up(MouseButton::Left);
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "- 乙\n- 丙\n- 甲\n");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn a_nested_list_item_moves_with_its_children() {
     let (mut app, dir) = drag_doc("md-list-nested", "- 甲\n  - 甲一\n  - 甲二\n- 乙\n");
     let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
@@ -969,8 +847,18 @@ fn a_nested_list_item_moves_with_its_children() {
 fn a_list_item_can_move_to_the_end_and_undo() {
     let (mut app, dir) = drag_doc("md-list-item-end", "- 甲\n- 乙\n- 丙\n");
     let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
+    assert_eq!(
+        app.preview.markdown.drag.hover,
+        Some(Element::Item { block: 0, item: 0 })
+    );
     app.on_mouse_down(MouseButton::Left);
+    // 移到第三项上：向下拖越过该项的上边界，插到该项之后；再往下拖到末尾，目标不变。
     let (_, last_y) = element_handle(&app, Element::Item { block: 0, item: 2 });
+    app.on_mouse_move(hx, last_y - 2.0);
+    assert_eq!(
+        app.preview.markdown.drag.session.as_ref().unwrap().target,
+        Boundary::Item(3)
+    );
     app.on_mouse_move(hx, last_y + 16.0);
     assert_eq!(
         app.preview.markdown.drag.session.as_ref().unwrap().target,

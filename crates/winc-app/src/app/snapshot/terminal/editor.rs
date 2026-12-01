@@ -382,8 +382,7 @@ fn terminal_tabs_are_renamed_in_place() {
 
     // 双击再改，Esc 不改。
     paint(&mut app);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert_eq!(app.focus, Focus::TerminalRename);
     app.edit_field(|f| f.insert("x"));
     app.finish_terminal_rename(false);

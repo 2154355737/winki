@@ -234,7 +234,16 @@ fn search_results_move_to_the_bottom_panel() {
     assert_eq!(app.search_dialog.hits.len(), 1);
     assert!(app.docked_search_shown() && !app.search_dialog.open);
 
+    // 收起底部面板或关闭「搜索」标签时，焦点从标签里的查询回到编辑区。
+    app.set_terminal_open(false);
+    assert_eq!(app.focus, Focus::Editor);
+    app.set_terminal_open(true);
+    paint(&mut app);
+    let field = app.docked_parts().unwrap().query;
+    app.press_docked_search(DialogPart::Query, field.x + 4.0, field.y + 4.0);
+    assert!(app.docked_query_focused());
     app.close_docked_search();
+    assert_eq!(app.focus, Focus::Editor);
     assert!(!app.search_dialog.docked);
     assert!(!app.terminal.open);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -427,35 +436,6 @@ fn old_results_stay_until_new_ones_arrive() {
     assert!(!app.search_dialog.stale);
     assert!(app.search_dialog.hits.len() < before);
     assert_eq!(app.search_dialog.selected, 0);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 收起底部面板或关闭「搜索」标签时，焦点从标签里的查询或结果列表回到编辑区。
-#[test]
-fn hiding_the_search_tab_returns_focus_to_the_editor() {
-    let dir = search_folder("search-dock-focus");
-    let mut app = app_with(&dir.join("src/main.rs"), false);
-    paint(&mut app);
-    app.open_search_dialog();
-    app.search_dialog.query.set_text("config");
-    app.search_dialog_changed(true);
-    app.search_dialog.engine.wait();
-    app.poll_search_dialog(Instant::now());
-    app.dock_search_results();
-    paint(&mut app);
-    let field = app.docked_parts().unwrap().query;
-    let query = crate::app::workspace::search_dialog::DialogPart::Query;
-
-    app.press_docked_search(query, field.x + 4.0, field.y + 4.0);
-    assert!(app.docked_query_focused());
-    app.set_terminal_open(false);
-    assert_eq!(app.focus, Focus::Editor);
-
-    app.set_terminal_open(true);
-    paint(&mut app);
-    app.press_docked_search(query, field.x + 4.0, field.y + 4.0);
-    app.close_docked_search();
-    assert_eq!(app.focus, Focus::Editor);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

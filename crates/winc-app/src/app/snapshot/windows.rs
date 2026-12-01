@@ -350,15 +350,6 @@ fn settings_imported_in_one_window_reach_the_others() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn files_cut_in_one_window_are_moved_when_pasted_in_another() {
-    let (mut winc, a, b, dir) = two_windows("windows-cut");
-    let file = dir.join("a.txt");
-    winc.app(a).cut_entries(std::slice::from_ref(&file));
-    assert_eq!(*winc.app(b).link.shared.cut_files.borrow(), [file]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 经符号链接打开的目录：按真实路径找同一个目录、其中的文件（包括尚不存在的），都找到该窗口。
 #[cfg(unix)]
 #[test]

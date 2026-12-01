@@ -1026,7 +1026,7 @@ fn replace_and_filter_rows_slide_open() {
     assert!(!app.panels.global.rows_moving());
     // 最下面的输入框获得焦点时外圈完整显示，露出范围不裁掉外圈的底边。
     app.focus = Focus::GlobalExclude;
-    shoot(&mut app, "search-rows-open");
+    shoot_if_asked(&mut app, "search-rows-open");
     assert_eq!(
         open.replace_band.h,
         open.replace.bottom() - closed.query.bottom()
@@ -1050,7 +1050,7 @@ fn replace_and_filter_rows_slide_open() {
     assert_eq!(parts.exclude.bottom(), parts.details_band.bottom());
     assert!(parts.results.y > closed.results.y && parts.results.y < open.results.y);
     assert!(app.animating());
-    shoot(&mut app, "search-rows-sliding");
+    shoot_if_asked(&mut app, "search-rows-sliding");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1095,7 +1095,7 @@ fn folding_a_result_file_slides_its_matches() {
     let hidden = motion.hidden();
     assert!(hidden > 0.0 && hidden < count as f32 * TREE_ROW);
     assert!(motion.turned() > 0.0 && motion.turned() < 1.0);
-    shoot(&mut app, "search-result-folding");
+    shoot_if_asked(&mut app, "search-result-folding");
 
     // 结果行重新生成后，不再绘制旧的动画。
     app.panels.global.rebuild_rows();
