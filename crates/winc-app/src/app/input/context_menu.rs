@@ -319,6 +319,9 @@ pub enum MenuCommand {
     /// 设置中「拖入目录」菜单的一项，参数为
     /// [`FolderDrop::ALL`](winc_config::FolderDrop::ALL) 中的序号（从 0 起）。
     DropFolder(usize),
+    /// 设置中文件树「排序方式」菜单的一项，参数为
+    /// [`TreeSortOrder::ALL`](winc_config::TreeSortOrder::ALL) 中的序号（从 0 起）。
+    TreeSortOrder(usize),
     /// 「在文件中查找」设置的选项：[`SearchStyle::ALL`](winc_config::SearchStyle::ALL) 中的序号。
     SearchStyle(usize),
     /// 设置中「自动保存」菜单的一项，参数为
@@ -943,6 +946,9 @@ impl MenuCommand {
             MenuCommand::DropFolder(i) => winc_config::FolderDrop::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::drop_folder_label(choice)),
+            MenuCommand::TreeSortOrder(i) => winc_config::TreeSortOrder::ALL
+                .get(i)
+                .map_or("", |&choice| crate::layout::tree_sort_order_label(choice)),
             MenuCommand::AutoSave(i) => winc_config::AutoSave::ALL
                 .get(i)
                 .map_or("", |&choice| crate::layout::auto_save_label(choice)),
@@ -1224,6 +1230,8 @@ pub enum MenuTarget {
     LogPlacement,
     /// 设置的编辑器页中的「拖入目录」。
     DropFolder,
+    /// 设置的文件页中的文件树「排序方式」。
+    TreeSortOrder,
     /// 「在文件中查找」设置的选项菜单。
     SearchStyle,
     /// 设置的编辑器页中的「自动保存」。

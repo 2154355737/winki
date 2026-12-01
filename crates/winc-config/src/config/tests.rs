@@ -73,6 +73,34 @@ fn smooth_caret_movement_reads_its_values() {
     assert!(!problems.is_empty());
 }
 
+/// `tree.sortOrder` 读 `name` 和 `modified`，缺省为默认（`Name`），其他值报告问题并忽略。
+#[test]
+fn tree_sort_order_reads_its_values_and_defaults_to_name() {
+    let (empty, problems) = Config::parse("{}");
+    assert!(problems.is_empty());
+    assert_eq!(empty.tree_sort_order, None);
+    assert_eq!(
+        empty.tree_sort_order.unwrap_or_default(),
+        TreeSortOrder::Name
+    );
+
+    for (value, expected) in [
+        ("name", TreeSortOrder::Name),
+        ("modified", TreeSortOrder::Modified),
+    ] {
+        let text = format!(r#"{{"tree":{{"sortOrder":"{value}"}}}}"#);
+        let (config, problems) = Config::parse(&text);
+        assert!(problems.is_empty(), "{value}: {problems:?}");
+        assert_eq!(config.tree_sort_order, Some(expected));
+        assert_eq!(Config::parse(&config.to_json()), (config, Vec::new()));
+    }
+
+    let (config, problems) = Config::parse(r#"{"tree":{"sortOrder":"size"}}"#);
+    assert_eq!(config.tree_sort_order, None);
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("tree.sortOrder"), "{problems:?}");
+}
+
 /// `editor.findInFiles` 读 `sidebar` 和 `dialog`，其他值报告问题并忽略。
 #[test]
 fn find_in_files_reads_its_values() {
@@ -494,6 +522,7 @@ fn round_trips_through_json() {
         compact_folders: Some(false),
         preview_on_click: Some(true),
         tree_auto_reveal: Some(false),
+        tree_sort_order: Some(TreeSortOrder::Modified),
         external_terminal: Some("test-terminal".to_string()),
         vim_enabled: Some(true),
         vim_clipboard: Some(VimClipboard::Always),

@@ -216,6 +216,10 @@ impl App {
                 winc_config::FolderDrop::ALL.get(i)
                     == Some(&self.config.drop_folder.unwrap_or_default())
             }
+            MenuCommand::TreeSortOrder(i) => {
+                winc_config::TreeSortOrder::ALL.get(i)
+                    == Some(&self.config.tree_sort_order.unwrap_or_default())
+            }
             MenuCommand::AutoSave(i) => {
                 winc_config::AutoSave::ALL.get(i)
                     == Some(&self.config.auto_save.unwrap_or_default())

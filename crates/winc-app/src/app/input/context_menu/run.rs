@@ -298,6 +298,13 @@ impl App {
                     self.set_drop_folder(choice);
                 }
             }
+            MenuTarget::TreeSortOrder => {
+                if let MenuCommand::TreeSortOrder(i) = command
+                    && let Some(&choice) = winc_config::TreeSortOrder::ALL.get(i)
+                {
+                    self.set_tree_sort_order(choice);
+                }
+            }
             MenuTarget::AutoSave => {
                 if let MenuCommand::AutoSave(i) = command
                     && let Some(&choice) = winc_config::AutoSave::ALL.get(i)

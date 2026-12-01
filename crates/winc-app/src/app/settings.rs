@@ -1312,6 +1312,14 @@ impl App {
         self.request_redraw();
     }
 
+    /// 设置文件树的排序方式（`tree.sortOrder`），立即重排当前文件树并写入配置文件。
+    pub(in crate::app) fn set_tree_sort_order(&mut self, choice: winc_config::TreeSortOrder) {
+        self.config.tree_sort_order = Some(choice);
+        self.apply_tree_sort_order();
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置新建终端时运行的命令（`terminal.shell`）；`None` 表示系统默认。已打开的终端不受影响。
     pub(in crate::app) fn set_terminal_shell(&mut self, command: Option<String>) {
         self.settings.selected = Setting::TerminalShell;
