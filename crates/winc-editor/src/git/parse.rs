@@ -437,23 +437,24 @@ pub(super) fn parse_numstat(output: &[u8], root: &Path) -> HashMap<PathBuf, (usi
     stats
 }
 
-/// 解析 `git grep -H -c -z` 的「路径 NUL 行数 LF」记录。文件名本身可以包含换行。
+/// 解析 `git grep -c -z` 的输出，返回各文件按新增计的行数；行数为 0 的文件不记入。
+///
+/// 每条记录为「路径 NUL 行数 LF」：路径按 NUL 定界，其中可以有换行符。
 pub(super) fn parse_grep_counts(
     mut output: &[u8],
     root: &Path,
 ) -> HashMap<PathBuf, (usize, usize)> {
     let mut stats = HashMap::new();
-    while let Ok(path) = std::ffi::CStr::from_bytes_until_nul(output) {
-        let rest = &output[path.to_bytes_with_nul().len()..];
+    while let Some(nul) = memchr::memchr(0, output) {
+        let (path, rest) = (&output[..nul], &output[nul + 1..]);
         let Some(end) = memchr::memchr(b'\n', rest) else {
             break;
         };
-        if let Some(added) = std::str::from_utf8(&rest[..end])
+        let count = std::str::from_utf8(&rest[..end])
             .ok()
-            .and_then(|n| n.parse().ok())
-            && added > 0
-        {
-            stats.insert(root.join(bytes_to_path(path.to_bytes())), (added, 0));
+            .and_then(|n| n.parse().ok());
+        if let Some(added) = count.filter(|&n: &usize| n > 0) {
+            stats.insert(root.join(bytes_to_path(path)), (added, 0));
         }
         output = &rest[end + 1..];
     }

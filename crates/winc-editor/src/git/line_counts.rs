@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-/// 有变化的文件多于该数目时不统计增删行数：统计要读取并比较每个文件的内容，耗时与改动的总量
-/// 成正比，而这么多文件逐个看行数已没有意义。
+/// 有变化的已跟踪文件、未跟踪文件各自多于该数目时，该类文件不统计增删行数：统计要读取每个文件
+/// 的内容，耗时与改动的总量成正比，而这么多文件逐个看行数已没有意义。
 const LINE_COUNT_FILES: usize = 1_000;
 
-/// 统计增删行数时，大于该大小的文件按二进制处理、不计行数（`core.bigFileThreshold`）。
+/// 统计增删行数时，大于该大小（字节）的文件按二进制处理、不计行数：已跟踪文件经
+/// `core.bigFileThreshold`，未跟踪文件按文件大小筛选。
 const LINE_COUNT_BIG_FILE: u64 = 1 << 20;
 
 /// 工作区与暂存区各文件的文本增删行数，由 [`Git::line_counts`] 统计。
@@ -22,7 +23,7 @@ const LINE_COUNT_BIG_FILE: u64 = 1 << 20;
 pub struct LineCounts {
     /// 已暂存的变更行数：暂存区相对 `HEAD`（尚无提交时相对空树）。
     pub staged: HashMap<PathBuf, (usize, usize)>,
-    /// 未暂存的变更行数：工作区相对暂存区。
+    /// 未暂存的变更行数：工作区相对暂存区；未跟踪文件的每一行都记为新增。
     pub unstaged: HashMap<PathBuf, (usize, usize)>,
     /// 部分暂存文件相对 `HEAD`（尚无提交时相对空树）的净变更行数；仅暂存或仅未暂存的
     /// 文件在勾选式视图下直接取 `staged` 或 `unstaged`。
@@ -38,7 +39,8 @@ impl LineCounts {
         self.staged.get(&entry.path).copied()
     }
 
-    /// 返回文件 `entry` 在工作区中未暂存的变更行数（`暂存区 → 工作区`）；冲突或无文本行变更时为 `None`。
+    /// 返回文件 `entry` 在工作区中未暂存的变更行数（`暂存区 → 工作区`）；冲突或无文本行变更时
+    /// 为 `None`。
     pub fn unstaged_of(&self, entry: &Entry) -> Option<(usize, usize)> {
         if entry.conflicted() || entry.unstaged.is_none() {
             return None;
@@ -63,17 +65,20 @@ impl LineCounts {
 impl Git {
     /// 统计 `status` 中各文件的文本增删行数，应在后台线程调用。
     ///
-    /// 大于 1 MiB 的文件不计；状态条目多于 1000 个时只统计已跟踪文件，若有变化的已跟踪文件也多于
-    /// 1000 个则不统计。失败或取消时返回已统计的部分。
+    /// 已跟踪文件比较内容（`git diff --numstat`），未跟踪文件的每一行都记为新增；大于 1 MiB 的
+    /// 文件不计。有变化的已跟踪文件、未跟踪文件各自多于 1000 个时，该类不统计。失败或取消时返回
+    /// 已统计的部分。
     pub fn line_counts(&self, root: &Path, status: &Status, cancel: &Cancel) -> LineCounts {
         let mut staged_paths = Vec::new();
         let mut unstaged_paths = Vec::new();
         let mut partial = Vec::new();
-        let tracked = |e: &&Entry| !e.conflicted() && !e.untracked();
-        if status.entries.iter().filter(tracked).count() > LINE_COUNT_FILES {
-            return LineCounts::default();
+        let mut tracked: Vec<_> = (status.entries.iter())
+            .filter(|e| !e.conflicted() && !e.untracked())
+            .collect();
+        if tracked.len() > LINE_COUNT_FILES {
+            tracked.clear();
         }
-        for entry in status.entries.iter().filter(tracked) {
+        for entry in tracked {
             // 改名的两个路径都要列出，`git` 才能把两者配成一对。
             let paths = std::iter::once(&entry.path).chain(&entry.from);
             if entry.staged.is_some() {
@@ -86,8 +91,15 @@ impl Git {
                 partial.extend(paths.cloned());
             }
         }
+        let mut untracked: Vec<_> = (status.entries.iter())
+            .filter(|e| e.untracked() && !e.is_dir)
+            .map(|e| e.path.clone())
+            .collect();
+        if untracked.len() > LINE_COUNT_FILES {
+            untracked.clear();
+        }
         let head = status.oid.is_some();
-        let (staged, mut unstaged, mut combined) = std::thread::scope(|scope| {
+        let (staged, mut unstaged, mut combined, added) = std::thread::scope(|scope| {
             let staged = (!staged_paths.is_empty()).then(|| {
                 let paths = &staged_paths;
                 scope.spawn(move || self.numstat(root, &["--cached", "-M"], paths, cancel))
@@ -100,20 +112,16 @@ impl Git {
                 let paths = &partial;
                 scope.spawn(move || self.numstat_against_head(root, head, paths, cancel))
             });
+            let added = (!untracked.is_empty()).then(|| {
+                let paths = &untracked;
+                scope.spawn(move || self.untracked_line_counts(root, paths, cancel))
+            });
             let take = |h: Option<
                 std::thread::ScopedJoinHandle<'_, HashMap<PathBuf, (usize, usize)>>,
             >| { h.and_then(|h| h.join().ok()).unwrap_or_default() };
-            (take(staged), take(unstaged), take(combined))
+            (take(staged), take(unstaged), take(combined), take(added))
         });
-        if status.entries.len() <= LINE_COUNT_FILES && !cancel.is_cancelled() {
-            let paths: Vec<_> = status
-                .entries
-                .iter()
-                .filter(|entry| entry.untracked() && !entry.is_dir)
-                .map(|entry| entry.path.clone())
-                .collect();
-            self.count_untracked(root, paths, cancel, &mut unstaged);
-        }
+        unstaged.extend(added);
         // 暂存区改名并在工作区删除（RD）时，`git diff HEAD` 报旧路径的删除行数；映射到条目路径。
         for entry in &status.entries {
             if entry.staged == Some(Change::Renamed)
@@ -133,64 +141,49 @@ impl Git {
         }
     }
 
-    /// 未跟踪文件的每一行都算新增。`git grep` 按批统计，遵从 Git 的二进制判定与 diff 属性，
-    /// 在仓库所在主机上读取内容。先按大小筛选，因为 `grep` 不使用 `core.bigFileThreshold`。
-    fn count_untracked(
+    /// 统计未跟踪文件 `paths` 的行数（`git grep -c`，分批），每一行都记为新增。
+    ///
+    /// 在仓库所在的系统上读取内容，按 Git 的规则（含 `diff` 属性）跳过二进制文件。空文件和大于
+    /// [`LINE_COUNT_BIG_FILE`] 的文件不记入：`git grep` 不受 `core.bigFileThreshold` 限制，先按
+    /// 文件大小筛选。
+    fn untracked_line_counts(
         &self,
         root: &Path,
-        paths: Vec<PathBuf>,
+        paths: &[PathBuf],
         cancel: &Cancel,
-        stats: &mut HashMap<PathBuf, (usize, usize)>,
-    ) {
-        let metadata = winc_backend::fs::metadata_many(&paths);
-        let files: Vec<_> = paths
-            .into_iter()
-            .zip(metadata)
-            .filter_map(|(path, info)| match info {
-                Ok(m) if m.is_file() && m.len > 0 && m.len <= LINE_COUNT_BIG_FILE => Some(path),
-                Err(e) if !winc_backend::fs::is_absent(&e) => {
-                    eprintln!(
-                        "winc: cannot stat {} for Git line counts: {e}",
-                        path.display()
-                    );
-                    None
-                }
-                _ => None,
-            })
+    ) -> HashMap<PathBuf, (usize, usize)> {
+        let counted = |m: &winc_backend::fs::Metadata| {
+            m.is_file() && (1..=LINE_COUNT_BIG_FILE).contains(&m.len)
+        };
+        let sizes = winc_backend::fs::metadata_many(paths);
+        let files: Vec<_> = (paths.iter().zip(sizes))
+            .filter(|(_, m)| m.as_ref().is_ok_and(counted))
+            .map(|(path, _)| path.clone())
             .collect();
+        let mut stats = HashMap::new();
         if files.is_empty() {
-            return;
+            return stats;
         }
         for batch in path_batches(root, &files) {
             if cancel.is_cancelled() {
                 break;
             }
+            // `^` 匹配每一行，包括末尾没有换行符的一行；`-G` 使其不受 `grep.patternType` 影响。
+            // 没有一个文件有文本行时 `git grep` 以 1 退出，与出错一样不记入。
             let mut command = self.command(root);
-            command
-                .args([
-                    "grep",
-                    "--untracked",
-                    "--no-recurse-submodules",
-                    "--no-textconv",
-                    "--no-color",
-                ])
-                .args(["-I", "-H", "-c", "-z", "-G", "-e", "^", "--"])
-                .args(batch)
-                .stderr(Stdio::piped());
-            match process::run(&mut command, Vec::new(), STATUS_TIMEOUT, cancel) {
-                Ok(out) if out.status.success() => {
-                    stats.extend(parse_grep_counts(&out.stdout, root))
-                }
-                Ok(out) if out.status.code() == Some(1) => {} // 没有匹配的文本行。
-                Ok(out) => eprintln!(
-                    "winc: git grep in {}: {}",
-                    root.display(),
-                    failure(&out.stderr)
-                ),
-                Err(RunError::Cancelled) => break,
-                Err(e) => eprintln!("winc: git grep in {}: {}", root.display(), describe(&e)),
+            command.args([
+                "grep",
+                "--untracked",
+                "--no-recurse-submodules",
+                "--no-textconv",
+            ]);
+            command.args(["--no-color", "-I", "-H", "-c", "-z", "-G", "-e", "^", "--"]);
+            command.args(batch);
+            if let Ok(stdout) = self.run(&mut command, STATUS_TIMEOUT, cancel) {
+                stats.extend(parse_grep_counts(&stdout, root));
             }
         }
+        stats
     }
 
     /// 运行 `git diff <extra> --numstat -z -- <paths>`（分批）并解析各文件的增删行数。
@@ -202,6 +195,7 @@ impl Git {
         cancel: &Cancel,
     ) -> HashMap<PathBuf, (usize, usize)> {
         let mut stats = HashMap::new();
+        let threshold = format!("core.bigFileThreshold={LINE_COUNT_BIG_FILE}");
         for batch in path_batches(root, paths) {
             if cancel.is_cancelled() {
                 break;
@@ -209,7 +203,7 @@ impl Git {
             let mut command = self.command(root);
             command.args([
                 "-c",
-                &format!("core.bigFileThreshold={LINE_COUNT_BIG_FILE}"),
+                &threshold,
                 "diff",
                 "--numstat",
                 "-z",
