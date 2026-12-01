@@ -27,10 +27,10 @@ fn auto_pair_switches_round_trip_independently() {
         }
     }
 
-    let (config, problems) = Config::parse(r#"{"editor":{"autoPairParentheses":"false"}}"#);
+    let (config, problems) = Config::parse(r#"{"editor":{"autoPairBrackets":"false"}}"#);
     assert_eq!(config, Config::default());
     assert_eq!(problems.len(), 1);
-    assert!(problems[0].contains(AutoPair::Parentheses.key()));
+    assert!(problems[0].contains(AutoPair::Brackets.key()));
 }
 
 /// `editor.autoSave` 读三个取值，也读早先版本的开关。

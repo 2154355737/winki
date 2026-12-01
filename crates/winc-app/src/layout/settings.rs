@@ -691,6 +691,7 @@ impl Setting {
             Setting::DefaultLanguage => Some(t!("settings-default-language-desc")),
             Setting::DetectLanguageOnPaste => Some(t!("settings-detect-language-on-paste-desc")),
             Setting::DragAndDrop => Some(t!("settings-drag-and-drop-desc")),
+            Setting::AutoPair(pair) => Some(auto_pair_desc(pair)),
             Setting::DropFolder => Some(t!("settings-drop-folder-desc")),
             Setting::FindInFiles => Some(t!("settings-find-in-files-desc")),
             Setting::StickyScroll => Some(t!("settings-sticky-scroll-desc")),

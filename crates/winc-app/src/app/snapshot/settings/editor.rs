@@ -34,11 +34,11 @@ fn auto_pair_switches_apply_to_the_open_document_and_reset_independently() {
     };
     assert_eq!(text(&app), typed);
 
-    app.settings_reset(Setting::AutoPair(AutoPair::Parentheses));
+    app.settings_reset(Setting::AutoPair(AutoPair::Brackets));
     app.run(Command::DocEnd { extend: false });
-    app.run(Command::Insert("(".into()));
-    assert_eq!(text(&app), format!("{typed}()"));
-    assert!(!app.switch_on(Setting::AutoPair(AutoPair::SquareBrackets)));
+    app.run(Command::Insert("[".into()));
+    assert_eq!(text(&app), format!("{typed}[]"));
+    assert!(!app.switch_on(Setting::AutoPair(AutoPair::Quotes)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
