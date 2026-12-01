@@ -15,6 +15,7 @@ mod links;
 mod live;
 mod markdown;
 mod navigation;
+mod new_paragraphs;
 mod options;
 mod pdf;
 #[cfg(any(target_os = "macos", windows))]
