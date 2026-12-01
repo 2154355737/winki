@@ -83,12 +83,17 @@ fn line_counts_cover_staged_unstaged_partial_and_unborn() {
     std::fs::write(&reverted, "r1\nr2\nr3\n").unwrap();
     sh(&["add", "reverted.txt"]);
     std::fs::write(&reverted, "r1\nr2\n").unwrap();
-    // 二进制与未跟踪：均为 None
+    // 二进制文件不计行数。
     std::fs::write(&binary, b"\x00\x01\x02\x04\x05").unwrap();
     // 大于 1 MB 的文件按二进制处理，不统计行数。
     std::fs::write(&big, "line\n".repeat(250_001)).unwrap();
-    let untracked = root.join("new.txt");
-    std::fs::write(&untracked, "u1\nu2\n").unwrap();
+    let untracked = root.join("新 [1].txt");
+    std::fs::write(&untracked, "u1\r\n\r\nu3").unwrap();
+    std::fs::write(root.join("empty.txt"), "").unwrap();
+    std::fs::write(root.join("new.bin"), b"x\0y\n").unwrap();
+    std::fs::write(root.join("new.dat"), "one\ntwo\n").unwrap();
+    std::fs::write(root.join(".gitattributes"), "new.dat -diff\n").unwrap();
+    std::fs::copy(&big, root.join("new-big.txt")).unwrap();
 
     let status = git.status(&root, &Cancel::default()).unwrap();
     let counts = git.line_counts(&root, &status, &Cancel::default());
@@ -103,8 +108,14 @@ fn line_counts_cover_staged_unstaged_partial_and_unborn() {
     assert_eq!(counts.whole_of(find(&reverted)), None);
     assert_eq!(counts.whole_of(find(&binary)), None);
     assert_eq!(counts.whole_of(find(&big)), None);
-    assert_eq!(counts.unstaged_of(find(&untracked)), None);
-    assert_eq!(counts.whole_of(find(&untracked)), None);
+    assert_eq!(counts.unstaged_of(find(&untracked)), Some((3, 0)));
+    assert_eq!(counts.whole_of(find(&untracked)), Some((3, 0)));
+    assert_eq!(counts.staged_of(find(&untracked)), None);
+    for name in ["empty.txt", "new.bin", "new.dat", "new-big.txt"] {
+        assert_eq!(counts.whole_of(find(&root.join(name))), None, "{name}");
+    }
+    let after = git.status(&root, &Cancel::default()).unwrap();
+    assert_eq!(after.entries, status.entries);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

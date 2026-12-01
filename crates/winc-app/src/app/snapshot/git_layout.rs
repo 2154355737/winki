@@ -305,6 +305,7 @@ fn commit_rows_draw_line_counts_and_swap_on_hover_or_narrow_sidebar() {
     let added_path = root.join("added_only.rs");
     let mut line_counts = LineCounts::default();
     line_counts.unstaged.insert(mod_path.clone(), (1234, 567));
+    line_counts.unstaged.insert(untracked_path.clone(), (3, 0));
     line_counts.unstaged.insert(added_path.clone(), (5, 0));
     let counted = line_counts.clone();
     app.git.root = Some(root);
@@ -362,10 +363,9 @@ fn commit_rows_draw_line_counts_and_swap_on_hover_or_narrow_sidebar() {
     assert!(tinted_pixels(&app, stat_band(file_row), deleted_color) > 0);
     assert!(tinted_pixels(&app, stat_band(group_row), added_color) > 0);
     assert!(tinted_pixels(&app, stat_band(group_row), deleted_color) > 0);
-    assert_eq!(
-        tinted_pixels(&app, stat_band(untracked_row), added_color),
-        0
-    );
+    assert!(tinted_pixels(&app, stat_band(untracked_row), added_color) > 0);
+    let untracked_group = hit(&app, CommitTarget::Group(CommitGroup::Untracked)).unwrap();
+    assert!(tinted_pixels(&app, stat_band(untracked_group), added_color) > 0);
     // 为 0 的一边不写：只有增加的文件没有红色的 `−`。
     let added_row = hit(&app, CommitTarget::File(2)).unwrap();
     assert!(tinted_pixels(&app, stat_band(added_row), added_color) > 0);

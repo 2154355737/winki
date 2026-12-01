@@ -437,6 +437,29 @@ pub(super) fn parse_numstat(output: &[u8], root: &Path) -> HashMap<PathBuf, (usi
     stats
 }
 
+/// 解析 `git grep -H -c -z` 的「路径 NUL 行数 LF」记录。文件名本身可以包含换行。
+pub(super) fn parse_grep_counts(
+    mut output: &[u8],
+    root: &Path,
+) -> HashMap<PathBuf, (usize, usize)> {
+    let mut stats = HashMap::new();
+    while let Ok(path) = std::ffi::CStr::from_bytes_until_nul(output) {
+        let rest = &output[path.to_bytes_with_nul().len()..];
+        let Some(end) = memchr::memchr(b'\n', rest) else {
+            break;
+        };
+        if let Some(added) = std::str::from_utf8(&rest[..end])
+            .ok()
+            .and_then(|n| n.parse().ok())
+            && added > 0
+        {
+            stats.insert(root.join(bytes_to_path(path.to_bytes())), (added, 0));
+        }
+        output = &rest[end + 1..];
+    }
+    stats
+}
+
 /// 解析 `git status --porcelain=v2 -z --branch` 的输出。
 ///
 /// 路径相对于 `root`，返回的是绝对路径。
