@@ -576,14 +576,10 @@ fn rebase_progress(git_dir: &Path) -> Option<(u32, u32)> {
 fn git_dir(root: &Path) -> Option<PathBuf> {
     let dot = root.join(".git");
     if winc_backend::fs::is_dir(&dot) {
-        return winc_backend::fs::is_file(dot.join("HEAD")).then_some(dot);
+        return Some(dot);
     }
     let text = winc_backend::fs::read_to_string(&dot).ok()?;
-    let first_line = text.trim_start().lines().next()?;
-    let target = first_line.strip_prefix("gitdir:")?.trim();
-    if target.is_empty() {
-        return None;
-    }
+    let target = text.trim().strip_prefix("gitdir:")?.trim();
     Some(crate::host::resolve(root, target))
 }
 

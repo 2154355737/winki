@@ -15,73 +15,33 @@ const SCAN_SKIPPED: [&str; 4] = ["node_modules", "target", "vendor", "__pycache_
 /// [`find_repositories`] 最多查看的目录项数（个，取自调参）：放着大量文件的目录不拖慢打开。
 const SCAN_ENTRIES: usize = 4096;
 
-/// 批量判断 `candidates` 中的各目录是否为合法的 Git 仓库根目录：
-/// - `.git` 是普通文件，且首行以 `gitdir:` 开头并带有非空路径；或
-/// - `.git` 是目录且其中包含普通文件 `HEAD`（排除只有 `.git/info/exclude` 等残缺目录）。
+/// 判断 `candidates` 中的各目录是不是仓库的根目录，结果与 `candidates` 一一对应。
+///
+/// `.git` 是文件（工作树和子模块）即算；是目录时其中须有 `HEAD` 文件，只有 `info/exclude`
+/// 这类残缺的 `.git` 目录不算，`git` 同样跳过它们继续往上找。只查文件信息，远端的目录一次往返。
 pub fn are_repositories<P: AsRef<Path>>(candidates: &[P]) -> Vec<bool> {
-    if candidates.is_empty() {
-        return Vec::new();
-    }
+    // 每个目录查 `.git/HEAD` 与 `.git` 两项，任一项是文件即为仓库。
     let markers: Vec<PathBuf> = candidates
         .iter()
-        .map(|path| path.as_ref().join(".git"))
+        .flat_map(|dir| {
+            let dot = dir.as_ref().join(".git");
+            [dot.join("HEAD"), dot]
+        })
         .collect();
-    let metas = winc_backend::fs::metadata_many(&markers);
-    let mut valid = vec![false; candidates.len()];
-    let mut dir_indices = Vec::new();
-    let mut heads = Vec::new();
-    for (i, meta) in metas.into_iter().enumerate() {
-        let Ok(meta) = meta else {
-            continue;
-        };
-        if meta.is_file() {
-            if is_gitdir_file(&markers[i]) {
-                valid[i] = true;
-            }
-        } else if meta.is_dir() {
-            dir_indices.push(i);
-            heads.push(markers[i].join("HEAD"));
-        }
-    }
-    if !heads.is_empty() {
-        let head_metas = winc_backend::fs::metadata_many(&heads);
-        for (i, meta) in dir_indices.into_iter().zip(head_metas) {
-            if meta.is_ok_and(|m| m.is_file()) {
-                valid[i] = true;
-            }
-        }
-    }
-    valid
+    let found = winc_backend::fs::metadata_many(&markers);
+    (found.as_chunks::<2>().0.iter())
+        .map(|pair| pair.iter().any(|m| m.as_ref().is_ok_and(|m| m.is_file())))
+        .collect()
 }
 
-/// 判断 `.git` 普通文件是否为合法的 `gitdir:` 指针文件（首行以 `gitdir:` 开头且带有非空路径）。
-fn is_gitdir_file(dot: &Path) -> bool {
-    let Ok((bytes, _)) = winc_backend::fs::read_range(dot, 0, 512) else {
-        return false;
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let first_line = text.trim_start().lines().next().unwrap_or("");
-    first_line
-        .strip_prefix("gitdir:")
-        .is_some_and(|rest| !rest.trim().is_empty())
-}
-
-/// 判断单个目录 `dir` 是否为合法的 Git 仓库根目录。
+/// 判断 `dir` 是不是仓库的根目录，规则见 [`are_repositories`]。
+///
+/// 本机的目录查两次文件信息，可以在界面线程上调用；远端的目录需要一次往返。
 pub fn is_repository(dir: &Path) -> bool {
-    let dot = dir.join(".git");
-    let Ok(meta) = winc_backend::fs::metadata(&dot) else {
-        return false;
-    };
-    if meta.is_file() {
-        is_gitdir_file(&dot)
-    } else if meta.is_dir() {
-        winc_backend::fs::metadata(dot.join("HEAD")).is_ok_and(|m| m.is_file())
-    } else {
-        false
-    }
+    are_repositories(&[dir]) == [true]
 }
 
-/// 从 `dir` 往上找仓库的根目录：第一个含有合法 `.git`（含 `HEAD` 的目录，或工作树和子模块里的文件）的目录。
+/// 从 `dir` 往上找仓库的根目录：第一个是仓库根目录的目录（见 [`are_repositories`]）。
 ///
 /// 只查文件系统，不运行 `git`。
 pub fn find_root(dir: &Path) -> Option<PathBuf> {

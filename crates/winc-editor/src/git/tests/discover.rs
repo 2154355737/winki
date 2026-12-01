@@ -88,6 +88,7 @@ fn nested_repositories_are_not_untracked_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 只有 `info/exclude` 的残缺 `.git` 目录不算仓库，往上找到外层的仓库。
 #[test]
 fn incomplete_git_dir_without_head_is_not_a_repository() {
     let dir = crate::test_util::scratch("git-incomplete-dir");
@@ -112,6 +113,7 @@ fn incomplete_git_dir_without_head_is_not_a_repository() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `.git` 中的 `HEAD` 是目录而不是文件时不算仓库。
 #[test]
 fn git_dir_with_head_as_directory_is_not_a_repository() {
     let dir = crate::test_util::scratch("git-head-is-dir");
@@ -124,33 +126,24 @@ fn git_dir_with_head_as_directory_is_not_a_repository() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 工作树和子模块的 `.git` 是文件，不读其内容即算仓库；与目录混在一起时结果逐项对应。
 #[test]
-fn git_file_requires_non_empty_gitdir_prefix() {
-    let dir = crate::test_util::scratch("git-file-check");
-    let valid = dir.join("valid");
-    let empty = dir.join("empty");
-    let no_prefix = dir.join("no-prefix");
-    let blank_target = dir.join("blank-target");
-    let newline_target = dir.join("newline-target");
-    for path in [&valid, &empty, &no_prefix, &blank_target, &newline_target] {
-        std::fs::create_dir_all(path).unwrap();
-    }
+fn a_git_file_marks_a_repository() {
+    let dir = crate::test_util::scratch("git-file-marker");
+    let linked = dir.join("linked");
+    let plain = dir.join("plain");
+    std::fs::create_dir_all(&linked).unwrap();
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(
+        linked.join(".git"),
+        "gitdir: ../main/.git/worktrees/linked\n",
+    )
+    .unwrap();
 
-    std::fs::write(valid.join(".git"), "gitdir: ../real/.git\n").unwrap();
-    std::fs::write(empty.join(".git"), "").unwrap();
-    std::fs::write(no_prefix.join(".git"), "../real/.git\n").unwrap();
-    std::fs::write(blank_target.join(".git"), "gitdir:   \n").unwrap();
-    std::fs::write(newline_target.join(".git"), "gitdir:\nother\n").unwrap();
-
-    assert!(is_repository(&valid));
-    assert!(!is_repository(&empty));
-    assert!(!is_repository(&no_prefix));
-    assert!(!is_repository(&blank_target));
-    assert!(!is_repository(&newline_target));
-    assert_eq!(
-        are_repositories(&[&valid, &empty, &no_prefix, &blank_target, &newline_target]),
-        vec![true, false, false, false, false]
-    );
+    assert!(is_repository(&linked));
+    assert!(!is_repository(&plain));
+    assert_eq!(are_repositories(&[&plain, &linked]), vec![false, true]);
+    assert_eq!(find_root(&linked.join("src")), Some(linked.clone()));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
