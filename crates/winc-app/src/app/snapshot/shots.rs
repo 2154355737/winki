@@ -387,7 +387,7 @@ fn snapshot_palette_and_definitions() {
         shoot(&mut app, &format!("definitions-{tag}"));
         app.close_picker();
 
-        // `⇧⌘O`：列出当前文档中的符号，选中某项后编辑区随之滚动。截图后删除该文件，
+        // 转到符号：按层级缩进列出当前文档中的符号，选中某项后编辑区随之滚动。截图后删除该文件，
         // 使下一轮循环中前两张截图的文件树不多出该文件。
         let shop = super::editor::navigation::long_python(&dir);
         app.open_path(&shop);

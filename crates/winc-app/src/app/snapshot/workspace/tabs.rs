@@ -1186,7 +1186,7 @@ fn web_pages_get_an_open_in_browser_button() {
     let at = (button.x + button.w / 2.0, button.y + button.h / 2.0);
     app.on_mouse_move(at.0, at.1);
     assert_eq!(app.pointer.hover, crate::app::Hover::Browser);
-    shoot(&mut app, "browser-button");
+    shoot_if_asked(&mut app, "browser-button");
 
     // 没有未保存的修改：直接打开，不提示；有修改时提示浏览器中是上次保存的内容。
     app.status.message = None;
@@ -1270,4 +1270,28 @@ fn shoot_full_tab_names() {
     paint(&mut app);
     shoot(&mut app, "tabs-full-names");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn emptied_drafts_close_without_a_save_prompt() {
+    use crate::keymap::Action;
+
+    for action in [
+        Action::CloseTab,
+        Action::CloseAllTabs,
+        Action::CloseWindow,
+        Action::Quit,
+    ] {
+        let mut app = blank_app(false);
+        app.config.hot_exit = Some(false);
+        app.new_file();
+        app.run(Command::Insert("草稿".into()));
+        assert!(app.editor.active().unwrap().is_dirty());
+        app.run(Command::SelectAll);
+        app.run(Command::Backspace { word: false });
+        assert!(!app.editor.active().unwrap().is_dirty());
+        assert!(app.run_action(action));
+        assert!(app.closing.prompt.is_none(), "{action:?}");
+        assert!(app.editor.documents.is_empty() || app.closing.quit_requested);
+    }
 }

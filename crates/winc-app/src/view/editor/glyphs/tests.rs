@@ -20,6 +20,22 @@ fn whitespace_follows_the_chosen_mode() {
 }
 
 #[test]
+fn leading_marks_only_the_initial_spaces_and_tabs() {
+    let mode = RenderWhitespace::Leading;
+    for (line, expected) in [(" \ta b \t", 2), (" \t ", 3), ("a b", 0), ("", 0)] {
+        let chars: Vec<char> = line.chars().collect();
+        let boundary = whitespace_boundary(mode, &chars);
+        assert_eq!(boundary, expected);
+        assert_eq!(
+            (0..chars.len())
+                .filter(|&col| whitespace_shown(mode, col, boundary, || false))
+                .collect::<Vec<_>>(),
+            (0..expected).collect::<Vec<_>>(),
+        );
+    }
+}
+
+#[test]
 fn lines_without_trailing_whitespace_end_at_their_length() {
     assert_eq!(trailing_whitespace(&['a', ' ', 'b']), 3);
     assert_eq!(trailing_whitespace(&[]), 0);

@@ -178,7 +178,7 @@ fn the_sync_control_stays_one_button() {
             .unwrap()
             .0
     };
-    let tool = app.commit_parts().tools[2].0;
+    let tool = app.commit_parts().tools[3].0;
     let ahead = sync(&app);
     assert_eq!(ahead.right(), tool.right());
     assert!(ahead.w > tool.w);
