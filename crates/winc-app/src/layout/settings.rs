@@ -58,7 +58,7 @@ pub enum Setting {
     EditorFont,
     /// 编辑区字号。
     EditorSize,
-    /// 编辑区行高（`editor.lineHeight`）。
+    /// 编辑区行高与字号之比（`editor.lineHeight`）。
     EditorLineHeight,
     /// 编辑区字重（`editor.fontWeight`）。
     EditorFontWeight,

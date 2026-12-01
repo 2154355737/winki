@@ -3,46 +3,24 @@
 use super::*;
 use crate::app::lifecycle::appearance::font_weights;
 
-/// 行高默认按字号算出，配置中不写这一项；加一格写入配置后不再随字号变化，减回按字号算出的值
-/// 时清除设置，之后继续随字号变化。
+/// 行高是字号的倍数：默认的 20/13 不在 0.1 倍的档位上，加一档移到 1.6，减一档回到 1.5 时没有
+/// 浮点误差；行高随字号一同缩放。
 #[test]
-fn the_line_height_steps_apart_from_the_font_size() {
+fn the_line_height_scales_with_the_font_size() {
     let dir = sample_folder("settings-editor-line-height");
     let mut app = app_with(&dir.join("short.rs"), false);
-    assert_eq!(Setting::EditorLineHeight.page(), SettingsPage::Editor);
-    let auto = |app: &App| ViewFonts::auto_line_height(app.fonts.code);
-    // 默认 12 号字配 18 的行高。
-    assert_eq!(app.setting_value(Setting::EditorLineHeight).0, "18");
-    assert_eq!(app.config.editor_line_height, None);
-    assert_eq!(app.fonts.line_height, auto(&app));
+    assert_eq!(app.setting_value(Setting::EditorLineHeight).0, "1.54");
 
     app.settings_adjust(Setting::EditorLineHeight, true);
-    assert_eq!(app.config.editor_line_height, Some(19.0));
+    assert_eq!(app.setting_value(Setting::EditorLineHeight).0, "1.6");
+    // 12 × 1.6 = 19.2，取整到整像素。
     assert_eq!(app.fonts.line_height, 19.0);
-    assert_eq!(app.setting_value(Setting::EditorLineHeight).0, "19");
-
-    // 字号加一后行高不变：写进配置的行高不再按字号等比缩放。
-    app.settings_adjust(Setting::EditorSize, true);
-    assert_eq!(app.fonts.code, CODE_FONT + 1.0);
-    assert_eq!(app.fonts.line_height, 19.0);
-
-    // 再调一格正好是 13 号字算出的 20：清除设置，行高重新跟着字号走。
-    app.settings_adjust(Setting::EditorLineHeight, true);
-    assert_eq!(app.config.editor_line_height, None);
-    assert_eq!(app.fonts.line_height, 20.0);
-    app.settings_adjust(Setting::EditorSize, true);
-    assert_eq!(app.fonts.line_height, auto(&app));
-
-    // 配置里写了小数时取整到整像素；到上限后不再变化，对应一侧的按钮变淡。
-    app.config.editor_line_height = Some(21.4);
+    app.config.editor_size = Some(20.0);
     app.apply_font_sizes();
-    assert_eq!(app.fonts.line_height, 21.0);
-    for _ in 0..80 {
-        app.settings_adjust(Setting::EditorLineHeight, true);
-    }
-    let max = Some(*Config::LINE_HEIGHT_RANGE.end());
-    assert_eq!(app.config.editor_line_height, max);
-    assert!(app.setting_value(Setting::EditorLineHeight).2);
+    assert_eq!(app.fonts.line_height, 32.0);
+
+    app.settings_adjust(Setting::EditorLineHeight, false);
+    assert_eq!(app.config.editor_line_height, Some(1.5));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

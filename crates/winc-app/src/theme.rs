@@ -595,8 +595,8 @@ pub const CODE_FONT: f32 = 12.0;
 
 /// 行高与字号的比值：13 号字配 20 的行高。
 ///
-/// 编辑区的行高按字号等比缩放，使字号变化后行距的比例不变；默认 12 号字的行高是 18。配置里写了
-/// `editor.lineHeight` 时用它算出的行高，不再按此比例变化。
+/// 编辑区的行高按字号等比缩放，使字号变化后行距的比例不变；默认 12 号字的行高是 18。配置项
+/// `editor.lineHeight` 为编辑区另设比值。
 pub const LINE_HEIGHT_RATIO: f32 = 20.0 / 13.0;
 
 /// 终端文字的字体种类：`App::font_set` 注册的第一组字体。
@@ -619,8 +619,6 @@ pub struct ViewFonts {
     /// 编辑区代码。
     pub code: f32,
     /// 编辑区行高；行号与坐标的换算以该值为准。
-    ///
-    /// 默认为字号乘 [`LINE_HEIGHT_RATIO`]，配置写了 `editor.lineHeight` 时用它（见 [`ViewFonts::of`]）。
     pub line_height: f32,
     /// 终端的字号。
     pub terminal: f32,
@@ -642,34 +640,30 @@ impl ViewFonts {
             ui_small: (ui - (UI_FONT - UI_FONT_SMALL)).max(8.0),
             initials: (ui - (UI_FONT - INITIALS_FONT)).max(7.0),
             code,
-            line_height: ViewFonts::auto_line_height(code),
+            line_height: line_height(code, LINE_HEIGHT_RATIO),
             terminal,
-            terminal_line_height: ViewFonts::auto_line_height(terminal),
+            terminal_line_height: line_height(terminal, LINE_HEIGHT_RATIO),
         }
-    }
-
-    /// 返回字号为 `size` 时的行高：按 [`LINE_HEIGHT_RATIO`] 等比缩放，取整到整像素，下限 8 像素。
-    ///
-    /// 配置没写 `editor.lineHeight` 时编辑区的行高就是该值；设置页把行高调回这个值时清除设置，
-    /// 之后继续随字号变化。
-    pub fn auto_line_height(size: f32) -> f32 {
-        (size * LINE_HEIGHT_RATIO).round().max(8.0)
     }
 
     /// 按 `config` 中的字号和行高算出整套度量，未设置的用默认值。
     ///
     /// 终端字号与编辑区字号互不影响：终端未设置时用编辑区的默认字号 [`CODE_FONT`]，不随编辑区
-    /// 字号变化。配置写了 `editor.lineHeight` 时编辑区行高取该值，不再按字号等比缩放；同样取整到
-    /// 整像素。终端行高总是按终端字号算出。
+    /// 字号变化。`editor.lineHeight` 只改变编辑区行高与字号的比值，终端仍按 [`LINE_HEIGHT_RATIO`]。
     pub fn of(config: &winc_config::Config) -> ViewFonts {
         let code = config.editor_size.unwrap_or(CODE_FONT);
         let ui = config.ui_size.unwrap_or(UI_FONT);
         let mut fonts = ViewFonts::new(code, ui, config.terminal_size.unwrap_or(CODE_FONT));
-        if let Some(height) = config.editor_line_height {
-            fonts.line_height = height.round().max(8.0);
+        if let Some(ratio) = config.editor_line_height {
+            fonts.line_height = line_height(code, ratio);
         }
         fonts
     }
+}
+
+/// 返回字号为 `size`、行高与字号之比为 `ratio` 时的行高（逻辑像素），取整到整像素，下限 8 像素。
+fn line_height(size: f32, ratio: f32) -> f32 {
+    (size * ratio).round().max(8.0)
 }
 
 impl Default for ViewFonts {
