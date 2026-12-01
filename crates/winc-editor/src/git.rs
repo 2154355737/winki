@@ -27,7 +27,10 @@ pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo
 pub use remote::{Remote, TagTarget, repository_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced};
 mod discover;
-pub use discover::{find_repositories, find_root, nested_repositories, scan_repositories};
+pub use discover::{
+    are_repositories, find_repositories, find_root, is_repository, nested_repositories,
+    scan_repositories,
+};
 mod history;
 mod line_counts;
 pub use line_counts::LineCounts;

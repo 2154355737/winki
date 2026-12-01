@@ -556,9 +556,8 @@ impl App {
             let mut found = Vec::new();
             if winc_backend::is_remote(&dir) {
                 found = git::find_repositories(&dir);
-                let markers: Vec<PathBuf> = added.iter().map(|repo| repo.join(".git")).collect();
-                let present = winc_backend::fs::metadata_many(&markers);
-                let present = added.into_iter().zip(present).filter(|(_, m)| m.is_ok());
+                let present = git::are_repositories(&added);
+                let present = added.into_iter().zip(present).filter(|(_, ok)| *ok);
                 found.extend(present.map(|(repo, _)| repo));
             }
             found.extend(git::scan_repositories(&dir, depth, &cancel));
@@ -629,12 +628,14 @@ impl App {
         }
         // 手动添加的仓库排在查找到的之后；之前加入的仓库仍然存在时保留。移除的仓库不列出。
         let added = self.git.edits.added.iter();
-        let earlier = added
-            .chain(self.git.repositories.iter())
-            .filter(|repo| !found.contains(repo) && winc_backend::fs::exists(repo.join(".git")));
-        let earlier: Vec<PathBuf> = earlier.cloned().collect();
-        for repo in earlier {
-            if !found.contains(&repo) {
+        let earlier = added.chain(self.git.repositories.iter());
+        let earlier: Vec<PathBuf> = earlier
+            .filter(|repo| !found.contains(repo))
+            .cloned()
+            .collect();
+        let present = git::are_repositories(&earlier);
+        for (repo, present) in earlier.into_iter().zip(present) {
+            if present && !found.contains(&repo) {
                 found.push(repo);
             }
         }
@@ -656,13 +657,12 @@ impl App {
         }
     }
 
-    /// 是否需要另选当前仓库：没有当前仓库，或当前仓库的 `.git` 已不存在。
+    /// 是否需要另选当前仓库：没有当前仓库，或当前仓库已不再是仓库（见 [`git::is_repository`]）。
     ///
-    /// 本机的仓库在界面线程上检查一次 `.git`；远端的仓库不在界面线程上访问，按仍然存在处理。
+    /// 本机的仓库在界面线程上检查一次；远端的仓库不在界面线程上访问，按仍然存在处理。
     fn git_root_stale(&self) -> bool {
-        self.git.root.as_deref().is_none_or(|root| {
-            !winc_backend::is_remote(root) && !winc_backend::fs::exists(root.join(".git"))
-        })
+        (self.git.root.as_deref())
+            .is_none_or(|root| !winc_backend::is_remote(root) && !git::is_repository(root))
     }
 
     /// 切换到第 `index` 个仓库。
