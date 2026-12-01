@@ -724,3 +724,5 @@ git-combined-open-file = 打开文件
 git-combined-open-diff = 在差异标签中打开
 git-combined-previous = 上一处更改
 git-combined-next = 下一处更改
+git-combined-collapse-files = 折叠所有文件
+git-combined-expand-files = 展开所有文件

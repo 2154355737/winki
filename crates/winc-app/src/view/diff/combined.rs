@@ -286,7 +286,7 @@ fn draw_section_header(
     hits.push((rect.intersect(clip), CombinedHit::Header(i)));
 }
 
-/// 绘制工具栏：文件数和总的增删行数，右端的按钮与差异标签的标题栏相同。
+/// 绘制工具栏：文件数和总的增删行数、批量折叠和差异操作。
 fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rect, CombinedHit)>) {
     let p = &*app.palette;
     frame.surface(bar, p.editor_bg);
@@ -294,23 +294,28 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         Rect::new(bar.x, bar.bottom() - 1.0, bar.w, 1.0),
         p.separator,
     );
-    // 右端自右向左，与差异标签的标题栏相同：合并差异视图（开着）、单栏与并排、折叠未更改的
-    // 行、下一处、上一处。显示提交时没有合并差异视图的开关：该开关只用于未提交的更改。
+    // 合并差异视图的开关只用于未提交的更改；有文件时才显示批量折叠。
     let y = bar.y + (bar.h - BUTTON) / 2.0;
     let mut right = bar.right() - 10.0;
     let commit = app.combined_commit();
+    let sections = app.combined_tab().map_or(&[][..], |t| &t.sections[..]);
     let buttons = [
         CombinedHit::View,
         CombinedHit::Layout,
         CombinedHit::Collapse,
         CombinedHit::Next,
         CombinedHit::Previous,
+        CombinedHit::FoldFiles,
     ];
-    for hit in buttons
-        .into_iter()
-        .filter(|&hit| hit != CombinedHit::View || commit.is_none())
-    {
+    for hit in buttons.into_iter().filter(|hit| match hit {
+        CombinedHit::View => commit.is_none(),
+        CombinedHit::FoldFiles => !sections.is_empty(),
+        _ => true,
+    }) {
         let rect = Rect::new(right - BUTTON, y, BUTTON, BUTTON);
+        if rect.x < bar.x {
+            break;
+        }
         right = rect.x - 2.0;
         let hovered = app.pointer.hover == Hover::Combined(hit);
         draw_button(frame, p, rect, bar, hovered, hit == CombinedHit::View);
@@ -325,12 +330,20 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
             }
             CombinedHit::Collapse => icons::collapse_all(frame, c, color, rect),
             CombinedHit::Next => icons::chevron(frame, c, 8.0, Direction::Down, color, rect),
+            CombinedHit::FoldFiles => {
+                let (top, bottom) = if app.combined_files_folded() {
+                    (Direction::Up, Direction::Down)
+                } else {
+                    (Direction::Down, Direction::Up)
+                };
+                icons::chevron(frame, (c.0, c.1 - 3.0), 8.0, top, color, rect);
+                icons::chevron(frame, (c.0, c.1 + 3.0), 8.0, bottom, color, rect);
+            }
             _ => icons::chevron(frame, c, 8.0, Direction::Up, color, rect),
         }
         hits.push((rect, hit));
     }
 
-    let sections = app.combined_tab().map_or(&[][..], |t| &t.sections[..]);
     let (added, removed) = sections
         .iter()
         .filter_map(Section::stats)
@@ -341,13 +354,14 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         Some(commit) if commit.loading => t!("git-log-details-loading-files").to_owned(),
         _ => t!("git-combined-files", count = sections.len()),
     };
-    let mut x = ui_text(frame, app, bar.x + 10.0, bar, &files, p.text, bar) + 10.0;
+    let text_clip = Rect::new(bar.x, bar.y, (right - bar.x).max(0.0), bar.h);
+    let mut x = ui_text(frame, app, bar.x + 10.0, bar, &files, p.text, text_clip) + 10.0;
     let counts = [
         (added, format!("+{added}"), p.git_added),
         (removed, format!("−{removed}"), p.git_deleted),
     ];
     for (_, text, color) in counts.iter().filter(|(n, ..)| *n > 0) {
-        x = ui_text_small(frame, app, x, bar, text, *color, bar) + STAT_GAP;
+        x = ui_text_small(frame, app, x, bar, text, *color, text_clip) + STAT_GAP;
     }
 }
 

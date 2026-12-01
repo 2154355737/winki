@@ -1212,6 +1212,10 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 CombinedHit::Next => {
                     with_key(t!("git-combined-next"), Some(Action::NextDifference))
                 }
+                CombinedHit::FoldFiles if app.combined_files_folded() => {
+                    t!("git-combined-expand-files").to_owned()
+                }
+                CombinedHit::FoldFiles => t!("git-combined-collapse-files").to_owned(),
                 CombinedHit::Collapse if app.combined_collapses() => {
                     t!("workspace-tip-expand-unchanged").to_owned()
                 }

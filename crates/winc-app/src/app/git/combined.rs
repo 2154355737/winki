@@ -221,6 +221,8 @@ pub(crate) enum CombinedHit {
     OpenDiff(usize),
     /// 工具栏上的「上一处更改」。
     Previous,
+    /// 工具栏上的「折叠所有文件」或「展开所有文件」。
+    FoldFiles,
     /// 工具栏上的「下一处更改」。
     Next,
     /// 工具栏上的「折叠未更改的行」开关，同差异标签。
@@ -982,7 +984,18 @@ impl App {
         }
     }
 
-    /// 全部折叠（`fold`）或全部展开（按住 ⌥ 点段头）；停在视口顶边所在那一段的段头上。
+    /// 所有段是否都已折叠；有一段正在过渡时按它将变成的样子算。
+    pub(crate) fn combined_files_folded(&self) -> bool {
+        self.combined_tab().is_some_and(|tab| {
+            tab.sections.iter().all(|section| {
+                (tab.fold.as_ref())
+                    .filter(|fold| fold.id == section.id)
+                    .map_or(section.folded, |fold| fold.folding)
+            })
+        })
+    }
+
+    /// 全部折叠（`fold`）或全部展开；停在视口顶边所在那一段的段头上。
     pub(in crate::app) fn fold_all_combined(&mut self, fold: bool) {
         self.finish_combined_fold(true);
         let anchor = self.combined_anchor();
@@ -1464,6 +1477,7 @@ impl App {
             CombinedHit::OpenDiff(i) => self.open_combined_diff(i),
             CombinedHit::Previous => self.step_combined_change(false),
             CombinedHit::Next => self.step_combined_change(true),
+            CombinedHit::FoldFiles => self.fold_all_combined(!self.combined_files_folded()),
             CombinedHit::Collapse => self.settings_toggle(crate::layout::Setting::DiffCollapse),
             CombinedHit::Layout => self.settings_toggle(crate::layout::Setting::DiffInline),
             CombinedHit::View => self.toggle_combined_diff(),
