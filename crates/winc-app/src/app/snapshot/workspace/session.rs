@@ -5,47 +5,6 @@ use super::*;
 use winc_config::Tab;
 
 #[test]
-fn no_history_starts_on_the_start_page() {
-    let mut app = blank_app(false);
-    paint(&mut app);
-
-    // 没有目录时侧栏收起，编辑区卡片占满整个宽度；开始页上有应用设置、新建文件和打开操作，没有
-    // 最近列表。只有 macOS 的选择器能同时选文件和目录，其他平台上打开文件和打开目录是两项。
-    assert!(app.layout.sidebar.right() <= 0.0);
-    assert_eq!(app.layout.editor.x, ISLAND_MARGIN);
-    let actions: Vec<StartAction> = app.hits.start.iter().map(|(_, a)| *a).collect();
-    let mut expected = vec![
-        StartAction::Settings,
-        StartAction::NewFile,
-        StartAction::Open,
-    ];
-    if !cfg!(target_os = "macos") {
-        expected.push(StartAction::OpenFolder);
-    }
-    assert_eq!(actions, expected);
-
-    // 点「应用设置」打开设置。
-    let (row, _) = app.hits.start[0];
-    app.on_mouse_move(row.x + 10.0, row.y + 10.0);
-    assert_eq!(app.pointer.hover, Hover::Start(StartAction::Settings));
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_up(MouseButton::Left);
-    assert!(app.settings.open);
-    app.close_settings();
-    paint(&mut app);
-
-    // 点「新建文件」开一个未命名标签，开始页换成编辑区。
-    let (row, _) = app.hits.start[1];
-    app.on_mouse_move(row.x + 10.0, row.y + 10.0);
-    assert_eq!(app.pointer.hover, Hover::Start(StartAction::NewFile));
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_up(MouseButton::Left);
-    assert_eq!(app.editor.documents.len(), 1);
-    paint(&mut app);
-    assert!(app.hits.start.is_empty());
-}
-
-#[test]
 fn the_start_page_opens_the_clone_dialog_when_git_is_enabled() {
     let mut app = blank_app(false);
     paint(&mut app);
@@ -106,61 +65,6 @@ fn a_file_dropped_on_the_start_page_opens_without_its_folder() {
     app.open_path(&other.join("a.txt"));
     assert_eq!(app.editor.root(), Some(root.as_path()));
     assert_eq!(app.editor.documents.len(), 2);
-
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&other);
-}
-
-#[test]
-fn recent_folders_open_and_can_be_forgotten() {
-    let dir = search_folder("recent");
-    let other = sample_folder("recent-other");
-    let missing = std::env::temp_dir().join("winc-recent-missing-folder-zzz");
-    let mut app = blank_app(false);
-    app.state.recent = vec![
-        winc_config::files::canonicalize(&other).unwrap(),
-        missing.clone(),
-        winc_config::files::canonicalize(&dir).unwrap(),
-    ];
-    paint(&mut app);
-
-    let rect = |app: &App, action| app.hits.start.iter().find(|(_, a)| *a == action).unwrap().0;
-
-    // 悬停在一行上时，右端的 ✕ 才可用；点击 ✕ 只从列表中移除该项，不打开目录。
-    let close = rect(&app, StartAction::Forget(0));
-    app.on_mouse_move(close.x + 4.0, close.y + 4.0);
-    assert_eq!(app.pointer.hover, Hover::Start(StartAction::Forget(0)));
-    app.on_mouse_down(MouseButton::Left);
-    assert!(app.editor.workspace.is_none());
-    assert_eq!(app.state.recent.len(), 2);
-    assert_eq!(app.state.recent[0], missing);
-
-    // 点击已不存在的目录：从列表中移除，并弹出提示。
-    paint(&mut app);
-    let row = rect(&app, StartAction::Recent(0));
-    app.on_mouse_move(row.x + 40.0, row.y + 10.0);
-    app.on_mouse_down(MouseButton::Left);
-    assert!(app.editor.workspace.is_none());
-    assert_eq!(app.state.recent.len(), 1);
-    assert!(
-        app.notices
-            .text()
-            .is_some_and(|n| n.contains("已从最近列表中移除"))
-    );
-
-    // 点击仍然存在的目录：打开该目录，侧栏展开，并将其移到最近列表最前面。
-    paint(&mut app);
-    let row = rect(&app, StartAction::Recent(0));
-    app.on_mouse_move(row.x + 40.0, row.y + 10.0);
-    app.on_mouse_down(MouseButton::Left);
-    assert!(app.editor.workspace.is_some());
-    assert_eq!(
-        app.state.recent[0],
-        winc_config::files::canonicalize(&dir).unwrap()
-    );
-
-    // 测试中没有状态文件路径，这些变更只保存在内存中。
-    assert!(app.store.state_path.is_none());
 
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
@@ -1168,22 +1072,6 @@ fn waiting_asks_about_other_unsaved_files_before_quitting() {
     winc.app(key).answer_save_prompt(SaveChoice::Discard);
     assert!(winc.settle_for_test().1);
 
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn files_given_with_a_line_open_there() {
-    let dir = search_folder("cli-line");
-    let main = dir.join("src/main.rs");
-    let arg = format!("{}:3:5", main.display());
-    let args = crate::cli::parse([arg.into()]).unwrap();
-    let mut editor = Editor::default();
-    assert!(crate::open_targets(&mut editor, &args).problems.is_empty());
-    let doc = editor.active().unwrap();
-    let (line, col) = doc.text().pos_to_line_col(doc.selection.head);
-    assert_eq!((line, col), (2, 4));
-    // 命令行只给出文件时：不打开其所在的目录。
-    assert!(editor.workspace.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -8,7 +8,6 @@ editor-reading-progress = 正在读取「{ $name }」… { $percent }%
 editor-reading-failed = 无法读取「{ $name }」
 editor-open-in-browser = 在浏览器中查看
 editor-open-anyway = 以文本打开
-editor-open-with-default-app = 用默认应用打开
 editor-retry = 重试
 editor-welcome-open = 打开文件或目录
 editor-welcome-open-file = 打开文件

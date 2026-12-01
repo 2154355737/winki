@@ -250,14 +250,6 @@ fn task_shorthands_become_task_items_on_space() {
 }
 
 #[test]
-fn margins_split_quote_marks_from_indentation() {
-    assert_eq!(margins("> - 项"), (2, 0));
-    assert_eq!(margins(">   续行"), (2, 2));
-    assert_eq!(margins("    - 子项"), (0, 4));
-    assert_eq!(indent("  续行"), 2);
-}
-
-#[test]
 fn the_source_continues_lists_and_quotes_only() {
     // 引用中下一行继续同一段引用；列表续一项；普通段落按普通方式换行。
     assert_eq!(

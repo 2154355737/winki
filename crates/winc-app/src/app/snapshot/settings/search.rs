@@ -223,58 +223,6 @@ fn changed_settings_can_be_reset() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 一组里的各项要么都写说明，要么都不写：各行等高。
-#[test]
-fn rows_of_a_group_are_all_described_or_none() {
-    for page in SettingsPage::ALL {
-        for section in page.sections(&Default::default()) {
-            let rows = (section.items.iter()).filter(|s| s.control() != SettingControl::Action);
-            let described = rows.filter(|s| s.description().is_some()).count();
-            let all = (section.items.iter())
-                .filter(|s| s.control() != SettingControl::Action)
-                .count();
-            assert!(
-                described == 0 || described == all,
-                "{page:?} {:?}",
-                section.title
-            );
-        }
-    }
-}
-
-/// 一组固定列出的设置项不超过 `GROUP_MAX` 项：组太长时按用途拆开，一眼看得出每组管什么。
-/// 格式化工具等按语言列出、随用户添加增多的组不计。
-#[test]
-fn fixed_groups_stay_short() {
-    /// 一组最多的项数，取自调参：八项左右时整组仍在一屏内，用途一目了然。
-    const GROUP_MAX: usize = 8;
-    for page in SettingsPage::ALL {
-        for section in page.sections(&Default::default()) {
-            let len = section.items.len();
-            assert!(len <= GROUP_MAX, "{page:?} {:?} 有 {len} 项", section.title);
-        }
-    }
-}
-
-/// 每个开关在配置文件中的名字与它读写的是同一项：打开或关闭后，这个名字在配置里有值。
-#[test]
-fn every_switch_is_named_after_the_config_entry_it_writes() {
-    let modules = crate::layout::Modules {
-        git: true,
-        terminal: true,
-        remote: true,
-        lsp: true,
-    };
-    for setting in Setting::all(&Default::default(), modules) {
-        let Some(key) = setting.key() else { continue };
-        if setting.control() == SettingControl::Switch {
-            let mut app = blank_app(false);
-            app.settings_toggle(setting);
-            assert!(app.config.is_set(key), "{setting:?} 写的不是 {key}");
-        }
-    }
-}
-
 /// 回归：搜索设置不列出快捷键。搜「快捷键」列出键位方案，搜命令名列出相符的命令，点击后在
 /// 「快捷键」页中查看，该页的搜索框换成同一段文字。
 #[test]

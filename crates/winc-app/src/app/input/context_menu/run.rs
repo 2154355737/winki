@@ -658,6 +658,7 @@ impl App {
             }
             MenuCommand::AddFolder => self.ask_add_folder(),
             MenuCommand::RemoveFolder => self.remove_folder(&target),
+            MenuCommand::OpenWithDefaultApp => self.open_with_default_app(&target),
             MenuCommand::Reveal => self.reveal_in_file_manager(&target),
             MenuCommand::OpenInNewWindow => {
                 if let Some(path) = path {
@@ -897,6 +898,11 @@ impl App {
             MenuCommand::CopyFileName => {
                 if let Some(path) = path {
                     self.copy_file_names(&[path]);
+                }
+            }
+            MenuCommand::OpenWithDefaultApp => {
+                if let Some(path) = path {
+                    self.open_with_default_app(&path);
                 }
             }
             MenuCommand::Reveal => {
