@@ -116,6 +116,17 @@ fn diff_fold_commands_act_on_code_and_fold_all_also_on_unchanged_runs() {
     assert!(app.run_action(Action::UnfoldAll));
     assert!(diff(&app).collapsed_code_fold(RIGHT, 32).is_none());
     assert_eq!(runs(&app), 0);
+    assert_eq!(diff(&app).open_folds.len(), 1);
+    // 展开的长段带收起标记：点击只把这一段折叠回去。
+    paint(&mut app);
+    let mark = app.hits.diff.iter().find_map(|(rect, target)| {
+        matches!(target, DiffTarget::Refold(_)).then_some((*rect, *target))
+    });
+    let (rect, target) = mark.expect("展开的段有收起标记");
+    assert!(rect.w > 0.0 && rect.h > 0.0);
+    app.press_diff(target);
+    assert_eq!((runs(&app), diff(&app).open_folds.len()), (1, 0));
+    assert!(app.run_action(Action::UnfoldAll));
     assert!(app.run_action(Action::FoldAll));
     assert!(diff(&app).collapsed_code_fold(RIGHT, 32).is_some());
     assert_eq!(runs(&app), 1);
@@ -1310,51 +1321,6 @@ fn a_diff_tab_is_located_in_the_file_tree_by_its_worktree_file() {
     forget(&mut app);
     app.run_tree_tool(crate::app::TreeTool::Locate);
     assert_eq!(located(&app).as_deref(), Some("main.rs"));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 差异标签中折叠命令作用于未改动的长段：全部展开、全部折叠，展开的段可以用行号栏中的收起标记
-/// 单独折叠回去。
-#[test]
-fn fold_commands_and_the_gutter_mark_refold_unchanged_runs_in_a_diff() {
-    let dir = search_folder("git-diff-refold");
-    if !long_repo(&dir) {
-        return;
-    }
-    let mut app = app_with(&dir.join("src/main.rs"), false);
-    app.settings_toggle(Setting::GitModule);
-    if git_unusable(&app) {
-        return;
-    }
-    app.run(winc_editor::Command::Insert("// 新的一行\n".into()));
-    assert!(app.run_action(Action::GitShowChanges));
-    let folds = |app: &App| {
-        let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-        let folded = view.rows[RIGHT]
-            .iter()
-            .filter(|r| matches!(r, SideRow::Fold { .. }));
-        (folded.count(), view.open_folds.len())
-    };
-    let (folded, open) = folds(&app);
-    assert!(folded > 0 && open == 0);
-
-    // 全部展开：没有折叠行，每一段都带收起标记。
-    assert!(app.run_action(Action::UnfoldAll));
-    assert_eq!(folds(&app), (0, folded));
-
-    // 点击一个收起标记：只有该段折叠回去。
-    paint(&mut app);
-    let mark = app.hits.diff.iter().find_map(|(rect, target)| {
-        matches!(target, DiffTarget::Refold(_)).then_some((*rect, *target))
-    });
-    let (rect, target) = mark.expect("展开的段有收起标记");
-    assert!(rect.w > 0.0 && rect.h > 0.0);
-    app.press_diff(target);
-    assert_eq!(folds(&app), (1, folded - 1));
-
-    // 全部折叠：回到打开时的状态。
-    assert!(app.run_action(Action::FoldAll));
-    assert_eq!(folds(&app), (folded, 0));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

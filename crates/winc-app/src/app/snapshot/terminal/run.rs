@@ -86,32 +86,6 @@ fn the_buttons_show_in_the_panel_only_with_configurations() {
     clean(&dir);
 }
 
-/// 点运行不移动焦点；不在运行时点不到停止，运行中才可以点。
-#[test]
-fn the_panel_buttons_run_and_stop_without_moving_the_focus() {
-    let (mut app, dir, log) = app_with_configs("run-click");
-    app.new_terminal_tab_in(Vec::new());
-    app.relayout();
-    app.focus = Focus::Editor;
-    assert!(run_button(&mut app, RunButton::Stop).is_none());
-    let start = run_button(&mut app, RunButton::Start).unwrap();
-    click(&mut app, start);
-    app.relayout();
-    assert_eq!(app.focus, Focus::Editor);
-    assert_eq!(app.terminal.tabs.len(), 2);
-    assert!(app.run_config_running());
-    let stop = run_button(&mut app, RunButton::Stop).unwrap();
-    click(&mut app, stop);
-    assert_eq!(app.focus, Focus::Editor);
-    let id = app.terminal.tabs[1].id;
-    assert!(
-        app.sent_to_helper(&log)
-            .iter()
-            .any(|m| matches!(m, ToHelper::Stop { tab } if *tab == id))
-    );
-    clean(&dir);
-}
-
 /// 运行：焦点留在编辑区，命令由 shell 执行，标签以配置命名；退出后标签保留，可用「运行」替换。
 #[test]
 fn running_opens_a_tab_and_replaces_it_after_exit() {
@@ -119,7 +93,7 @@ fn running_opens_a_tab_and_replaces_it_after_exit() {
     app.focus = Focus::Editor;
     run_current(&mut app);
     assert_eq!(app.focus, Focus::Editor);
-    assert!(app.terminal.open);
+    assert!(app.terminal.primary.open);
     assert_eq!(app.terminal.tabs.len(), 1, "不多开默认的 shell 标签");
     let id = app.terminal.tabs[0].id;
     assert_eq!(app.terminal.tabs[0].label(), "api");
@@ -191,14 +165,25 @@ fn running_again_stops_first_and_keeps_the_position() {
     clean(&dir);
 }
 
-/// 停止：只发停止消息，标签保留，退出后不重新运行；不在运行时没有停止按钮。
+/// 面板上的按钮运行、停止，都不移动焦点；不在运行时点不到停止。停止只发停止消息，标签保留，
+/// 退出后不重新运行。
 #[test]
 fn stopping_keeps_the_tab_and_does_not_run_again() {
     let (mut app, dir, log) = app_with_configs("run-stop");
-    run_current(&mut app);
-    let id = app.terminal.tabs[0].id;
+    app.new_terminal_tab_in(Vec::new());
+    app.relayout();
+    app.focus = Focus::Editor;
+    assert!(run_button(&mut app, RunButton::Stop).is_none());
+    let start = run_button(&mut app, RunButton::Start).unwrap();
+    click(&mut app, start);
+    app.relayout();
+    assert_eq!(app.focus, Focus::Editor);
+    assert_eq!(app.terminal.tabs.len(), 2);
+    assert!(app.run_config_running());
+    let id = app.terminal.tabs[1].id;
     let stop = run_button(&mut app, RunButton::Stop).unwrap();
     click(&mut app, stop);
+    assert_eq!(app.focus, Focus::Editor);
     let sent = app.sent_to_helper(&log);
     assert!(
         sent.iter()
@@ -207,9 +192,9 @@ fn stopping_keeps_the_tab_and_does_not_run_again() {
 
     app.terminal_message(FromHelper::Exited { tab: id, code: 129 });
     app.relayout();
-    assert_eq!(app.terminal.tabs.len(), 1);
-    assert_eq!(app.terminal.tabs[0].id, id);
-    assert_eq!(spawned(&app.sent_to_helper(&log)), 1);
+    assert_eq!(app.terminal.tabs.len(), 2);
+    assert_eq!(app.terminal.tabs[1].id, id);
+    assert_eq!(spawned(&app.sent_to_helper(&log)), 2);
     clean(&dir);
 }
 
@@ -403,48 +388,22 @@ fn exits_are_reported_only_when_unseen() {
     assert!(app.notices.is_empty());
 
     run_current(&mut app);
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     let id = app.terminal.tabs[0].id;
     app.terminal_message(FromHelper::Exited { tab: id, code: 2 });
     assert_eq!(app.terminal.tabs[0].unseen, Some(true));
     assert!(app.notices.text().unwrap().contains("api"));
 
     app.notices.clear();
-    app.terminal.open = true;
+    app.terminal.primary.open = true;
     app.terminal.tabs[0].unseen = None;
     run_current(&mut app);
-    app.terminal.open = false;
+    app.terminal.primary.open = false;
     let id = app.terminal.tabs[0].id;
     app.stop_current_config();
     app.terminal_message(FromHelper::Exited { tab: id, code: 137 });
     assert_eq!(app.terminal.tabs[0].unseen, None);
     assert!(app.notices.is_empty());
-    clean(&dir);
-}
-
-/// 没有运行时没有停止按钮，运行按钮紧贴右侧的拆分按钮；运行时多一个停止按钮。
-#[test]
-fn the_stop_button_appears_only_while_running() {
-    let (mut app, dir, _log) = app_with_configs("run-stop-button");
-    let hit = |app: &App, want: HeaderHit| {
-        let hits = &app.hits.terminal;
-        hits.iter().find(|(_, h)| *h == want).map(|(rect, _)| *rect)
-    };
-    let start = HeaderHit::Run(RunButton::Start);
-    let stop = HeaderHit::Run(RunButton::Stop);
-    app.new_terminal_tab_in(Vec::new());
-    paint(&mut app);
-    assert!(hit(&app, stop).is_none());
-    let position = hit(&app, HeaderHit::Split).unwrap();
-    let idle = hit(&app, start).unwrap();
-    assert_eq!(position.x - idle.right(), crate::theme::TAB_GAP);
-
-    run_current(&mut app);
-    paint(&mut app);
-    let running = hit(&app, stop).unwrap();
-    assert_eq!(position.x - running.right(), crate::theme::TAB_GAP);
-    let moved = hit(&app, start).unwrap();
-    assert_eq!(running.x - moved.right(), crate::theme::TAB_GAP);
     clean(&dir);
 }
 
@@ -515,13 +474,26 @@ fn the_stop_button_fades_and_the_run_button_slides() {
 
     clean(&dir);
 
-    // 没有动画时直接到位。
+    // 没有动画时直接到位。没有运行时没有停止按钮，运行按钮紧贴右侧的拆分按钮；运行时多一个
+    // 停止按钮，各按钮之间隔 `TAB_GAP`。
     let (mut app, dir, _log) = app_with_configs("run-stop-motion-end");
     app.new_terminal_tab_in(Vec::new());
     paint(&mut app);
+    assert!(hit(&app, stop).is_none());
+    let split = hit(&app, HeaderHit::Split).unwrap();
+    assert_eq!(
+        split.x - hit(&app, start).unwrap().right(),
+        crate::theme::TAB_GAP
+    );
     run_current(&mut app);
     paint(&mut app);
     assert_eq!(hit(&app, start).unwrap().x, moved);
+    let running = hit(&app, stop).unwrap();
+    assert_eq!(split.x - running.right(), crate::theme::TAB_GAP);
+    assert_eq!(
+        running.x - hit(&app, start).unwrap().right(),
+        crate::theme::TAB_GAP
+    );
     let id = app.terminal.tab().unwrap().id;
 
     // 运行结束，动画走到一半：运行按钮往回滑，停止按钮已经点不了。

@@ -356,7 +356,7 @@ fn reformatting_staged_files_leaves_unstaged_edits_out() {
 /// 「提交并同步」：确认后提交，再与上游同步：上游的新提交先拉下来，本地的提交再推上去。
 #[test]
 fn commit_and_sync_pulls_then_pushes() {
-    let dir = sample_folder("git-commit-sync");
+    let dir = sample_folder("git-commit-and-sync");
     let (work, other) = (dir.join("work"), dir.join("other"));
     let git = |at: &Path, args: &[&str]| {
         Command::new("git")
@@ -392,26 +392,38 @@ fn commit_and_sync_pulls_then_pushes() {
         return;
     }
     app.git_refresh();
+    git_wait(&mut app, |app| app.git.settled_for_test());
     app.run_action(Action::ShowCommit);
     ready_to_commit(&mut app, "本地的提交");
     let menu = app.commit_button_menu();
     assert!(menu.contains(&MenuEntry::Item(MenuCommand::CommitSync, true)));
     app.open_context_menu(MenuTarget::CommitButton, (0.0, 0.0));
     app.run_menu_command(MenuCommand::CommitSync);
+    // 提交完成后才询问如何同步。
+    git_wait(&mut app, |app| {
+        app.overlays.alert.is_some() || app.overlays.form_dialog.is_some()
+    });
     press_alert(&mut app, 0);
-    app.poll_commit();
-    app.poll_branch_ops();
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir.join("bare.git"))
-        .args(["log", "--format=%s", "main"])
-        .output()
-        .unwrap();
-    let pushed: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    assert_eq!(pushed, ["本地的提交", "upstream", "first"]);
+    let pushed = || {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir.join("bare.git"))
+            .args(["log", "--format=%s", "main"])
+            .output()
+            .unwrap();
+        (String::from_utf8_lossy(&out.stdout).lines())
+            .map(str::to_owned)
+            .collect::<Vec<String>>()
+    };
+    // 提交、拉取和推送依次在后台进行：等到远端出现这次提交，最长 10 秒。
+    let want = ["本地的提交", "upstream", "first"];
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while pushed() != want && std::time::Instant::now() < deadline {
+        app.poll_commit();
+        app.poll_branch_ops();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(pushed(), want);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
