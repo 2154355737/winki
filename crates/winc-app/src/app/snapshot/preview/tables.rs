@@ -203,11 +203,11 @@ fn the_table_toolbar_adds_aligns_and_deletes() {
     // 光标在表格中时上方显示工具栏，单击按钮执行操作，不移动光标。
     let click = |app: &mut App, op: &str| {
         let url = format!("{}{op}", crate::app::preview::markdown::laid::TABLE);
-        let (rect, _) = app
+        let (rect, ..) = app
             .hits
             .markdown_links
             .iter()
-            .find(|(_, u)| *u == url)
+            .find(|(_, u, _)| *u == url)
             .cloned()
             .unwrap_or_else(|| panic!("工具栏上有 {op}"));
         super::click(app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));

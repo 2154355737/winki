@@ -111,7 +111,7 @@ pub(super) fn draw_tooltip(app: &App, frame: &mut Frame<'_>) {
             Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i)
                 if !app.markdown_link_is_control(i) =>
             {
-                let Some((rect, url)) = app.hits.markdown_links.get(i) else {
+                let Some((rect, url, _)) = app.hits.markdown_links.get(i) else {
                     return;
                 };
                 let note = (url.strip_prefix("#fn-"))

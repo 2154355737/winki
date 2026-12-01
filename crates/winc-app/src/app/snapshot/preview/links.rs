@@ -21,7 +21,7 @@ fn link_position(app: &App, url: &str) -> (f32, f32) {
         app.hits
             .markdown_links
             .iter()
-            .find(|(_, target)| target == url)
+            .find(|(_, target, _)| target == url)
             .unwrap()
             .0,
     )
@@ -51,7 +51,7 @@ fn preview_link_menu_copies_the_label_and_relative_url_in_both_modes() {
             app.hits
                 .markdown_links
                 .iter()
-                .rfind(|(_, target)| target == url)
+                .rfind(|(_, target, _)| target == url)
                 .unwrap()
                 .0,
         );
@@ -83,8 +83,8 @@ fn preview_link_menu_copies_the_full_label_from_the_second_line() {
         .hits
         .markdown_links
         .iter()
-        .filter(|(_, target)| target == url)
-        .map(|(rect, _)| *rect)
+        .filter(|(_, target, _)| target == url)
+        .map(|(rect, ..)| *rect)
         .collect();
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines[1].y > lines[0].y);
@@ -102,7 +102,7 @@ fn preview_link_menu_omits_copy_items_on_blank_space_and_tasks() {
         app.hits
             .markdown_links
             .iter()
-            .find(|(_, url)| url.starts_with(crate::app::preview::markdown::laid::TASK))
+            .find(|(_, url, _)| url.starts_with(crate::app::preview::markdown::laid::TASK))
             .unwrap()
             .0,
     );
@@ -202,11 +202,11 @@ fn preview_link_menu_copies_links_in_docx_and_epub_reading_views() {
         copy_at(&mut app, at, CopyLinkText, "Guide");
         copy_at(&mut app, at, CopyLinkUrl, url);
         if name == "guide.epub" {
-            let (rect, _) = app
+            let (rect, ..) = app
                 .hits
                 .markdown_links
                 .iter()
-                .find(|(_, target)| target.starts_with('#'))
+                .find(|(_, target, _)| target.starts_with('#'))
                 .unwrap();
             let chapter = centre(*rect);
             right_click(&mut app, chapter);

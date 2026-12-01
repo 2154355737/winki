@@ -246,8 +246,8 @@ fn clicking_a_task_box_toggles_it() {
         app.hits
             .markdown_links
             .iter()
-            .filter(|(_, url)| url.starts_with(task))
-            .map(|(r, _)| *r)
+            .filter(|(_, url, _)| url.starts_with(task))
+            .map(|(r, ..)| *r)
             .collect()
     };
     let caret = app.editor.active().unwrap().selection;
@@ -294,11 +294,11 @@ fn clicking_a_task_box_keeps_the_scroll_with_an_offscreen_caret() {
     let at = section + text[section..].find("[ ] Third task").unwrap();
     let task = crate::app::preview::markdown::laid::TASK;
     let url = format!("{task}{at}");
-    let (rect, _) = app
+    let (rect, ..) = app
         .hits
         .markdown_links
         .iter()
-        .find(|(_, u)| *u == url)
+        .find(|(_, u, _)| *u == url)
         .unwrap();
     let point = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     super::click(&mut app, point);
@@ -377,9 +377,9 @@ fn clicking_an_anchor_link_scrolls_to_the_heading() {
         .hits
         .markdown_links
         .iter()
-        .position(|(_, url)| url == "#安装")
+        .position(|(_, url, _)| url == "#安装")
         .expect("有转到「安装」的链接");
-    let (rect, _) = app.hits.markdown_links[index].clone();
+    let (rect, ..) = app.hits.markdown_links[index].clone();
     // 可编辑的预览中单击链接只放光标。
     super::click(&mut app, (rect.x + 2.0, rect.y + 2.0));
     assert_eq!(app.preview.markdown.scroll(), 0.0);
@@ -406,16 +406,16 @@ fn code_blocks_offer_a_copy_button_on_hover() {
         !app.hits
             .markdown_links
             .iter()
-            .any(|(_, url)| url.starts_with(copy))
+            .any(|(_, url, _)| url.starts_with(copy))
     );
     let code = *app.hits.markdown_codes.first().expect("画出了代码块");
     app.on_mouse_move(code.x + 20.0, code.y + 20.0);
     paint(&mut app);
-    let (rect, _) = app
+    let (rect, ..) = app
         .hits
         .markdown_links
         .iter()
-        .find(|(_, url)| url.starts_with(copy))
+        .find(|(_, url, _)| url.starts_with(copy))
         .cloned()
         .expect("鼠标在代码块上时有复制按钮");
     super::click(&mut app, (rect.x + 4.0, rect.y + 4.0));
@@ -442,7 +442,7 @@ fn links_to_headings_in_other_files_open_there() {
     paint(&mut app);
     app.set_preview_mode(PreviewMode::Preview);
     settle(&mut app);
-    let (rect, _) = app.hits.markdown_links[0].clone();
+    let (rect, ..) = app.hits.markdown_links[0].clone();
     command_click(&mut app, (rect.x + 2.0, rect.y + 2.0));
     settle(&mut app);
     let doc = app.editor.active().unwrap();
@@ -539,7 +539,11 @@ fn mermaid_blocks_draw_diagrams_and_fall_back_to_code() {
         };
         app.on_mouse_move(block.x + block.w / 2.0, block.y + block.h / 2.0);
         paint(&mut app);
-        let has_expand = app.hits.markdown_links.iter().any(|(_, url)| url == expand);
+        let has_expand = app
+            .hits
+            .markdown_links
+            .iter()
+            .any(|(_, url, _)| url == expand);
         assert_eq!(has_expand, diagram, "{source}");
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -559,7 +563,10 @@ fn more_diagram_kinds_draw_as_diagrams() {
         paint(&mut app);
         let expand = crate::app::preview::markdown::laid::EXPAND;
         assert!(
-            app.hits.markdown_links.iter().any(|(_, url)| url == expand),
+            app.hits
+                .markdown_links
+                .iter()
+                .any(|(_, url, _)| url == expand),
             "{source}"
         );
         let over = crate::view::preview::markdown::tests::overflow(&app);

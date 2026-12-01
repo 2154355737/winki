@@ -93,7 +93,7 @@ fn draw_broken_links(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     let color = app.palette.error.alpha(0.7);
     // 检查链接需要可变借用 `app`，检查期间暂时移出本帧的链接。
     let links = std::mem::take(&mut app.hits.markdown_links);
-    for (rect, url) in &links {
+    for (rect, url, _) in &links {
         // 预览控件的地址以 `\u{1}` 开头，不检查。
         if url.starts_with('\u{1}') || app.check_markdown_link(url).is_none() {
             continue;
@@ -577,11 +577,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                     Item::Link { rect, url, text } => {
                         let r = at(rect).intersect(area);
                         if r.w > 0.0 && r.h > 0.0 {
-                            if let Some(text) = text {
-                                let index = app.hits.markdown_links.len();
-                                app.hits.markdown_link_text.insert(index, text.clone());
-                            }
-                            app.hits.markdown_links.push((r, url.to_string()));
+                            app.hits
+                                .markdown_links
+                                .push((r, url.to_string(), text.clone()));
                         }
                     }
                     Item::Check {
@@ -596,7 +594,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         if hit.w > 0.0 && hit.h > 0.0 {
                             let start = laid.ranges.get(i).map_or(0, |r| r.start);
                             let at = start.saturating_add(*source as usize);
-                            app.hits.markdown_links.push((hit, format!("{TASK}{at}")));
+                            app.hits
+                                .markdown_links
+                                .push((hit, format!("{TASK}{at}"), None));
                         }
                     }
                     Item::Path {
@@ -634,7 +634,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         if r.contains(mouse.0, mouse.1) && area.contains(mouse.0, mouse.1) {
                             let button = copy_button(r);
                             code_button(frame, p, button, area, icons::copy);
-                            app.hits.markdown_links.push((button, COPY.to_owned()));
+                            app.hits
+                                .markdown_links
+                                .push((button, COPY.to_owned(), None));
                             app.hits.markdown_copy = Some(text.clone());
                             // 图的复制按钮左侧另有全屏查看按钮。
                             if *diagram {
@@ -643,7 +645,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                     ..button
                                 };
                                 code_button(frame, p, expand, area, icons::expand);
-                                app.hits.markdown_links.push((expand, EXPAND.to_owned()));
+                                app.hits
+                                    .markdown_links
+                                    .push((expand, EXPAND.to_owned(), None));
                                 app.hits.markdown_expand = Some(text.clone());
                             }
                         }
