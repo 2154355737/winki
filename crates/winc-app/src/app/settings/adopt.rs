@@ -63,6 +63,7 @@ impl App {
         let stop_remote =
             old.remote_enabled != new.remote_enabled && new.remote_enabled != Some(true);
         let lsp_module = old.lsp_enabled != new.lsp_enabled;
+        let extension_languages = old.extension_languages != new.extension_languages;
         let terminal_position = old.terminal_right != new.terminal_right;
 
         if fonts || glyph_language {
@@ -83,6 +84,9 @@ impl App {
         }
         if sticky {
             self.caches.sticky_cache = None;
+        }
+        if extension_languages {
+            self.extension_languages_changed();
         }
         if wrap {
             self.word_wrap_changed();

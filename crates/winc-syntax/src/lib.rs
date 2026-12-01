@@ -18,7 +18,10 @@ use std::ops::ControlFlow;
 pub use winc_core::text::MAX_LINE_CHARS;
 use winc_core::text::{Lines, MAX_LINE_BYTES};
 
-pub use lang::{Language, by_id, detect, detect_with_first_line, find, languages};
+pub use lang::{
+    Language, by_id, detect, detect_with_first_line, find, languages, set_extension_languages,
+    unrecognized_extension,
+};
 pub use lexer::{LineState, Token, TokenKind, highlight_line, highlight_text};
 
 /// 编译后规则数据的格式，供 `xtask` 编译语言定义时使用。

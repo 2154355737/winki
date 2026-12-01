@@ -68,6 +68,7 @@ config-remote-folder-invalid = { $name }：键应写成「主机:/远端目录�
 config-remote-folder-duplicate = { $name }：与前面的一项是同一个远端目录，已忽略
 config-duplicate-language = { $name } 中「{ $language }」与另一项指向同一种语言，已使用「{ $language }」
 config-unknown-language = { $name } 中有无法识别的语言「{ $language }」，已忽略
+config-invalid-extension = { $name } 中的「{ $extension }」不是扩展名，已忽略
 config-empty = { $name } 为空，已忽略
 config-not-bool = { $name } 应为 true 或 false，已忽略
 config-not-number = { $name } 应为数字，已忽略

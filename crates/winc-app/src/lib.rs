@@ -129,6 +129,7 @@ pub fn run() {
     let (config, mut problems) = Config::load();
     set_locale(config.language.unwrap_or_default().resolve());
     problems.extend(keymap::install_from(&config));
+    app::install_extension_languages(&config);
     for problem in &problems {
         eprintln!("winc: {problem}");
     }
