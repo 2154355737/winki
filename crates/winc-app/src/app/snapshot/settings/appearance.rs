@@ -933,3 +933,64 @@ fn only_user_themes_have_a_menu_to_edit_their_file() {
     assert!(shows_file(&app, &file));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn vscode_theme_preview_cancel_save_copy_and_replace() {
+    let (mut app, root) = theme_app("vscode-import");
+    let path = root.join("source.jsonc");
+    let write_source = |background: &str| {
+        let text = r##"{"name":"Evening","type":"dark","colors":{"editor.background":"BACKGROUND","editor.foreground":"#eee","editor.selectionBackground":"#677990"},"tokenColors":[
+            {"scope":"comment","settings":{"foreground":"#86a68b"}},
+            {"scope":"keyword","settings":{"foreground":"#ec9aaf"}},
+            {"scope":"entity.name.function","settings":{"foreground":"#f1cb83"}},
+            {"scope":"string","settings":{"foreground":"#a5d6cf","fontStyle":"italic"}}
+        ]}"##;
+        std::fs::write(&path, text.replace("BACKGROUND", background)).unwrap();
+    };
+    write_source("#24334a");
+    app.open_settings();
+    app.settings.motion = None;
+    app.settings_show_page(SettingsPage::Appearance);
+    let original = app.palette.clone();
+    shoot_if_asked(&mut app, "vscode-theme-import-entry");
+    app.settings.theme_sources = vec![crate::theme::vscode::Source {
+        name: "Evening".to_owned(),
+        extension: "example.colors".to_owned(),
+        path: path.clone(),
+        dark: true,
+    }];
+    app.open_context_menu(MenuTarget::ImportTheme, (0.0, 0.0));
+    assert_eq!(app.menu_label(MenuCommand::ImportTheme(0)).title, "Evening");
+    app.run_menu_command(MenuCommand::ImportTheme(0));
+    assert!(app.settings.theme_preview.is_some());
+    assert_eq!(app.palette, original);
+    assert!(!root.join("themes").exists());
+    shoot_if_asked(&mut app, "vscode-theme-import-preview");
+    click_appearance(&mut app, SettingsPart::Action(Setting::CancelTheme));
+    assert_eq!(app.palette, original);
+    assert!(!root.join("themes").exists());
+
+    app.set_theme_choice(winc_config::ThemeChoice::Auto);
+    app.on_picked(Pick::ImportTheme, Some(path.clone()));
+    click_appearance(&mut app, SettingsPart::Action(Setting::SaveTheme));
+    assert_eq!(app.config.dark_theme.as_deref(), Some("vscode-evening"));
+    assert!(app.palette.dark, "确认后立即应用深色配色");
+    let file = root.join("themes/vscode-evening.json");
+    let first = std::fs::read_to_string(&file).unwrap();
+    write_source("#162436");
+    app.on_picked(Pick::ImportTheme, Some(path.clone()));
+    assert!(app.settings_layout().row(Setting::ReplaceTheme).is_some());
+    click_appearance(&mut app, SettingsPart::Action(Setting::SaveTheme));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
+    assert_eq!(app.config.dark_theme.as_deref(), Some("vscode-evening-2"));
+    app.on_picked(Pick::ImportTheme, Some(path.clone()));
+    click_appearance(&mut app, SettingsPart::Action(Setting::ReplaceTheme));
+    assert_eq!(app.config.dark_theme.as_deref(), Some("vscode-evening"));
+    assert_ne!(std::fs::read_to_string(&file).unwrap(), first);
+    std::fs::remove_file(path).unwrap();
+    let (loaded, warnings) = crate::theme::Themes::load(Some(&root.join("themes")));
+    assert!(warnings.is_empty());
+    let saved = &loaded.list(true)[loaded.index_of(true, "vscode-evening").unwrap()];
+    assert_eq!(*saved.palette, *app.palette);
+    std::fs::remove_dir_all(root).unwrap();
+}

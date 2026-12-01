@@ -58,6 +58,8 @@ pub enum Pick {
     ExportSettings,
     /// 「导入设置…」：只能选 JSON 文件。
     ImportSettings,
+    /// 导入 VS Code 的 JSON 或 JSONC 主题文件。
+    ImportTheme,
 }
 
 /// 无法打开的文件在编辑区中给出的操作。
@@ -1181,6 +1183,7 @@ impl App {
             | Pick::BackgroundImage
             | Pick::OpenProject
             | Pick::ImportSettings
+            | Pick::ImportTheme
             | Pick::Download(_) => (String::new(), None),
         };
 
@@ -1202,7 +1205,7 @@ impl App {
                     dir: None,
                     types: winc_config::PROJECT_EXTENSIONS,
                 },
-                Pick::ImportSettings => Panel::Open {
+                Pick::ImportTheme | Pick::ImportSettings => Panel::Open {
                     files: true,
                     dir: None,
                     types: SETTINGS_EXTENSIONS,
@@ -1257,13 +1260,18 @@ impl App {
                     };
                     (choose, t!("cmd-open-project"))
                 }
-                Pick::ImportSettings => {
+                Pick::ImportTheme | Pick::ImportSettings => {
+                    let title = if matches!(kind, Pick::ImportTheme) {
+                        t!("theme-import-file")
+                    } else {
+                        t!("cmd-import-settings")
+                    };
                     let choose = Choose::Open {
                         directory: false,
                         dir: None,
                         types: Some((t!("settings-files"), SETTINGS_EXTENSIONS)),
                     };
-                    (choose, t!("cmd-import-settings"))
+                    (choose, title)
                 }
                 Pick::KeyFile => {
                     let choose = Choose::Open {
@@ -1341,6 +1349,7 @@ impl App {
                 Pick::SaveAs(_) => t!("cmd-save-as"),
                 Pick::SaveProject => t!("cmd-save-project-as"),
                 Pick::ExportSettings => t!("cmd-export-settings"),
+                Pick::ImportTheme => t!("theme-import-file"),
                 Pick::ImportSettings => t!("cmd-import-settings"),
                 Pick::Download(_) => t!("menu-download"),
             };
@@ -1354,7 +1363,7 @@ impl App {
                 let name = t!("workspace-project-files");
                 dialog = dialog.add_filter(name, winc_config::PROJECT_EXTENSIONS);
             }
-            if matches!(kind, Pick::ImportSettings) {
+            if matches!(kind, Pick::ImportSettings | Pick::ImportTheme) {
                 dialog = dialog.add_filter(t!("settings-files"), SETTINGS_EXTENSIONS);
             }
             // 对话框有自己的消息循环，在后台线程上等待关闭，事件循环正常运行。
@@ -1375,6 +1384,7 @@ impl App {
                     | Pick::BackgroundImage
                     | Pick::KeyFile
                     | Pick::OpenProject
+                    | Pick::ImportTheme
                     | Pick::ImportSettings => dialog.pick_file(),
                     Pick::OpenFolder
                     | Pick::FolderOf(_)
@@ -1429,6 +1439,7 @@ impl App {
             | Pick::SaveProject
             | Pick::OpenProject
             | Pick::ExportSettings
+            | Pick::ImportTheme
             | Pick::ImportSettings => None,
         };
 
@@ -1445,6 +1456,7 @@ impl App {
             Pick::SaveProject => self.save_project_as(path),
             Pick::OpenProject => self.open_from_outside(&path),
             Pick::ExportSettings => self.export_settings(&path),
+            Pick::ImportTheme => self.preview_theme_import(&path, None),
             Pick::ImportSettings => self.import_settings(&path),
             Pick::SaveAs(id) => {
                 if self.save_picked(id, path)

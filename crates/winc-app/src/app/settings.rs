@@ -6,6 +6,7 @@
 mod adopt;
 mod card;
 mod formatters;
+mod import_theme;
 pub(super) mod shortcuts;
 mod stepper;
 mod switches;
@@ -31,6 +32,14 @@ use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView, theme_tile};
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
 pub struct SettingsState {
+    /// 上次打开导入菜单时找到的 VS Code 配色主题。
+    pub(crate) theme_sources: Vec<crate::theme::vscode::Source>,
+    /// 保存前只在外观页绘制这套配色。
+    pub(crate) theme_preview: Option<Box<crate::theme::vscode::Import>>,
+    /// 预览时允许替换的同名用户主题。
+    replace_theme: Option<PathBuf>,
+    /// 关闭设置或选择另一来源后丢弃前一次读取。
+    theme_read: Option<std::sync::mpsc::Receiver<import_theme::ReadResult>>,
     /// 浮层是否打开。
     ///
     /// 打开时覆盖整个窗口，键盘和鼠标都先交给浮层。
@@ -261,6 +270,10 @@ impl App {
             self.pointer.drag = Drag::None;
         }
         self.settings.open = false;
+        self.settings.theme_preview = None;
+        self.settings.replace_theme = None;
+        self.settings.theme_sources.clear();
+        self.settings.theme_read = None;
         self.settings.motion = self
             .clock(super::animation::DIALOG_OUT)
             .map(|clock| (false, clock));
@@ -1189,6 +1202,11 @@ impl App {
     /// 外观固定为另一种时切过去，选中后立刻生效；跟随系统时只换该外观的主题，当前不是那种外观时
     /// 在状态栏说明它何时生效。
     pub(super) fn set_named_theme(&mut self, dark: bool, index: usize) {
+        self.select_named_theme(dark, index, false);
+    }
+
+    /// 确认导入时立即应用；只有系统外观与所选主题不同才需要离开跟随系统模式。
+    fn select_named_theme(&mut self, dark: bool, index: usize, apply_now: bool) {
         let Some(entry) = self.themes.list(dark).get(index) else {
             return;
         };
@@ -1199,7 +1217,7 @@ impl App {
             self.config.light_theme = Some(id);
         }
         let choice = match self.theme_choice {
-            ThemeChoice::Auto => ThemeChoice::Auto,
+            ThemeChoice::Auto if !apply_now || self.palette.dark == dark => ThemeChoice::Auto,
             _ if dark => ThemeChoice::Dark,
             _ => ThemeChoice::Light,
         };

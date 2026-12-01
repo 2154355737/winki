@@ -8,6 +8,7 @@ mod kinds;
 mod list;
 mod palettes;
 mod veil;
+pub(crate) mod vscode;
 mod winc;
 
 pub use kinds::*;

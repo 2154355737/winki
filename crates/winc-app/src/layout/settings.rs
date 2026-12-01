@@ -24,6 +24,8 @@ pub use pages::*;
 pub struct Listed {
     /// 「格式化工具」一组列出的语言 id。
     pub format: Vec<&'static str>,
+    /// Some 表示有待导入的主题，值表示已有同名用户主题。
+    pub theme_import: Option<bool>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
     /// 「服务器」一组列出的语言 id：配置了命令的、内置服务器已安装的，以及在设置中加入的语言。
@@ -223,6 +225,16 @@ pub enum Setting {
     AddFixLanguage,
     /// 深色（`true`）或浅色主题列表下面的「新建主题」。
     NewTheme(bool),
+    /// 选择 VS Code 配色来源。
+    ImportTheme,
+    /// 待导入主题的代码示例。
+    ThemePreview,
+    /// 保存为新的主题（同名时另存）。
+    SaveTheme,
+    /// 替换预览中已有的同名主题。
+    ReplaceTheme,
+    /// 放弃预览。
+    CancelTheme,
     /// 新建终端时运行的 shell（`terminal.shell`）。
     TerminalShell,
     /// 终端面板的位置：编辑区下方或右侧。
@@ -496,7 +508,14 @@ impl Setting {
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
             S::Website | S::Repository | S::Community | S::License | S::KeySearch => return None,
-            S::Keymap | S::KeyMatches | S::NewTheme(_) => return None,
+            S::Keymap
+            | S::KeyMatches
+            | S::NewTheme(_)
+            | S::ImportTheme
+            | S::ThemePreview
+            | S::SaveTheme
+            | S::ReplaceTheme
+            | S::CancelTheme => return None,
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
         })
@@ -592,6 +611,11 @@ impl Setting {
             Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
                 t!("settings-add-language")
             }
+            Setting::ImportTheme => t!("theme-import"),
+            Setting::ThemePreview => t!("theme-import-preview"),
+            Setting::SaveTheme => t!("theme-import-save"),
+            Setting::ReplaceTheme => t!("theme-import-replace"),
+            Setting::CancelTheme => t!("common-cancel"),
             Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
@@ -913,9 +937,13 @@ impl Setting {
             Setting::AddLanguage
             | Setting::AddFixLanguage
             | Setting::AddLspLanguage
-            | Setting::NewTheme(_) => SettingControl::Action,
+            | Setting::NewTheme(_)
+            | Setting::ImportTheme
+            | Setting::SaveTheme
+            | Setting::ReplaceTheme
+            | Setting::CancelTheme => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
-            Setting::Version => SettingControl::Product,
+            Setting::Version | Setting::ThemePreview => SettingControl::Product,
             Setting::ReleaseNotes
             | Setting::Website
             | Setting::Repository
@@ -1442,6 +1470,7 @@ fn row_height(
         {
             SETTINGS_ROW_TALL
         }
+        SettingControl::Product if setting == Setting::ThemePreview => 104.0,
         SettingControl::Product => SETTINGS_PRODUCT_H,
         _ => match setting.description().filter(|_| described) {
             Some(text) => {
