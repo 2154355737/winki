@@ -141,6 +141,21 @@ fn terminal_clipboard_keys_follow_each_system() {
 }
 
 #[test]
+fn idea_double_shift_opens_quick_open_in_the_terminal() {
+    let (first, second) = parse_spec("shift shift").unwrap();
+    for os in ALL_OS {
+        let table = Preset::Idea.bindings(os);
+        for context in [Context::Editor, Context::Terminal] {
+            assert_eq!(
+                lookup(&table, second.unwrap(), Some(first), context),
+                Lookup::Run(vec![Action::QuickOpen]),
+                "{os:?} {context:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn filtered_bindings_do_not_reserve_a_chord_prefix() {
     let first = Stroke {
         key: KeyCode::Char('k'),

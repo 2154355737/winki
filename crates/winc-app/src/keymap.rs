@@ -353,7 +353,7 @@ pub enum Context {
     Other,
     /// 设置中「快捷键」页的搜索框。
     Keys,
-    /// 终端面板。除了带 ⌘ 的快捷键，按键都交给终端里的程序。
+    /// 终端面板。应用快捷键的处理规则见 [`lookup_allowed`]。
     Terminal,
     /// 编辑 Markdown：可编辑的预览，以及 `markdown.shortcuts` 开着时 Markdown 文件的源代码。
     /// 编辑区的绑定在这里同样生效，另有写作命令的绑定。
@@ -385,7 +385,7 @@ impl Context {
 /// 一条绑定的生效范围。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum When {
-    /// 所有区域；终端里只认带 ⌘ 且 [`Action::reaches_terminal`] 为真的命令。
+    /// 所有区域。终端中的应用快捷键还要经过 [`lookup_allowed`] 的判断。
     Global,
     /// 编辑区。
     Editor,
@@ -436,8 +436,6 @@ impl When {
         const CHANGES: u16 = Context::Changes.bit();
         const OTHER: u16 = Context::Other.bit() | CHANGES;
         match self {
-            // 终端里只认带 ⌘ 的全局快捷键，其余按键交给终端里的程序；
-            // 判断条件在 `lookup` 中。
             When::Global => EDITOR | FIND | REPLACE | PANEL | TREE | OTHER | TERMINAL,
             When::Editor => EDITOR,
             When::Markdown => MARKDOWN,
@@ -633,11 +631,12 @@ pub fn lookup_allowed(
     context: Context,
     allowed: impl Fn(&Binding) -> bool,
 ) -> Lookup {
-    // 焦点在终端时，全局快捷键中只有带 ⌘ 的（macOS）或带 Ctrl+Shift 的
-    // （其他系统）不交给终端程序，其余组合留给终端程序使用；
-    // 单按 Ctrl 的组合由终端程序处理。
-    let reaches = |mods: Mods| {
-        mods.has(Mods::META) || !cfg!(target_os = "macos") && mods.has(Mods::CTRL | Mods::SHIFT)
+    // 终端允许带 ⌘（macOS）、Ctrl+Shift（其他系统）的全局快捷键，以及连按两次同一个修饰键。
+    // 单按 Ctrl 的组合交给终端程序。
+    let reaches = |b: &Binding| {
+        b.first.key == KeyCode::Tap && b.second == Some(b.first)
+            || b.first.mods.has(Mods::META)
+            || !cfg!(target_os = "macos") && b.first.mods.has(Mods::CTRL | Mods::SHIFT)
     };
     // 终端自己用到的键（清屏、新建标签等）在终端里不再作为其他范围的快捷键：终端的绑定暂停时
     // （全屏程序运行中），按键交给程序。所查绑定的第一段都是 `key`。
@@ -648,9 +647,7 @@ pub fn lookup_allowed(
         b.when.covers(context)
             && (context != Context::Terminal
                 || b.when == When::Terminal
-                || !owned
-                    && (b.when != When::Global
-                        || reaches(b.first.mods) && b.action.reaches_terminal()))
+                || !owned && (b.when != When::Global || reaches(b) && b.action.reaches_terminal()))
             && allowed(b)
     };
     match pending {
