@@ -625,6 +625,12 @@ pub fn lookup(
     lookup_allowed(table, stroke, pending, context, |_| true)
 }
 
+/// 焦点在终端里时，带修饰键 `mods` 的全局快捷键是否不交给终端里的程序：macOS 上带 ⌘，其他系统
+/// 上带 Ctrl+Shift。其余组合（包括单按 Ctrl 的组合）由终端里的程序处理。
+fn kept_from_terminal(mods: Mods) -> bool {
+    mods.has(Mods::META) || !cfg!(target_os = "macos") && mods.has(Mods::CTRL | Mods::SHIFT)
+}
+
 /// 按上下文和当前输入状态查找按键；被 `allowed` 排除的绑定不占用组合键第一段。
 pub fn lookup_allowed(
     table: &[Binding],
@@ -633,12 +639,6 @@ pub fn lookup_allowed(
     context: Context,
     allowed: impl Fn(&Binding) -> bool,
 ) -> Lookup {
-    // 焦点在终端时，全局快捷键中只有带 ⌘ 的（macOS）或带 Ctrl+Shift 的
-    // （其他系统）不交给终端程序，其余组合留给终端程序使用；
-    // 单按 Ctrl 的组合由终端程序处理。
-    let reaches = |mods: Mods| {
-        mods.has(Mods::META) || !cfg!(target_os = "macos") && mods.has(Mods::CTRL | Mods::SHIFT)
-    };
     // 终端自己用到的键（清屏、新建标签等）在终端里不再作为其他范围的快捷键：终端的绑定暂停时
     // （全屏程序运行中），按键交给程序。所查绑定的第一段都是 `key`。
     let key = pending.unwrap_or(stroke);
@@ -648,9 +648,7 @@ pub fn lookup_allowed(
         b.when.covers(context)
             && (context != Context::Terminal
                 || b.when == When::Terminal
-                || !owned
-                    && (b.when != When::Global
-                        || reaches(b.first.mods) && b.action.reaches_terminal()))
+                || !owned && b.runs_in_terminal())
             && allowed(b)
     };
     match pending {
