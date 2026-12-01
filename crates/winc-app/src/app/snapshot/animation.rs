@@ -219,7 +219,8 @@ fn smooth_caret_movement_glides_between_positions() {
     // 光标在第 0 行行首；移到第 4 行的空行（字符偏移 5），两处之间隔着三行。
     let start = app.ime.cursor.expect("光标在第 0 行");
     app.select(5, 5);
-    paint(&mut app);
+    // 只画一帧：`paint` 画两帧，机器慢时两帧之间可能已过完整的时长，光标已经到了终点。
+    paint_once(&mut app);
     let target = app.ime.cursor.expect("光标在第 4 行");
     assert!(target.y > start.y + app.fonts.line_height * 3.0);
 
@@ -285,7 +286,13 @@ fn arrow_keys_animate_line_changes() {
 
     let start = app.ime.cursor.expect("光标在第一行");
     app.press_editor_key(winit::keyboard::NamedKey::ArrowDown);
-    paint(&mut app);
+    // 只画一帧并固定时钟，理由同上一个测试。
+    paint_once(&mut app);
+    app.motion
+        .caret_motion
+        .as_mut()
+        .unwrap()
+        .freeze(Duration::ZERO);
     let target = app.ime.cursor.expect("光标在第二行");
     assert!(target.y > start.y);
 
@@ -395,7 +402,13 @@ fn mouse_clicks_animate_the_caret() {
     let point = caret_point(&app, target);
     app.on_mouse_move(point.0, point.1);
     app.on_mouse_down(winit::event::MouseButton::Left);
-    paint(&mut app);
+    // 动画在这一帧开始：只画一帧并固定时钟，理由同第一个光标动画测试。
+    paint_once(&mut app);
+    app.motion
+        .caret_motion
+        .as_mut()
+        .unwrap()
+        .freeze(Duration::ZERO);
     app.on_mouse_up(winit::event::MouseButton::Left);
     paint(&mut app);
     assert!(app.animating(), "单击后应播放动画");
