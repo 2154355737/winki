@@ -634,7 +634,6 @@ impl App {
             self.auto_save_active();
         }
         self.editor.active = Some(index);
-        self.note_bracket_guides_off();
         self.load_active_in_background();
         self.make_room_for_editor();
         self.focus = Focus::Editor;

@@ -142,9 +142,6 @@ pub struct Config {
     pub bracket_pair_guides_horizontal: Option<BracketGuides>,
     /// 是否用更深的激活色高亮光标所在的括号对，默认为是。
     pub highlight_active_bracket_pair: Option<bool>,
-    /// 参与括号配对和引导线的括号对，如 `[["(", ")"], ["[", "]"]]`；未设置时使用
-    /// `()`、`[]`、`{}`。
-    pub colorized_bracket_pairs: Option<Vec<(char, char)>>,
     /// 差异单栏显示：新旧内容上下排列，默认为否（左右并排）。
     pub diff_inline: Option<bool>,
     /// 差异中较长的未更改内容折叠为一行，默认为是；关闭后差异打开时就是全部展开的。
@@ -829,16 +826,6 @@ impl Config {
     ///
     /// 下限 1；上限取自调参，比常见的行宽约定（80、100、120 列）大一个数量级，用于排除写错的值。
     pub const RULER_RANGE: std::ops::RangeInclusive<usize> = 1..=1000;
-
-    /// 返回参与括号配对和引导线的括号对。
-    ///
-    /// 没有配置 `editor.colorizedBracketPairs` 时返回 `()`、`[]`、`{}`。
-    pub fn bracket_pairs(&self) -> winc_syntax::BracketPairs {
-        match &self.colorized_bracket_pairs {
-            Some(pairs) => winc_syntax::BracketPairs::new(pairs.iter().copied()),
-            None => winc_syntax::BracketPairs::default(),
-        }
-    }
     /// 背景图片不透明度的合法范围（百分比）：0 时不显示图片，100 时图片完全遮住底色。
     ///
     /// 超出范围的值在读入时忽略并报告。

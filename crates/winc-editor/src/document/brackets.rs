@@ -1,4 +1,4 @@
-//! 文档的括号对解析缓存：按当前内容、语言、括号集合和 Tab 宽度更新，编辑时复用未改动的后缀。
+//! 文档的括号对解析缓存：按当前内容、语言和 Tab 宽度更新，编辑时复用未改动的后缀。
 //!
 //! 只在绘制括号对引导线时构建（[`Document::update_brackets`]）；关闭引导线后丢弃
 //! （[`Document::clear_brackets`]），不占用内存。更新提示来自改动日志：第一处可能改动的行由
@@ -10,14 +10,23 @@ use super::*;
 impl Document {
     /// 按当前内容更新括号对解析结果。
     ///
-    /// 只在需要绘制括号对引导线时调用：没有调用过时文档不保存解析结果。语言、括号集合或 Tab
-    /// 宽度变化时重新分析整个文档；否则只重新分析上次更新以来改动的部分，其余行沿用缓存。
-    pub fn update_brackets(&mut self, pairs: &winc_syntax::BracketPairs, tab_width: usize) {
+    /// 只在需要绘制括号对引导线时调用：没有调用过时文档不保存解析结果。语言或 Tab 宽度变化时
+    /// 重新分析整个文档；否则只重新分析上次更新以来改动的部分，其余行沿用缓存。
+    pub fn update_brackets(&mut self, tab_width: usize) {
         let language = self.highlighter.language();
-        let hint = self.brackets.as_ref().map_or((0, None), |cached| {
+        let (first_changed_line, reuse) = self.brackets.as_ref().map_or((0, None), |cached| {
             self.bracket_change_hint(cached.revision())
         });
-        self.rebuild_brackets(pairs, tab_width, language, Some(hint));
+        let context = winc_syntax::ParseContext {
+            language,
+            tab_width,
+            revision: self.revision,
+            first_changed_line,
+            reuse,
+        };
+        self.brackets
+            .get_or_insert_with(|| Box::new(winc_syntax::Brackets::new(language, tab_width)))
+            .update(&self.text, &context);
     }
 
     /// 丢弃括号对解析结果。关闭引导线后调用，使查看文档时不保留额外的数据。
@@ -28,33 +37,6 @@ impl Document {
     /// 返回括号对解析结果；没有构建过时为 `None`。
     pub fn brackets(&self) -> Option<&winc_syntax::Brackets> {
         self.brackets.as_deref()
-    }
-
-    /// 按当前内容重新解析括号对，`hint` 给出改动的起点和可复用的后缀。
-    fn rebuild_brackets(
-        &mut self,
-        pairs: &winc_syntax::BracketPairs,
-        tab_width: usize,
-        language: &'static winc_syntax::Language,
-        hint: Option<(usize, Option<usize>)>,
-    ) {
-        let (first_changed_line, reuse) = hint.unwrap_or((0, None));
-        let context = winc_syntax::ParseContext {
-            language,
-            pairs,
-            tab_width,
-            revision: self.revision,
-            first_changed_line,
-            reuse,
-        };
-        match &mut self.brackets {
-            Some(brackets) => brackets.update(&self.text, &context),
-            None => {
-                let mut brackets = winc_syntax::Brackets::new(language, pairs.clone(), tab_width);
-                brackets.update(&self.text, &context);
-                self.brackets = Some(Box::new(brackets));
-            }
-        }
     }
 
     /// 返回括号对缓存的更新提示：第一处可能改动的行，以及未改动后缀在新文档中的起始行。

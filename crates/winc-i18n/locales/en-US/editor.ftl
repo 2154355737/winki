@@ -49,6 +49,7 @@ editor-word-wrap-on-table = Column-aligned tables can’t be wrapped; turn off �
 editor-word-wrap-on = Word wrap on
 editor-word-wrap-off = Word wrap off
 editor-fold-large = The file is too large to fold
+editor-bracket-guides-large = The file is too large to show bracket pair guides
 editor-large-whole-file = The file is too large for this operation on the whole file
 
 ## Bookmarks, symbols, definitions, and usages.
@@ -325,8 +326,6 @@ editor-json-incomplete = Couldn’t { $action ->
         [compact] minify
        *[pretty] pretty-print
     } JSON: the content ends before the JSON is complete
-editor-bracket-guides-large = Bracket pair guides are off for this large file
-
 editor-json-too-deep = Couldn’t { $action ->
         [compact] minify
        *[pretty] pretty-print

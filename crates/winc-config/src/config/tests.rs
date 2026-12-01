@@ -424,7 +424,6 @@ fn round_trips_through_json() {
         bracket_pair_guides: Some(BracketGuides::Active),
         bracket_pair_guides_horizontal: Some(BracketGuides::All),
         highlight_active_bracket_pair: Some(false),
-        colorized_bracket_pairs: Some(vec![('(', ')'), ('[', ']')]),
         diff_inline: Some(true),
         diff_collapse_unchanged: Some(false),
         line_numbers: Some(false),
@@ -1068,30 +1067,4 @@ fn bracket_guides_read_their_values() {
     let (config, problems) = Config::parse(r#"{"editor":{"bracketPairGuides":"all"}}"#);
     assert_eq!(config.bracket_pair_guides, None);
     assert!(!problems.is_empty());
-}
-
-/// `editor.colorizedBracketPairs` 读数组，只保留由单字符组成的括号对。
-#[test]
-fn colorized_bracket_pairs_read_their_list() {
-    let text = r#"{"editor":{"colorizedBracketPairs":[["(",")"],["{{","}}"]]}}"#;
-    let (config, problems) = Config::parse(text);
-    assert_eq!(problems.len(), 1, "多字符的括号对报告问题并忽略");
-    assert_eq!(config.colorized_bracket_pairs, Some(vec![('(', ')')]));
-    assert_eq!(Config::parse(&config.to_json()).0, config);
-}
-
-/// 没有配置括号对时为约定俗成的三种；配置的是全局列表。
-#[test]
-fn bracket_pairs_fall_back_to_the_language_defaults() {
-    assert_eq!(
-        Config::default().bracket_pairs(),
-        winc_syntax::BracketPairs::default()
-    );
-    let text = r#"{"editor":{"colorizedBracketPairs":[["<",">"]]}}"#;
-    let (config, _) = Config::parse(text);
-    let expected = [winc_syntax::BracketPair {
-        open: '<',
-        close: '>',
-    }];
-    assert_eq!(config.bracket_pairs().pairs(), expected);
 }

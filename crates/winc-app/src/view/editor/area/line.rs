@@ -305,8 +305,7 @@ impl Screen<'_> {
 
     /// 绘制缩进参考线和括号对引导线。
     ///
-    /// 同一列上两者都要画时只画括号对引导线；本行有括号对引导线时不把光标所在的缩进层加深。
-    /// 空行的缩进参考线沿用上一行的缩进 `guide_indent`。
+    /// 同一列上两者都要画时只画括号对引导线。空行的缩进参考线沿用上一行的缩进 `guide_indent`。
     fn draw_guides(
         &self,
         frame: &mut Frame<'_>,
@@ -336,12 +335,10 @@ impl Screen<'_> {
             };
             let height = self.lh * spanned as f32;
             let guide = Rect::new(x, row.y, 1.0, height);
-            let active = vertical.is_empty()
-                && horizontal.is_empty()
-                && self
-                    .active_guide
-                    .as_ref()
-                    .is_some_and(|(at, lines)| *at == level && lines.contains(&row.line));
+            let active = self
+                .active_guide
+                .as_ref()
+                .is_some_and(|(at, lines)| *at == level && lines.contains(&row.line));
             let p = &*self.app.palette;
             let color = if active {
                 p.indent_guide_active
@@ -519,7 +516,8 @@ impl Screen<'_> {
 
     /// 返回括号对引导线的颜色：按嵌套层级在 6 种语法色中循环取用。
     ///
-    /// 引导线只借用主题已有的语法色，不再单独定义一套颜色；激活对用更高的不透明度。
+    /// 引导线借用主题已有的语法色，不单独定义颜色。不透明度取自调参：普通色低于文字、高于缩进
+    /// 参考线（`indent_guide`），激活色接近文字。
     fn bracket_guide_color(&self, level: u32, active: bool) -> Color {
         let p = &*self.app.palette;
         let base = match level as usize % 6 {

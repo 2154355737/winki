@@ -333,18 +333,6 @@ const EDITOR: &[Field] = &[
         },
     },
     bool_field!("highlightActiveBracketPair", highlight_active_bracket_pair),
-    Field {
-        key: "colorizedBracketPairs",
-        read: |config, value, name, problems| {
-            config.colorized_bracket_pairs = read_bracket_pair_list(value, name, problems);
-        },
-        write: |config| {
-            config
-                .colorized_bracket_pairs
-                .as_deref()
-                .map(bracket_pairs_json)
-        },
-    },
     bool_field!("smoothScrolling", smooth_scrolling),
     Field {
         key: "smoothCaretMovement",
@@ -1393,52 +1381,4 @@ fn bracket_guides_json(guides: BracketGuides) -> Json {
         BracketGuides::Active => Json::String("active".to_owned()),
         BracketGuides::All => Json::Bool(true),
     }
-}
-
-/// 读取一组括号对：每一项是两个单字符字符串组成的数组。
-fn read_bracket_pair_list(
-    value: &Json,
-    name: &str,
-    problems: &mut Vec<String>,
-) -> Option<Vec<(char, char)>> {
-    let Some(items) = value.as_array() else {
-        problems.push(t!("config-not-array", name = name));
-        return None;
-    };
-    let mut pairs = Vec::with_capacity(items.len());
-    for item in items {
-        let pair = item
-            .as_array()
-            .filter(|pair| pair.len() == 2)
-            .and_then(|pair| Some((single_char(&pair[0])?, single_char(&pair[1])?)));
-        match pair {
-            Some(pair) => pairs.push(pair),
-            None => problems.push(t!("config-bracket-pair-invalid", name = name)),
-        }
-    }
-    Some(pairs)
-}
-
-/// 返回字符串设置中的单个字符；不是恰好一个字符时返回 `None`。
-fn single_char(value: &Json) -> Option<char> {
-    let mut chars = value.as_str()?.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => Some(c),
-        _ => None,
-    }
-}
-
-/// 把括号对写回配置。
-fn bracket_pairs_json(pairs: &[(char, char)]) -> Json {
-    Json::Array(
-        pairs
-            .iter()
-            .map(|&(open, close)| {
-                Json::Array(vec![
-                    Json::String(open.to_string()),
-                    Json::String(close.to_string()),
-                ])
-            })
-            .collect(),
-    )
 }

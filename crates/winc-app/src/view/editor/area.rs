@@ -65,13 +65,12 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     let origin_x = layout.text.x + pad - doc.scroll_x;
     let span = (origin_x, layout.text.right(), app.metrics.cell);
     let read_cap = line_read_cap(doc, columns.is_some(), span, (layout.text.x, tab_width));
-    // 括号对解析只在需要绘制引导线时构建；超过大文件阈值时不解析，引导线也随之关闭。
+    // 括号对解析只在需要绘制引导线时构建；大文件不解析，也不绘制引导线。
     let vertical_guides = app.config.bracket_pair_guides.unwrap_or_default();
     if vertical_guides == BracketGuides::Off || doc.is_large() {
         doc.clear_brackets();
     } else {
-        let pairs = app.config.bracket_pairs();
-        doc.update_brackets(&pairs, tab_width);
+        doc.update_brackets(tab_width);
     }
     let mut pending = false;
     let states: Vec<Option<LineState>> = segments
@@ -173,26 +172,22 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             Indent::Spaces(n) => n,
         };
         let visible = segments.first().map_or(0, |r| r.start)..segments.last().map_or(0, |r| r.end);
-        // 每个光标所在的（或包含光标的）最内层多行括号对都用激活色绘制。
-        let active_pairs: Vec<u32> = if vertical_guides == BracketGuides::Off {
-            Vec::new()
-        } else {
-            let mut active = Vec::new();
-            if let Some(brackets) = doc.brackets() {
-                let mut add = |line, col| {
-                    if let Some(open) = brackets.innermost_pair_at(line, col)
-                        && !active.contains(&open)
-                    {
-                        active.push(open);
-                    }
-                };
-                add(caret_line, caret_col);
-                for &(line, col) in &extra_carets {
-                    add(line, col);
+        // 包含各个光标的最内层括号对（含同一行内的括号对）都是激活对。
+        let mut active_pairs: Vec<u32> = Vec::new();
+        // 光标在多行括号对内时由该括号对的引导线标出所在的代码块，缩进参考线不再加深。
+        let mut block_marked = false;
+        if let Some(brackets) = doc.brackets() {
+            let carets =
+                std::iter::once((caret_line, caret_col)).chain(extra_carets.iter().copied());
+            for (line, col) in carets {
+                if let Some(open) = brackets.innermost_pair_at(line, col)
+                    && !active_pairs.contains(&open)
+                {
+                    active_pairs.push(open);
+                    block_marked |= brackets.guide(open).is_some_and(|guide| !guide.single_line);
                 }
             }
-            active
-        };
+        }
         let renamed = (!show_matches).then(|| app.lsp_rename_marks(doc)).flatten();
         let screen = Screen {
             app,
@@ -214,7 +209,9 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             tab_width,
             // 缩进参考线使用该文件自身的缩进宽度，与按 Tab 键插入的缩进一致。
             indent_unit,
-            active_guide: line::active_guide(text, caret_line, &visible, tab_width, indent_unit),
+            active_guide: (!block_marked)
+                .then(|| line::active_guide(text, caret_line, &visible, tab_width, indent_unit))
+                .flatten(),
             columns: columns.as_deref(),
             language: doc.highlighter.language(),
             focused: app.focus == Focus::Editor,
@@ -392,7 +389,7 @@ struct Screen<'a> {
     occurrences: Option<Occurrences>,
     /// 光标旁的括号和与之配对的括号（字符偏移）。
     brace: Option<(usize, usize)>,
-    /// 光标所在的括号对（多行括号对的开括号下标），用激活色绘制；可能有多个（多光标）。
+    /// 包含各个光标的最内层括号对（开括号在解析结果中的下标），用激活色绘制。
     active_pairs: &'a [u32],
     /// 绘制折叠箭头的行（鼠标在行号栏上时）。
     foldable: &'a [usize],

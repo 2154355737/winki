@@ -4,7 +4,7 @@
 //! 按括号序列整体重建，代价与括号数成正比。文档中的一处连续改动只需重新分析改动所在的行到
 //! 未改动的后缀之间的各行，其余行沿用缓存。
 //!
-//! 参与配对的括号来自 [`BracketPairs`]。位于注释、字符串和转义序列中的括号由逐行词法分析的
+//! 参与配对的是 `()`、`[]`、`{}`。位于注释、字符串和转义序列中的括号由逐行词法分析的
 //! token 判断，与语法着色使用同一套规则。
 
 use std::ops::Range;
@@ -16,85 +16,23 @@ use crate::{Language, LineState, MAX_LINE_CHARS, Token, TokenKind};
 /// `brackets`、`stack` 等表中表示「没有」的下标。
 const NONE: u32 = u32::MAX;
 
-/// 括号类型最多能有多少种：类型序号用一个字节保存。
-const MAX_TYPES: usize = u8::MAX as usize;
+/// 参与配对的括号：（开括号，闭括号），类型序号为在表中的下标。
+const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
 
-/// 一对参与配对的括号字符。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BracketPair {
-    /// 开括号字符。
-    pub open: char,
-    /// 闭括号字符。
-    pub close: char,
-}
-
-/// 参与配对和引导线的括号集合。
-///
-/// 按给定顺序排列，配对类型用在该顺序中的下标表示。一个字符只能属于一项：与前面某项的开括号
-/// 或闭括号重复的项被忽略。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BracketPairs {
-    pairs: Vec<BracketPair>,
-}
-
-impl Default for BracketPairs {
-    fn default() -> Self {
-        Self::new([('(', ')'), ('[', ']'), ('{', '}')])
-    }
-}
-
-impl BracketPairs {
-    /// 用括号对 `pairs` 创建集合，忽略与前面某项重复的项。
-    pub fn new(pairs: impl IntoIterator<Item = (char, char)>) -> Self {
-        let mut out: Vec<BracketPair> = Vec::new();
-        for (open, close) in pairs {
-            if out.len() == MAX_TYPES {
-                break;
-            }
-            let duplicate = out.iter().any(|pair| {
-                pair.open == open || pair.close == close || pair.open == close || pair.close == open
-            });
-            if !duplicate {
-                out.push(BracketPair { open, close });
-            }
-        }
-        Self { pairs: out }
-    }
-
-    /// 返回集合中的括号对。
-    pub fn pairs(&self) -> &[BracketPair] {
-        &self.pairs
-    }
-
-    /// 是否没有任何括号对。
-    pub fn is_empty(&self) -> bool {
-        self.pairs.is_empty()
-    }
-
-    /// 返回字符 `c` 的括号类型：类型序号和是否为开括号。
-    fn kind(&self, c: char) -> Option<BracketKind> {
-        for (ty, pair) in self.pairs.iter().enumerate() {
-            if pair.open == c {
-                return Some(BracketKind {
-                    ty: ty as u8,
-                    open: true,
-                });
-            }
-            if pair.close == c {
-                return Some(BracketKind {
-                    ty: ty as u8,
-                    open: false,
-                });
-            }
-        }
-        None
-    }
+/// 返回字符 `c` 的括号类型；不是 [`PAIRS`] 中的括号时为 `None`。
+fn bracket_kind(c: char) -> Option<BracketKind> {
+    PAIRS.iter().enumerate().find_map(|(ty, &(open, close))| {
+        (c == open || c == close).then_some(BracketKind {
+            ty: ty as u8,
+            open: c == open,
+        })
+    })
 }
 
 /// 一个字符的括号类型。
 #[derive(Debug, Clone, Copy)]
 struct BracketKind {
-    /// 在 [`BracketPairs::pairs`] 中的下标。
+    /// 在 [`PAIRS`] 中的下标。
     ty: u8,
     /// 是否开括号。
     open: bool,
@@ -168,7 +106,7 @@ struct Bracket {
     col: u32,
     /// 字符所在的显示列。
     cells: u32,
-    /// 括号类型序号，见 [`BracketPairs`]。
+    /// 括号类型序号，见 [`PAIRS`]。
     ty: u8,
     open: bool,
     /// 所在的嵌套深度（从 0 起）。
@@ -186,7 +124,8 @@ struct Bracket {
 struct OpenBracket {
     /// `Brackets::brackets` 中的下标。
     index: u32,
-    /// 括号内各行的最小缩进；还没有内容行时为 [`NONE`]。
+    /// 该括号位于栈顶时各行的缩进与已出栈的更内层括号的最小缩进，两者中的最小值；还没有
+    /// 内容行时为 [`NONE`]。出栈时并入下一层，因此栈顶以下的各项不随每行更新。
     min_indent: u32,
 }
 
@@ -215,11 +154,9 @@ struct LineRecord {
 
 /// 更新解析结果所需的参数。
 #[derive(Debug, Clone, Copy)]
-pub struct ParseContext<'a> {
+pub struct ParseContext {
     /// 词法分析使用的语言。
     pub language: &'static Language,
-    /// 参与配对的括号。
-    pub pairs: &'a BracketPairs,
     /// Tab 的显示宽度（显示列）。
     pub tab_width: usize,
     /// 文档版本。
@@ -237,8 +174,6 @@ pub struct ParseContext<'a> {
 pub struct Brackets {
     /// 词法分析使用的语言。
     language: &'static Language,
-    /// 参与配对的括号。
-    pairs: BracketPairs,
     /// Tab 的显示宽度（显示列）。
     tab_width: usize,
     /// 上次更新时的文档版本。
@@ -258,16 +193,14 @@ pub struct Brackets {
     /// 组装配对关系时使用的开括号栈，保留容量。
     stack: Vec<OpenBracket>,
     /// 栈中每种括号类型各有几个开括号：没有时不必扫描整个栈。
-    open_counts: Vec<u32>,
+    open_counts: [u32; PAIRS.len()],
 }
 
 impl Brackets {
     /// 创建空的解析结果。
-    pub fn new(language: &'static Language, pairs: BracketPairs, tab_width: usize) -> Self {
-        let pairs_len = pairs.pairs().len();
+    pub fn new(language: &'static Language, tab_width: usize) -> Self {
         Self {
             language,
-            pairs,
             tab_width,
             revision: 0,
             parsed: false,
@@ -277,7 +210,7 @@ impl Brackets {
             line_open: Vec::new(),
             line_first: Vec::new(),
             stack: Vec::new(),
-            open_counts: vec![0; pairs_len],
+            open_counts: [0; PAIRS.len()],
         }
     }
 
@@ -287,30 +220,28 @@ impl Brackets {
     }
 
     /// 解析参数是否与给定的相同。
-    fn matches(&self, language: &Language, pairs: &BracketPairs, tab_width: usize) -> bool {
-        self.language.id == language.id && self.pairs == *pairs && self.tab_width == tab_width
+    fn matches(&self, language: &Language, tab_width: usize) -> bool {
+        self.language.id == language.id && self.tab_width == tab_width
     }
 
     /// 按文档当前内容更新解析结果。
     ///
-    /// 语言、括号集合或 Tab 宽度变化时丢弃全部缓存。版本和参数都没变时不做任何事。
-    pub fn update(&mut self, text: &impl Lines, context: &ParseContext<'_>) {
+    /// 语言或 Tab 宽度变化时丢弃全部缓存。版本和参数都没变时不做任何事。
+    pub fn update(&mut self, text: &impl Lines, context: &ParseContext) {
         let ParseContext {
             language,
-            pairs,
             tab_width,
             revision,
             first_changed_line,
             reuse,
         } = *context;
-        if self.parsed && self.revision == revision && self.matches(language, pairs, tab_width) {
+        if self.parsed && self.revision == revision && self.matches(language, tab_width) {
             self.analyzed = 0;
             return;
         }
-        let params_changed = !self.matches(language, pairs, tab_width);
+        let params_changed = !self.matches(language, tab_width);
         if params_changed {
             self.language = language;
-            self.pairs = pairs.clone();
             self.tab_width = tab_width;
             self.lines.clear();
         }
@@ -418,8 +349,7 @@ impl Brackets {
 
     /// 返回包含位置 `line` 行 `col` 列（光标位于该字符之前）的最内层括号对的开括号。
     ///
-    /// 同一行内闭合的括号对也算：光标在 `foo(a|)` 中时取圆括号，而不是外层跨行的括号对
-    /// （与 VS Code 1.63 起的行为一致）。
+    /// 同一行内闭合的括号对也算：光标在 `foo(a|)` 中时取圆括号，而不是外层跨行的括号对。
     pub fn innermost_pair_at(&self, line: usize, col: usize) -> Option<u32> {
         let mut best: Option<u32> = None;
         for open in self.opening_on(line) {
@@ -494,12 +424,8 @@ impl Brackets {
                 col: partner.col as usize,
             }
         });
-        let ch = self
-            .pairs
-            .pairs()
-            .get(bracket.ty as usize)
-            .map(|pair| if bracket.open { pair.open } else { pair.close })
-            .unwrap_or(' ');
+        let (open, close) = PAIRS[bracket.ty as usize];
+        let ch = if bracket.open { open } else { close };
         ParsedBracket {
             position: BracketPosition {
                 line: bracket.line as usize,
@@ -526,23 +452,23 @@ impl Brackets {
 
     /// 按行记录重建全部括号的配对关系、层级、引导线列和每行行首的栈顶。
     ///
-    /// 组装时顺带维护每个开括号内各行的最小缩进：每行行首的缩进计入所有跨过该行的开括号。
-    /// 配对时用它的最小缩进、开括号列和闭括号列取最小值，就是竖线所在的列。
+    /// 组装时顺带维护每个开括号内各行的最小缩进：每行行首的缩进只计入栈顶，括号出栈时并入
+    /// 下一层，代价与行数和括号数之和成正比，不随未闭合括号的数量增长。配对时取最小缩进、
+    /// 开括号列和闭括号列中的最小值，即竖线所在的列。
     fn assemble(&mut self) {
         let lines = self.lines.len();
         self.brackets.clear();
         self.stack.clear();
-        self.open_counts.clear();
-        self.open_counts.resize(self.pairs.pairs().len(), 0);
+        self.open_counts = [0; PAIRS.len()];
         self.line_open.clear();
         self.line_open.resize(lines, NONE);
         self.line_first.clear();
         self.line_first.reserve(lines + 1);
         for line in 0..lines {
-            if let Some(indent) = self.lines[line].indent {
-                for open in &mut self.stack {
-                    open.min_indent = open.min_indent.min(indent);
-                }
+            if let Some(indent) = self.lines[line].indent
+                && let Some(top) = self.stack.last_mut()
+            {
+                top.min_indent = top.min_indent.min(indent);
             }
             self.line_open[line] = self.stack.last().map_or(NONE, |open| open.index);
             self.line_first.push(self.brackets.len() as u32);
@@ -582,12 +508,17 @@ impl Brackets {
                 match matched {
                     Some(position) => {
                         let open = self.stack[position].index;
-                        let indent = self.stack[position].min_indent;
+                        // 一并出栈的未闭合括号位于该括号对之内，它们的内容也计入最小缩进。
+                        let mut indent = NONE;
                         for popped in &self.stack[position..] {
                             let ty = self.brackets[popped.index as usize].ty as usize;
                             self.open_counts[ty] -= 1;
+                            indent = indent.min(popped.min_indent);
                         }
                         self.stack.truncate(position);
+                        if let Some(outer) = self.stack.last_mut() {
+                            outer.min_indent = outer.min_indent.min(indent);
+                        }
                         self.brackets[open as usize].partner = index;
                         self.brackets[open as usize].guide = self.brackets[open as usize]
                             .cells
@@ -677,11 +608,11 @@ impl Iterator for OpeningOn<'_> {
 fn scan_lines(
     lines: &mut Vec<LineRecord>,
     text: &impl Lines,
-    context: &ParseContext<'_>,
+    context: &ParseContext,
     range: Range<usize>,
     start: LineState,
 ) -> LineState {
-    let mut scanner = Scanner::new(context.language, context.pairs, context.tab_width);
+    let mut scanner = Scanner::new(context.language, context.tab_width);
     let mut state = start;
     for line in range {
         let record = scanner.analyze(text, line, state);
@@ -692,9 +623,8 @@ fn scan_lines(
 }
 
 /// 逐行分析的缓冲区，跨行复用。
-struct Scanner<'a> {
+struct Scanner {
     language: &'static Language,
-    pairs: &'a BracketPairs,
     tab_width: usize,
     /// 当前行的文字。
     buffer: String,
@@ -702,11 +632,10 @@ struct Scanner<'a> {
     tokens: Vec<Token>,
 }
 
-impl<'a> Scanner<'a> {
-    fn new(language: &'static Language, pairs: &'a BracketPairs, tab_width: usize) -> Self {
+impl Scanner {
+    fn new(language: &'static Language, tab_width: usize) -> Self {
         Self {
             language,
-            pairs,
             tab_width,
             buffer: String::new(),
             tokens: Vec::new(),
@@ -737,17 +666,15 @@ impl<'a> Scanner<'a> {
             };
         }
         let content = self.buffer.as_str();
-        // 没有括号的行只需要推算词法状态，不必生成 token。纯文本没有注释和字符串，所有括号都
-        // 参与配对，同样不需要 token。
-        let has_brackets =
-            !self.pairs.is_empty() && content.chars().any(|c| self.pairs.kind(c).is_some());
+        // 没有括号的行只推算词法状态，不生成 token。
+        let has_brackets = content.chars().any(|c| bracket_kind(c).is_some());
         let end = if self.language.compiled.is_some() && !has_brackets {
             crate::lexer::scan_line(self.language, content, start)
         } else {
             crate::highlight_text(self.language, content, start, &mut self.tokens)
         };
         let brackets: Box<[RawBracket]> = if has_brackets {
-            detect(content, &self.tokens, self.pairs, self.tab_width)
+            detect(content, &self.tokens, self.tab_width)
         } else {
             Box::new([])
         };
@@ -774,12 +701,7 @@ fn indent_of(line: &str, tab_width: usize) -> Option<u32> {
 }
 
 /// 检出 `line` 中不在注释、字符串和转义序列中的括号。
-fn detect(
-    line: &str,
-    tokens: &[Token],
-    pairs: &BracketPairs,
-    tab_width: usize,
-) -> Box<[RawBracket]> {
+fn detect(line: &str, tokens: &[Token], tab_width: usize) -> Box<[RawBracket]> {
     let mut out = Vec::new();
     let mut token = 0;
     let mut cells = 0usize;
@@ -791,7 +713,7 @@ fn detect(
         let quoted = tokens
             .get(token)
             .is_some_and(|token| token.start <= col && is_quoted(token.kind));
-        if !quoted && let Some(kind) = pairs.kind(c) {
+        if !quoted && let Some(kind) = bracket_kind(c) {
             out.push(RawBracket {
                 col: col as u32,
                 cells: cells as u32,

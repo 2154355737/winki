@@ -1407,7 +1407,6 @@ impl App {
         setting: Setting,
         choice: winc_config::BracketGuides,
     ) {
-        self.vim_forget_option(setting);
         match setting {
             Setting::BracketGuides => self.config.bracket_pair_guides = Some(choice),
             Setting::BracketGuidesHorizontal => {
@@ -1415,7 +1414,12 @@ impl App {
             }
             _ => return,
         }
-        self.note_bracket_guides_off();
+        // 大文件不解析括号对：在此文档中打开引导线时说明原因。
+        if self.bracket_pair_guides() != winc_config::BracketGuides::Off
+            && self.editor.active().is_some_and(|doc| doc.is_large())
+        {
+            self.flash(t!("editor-bracket-guides-large"));
+        }
         self.save_config();
         self.request_redraw();
     }

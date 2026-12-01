@@ -4,31 +4,24 @@ use ropey::Rope;
 
 use super::*;
 
-/// 按语言 `id` 和括号对 `pairs` 解析文本 `text`。
-fn parse_with(text: &str, id: &str, pairs: BracketPairs) -> Brackets {
+/// 按语言 `id` 解析文本 `text`。
+fn parse(text: &str, id: &str) -> Brackets {
     let language = crate::by_id(id).expect("语言存在");
     let rope = Rope::from_str(text);
-    let mut brackets = Brackets::new(language, pairs.clone(), 4);
-    brackets.update(&rope, &context(language, &pairs, 1, 0, None));
+    let mut brackets = Brackets::new(language, 4);
+    brackets.update(&rope, &context(language, 1, 0, None));
     brackets
 }
 
-/// 用默认括号对解析。
-fn parse(text: &str, id: &str) -> Brackets {
-    parse_with(text, id, BracketPairs::default())
-}
-
 /// 测试用的解析参数。
-fn context<'a>(
+fn context(
     language: &'static Language,
-    pairs: &'a BracketPairs,
     revision: u64,
     first_changed_line: usize,
     reuse: Option<usize>,
-) -> ParseContext<'a> {
+) -> ParseContext {
     ParseContext {
         language,
-        pairs,
         tab_width: 4,
         revision,
         first_changed_line,
@@ -69,14 +62,14 @@ fn guides(brackets: &Brackets, lines: std::ops::Range<usize>) -> Vec<Guide> {
 fn unmatched_brackets_recover_without_stealing_later_pairs() {
     // 文档中的三个例子：未开启的闭括号、外层期望集合、未闭合的开括号。
     assert_eq!(
-        summary(&parse_with("(\n}\n)\n", "text", BracketPairs::default())),
+        summary(&parse("(\n}\n)\n", "text")),
         vec![
             (0, 0, '(', 0, Some((2, 0))),
             (1, 0, '}', 1, None),
             (2, 0, ')', 0, Some((0, 0))),
         ]
     );
-    let brackets = parse_with("{\n(\n}\n)\n", "text", BracketPairs::default());
+    let brackets = parse("{\n(\n}\n)\n", "text");
     assert_eq!(
         summary(&brackets),
         vec![
@@ -87,11 +80,7 @@ fn unmatched_brackets_recover_without_stealing_later_pairs() {
         ]
     );
     assert_eq!(
-        summary(&parse_with(
-            "{\n    (\n}\n{}\n",
-            "text",
-            BracketPairs::default()
-        )),
+        summary(&parse("{\n    (\n}\n{}\n", "text")),
         vec![
             (0, 0, '{', 0, Some((2, 0))),
             (1, 4, '(', 1, None),
@@ -101,7 +90,7 @@ fn unmatched_brackets_recover_without_stealing_later_pairs() {
         ]
     );
     // 未闭合和未开启的标记。
-    let parsed = parse_with("({\n])", "text", BracketPairs::default()).parsed();
+    let parsed = parse("({\n])", "text").parsed();
     assert!(parsed[1].open && parsed[1].pair.is_none(), "未闭合");
     assert!(!parsed[2].open && parsed[2].pair.is_none(), "未开启");
 }
@@ -242,18 +231,24 @@ fn the_innermost_pair_around_the_cursor_is_active() {
 }
 
 #[test]
-fn only_the_configured_pairs_take_part() {
-    let brackets = parse_with("a < b > c { d }\n", "text", BracketPairs::new([('{', '}')]));
+fn angle_brackets_do_not_pair() {
     assert_eq!(
-        summary(&brackets),
+        summary(&parse("a < b > c { d }\n", "text")),
         vec![
             (0, 10, '{', 0, Some((0, 14))),
             (0, 14, '}', 0, Some((0, 10))),
         ]
     );
-    // 与前面共用的括号字符的项被忽略。
-    let pairs = BracketPairs::new([('(', ')'), ('(', ']'), ('[', ']')]);
-    assert_eq!(pairs.pairs().len(), 2);
+}
+
+/// 闭括号使其内未闭合的括号一并出栈时，这些括号内各行的缩进同样决定竖线所在的列。
+#[test]
+fn unclosed_brackets_inside_a_pair_count_toward_its_guide() {
+    let brackets = parse("    {\n  (\n x\n    }\n", "text");
+    let guides = brackets.pairs_in(0..4);
+    assert_eq!(guides.len(), 1);
+    assert_eq!((guides[0].open.line, guides[0].close.line), (0, 3));
+    assert_eq!(guides[0].cells, 1, "第 2 行的缩进为 1 列");
 }
 
 #[test]
@@ -272,22 +267,21 @@ fn nesting_levels_keep_counting_past_six() {
 #[test]
 fn an_edit_reuses_the_unchanged_suffix() {
     let language = crate::find("rust").unwrap();
-    let pairs = BracketPairs::default();
     let before = "fn a() {\n    x();\n}\nfn b() {\n    y();\n}\n";
     let after = "fn a() {\n    x();\n    z;\n}\nfn b() {\n    y();\n}\n";
     let old = Rope::from_str(before);
-    let mut brackets = Brackets::new(language, pairs.clone(), 4);
-    brackets.update(&old, &context(language, &pairs, 1, 0, None));
+    let mut brackets = Brackets::new(language, 4);
+    brackets.update(&old, &context(language, 1, 0, None));
     let new = Rope::from_str(after);
-    brackets.update(&new, &context(language, &pairs, 2, 2, Some(3)));
+    brackets.update(&new, &context(language, 2, 2, Some(3)));
     assert_eq!(summary(&brackets), summary(&parse(after, "rust")));
 
     // 在开头插入一个开括号：只重新分析插入的行，后面各行的层级整体加一。
     let old = Rope::from_str("a\nb\n");
-    let mut brackets = Brackets::new(language, pairs.clone(), 4);
-    brackets.update(&old, &context(language, &pairs, 1, 0, None));
+    let mut brackets = Brackets::new(language, 4);
+    brackets.update(&old, &context(language, 1, 0, None));
     let new = Rope::from_str("{\na\nb\n");
-    brackets.update(&new, &context(language, &pairs, 2, 0, Some(1)));
+    brackets.update(&new, &context(language, 2, 0, Some(1)));
     assert_eq!(brackets.analyzed, 1);
     assert_eq!(summary(&brackets), vec![(0, 0, '{', 0, None)]);
 }
@@ -295,12 +289,11 @@ fn an_edit_reuses_the_unchanged_suffix() {
 #[test]
 fn the_same_revision_changes_nothing() {
     let language = crate::find("rust").unwrap();
-    let pairs = BracketPairs::default();
     let text = Rope::from_str("{\n}\n");
-    let mut brackets = Brackets::new(language, pairs.clone(), 4);
-    brackets.update(&text, &context(language, &pairs, 7, 0, None));
+    let mut brackets = Brackets::new(language, 4);
+    brackets.update(&text, &context(language, 7, 0, None));
     let before = summary(&brackets);
-    brackets.update(&text, &context(language, &pairs, 7, 0, None));
+    brackets.update(&text, &context(language, 7, 0, None));
     assert_eq!(summary(&brackets), before);
 }
 
@@ -308,19 +301,18 @@ fn the_same_revision_changes_nothing() {
 #[test]
 fn inserting_a_brace_at_the_start_only_analyzes_the_first_line() {
     let language = crate::find("rust").unwrap();
-    let pairs = BracketPairs::default();
     let mut text = String::with_capacity(3 << 20);
     for _ in 0..33_000 {
         text.push_str("fn f() {\n    x();\n}\n");
     }
     let old = Rope::from_str(&text);
-    let mut brackets = Brackets::new(language, pairs.clone(), 4);
-    brackets.update(&old, &context(language, &pairs, 1, 0, None));
+    let mut brackets = Brackets::new(language, 4);
+    brackets.update(&old, &context(language, 1, 0, None));
     let mut inserted = String::with_capacity(text.len() + 2);
     inserted.push_str("{\n");
     inserted.push_str(&text);
     let new = Rope::from_str(&inserted);
-    brackets.update(&new, &context(language, &pairs, 2, 0, Some(1)));
+    brackets.update(&new, &context(language, 2, 0, Some(1)));
     assert_eq!(brackets.analyzed, 1, "只分析插入的一行");
     assert_eq!(brackets.parsed().len(), 198_001);
     assert_eq!(brackets.parsed(), parse(&inserted, "rust").parsed());
@@ -334,15 +326,14 @@ fn inserting_a_brace_at_the_start_is_fast() {
     use std::time::Instant;
 
     let language = crate::find("rust").unwrap();
-    let pairs = BracketPairs::default();
     let mut text = String::with_capacity(3 << 20);
     for _ in 0..33_000 {
         text.push_str("fn f() {\n    x();\n}\n");
     }
     let old = Rope::from_str(&text);
-    let mut brackets = Brackets::new(language, pairs.clone(), 4);
+    let mut brackets = Brackets::new(language, 4);
     let start = Instant::now();
-    brackets.update(&old, &context(language, &pairs, 1, 0, None));
+    brackets.update(&old, &context(language, 1, 0, None));
     eprintln!("首次解析：{:?}", start.elapsed());
     let _ = brackets.pairs_in(0..100);
 
@@ -351,7 +342,7 @@ fn inserting_a_brace_at_the_start_is_fast() {
     inserted.push_str(&text);
     let new = Rope::from_str(&inserted);
     let start = Instant::now();
-    brackets.update(&new, &context(language, &pairs, 2, 0, Some(1)));
+    brackets.update(&new, &context(language, 2, 0, Some(1)));
     let elapsed = start.elapsed();
     eprintln!("开头插入一个花括号后更新：{elapsed:?}");
     assert!(elapsed.as_millis() < 16, "{elapsed:?}");

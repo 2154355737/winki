@@ -70,22 +70,6 @@ impl App {
         self.config.highlight_active_bracket_pair != Some(false)
     }
 
-    /// 当前文档是大文件、括号对引导线因此没有绘制时，在状态栏说明一次。
-    pub(in crate::app) fn note_bracket_guides_off(&mut self) {
-        if self.bracket_pair_guides() == winc_config::BracketGuides::Off {
-            return;
-        }
-        let Some(doc) = self.editor.active() else {
-            return;
-        };
-        let id = doc.id;
-        if !doc.is_large() || self.caches.guides_off_notified == Some(id) {
-            return;
-        }
-        self.caches.guides_off_notified = Some(id);
-        self.flash(t!("editor-bracket-guides-large"));
-    }
-
     /// 返回文本区左侧的留白（逻辑像素），随是否显示行号变化，绘制和坐标换算共用。
     pub(crate) fn text_pad(&self) -> f32 {
         if !self.line_numbers_shown() {

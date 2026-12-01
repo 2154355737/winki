@@ -5,9 +5,7 @@
 
 pub mod brackets;
 
-pub use brackets::{
-    BracketPair, BracketPairs, BracketPosition, Brackets, Guide, ParseContext, ParsedBracket,
-};
+pub use brackets::{BracketPosition, Brackets, Guide, ParseContext, ParsedBracket};
 
 pub mod columns;
 mod dfa;
