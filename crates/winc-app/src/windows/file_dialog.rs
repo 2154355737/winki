@@ -8,7 +8,6 @@
 
 use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
-use std::sync::Arc;
 
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -56,13 +55,11 @@ impl MainWindow {
 pub struct DialogOwner {
     main: MainWindow,
     owner: NonZeroIsize,
-    /// Keep reload blocked until Drop finishes restoring the main window.
-    _owner_use: Arc<()>,
 }
 
 impl DialogOwner {
     /// 在当前线程上为主窗口 `main` 创建拥有者并禁用主窗口；创建失败时返回 `None`。
-    pub fn new(main: MainWindow, owner_use: Arc<()>) -> Option<Self> {
+    pub fn new(main: MainWindow) -> Option<Self> {
         let mut rect = RECT {
             left: 0,
             top: 0,
@@ -100,11 +97,7 @@ impl DialogOwner {
             );
             EnableWindow(main.hwnd(), 0);
         }
-        Some(DialogOwner {
-            main,
-            owner,
-            _owner_use: owner_use,
-        })
+        Some(DialogOwner { main, owner })
     }
 }
 
@@ -192,11 +185,7 @@ mod tests {
         let main_window = MainWindow(main as isize);
         let name = wide(DIALOG_THREAD);
 
-        let owner_use = Arc::new(());
-        let pending_picker = owner_use.clone();
-        let other_user = owner_use.clone();
-        let owner = DialogOwner::new(main_window, pending_picker).unwrap();
-        assert_eq!(Arc::strong_count(&owner_use), 3);
+        let owner = DialogOwner::new(main_window).unwrap();
         let hidden = owner.owner.get() as HWND;
         let RawWindowHandle::Win32(handle) = owner.window_handle().unwrap().as_raw() else {
             panic!("不是 Win32 窗口");
@@ -209,9 +198,6 @@ mod tests {
         }
 
         drop(owner);
-        assert_eq!(Arc::strong_count(&owner_use), 2);
-        drop(other_user);
-        assert_eq!(Arc::strong_count(&owner_use), 1);
         // SAFETY: 同上；隐藏窗口已销毁，`IsWindow` 只检查句柄。
         unsafe {
             assert_ne!(IsWindowEnabled(main), 0);

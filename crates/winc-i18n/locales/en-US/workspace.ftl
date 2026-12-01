@@ -450,8 +450,6 @@ workspace-reopen-confirm = Discard changes and reopen with a different encoding?
 workspace-reopen-confirm-detail = All unsaved changes will be lost.
 workspace-reopen-dirty = There are unsaved changes; save or undo them before reopening
 workspace-reopen-failed = Couldn’t reopen: { $error }
-workspace-reload-window-failed = Couldn’t reload the window: { $error }
-workspace-reload-window-busy = Finish the file dialog or elevated save before reloading this window.
 workspace-reopen-lossy = Some content couldn’t be decoded as { $encoding }; opened as read-only
 workspace-indent-detected = Detected indentation from content: { $indent }
 

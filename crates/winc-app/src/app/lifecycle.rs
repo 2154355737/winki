@@ -1,13 +1,19 @@
 //! 应用和窗口的生命周期。
 //!
-//! 启动、事件循环、窗口和绘制、外观、提示条、关闭和退出、热退出的备份、临时打开模式。
+//! 启动、事件循环、窗口和绘制、窗口圆角、外观、提示条、关闭和退出、热退出的备份、临时打开模式。
 
 use super::*;
+
+#[cfg(test)]
+pub(in crate::app) use super::snapshot::OffscreenRenderer as FrameRenderer;
+#[cfg(not(test))]
+pub(in crate::app) type FrameRenderer = Renderer;
 
 pub(super) mod alert;
 pub(super) mod appearance;
 pub(super) mod backup;
 pub(super) mod closing;
+pub(super) mod corners;
 pub(super) mod events;
 #[cfg(target_os = "macos")]
 mod install;
@@ -23,7 +29,7 @@ pub(super) mod window;
 /// 帧的绘制与呈现：渲染器、下一帧的安排和测量。
 pub(crate) struct FrameState {
     /// 渲染器；尚未创建时为 `None`。
-    pub(in crate::app) renderer: Option<Renderer>,
+    pub(in crate::app) renderer: Option<FrameRenderer>,
     /// 加载好的字体和字形缓存：量字无需渲染器，渲染器与本进程中新开的窗口共用这一份。
     pub(in crate::app) fonts: FontSystem,
     /// 动画下一帧的绘制时刻（没有显示链接时按计时器安排）。
@@ -86,9 +92,6 @@ pub(crate) struct Opening {
     /// 待使用的激活令牌（见 [`App::set_activation`]）。
     #[cfg(all(unix, not(target_os = "macos")))]
     activation: Option<winit::window::ActivationToken>,
-    /// Outstanding request for a token to focus the replacement window.
-    #[cfg(all(unix, not(target_os = "macos")))]
-    reload_token: Option<winit::event_loop::AsyncRequestSerial>,
 }
 
 /// 本窗口与应用层的联系：事件代理、窗口编号和各窗口共用的状态。

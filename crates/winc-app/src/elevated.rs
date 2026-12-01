@@ -240,12 +240,6 @@ pub fn private_dir() -> io::Result<PathBuf> {
 pub struct Owner(#[cfg_attr(not(windows), allow(dead_code))] isize);
 
 impl Owner {
-    /// Whether the authorization dialog will use a native owner window.
-    #[cfg(windows)]
-    pub fn has_window(self) -> bool {
-        self.0 != 0
-    }
-
     /// 返回窗口 `window` 作为授权对话框的所属窗口；取不到时对话框不属于任何窗口。
     pub fn of(window: Option<&winit::window::Window>) -> Self {
         #[cfg(windows)]

@@ -127,7 +127,6 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["workbench.action.files.newUntitledFile"],
     ),
     (NewWindow, &[], &["workbench.action.newWindow"]),
-    (ReloadWindow, &[], &["workbench.action.reloadWindow"]),
     (
         OpenFile,
         &["OpenFile"],
