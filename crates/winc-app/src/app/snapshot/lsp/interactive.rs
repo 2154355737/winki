@@ -251,7 +251,7 @@ fn lsp_completion_inserts_before_the_resolve_response() {
 #[test]
 fn lsp_completion_applies_every_pending_resolve() {
     let (app, dir, key, _) = server_app("lsp-completion-resolves", false);
-    std::fs::write(&key.program, slow_resolve()).unwrap();
+    winc_backend::testing::write_script(&key.program, &slow_resolve());
     let mut app = attach(app, key);
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
@@ -369,7 +369,7 @@ fn lsp_completion_doc_card_resolves_the_selected_item_after_a_pause() {
 #[test]
 fn lsp_completion_doc_cancels_on_selection_change_and_keeps_old_content() {
     let (app, dir, key, trace) = server_app("lsp-completion-doc-cancel", false);
-    std::fs::write(&key.program, slow_resolve()).unwrap();
+    winc_backend::testing::write_script(&key.program, &slow_resolve());
     let mut app = attach(app, key);
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);

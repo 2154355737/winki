@@ -31,8 +31,7 @@ fn workspace(name: &str) -> Workspace {
     std::fs::write(member.join("src/lib.rs"), "fn member() {}\n").unwrap();
     let script = dir.join("fake-ls");
     let trace = dir.join("messages.jsonl");
-    std::fs::write(&script, SERVER).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    winc_backend::testing::write_script(&script, SERVER);
     let uri = winc_lsp::file_uri(&dir.join("short.rs")).unwrap();
     let command = format!(
         "\"{}\" \"{uri}\" \"{}\" every",

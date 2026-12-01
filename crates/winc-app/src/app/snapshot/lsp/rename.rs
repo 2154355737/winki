@@ -239,7 +239,7 @@ fn lsp_rename_failure_keeps_the_original_text() {
         error,
     );
     assert_ne!(script, SERVER);
-    std::fs::write(&key.program, script).unwrap();
+    winc_backend::testing::write_script(&key.program, &script);
     let mut app = attach(app, key);
     let original = text(&app);
     open_rename(&mut app);
@@ -320,7 +320,7 @@ fn lsp_rename_keeps_a_command_from_elsewhere() {
 #[test]
 fn lsp_rename_keeps_completion_edits_arriving_meanwhile() {
     let (app, dir, key, _) = server_app("lsp-rename-resolve", false);
-    std::fs::write(&key.program, slow_resolve()).unwrap();
+    winc_backend::testing::write_script(&key.program, &slow_resolve());
     let mut app = attach(app, key);
     app.show_lsp_completion();
     wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 2);
@@ -364,7 +364,7 @@ fn lsp_rename_keeps_content_reloaded_from_disk() {
 fn lsp_rename_refuses_workspace_edits_meanwhile() {
     // 名称中的 `lsp-stale-edit` 使测试服务器在执行命令 0.5 秒后才发来编辑请求。
     let (app, dir, key, trace) = server_app("lsp-stale-edit-rename", false);
-    std::fs::write(&key.program, without_queries()).unwrap();
+    winc_backend::testing::write_script(&key.program, &without_queries());
     let mut app = attach(app, key);
     let original = text(&app);
     app.show_lsp_actions();
@@ -409,7 +409,7 @@ fn lsp_rename_without_a_response_can_be_cancelled() {
         ":",
     );
     assert_ne!(script, SERVER);
-    std::fs::write(&key.program, script).unwrap();
+    winc_backend::testing::write_script(&key.program, &script);
     let mut app = attach(app, key);
     let original = text(&app);
     open_rename(&mut app);
@@ -521,7 +521,7 @@ fn lsp_rename_falls_back_to_the_name_at_the_caret() {
             r#""renameProvider":true"#,
         )
         .replace(r#""documentHighlightProvider":true,"#, "");
-    std::fs::write(&key.program, script).unwrap();
+    winc_backend::testing::write_script(&key.program, &script);
     let mut app = attach(app, key);
     add_references(&mut app);
     open_rename(&mut app);

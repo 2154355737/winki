@@ -51,6 +51,29 @@ fn drag(app: &mut App, from: Rect, to: (f32, f32)) {
     paint(app);
 }
 
+/// 终端的查找框沿用终端的键位：终端的复制、粘贴键作用于查找框，而不是终端。
+#[test]
+fn terminal_copy_and_paste_follow_the_find_focus() {
+    use super::editor::navigation::press;
+    use crate::keymap::KeyCode::Char;
+
+    use_vscode_keys();
+    let (mut app, dir, _) = terminal_app("terminal-find-paste");
+    // 查找的文字不在终端的输出中：没有匹配，终端没有选区，复制键作用于终端时剪贴板不变。
+    app.set_clipboard("absent".into(), false);
+
+    assert!(press(&mut app, &["term"], Char('f')));
+    assert_eq!(app.focus, Focus::TerminalFind);
+    assert!(press(&mut app, &["term"], Char('v')));
+    assert_eq!(app.terminal.find.as_ref().unwrap().field.text(), "absent");
+
+    assert!(press(&mut app, &["term"], Char('a')));
+    app.set_clipboard("other".into(), false);
+    assert!(press(&mut app, &["term"], Char('c')));
+    assert_eq!(app.clipboard.copied.as_deref(), Some("absent"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     let (mut app, dir, file) = terminal_app("terminal-editor-move");
