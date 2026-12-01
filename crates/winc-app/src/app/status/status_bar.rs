@@ -19,7 +19,11 @@ fn unrecognized_extension(path: &Path) -> Option<String> {
     if winc_syntax::detect(&name).id != "text" {
         return None;
     }
-    let extension = Path::new(name.as_ref()).extension()?.to_str()?;
+    lowercase_extension(&name)
+}
+
+fn lowercase_extension(name: &str) -> Option<String> {
+    let extension = Path::new(name).extension()?.to_str()?;
     (!extension.is_empty()).then(|| extension.to_ascii_lowercase())
 }
 
@@ -349,8 +353,10 @@ impl App {
 
     /// 采用手动选择的语言，并记住未识别的扩展名与该语言的关联。
     fn choose_document_language(&mut self, language: &'static winc_syntax::Language) {
-        let extension =
-            (self.editor.active()).and_then(|doc| unrecognized_extension(doc.path.as_deref()?));
+        let extension = self
+            .editor
+            .active()
+            .and_then(|doc| unrecognized_extension(doc.path.as_deref()?));
         self.use_language(language);
         if extension.is_some() || language.id != "text" {
             self.update_state(move |state| {
@@ -377,12 +383,15 @@ impl App {
         if doc.is_pending() || doc.chosen_language().is_some() || !doc.edits_text() {
             return;
         }
-        let language = (doc.path.as_deref())
-            .and_then(unrecognized_extension)
+        let Some(name) = doc.path.as_deref().and_then(winc_editor::file_name) else {
+            return;
+        };
+        let language = lowercase_extension(&name)
             .and_then(|ext| self.state.language_associations.get(&ext))
             .and_then(|id| winc_syntax::by_id(id));
         if let Some(language) = language
             && language.id != doc.highlighter.language().id
+            && winc_syntax::detect(&name).id == "text"
         {
             doc.set_detected_language(language);
         }

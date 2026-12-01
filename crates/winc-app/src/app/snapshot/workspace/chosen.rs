@@ -7,9 +7,10 @@ use super::*;
 fn a_language_selected_for_an_unknown_extension_is_used_after_restart() {
     let dir = sample_folder("language-associations");
     let state_path = dir.join("state.json");
+    let text = "<template>\n  <div class=\"greeting\">Hello</div>\n</template>\n";
     let open = |app: &mut App, name: &str| {
         let path = dir.join(name);
-        std::fs::write(&path, "<template></template>\n").unwrap();
+        std::fs::write(&path, text).unwrap();
         app.open_path(&path);
         let doc = app.editor.active().unwrap();
         (doc.id, doc.highlighter.language().id)
@@ -26,6 +27,9 @@ fn a_language_selected_for_an_unknown_extension_is_used_after_restart() {
     app.store.state_path = Some(state_path.clone());
     let (first, language) = open(&mut app, "first.ux");
     assert_eq!(language, "text");
+    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
+        shoot(&mut app, "unknown-extension-before");
+    }
     select(&mut app, first, "vue");
     assert_eq!(open(&mut app, "second.UX").1, "vue");
     assert!(app.editor.active().unwrap().chosen_language().is_none());
@@ -40,8 +44,18 @@ fn a_language_selected_for_an_unknown_extension_is_used_after_restart() {
     let mut next = app_with(&dir, false);
     next.state = State::read(&state_path).unwrap().unwrap();
     next.store.state_path = Some(state_path.clone());
-    let (third, language) = open(&mut next, "third.ux");
+    let (third, language) = open(&mut next, "first.ux");
     assert_eq!(language, "vue");
+    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
+        shoot(&mut next, "unknown-extension-after");
+    }
+    let changed = "<template>Updated elsewhere</template>\n";
+    std::fs::write(dir.join("first.ux"), changed).unwrap();
+    next.sync_documents(|path| path.ends_with("first.ux"));
+    next.poll_rereads();
+    let doc = next.editor.active().unwrap();
+    assert_eq!(doc.text().rope().unwrap().to_string(), changed);
+    assert_eq!(doc.highlighter.language().id, "vue");
     next.run_status_command(MenuCommand::DetectLanguage, third);
     assert_eq!(
         next.editor.active().unwrap().highlighter.language().id,
