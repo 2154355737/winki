@@ -370,6 +370,13 @@ pub struct Config {
     ///
     /// 没写的语言自动选择工具。
     pub fix_commands: BTreeMap<String, String>,
+    /// 是否启用语言服务器模块（为打开的文件提供语言服务器），默认为否。
+    pub lsp_enabled: Option<bool>,
+    /// 是否为所有项目直接启动找到的语言服务器，不再询问，默认为否；为否时只直接启动用户为该
+    /// 项目启用过的服务器。
+    pub lsp_auto_start: Option<bool>,
+    /// 按语言标识指定的语言服务器命令。
+    pub lsp_commands: BTreeMap<String, String>,
 }
 
 /// 终端里哪一边的 ⌥ 当 Meta 用；另一边仍然输入 `å`、`∑` 这类字符。

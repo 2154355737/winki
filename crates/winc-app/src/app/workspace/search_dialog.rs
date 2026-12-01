@@ -381,6 +381,7 @@ impl App {
                     relative: file.relative.clone(),
                     line: m.line,
                     col: Some(m.cols.start),
+                    protocol_range: None,
                     preview: m.preview.clone(),
                     marks: std::iter::once(start..start + len).collect(),
                 });

@@ -280,6 +280,7 @@ impl Document {
                     whole: &mut self.whole,
                     marks: &mut self.marks,
                     parked: &mut self.parked,
+                    lsp: &mut self.lsp,
                 };
                 let result = if command == Command::Undo {
                     self.history.undo(&mut text)
