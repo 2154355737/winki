@@ -232,6 +232,15 @@ cmd-toggle-minimap = Toggle Minimap
 cmd-toggle-line-numbers = Show or Hide Line Numbers
 cmd-toggle-status-bar = Show or Hide Status Bar
 cmd-toggle-whitespace = Toggle Render Whitespace
+cmd-lsp-start = Start Language Server
+cmd-lsp-stop = Stop Language Server
+cmd-lsp-restart = Restart Language Server
+cmd-lsp-next-problem = Next Problem
+cmd-lsp-previous-problem = Previous Problem
+cmd-lsp-hover = Show Language Server Info
+cmd-lsp-complete = Trigger Language Server Completion
+cmd-lsp-code-actions = Show Code Actions
+cmd-lsp-rename = Rename Symbol
 cmd-next-difference = Next Change
 cmd-previous-difference = Previous Change
 cmd-next-diff-file = Next File
@@ -323,6 +332,9 @@ cmd-send-to-terminal = Terminal: Run Selected Code
 cmd-toggle-read-only-all = Toggle Read-Only for All Files
 cmd-toggle-read-only = Toggle Read-Only
 cmd-toggle-preview = Toggle Preview
+cmd-show-preview-source = Show Source Only
+cmd-show-preview-split = Show Source and Preview
+cmd-show-preview-only = Show Preview Only
 
 ## Command feedback
 

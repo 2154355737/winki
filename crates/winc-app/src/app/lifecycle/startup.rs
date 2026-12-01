@@ -63,6 +63,7 @@ impl App {
             config,
             theme_choice,
             state: State::default(),
+            lsp: Default::default(),
             backup: backup::BackupState::default(),
             opened_terminal: None,
             one_off: Default::default(),

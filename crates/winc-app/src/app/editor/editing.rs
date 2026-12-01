@@ -298,7 +298,7 @@ impl App {
     }
 
     /// 返回翻页时移动的行数：可见行数减 1，至少为 1。
-    fn page_lines(&self) -> usize {
+    pub(in crate::app) fn page_lines(&self) -> usize {
         self.visible_lines().saturating_sub(1).max(1)
     }
 
@@ -552,6 +552,10 @@ impl App {
             }
             return;
         }
+        if self.lsp_renaming() && self.editor.active().map(|d| d.id) == self.lsp_rename_doc() {
+            self.copy_lsp_rename(cut);
+            return;
+        }
         let Some(doc) = self.editor.active() else {
             return;
         };
@@ -711,6 +715,10 @@ impl App {
     ///
     /// 文档不可编辑时在状态栏提示原因，不执行命令。
     pub(in crate::app) fn run(&mut self, command: Command) {
+        // 就地重命名期间编辑限制在名称之内并同步到各处出现；其他命令先确认重命名。
+        if self.lsp_renaming() && self.lsp_rename_command(&command) {
+            return;
+        }
         let page = self.page_lines();
         let tab_width = self.editor.active_tab_width();
         let lines_before = self.line_count();
@@ -741,7 +749,7 @@ impl App {
             return;
         };
         let revision = doc.revision;
-        doc.execute(command, page, tab_width);
+        doc.execute_with_auto_pairs(command, page, tab_width, self.config.auto_pairs);
         // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
         if doc.revision != revision {
             self.end_stale_text_drag();

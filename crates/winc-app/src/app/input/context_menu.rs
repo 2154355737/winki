@@ -20,6 +20,7 @@ use crate::icons;
 use crate::keymap::{self, Action, Context, Stroke};
 use crate::layout::hit;
 
+mod checks;
 mod labels;
 mod menu_icon;
 mod menus;
@@ -181,6 +182,34 @@ pub enum MenuCommand {
     ShowTab(usize),
     /// LaTeX 编译的错误列表：打开出错的文件并跳到那一行，参数为第几个错误。
     LatexProblem(usize),
+    /// 启动当前文档的语言服务器。
+    LspStart,
+    /// 停止当前文档的语言服务器。
+    LspStop,
+    /// 重新启动当前文档的语言服务器。
+    LspRestart,
+    /// 显示服务器日志。
+    LspLog,
+    /// 列出所有运行中服务器的诊断。
+    LspProblems,
+    /// 停用此项目的语言服务器：停止服务器并清除启用记录，再次打开时重新询问。
+    LspRevoke,
+    /// 不再为此项目显示语言服务器启动提示。
+    LspSilence,
+    /// 打开问题列表中的一项。
+    LspProblem(usize),
+    /// 问题列表中的文件标题，参数为该组第一项的下标。
+    LspProblemFile(usize),
+    /// 问题列表末尾的说明：超过上限而未列出的条数。
+    LspProblemsHidden,
+    /// 打开光标处的代码操作。
+    LspCodeActions,
+    /// 执行服务器返回的一项代码操作。
+    LspApplyAction(usize),
+    /// 代码操作菜单中一组的标题，参数为该组第一项的下标。
+    LspActionGroup(usize),
+    /// 为符号输入新名称。
+    LspRename,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
     /// 选中第几个运行配置。
@@ -335,6 +364,10 @@ pub enum MenuCommand {
     ToolInstall,
     /// 设置中某种语言的格式化工具：把这种语言从列表中移除。
     ToolRemove,
+    /// 设置中某种语言的语言服务器：内置服务器，参数为 [`winc_lsp::SERVERS`] 中的序号（从 0 起）。
+    LspServerChoice(usize),
+    /// 设置中某种语言的语言服务器：删除配置的命令，恢复按内置顺序选取。
+    LspDefault,
     IndentUsingSpaces,
     IndentUsingTabs,
     /// 缩进宽度：空格缩进时为空格数，制表符缩进时为一个 Tab 占的列数。
@@ -604,6 +637,10 @@ pub enum MenuCommand {
     OpenImage,
     /// 把图片的像素复制到剪贴板：图片预览、Markdown 预览中的图片、文件树中的图片文件。
     CopyImage,
+    /// 复制预览链接的显示文字。
+    CopyLinkText,
+    /// 复制预览链接的地址。
+    CopyLinkUrl,
 }
 
 /// 行尾菜单中可列出的行尾；CR 只在文件原本就是 CR 时才列出。
@@ -670,6 +707,20 @@ impl MenuCommand {
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
+            MenuCommand::LspStart => t!("cmd-lsp-start"),
+            MenuCommand::LspStop => t!("cmd-lsp-stop"),
+            MenuCommand::LspRestart => t!("cmd-lsp-restart"),
+            MenuCommand::LspLog => t!("lsp-log"),
+            MenuCommand::LspProblems => t!("lsp-problems"),
+            MenuCommand::LspRevoke => t!("lsp-revoke"),
+            MenuCommand::LspSilence => t!("lsp-silence"),
+            MenuCommand::LspProblem(_)
+            | MenuCommand::LspProblemFile(_)
+            | MenuCommand::LspProblemsHidden
+            | MenuCommand::LspApplyAction(_)
+            | MenuCommand::LspActionGroup(_) => "",
+            MenuCommand::LspCodeActions => t!("cmd-lsp-code-actions"),
+            MenuCommand::LspRename => t!("cmd-lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
             MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
@@ -887,6 +938,8 @@ impl MenuCommand {
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
+            MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
+            MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {
                 25 => "25%",
                 50 => "50%",
@@ -934,6 +987,8 @@ impl MenuCommand {
             MenuCommand::ToolCustom => t!("format-tool-custom-command"),
             MenuCommand::ToolInstall => t!("format-install-link"),
             MenuCommand::ToolRemove => t!("format-tool-remove"),
+            MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
+            MenuCommand::LspDefault => t!("settings-reset"),
             MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
             MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
             MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]
@@ -1016,6 +1071,8 @@ impl MenuCommand {
             MenuCommand::GoToDefinition => Action::GoToDefinition,
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
+            MenuCommand::LspCodeActions => Action::LspCodeActions,
+            MenuCommand::LspRename => Action::LspRename,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
             MenuCommand::Format => Action::Format,
@@ -1059,6 +1116,38 @@ impl MenuCommand {
     }
 }
 
+/// 右键点击时记录的预览链接文字和可复制的地址。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownMenuLink {
+    text: std::sync::Arc<str>,
+    url: Option<String>,
+}
+
+impl MarkdownMenuLink {
+    fn at(app: &App, x: f32, y: f32) -> Option<Self> {
+        let index = app.markdown_link_at(x, y)?;
+        let (_, url, text) = app.hits.markdown_links.get(index)?;
+        let text = text.clone()?;
+        // 脚注的地址和 EPUB 的书内锚点由预览生成，只复制显示的文字。
+        let footnote = url
+            .strip_prefix("#fn-")
+            .or_else(|| url.strip_prefix("#fnref-"))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let book_anchor = url.starts_with('#')
+            && app
+                .editor
+                .active()
+                .is_some_and(|doc| doc.unsupported == Some(winc_editor::Unsupported::Epub));
+        let url = url
+            .strip_prefix(winc_preview::markdown::syntax::WIKI)
+            .unwrap_or(url);
+        Some(Self {
+            text,
+            url: (!footnote && !book_anchor).then(|| url.to_owned()),
+        })
+    }
+}
+
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
@@ -1070,8 +1159,8 @@ pub enum MenuTarget {
     Editor(DocumentId),
     /// 当前标签显示的图片（图片、SVG 的预览，含分栏预览右侧的 SVG）。
     Picture,
-    /// Markdown 预览（分栏右边，或只看预览时整个编辑区）。
-    Markdown,
+    /// Markdown 预览（分栏右边，或只看预览时整个编辑区），可带有点中的链接。
+    Markdown(Option<MarkdownMenuLink>),
     /// 差异标签里的文字：`true` 是右侧（工作区，可以编辑），`false` 是左侧。
     Diff(DocumentId, bool),
     /// 差异标签中两侧的行号栏、逐行追溯一栏。
@@ -1136,6 +1225,10 @@ pub enum MenuTarget {
     Font(Setting),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
     Tool(Task, &'static str),
+    /// 设置的语言服务器页中一种语言（语言 id）的服务器。
+    LspServer(&'static str),
+    /// 设置的语言服务器页中「服务器」一组下面的「添加语言…」。
+    AddLspLanguage,
     /// 状态栏中一个文档的缩进。
     Indent(DocumentId),
     /// 状态栏中一个文档的行尾。
@@ -1172,6 +1265,12 @@ pub enum MenuTarget {
     NewTab,
     /// LaTeX 预览右上角的错误数弹出的错误列表。
     LatexProblems,
+    /// 状态栏中的语言服务器菜单。
+    Lsp(DocumentId),
+    /// 按文件分组的语言服务器问题列表。
+    LspProblems,
+    /// 光标处的代码操作菜单。
+    LspActions,
     /// 终端面板标签栏上的运行配置列表。
     RunConfigs,
     /// 终端面板标签栏上可选的 shell。

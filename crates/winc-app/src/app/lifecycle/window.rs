@@ -31,6 +31,8 @@ impl App {
     /// 处理光标离开窗口：清除悬停状态，并解除标签宽度的锁定。
     pub(crate) fn cursor_left(&mut self) {
         self.pointer.cursor_inside = false;
+        self.dismiss_lsp_hover();
+        self.overlays.tooltip.lsp_dismissed = false;
         if self.tabs.width_lock.take().is_some() {
             self.request_redraw();
         }
@@ -818,6 +820,8 @@ impl App {
 
     /// 绘制一帧之前推进动画、滚动和预览，并重新排版。
     pub(in crate::app) fn prepare_frame(&mut self) {
+        self.check_lsp_rename();
+        self.track_lsp();
         self.vim_sync();
         self.settle_animations();
         self.advance_wheel_glide();
@@ -825,6 +829,7 @@ impl App {
         self.continue_drag_scroll();
         self.track_modules();
         self.track_about_logo();
+        self.track_lsp_settings();
         self.track_commit_bars();
         self.track_search_rows();
         self.track_words();
