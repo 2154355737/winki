@@ -13,7 +13,8 @@ builtin typeset -g _winc_prompt=${WINC_PROMPT-1}
 builtin unset WINC_PROMPT
 # 命令行报告附带的随机数，保存在未导出的变量中，供 OSC 133 验证。
 builtin typeset -g _winc_nonce=${WINC_NONCE-}
-builtin unset WINC_NONCE
+builtin typeset -g _winc_remote_open=${WINC_REMOTE_OPEN-}
+builtin unset WINC_NONCE WINC_REMOTE_OPEN
 if [[ -n ${WINC_ZDOTDIR+x} ]]; then
   builtin export ZDOTDIR=$WINC_ZDOTDIR
   builtin unset WINC_ZDOTDIR
@@ -25,5 +26,5 @@ fi
   [[ -f ${ZDOTDIR:-$HOME}/.zshenv ]] && builtin source -- "${ZDOTDIR:-$HOME}/.zshenv"
 } always {
   [[ -o interactive ]] && builtin source -- "$_winc_dir/winc.zsh"
-  builtin unset _winc_dir
+  builtin unset _winc_dir _winc_remote_open
 }

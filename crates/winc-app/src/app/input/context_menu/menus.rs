@@ -746,16 +746,24 @@ pub fn project_menu(
 ///
 /// `listed` 为这一组已列出的语言 ID。
 pub fn language_menu(task: Task, listed: &[&str]) -> Vec<MenuEntry> {
+    add_language_menu(listed, |id| {
+        winc_editor::format::presets(task, id).next().is_some()
+    })
+}
+
+/// 返回「添加语言…」菜单的菜单项：`listed` 以外的语言，`preferred` 为真的（有预设工具或内置
+/// 服务器的）排在前面，与其余语言之间用分隔线隔开。
+pub fn add_language_menu(listed: &[&str], preferred: impl Fn(&str) -> bool) -> Vec<MenuEntry> {
     use MenuEntry::{Item, Separator};
 
-    let (with_presets, others): (Vec<_>, Vec<_>) = winc_syntax::languages()
+    let (first, others): (Vec<_>, Vec<_>) = winc_syntax::languages()
         .iter()
         .enumerate()
         .filter(|(_, l)| !listed.contains(&l.id))
-        .partition(|(_, l)| winc_editor::format::presets(task, l.id).next().is_some());
+        .partition(|(_, l)| preferred(l.id));
     let item = |(i, _)| Item(MenuCommand::Language(i), true);
 
-    let mut menu: Vec<MenuEntry> = with_presets.into_iter().map(item).collect();
+    let mut menu: Vec<MenuEntry> = first.into_iter().map(item).collect();
     if !menu.is_empty() && !others.is_empty() {
         menu.push(Separator);
     }

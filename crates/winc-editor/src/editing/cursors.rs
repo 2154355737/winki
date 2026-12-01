@@ -645,6 +645,7 @@ impl Document {
         tab_width: usize,
         auto_pairs: winc_config::AutoPairs,
     ) {
+        self.keep_provisional_for_command();
         let (all, primary) = self.selections();
         let scope = scope_of(&command, &all);
         let command = match command {
@@ -701,6 +702,7 @@ impl Document {
                 whole: &mut self.whole,
                 marks: &mut self.marks,
                 parked: &mut self.parked,
+                lsp: &mut self.lsp,
             });
             typing &= transaction.kind == EditKind::Typing;
             first = first.min(transaction.first_offset());

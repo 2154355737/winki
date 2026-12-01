@@ -267,6 +267,7 @@ fn every_switch_is_named_after_the_config_entry_it_writes() {
         git: true,
         terminal: true,
         remote: true,
+        lsp: true,
     };
     for setting in Setting::all(&Default::default(), modules) {
         let Some(key) = setting.key() else { continue };
