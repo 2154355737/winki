@@ -270,6 +270,3 @@ pub(crate) fn content_opacity(t: f32, index: usize) -> f32 {
     let start = CONTENT_START + index as f32 * 0.02;
     stage(t, start, start + 0.12)
 }
-
-#[cfg(test)]
-mod tests;

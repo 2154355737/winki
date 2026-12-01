@@ -676,8 +676,7 @@ impl App {
         let dy = match delta {
             MouseScrollDelta::LineDelta(_, lines) => lines * WHEEL_STEP,
             MouseScrollDelta::PixelDelta(p) => {
-                let scale =
-                    (self.frame.renderer.as_ref()).map_or(1.0, cpui_render::Renderer::scale);
+                let scale = (self.frame.renderer.as_ref()).map_or(1.0, |renderer| renderer.scale());
                 p.y as f32 / scale
             }
         };

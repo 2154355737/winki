@@ -53,6 +53,23 @@ impl App {
         self.config.line_numbers != Some(false)
     }
 
+    /// 返回竖向括号对引导线的显示方式。
+    pub(crate) fn bracket_pair_guides(&self) -> winc_config::BracketGuides {
+        self.config.bracket_pair_guides.unwrap_or_default()
+    }
+
+    /// 返回横向括号对引导线的显示方式。
+    pub(crate) fn bracket_pair_guides_horizontal(&self) -> winc_config::BracketGuides {
+        self.config
+            .bracket_pair_guides_horizontal
+            .unwrap_or(winc_config::BracketGuides::Active)
+    }
+
+    /// 是否用激活色高亮光标所在的括号对。
+    pub(crate) fn highlight_active_bracket_pair(&self) -> bool {
+        self.config.highlight_active_bracket_pair != Some(false)
+    }
+
     /// 返回文本区左侧的留白（逻辑像素），随是否显示行号变化，绘制和坐标换算共用。
     pub(crate) fn text_pad(&self) -> f32 {
         if !self.line_numbers_shown() {
@@ -74,8 +91,10 @@ impl App {
     /// 文本区宽度是否正在逐帧变化：侧栏或终端面板的动画进行中，或正在拖动两者的分隔条。
     pub(in crate::app) fn text_width_changing(&self) -> bool {
         self.panels.sidebar.motion.is_some()
-            || self.terminal.motion.is_some()
-            || self.terminal.grow.is_some()
+            || self.terminal.primary.motion.is_some()
+            || self.terminal.primary.grow.is_some()
+            || self.terminal.other.motion.is_some()
+            || self.terminal.other.grow.is_some()
             || matches!(
                 self.pointer.drag,
                 Drag::Splitter { .. }
@@ -747,7 +766,7 @@ impl App {
             return;
         };
         let revision = doc.revision;
-        doc.execute(command, page, tab_width);
+        doc.execute_with_auto_pairs(command, page, tab_width, self.config.auto_pairs);
         // 编辑使进行中的文本拖动失效：马上结束，指针形状随之恢复（见 `end_stale_text_drag`）。
         if doc.revision != revision {
             self.end_stale_text_drag();

@@ -318,6 +318,7 @@ pub fn run() {
     app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
     app.state = state;
     app.apply_language_associations();
+    app.vim_restore_history();
     if restored_folder {
         app.restore_launch_group();
     }

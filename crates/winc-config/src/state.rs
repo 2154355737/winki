@@ -87,6 +87,8 @@ pub struct State {
     pub commit_all_repositories: Option<bool>,
     /// Git 日志左侧是否显示分支面板；`None`（没有选过）时显示。所有窗口共用，下次启动沿用。
     pub log_branches: Option<bool>,
+    /// Git 日志是否显示提交详情栏，`None`（没有选过）时显示。所有窗口共用，下次启动沿用。
+    pub log_details: Option<bool>,
     /// Git 日志详情里改动的文件是否按目录分组；`None`（没有选过）时同提交视图（`commit_tree`）。
     /// 所有窗口共用，下次启动沿用。
     pub log_files_tree: Option<bool>,
@@ -263,6 +265,13 @@ pub struct TerminalSession {
     pub width: f32,
     /// 面板是否最大化（铺满编辑区）。
     pub maximized: bool,
+    /// 另一侧面板的展开状态。
+    pub other_open: bool,
+    /// 另一侧面板的最大化状态。
+    pub other_maximized: bool,
+    /// 保存时默认面板是否在编辑区右边；只在另一侧面板有终端时记录。恢复时默认位置已经换了边，
+    /// 按它对调两侧，各栏回到原来的一侧。
+    pub right: Option<bool>,
     /// 终端各栏，按存储顺序；各栏的 shell 在 `tabs` 中依次接在一起。单个面板栏时为空。
     pub groups: Vec<TerminalGroup>,
 }
@@ -475,6 +484,12 @@ impl State {
                     height: number("height").unwrap_or(0.0) as f32,
                     width: number("width").unwrap_or(0.0) as f32,
                     maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
+                    other_open: t.get("otherOpen").and_then(Json::as_bool).unwrap_or(false),
+                    other_maximized: t
+                        .get("otherMaximized")
+                        .and_then(Json::as_bool)
+                        .unwrap_or(false),
+                    right: t.get("right").and_then(Json::as_bool),
                     groups,
                 })
             });
@@ -650,6 +665,7 @@ impl State {
             .to_owned();
         state.commit_all_repositories = root.get("commitAllRepositories").and_then(Json::as_bool);
         state.log_branches = root.get("logBranches").and_then(Json::as_bool);
+        state.log_details = root.get("logDetails").and_then(Json::as_bool);
         state.log_files_tree = root.get("logFilesTree").and_then(Json::as_bool);
         state.diff_files_tree = root.get("diffFilesTree").and_then(Json::as_bool);
         state.search_tree = (root.get("searchTree").and_then(Json::as_bool)).unwrap_or(false);
@@ -842,6 +858,9 @@ impl State {
         }
         if let Some(shown) = self.log_branches {
             fields.push(("logBranches", Json::Bool(shown)));
+        }
+        if let Some(shown) = self.log_details {
+            fields.push(("logDetails", Json::Bool(shown)));
         }
         if let Some(tree) = self.log_files_tree {
             fields.push(("logFilesTree", Json::Bool(tree)));
