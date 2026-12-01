@@ -81,13 +81,14 @@ fn search_finds_settings_on_every_page() {
         ]
     );
 
-    // 页名也参与匹配：搜到的是该页的全部设置项。
+    // 页名也参与匹配：搜到该页的全部设置项，以及名称中含有页名的其他设置项。
     search(&mut app, "markdown");
     let (rows, titles) = listed(&app);
     let page = SettingsPage::Markdown.sections(&Default::default());
-    let all: Vec<Setting> = page.into_iter().flat_map(|section| section.items).collect();
-    assert_eq!(rows, all);
-    assert_eq!(titles, ["Markdown"]);
+    let all = page.into_iter().flat_map(|section| section.items);
+    let cjk = Setting::AutoPair(winc_config::AutoPair::Cjk);
+    assert_eq!(rows, std::iter::once(cjk).chain(all).collect::<Vec<_>>());
+    assert_eq!(titles, ["编辑器", "Markdown"]);
 
     // 没有匹配时正文为空，键盘移动不做任何事。
     search(&mut app, "没有这一项");
@@ -126,6 +127,17 @@ fn search_finds_both_terminal_cursor_settings() {
         titles
             .iter()
             .any(|title| title == SettingsPage::Terminal.title())
+    );
+}
+
+#[test]
+fn search_finds_auto_pair_switches() {
+    let mut app = blank_app(false);
+    app.open_settings();
+    search(&mut app, "自动配对");
+    assert_eq!(
+        listed(&app).0,
+        winc_config::AutoPair::ALL.map(Setting::AutoPair),
     );
 }
 

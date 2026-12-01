@@ -16,6 +16,7 @@ impl App {
             Setting::NewFileOnStartup => self.config.new_file_on_startup == Some(true),
             Setting::DetectLanguageOnPaste => self.config.detect_language_on_paste != Some(false),
             Setting::DragAndDrop => self.config.drag_and_drop != Some(false),
+            Setting::AutoPair(pair) => self.config.auto_pairs.enabled(pair),
             Setting::StickyScroll => self.config.sticky_scroll != Some(false),
             Setting::VimMode => self.config.vim_enabled == Some(true),
             Setting::VimRelativeNumber => self.config.vim_relative_number == Some(true),
@@ -117,6 +118,7 @@ impl App {
             Setting::NewFileOnStartup => self.config.new_file_on_startup = Some(on),
             Setting::DetectLanguageOnPaste => self.config.detect_language_on_paste = Some(on),
             Setting::DragAndDrop => self.config.drag_and_drop = Some(on),
+            Setting::AutoPair(pair) => self.config.auto_pairs.set(pair, Some(on)),
             Setting::StickyScroll => self.config.sticky_scroll = Some(on),
             Setting::VimMode => {
                 self.config.vim_enabled = Some(on);

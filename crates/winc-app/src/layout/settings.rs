@@ -4,6 +4,7 @@ use super::*;
 
 use std::borrow::Cow;
 
+use winc_config::AutoPair;
 use winc_i18n::t;
 
 mod about;
@@ -81,6 +82,8 @@ pub enum Setting {
     DetectLanguageOnPaste,
     /// 拖动选中的文字来移动或复制（`editor.dragAndDrop`）。
     DragAndDrop,
+    /// 某组括号或引号的自动配对开关。
+    AutoPair(AutoPair),
     /// 粘滞滚动：滚动时在编辑区顶部钉住当前所在的函数、类和标题。
     StickyScroll,
     /// 编辑区光标的形状（`editor.cursorStyle`）。
@@ -386,6 +389,7 @@ impl Setting {
             S::DefaultLanguage => "editor.defaultLanguage",
             S::DetectLanguageOnPaste => "editor.detectLanguageOnPaste",
             S::DragAndDrop => "editor.dragAndDrop",
+            S::AutoPair(pair) => pair.key(),
             S::StickyScroll => "editor.stickyScroll",
             S::CursorStyle => "editor.cursorStyle",
             S::CursorBlinking => "editor.cursorBlinking",
@@ -524,6 +528,7 @@ impl Setting {
             Setting::DefaultLanguage => t!("settings-default-language"),
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
+            Setting::AutoPair(pair) => auto_pair_label(pair),
             Setting::DropFolder => t!("settings-drop-folder"),
             Setting::FindInFiles => t!("settings-find-in-files"),
             Setting::StickyScroll => t!("settings-sticky-scroll"),
@@ -808,6 +813,7 @@ impl Setting {
             | Setting::NewFileOnStartup
             | Setting::DetectLanguageOnPaste
             | Setting::DragAndDrop
+            | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::AutoReveal
             | Setting::PreviewOnClick

@@ -511,7 +511,12 @@ fn backups_during_provisional_edits_keep_the_earlier_content() {
     type_into(doc, 0, "foo(foo)\n");
     doc.begin_provisional();
     doc.set_selections(vec![Selection::new(0, 3), Selection::new(4, 7)], 0);
-    doc.execute_provisional(crate::Command::Paste("quux".into()), 10, 4);
+    doc.execute_provisional(
+        crate::Command::Paste("quux".into()),
+        10,
+        4,
+        Default::default(),
+    );
     let name = untitled_name();
     backups.snapshot(doc, &name, 0).unwrap().write().unwrap();
     assert_eq!(backups.read_all()[0].text().unwrap(), "foo(foo)\n");
@@ -519,7 +524,12 @@ fn backups_during_provisional_edits_keep_the_earlier_content() {
     let mut clean = Document::from_text(crate::DocumentId(9), "foo\n");
     clean.begin_provisional();
     clean.set_selections(vec![Selection::new(0, 3)], 0);
-    clean.execute_provisional(crate::Command::Paste("bar".into()), 10, 4);
+    clean.execute_provisional(
+        crate::Command::Paste("bar".into()),
+        10,
+        4,
+        Default::default(),
+    );
     assert!(!Backups::wanted(&clean));
     // 结束之后照常备份当前内容。
     let doc = &mut editor.documents[0];
@@ -540,7 +550,12 @@ fn backup_cursors_during_provisional_edits_point_into_the_earlier_content() {
     type_into(doc, 0, "foo(foo)\n");
     doc.begin_provisional();
     doc.set_selections(vec![Selection::new(0, 3), Selection::new(4, 7)], 1);
-    doc.execute_provisional(crate::Command::Paste("longer".into()), 10, 4);
+    doc.execute_provisional(
+        crate::Command::Paste("longer".into()),
+        10,
+        4,
+        Default::default(),
+    );
     assert_eq!(doc.selection, Selection::point(13));
     backups
         .snapshot(doc, &untitled_name(), 0)
