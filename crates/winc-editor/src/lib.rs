@@ -588,8 +588,9 @@ impl Editor {
 
     /// 关闭第 `index` 个标签并返回其文档；`index` 越界时返回 `None`。
     ///
-    /// 关闭活动标签后优先返回来源标签；没有来源时切换到右侧相邻的标签，再没有则切换到左侧。文档的书签
-    /// 存入 [`Self::bookmarks`]，折叠的块存入 [`Self::folds`]。
+    /// 关闭活动标签后返回打开它的来源标签（见 [`Self::set_tab_opener`]）；没有来源时切换到右侧
+    /// 相邻的标签，右侧没有时切换到左侧。文档的书签存入 [`Self::bookmarks`]，折叠的块存入
+    /// [`Self::folds`]。
     pub fn close(&mut self, index: usize) -> Option<Document> {
         if index >= self.panes.shown {
             return None;
@@ -645,7 +646,8 @@ impl Editor {
         document
     }
 
-    /// 前台窗格的第 `index` 个标签去掉以后，仅在关闭活动标签时选择来源或相邻标签。
+    /// 前台窗格的第 `index` 个标签去掉以后调整活动标签：去掉的是活动标签时换到来源标签
+    /// `opener`，没有来源时换到右侧相邻的，右侧没有时换到左侧。
     fn after_close(&mut self, index: usize, opener: Option<DocumentId>) {
         let shown = self.panes.shown;
         self.active = match self.active {
