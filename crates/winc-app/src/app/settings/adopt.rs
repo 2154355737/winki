@@ -62,6 +62,9 @@ impl App {
             old.terminal_enabled != new.terminal_enabled && new.terminal_enabled == Some(false);
         let stop_remote =
             old.remote_enabled != new.remote_enabled && new.remote_enabled != Some(true);
+        let lsp_module = old.lsp_enabled != new.lsp_enabled;
+        let extension_languages = old.extension_languages != new.extension_languages;
+        let terminal_position = old.terminal_right != new.terminal_right;
 
         if fonts || glyph_language {
             // 别的窗口已经用上了这些字体，这里也用得上；万一用不上，留着原来的字体。
@@ -81,6 +84,9 @@ impl App {
         }
         if sticky {
             self.caches.sticky_cache = None;
+        }
+        if extension_languages {
+            self.extension_languages_changed();
         }
         if wrap {
             self.word_wrap_changed();
@@ -133,6 +139,12 @@ impl App {
         }
         if stop_remote {
             self.stop_remote();
+        }
+        if lsp_module {
+            self.lsp_module_changed();
+        }
+        if terminal_position {
+            self.terminal_position_changed();
         }
         // 模块关闭后它的那一页不再列出：设置停在该页时改到「模块」页。
         let page = self.settings.selected.page();

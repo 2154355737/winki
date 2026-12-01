@@ -30,7 +30,8 @@ config-run-template-note = Each entry requires name and command; args, cwd, and 
 ## Problems with setting values.
 
 config-theme-invalid = { $name } must be auto, dark, or light; ignored
-config-render-whitespace-invalid = { $name } must be none, selection, trailing, or all; ignored
+config-render-whitespace-invalid = { $name } must be none, selection, leading, trailing, or all; ignored
+config-bracket-guides-invalid = { $name } must be false, true, or "active"; ignored
 config-cursor-style-invalid = { $name } must be line, block, or underline; ignored
 config-right-click-invalid = { $name } must be menu or copyOrPaste; ignored
 config-smooth-caret-invalid = { $name } must be off, snappy, or gliding; ignored
@@ -67,6 +68,7 @@ config-remote-folder-invalid = { $name }: the key should be written as host:/rem
 config-remote-folder-duplicate = { $name } names the same remote folder as an earlier entry; ignored
 config-duplicate-language = “{ $language }” in { $name } refers to the same language as another entry; using “{ $language }”
 config-unknown-language = Unknown language “{ $language }” in { $name }; ignored
+config-invalid-extension = “{ $extension }” in { $name } is not a file extension; ignored
 config-empty = { $name } is empty; ignored
 config-not-bool = { $name } should be true or false; ignored
 config-not-number = { $name } should be a number; ignored

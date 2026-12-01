@@ -120,12 +120,14 @@ For versioning, signing configuration and release workflows, see [Releasing winc
 ## Development
 
 ```bash
-cargo xtask test                    # test the crates changed since HEAD
-cargo xtask test --all              # test the whole workspace
+cargo xtask test                    # test the crates changed since HEAD on macOS and Linux
+cargo xtask test --all              # test the whole workspace on macOS and Linux
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo xtask bench                   # measure startup, memory, and scrolling against budgets
 ```
+
+On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
 
 The interface is written in Rust. Windows come from winit, and rendering is done on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s renderer, `cpui-render`. On macOS, frames are written directly to an IOSurface.
 

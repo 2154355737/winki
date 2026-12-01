@@ -40,13 +40,17 @@ tag that moved after the build began.
 
 The Release workflow can also be dispatched manually. With `release_tag` set, a branch-context request
 dispatches a new run on that existing tag. With no tag selected, a branch run builds downloadable
-Actions artifacts and does not create a Release. An existing version tag is not recreated;
-rerun the Release workflow on that tag to retry a failed build.
+Actions artifacts and does not create a Release. The builds sign the update feed, so a branch run
+needs that branch added to the `release` environment's deployment branches first. An existing
+version tag is not recreated; rerun the Release workflow on that tag to retry a failed build.
 
 ## Signing configuration
 
-Apart from the update key, names are identical to DEEIX Chat. Store private values as repository or
-organization **Secrets**, not Variables or committed files.
+Apart from the update key, names are identical to DEEIX Chat. Store private values as **Secrets**
+of the `release` environment (**Settings → Environments → release**), not as repository Secrets,
+Variables or committed files. The environment admits only `v*` tags and needs a maintainer's
+approval, so a workflow changed on a branch cannot read the keys. Each release run waits for that
+approval before the platform builds start, and the Arch repository run waits again.
 
 | Secrets | Purpose |
 | --- | --- |
@@ -61,7 +65,7 @@ configuration fails; with no Apple provider, packages are ad-hoc signed. Without
 certificate, installers are unsigned. Updater signatures remain mandatory on every platform.
 
 `WINC_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
-it in this repository's Secrets; it is never shared with other projects. With the pinned Sparkle
+it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
 tools, generate a dedicated Winc key and export it using
 `generate_keys --account com.deeix.winc`, followed by
 `generate_keys --account com.deeix.winc -x <private-key-file>`. Use the exported file's contents as
@@ -149,8 +153,7 @@ continue to use manual or package-manager updates.
 ### Arch repository (winc.si)
 
 The **Release · Sign Arch repository** workflow stages `deeix-ai-winc` after a stable GitHub
-Release is published. In the repository's **Settings → Secrets and variables → Actions**, add the
-following repository secrets.
+Release is published. Add the following secrets to the `release` environment.
 
 | Name | Value |
 | --- | --- |

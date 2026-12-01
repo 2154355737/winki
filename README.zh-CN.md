@@ -120,12 +120,14 @@ cargo run --release -- <路径>        # 打开文件或目录
 ## 开发
 
 ```bash
-cargo xtask test                    # 只测和 HEAD 相比改动涉及的 crate
-cargo xtask test --all              # 测整个 workspace
+cargo xtask test                    # 在 macOS 和 Linux 上只测和 HEAD 相比改动涉及的 crate
+cargo xtask test --all              # 在 macOS 和 Linux 上测试整个 workspace
 cargo clippy --workspace --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo xtask bench                   # 测启动、内存、滚动，对照性能预算
 ```
+
+在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
 
 界面由 Rust 编写，窗口用 winit，渲染由 [CPUI](https://github.com/DEEIX-AI/cpui) 的渲染层 `cpui-render` 在 CPU 上完成。
 
