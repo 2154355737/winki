@@ -28,7 +28,7 @@ use winc_i18n::t;
 
 use super::editor::{
     HIGHLIGHT_BUDGET, caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret, draw_text_caret,
-    draw_whitespace_mark, trailing_whitespace, whitespace_shown,
+    draw_whitespace_mark, whitespace_boundary, whitespace_shown,
 };
 use super::*;
 use crate::app::diff::{DIFF_HSCROLL, DiffHScroll, DiffPane};
@@ -1110,7 +1110,7 @@ fn draw_body(
         // 空白符绘制在文字下方，使用与编辑区相同的设置。
         let whitespace = app.config.render_whitespace.unwrap_or_default();
         if whitespace != RenderWhitespace::None {
-            let trailing = trailing_whitespace(&chars);
+            let boundary = whitespace_boundary(whitespace, &chars);
             for col in range.clone() {
                 let Some(&c) = chars.get(col).filter(|c| matches!(c, ' ' | '\t')) else {
                     continue;
@@ -1119,7 +1119,7 @@ fn draw_body(
                     let mut near = selections[skip..].iter().take_while(|s| s.0.0 <= line);
                     near.any(|&(start, end)| start <= (line, col) && (line, col) < end)
                 };
-                if whitespace_shown(whitespace, col, trailing, in_selection) {
+                if whitespace_shown(whitespace, col, boundary, in_selection) {
                     let x = origin_x + at(col) * app.metrics.cell;
                     if x > clip.right() {
                         break;

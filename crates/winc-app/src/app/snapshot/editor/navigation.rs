@@ -352,12 +352,12 @@ fn command_palette_runs_commands_and_remembers_them() {
     app.overlays.picker.input.set_text(">");
     app.picker_refresh();
     // 模块关闭时（Git）其命令不列出；开发构建没有要安装的 `winc` 命令，同样不列出。
-    // Markdown 的写作命令只在编辑 Markdown 时列出。
+    // Markdown 的写作命令只在编辑 Markdown 时列出，预览显示方式只在能预览的文件中列出。
     let installable = |a: &&crate::keymap::Action| {
         use crate::keymap::Action::{
             DiffCopyToLeft, DiffCopyToRight, InstallShellCommand, MoveToSplitDown,
-            MoveToSplitRight, NextPane, PreviousPane, SendHttpRequest, UninstallShellCommand,
-            Unsplit,
+            MoveToSplitRight, NextPane, PreviousPane, SendHttpRequest, ShowPreviewOnly,
+            ShowPreviewSource, ShowPreviewSplit, UninstallShellCommand, Unsplit,
         };
         // 窗格、HTTP 请求和复制改动的命令按当前标签和界面状态显示。
         !a.markdown_only()
@@ -371,6 +371,9 @@ fn command_palette_runs_commands_and_remembers_them() {
                     | MoveToSplitRight
                     | MoveToSplitDown
                     | SendHttpRequest
+                    | ShowPreviewSource
+                    | ShowPreviewSplit
+                    | ShowPreviewOnly
                     | DiffCopyToLeft
                     | DiffCopyToRight
             )

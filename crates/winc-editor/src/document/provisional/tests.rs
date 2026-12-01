@@ -17,7 +17,7 @@ fn provisional_multi_cursor_edits_revert_without_history() {
     assert!(!doc.is_dirty());
     doc.begin_provisional();
     doc.set_selections(vec![Selection::new(0, 3), Selection::new(4, 7)], 0);
-    doc.execute_provisional(Command::Paste("bar_baz".into()), 10, 4);
+    doc.execute_provisional(Command::Paste("bar_baz".into()), 10, 4, Default::default());
     assert_eq!(text(&doc), "bar_baz(bar_baz)\n");
     assert_eq!(doc.extra_selections().len(), 1);
     let revision = doc.revision;
@@ -40,7 +40,7 @@ fn renamed() -> Document {
     let mut doc = Document::from_text(DocumentId(1), "foo(foo)\nbar\n");
     doc.begin_provisional();
     doc.set_selections(vec![Selection::new(0, 3), Selection::new(4, 7)], 0);
-    doc.execute_provisional(Command::Paste("quux".into()), 10, 4);
+    doc.execute_provisional(Command::Paste("quux".into()), 10, 4, Default::default());
     assert_eq!(text(&doc), "quux(quux)\nbar\n");
     doc
 }

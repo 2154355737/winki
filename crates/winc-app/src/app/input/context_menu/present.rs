@@ -178,7 +178,7 @@ impl App {
         } else if self.picture_context_target(x, y) {
             MenuTarget::Picture
         } else if self.markdown_context_target(x, y) {
-            MenuTarget::Markdown
+            MenuTarget::Markdown(MarkdownMenuLink::at(self, x, y))
         } else if self.combined_active() && self.layout.editor.contains(x, y) {
             // 「未提交的更改」中段头、工具栏上没有菜单；差异上的菜单由那一段弹出。
             return;
@@ -552,19 +552,20 @@ impl App {
                 menu
             }
             // 可编辑的预览：选区即文档的选区，剪切、复制、粘贴按编辑区的方式处理。
-            MenuTarget::Markdown if self.markdown_live() => {
+            MenuTarget::Markdown(link) if self.markdown_live() => {
                 let selected = self
                     .editor
                     .active()
                     .is_some_and(|d| !d.selection.is_empty());
-                let mut menu = vec![
+                let mut menu = markdown_link_menu(link.as_ref());
+                menu.extend([
                     MenuEntry::Item(MenuCommand::Cut, selected),
                     MenuEntry::Item(MenuCommand::Copy, selected),
                     MenuEntry::Item(MenuCommand::Paste, true),
                     MenuEntry::Item(MenuCommand::PastePlain, true),
                     MenuEntry::Separator,
                     MenuEntry::Item(MenuCommand::SelectAll, true),
-                ];
+                ]);
                 // 右键点击图片时提供「在新标签中打开图片」和「图片大小」，两项同在一组。
                 let (picture, image) = (
                     self.preview.markdown.menu_picture.is_some(),
@@ -604,11 +605,12 @@ impl App {
                 ]);
                 menu
             }
-            MenuTarget::Markdown => {
-                let mut menu = vec![
+            MenuTarget::Markdown(link) => {
+                let mut menu = markdown_link_menu(link.as_ref());
+                menu.extend([
                     MenuEntry::Item(MenuCommand::Copy, self.markdown_selected_text().is_some()),
                     MenuEntry::Item(MenuCommand::SelectAll, true),
-                ];
+                ]);
                 if self.preview.markdown.menu_picture.is_some() {
                     menu.extend([
                         MenuEntry::Separator,
@@ -980,13 +982,13 @@ impl App {
         // 编辑 Markdown 时取 Markdown 的键位（「粘贴为纯文本」只在这里有键）。
         let context = match &target {
             MenuTarget::Tree(_) => Context::Tree,
-            MenuTarget::Editor(_) | MenuTarget::Markdown if self.markdown_keys() => {
+            MenuTarget::Editor(_) | MenuTarget::Markdown(_) if self.markdown_keys() => {
                 Context::Markdown
             }
             MenuTarget::Editor(_)
             | MenuTarget::Diff(..)
             | MenuTarget::DiffGutter(..)
-            | MenuTarget::Markdown
+            | MenuTarget::Markdown(_)
             | MenuTarget::LogCommit(_) => Context::Editor,
             MenuTarget::Terminal(..) | MenuTarget::TerminalTab(_) => Context::Terminal,
             MenuTarget::SearchResult(..) => Context::Panel,

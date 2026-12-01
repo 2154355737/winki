@@ -1,4 +1,4 @@
-//! 空白符的测试：四个选项在编辑区的绘制结果、设置菜单与切换命令。
+//! 空白符的测试：各个选项在编辑区的绘制结果、设置菜单与切换命令。
 
 use winc_config::RenderWhitespace;
 
@@ -34,17 +34,57 @@ fn each_option_marks_its_own_whitespace() {
     let none = pixels_with(&mut app, RenderWhitespace::None);
     // 没有选区时，「选中时」和「不显示」一样。
     assert_eq!(none, pixels_with(&mut app, RenderWhitespace::Selection));
+    let leading = pixels_with(&mut app, RenderWhitespace::Leading);
     let trailing = pixels_with(&mut app, RenderWhitespace::Trailing);
     let all = pixels_with(&mut app, RenderWhitespace::All);
     assert!(changed(&none, &trailing) > 0);
-    // 「全部」比「行尾」多出单词之间的空格和缩进的制表符。
-    assert!(changed(&none, &all) > changed(&none, &trailing));
+    assert!(changed(&none, &leading) > 0);
+    assert_ne!(leading, trailing);
+    assert!(changed(&none, &all) > changed(&none, &leading) + changed(&none, &trailing));
 
     app.run(winc_editor::Command::SelectAll);
     let selected_none = pixels_with(&mut app, RenderWhitespace::None);
     let selected = pixels_with(&mut app, RenderWhitespace::Selection);
     assert!(changed(&selected_none, &selected) > 0);
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn leading_does_not_mark_spaces_on_wrapped_continuations() {
+    let dir = sample_folder("whitespace-wrap");
+    let path = dir.join("wrapped.txt");
+    let line = "word  ".repeat(45);
+    std::fs::write(&path, &line).unwrap();
+    let mut app = app_with(&path, false);
+    app.run_action(Action::ToggleWordWrap);
+
+    let none = pixels_with(&mut app, RenderWhitespace::None);
+    let breaks = app.editor.active().unwrap().line_breaks(0);
+    assert!(breaks.rows() > 1);
+    assert!(line[breaks.start_of(1)..].contains(' '));
+    assert_eq!(none, pixels_with(&mut app, RenderWhitespace::Leading));
+    assert!(changed(&none, &pixels_with(&mut app, RenderWhitespace::All)) > 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn leading_in_a_scrolled_window_depends_on_the_prefix() {
+    let dir = sample_folder("whitespace-window");
+    for (name, middle, leading_shown) in [("indent.txt", "", true), ("internal.txt", "a", false)] {
+        let path = dir.join(name);
+        let line = format!("{}{middle}{}", " ".repeat(50_000), " ".repeat(30_000));
+        std::fs::write(&path, line).unwrap();
+        let mut app = app_with(&path, false);
+        app.config.whole_lines = Some(true);
+        paint(&mut app);
+        app.editor.active_mut().unwrap().scroll_x = 65_000.0 * app.metrics.cell;
+
+        let none = pixels_with(&mut app, RenderWhitespace::None);
+        let leading = pixels_with(&mut app, RenderWhitespace::Leading);
+        assert_eq!(none != leading, leading_shown, "{name}");
+        assert!(changed(&none, &pixels_with(&mut app, RenderWhitespace::All)) > 0);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -60,12 +100,12 @@ fn the_setting_menu_and_the_command_change_the_option() {
     let commands: Vec<_> = menu_commands(&app).into_iter().map(|(c, _)| c).collect();
     assert_eq!(
         commands,
-        (0..4).map(MenuCommand::Whitespace).collect::<Vec<_>>()
+        (0..5).map(MenuCommand::Whitespace).collect::<Vec<_>>()
     );
     app.run_menu_command(MenuCommand::Whitespace(2));
     assert_eq!(
         app.config.render_whitespace,
-        Some(RenderWhitespace::Trailing)
+        Some(RenderWhitespace::Leading)
     );
 
     // 命令在「全部」和「不显示」之间切换，其他选项先切到「全部」。
