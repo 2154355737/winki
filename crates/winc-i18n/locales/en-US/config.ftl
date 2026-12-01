@@ -68,6 +68,7 @@ config-remote-folder-invalid = { $name }: the key should be written as host:/rem
 config-remote-folder-duplicate = { $name } names the same remote folder as an earlier entry; ignored
 config-duplicate-language = “{ $language }” in { $name } refers to the same language as another entry; using “{ $language }”
 config-unknown-language = Unknown language “{ $language }” in { $name }; ignored
+config-invalid-extension = “{ $extension }” in { $name } is not a file extension; ignored
 config-empty = { $name } is empty; ignored
 config-not-bool = { $name } should be true or false; ignored
 config-not-number = { $name } should be a number; ignored

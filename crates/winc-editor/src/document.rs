@@ -1281,12 +1281,7 @@ impl Document {
             .chars()
             .take(SHEBANG_CHARS)
             .collect();
-        self.set_detected_language(winc_syntax::detect_with_first_line(file_name, &first_line));
-    }
-
-    /// 使用自动识别或由扩展名关联得到的语言。
-    pub fn set_detected_language(&mut self, language: &'static winc_syntax::Language) {
-        self.choose_language(language);
+        self.choose_language(winc_syntax::detect_with_first_line(file_name, &first_line));
         self.language_chosen = false;
     }
 

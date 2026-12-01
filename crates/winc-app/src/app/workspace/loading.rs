@@ -149,7 +149,6 @@ impl App {
                 continue;
             };
             // 先回到上次的位置，为它记录的跳转（`run_when_loaded`）在后，以跳转为准。
-            self.apply_language_association(index);
             self.restore_text_place(index);
             self.lsp_opened(id);
             // 未读取的标签不参与磁盘同步，读取期间文件可能再次被修改：读完后按路径同步一次元数据。

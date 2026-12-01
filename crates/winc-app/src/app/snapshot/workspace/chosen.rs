@@ -1,74 +1,54 @@
-//! 用户为文件选择的语言和编码在热退出、重新启动后恢复的测试。
+//! 用户为文件选择的语言和编码：为扩展名记下的语言，以及热退出、重新启动后的恢复。
 
 use super::session::backup_root;
 use super::*;
 
+/// 在状态栏为内置规则认不出的扩展名选了语言：写入配置，已打开和之后打开的同扩展名文件（不区分
+/// 大小写）都改用它，在哪个文件上改选都一起改；改选纯文本时取消。内置规则认得的扩展名不记。
 #[test]
-fn a_language_selected_for_an_unknown_extension_is_used_after_restart() {
-    let dir = sample_folder("language-associations");
-    let state_path = dir.join("state.json");
-    let text = "<template>\n  <div class=\"greeting\">Hello</div>\n</template>\n";
-    let open = |app: &mut App, name: &str| {
-        let path = dir.join(name);
-        std::fs::write(&path, text).unwrap();
-        app.open_path(&path);
-        let doc = app.editor.active().unwrap();
-        (doc.id, doc.highlighter.language().id)
-    };
-    let select = |app: &mut App, id: DocumentId, language: &str| {
-        let i = winc_syntax::languages()
-            .iter()
-            .position(|candidate| candidate.id == language)
-            .unwrap();
-        app.run_status_command(MenuCommand::UseLanguage(i), id);
-    };
-
+fn a_language_chosen_for_an_unrecognized_extension_applies_to_its_files() {
+    let dir = sample_folder("extension-languages");
+    for name in ["first.ux", "second.UX", "third.ux"] {
+        std::fs::write(dir.join(name), "<template>\n  <p>Hello</p>\n</template>\n").unwrap();
+    }
     let mut app = app_with(&dir, false);
-    app.store.state_path = Some(state_path.clone());
-    let (first, language) = open(&mut app, "first.ux");
-    assert_eq!(language, "text");
-    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
-        shoot(&mut app, "unknown-extension-before");
-    }
-    select(&mut app, first, "vue");
-    assert_eq!(open(&mut app, "second.UX").1, "vue");
-    assert!(app.editor.active().unwrap().chosen_language().is_none());
+    let open = |app: &mut App, name: &str| {
+        app.open_path(&dir.join(name));
+        app.editor.active().unwrap().id
+    };
+    let language = |app: &App, id| app.editor.document(id).unwrap().highlighter.language().id;
+    let vue = (winc_syntax::languages().iter())
+        .position(|language| language.id == "vue")
+        .unwrap();
 
-    let (rust, language) = open(&mut app, "known.rs");
-    assert_eq!(language, "rust");
-    select(&mut app, rust, "vue");
-    assert_eq!(open(&mut app, "other.rs").1, "rust");
-    assert_eq!(open(&mut app, "unrelated.scratch").1, "text");
-    drop(app);
+    let second = open(&mut app, "second.UX");
+    let first = open(&mut app, "first.ux");
+    assert_eq!(language(&app, first), "text");
+    app.run_status_command(MenuCommand::UseLanguage(vue), first);
+    let expected = |id: &str| std::collections::BTreeMap::from([("ux".to_owned(), id.to_owned())]);
+    assert_eq!(app.config.extension_languages, expected("vue"));
+    assert_eq!(language(&app, second), "vue");
+    let third = open(&mut app, "third.ux");
+    assert_eq!(language(&app, third), "vue");
 
-    let mut next = app_with(&dir, false);
-    next.state = State::read(&state_path).unwrap().unwrap();
-    next.store.state_path = Some(state_path.clone());
-    let (third, language) = open(&mut next, "first.ux");
-    assert_eq!(language, "vue");
-    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
-        shoot(&mut next, "unknown-extension-after");
+    let html = (winc_syntax::languages().iter())
+        .position(|language| language.id == "html")
+        .unwrap();
+    app.run_status_command(MenuCommand::UseLanguage(html), third);
+    for id in [first, second, third] {
+        assert_eq!(language(&app, id), "html");
     }
-    let changed = "<template>Updated elsewhere</template>\n";
-    std::fs::write(dir.join("first.ux"), changed).unwrap();
-    next.sync_documents(|path| path.ends_with("first.ux"));
-    next.poll_rereads();
-    let doc = next.editor.active().unwrap();
-    assert_eq!(doc.text().rope().unwrap().to_string(), changed);
-    assert_eq!(doc.highlighter.language().id, "vue");
-    next.run_status_command(MenuCommand::DetectLanguage, third);
-    assert_eq!(
-        next.editor.active().unwrap().highlighter.language().id,
-        "text"
-    );
-    assert_eq!(open(&mut next, "fourth.ux").1, "text");
-    assert!(
-        State::read(&state_path)
-            .unwrap()
-            .unwrap()
-            .language_associations
-            .is_empty()
-    );
+
+    let rust = open(&mut app, "short.rs");
+    app.run_status_command(MenuCommand::UseLanguage(vue), rust);
+    assert_eq!(app.config.extension_languages, expected("html"));
+
+    open(&mut app, "first.ux");
+    app.run_status_command(MenuCommand::UsePlainText, first);
+    assert!(app.config.extension_languages.is_empty());
+    for id in [first, second, third] {
+        assert_eq!(language(&app, id), "text");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

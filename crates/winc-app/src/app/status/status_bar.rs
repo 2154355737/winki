@@ -13,20 +13,6 @@ use crate::app::input::context_menu::{MenuTarget, indent_size_title};
 use crate::app::status::breadcrumb::MENU_TITLE_INSET;
 use crate::app::workspace::watch::DiskBack;
 
-/// 没有内置语言的文件所用的扩展名（小写）。
-fn unrecognized_extension(path: &Path) -> Option<String> {
-    let name = winc_editor::file_name(path)?;
-    if winc_syntax::detect(&name).id != "text" {
-        return None;
-    }
-    lowercase_extension(&name)
-}
-
-fn lowercase_extension(name: &str) -> Option<String> {
-    let extension = Path::new(name).extension()?.to_str()?;
-    (!extension.is_empty()).then(|| extension.to_ascii_lowercase())
-}
-
 /// 状态栏右侧可点击的项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusItem {
@@ -180,27 +166,28 @@ impl App {
             }
             MenuCommand::UseLanguage(i) => {
                 if let Some(&language) = winc_syntax::languages().get(i) {
-                    self.choose_document_language(language);
+                    self.use_language(language);
+                    self.update_state(move |state| state.remember_language(language.id));
+                    self.set_extension_language(Some(language));
                 }
             }
-            MenuCommand::UsePlainText => self.choose_document_language(winc_syntax::detect("")),
+            MenuCommand::UsePlainText => {
+                self.use_language(winc_syntax::detect(""));
+                self.set_extension_language(None);
+            }
             MenuCommand::DetectLanguage => {
-                let path = self.editor.active().and_then(|doc| doc.path.as_deref());
-                let extension = path.and_then(unrecognized_extension);
-                let name = path.and_then(Path::file_name);
+                // 先取消扩展名所用的语言，再按文件名识别。
+                self.set_extension_language(None);
+                let name = self
+                    .editor
+                    .active()
+                    .and_then(|d| d.path.as_deref()?.file_name());
                 if let Some(name) = name.and_then(|n| n.to_str()).map(str::to_owned) {
                     self.use_language(winc_syntax::detect(&name));
                     // 回到按文件名识别（含首行的 `#!`），现场与备份不再记下语言。
                     if let Some(doc) = self.editor.active_mut() {
                         doc.set_language(&name);
                     }
-                }
-                if let Some(extension) = extension
-                    && self.state.language_associations.contains_key(&extension)
-                {
-                    self.update_state(move |state| {
-                        state.language_associations.remove(&extension);
-                    });
                 }
             }
             _ => {}
@@ -351,61 +338,6 @@ impl App {
         }
     }
 
-    /// 采用手动选择的语言，并记住未识别的扩展名与该语言的关联。
-    fn choose_document_language(&mut self, language: &'static winc_syntax::Language) {
-        let extension = self
-            .editor
-            .active()
-            .and_then(|doc| unrecognized_extension(doc.path.as_deref()?));
-        self.use_language(language);
-        if extension.is_some() || language.id != "text" {
-            self.update_state(move |state| {
-                if language.id != "text" {
-                    state.remember_language(language.id);
-                }
-                if let Some(extension) = extension {
-                    state
-                        .language_associations
-                        .insert(extension, language.id.to_owned());
-                }
-            });
-        }
-    }
-
-    /// 为读好的文件采用上次为其扩展名选择的语言。
-    pub(in crate::app) fn apply_language_association(&mut self, index: usize) {
-        if self.state.language_associations.is_empty() {
-            return;
-        }
-        let Some(doc) = self.editor.documents.get_mut(index) else {
-            return;
-        };
-        if doc.is_pending() || doc.chosen_language().is_some() || !doc.edits_text() {
-            return;
-        }
-        let Some(name) = doc.path.as_deref().and_then(winc_editor::file_name) else {
-            return;
-        };
-        let language = lowercase_extension(&name)
-            .and_then(|ext| self.state.language_associations.get(&ext))
-            .and_then(|id| winc_syntax::by_id(id));
-        if let Some(language) = language
-            && language.id != doc.highlighter.language().id
-            && winc_syntax::detect(&name).id == "text"
-        {
-            doc.set_detected_language(language);
-        }
-    }
-
-    /// 恢复已经读取的标签时采用保存的扩展名关联。
-    pub(crate) fn apply_language_associations(&mut self) {
-        if !self.state.language_associations.is_empty() {
-            for index in 0..self.editor.documents.len() {
-                self.apply_language_association(index);
-            }
-        }
-    }
-
     /// 把当前文档改用 `language`：高亮、折叠、格式化都跟着变。
     ///
     /// 文件之后改名、另存为时按新的文件名重新识别。
@@ -420,6 +352,58 @@ impl App {
         }
         if let Some(doc) = self.editor.active_mut() {
             doc.choose_language(language);
+        }
+        self.relayout();
+        self.request_redraw();
+    }
+
+    /// 当前文档的扩展名内置规则认不出时，记下（`Some`）或取消（`None`）这个扩展名所用的语言，
+    /// 写入配置 `editor.extensionLanguages`。
+    ///
+    /// 当前文档随后也按扩展名识别，不再单独记下语言：之后为这个扩展名改选或取消时一起改。
+    fn set_extension_language(&mut self, language: Option<&'static winc_syntax::Language>) {
+        let name = (self.editor.active())
+            .and_then(|doc| winc_editor::file_name(doc.path.as_deref()?))
+            .map(String::from);
+        let Some((name, extension)) = name.and_then(|name| {
+            let extension = winc_syntax::unrecognized_extension(&name)?;
+            Some((name, extension))
+        }) else {
+            return;
+        };
+        let languages = &mut self.config.extension_languages;
+        let changed = match language {
+            Some(language) => {
+                languages
+                    .insert(extension, language.id.to_owned())
+                    .as_deref()
+                    != Some(language.id)
+            }
+            None => languages.remove(&extension).is_some(),
+        };
+        if changed {
+            self.extension_languages_changed();
+            self.save_config();
+        }
+        if let Some(doc) = self.editor.active_mut() {
+            doc.set_language(&name);
+        }
+    }
+
+    /// 按配置 `editor.extensionLanguages` 重新识别语言：没有手动选过语言、扩展名内置规则认不出的
+    /// 文档改用该扩展名现在所用的语言。
+    pub(in crate::app) fn extension_languages_changed(&mut self) {
+        install_extension_languages(&self.config);
+        for doc in &mut self.editor.documents {
+            let name = (doc.path.as_deref())
+                .and_then(winc_editor::file_name)
+                .map(String::from);
+            if let Some(name) = name
+                && doc.chosen_language().is_none()
+                && winc_syntax::unrecognized_extension(&name).is_some()
+            {
+                doc.set_language(&name);
+            }
         }
         self.relayout();
         self.request_redraw();
@@ -468,4 +452,12 @@ impl App {
             },
         }
     }
+}
+
+/// 把配置 `config` 中扩展名所用的语言交给语法高亮，此后按文件名识别语言时都按它识别。
+pub(crate) fn install_extension_languages(config: &winc_config::Config) {
+    let pairs = config.extension_languages.iter();
+    winc_syntax::set_extension_languages(
+        pairs.map(|(extension, id)| (extension.as_str(), id.as_str())),
+    );
 }
