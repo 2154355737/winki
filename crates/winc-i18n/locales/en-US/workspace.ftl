@@ -334,6 +334,11 @@ workspace-picker-files = { $count ->
        *[other] { $count } files
     }
 workspace-picker-placeholder = Search files by name…
+workspace-picker-recent-files = { $count ->
+        [one] { $count } recent file
+       *[other] { $count } recent files
+    }
+workspace-picker-recent-files-placeholder = Filter recent files…
 workspace-picker-no-folder = Open a folder first, or type > to search commands
 workspace-picker-indexing = Indexing files…
 workspace-restoring-tabs = Restoring tabs…
@@ -342,6 +347,7 @@ workspace-picker-goto-line = Go to line { $line }
 workspace-picker-folder-empty = No files in this folder
 workspace-picker-unlisted = The remote host couldn’t list its files; reopen this panel to retry
 workspace-picker-no-matching-files = No matching files. Ignored files are listed only after you open them in this window.
+workspace-picker-no-recent-files = No files opened in this window yet
 workspace-picker-recently-opened = Recently opened
 workspace-picker-no-matching-commands = No matching commands
 workspace-picker-no-matching-languages = No matching languages

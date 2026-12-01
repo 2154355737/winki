@@ -249,3 +249,83 @@ fn recent_files_follow_the_folders_in_the_panel() {
     let _ = std::fs::remove_dir_all(&alpha);
     let _ = std::fs::remove_dir_all(&bravo);
 }
+
+/// 「打开最近的文件」（`⌘E`）只列本窗口在当前目录中最近打开过的文件：按最近的先后，第一条是
+/// 上一个文件，当前文件也在其中；再按一次选下一条，回车切回；查询只在最近的文件中筛选。
+#[test]
+fn open_recent_file_lists_the_window_history() {
+    let dir = search_folder("recent-file-mru");
+    let other = sample_folder("recent-file-mru-other");
+    let mut app = app_with(&dir, false);
+    let root = app.editor.workspace.as_ref().unwrap().root.clone();
+
+    // 还没有打开过文件：列表是空的，给出说明。
+    app.run_action(Action::OpenRecentFile);
+    assert!(app.overlays.picker.open && app.overlays.picker.recent_files);
+    assert_eq!(app.focus, Focus::Picker);
+    assert!(app.overlays.picker.hits.is_empty());
+    paint(&mut app);
+    app.close_picker();
+
+    app.open_path(&root.join("src/config.rs"));
+    app.open_path(&root.join("Cargo.toml"));
+    app.open_path(&root.join("src/main.rs"));
+    // 其他目录里的文件不在这个列表中（它们属于「打开最近的项目」）。
+    app.open_path(&other.join("short.rs"));
+
+    // 按最近的先后，第一条是上一个文件；当前文件也在列表中，因此不标「最近打开」。
+    app.run_action(Action::OpenRecentFile);
+    let paths: Vec<&str> = (app.overlays.picker.hits.iter())
+        .filter_map(|&i| app.overlays.picker.index.file(i))
+        .map(|file| file.path)
+        .collect();
+    assert_eq!(paths, ["src/main.rs", "Cargo.toml", "src/config.rs"]);
+    assert_eq!(app.overlays.picker.recent, 0);
+    paint(&mut app);
+
+    // 列表打开时再按一次：选中下一条；回车切回。
+    app.run_action(Action::OpenRecentFile);
+    assert_eq!(app.overlays.picker.selected, 1);
+    app.picker_accept();
+    assert!(!app.overlays.picker.open);
+    assert_eq!(app.editor.active().unwrap().name(), "Cargo.toml");
+
+    // 查询只在最近的文件中筛选，项目里其他文件不列出来；名字命中的排在前面。
+    app.run_action(Action::OpenRecentFile);
+    app.overlays.picker.input.set_text("main");
+    app.picker_refresh();
+    assert_eq!(app.overlays.picker.hits.len(), 1);
+    app.overlays.picker.input.set_text("rs");
+    app.picker_refresh();
+    let filtered: Vec<&str> = (app.overlays.picker.hits.iter())
+        .filter_map(|&i| app.overlays.picker.index.file(i))
+        .map(|file| file.path)
+        .collect();
+    assert_eq!(filtered, ["src/main.rs", "src/config.rs"]);
+
+    // `⌘P` 换成整个项目的文件列表，而不是关掉面板。
+    app.run_action(Action::QuickOpen);
+    assert!(app.overlays.picker.open && !app.overlays.picker.recent_files);
+    app.close_picker();
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&other);
+}
+
+#[test]
+#[ignore = "截图，手动运行"]
+fn snapshot_recent_files() {
+    let dir = search_folder("recent-file-shot");
+    let mut app = app_with(&dir, false);
+    app.open_path(&dir.join("src/config.rs"));
+    app.open_path(&dir.join("Cargo.toml"));
+    app.open_path(&dir.join("src/main.rs"));
+    app.open_path(&dir.join("a.txt"));
+    app.open_path(&dir.join("src/config.rs"));
+    app.run_action(Action::OpenRecentFile);
+    shoot(&mut app, "recent-files");
+    app.overlays.picker.input.set_text("co");
+    app.picker_refresh();
+    shoot(&mut app, "recent-files-filtered");
+    let _ = std::fs::remove_dir_all(&dir);
+}

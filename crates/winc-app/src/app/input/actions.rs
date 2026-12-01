@@ -95,6 +95,7 @@ impl App {
                     && !self.picker_lists_commands()
                     && !self.picker_lists_symbols()
                     && !self.overlays.picker.folders
+                    && !self.overlays.picker.recent_files
                     && !self.overlays.picker.languages
                     && !self.overlays.picker.notices
                     && self.overlays.picker.vim_list.is_none()
@@ -138,6 +139,7 @@ impl App {
             RemoteConnect => self.open_remote_picker(),
             RemoteDisconnect => self.remote_disconnect(),
             OpenRecent => self.open_recent_folders(),
+            OpenRecentFile => self.open_recent_files(),
             Save => self.save_active(),
             SaveAs => {
                 if let Some(id) = self
