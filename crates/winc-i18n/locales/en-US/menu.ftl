@@ -1,5 +1,7 @@
 ## Menu bar and Dock menu
 
+menu-edit = Edit
+menu-emoji-symbols = Emoji & Symbols
 menu-settings = Settings…
 menu-install-command = Install winc Command…
 menu-release-notes = Release Notes
@@ -97,6 +99,7 @@ menu-rename-group = Rename Project…
 menu-open-group = Open Project
 menu-save-project = Save Project…
 menu-close-project = Close Project
+menu-open-in-new-window = Open in New Window
 menu-open-in-terminal = Open in Terminal
 menu-run-in-terminal = Run in Terminal
 menu-close-tabs-right = Close Tabs to the Right
@@ -107,6 +110,7 @@ menu-compare = Compare
 menu-compare-with-clipboard = Compare with Clipboard
 menu-compare-selection-with-clipboard = Compare Selection with Clipboard
 menu-compare-with-saved = Compare with Saved Version
+menu-compare-with-branch = Compare with Branch…
 menu-download = Download…
 menu-reveal-in-tree = Reveal in File Tree
 menu-tree-collapse-all = Collapse All Folders
@@ -123,6 +127,8 @@ menu-terminal-clear = Clear Terminal
 menu-terminal-maximize = Maximize Panel
 menu-terminal-move-right = Move to New Group Right
 menu-terminal-move-down = Move to New Group Below
+menu-terminal-move-to-right-panel = Move to Right Panel
+menu-terminal-move-to-bottom-panel = Move to Bottom Panel
 menu-terminal-close = Close Terminal
 menu-terminal-copy-command = Copy Command
 menu-terminal-copy-output = Copy Output

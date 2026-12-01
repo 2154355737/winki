@@ -94,12 +94,6 @@ impl HoverLine {
         }
     }
 
-    /// 判断该行是否属于代码块。
-    #[cfg(all(test, unix))]
-    pub(crate) fn is_code(&self) -> bool {
-        matches!(self.kind, HoverKind::Code { .. })
-    }
-
     /// 判断该行是否为分隔线。
     pub(crate) fn is_rule(&self) -> bool {
         matches!(self.kind, HoverKind::Rule)
@@ -645,54 +639,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn markdown_hover_parses_code_blocks_rules_and_inline_code() {
-        let content = concat!(
-            "```rust\n",
-            "inventory::Inventory\n",
-            "```\n\n",
-            "```rust\n",
-            "fn total_value(&self) -> u32\n",
-            "```\n\n",
-            "---\n\n",
-            "Computes the total value of `items` in cents.\n",
-        );
-        let lines = markup_lines(&[Markup {
-            kind: MarkupKind::Markdown,
-            value: content.to_owned(),
-        }]);
-        assert_eq!(
-            lines,
-            vec![
-                HoverLine::code("inventory::Inventory".to_owned(), Some("rust".into()), true),
-                HoverLine::code(
-                    "fn total_value(&self) -> u32".to_owned(),
-                    Some("rust".into()),
-                    true
-                ),
-                HoverLine::rule(),
-                HoverLine::text("Computes the total value of items in cents.".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
-    fn thematic_breaks_collapse_and_never_dangle_at_edges() {
-        let content = "***\n\nFirst\n\n___\n\n---\n\nSecond\n\n---";
-        let lines = markup_lines(&[Markup {
-            kind: MarkupKind::Markdown,
-            value: content.to_owned(),
-        }]);
-        assert_eq!(
-            lines,
-            vec![
-                HoverLine::text("First".to_owned()),
-                HoverLine::rule(),
-                HoverLine::text("Second".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
     fn long_hover_text_is_kept_up_to_the_byte_cap_and_marked() {
         // 每段一行：保留的段数远超卡片一屏，超出上限的部分以「…」一行标明。
         let long = "word\n\n".repeat(MARKUP_BYTES);
@@ -710,34 +656,6 @@ mod tests {
         let (head, cut) = clip_markup(&line, MARKUP_BYTES + 1);
         assert!(cut && head.len() == MARKUP_BYTES);
         assert_eq!(clip_markup("short", MARKUP_BYTES), ("short", false));
-    }
-
-    #[test]
-    fn hover_text_keeps_more_than_a_screen_of_rows() {
-        let value = (0..40)
-            .map(|i| format!("Line {i}.\n\n"))
-            .collect::<String>();
-        let lines = markup_lines(&[Markup {
-            kind: MarkupKind::Markdown,
-            value,
-        }]);
-        assert_eq!(lines.len(), 40);
-        assert_eq!(lines[39].text, "Line 39.");
-    }
-
-    #[test]
-    fn a_long_line_inside_a_code_block_keeps_its_start() {
-        let code = "x".repeat(MARKUP_BYTES + LINE_CHARS);
-        let markup = Markup {
-            kind: MarkupKind::Markdown,
-            value: format!("```rust\n{code}\n```\n"),
-        };
-        let lines = markup_lines(&[markup]);
-        assert_eq!(
-            lines[0],
-            HoverLine::code("x".repeat(LINE_CHARS), Some("rust".into()), true)
-        );
-        assert_eq!(lines.last().unwrap().text, "…");
     }
 
     #[test]

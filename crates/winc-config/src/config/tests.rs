@@ -421,6 +421,9 @@ fn round_trips_through_json() {
         mark_unsaved_changes: Some(true),
         outline: Some(false),
         render_whitespace: Some(RenderWhitespace::Trailing),
+        bracket_pair_guides: Some(BracketGuides::Active),
+        bracket_pair_guides_horizontal: Some(BracketGuides::All),
+        highlight_active_bracket_pair: Some(false),
         diff_inline: Some(true),
         diff_collapse_unchanged: Some(false),
         line_numbers: Some(false),
@@ -1043,4 +1046,26 @@ fn split_preview_position_defaults_to_right_and_round_trips() {
     assert_eq!(invalid.split_preview_left, None);
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("markdown.splitPreviewPosition"));
+}
+
+/// `editor.bracketPairGuides` 和 `editor.bracketPairGuidesHorizontal` 读三个取值。
+#[test]
+fn bracket_guides_read_their_values() {
+    for (value, expected) in [
+        ("false", BracketGuides::Off),
+        ("true", BracketGuides::All),
+        (r#""active""#, BracketGuides::Active),
+    ] {
+        let text = format!(
+            r#"{{"editor":{{"bracketPairGuides":{value},"bracketPairGuidesHorizontal":{value}}}}}"#
+        );
+        let (config, problems) = Config::parse(&text);
+        assert!(problems.is_empty(), "{value}: {problems:?}");
+        assert_eq!(config.bracket_pair_guides, Some(expected));
+        assert_eq!(config.bracket_pair_guides_horizontal, Some(expected));
+        assert_eq!(Config::parse(&config.to_json()).0, config);
+    }
+    let (config, problems) = Config::parse(r#"{"editor":{"bracketPairGuides":"all"}}"#);
+    assert_eq!(config.bracket_pair_guides, None);
+    assert!(!problems.is_empty());
 }

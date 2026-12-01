@@ -55,7 +55,7 @@ impl App {
                 t!("menu-git-unstage")
             }),
             MenuCommand::TerminalDock => {
-                let title = if self.terminal_right() {
+                let title = if self.terminal_group_right() {
                     t!("terminal-dock-bottom")
                 } else {
                     t!("terminal-dock-right")

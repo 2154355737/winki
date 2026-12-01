@@ -156,7 +156,7 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
                 let message = t!("editor-preview-failed", reason = reason);
                 let actions = [
                     (Retry, t!("editor-retry")),
-                    (OpenWithDefaultApp, t!("editor-open-with-default-app")),
+                    (OpenWithDefaultApp, t!("common-open-with-default-app")),
                 ];
                 draw_placeholder(app, frame, message, &actions);
             }
@@ -204,7 +204,7 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
                 let message = t!("editor-preview-failed", reason = reason);
                 let actions = [
                     (Retry, t!("editor-retry")),
-                    (OpenWithDefaultApp, t!("editor-open-with-default-app")),
+                    (OpenWithDefaultApp, t!("common-open-with-default-app")),
                 ];
                 draw_placeholder(app, frame, message, &actions);
             }
@@ -231,7 +231,7 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
                 let actions: &[(PlaceholderAction, &str)] = if workbook {
                     &[
                         (Retry, t!("editor-retry")),
-                        (OpenWithDefaultApp, t!("editor-open-with-default-app")),
+                        (OpenWithDefaultApp, t!("common-open-with-default-app")),
                     ]
                 } else {
                     &[(ShowSource, t!("editor-show-source"))]
@@ -291,12 +291,12 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
             Unsupported::Binary(_) => &[
                 (ShowHex, t!("editor-show-hex")),
                 (OpenAsText, t!("editor-open-anyway")),
-                (OpenWithDefaultApp, t!("editor-open-with-default-app")),
+                (OpenWithDefaultApp, t!("common-open-with-default-app")),
                 (Reveal, system::reveal_label()),
             ],
             Unsupported::TooLarge(_) => &[
                 (ShowHex, t!("editor-show-hex")),
-                (OpenWithDefaultApp, t!("editor-open-with-default-app")),
+                (OpenWithDefaultApp, t!("common-open-with-default-app")),
                 (Reveal, system::reveal_label()),
             ],
             Unsupported::Unreadable(_)

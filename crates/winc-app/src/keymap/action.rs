@@ -319,6 +319,10 @@ pub enum Action {
     LspRename,
     NextDifference,
     PreviousDifference,
+    /// 两个文件的比较中：把光标处的一段改动复制到左侧的文件。
+    DiffCopyToLeft,
+    /// 两个文件的比较中：把光标处的一段改动复制到右侧的文件。
+    DiffCopyToRight,
     /// 差异里的下一个文件。
     NextDiffFile,
     /// 差异里的上一个文件。
@@ -384,6 +388,8 @@ pub enum Action {
     /// 把当前文件的更改加入暂存区。
     GitStageFile,
     GitFileHistory,
+    /// 将当前文件与指定分支或标签中的版本比较。
+    GitCompareWithBranch,
     /// 当前文件中选中的几行的历史。
     GitSelectionHistory,
     GitBlame,
@@ -392,6 +398,8 @@ pub enum Action {
     ToggleTerminal,
     /// 显示或隐藏终端面板，与焦点位置无关。
     ToggleTerminalPanel,
+    /// 展开或收起另一侧的停靠面板。
+    ToggleOtherTerminalPanel,
     /// 启用终端模块；模块关闭时列出，使内置终端可以从命令面板找到。
     EnableTerminal,
     /// 运行当前选中的配置；运行中时重新运行。
@@ -418,6 +426,8 @@ pub enum Action {
     SplitTerminal,
     /// 终端：把正在看的标签移到正在用的一栏后面新加的一栏（见 `App::move_terminal_to_new_group`）。
     MoveTerminalToGroup,
+    /// 将终端标签移到另一侧的停靠面板。
+    MoveTerminalToOtherDock,
     /// 把当前终端标签移到编辑区，保留运行中的程序。
     MoveTerminalToEditor,
     /// 把编辑区中的终端标签移回终端面板。
@@ -751,6 +761,8 @@ impl Action {
             LspRename => t!("cmd-lsp-rename"),
             NextDifference => t!("cmd-next-difference"),
             PreviousDifference => t!("cmd-previous-difference"),
+            DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
+            DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             NextDiffFile => t!("cmd-next-diff-file"),
             PreviousDiffFile => t!("cmd-previous-diff-file"),
             ToggleDiffLayout => t!("cmd-toggle-diff-layout"),
@@ -787,12 +799,14 @@ impl Action {
             GitUnstageAll => t!("cmd-git-unstage-all"),
             GitStageFile => t!("cmd-git-stage-file"),
             GitFileHistory => t!("cmd-git-file-history"),
+            GitCompareWithBranch => t!("cmd-git-compare-with-branch"),
             GitSelectionHistory => t!("cmd-git-selection-history"),
             GitBlame => t!("cmd-git-blame"),
             ShowCommit => t!("cmd-show-commit"),
             GitRevertChange => t!("cmd-git-revert-change"),
             ToggleTerminal => t!("cmd-toggle-terminal"),
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
+            ToggleOtherTerminalPanel => t!("cmd-toggle-other-terminal-panel"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
             RunCurrentFile => t!("cmd-run-current-file"),
@@ -809,6 +823,7 @@ impl Action {
             PreviousTerminal => t!("cmd-previous-terminal"),
             SplitTerminal => t!("cmd-split-terminal"),
             MoveTerminalToGroup => t!("cmd-move-terminal-to-group"),
+            MoveTerminalToOtherDock => t!("cmd-move-terminal-to-other-dock"),
             MoveTerminalToEditor => t!("cmd-move-terminal-to-editor"),
             MoveTerminalToPanel => t!("cmd-move-terminal-to-panel"),
             NextTerminalPane => t!("cmd-next-terminal-pane"),
@@ -864,6 +879,7 @@ impl Action {
     pub(crate) fn unbound_scope(self) -> super::When {
         match self {
             Self::CopyAsPrompt => super::When::Tree,
+            Self::DiffCopyToLeft | Self::DiffCopyToRight => super::When::Editor,
             _ => super::When::Global,
         }
     }
@@ -1059,6 +1075,8 @@ impl Action {
             | LspRename
             | NextDifference
             | PreviousDifference
+            | DiffCopyToLeft
+            | DiffCopyToRight
             | NextDiffFile
             | PreviousDiffFile
             | ToggleDiffLayout
@@ -1095,12 +1113,14 @@ impl Action {
             | GitUnstageAll
             | GitStageFile
             | GitFileHistory
+            | GitCompareWithBranch
             | GitSelectionHistory
             | GitBlame
             | ShowCommit
             | GitRevertChange
             | ToggleTerminal
             | ToggleTerminalPanel
+            | ToggleOtherTerminalPanel
             | EnableTerminal
             | RunConfiguration
             | RunCurrentFile
@@ -1117,6 +1137,7 @@ impl Action {
             | PreviousTerminal
             | SplitTerminal
             | MoveTerminalToGroup
+            | MoveTerminalToOtherDock
             | MoveTerminalToEditor
             | MoveTerminalToPanel
             | NextTerminalPane
@@ -1313,12 +1334,14 @@ impl Action {
             | Action::GitUnstageAll
             | Action::GitStageFile
             | Action::GitFileHistory
+            | Action::GitCompareWithBranch
             | Action::GitSelectionHistory
             | Action::GitBlame
             | Action::ShowCommit
             | Action::GitRevertChange => Some(Module::Git),
             Action::ToggleTerminal
             | Action::ToggleTerminalPanel
+            | Action::ToggleOtherTerminalPanel
             | Action::RunConfiguration
             | Action::RunCurrentFile
             | Action::StopConfiguration
@@ -1333,6 +1356,7 @@ impl Action {
             | Action::PreviousTerminal
             | Action::SplitTerminal
             | Action::MoveTerminalToGroup
+            | Action::MoveTerminalToOtherDock
             | Action::MoveTerminalToEditor
             | Action::MoveTerminalToPanel
             | Action::NextTerminalPane
