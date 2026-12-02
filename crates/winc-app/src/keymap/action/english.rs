@@ -58,6 +58,7 @@ impl Action {
             SplitDown => "Split Editor Down",
             MoveToSplitRight => "Move Editor into Right Split",
             MoveToSplitDown => "Move Editor into Split Below",
+            MoveToNewWindow => "Move Editor into New Window",
             Unsplit => "Join All Splits",
             NextPane => "Focus Next Split",
             PreviousPane => "Focus Previous Split",
