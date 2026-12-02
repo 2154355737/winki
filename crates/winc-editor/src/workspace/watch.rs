@@ -16,8 +16,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use notify::event::EventKind;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 
-use crate::workspace::tree::HIDDEN;
-
 /// 一批变化最多记录的路径数（个）。
 ///
 /// 超过该数量时不再逐个记录，改为重新扫描整个目录（切换分支、`npm install` 等一次改动成千上万个
@@ -338,15 +336,12 @@ fn git_state(path: &Path) -> bool {
     }
 }
 
-/// `path` 是否位于文件树、⌘P 和全局搜索都忽略的目录中（如 `.git`，见 `HIDDEN`）。
+/// `path` 是否位于文件树、⌘P 和全局搜索都排除的条目中（如 `.git`，见
+/// [`winc_search::rules_for`]）。
 ///
 /// 版本库操作会在这些目录中一次改动大量文件，因此在收集阶段直接丢弃。
 fn hidden(root: &Path, path: &Path) -> bool {
-    path.strip_prefix(root).is_ok_and(|relative| {
-        relative
-            .components()
-            .any(|c| HIDDEN.contains(&c.as_os_str().to_string_lossy().as_ref()))
-    })
+    path.starts_with(root) && winc_search::rules_for(path).1.excludes_any(root, path)
 }
 
 #[cfg(test)]

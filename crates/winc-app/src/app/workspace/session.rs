@@ -205,6 +205,8 @@ impl App {
         if let Some(index) = self.startup_file_index() {
             self.discard_tab(self.editor.documents[index].id);
         }
+        // 规则先登记好，目录读出的第一层就不列出这些条目。
+        self.register_exclude(path);
         // 有事件循环时目录交给后台读：它可能在很慢的磁盘或网络盘上。测试中就地读。
         let opened = match self.link.proxy {
             Some(_) => self.editor.open_folder_later(path),

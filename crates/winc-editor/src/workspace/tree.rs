@@ -1191,7 +1191,8 @@ pub fn sort_entries(entries: &mut [DirEntry], order: TreeSortOrder) {
     });
 }
 
-/// 读取目录的直接子项：跳过 `HIDDEN` 中的名字，目录在前，同类按名字自然排序（见
+/// 读取目录的直接子项：跳过排除的条目（[`winc_search::rules_for`]），目录在前，同类按名字
+/// 自然排序（见
 /// [`natural_cmp`]）。
 ///
 /// # Errors
@@ -1201,7 +1202,7 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
     list_dir_sorted(dir, TreeSortOrder::Name)
 }
 
-/// 读取目录的直接子项并按 `order` 排序：跳过 `HIDDEN` 中的名字，目录始终在前。
+/// 读取目录的直接子项并按 `order` 排序：跳过排除的条目，目录始终在前。
 ///
 /// `order` 为 [`TreeSortOrder::Modified`] 时批量查询各项的修改时间；无法读取修改时间的项仍保留，
 /// 排在有修改时间的同类项之后，并按名称自然排序。
@@ -1210,15 +1211,11 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
 ///
 /// 目录不存在或没有读权限时返回对应的 `std::io::Error`。
 pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEntry>> {
+    let (_, rules) = winc_search::rules_for(dir);
     let mut children: Vec<DirEntry> = winc_backend::fs::read_dir(dir)?
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.name.to_string_lossy().into_owned();
-
-            if HIDDEN.contains(&name.as_str()) {
-                return None;
-            }
-
             let path = entry.path();
             // 只有符号链接需要再调用一次 `stat`，判断它指向的是否为目录。
             let symlink = entry.kind.is_symlink();
@@ -1227,6 +1224,9 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
             } else {
                 entry.kind.is_dir()
             };
+            if rules.excludes_child(dir, &name, is_dir) {
+                return None;
+            }
             let kind = if is_dir {
                 EntryKind::Dir
             } else {
@@ -1259,7 +1259,7 @@ pub use folders::FolderLinks;
 use folders::folder_path;
 pub(crate) use folders::{folder_prefixes, labelled_path};
 pub use winc_search::natural_cmp;
-pub(crate) use winc_search::{HIDDEN, is_listed_file, walker};
+pub(crate) use winc_search::{is_listed_file, walker};
 mod fetch;
 pub use fetch::{DirFetch, DirFetched, Expansion};
 mod scan;
