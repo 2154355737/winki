@@ -29,6 +29,8 @@ fn definitions_in_common_languages() {
         ("int *run(int a) {", 5),
         ("#define run 1", 8),
         ("run() {", 0),
+        ("run::() {", 0),
+        ("    run :: struct {", 4),
         ("int run(int running)", 4),
         ("  async run(a, run) {", 8),
     ] {
@@ -47,6 +49,7 @@ fn uses_are_not_definitions() {
         "    run(a) + 1",
         "int x = run(3);",
         "self.run()",
+        "run::member();",
         "run()",
     ] {
         assert_eq!(finds("run", line), None, "{line}");

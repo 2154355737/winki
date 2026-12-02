@@ -30,6 +30,12 @@ fn rust_and_go_are_always_formatted_others_use_a_sign_or_what_is_installed() {
     let format = |language| detected(Task::Format, language, &dir);
     assert!(matches!(format("rust"), Detected::Preset(p, None) if p.name == "rustfmt"));
     assert!(matches!(format("go"), Detected::Preset(p, None) if p.name == "gofmt"));
+    assert_eq!(installed(format("jai")), ["Jacket"]);
+    std::fs::write(dir.join("jacket.toml"), "").unwrap();
+    assert!(matches!(
+        format("jai"), Detected::Preset(p, Some(reason))
+            if p.command == "jacket fmt --stdin" && reason == "jacket.toml"
+    ));
     assert_eq!(installed(format("javascript")), ["Prettier", "Biome"]);
     assert_eq!(installed(format("python")), ["Black", "Ruff"]);
     assert_eq!(installed(format("shell")), ["shfmt"]);

@@ -381,6 +381,7 @@ fn ranges_cover_whole_lines_and_count_the_way_each_tool_does() {
     assert_eq!(range.end_column, 4);
     // 去掉了一个 `\r`，😀 在 UTF-16 中占两个码元。
     assert_eq!((range.start_offset, range.end_offset), (4, 8));
+    assert_eq!(range.expand("{start-byte}:{end-byte}"), "6:12");
     assert_eq!(
         range.expand("--lines={start-line}:{end-line}"),
         "--lines=2:2"

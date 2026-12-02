@@ -161,6 +161,7 @@ fn scripts_run_with_the_program_for_their_kind() {
         ("build.cmd", ShellKind::Posix, Some("cmd //C")),
         ("setup.ps1", ShellKind::Cmd, Some(powershell)),
         ("tool.PY", ShellKind::PowerShell, Some("uv run python")),
+        ("my app.jai", ShellKind::PowerShell, Some("jacket run")),
         ("build.bat", ShellKind::Wsl, None),
         ("tool.py", ShellKind::Wsl, None),
         ("build.sh", ShellKind::PowerShell, None),
@@ -176,6 +177,7 @@ fn scripts_run_with_the_program_for_their_kind() {
         ("build.fish", Some("fish")),
         ("build.bat", None),
         ("tool.py", Some("uv run python")),
+        ("my app.JAI", Some("jacket run")),
         ("Makefile", None),
     ] {
         let found = command(name, ShellKind::Posix, (false, false));

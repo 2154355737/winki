@@ -19,6 +19,8 @@ enum Script {
     PowerShell,
     /// Python 脚本（`.py`），交给项目的解释器（见 [`Python`]）。
     Python,
+    /// Jai 源文件，由 Jacket 编译并运行。
+    Jai,
     /// 开头是 `#!` 且有执行权限的文件，直接执行。
     Direct,
     /// 按扩展名交给的 shell，值是 shell 的命令名。
@@ -61,8 +63,8 @@ impl Python {
 
 /// 返回文件 `path` 作为脚本的种类；不是能运行的脚本时为 `None`。
 ///
-/// Windows（`windows`）上按扩展名识别批处理文件、PowerShell 脚本和 Python 脚本。其他系统上开头是
-/// `#!` 且有执行权限的文件（`direct`）直接执行，否则按扩展名识别 Python 脚本和 shell 脚本。
+/// Windows（`windows`）上按扩展名识别批处理文件、PowerShell、Python 和 Jai。其他系统上开头是
+/// `#!` 且有执行权限的文件（`direct`）直接执行，否则按扩展名识别 Python、Jai 和 shell 脚本。
 fn script_kind(path: &Path, (windows, direct): (bool, bool)) -> Option<Script> {
     // 每帧都要判断（标签栏右端的运行按钮），扩展名不转换大小写，免得每次分配。
     let extension = path
@@ -70,6 +72,9 @@ fn script_kind(path: &Path, (windows, direct): (bool, bool)) -> Option<Script> {
         .and_then(|e| e.to_str())
         .unwrap_or_default();
     let is = |name: &str| extension.eq_ignore_ascii_case(name);
+    if is("jai") && (windows || !direct) {
+        return Some(Script::Jai);
+    }
     if windows {
         return if is("cmd") || is("bat") {
             Some(Script::Batch)
@@ -115,6 +120,7 @@ fn script_command(
         .into(),
         Script::PowerShell => "powershell -NoLogo -ExecutionPolicy Bypass -File".into(),
         Script::Python => python().command(kind, windows),
+        Script::Jai => "jacket run".into(),
         Script::Direct => "exec".into(),
         Script::Shell(shell) => shell.into(),
     })

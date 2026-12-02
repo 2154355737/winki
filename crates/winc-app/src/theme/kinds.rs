@@ -123,7 +123,7 @@ pub fn file_kind(name: &str) -> (FileGlyph, [u32; 2]) {
         "mix.exs" | "rebar.config" | "dune-project" => Some((Package, PURPLE)),
         "build.sbt" => Some((Package, PURPLE)),
         "project.toml" => Some((Package, JULIA)),
-        "build.zig.zon" | "shard.yml" => Some((Package, YELLOW)),
+        "build.zig.zon" | "jacket.toml" | "shard.yml" => Some((Package, YELLOW)),
         "conanfile.txt" | "conanfile.py" | "vcpkg.json" => Some((Package, C)),
         "build.gradle"
         | "build.gradle.kts"
@@ -239,7 +239,7 @@ fn by_extension(ext: &str) -> Option<(FileGlyph, [u32; 2])> {
         "ex" | "exs" | "heex" | "erl" | "hrl" | "gleam" => (Code, PURPLE),
         "hs" | "lhs" | "elm" | "purs" | "ml" | "mli" | "re" | "res" => (Code, PURPLE),
         "clj" | "cljs" | "cljc" | "edn" | "lisp" | "el" | "scm" | "rkt" => (Code, GREEN),
-        "zig" | "nim" | "v" | "odin" | "d" => (Code, YELLOW),
+        "zig" | "jai" | "nim" | "v" | "odin" | "d" => (Code, YELLOW),
         "pl" | "pm" | "tcl" | "awk" | "sed" => (Code, BLUE),
         "proto" | "thrift" | "capnp" | "fbs" => (Code, TEAL),
         "tf" | "tfvars" | "hcl" | "nix" | "dhall" | "bicep" => (Code, PURPLE),

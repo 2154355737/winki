@@ -169,7 +169,7 @@ impl Highlighter {
 ///
 /// 超过 `MAX_LINE_CHARS` 个字符的行不分析，直接返回 `state`，避免截断位置落在字符串或块注释
 /// 中间时后续整个文件都按字符串着色。
-fn scan(language: &Language, line: &str, state: LineState) -> LineState {
+pub fn scan(language: &Language, line: &str, state: LineState) -> LineState {
     if line.len() > MAX_LINE_CHARS && line.chars().nth(MAX_LINE_CHARS).is_some() {
         return state;
     }

@@ -470,6 +470,7 @@ fn passes_file(args: &[String]) -> bool {
 /// （行号从 1 起，含最后一行）；`{end-column}` 是最后一行最后一个字符之后的列（列号从 1 起，Ruff
 /// 的结束位置不含该列）；`{start-offset}`、`{end-offset}` 是区段在送给工具的内容（换行符统一为
 /// LF）中的位置，按 UTF-16 码元数计（Prettier 按 JavaScript 字符串下标计），不含结束位置。
+/// `{start-byte}`、`{end-byte}` 是相同位置的 UTF-8 字节偏移（Jacket）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormatRange {
     /// 第一行的行号（从 1 起）。
@@ -482,6 +483,8 @@ pub struct FormatRange {
     start_offset: usize,
     /// 区段终点的偏移（UTF-16 码元，从 0 起，不含该位置）。
     end_offset: usize,
+    /// 换行统一为 LF 后的 UTF-8 字节范围。
+    bytes: std::ops::Range<usize>,
 }
 
 impl FormatRange {
@@ -500,21 +503,24 @@ impl FormatRange {
         let last = text.line(end);
         let last_len = last.chars().filter(|c| !matches!(c, '\n' | '\r')).count();
         // 送给工具的内容统一为 LF，因此每个 `\r\n` 少算一个字符。
-        let utf16 = |pos: usize| {
+        let offsets = |pos: usize| {
             let before = text.slice(..pos);
             let crlf = before
                 .chars()
                 .zip(before.chars().skip(1))
                 .filter(|&(a, b)| a == '\r' && b == '\n')
                 .count();
-            before.chars().map(char::len_utf16).sum::<usize>() - crlf
+            (before.len_utf16_cu() - crlf, before.len_bytes() - crlf)
         };
+        let (start_offset, start_byte) = offsets(from);
+        let (end_offset, end_byte) = offsets(to);
         FormatRange {
             start_line: start + 1,
             end_line: end + 1,
             end_column: last_len + 1,
-            start_offset: utf16(from),
-            end_offset: utf16(to),
+            start_offset,
+            end_offset,
+            bytes: start_byte..end_byte,
         }
     }
 
@@ -524,6 +530,8 @@ impl FormatRange {
             .replace("{end-column}", &self.end_column.to_string())
             .replace("{start-offset}", &self.start_offset.to_string())
             .replace("{end-offset}", &self.end_offset.to_string())
+            .replace("{start-byte}", &self.bytes.start.to_string())
+            .replace("{end-byte}", &self.bytes.end.to_string())
     }
 }
 

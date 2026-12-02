@@ -116,6 +116,13 @@ const ASTRO_PRETTIER_FILES: &[Sign] = &[Sign::Package("prettier-plugin-astro")];
 /// 修复工具只在项目里有迹象时才自动使用（见 `detect`）。
 pub const PRESETS: &[Preset] = &[
     Preset {
+        name: "Jacket",
+        task: Task::Format,
+        command: "jacket fmt --stdin",
+        languages: &["jai"],
+        auto: Auto::When(&[Sign::File("jacket.toml")]),
+    },
+    Preset {
         name: "rustfmt",
         task: Task::Format,
         command: "rustfmt --edition {rust-edition}",
@@ -282,6 +289,11 @@ pub const PRESETS: &[Preset] = &[
 ///
 /// 参数追加在末尾，因为 `ruff format`、`swift-format format` 的选项必须跟在子命令之后。
 const RANGE_ARGS: &[(&str, Option<&str>, &[&str])] = &[
+    (
+        "jacket",
+        Some("fmt"),
+        &["--range", "{start-byte}:{end-byte}"],
+    ),
     ("clang-format", None, &["--lines={start-line}:{end-line}"]),
     (
         "swift-format",
