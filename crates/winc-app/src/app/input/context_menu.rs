@@ -180,6 +180,10 @@ pub enum MenuCommand {
     EditTheme,
     /// 「外观」页：确认后将用户主题文件移到回收站。
     DeleteTheme,
+    /// 选择本地 VS Code 配色文件。
+    ImportThemeFile,
+    /// 扩展清单列出的第几个配色主题。
+    ImportTheme(usize),
     /// 在文件树中显示并选中该文件。
     RevealInTree,
     /// 标签列表：切换到指定标签，参数为 `documents` 的下标。
@@ -230,6 +234,8 @@ pub enum MenuCommand {
     NewWindow,
     /// 文件树菜单：在新窗口中打开所选目录或文件。
     OpenInNewWindow,
+    /// 标签菜单：把标签连同未保存的修改移到新窗口。
+    MoveToNewWindow,
     OpenFolder,
     /// 项目菜单：打开 WSL 发行版中的目录。
     OpenWslFolder(usize),
@@ -707,6 +713,7 @@ impl MenuCommand {
             MenuCommand::SplitDown => t!("cmd-split-down"),
             MenuCommand::MoveToSplitRight => t!("cmd-move-to-split-right"),
             MenuCommand::MoveToSplitDown => t!("cmd-move-to-split-down"),
+            MenuCommand::MoveToNewWindow => t!("cmd-move-to-new-window"),
             MenuCommand::CloseRight => t!("menu-close-tabs-right"),
             MenuCommand::CloseLeft => t!("menu-close-tabs-left"),
             MenuCommand::OpenFiles => t!("cmd-open-selected"),
@@ -724,6 +731,8 @@ impl MenuCommand {
             MenuCommand::ShortcutReset => t!("menu-shortcut-reset"),
             MenuCommand::KeymapPreset(preset) => preset.title(),
             MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
+            MenuCommand::ImportThemeFile => t!("theme-import-file"),
+            MenuCommand::ImportTheme(_) => "",
             MenuCommand::EditTheme => t!("menu-edit-theme"),
             MenuCommand::DeleteTheme => t!("menu-delete-theme"),
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
@@ -1064,6 +1073,7 @@ impl MenuCommand {
             MenuCommand::SplitDown => Action::SplitDown,
             MenuCommand::MoveToSplitRight => Action::MoveToSplitRight,
             MenuCommand::MoveToSplitDown => Action::MoveToSplitDown,
+            MenuCommand::MoveToNewWindow => Action::MoveToNewWindow,
             MenuCommand::ReadOnly(_) => Action::ToggleReadOnly,
             MenuCommand::ReadOnlyAll(_) => Action::ToggleReadOnlyAll,
             MenuCommand::CloseAll => Action::CloseAllTabs,
@@ -1274,6 +1284,8 @@ pub enum MenuTarget {
     Shortcut(Action),
     /// 「外观」页中深色（`true`）或浅色主题列表里第几个用户主题的缩略图。
     ThemeFile(bool, usize),
+    /// 外观设置中的 VS Code 配色来源菜单。
+    ImportTheme,
     /// 「快捷键」页「键位方案」一行的值。
     Keymap,
     /// 状态栏中一个文档的语言。

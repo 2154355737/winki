@@ -68,6 +68,9 @@ pub(crate) struct Overlays {
     ///
     /// 打开时覆盖整个窗口，键盘和鼠标事件优先交给对话框处理。
     pub(crate) form_dialog: Option<git::form::FormDialog>,
+    /// 在应用内的面板中选目录期间收起的对话框（新建工作树、克隆的「位置」，见
+    /// `App::browse_local_folders`）：面板关闭时放回。
+    pub(crate) parked_dialog: Option<git::form::FormDialog>,
     /// 窗口内绘制的提示框（平台没有系统提示框时使用，见 `lifecycle/alert.rs`）。
     pub(crate) alert: Option<lifecycle::alert::InAppAlert>,
     /// 快速打开面板与位置浮窗的状态。

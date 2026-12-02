@@ -385,6 +385,22 @@ impl App {
                 };
                 language_menu(task, listed)
             }
+            MenuTarget::ImportTheme => {
+                let mut entries = vec![MenuEntry::Item(MenuCommand::ImportThemeFile, true)];
+                let mut offset = 0;
+                for group in self
+                    .settings
+                    .theme_sources
+                    .chunk_by(|a, b| a.extension == b.extension)
+                {
+                    let items = (offset..offset + group.len())
+                        .map(|i| MenuEntry::Item(MenuCommand::ImportTheme(i), true))
+                        .collect();
+                    entries.push(MenuEntry::Submenu(group[0].extension.clone(), items));
+                    offset += group.len();
+                }
+                entries
+            }
             MenuTarget::SkipOnSave => skip_menu(&self.settings.listed.format),
             MenuTarget::Locale => locale_menu(),
             MenuTarget::NamedTheme(dark) => (0..self.themes.list(*dark).len())
@@ -766,18 +782,21 @@ impl App {
                 let path = docs[index].path.as_deref();
                 let span = self.tab_span(*id, index);
                 let selection = self.tab_selection();
-                let selected = if selection.contains(id) {
-                    selection.len()
+                let targets = if selection.contains(id) {
+                    selection
                 } else {
-                    1
+                    vec![*id]
                 };
+                let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
+                    .all(crate::app::workspace::tab_windows::movable);
                 let mut menu = tab_menu(
                     span,
-                    selected,
+                    targets.len(),
                     docs.len(),
                     path.is_some(),
                     path.is_some_and(|p| self.relative_path(p).is_some()),
                     docs.iter().any(|d| !d.is_dirty()),
+                    movable,
                 );
                 let doc = &docs[index];
                 if path.is_some_and(|path| self.can_run_script(path)) {
@@ -893,7 +912,8 @@ impl App {
                 let g = &self.panels.global;
                 let dir = m.is_none() && !g.engine.results.iter().any(|f| &f.path == path);
                 let named = winc_editor::untitled_id(path).is_none();
-                search_result_menu((m.is_none(), dir, named), g.replace_open)
+                let inside = self.relative_path(path).is_some();
+                search_result_menu((m.is_none(), dir, named, inside), g.replace_open)
             }
             MenuTarget::CommitMore => self.commit_more_menu(),
             MenuTarget::StashRow(i) => {
