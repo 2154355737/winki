@@ -668,3 +668,97 @@ fn a_stopped_rebase_shows_its_progress_and_can_skip_the_commit() {
     assert!(text.contains("let value_10 = 1000; // other"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn conflict_double_click_removes_only_the_preview_it_opened() {
+    let dir = search_folder("git-conflict-double-click");
+    if !conflicted_repo(&dir) {
+        return;
+    }
+    let Some((mut app, root)) = open_git_app(&dir, false) else {
+        return;
+    };
+    app.config.git_combined_diff = Some(false);
+    app.run_action(Action::ShowCommit);
+    let path = root.join("src/main.rs");
+    let index = app
+        .git
+        .status
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .position(|entry| entry.path == path)
+        .unwrap();
+    for existing in [false, true] {
+        let separate = existing.then(|| {
+            app.fetch_changes(&path, Target::Open);
+            app.editor.active().unwrap().id
+        });
+        paint(&mut app);
+        let (rect, _) = app
+            .hits
+            .commit
+            .iter()
+            .find(|(_, target)| *target == CommitTarget::File(index))
+            .unwrap();
+        let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        app.pointer.last_click = None;
+        click(&mut app, at);
+        let preview = app.editor.active().unwrap();
+        assert!(preview.diff.is_some());
+        let preview = preview.id;
+        app.pointer.last_click.as_mut().unwrap().at = std::time::Instant::now();
+        click(&mut app, at);
+        assert_eq!(
+            app.editor.active().unwrap().path.as_deref(),
+            Some(path.as_path())
+        );
+        assert_eq!(app.conflicts(app.editor.active.unwrap()).len(), 1);
+        assert_eq!(app.editor.document(preview).is_some(), existing);
+        assert_eq!(separate, existing.then_some(preview));
+    }
+}
+
+#[test]
+fn other_repository_conflict_double_click_discards_a_late_diff() {
+    let dir = search_folder("git-other-conflict-double-click");
+    if !conflicted_repo(&dir) {
+        return;
+    }
+    let Some((mut app, root)) = open_git_app(&dir, false) else {
+        return;
+    };
+    let other = search_folder("git-other-conflict-current");
+    assert!(make_repo(&other));
+    app.git.repositories = vec![root.clone(), other.clone()];
+    app.git_set_root(Some(other));
+    app.run_action(Action::ShowCommit);
+    paint(&mut app);
+    let path = root.join("src/main.rs");
+    let index = app
+        .other_status(0, |_, status| {
+            status
+                .entries
+                .iter()
+                .position(|entry| entry.path == path && entry.conflicted())
+        })
+        .flatten()
+        .unwrap();
+    let target = CommitTarget::OtherFile(0, index);
+    app.press_commit(target);
+    assert!(app.editor.active().unwrap().diff.is_some());
+    let seq = app.git.preview_seq;
+    app.close_tab(app.editor.active.unwrap());
+    app.pointer.last_click.as_mut().unwrap().at = std::time::Instant::now();
+    app.press_commit(target);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.path.as_deref(), Some(path.as_path()));
+    let id = doc.id;
+    assert_eq!(app.conflicts(app.editor.active.unwrap()).len(), 1);
+    let tabs = app.editor.documents.len();
+
+    app.deliver_delayed_preview(&root, &path, seq);
+    assert_eq!(app.editor.active().unwrap().id, id);
+    assert_eq!(app.editor.documents.len(), tabs);
+}

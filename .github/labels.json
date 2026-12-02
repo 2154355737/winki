@@ -289,6 +289,11 @@
       "name": "help wanted",
       "color": "008672",
       "description": "Contributions are welcome"
+    },
+    {
+      "name": "ci: macOS runner",
+      "color": "bfdadc",
+      "description": "Run the macOS checks of this pull request on the runner named in MACOS_RUNNER"
     }
   ]
 }
