@@ -1297,31 +1297,24 @@ impl App {
         let gaps = (changed && !t.text.trim().is_empty())
             .then(|| self.live_blank_gaps())
             .flatten();
-        if let Some(gaps) = gaps {
-            let shift = usize::from(gaps.leading) * ending;
-            self.with_live_gaps(gaps, |app| {
-                if let Some(doc) = app.editor.active_mut() {
-                    doc.collapse_selections();
-                    doc.selection = winc_core::Selection::new(a + shift, b + shift);
-                }
-                // 按粘贴处理：整段替换，不触发输入单个字符时的括号、引号配对。
-                app.run(winc_editor::Command::Paste(t.text));
-                if let Some(doc) = app.editor.active_mut() {
-                    doc.selection = winc_core::Selection::new(select.0 + shift, select.1 + shift);
-                }
-            });
-        } else {
-            if let Some(doc) = self.editor.active_mut() {
+        let apply = |app: &mut Self, shift: usize| {
+            if let Some(doc) = app.editor.active_mut() {
                 doc.collapse_selections();
-                doc.selection = winc_core::Selection::new(a, b);
+                doc.selection = winc_core::Selection::new(a + shift, b + shift);
             }
             if changed {
                 // 按粘贴处理：整段替换，不触发输入单个字符时的括号、引号配对。
-                self.run(winc_editor::Command::Paste(t.text));
+                app.run(winc_editor::Command::Paste(t.text));
             }
-            if let Some(doc) = self.editor.active_mut() {
-                doc.selection = winc_core::Selection::new(select.0, select.1);
+            if let Some(doc) = app.editor.active_mut() {
+                doc.selection = winc_core::Selection::new(select.0 + shift, select.1 + shift);
             }
+        };
+        if let Some(gaps) = gaps {
+            let shift = usize::from(gaps.leading) * ending;
+            self.with_live_gaps(gaps, |app| apply(app, shift));
+        } else {
+            apply(self, 0);
         }
         self.preview.markdown.goal = None;
         self.preview.markdown.line_end = None;

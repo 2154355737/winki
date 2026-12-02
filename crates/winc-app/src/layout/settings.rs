@@ -167,7 +167,7 @@ pub enum Setting {
     MarkdownSize,
     /// Markdown 预览显示行号（`markdown.lineNumbers`）。
     MarkdownLineNumbers,
-    /// Markdown 预览允许拖动排序（`markdown.drag`）。
+    /// Markdown 预览显示块操作把手（拖动排序与上下插入新块，`markdown.drag`）。
     MarkdownDrag,
     /// Markdown 文件的源代码也使用写作快捷键（`markdown.shortcuts`）。
     MarkdownShortcuts,

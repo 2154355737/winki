@@ -223,13 +223,7 @@ impl App {
             && self.preview.markdown.drag.session.is_none()
         {
             self.preview.markdown.drag.dismissed_at = None;
-            let (mx, my) = self.pointer.mouse;
-            self.track_markdown_drag_hover(mx, my);
-            let hover = self.hover_at(mx, my);
-            if hover != self.pointer.hover {
-                self.set_hover(hover);
-                self.update_cursor_icon();
-            }
+            self.refresh_hover();
         }
         self.request_redraw();
         if shown_area(self).is_none_or(|a| a == self.layout.editor) {

@@ -405,7 +405,8 @@ fn paste_and_writing_commands_on_inserted_block_stay_apart_from_next_block() {
     settle(&mut app);
     assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
 
-    // 3. 插入新块后直接触发行内格式（如加粗 ⌘B）：自动补齐分隔空行，不与下一块粘连，且一次撤销恢复。
+    // 3. 插入新块后直接触发行内格式（如加粗 ⌘B）：自动补齐分隔空行，不与下一块粘连，
+    // 且一次撤销即可恢复。
     app.live_format("**");
     settle(&mut app);
     assert_eq!(with_caret(&app), "前文\n\n**|**\n\n测试\n");
