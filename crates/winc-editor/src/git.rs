@@ -1203,6 +1203,15 @@ impl Git {
 
     fn command(&self, root: &Path) -> Command {
         let mut command = self.at(root);
+        // MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开一遍：
+        // `@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。`noglob` 关掉这一步，
+        // 参数按字面交给 `git`。Git for Windows 的 `git.exe` 不经过 MSYS2 的运行时；其他系统上
+        // 的 `git` 不读这个变量。
+        #[cfg(windows)]
+        {
+            let msys = msys_options(&command);
+            command.env("MSYS", msys);
+        }
         command
             // 不获取可选的锁（例如刷新索引）：后台运行的 `git` 不能和用户在同一仓库里运行的
             // `git` 抢同一把锁。
@@ -1306,6 +1315,26 @@ impl Git {
             Ok(output) => Err(failure(&output.stderr)),
             Err(e) => Err(describe(&e)),
         }
+    }
+}
+
+/// 返回设置了 `noglob` 的 `MSYS` 选项，保留用户已有的选项。
+///
+/// MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开一遍：
+/// `@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。`noglob` 关掉这一步，
+/// 参数按字面交给 `git`。
+#[cfg(windows)]
+fn msys_options(command: &Command) -> String {
+    let existing = command.get_envs().find_map(|(name, value)| {
+        name.to_str()
+            .filter(|name| name.eq_ignore_ascii_case("MSYS"))
+            .and(value)
+            .map(|value| value.to_string_lossy().into_owned())
+    });
+    match existing {
+        Some(options) if options.split_whitespace().any(|option| option == "noglob") => options,
+        Some(options) => format!("{options} noglob"),
+        None => "noglob".to_owned(),
     }
 }
 

@@ -1339,3 +1339,40 @@ fn the_pull_mode_reads_the_branch_setting_first() {
     assert_eq!(git.pull_rebases(&dir), Some(false));
     let _ = remove_repo(&dir);
 }
+
+/// MSYS2 的 `git` 会把来自原生 Windows 进程的参数再展开一遍；`noglob` 关掉它，
+/// 用户已有的 `MSYS` 选项要保留。
+#[cfg(windows)]
+#[test]
+fn msys_options_keep_the_users_options_and_add_noglob() {
+    let mut command = Command::new("git");
+    assert_eq!(msys_options(&command), "noglob");
+    command.env("MSYS", "winsymlinks:nativestrict");
+    assert_eq!(msys_options(&command), "winsymlinks:nativestrict noglob");
+    command.env("MSYS", "winsymlinks:nativestrict noglob");
+    assert_eq!(msys_options(&command), "winsymlinks:nativestrict noglob");
+}
+
+/// 所有 `git` 命令的环境里都要关掉 MSYS2 的参数展开，否则 `@{upstream}`、`stash@{0}`
+/// 这类参数到不了 `git`。
+#[cfg(windows)]
+#[test]
+fn git_commands_disable_msys_argument_expansion() {
+    let Some(git) = real_git() else {
+        return;
+    };
+    let command = git.command(Path::new("."));
+    let msys = command
+        .get_envs()
+        .find_map(|(name, value)| {
+            name.to_str()
+                .filter(|name| name.eq_ignore_ascii_case("MSYS"))
+                .and(value)
+        })
+        .map(|value| value.to_string_lossy().into_owned());
+    assert!(
+        msys.as_deref()
+            .is_some_and(|options| options.split_whitespace().any(|option| option == "noglob")),
+        "MSYS={msys:?}"
+    );
+}

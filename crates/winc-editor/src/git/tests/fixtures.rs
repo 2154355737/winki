@@ -114,6 +114,10 @@ pub(in crate::git) fn fixture_command(root: &Path) -> Command {
         .arg("-C")
         .arg(root)
         .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"]);
+    // 测试也直接运行 `git`：MSYS2 的运行时同样会把 `@{upstream}` 展开成 `@upstream`，
+    // 和被测的命令一样关掉。
+    #[cfg(windows)]
+    command.env("MSYS", "noglob");
     command
 }
 
