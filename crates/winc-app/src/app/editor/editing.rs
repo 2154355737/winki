@@ -732,12 +732,12 @@ impl App {
     /// 避免粘贴内容与下一块粘连；补行与粘贴合并为同一个撤销单元。
     fn paste_in_live_gaps(&mut self, text: String, paste: impl FnOnce(&mut Self, String)) {
         if !text.trim().is_empty()
-            && let Some((leading, trailing)) = self.live_blank_gaps()
+            && let Some(mut gaps) = self.live_blank_gaps()
         {
-            let leading = leading && !text.starts_with(['\n', '\r']);
-            let trailing = trailing && !text.ends_with(['\n', '\r']);
-            if leading || trailing {
-                self.with_live_gaps(leading, trailing, |app| paste(app, text));
+            gaps.leading &= !text.starts_with(['\n', '\r']);
+            gaps.trailing &= !text.ends_with(['\n', '\r']);
+            if gaps.leading || gaps.trailing {
+                self.with_live_gaps(gaps, |app| paste(app, text));
                 return;
             }
         }

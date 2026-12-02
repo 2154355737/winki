@@ -153,14 +153,7 @@ impl App {
         }
         let (link, select) = paragraph::link(&text, url.as_deref().map(str::trim), image);
         let (link, select) = match (from == to).then(|| self.live_blank_gaps()).flatten() {
-            Some((leading, trailing)) => {
-                let lead = if leading { "\n" } else { "" };
-                let trail = if trailing { "\n" } else { "" };
-                (
-                    format!("{lead}{link}{trail}"),
-                    select.start + lead.len()..select.end + lead.len(),
-                )
-            }
+            Some(gaps) => gaps.pad(&link, select),
             None => (link, select),
         };
         let crlf = doc.line_ending == winc_core::LineEnding::CrLf;
@@ -209,13 +202,9 @@ impl App {
             .then(|| self.live_blank_gaps())
             .flatten();
         let (padded, select) = match gaps {
-            Some((leading, trailing)) => {
-                let lead = if leading { "\n" } else { "" };
-                let trail = if trailing { "\n" } else { "" };
-                (
-                    std::borrow::Cow::Owned(format!("{lead}{text}{trail}")),
-                    select.start + lead.len()..select.end + lead.len(),
-                )
+            Some(gaps) => {
+                let (padded, select) = gaps.pad(text, select);
+                (std::borrow::Cow::Owned(padded), select)
             }
             None => (std::borrow::Cow::Borrowed(text), select),
         };

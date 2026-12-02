@@ -1038,6 +1038,7 @@ impl App {
             return;
         }
         let (x, y) = self.pointer.mouse;
+        self.track_markdown_drag_hover(x, y);
         let hover = self.hover_at(x, y);
         if hover != self.pointer.hover {
             self.set_hover(hover);

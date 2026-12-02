@@ -401,6 +401,57 @@ fn paste_and_writing_commands_on_inserted_block_stay_apart_from_next_block() {
     app.markdown_fenced("```");
     settle(&mut app);
     assert_eq!(with_caret(&app), "前文\n\n```|\n\n```\n\n测试\n");
+    app.run(Command::Undo);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+
+    // 3. 插入新块后直接触发行内格式（如加粗 ⌘B）：自动补齐分隔空行，不与下一块粘连，且一次撤销恢复。
+    app.live_format("**");
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n**|**\n\n测试\n");
+    app.run(Command::Undo);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scrolling_markdown_refreshes_drag_hover_gutter_and_tooltip() {
+    let mut text = String::new();
+    for i in 1..=30 {
+        text.push_str(&format!(
+            "第 {i} 段正文内容用于验证滚动后悬停状态实时更新。\n\n"
+        ));
+    }
+    let (mut app, dir) = insert_doc("md-insert-scroll-hover", &text, false);
+
+    // 悬停到第 1 块的下方插入按钮上，确认高亮与提示处于激活状态。
+    hover_handle(&mut app, Element::Block(1));
+    let below = insert_center(&app, Element::Block(1), InsertSide::Below);
+    app.on_mouse_move(below.0, below.1);
+    assert_eq!(app.preview.markdown.drag.hover, Some(Element::Block(1)));
+    assert_eq!(
+        app.preview.markdown.drag.gutter,
+        Some(GutterHover::Insert(InsertSide::Below))
+    );
+    assert_eq!(
+        app.pointer.hover,
+        Hover::MarkdownInsert(Element::Block(1), InsertSide::Below)
+    );
+
+    // 鼠标不动直接向下滚动：悬停状态应刷新，高亮和插入按钮不再粘在滚走的旧块上。
+    app.scroll_markdown_to(240.0);
+    assert_ne!(
+        app.preview.markdown.drag.hover,
+        Some(Element::Block(1)),
+        "滚动后悬停块不应停留在已滚走的旧块上"
+    );
+    assert_ne!(
+        app.pointer.hover,
+        Hover::MarkdownInsert(Element::Block(1), InsertSide::Below),
+        "滚动后旧块的插入按钮提示不应残留"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
