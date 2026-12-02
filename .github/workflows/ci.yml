@@ -16,10 +16,11 @@
 # "CI" collects the results. It is the check to require in the branch rules, because skipped jobs
 # do not report the names that a rule expects.
 #
-# macOS jobs run on GitHub's runner. A maintainer can move the macOS jobs of a pull request to the
-# runner named in the repository variable MACOS_RUNNER by adding the label "ci: macOS runner", for
-# when GitHub's macOS runners are backed up; adding or removing a label starts the checks again,
-# so the change takes effect at once. Without the variable, the label has no effect.
+# macOS jobs run on GitHub's runner. A maintainer can move the macOS jobs of a pull request to an
+# Avrea runner by adding the label "ci: macOS runner", for when GitHub's macOS runners are backed
+# up; adding or removing a label starts the checks again, so the change takes effect at once. The
+# runner is named here rather than in a repository variable: pull requests from forks receive no
+# variables.
 
 name: CI
 
@@ -54,7 +55,7 @@ jobs:
       # The runner for the macOS jobs; see the top of this file.
       macos: >-
         ${{ contains(github.event.pull_request.labels.*.name, 'ci: macOS runner')
-        && vars.MACOS_RUNNER || 'macos-26' }}
+        && 'avrea-macos-26-8-vcpu' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v7
         with:
