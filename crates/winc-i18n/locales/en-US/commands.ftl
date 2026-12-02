@@ -39,6 +39,7 @@ cmd-split-right = Split Right
 cmd-split-down = Split Down
 cmd-move-to-split-right = Move to New Split Right
 cmd-move-to-split-down = Move to New Split Below
+cmd-move-to-new-window = Move to New Window
 cmd-unsplit = Join All Splits
 cmd-next-pane = Next Split
 cmd-previous-pane = Previous Split

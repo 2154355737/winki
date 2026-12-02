@@ -805,3 +805,84 @@ fn a_commit_compares_its_files_in_batches() {
         }
     }
 }
+
+/// 回归：段头上的「打开文件」「打开差异」压在段头之上，悬停、点击落在按钮上；段头贴在顶边时
+/// 同样如此。打开差异时不把「合并差异」标签当成同名的文件差异。
+#[test]
+fn combined_header_buttons_take_pointer_priority_and_open_their_targets() {
+    let Some((mut app, root)) = git_app("git-combined-header-buttons", true) else {
+        return;
+    };
+    add_big_files(&root);
+    app.git_refresh();
+
+    let point = |app: &App, hit| {
+        let (rect, _) = app
+            .hits
+            .combined
+            .iter()
+            .find(|(_, target)| *target == hit)
+            .unwrap();
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    };
+    for committed in [false, true] {
+        if committed {
+            git_in(&root, &["add", "-A"]);
+            git_in(&root, &["commit", "-qm", "changes"]);
+            app.git_refresh();
+            let oid = app.git.status.as_ref().unwrap().oid.clone().unwrap();
+            app.open_commit_changes(&oid, Some("HEAD^"), "changes");
+            app.poll_combined();
+        } else {
+            assert!(app.run_action(Action::GitShowAllChanges));
+        }
+        let combined = app.combined_tab().unwrap().doc;
+        let i = section_of(&app, "src/big_0.rs");
+        let path = root.join("src/big_0.rs");
+        for (pinned, button) in [
+            (false, CombinedHit::OpenFile(i)),
+            (false, CombinedHit::OpenDiff(i)),
+            (true, CombinedHit::OpenFile(i)),
+            (true, CombinedHit::OpenDiff(i)),
+        ] {
+            let index = app
+                .editor
+                .documents
+                .iter()
+                .position(|d| d.id == combined)
+                .unwrap();
+            app.activate_tab(index);
+            let top = app.combined_heads()[i];
+            app.set_active_scroll(top + if pinned { 0.25 } else { 0.0 });
+            paint(&mut app);
+            let (x, y) = point(&app, CombinedHit::Header(i));
+            app.on_mouse_move(x, y);
+            assert_eq!(app.pointer.hover, Hover::Combined(CombinedHit::Header(i)));
+            paint(&mut app);
+            let at = point(&app, button);
+            app.on_mouse_move(at.0, at.1);
+            assert_eq!(app.pointer.hover, Hover::Combined(button));
+            click(&mut app, at);
+            let doc = app.editor.active().unwrap();
+            if matches!(button, CombinedHit::OpenDiff(_)) {
+                assert!(doc.diff.is_some());
+                assert_ne!(doc.id, combined);
+                assert!(doc.name().starts_with("big_0.rs"));
+            } else {
+                assert_eq!(doc.path.as_deref(), Some(path.as_path()));
+            }
+        }
+        let index = app
+            .editor
+            .documents
+            .iter()
+            .position(|d| d.id == combined)
+            .unwrap();
+        app.activate_tab(index);
+        paint(&mut app);
+        let at = point(&app, CombinedHit::Layout);
+        let unified = app.editor.diff_unified;
+        click(&mut app, at);
+        assert_ne!(app.editor.diff_unified, unified);
+    }
+}

@@ -263,7 +263,13 @@ impl SettingsPage {
                 group(t!("settings-group-opening"), vec![S::DropFolder]),
                 group(
                     t!("settings-group-sidebar"),
-                    vec![S::CompactFolders, S::AutoReveal, S::Outline, S::FindInFiles],
+                    vec![
+                        S::TreeSortOrder,
+                        S::CompactFolders,
+                        S::AutoReveal,
+                        S::Outline,
+                        S::FindInFiles,
+                    ],
                 ),
             ],
             SettingsPage::Markdown => vec![
@@ -432,6 +438,7 @@ impl SettingsPage {
                         S::Website,
                         S::Repository,
                         S::Community,
+                        S::Sponsor,
                         S::License,
                     ],
                 ),
@@ -497,9 +504,12 @@ impl Setting {
                 SettingsPage::Editor
             }
             S::VimRelativeNumber | S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
-            S::PreviewOnClick | S::DropFolder | S::CompactFolders | S::Outline | S::FindInFiles => {
-                SettingsPage::Files
-            }
+            S::PreviewOnClick
+            | S::DropFolder
+            | S::TreeSortOrder
+            | S::CompactFolders
+            | S::Outline
+            | S::FindInFiles => SettingsPage::Files,
             S::AutoReveal => SettingsPage::Files,
             S::MarkdownFont
             | S::MarkdownSize
@@ -558,7 +568,7 @@ impl Setting {
             S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
                 SettingsPage::About
             }
-            S::Community | S::License => SettingsPage::About,
+            S::Community | S::Sponsor | S::License => SettingsPage::About,
             S::Keymap | S::KeyMatches | S::KeySearch => SettingsPage::Keys,
         }
     }

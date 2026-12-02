@@ -482,6 +482,26 @@ const TREE: &[Field] = &[
     bool_field!("compactFolders", compact_folders),
     bool_field!("previewOnClick", preview_on_click),
     bool_field!("autoReveal", tree_auto_reveal),
+    Field {
+        key: "sortOrder",
+        read: |config, value, name, problems| {
+            config.tree_sort_order = match value.as_str() {
+                Some("name") => Some(TreeSortOrder::Name),
+                Some("modified") => Some(TreeSortOrder::Modified),
+                _ => {
+                    problems.push(t!("config-tree-sort-order-invalid", name = name));
+                    None
+                }
+            };
+        },
+        write: |config| {
+            let value = match config.tree_sort_order? {
+                TreeSortOrder::Name => "name",
+                TreeSortOrder::Modified => "modified",
+            };
+            Some(Json::String(value.to_owned()))
+        },
+    },
 ];
 
 /// `markdown` 一节。

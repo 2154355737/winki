@@ -115,7 +115,7 @@ workspace-search-scope-directory = 目录
 workspace-search-dock-button = 在底部显示
 workspace-search-dock-tab = 搜索
 workspace-search-empty = 输入要查找的文字
-workspace-search-no-folder = 打开目录后可在文件中查找
+workspace-search-no-folder = 打开目录后可查找其中的全部文件
 workspace-search-hint-select = 选择
 workspace-search-hint-open = 打开
 workspace-search-summary = { $files } 个文件中有 { $total }{ $more } 个结果
@@ -124,6 +124,7 @@ workspace-search-no-results = 未找到结果
 workspace-search-no-results-hint = 请尝试其他关键词，或调整匹配选项和过滤条件
 workspace-search-no-results-hint-ignored = 请尝试其他关键词或调整匹配选项；被忽略的文件不在搜索范围内，可在「排除」中开启
 workspace-search-no-results-hint-open = 请尝试其他关键词或调整匹配选项；当前只在打开的文件中搜索，可在「包含」中关闭
+workspace-search-no-results-hint-no-folder = 请尝试其他关键词或调整匹配选项；未打开目录时只在打开的文件中搜索
 workspace-search-remote-failed = 远端主机上的搜索未能完成
 workspace-search-remote-failed-hint = 结果不完整，请重新搜索
 workspace-search-not-utf8 = 非 UTF-8 编码，无法替换
@@ -198,11 +199,22 @@ workspace-picker-remote-hint-enter = { $platform ->
     [macos] ⇥ 进入 · ⌘↩ 打开
    *[other] Tab 进入 · Ctrl+Enter 打开
 }
+workspace-picker-remote-hint-enter-add = { $platform ->
+    [macos] ⇥ 进入 · ⌘↩ 添加
+   *[other] Tab 进入 · Ctrl+Enter 添加
+}
+workspace-picker-remote-select-here = 选择此目录
+workspace-picker-remote-hint-select = { common-key-enter } 选择
+workspace-picker-remote-hint-enter-select = { $platform ->
+    [macos] ⇥ 进入 · ⌘↩ 选择
+   *[other] Tab 进入 · Ctrl+Enter 选择
+}
 workspace-picker-remote-hint-edit = { $platform ->
     [macos] ↩ 连接 · ⇥ 修改
    *[other] Enter 连接 · Tab 修改
 }
 workspace-picker-remote-config = 编辑 SSH 配置文件…
+workspace-picker-remote-local = 打开本机目录…
 workspace-remote-config-failed = 无法创建 SSH 配置文件：{ $error }
 workspace-picker-remote-loading = 正在读取…
 workspace-picker-remote-failed = 无法读取：{ $error }
@@ -442,7 +454,7 @@ workspace-save-admin-unavailable = 无法请求管理员权限：没有可用的
 workspace-save-admin-prompt = Winc 要以管理员身份保存「{ $name }」。
 workspace-saved = 已保存 { $name }
 workspace-drop-to-open = 将文件或目录拖到窗口中即可打开
-workspace-picker-unavailable = 系统中无可用的选择面板。请安装 xdg-desktop-portal，或将文件、目录拖到窗口中打开
+workspace-picker-unavailable = 系统中无可用的文件选择面板。请安装 xdg-desktop-portal，或将文件拖到窗口中打开
 workspace-picker-failed = 无法打开选择面板：{ $error }
 workspace-open-folder-failed = 无法打开目录「{ $name }」：{ $error }
 workspace-open-folder-unreadable = 无法读取「{ $name }」中的内容

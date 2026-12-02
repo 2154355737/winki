@@ -36,3 +36,19 @@ pub enum Pick {
     /// 导入 VS Code 的 JSON 或 JSONC 主题文件。
     ImportTheme,
 }
+
+impl Pick {
+    /// 是否选目录；其余的选文件或保存的位置。
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(in crate::app) fn chooses_folder(&self) -> bool {
+        matches!(
+            self,
+            Pick::OpenFolder
+                | Pick::FolderOf(_)
+                | Pick::WslFolder(_)
+                | Pick::WorktreeFolder
+                | Pick::AddFolder
+                | Pick::Download(_)
+        )
+    }
+}

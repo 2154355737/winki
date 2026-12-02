@@ -139,6 +139,14 @@ impl App {
         }
         // 新建工作树对话框也是模态窗口。
         if self.overlays.form_dialog.is_some() {
+            if self.picker_chooses_form_base() {
+                if cmd && base == "v" {
+                    self.paste();
+                } else {
+                    self.on_key_picker(event, &base, cmd);
+                }
+                return;
+            }
             self.on_key_dialog(event, &base, cmd);
             return;
         }

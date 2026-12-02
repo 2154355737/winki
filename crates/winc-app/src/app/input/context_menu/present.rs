@@ -428,6 +428,9 @@ impl App {
             MenuTarget::DropFolder => (0..winc_config::FolderDrop::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::DropFolder(i), true))
                 .collect(),
+            MenuTarget::TreeSortOrder => (0..winc_config::TreeSortOrder::ALL.len())
+                .map(|i| MenuEntry::Item(MenuCommand::TreeSortOrder(i), true))
+                .collect(),
             MenuTarget::AutoSave => (0..winc_config::AutoSave::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::AutoSave(i), true))
                 .collect(),
@@ -782,18 +785,21 @@ impl App {
                 let path = docs[index].path.as_deref();
                 let span = self.tab_span(*id, index);
                 let selection = self.tab_selection();
-                let selected = if selection.contains(id) {
-                    selection.len()
+                let targets = if selection.contains(id) {
+                    selection
                 } else {
-                    1
+                    vec![*id]
                 };
+                let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
+                    .all(crate::app::workspace::tab_windows::movable);
                 let mut menu = tab_menu(
                     span,
-                    selected,
+                    targets.len(),
                     docs.len(),
                     path.is_some(),
                     path.is_some_and(|p| self.relative_path(p).is_some()),
                     docs.iter().any(|d| !d.is_dirty()),
+                    movable,
                 );
                 let doc = &docs[index];
                 if path.is_some_and(|path| self.can_run_script(path)) {
@@ -909,7 +915,8 @@ impl App {
                 let g = &self.panels.global;
                 let dir = m.is_none() && !g.engine.results.iter().any(|f| &f.path == path);
                 let named = winc_editor::untitled_id(path).is_none();
-                search_result_menu((m.is_none(), dir, named), g.replace_open)
+                let inside = self.relative_path(path).is_some();
+                search_result_menu((m.is_none(), dir, named, inside), g.replace_open)
             }
             MenuTarget::CommitMore => self.commit_more_menu(),
             MenuTarget::StashRow(i) => {
@@ -966,7 +973,6 @@ impl App {
             MenuTarget::RebaseAction(_) => (crate::app::git::rebase::REBASE_ACTIONS.iter())
                 .map(|&action| MenuEntry::Item(MenuCommand::RebaseAction(action), true))
                 .collect(),
-            MenuTarget::FormBase => form_base_menu(&self.git.branches),
             // 以 `-` 开头的远程名不能推送，不列出。
             MenuTarget::FormRemote => (self.git.remotes.iter().enumerate())
                 .filter(|(_, remote)| !remote.starts_with('-'))
@@ -1076,6 +1082,7 @@ impl App {
                 | MenuTarget::AiProtocol
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
+                | MenuTarget::TreeSortOrder
                 | MenuTarget::SearchStyle
                 | MenuTarget::AutoSave
                 | MenuTarget::CursorStyle(_)
@@ -1106,6 +1113,7 @@ impl App {
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
+            MenuTarget::TreeSortOrder => Some(Setting::TreeSortOrder),
             MenuTarget::SearchStyle => Some(Setting::FindInFiles),
             MenuTarget::AutoSave => Some(Setting::AutoSave),
             MenuTarget::CursorStyle(setting) => Some(setting),
@@ -1138,7 +1146,6 @@ impl App {
             MenuTarget::StashRow(_) | MenuTarget::StashList => {
                 (Vec::new(), self.git.stashes.clone())
             }
-            MenuTarget::FormBase => (self.git.branches.clone(), Vec::new()),
             _ => Default::default(),
         };
         self.overlays.context_menu = Some(ContextMenu {
