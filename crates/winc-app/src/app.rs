@@ -153,8 +153,6 @@ pub enum UserEvent {
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
 
-    /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
-    Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
     /// 全局搜索产生了新结果，或已搜索完成。
