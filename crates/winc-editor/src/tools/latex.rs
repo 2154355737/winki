@@ -449,9 +449,10 @@ pub fn out_dir(cache: &Path, root: &Path) -> PathBuf {
     cache.join("latex").join(format!("{stem}-{hash:016x}"))
 }
 
-/// 编译没有任何输出多久后停下。
+/// 编译没有任何输出多久后停下。测试中取 1 秒，要明显长于机器繁忙时启动脚本的时间
+/// 和测试脚本两次输出的间隔。
 const STALL: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_millis(300)
+    std::time::Duration::from_secs(1)
 } else {
     std::time::Duration::from_secs(300)
 };
