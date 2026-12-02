@@ -263,7 +263,13 @@ impl SettingsPage {
                 group(t!("settings-group-opening"), vec![S::DropFolder]),
                 group(
                     t!("settings-group-sidebar"),
-                    vec![S::CompactFolders, S::AutoReveal, S::Outline, S::FindInFiles],
+                    vec![
+                        S::TreeSortOrder,
+                        S::CompactFolders,
+                        S::AutoReveal,
+                        S::Outline,
+                        S::FindInFiles,
+                    ],
                 ),
             ],
             SettingsPage::Markdown => vec![
@@ -497,9 +503,12 @@ impl Setting {
                 SettingsPage::Editor
             }
             S::VimRelativeNumber | S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
-            S::PreviewOnClick | S::DropFolder | S::CompactFolders | S::Outline | S::FindInFiles => {
-                SettingsPage::Files
-            }
+            S::PreviewOnClick
+            | S::DropFolder
+            | S::TreeSortOrder
+            | S::CompactFolders
+            | S::Outline
+            | S::FindInFiles => SettingsPage::Files,
             S::AutoReveal => SettingsPage::Files,
             S::MarkdownFont
             | S::MarkdownSize

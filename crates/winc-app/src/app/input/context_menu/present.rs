@@ -428,6 +428,9 @@ impl App {
             MenuTarget::DropFolder => (0..winc_config::FolderDrop::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::DropFolder(i), true))
                 .collect(),
+            MenuTarget::TreeSortOrder => (0..winc_config::TreeSortOrder::ALL.len())
+                .map(|i| MenuEntry::Item(MenuCommand::TreeSortOrder(i), true))
+                .collect(),
             MenuTarget::AutoSave => (0..winc_config::AutoSave::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::AutoSave(i), true))
                 .collect(),
@@ -1080,6 +1083,7 @@ impl App {
                 | MenuTarget::AiProtocol
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
+                | MenuTarget::TreeSortOrder
                 | MenuTarget::SearchStyle
                 | MenuTarget::AutoSave
                 | MenuTarget::CursorStyle(_)
@@ -1110,6 +1114,7 @@ impl App {
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
+            MenuTarget::TreeSortOrder => Some(Setting::TreeSortOrder),
             MenuTarget::SearchStyle => Some(Setting::FindInFiles),
             MenuTarget::AutoSave => Some(Setting::AutoSave),
             MenuTarget::CursorStyle(setting) => Some(setting),
