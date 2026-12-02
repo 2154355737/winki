@@ -403,10 +403,6 @@ pub enum Action {
     /// 当前文件中选中的几行的历史。
     GitSelectionHistory,
     GitBlame,
-    /// 在光标位置弹出当前行对应提交的完整详情卡片。
-    GitLineCommitDetails,
-    /// 在 Git 日志中定位到当前光标所在行对应的提交。
-    GitLineCommitInLog,
     ShowCommit,
     GitRevertChange,
     ToggleTerminal,
@@ -821,8 +817,6 @@ impl Action {
             GitCompareWithBranch => t!("cmd-git-compare-with-branch"),
             GitSelectionHistory => t!("cmd-git-selection-history"),
             GitBlame => t!("cmd-git-blame"),
-            GitLineCommitDetails => t!("cmd-git-line-commit-details"),
-            GitLineCommitInLog => t!("cmd-git-line-commit-in-log"),
             ShowCommit => t!("cmd-show-commit"),
             GitRevertChange => t!("cmd-git-revert-change"),
             ToggleTerminal => t!("cmd-toggle-terminal"),
@@ -1143,8 +1137,6 @@ impl Action {
             | GitCompareWithBranch
             | GitSelectionHistory
             | GitBlame
-            | GitLineCommitDetails
-            | GitLineCommitInLog
             | ShowCommit
             | GitRevertChange
             | ToggleTerminal
@@ -1368,8 +1360,6 @@ impl Action {
             | Action::GitCompareWithBranch
             | Action::GitSelectionHistory
             | Action::GitBlame
-            | Action::GitLineCommitDetails
-            | Action::GitLineCommitInLog
             | Action::ShowCommit
             | Action::GitRevertChange => Some(Module::Git),
             Action::ToggleTerminal

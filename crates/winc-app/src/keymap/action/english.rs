@@ -288,8 +288,6 @@ impl Action {
             GitCompareWithBranch => "Git: Compare with Branch…",
             GitSelectionHistory => "Git: Show History for Selection",
             GitBlame => "Git: Toggle Blame",
-            GitLineCommitDetails => "Git: Show Line Commit Details",
-            GitLineCommitInLog => "Git: Show Line Commit in Log",
             ShowCommit => "Git: Commit",
             GitRevertChange => "Git: Revert Change",
             ToggleTerminal => "Toggle Terminal",

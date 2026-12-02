@@ -577,14 +577,12 @@ impl App {
                     menu.extend(lsp);
                     menu.extend(self.lsp_editor_commands(*id));
                 }
-                // Git 模块开着、文件在仓库里：最后是所选代码的历史、当前行提交详情和「逐行追溯」开关。
+                // Git 模块开着、文件在仓库里：最后是所选代码的历史和「逐行追溯」开关。
                 if in_repo {
                     let history = Action::GitSelectionHistory;
-                    let details = Action::GitLineCommitDetails;
                     menu.extend([
                         MenuEntry::Separator,
                         MenuEntry::Item(MenuCommand::GitAction(history), true),
-                        MenuEntry::Item(MenuCommand::GitAction(details), true),
                         MenuEntry::Item(MenuCommand::ToggleBlame, true),
                     ]);
                 }

@@ -173,7 +173,6 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     // 拆分后最后画前台窗格：浮层和各区域记下的位置都是它的。
-    app.set_inline_blame_display(crate::app::git::blame::InlineBlameDisplay::None);
     app.draw_panes(|app, front| draw_pane(app, frame, front));
     draw_pane_dividers(app, frame);
     // 窗格增减后，变化之前的画面在新布局上淡出。
@@ -1075,58 +1074,6 @@ fn draw_thumb(frame: &mut Frame<'_>, p: &Palette, thumb: Rect, look: ThumbLook) 
 /// 保留开头部分，「…」前不留空白。项目名、分支名、提交说明按开头辨认，保留开头即可识别条目。
 fn truncate_end<'a>(frame: &mut Frame<'_>, text: &'a str, size: f32, max: f32) -> Cow<'a, str> {
     fit(frame, text, size, max, false)
-}
-
-/// 行内或状态栏当前行追溯显示提交说明片段所需的最小剩余宽度（逻辑像素）：
-/// 不足时只显示「作者, 时间」，避免出现仅剩一两个字的无效说明片段。
-const BLAME_SUMMARY_MIN: f32 = 36.0;
-
-/// 按可用宽度 `room`（逻辑像素）对当前行追溯 `blame` 做分级截短，返回要绘制的文字及显示状态。
-///
-/// 优先完整展示「作者, 时间 · 提交说明」；空间不足时依次降级为「作者, 时间 · 截短说明…」、
-/// 「作者, 时间」、截短的「作者, 时间…」。可用宽度低于 `min_w` 或连有效前缀都放不下时返回
-/// `None`。
-pub(in crate::view) fn fit_blame_text(
-    frame: &mut Frame<'_>,
-    blame: &crate::app::git::blame::InlineBlame,
-    size: f32,
-    room: f32,
-    min_w: f32,
-) -> Option<(String, crate::app::git::blame::InlineBlameDisplay)> {
-    use crate::app::git::blame::InlineBlameDisplay;
-
-    if room < min_w {
-        return None;
-    }
-    let full = blame.full_text();
-    if frame.measure(Font::ui(size), &full) <= room {
-        return Some((full, InlineBlameDisplay::Full));
-    }
-    let byline = blame.byline();
-    if !blame.summary.is_empty() {
-        let prefix = format!("{byline} · ");
-        let prefix_w = frame.measure(Font::ui(size), &prefix);
-        let summary_room = room - prefix_w;
-        if summary_room >= BLAME_SUMMARY_MIN {
-            let short = truncate_end(frame, &blame.summary, size, summary_room);
-            if !short.is_empty() && short != "…" {
-                return Some((format!("{prefix}{short}"), InlineBlameDisplay::Truncated));
-            }
-        }
-    }
-    if frame.measure(Font::ui(size), &byline) <= room {
-        let display = if blame.summary.is_empty() {
-            InlineBlameDisplay::Full
-        } else {
-            InlineBlameDisplay::Truncated
-        };
-        return Some((byline, display));
-    }
-    let short = truncate_end(frame, &byline, size, room);
-    if short.is_empty() || short == "…" {
-        return None;
-    }
-    Some((short.into_owned(), InlineBlameDisplay::Truncated))
 }
 
 /// 把字号为 `size` 的界面文本截短到 `max`（逻辑像素）以内，超出时从中间截断，保留开头和

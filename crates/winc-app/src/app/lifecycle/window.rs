@@ -32,7 +32,6 @@ impl App {
     pub(crate) fn cursor_left(&mut self) {
         self.pointer.cursor_inside = false;
         self.dismiss_lsp_hover();
-        self.dismiss_blame_card();
         self.overlays.tooltip.lsp_dismissed = false;
         if self.tabs.width_lock.take().is_some() {
             self.request_redraw();

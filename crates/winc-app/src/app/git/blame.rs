@@ -6,7 +6,6 @@
 //! 停止输入 [`BLAME_IDLE`] 后或保存后在后台重新计算。该栏由 `view/editor.rs` 在行号栏中绘制。当前行
 //! 追溯（`git.inlineBlame`）用同一份结果，在光标所在行的末尾写出一行说明。
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,79 +24,7 @@ use winc_i18n::t;
 
 use super::log::{display_at, local_text, short};
 use super::unusable;
-use crate::app::lsp::hover::{HoverLine, TipLayout};
-use crate::app::lsp::tip::TipCard;
-use crate::app::{App, Hover, NoticeKind, StatusItem, UserEvent};
-
-/// 提交详情卡片中「在日志中显示」链接的内部前缀，点击时由卡片交互直接跳转到对应提交。
-pub(crate) const BLAME_LOG_LINK: &str = "winc-blame-log:";
-
-/// 光标所在行的当前行追溯内容。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InlineBlame {
-    /// 光标所在行（从 0 起）。
-    pub(crate) line: usize,
-    /// 作者名。
-    pub(crate) author: String,
-    /// 相对或本机时间。
-    pub(crate) time: String,
-    /// 提交说明首行。
-    pub(crate) summary: String,
-}
-
-impl InlineBlame {
-    /// 返回「作者, 时间」。
-    pub(crate) fn byline(&self) -> String {
-        format!("{}, {}", self.author, self.time)
-    }
-
-    /// 返回「作者, 时间 · 提交说明」；提交说明为空时仅返回「作者, 时间」。
-    pub(crate) fn full_text(&self) -> String {
-        if self.summary.is_empty() {
-            self.byline()
-        } else {
-            format!("{}, {} · {}", self.author, self.time, self.summary)
-        }
-    }
-}
-
-/// 当前帧编辑区中行尾当前行追溯的显示状态。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum InlineBlameDisplay {
-    /// 没有可显示的当前行追溯（未开启、未提交、有选区或多光标等）。
-    #[default]
-    None,
-    /// 在行尾完整显示了作者、时间与说明。
-    Full,
-    /// 在行尾显示，但因可用宽度不足做了截短或省略了说明（悬停可看全部）。
-    Truncated,
-    /// 行尾空间不足（或行尾不在可视区内）无法在行尾显示，转由状态栏兜底展示。
-    Hidden,
-}
-
-/// 由命令打开的当前行提交详情卡片的附着位置。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BlameCardAnchor {
-    /// 所属文档。
-    doc: DocumentId,
-    /// 文档版本：编辑后自动关闭。
-    revision: u64,
-    /// 对应的行号（从 0 起）。
-    line: usize,
-    /// 卡片所附着的光标字符偏移。
-    at: usize,
-}
-
-/// 当前行提交详情卡片的弹出位置来源。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum BlameCardSource {
-    /// 命令触发：附着在编辑区光标字符偏移处。
-    Caret(usize),
-    /// 悬停在行尾当前行追溯标注上：附着在该标注矩形处。
-    Inline(Rect),
-    /// 悬停在状态栏当前行追溯兜底项上：附着在该状态栏按钮上方。
-    Status(Rect),
-}
+use crate::app::{App, Hover, NoticeKind, UserEvent};
 
 /// 逐行追溯一栏的宽度（逻辑像素）。
 ///
@@ -170,17 +97,9 @@ pub(crate) struct BlameState {
     /// 已原地平移、需要在对应时刻重新运行 `git blame` 的对象；过了时刻的等到再次需要结果时计算。
     due: HashMap<BlameKey, Instant>,
     results: (Sender<Computed>, Receiver<Computed>),
-    /// 按完整提交号缓存的完整提交说明，供当前行追溯的详情卡片使用。
+    /// 按完整提交号缓存的完整提交说明，供当前行追溯的悬停提示使用。
     messages: HashMap<String, BlameMessage>,
     message_results: (Sender<BlameMessageLoaded>, Receiver<BlameMessageLoaded>),
-    /// 当前帧行尾当前行追溯的显示状态，供状态栏判断是否需要兜底展示。
-    inline_display: InlineBlameDisplay,
-    /// 由命令打开的当前行提交详情卡片；关闭时为 `None`。
-    card: Option<BlameCardAnchor>,
-    /// 等待追溯结果返回后在日志中打开的目标行（文档、版本号、行号）。
-    pending_open: Option<(DocumentId, u64, usize)>,
-    /// 提交详情卡片的排版缓存，跨帧复用并支持滚动与拖选复制。
-    card_layout: RefCell<TipLayout>,
 }
 
 impl Default for BlameState {
@@ -193,10 +112,6 @@ impl Default for BlameState {
             results: channel(),
             messages: HashMap::new(),
             message_results: channel(),
-            inline_display: InlineBlameDisplay::None,
-            card: None,
-            pending_open: None,
-            card_layout: RefCell::new(TipLayout::default()),
         }
     }
 }
@@ -212,12 +127,6 @@ impl BlameState {
     /// 正在计算的结果送达时文档已不在 `on` 中，结果被丢弃。
     pub(super) fn forget(&mut self, id: DocumentId) {
         self.on.remove(&id);
-        if self.card.is_some_and(|card| card.doc == id) {
-            self.card = None;
-        }
-        if self.pending_open.is_some_and(|(doc, ..)| doc == id) {
-            self.pending_open = None;
-        }
         self.drop_key(BlameKey::Doc(id));
         for side in [LEFT, RIGHT] {
             self.drop_key(BlameKey::Side(id, side));
@@ -242,9 +151,6 @@ impl BlameState {
         self.computing.clear();
         self.due.clear();
         self.messages.clear();
-        self.inline_display = InlineBlameDisplay::None;
-        self.card = None;
-        self.pending_open = None;
     }
 }
 
@@ -266,20 +172,10 @@ impl App {
             && self.editor.active().is_some_and(|doc| doc.id == id)
     }
 
-    /// `key` 是否需要逐行追溯的结果：文档开着追溯一栏、用于当前行追溯或正在等待当前行提交
-    /// 详情/跳转日志，差异的一侧开着追溯。
+    /// `key` 是否需要逐行追溯的结果：文档开着追溯一栏或用于当前行追溯，差异的一侧开着追溯。
     fn blame_wanted(&self, key: BlameKey) -> bool {
         match key {
-            BlameKey::Doc(id) => {
-                self.git.blame.is_on(id)
-                    || self.inline_blame_on(id)
-                    || self.git.blame.card.is_some_and(|card| card.doc == id)
-                    || self
-                        .git
-                        .blame
-                        .pending_open
-                        .is_some_and(|(doc, ..)| doc == id)
-            }
+            BlameKey::Doc(id) => self.git.blame.is_on(id) || self.inline_blame_on(id),
             BlameKey::Side(..) | BlameKey::Section(..) => self.blame_side(key).is_some(),
         }
     }
@@ -296,10 +192,10 @@ impl App {
         Some((&half.text, half.revision(), source))
     }
 
-    /// 当前行追溯的内容：光标所在的行、作者、时间和提交说明首行。
+    /// 当前行追溯的内容：光标所在的行和「作者, 时间 · 提交说明」。
     ///
     /// 有选区、有多个光标、这一行尚未提交或还没有追溯结果时为 `None`。
-    pub(crate) fn inline_blame(&self, now: i64) -> Option<InlineBlame> {
+    pub(crate) fn inline_blame(&self, now: i64) -> Option<(usize, String)> {
         let doc = self.editor.active()?;
         let single = doc.selection.is_empty() && doc.extra_selections().is_empty();
         if !single || !self.inline_blame_on(doc.id) {
@@ -308,27 +204,10 @@ impl App {
         let line = doc.text().line_of(doc.selection.head);
         let commit = self.blame_commit(line).filter(|c| !c.uncommitted)?;
         let time = blame_time(&commit, now);
-        Some(InlineBlame {
+        Some((
             line,
-            author: commit.author,
-            time,
-            summary: commit.summary,
-        })
-    }
-
-    /// 返回当前帧编辑区行尾当前行追溯的显示状态。
-    pub(crate) fn inline_blame_display(&self) -> InlineBlameDisplay {
-        self.git.blame.inline_display
-    }
-
-    /// 更新当前帧编辑区行尾当前行追溯的显示状态。
-    pub(crate) fn set_inline_blame_display(&mut self, display: InlineBlameDisplay) {
-        self.git.blame.inline_display = display;
-    }
-
-    /// 返回当前行提交详情卡片的排版缓存。
-    pub(crate) fn blame_card_layout(&self) -> &RefCell<TipLayout> {
-        &self.git.blame.card_layout
+            format!("{}, {time} · {}", commit.author, commit.summary),
+        ))
     }
 
     /// 切换当前文档的逐行追溯（命令「Git：逐行追溯」）。
@@ -573,46 +452,9 @@ impl App {
             };
             self.git.blame.messages.insert(loaded.oid, state);
         }
-        // 悬停或卡片打开期间追溯结果更新或缓存被清空时，补读对应提交的完整说明；等待跳转日志的
-        // 请求收到结果后立即跳转。
-        match self.pointer.hover {
-            Hover::InlineBlame(line) => self.request_inline_blame_message(line),
-            Hover::Status(StatusItem::Blame) => self.request_caret_blame_message(),
-            _ => {}
-        }
-        if let Some(card) = self.git.blame.card {
-            let valid = self
-                .editor
-                .active()
-                .is_some_and(|doc| doc.id == card.doc && doc.revision == card.revision);
-            if !valid {
-                self.git.blame.card = None;
-            } else if let Some(commit) = self.blame_commit(card.line) {
-                if commit.uncommitted {
-                    self.git.blame.card = None;
-                    self.flash(t!("git-blame-line-uncommitted"));
-                } else {
-                    self.request_inline_blame_message(card.line);
-                }
-            } else if self.blame_of(card.doc).is_some() {
-                self.git.blame.card = None;
-                self.flash(t!("git-blame-line-uncommitted"));
-            }
-        }
-        if let Some((doc_id, revision, line)) = self.git.blame.pending_open {
-            let valid = self
-                .editor
-                .active()
-                .is_some_and(|doc| doc.id == doc_id && doc.revision == revision);
-            if !valid {
-                self.git.blame.pending_open = None;
-            } else if self.blame_commit(line).is_some() {
-                self.git.blame.pending_open = None;
-                self.click_blame(line);
-            } else if self.blame_of(doc_id).is_some() {
-                self.git.blame.pending_open = None;
-                self.flash(t!("git-blame-line-uncommitted"));
-            }
+        // 悬停期间追溯结果更新或缓存被清空时，补读悬停中的提交的完整说明。
+        if let Hover::InlineBlame(line) = self.pointer.hover {
+            self.request_inline_blame_message(line);
         }
         self.request_redraw();
     }
@@ -708,19 +550,6 @@ impl App {
         });
     }
 
-    /// 悬停在状态栏当前行追溯兜底项上时读取光标所在行提交的完整说明并缓存。
-    pub(crate) fn request_caret_blame_message(&mut self) {
-        let Some(line) = self
-            .editor
-            .active()
-            .filter(|doc| doc.shows_text())
-            .map(|doc| doc.text().line_of(doc.selection.head))
-        else {
-            return;
-        };
-        self.request_inline_blame_message(line);
-    }
-
     /// 返回鼠标悬停在行尾当前行追溯第 `line` 行时的提示：锚点矩形和完整提交详情。
     ///
     /// 包含完整提交说明、作者、绝对和相对时间以及完整提交号。尚未提交的行返回 `None`。
@@ -734,191 +563,6 @@ impl App {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         Some((rect, self.inline_blame_tip_text(&commit, now)))
-    }
-
-    /// 返回鼠标悬停在状态栏当前行追溯兜底项时的提示：锚点矩形和完整提交详情。
-    pub(crate) fn status_blame_tip(&self) -> Option<(Rect, String)> {
-        let rect = self
-            .hits
-            .status
-            .iter()
-            .find(|(_, item)| *item == StatusItem::Blame)?
-            .0;
-        let doc = self.editor.active().filter(|doc| doc.shows_text())?;
-        let line = doc.text().line_of(doc.selection.head);
-        let commit = self.blame_commit(line).filter(|c| !c.uncommitted)?;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        Some((rect, self.inline_blame_tip_text(&commit, now)))
-    }
-
-    /// 返回当前应绘制的提交详情卡片的来源和行号；没有可显示的卡片时为 `None`。
-    ///
-    /// 命令打开的卡片立即显示；悬停行尾标注或状态栏兜底项时需停留满提示延迟（或鼠标已移入
-    /// 卡片 / 卡片中有选区）。
-    pub(crate) fn blame_card(&self, rested: bool) -> Option<(BlameCardSource, usize)> {
-        let doc = self.editor.active().filter(|doc| doc.shows_text())?;
-        if let Some(card) = self.git.blame.card {
-            let caret_line = doc.text().line_of(doc.selection.head);
-            if card.doc == doc.id
-                && card.revision == doc.revision
-                && card.line == caret_line
-                && self
-                    .blame_commit(card.line)
-                    .is_some_and(|commit| !commit.uncommitted)
-            {
-                return Some((BlameCardSource::Caret(card.at), card.line));
-            }
-        }
-        let held = self.lsp_tip_holds(TipCard::Blame);
-        if !rested && !held {
-            return None;
-        }
-        match self.pointer.hover {
-            Hover::InlineBlame(line) => {
-                let (rect, hit_line) = self.hits.inline_blame?;
-                if hit_line != line {
-                    return None;
-                }
-                self.blame_commit(line).filter(|c| !c.uncommitted)?;
-                Some((BlameCardSource::Inline(rect), line))
-            }
-            Hover::Status(StatusItem::Blame) => {
-                let rect = self
-                    .hits
-                    .status
-                    .iter()
-                    .find(|(_, item)| *item == StatusItem::Blame)?
-                    .0;
-                let line = doc.text().line_of(doc.selection.head);
-                self.blame_commit(line).filter(|c| !c.uncommitted)?;
-                Some((BlameCardSource::Status(rect), line))
-            }
-            _ => None,
-        }
-    }
-
-    /// 构造第 `line` 行提交详情卡片的行列表：完整提交说明、分隔线、作者与时间，以及完整提交号
-    /// 和「在日志中显示」链接。
-    pub(crate) fn blame_card_lines(&self, line: usize, now: i64) -> Option<Vec<HoverLine>> {
-        let commit = self.blame_commit(line).filter(|c| !c.uncommitted)?;
-        let message = match self.git.blame.messages.get(&commit.oid) {
-            Some(BlameMessage::Ready(text)) if !text.trim().is_empty() => {
-                text.trim().replace("\r\n", "\n")
-            }
-            _ => commit.summary.clone(),
-        };
-        let mut lines = Vec::new();
-        for text in message.split('\n') {
-            lines.push(HoverLine::text(text.to_owned()));
-        }
-        lines.push(HoverLine::rule());
-        let abs = local_text(commit.time, commit.offset);
-        let rel = blame_time(&commit, now);
-        lines.push(HoverLine::text(format!(
-            "{} · {abs} ({rel})",
-            commit.author
-        )));
-        let action = t!("menu-log-show-in-log");
-        let oid_line = format!("{} · {action}", commit.oid);
-        let link_start = oid_line.len() - action.len();
-        let mut footer = HoverLine::text(oid_line);
-        footer.links.push((
-            link_start..footer.text.len(),
-            format!("{BLAME_LOG_LINK}{}", commit.oid),
-        ));
-        lines.push(footer);
-        Some(lines)
-    }
-
-    /// 命令「Git：查看当前行提交详情」：以当前光标位置为锚点弹出完整提交详情卡片。
-    ///
-    /// 即使行尾标注因宽度不足被隐藏或关闭了行内追溯也能查看；尚未读取追溯结果时先在后台计算。
-    pub(in crate::app) fn show_blame_card(&mut self) {
-        let Some(doc) = self.editor.active() else {
-            return;
-        };
-        let id = doc.id;
-        let revision = doc.revision;
-        let at = doc.selection.head;
-        let line = doc.text().line_of(at);
-        if self.blame_path(id).is_none() {
-            self.flash(t!("git-blame-not-in-repository"));
-            return;
-        }
-        self.ensure_caret_visible();
-        if let Some(commit) = self.blame_commit(line) {
-            if commit.uncommitted {
-                self.flash(t!("git-blame-line-uncommitted"));
-                return;
-            }
-            self.git.blame.card = Some(BlameCardAnchor {
-                doc: id,
-                revision,
-                line,
-                at,
-            });
-            self.request_inline_blame_message(line);
-            self.request_redraw();
-            return;
-        }
-        if self.blame_of(id).is_some() {
-            self.flash(t!("git-blame-line-uncommitted"));
-            return;
-        }
-        self.git.blame.card = Some(BlameCardAnchor {
-            doc: id,
-            revision,
-            line,
-            at,
-        });
-        self.update_blame(id);
-        self.request_redraw();
-    }
-
-    /// 收起由命令打开的当前行提交详情卡片。
-    pub(in crate::app) fn dismiss_blame_card(&mut self) {
-        if self.git.blame.card.take().is_some() {
-            self.request_redraw();
-        }
-    }
-
-    /// 命令「Git：在日志中查看当前行提交」：在 Git 日志中选中当前光标所在行对应的提交。
-    pub(in crate::app) fn open_caret_blame_in_log(&mut self) {
-        let Some(doc) = self.editor.active() else {
-            return;
-        };
-        let id = doc.id;
-        let revision = doc.revision;
-        let line = doc.text().line_of(doc.selection.head);
-        if self.blame_path(id).is_none() {
-            self.flash(t!("git-blame-not-in-repository"));
-            return;
-        }
-        if self.blame_commit(line).is_some() {
-            self.dismiss_blame_card();
-            self.click_blame(line);
-            return;
-        }
-        if self.blame_of(id).is_some() {
-            self.flash(t!("git-blame-line-uncommitted"));
-            return;
-        }
-        self.git.blame.pending_open = Some((id, revision, line));
-        self.update_blame(id);
-    }
-
-    /// 点击提交详情卡片中的「在日志中显示」链接时，切换到该文件所属仓库并在日志中选中 `oid`。
-    pub(in crate::app) fn open_blame_oid_in_log(&mut self, oid: &str) {
-        let root = (self.editor.active())
-            .and_then(|doc| self.blame_path(doc.id))
-            .map(|(root, _)| root);
-        let commit = BlameCommit {
-            oid: oid.to_owned(),
-            ..BlameCommit::default()
-        };
-        self.show_blamed_commit(&commit, root);
     }
 
     /// 构造行尾当前行追溯悬停提示的正文：完整提交说明、作者与时间（绝对和相对）以及完整提交号。

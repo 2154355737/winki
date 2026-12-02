@@ -248,18 +248,11 @@ impl App {
         if self.modal_open() {
             return Hover::None;
         }
-        // 诊断卡片或提交详情卡片中有选区或指针在卡片上时，保持原悬停目标。
+        // 诊断卡片中有选区时指针可以离开卡片，仍指着该诊断。
         if let hover @ Hover::LspDiagnostic(_) = self.pointer.hover
             && self.lsp_tip_holds(TipCard::Diagnostic)
         {
             return hover;
-        }
-        if matches!(
-            self.pointer.hover,
-            Hover::InlineBlame(_) | Hover::Status(crate::app::StatusItem::Blame)
-        ) && self.lsp_tip_holds(TipCard::Blame)
-        {
-            return self.pointer.hover;
         }
 
         // 拖动滚动条时鼠标会经过文件树的行和编辑区，悬停保持在这根滚动条上，下方的内容不高亮。
@@ -326,14 +319,9 @@ impl App {
             Target::LatexSource => Hover::None,
             Target::Tab(index, on_close) => Hover::Tab(index, on_close),
             Target::RulerChange(hunk) => Hover::RulerChange(hunk),
-            // 指针从诊断或当前行追溯移到对应卡片上时仍指着原目标，卡片保持显示。
+            // 指针从诊断移到诊断卡片上时仍指着该诊断，卡片保持显示。
             Target::LspFix | Target::LspTip(_) => match self.pointer.hover {
                 hover @ Hover::LspDiagnostic(_) if self.lsp_tip_holds(TipCard::Diagnostic) => hover,
-                hover @ (Hover::InlineBlame(_) | Hover::Status(crate::app::StatusItem::Blame))
-                    if self.lsp_tip_holds(TipCard::Blame) =>
-                {
-                    hover
-                }
                 _ => Hover::None,
             },
             Target::Crumb(index) => Hover::Crumb(index),
@@ -471,9 +459,9 @@ impl App {
         {
             return Target::LspFix;
         }
-        // 语言提示卡片与提交详情卡片：滚动、选择其中的文字和点击链接，遮挡下方的文字。
+        // 语言提示卡片：滚动、选择其中的文字和点击链接，遮挡下方的文字。
         if let Some(index) = self.lsp_tip_at(x, y)
-            && (!under_panel || self.hits.lsp_tips[index].card == TipCard::Blame)
+            && !under_panel
         {
             return Target::LspTip(index);
         }

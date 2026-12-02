@@ -763,38 +763,18 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let mut x = bar.x + 14.0;
     let mut hits = Vec::new();
 
-    // 消息、Vim 模式的状态和当前行追溯兜底项先占位；消息最多占左侧的一半，路径和键路径排在余下的
-    // 宽度内。
+    // 消息和 Vim 模式的状态先占位，消息最多占左侧的一半；路径和键路径排在余下的宽度内。
     let size = app.fonts.ui_small;
     let half = left.w / 2.0;
     let vim = app.vim_status();
     let message = app.status_text().map(std::borrow::Cow::into_owned);
     let message = message.as_deref();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    // 行尾放不下当前行追溯（窄窗、长行或自动换行末段顶到右边界）时，由状态栏中部的空闲区域接棒；
-    // 临时消息显示期间让位给消息。
-    let blame_fallback = (message.is_none()
-        && app.inline_blame_display() == crate::app::git::blame::InlineBlameDisplay::Hidden)
-        .then(|| app.inline_blame(now))
-        .flatten();
-    const BLAME_ICON_GAP: f32 = 16.0;
-    const BLAME_ICON_ONLY: f32 = 22.0;
     let mut reserved = 0.0;
     if let Some(vim) = &vim {
         reserved += frame.measure(Font::ui(size), vim) + 16.0;
     }
     if let Some(message) = message {
         reserved += frame.measure(Font::ui(size), message).min(half);
-    } else if let Some(blame) = &blame_fallback {
-        let want =
-            BLAME_ICON_GAP + frame.measure(Font::ui(size), &blame.full_text()) + 2.0 * CRUMB_PAD;
-        if left.w >= MIN_TEXT * 2.0 + 48.0 {
-            reserved += want.min(left.w * 0.45);
-        } else if left.w >= MIN_TEXT + 48.0 {
-            reserved += BLAME_ICON_ONLY;
-        }
     }
 
     if doc.is_some() {
@@ -882,30 +862,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         let end = ui_text_small(frame, app, x, bar, &shown, p.status_message, left);
         if shown != message {
             app.hits.status_message = Some(Rect::new(x, bar.y, end - x, bar.h));
-        }
-    } else if let Some(blame) = &blame_fallback {
-        let hovered = app.pointer.hover == Hover::Status(StatusItem::Blame);
-        let color = if hovered { p.text } else { p.text_muted };
-        let text_room = room - BLAME_ICON_GAP - 2.0 * CRUMB_PAD;
-        if let Some((shown, _)) = fit_blame_text(frame, blame, size, text_room, MIN_TEXT) {
-            let w = BLAME_ICON_GAP + frame.measure(Font::ui(size), &shown);
-            let pill = Rect::new(x - CRUMB_PAD, bar.y + 4.0, w + 2.0 * CRUMB_PAD, bar.h - 8.0);
-            draw_button(frame, p, pill, left, hovered, false);
-            let cy = icon_center_y(app, bar, size);
-            icons::commit_small(frame, (x + 5.0, cy), color, left);
-            ui_text_small(frame, app, x + BLAME_ICON_GAP, bar, &shown, color, left);
-            let hit = pill.intersect(left);
-            if hit.w > 0.0 {
-                status_hits.push((hit, StatusItem::Blame));
-            }
-        } else if room >= BLAME_ICON_ONLY {
-            let pill = Rect::new(x - CRUMB_PAD, bar.y + 4.0, BLAME_ICON_ONLY, bar.h - 8.0);
-            draw_button(frame, p, pill, left, hovered, false);
-            icons::commit_small(frame, super::center(pill), color, left);
-            let hit = pill.intersect(left);
-            if hit.w > 0.0 {
-                status_hits.push((hit, StatusItem::Blame));
-            }
         }
     }
 

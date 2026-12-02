@@ -1129,10 +1129,8 @@ impl App {
             self.leave_tooltip();
         }
         self.pointer.hover = hover;
-        match hover {
-            Hover::InlineBlame(line) => self.request_inline_blame_message(line),
-            Hover::Status(StatusItem::Blame) => self.request_caret_blame_message(),
-            _ => {}
+        if let Hover::InlineBlame(line) = hover {
+            self.request_inline_blame_message(line);
         }
         let dismissed =
             self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));

@@ -666,8 +666,6 @@ impl App {
             GitCompareWithBranch => self.git_compare_active_with_branch(),
             GitSelectionHistory => self.git_selection_history(),
             GitBlame => self.toggle_blame(),
-            GitLineCommitDetails => self.show_blame_card(),
-            GitLineCommitInLog => self.open_caret_blame_in_log(),
             GitRevertChange if self.editor.active().is_some_and(|d| d.diff.is_some()) => {
                 self.revert_diff_hunk_here();
             }
@@ -777,8 +775,6 @@ impl App {
             | Action::LspComplete
             | Action::LspCodeActions
             | Action::LspRename
-            | Action::GitLineCommitDetails
-            | Action::GitLineCommitInLog
                 if self.focus == Focus::GitPanel =>
             {
                 return false;

@@ -21,7 +21,7 @@ const WHEEL_STEP: f32 = 54.0;
 /// 拖动选择越过卡片上下边缘时，每次移动鼠标最多滚动的距离（逻辑像素，18），等于一行说明。
 const DRAG_STEP: f32 = 18.0;
 
-/// 可以交互的提示卡片。
+/// 可以交互的语言提示卡片。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TipCard {
     /// 鼠标或命令触发的悬停说明。
@@ -34,19 +34,16 @@ pub(crate) enum TipCard {
     Hint,
     /// 补全列表旁的候选说明。
     Completion,
-    /// 当前行 Git 提交详情卡片（行尾悬停、状态栏兜底悬停或命令触发）。
-    Blame,
 }
 
 impl TipCard {
     /// 全部卡片，按 `as usize` 的顺序。
-    const ALL: [TipCard; 6] = [
+    const ALL: [TipCard; 5] = [
         TipCard::Hover,
         TipCard::Signature,
         TipCard::Diagnostic,
         TipCard::Hint,
         TipCard::Completion,
-        TipCard::Blame,
     ];
 }
 
@@ -59,8 +56,6 @@ pub(crate) enum TipSource {
     Completion,
     /// 诊断卡片中各条诊断的排版：0 为指针所指的卡片，1 为跳转后的卡片。
     Entries(usize),
-    /// 当前行 Git 提交详情卡片的排版。
-    Blame,
 }
 
 /// 卡片中的一部分文字及其位置。
@@ -403,7 +398,7 @@ impl App {
 
     /// 卡片 `card` 是否应保持显示：指针在上一帧绘制的该卡片上，或其中有选区（包括正在拖动
     /// 选择）。有选区时指针离开卡片后仍可复制；在别处按下鼠标或按键时选区清除。
-    pub(crate) fn lsp_tip_holds(&self, card: TipCard) -> bool {
+    pub(in crate::app) fn lsp_tip_holds(&self, card: TipCard) -> bool {
         let (x, y) = self.mouse();
         let tips = &self.lsp.tips;
         let selected = tips.select.is_some_and(|select| {
@@ -481,7 +476,6 @@ impl App {
                 })
             }
             TipSource::Entries(slot) => self.lsp_entry_map(slot),
-            TipSource::Blame => Ref::map(self.blame_card_layout().borrow(), |layout| &layout.map),
         }
     }
 
@@ -650,12 +644,7 @@ impl App {
         {
             self.clear_lsp_tip_selection();
             self.dismiss_lsp_hover();
-            self.dismiss_blame_card();
-            if let Some(oid) = url.strip_prefix(crate::app::git::blame::BLAME_LOG_LINK) {
-                self.open_blame_oid_in_log(oid);
-            } else {
-                self.open_link(&url);
-            }
+            self.open_link(&url);
         }
         true
     }
