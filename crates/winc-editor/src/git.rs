@@ -37,6 +37,8 @@ mod history;
 mod line_counts;
 pub use line_counts::LineCounts;
 mod locate;
+#[cfg(windows)]
+mod msys;
 pub use locate::runs_here;
 mod trust;
 mod worktree;
@@ -666,6 +668,9 @@ impl std::fmt::Display for Unavailable {
 pub struct Git {
     /// `git` 可执行文件的路径。
     program: PathBuf,
+    /// `git` 依赖 MSYS2 运行时：启动前要设置 `MSYS=noglob`，参数才按字面传入。
+    #[cfg(windows)]
+    msys: bool,
     /// 本机是否有可用的 `git`；为否时只有发行版中的仓库可用（发行版内的 `git`）。
     local: bool,
     /// 用户 shell 的环境：`git` 命令都在这个环境里运行。
@@ -1203,15 +1208,6 @@ impl Git {
 
     fn command(&self, root: &Path) -> Command {
         let mut command = self.at(root);
-        // MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开一遍：
-        // `@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。`noglob` 关掉这一步，
-        // 参数按字面交给 `git`。Git for Windows 的 `git.exe` 不经过 MSYS2 的运行时；其他系统上
-        // 的 `git` 不读这个变量。
-        #[cfg(windows)]
-        {
-            let msys = msys_options(&command);
-            command.env("MSYS", msys);
-        }
         command
             // 不获取可选的锁（例如刷新索引）：后台运行的 `git` 不能和用户在同一仓库里运行的
             // `git` 抢同一把锁。
@@ -1259,6 +1255,15 @@ impl Git {
         let mut command = match crate::wsl::locate_here(root) {
             None => {
                 let mut command = self.shell.command(&self.program);
+                // MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开
+                // 一遍：`@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。
+                // `noglob` 关掉这一步。Git for Windows 的 `git.exe` 是 MinGW 原生程序，不能
+                // 设置它：它会传给 `git` 拉起的 MSYS2 `sh.exe`，改变 `GIT_SEQUENCE_EDITOR` 的
+                // 引号解析。远端和 WSL 中的 `git` 也拿不到本机的环境，不设置。
+                #[cfg(windows)]
+                if self.msys {
+                    msys::set_options(&mut command);
+                }
                 command.arg("-C").arg(root);
                 command
             }
@@ -1315,26 +1320,6 @@ impl Git {
             Ok(output) => Err(failure(&output.stderr)),
             Err(e) => Err(describe(&e)),
         }
-    }
-}
-
-/// 返回设置了 `noglob` 的 `MSYS` 选项，保留用户已有的选项。
-///
-/// MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开一遍：
-/// `@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。`noglob` 关掉这一步，
-/// 参数按字面交给 `git`。
-#[cfg(windows)]
-fn msys_options(command: &Command) -> String {
-    let existing = command.get_envs().find_map(|(name, value)| {
-        name.to_str()
-            .filter(|name| name.eq_ignore_ascii_case("MSYS"))
-            .and(value)
-            .map(|value| value.to_string_lossy().into_owned())
-    });
-    match existing {
-        Some(options) if options.split_whitespace().any(|option| option == "noglob") => options,
-        Some(options) => format!("{options} noglob"),
-        None => "noglob".to_owned(),
     }
 }
 

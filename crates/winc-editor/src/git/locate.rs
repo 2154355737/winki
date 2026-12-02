@@ -45,8 +45,12 @@ impl Git {
         if cfg!(target_os = "macos") && program == Path::new("/usr/bin/git") {
             program = developer_tools_git().ok_or(Unavailable::NoDeveloperTools)?;
         }
+        #[cfg(windows)]
+        let msys = super::msys::linked(&program);
         Ok(Git {
             program,
+            #[cfg(windows)]
+            msys,
             local,
             shell: shell.clone(),
             trust: Arc::default(),

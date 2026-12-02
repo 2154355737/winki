@@ -4,7 +4,7 @@
 //! 依赖本机 `git` 的测试在找不到 `git` 时跳过。
 
 use super::*;
-use fixtures::{init_repo, remove_repo, set_identity};
+use fixtures::{fixture_command, init_repo, remove_repo, set_identity};
 
 mod commit;
 mod discover;
@@ -818,14 +818,12 @@ fn reading_runs_no_signature_or_textconv_program() {
     let root = winc_config::files::canonicalize(&dir).unwrap();
     let sh = |args: &[&str], stdin: &str| {
         use std::io::Write;
-        let mut child = Command::new("git")
-            .arg("-C")
-            .arg(&root)
+        let mut command = fixture_command(&root);
+        command
             .args(args)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stdout(Stdio::piped());
+        let mut child = command.spawn().unwrap();
         child
             .stdin
             .take()
@@ -1340,24 +1338,11 @@ fn the_pull_mode_reads_the_branch_setting_first() {
     let _ = remove_repo(&dir);
 }
 
-/// MSYS2 的 `git` 会把来自原生 Windows 进程的参数再展开一遍；`noglob` 关掉它，
-/// 用户已有的 `MSYS` 选项要保留。
+/// MSYS2 的 `git` 的命令环境里要关掉参数展开，否则 `@{upstream}`、`stash@{0}`
+/// 这类参数到不了 `git`；Git for Windows 不能设置它。
 #[cfg(windows)]
 #[test]
-fn msys_options_keep_the_users_options_and_add_noglob() {
-    let mut command = Command::new("git");
-    assert_eq!(msys_options(&command), "noglob");
-    command.env("MSYS", "winsymlinks:nativestrict");
-    assert_eq!(msys_options(&command), "winsymlinks:nativestrict noglob");
-    command.env("MSYS", "winsymlinks:nativestrict noglob");
-    assert_eq!(msys_options(&command), "winsymlinks:nativestrict noglob");
-}
-
-/// 所有 `git` 命令的环境里都要关掉 MSYS2 的参数展开，否则 `@{upstream}`、`stash@{0}`
-/// 这类参数到不了 `git`。
-#[cfg(windows)]
-#[test]
-fn git_commands_disable_msys_argument_expansion() {
+fn git_commands_disable_msys_argument_expansion_only_for_msys_git() {
     let Some(git) = real_git() else {
         return;
     };
@@ -1370,9 +1355,11 @@ fn git_commands_disable_msys_argument_expansion() {
                 .and(value)
         })
         .map(|value| value.to_string_lossy().into_owned());
-    assert!(
-        msys.as_deref()
-            .is_some_and(|options| options.split_whitespace().any(|option| option == "noglob")),
-        "MSYS={msys:?}"
-    );
+    let inherited = std::env::var_os("MSYS");
+    let expected = if git.msys {
+        Some(super::msys::options(inherited.as_deref()))
+    } else {
+        inherited.map(|value| value.to_string_lossy().into_owned())
+    };
+    assert_eq!(msys, expected, "MSYS 被改成了 {msys:?}");
 }
