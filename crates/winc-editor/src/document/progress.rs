@@ -35,7 +35,7 @@ impl ReadProgress {
         self.0.read.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    /// 取消读取：之后经 [`Counted`] 的读取返回 [`cancelled`] 错误。
+    /// 取消读取：正在进行的读取随即以错误结束。
     pub fn cancel(&self) {
         self.0.cancelled.store(true, Ordering::Relaxed);
     }
