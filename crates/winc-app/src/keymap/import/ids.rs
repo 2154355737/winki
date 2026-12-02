@@ -146,6 +146,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["ManageRecentProjects"],
         &["workbench.action.openRecent"],
     ),
+    (OpenRecentFile, &["RecentFiles"], &[]),
     (Save, &["SaveAll"], &["workbench.action.files.save"]),
     (SaveAs, &[], &["workbench.action.files.saveAs"]),
     (
