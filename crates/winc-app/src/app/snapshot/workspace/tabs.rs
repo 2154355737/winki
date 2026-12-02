@@ -402,7 +402,7 @@ fn image_bytes_16() -> Vec<u8> {
 }
 
 #[test]
-fn close_tab_key_closes_the_window_once_no_tab_is_left_without_quitting() {
+fn close_tab_key_closes_the_window_once_no_tab_is_left() {
     use crate::app::snapshot::editor::navigation::press;
     use crate::keymap::KeyCode::Char;
 
@@ -424,10 +424,12 @@ fn close_tab_key_closes_the_window_once_no_tab_is_left_without_quitting() {
     app.run_action(crate::keymap::Action::CloseTab);
     assert!(!app.window.hidden && !app.closing.quit_requested);
 
-    // 没有标签时再按一次：macOS 上关闭窗口，应用不退出（留在程序坞中）；其他系统上什么也不做。
+    // 没有标签时再按一次：关闭窗口（#850）。macOS 上应用不退出（留在程序坞中）；其他系统上关的是
+    // 最后一个窗口，应用退出。
     close(&mut app);
-    assert_eq!(app.window.hidden, cfg!(target_os = "macos"));
-    assert!(!app.closing.quit_requested);
+    let macos = cfg!(target_os = "macos");
+    assert_eq!(app.window.hidden, macos);
+    assert_eq!(app.closing.quit_requested, !macos);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
