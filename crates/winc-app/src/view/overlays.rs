@@ -508,7 +508,10 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
         let message = match goto {
             Some(goto) if app.editor.active.is_some() => goto,
             _ if app.overlays.picker.recent_files => {
-                t!("workspace-picker-no-recent-files").to_owned()
+                match app.overlays.picker.input.text().trim() {
+                    "" => t!("workspace-picker-no-recent-files").to_owned(),
+                    _ => t!("workspace-picker-no-matching-recent-files").to_owned(),
+                }
             }
             _ if app.overlays.picker.index.failed() => t!("workspace-picker-unlisted").to_owned(),
             _ if app.overlays.picker.index.quick_open_len() == 0 => {

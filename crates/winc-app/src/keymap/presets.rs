@@ -451,7 +451,7 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["alt+insert", "ctrl+shift+alt+insert"],
     ),
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
-    // IDEA 的「最近的文件」：本窗口在当前目录中最近打开过的文件（区别于跨项目的「打开最近的项目」）。
+    // 「最近的文件」：本窗口在当前目录中最近打开过的文件。
     row(OpenRecentFile, Global, &["cmd+e"], &["ctrl+e"]),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4"]),
     row(
@@ -723,7 +723,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(NewWindow, Global, &["shift+cmd+n"], &["ctrl+shift+n"]),
     row(OpenFile, Global, &["cmd+o"], &["ctrl+o"]),
     row(OpenRecent, Global, &["ctrl+r"], &["ctrl+r"]),
-    // VS Code 没有「只列本项目的最近文件」的命令，这个方案不绑定它（可从命令面板或自定义键位使用）。
+    // 「打开最近的文件」没有对应的命令，不绑定：`Ctrl+E` 在本方案中是快速打开。
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
     row(SaveAs, Global, &["shift+cmd+s"], &["ctrl+shift+s"]),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4", "ctrl+w"]),

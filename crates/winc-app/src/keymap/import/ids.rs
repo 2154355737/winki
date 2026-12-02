@@ -144,12 +144,8 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
     (
         OpenRecent,
         &["ManageRecentProjects"],
-        &[
-            "workbench.action.openRecent",
-            "workbench.action.quickOpenRecent",
-        ],
+        &["workbench.action.openRecent"],
     ),
-    // VS Code 没有「只列本项目的最近文件」的命令，只导入 IDEA 的「最近的文件」。
     (OpenRecentFile, &["RecentFiles"], &[]),
     (Save, &["SaveAll"], &["workbench.action.files.save"]),
     (SaveAs, &[], &["workbench.action.files.saveAs"]),

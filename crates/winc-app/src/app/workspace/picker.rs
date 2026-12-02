@@ -122,6 +122,12 @@ impl App {
     ///
     /// 文件表由 `picker_refresh` 在需要时建立；通常已在打开目录时由 `index_folder` 预先建好。
     pub(in crate::app) fn open_picker(&mut self) {
+        self.open_file_picker(false);
+    }
+
+    /// 打开列出文件的面板：`recent` 为真时只列出本窗口最近打开的文件（「打开最近的文件」），
+    /// 否则列出整个目录的文件。
+    pub(in crate::app) fn open_file_picker(&mut self, recent: bool) {
         if self.editor.root().is_none() {
             self.flash(winc_i18n::t!("workspace-open-folder-first"));
             return;
@@ -132,7 +138,7 @@ impl App {
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
-        self.overlays.picker.recent_files = false;
+        self.overlays.picker.recent_files = recent;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -387,8 +393,6 @@ impl App {
         }
         self.prepare_index();
         let (query, goto) = split_goto(self.overlays.picker.input.text());
-        // 自己拿一份：下面要修改 `picker` 的其他字段与模式。
-        let query = query.to_owned();
         self.overlays.picker.goto = goto.map(str::to_owned);
 
         // 只写了 `:行` 时在当前文件内跳转，不列出文件。
@@ -410,19 +414,20 @@ impl App {
                 None => false,
             })
             .collect();
-        let tabs = (self.editor.documents.iter()).filter_map(|doc| doc.path.as_deref());
-        let opened = visited.into_iter().chain(tabs);
-        self.overlays.picker.hits = self
-            .overlays
-            .picker
-            .index
-            .search_with_opened(&query, opened);
 
-        // 只列最近打开的文件（`⌘E`）：在上述文件表基础上收窄到本窗口的最近记录。
+        // 「打开最近的文件」只在这些文件中查找。当前文件不列出：第一条是上一个文件，回车即可切回。
         if self.overlays.picker.recent_files {
-            self.recent_files_refresh(&query);
+            let active = self.editor.active().and_then(|d| d.path.as_deref());
+            let recent = visited.into_iter().filter(|path| Some(*path) != active);
+            self.overlays.picker.hits = self.overlays.picker.index.search_among(query, recent);
+            // 每一行都是最近打开的，不另标出。
+            self.overlays.picker.recent = 0;
             return;
         }
+
+        let tabs = (self.editor.documents.iter()).filter_map(|doc| doc.path.as_deref());
+        let opened = visited.into_iter().chain(tabs);
+        self.overlays.picker.hits = self.overlays.picker.index.search_with_opened(query, opened);
 
         // 没有输入时，最近打开的文件排在最前面；第一条是上一个文件，因此 `⌘P` 加回车即可切回。
         if query.trim().is_empty() {
@@ -784,8 +789,8 @@ pub struct Picker {
     pub(crate) location_rows: Option<Vec<crate::app::git::location_picker::Place>>,
     /// 面板是否列出最近打开的目录（`⌃R`）；为真时 `Picker::hits` 是最近列表中的下标。
     pub(crate) folders: bool,
-    /// 面板是否只列出本窗口最近打开的文件（`⌘E`）；为真时 `Picker::hits` 仍是文件表中的下标，
-    /// 只是都来自 [`History::files`](crate::app::workspace::History::files)。
+    /// 面板是否只列出本窗口最近打开的文件（「打开最近的文件」）；为真时 `Picker::hits` 仍是
+    /// 文件表中的下标，都来自 [`History::files`](crate::app::workspace::History::files)。
     pub(crate) recent_files: bool,
     /// 面板是否列出语言（更改文件的语言）；为真时 `Picker::hits` 的含义见
     /// `status::language_picker::LanguageRow::of`。

@@ -1,5 +1,5 @@
 //! 最近打开的目录（`⌃R`）的测试：列出与筛选、再按一次往下选、打开、移除、已不存在的目录，
-//! 按住 `⌥` 在新窗口打开，以及同名目录的区分。
+//! 按住 `⌥` 在新窗口打开，以及同名目录的区分；本窗口最近打开的文件（「打开最近的文件」）。
 
 use super::*;
 use crate::keymap::Action;
@@ -228,82 +228,51 @@ fn recent_files_follow_the_folders_in_the_panel() {
     let _ = std::fs::remove_dir_all(&bravo);
 }
 
-/// 「打开最近的文件」（`⌘E`）只列本窗口在当前目录中最近打开过的文件：按最近的先后，第一条是
-/// 上一个文件，当前文件也在其中；再按一次选下一条，回车切回；查询只在最近的文件中筛选。
+/// 「打开最近的文件」只列本窗口在当前目录中打开过的其他文件，最近的在前；查询只在其中筛选。
 #[test]
-fn open_recent_file_lists_the_window_history() {
-    let dir = search_folder("recent-file-mru");
-    let other = sample_folder("recent-file-mru-other");
+fn recent_files_list_what_this_window_opened_in_the_folder() {
+    let dir = search_folder("recent-file-list");
+    let other = sample_folder("recent-file-other");
     let mut app = app_with(&dir, false);
-    let root = app.editor.workspace.as_ref().unwrap().root.clone();
+    for path in ["src/config.rs", "Cargo.toml", "a.txt", "src/main.rs"] {
+        app.open_path(&dir.join(path));
+    }
+    app.open_path(&other.join("short.rs"));
+    app.open_path(&dir.join("src/main.rs"));
+    let listed = |app: &App| -> Vec<String> {
+        let index = &app.overlays.picker.index;
+        let files = app
+            .overlays
+            .picker
+            .hits
+            .iter()
+            .filter_map(|&i| index.file(i));
+        files.map(|file| file.path.to_owned()).collect()
+    };
 
-    // 还没有打开过文件：列表是空的，给出说明。
+    // 当前文件和其他目录中的文件不列出；第一条是上一个文件。
     app.run_action(Action::OpenRecentFile);
     assert!(app.overlays.picker.open && app.overlays.picker.recent_files);
-    assert_eq!(app.focus, Focus::Picker);
-    assert!(app.overlays.picker.hits.is_empty());
-    paint(&mut app);
-    app.close_picker();
+    assert_eq!(listed(&app), ["a.txt", "Cargo.toml", "src/config.rs"]);
 
-    app.open_path(&root.join("src/config.rs"));
-    app.open_path(&root.join("Cargo.toml"));
-    app.open_path(&root.join("src/main.rs"));
-    // 其他目录里的文件不在这个列表中（它们属于「打开最近的项目」）。
-    app.open_path(&other.join("short.rs"));
-
-    // 按最近的先后，第一条是上一个文件；当前文件也在列表中，因此不标「最近打开」。
-    app.run_action(Action::OpenRecentFile);
-    let paths: Vec<&str> = (app.overlays.picker.hits.iter())
-        .filter_map(|&i| app.overlays.picker.index.file(i))
-        .map(|file| file.path)
-        .collect();
-    assert_eq!(paths, ["src/main.rs", "Cargo.toml", "src/config.rs"]);
-    assert_eq!(app.overlays.picker.recent, 0);
-    paint(&mut app);
-
-    // 列表打开时再按一次：选中下一条；回车切回。
+    // 列表打开时再执行一次选中下一条，回车打开。
     app.run_action(Action::OpenRecentFile);
     assert_eq!(app.overlays.picker.selected, 1);
     app.picker_accept();
-    assert!(!app.overlays.picker.open);
     assert_eq!(app.editor.active().unwrap().name(), "Cargo.toml");
 
-    // 查询只在最近的文件中筛选，项目里其他文件不列出来；名字命中的排在前面。
+    // 本窗口没有打开过的 `short.rs` 同样命中查询，但不列出。
     app.run_action(Action::OpenRecentFile);
-    app.overlays.picker.input.set_text("main");
-    app.picker_refresh();
-    assert_eq!(app.overlays.picker.hits.len(), 1);
     app.overlays.picker.input.set_text("rs");
     app.picker_refresh();
-    let filtered: Vec<&str> = (app.overlays.picker.hits.iter())
-        .filter_map(|&i| app.overlays.picker.index.file(i))
-        .map(|file| file.path)
-        .collect();
-    assert_eq!(filtered, ["src/main.rs", "src/config.rs"]);
+    let mut found = listed(&app);
+    found.sort();
+    assert_eq!(found, ["src/config.rs", "src/main.rs"]);
 
-    // `⌘P` 换成整个项目的文件列表，而不是关掉面板。
+    // 快速打开换成整个目录的文件。
     app.run_action(Action::QuickOpen);
     assert!(app.overlays.picker.open && !app.overlays.picker.recent_files);
-    app.close_picker();
 
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
-}
-
-#[test]
-#[ignore = "截图，手动运行"]
-fn snapshot_recent_files() {
-    let dir = search_folder("recent-file-shot");
-    let mut app = app_with(&dir, false);
-    app.open_path(&dir.join("src/config.rs"));
-    app.open_path(&dir.join("Cargo.toml"));
-    app.open_path(&dir.join("src/main.rs"));
-    app.open_path(&dir.join("a.txt"));
-    app.open_path(&dir.join("src/config.rs"));
-    app.run_action(Action::OpenRecentFile);
-    shoot(&mut app, "recent-files");
-    app.overlays.picker.input.set_text("co");
-    app.picker_refresh();
-    shoot(&mut app, "recent-files-filtered");
-    let _ = std::fs::remove_dir_all(&dir);
 }

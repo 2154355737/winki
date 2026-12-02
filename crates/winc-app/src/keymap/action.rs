@@ -46,7 +46,7 @@ pub enum Action {
     RemoteConnect,
     RemoteDisconnect,
     OpenRecent,
-    /// 打开本窗口中最近打开过的文件（在当前目录内）。
+    /// 列出本窗口在当前目录中最近打开过的文件。
     OpenRecentFile,
     Save,
     SaveAs,
