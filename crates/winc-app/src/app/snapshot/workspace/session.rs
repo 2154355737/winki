@@ -5,6 +5,40 @@ use super::*;
 use winc_config::Tab;
 
 #[test]
+fn the_start_page_opens_the_clone_dialog_when_git_is_enabled() {
+    let mut app = blank_app(false);
+    paint(&mut app);
+    let clone_row = |app: &App| {
+        app.hits
+            .start
+            .iter()
+            .find_map(|&(row, action)| (action == StartAction::CloneRepository).then_some(row))
+    };
+    assert!(clone_row(&app).is_none());
+
+    app.config.git_enabled = Some(true);
+    paint(&mut app);
+    let row = clone_row(&app).unwrap();
+    assert!(app.editor.root().is_none());
+    app.on_mouse_move(row.x + 10.0, row.y + 10.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.focus, Focus::Dialog);
+    assert!(app.overlays.form_dialog.is_some());
+}
+
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_start_page_clone_entry() {
+    for (theme, dark) in [("light", false), ("dark", true)] {
+        let mut app = blank_app(dark);
+        shoot(&mut app, &format!("start-page-git-off-{theme}"));
+        app.config.git_enabled = Some(true);
+        shoot(&mut app, &format!("start-page-git-on-{theme}"));
+    }
+}
+
+#[test]
 fn a_file_dropped_on_the_start_page_opens_without_its_folder() {
     let dir = search_folder("drop-file");
     let other = sample_folder("drop-file-other");
@@ -155,6 +189,7 @@ fn restoring_a_session_whose_active_tab_is_outside_the_front_pane() {
                 },
             ],
             focused: 0,
+            expanded: false,
         }),
         ..Session::default()
     };
@@ -269,6 +304,7 @@ fn a_pane_that_takes_over_the_front_keeps_its_own_active_tab() {
             },
             panes: vec![pane(vec![0, 1, 2], 1), pane(vec![3], 3)],
             focused: 1,
+            expanded: false,
         }),
         ..Session::default()
     };

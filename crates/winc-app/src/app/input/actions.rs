@@ -134,6 +134,7 @@ impl App {
 
             NewFile => self.new_file(),
             NewWindow => self.new_window(None),
+            ReloadFromDisk => self.reload_from_disk(),
             OpenFile => self.pick(Pick::Open),
             OpenFolder => self.pick(Pick::OpenFolder),
             AddFolder => self.ask_add_folder(),
@@ -180,6 +181,7 @@ impl App {
             Unsplit => self.unsplit_editor(),
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
+            ToggleExpandedPane => self.toggle_expanded_pane(),
             SplitTerminal => self.split_terminal(),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
             MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
@@ -231,6 +233,7 @@ impl App {
                     None => self.flash(winc_i18n::t!("cmd-no-file-for-tab")),
                 }
             }
+            Restart => self.restart(),
             Quit => self.ask_quit(),
 
             Undo | Redo | Cut | Copy | Paste if vim_keys.is_some() => {
@@ -809,7 +812,10 @@ impl App {
             {
                 return false;
             }
-            Action::Unsplit | Action::NextPane | Action::PreviousPane
+            Action::Unsplit
+            | Action::NextPane
+            | Action::PreviousPane
+            | Action::ToggleExpandedPane
                 if !self.editor.panes.is_split() =>
             {
                 return false;

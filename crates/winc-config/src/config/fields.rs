@@ -177,8 +177,18 @@ const EDITOR: &[Field] = &[
         },
         write: |config| config.editor_size.map(number),
     },
+    Field {
+        key: "lineHeight",
+        read: |config, value, name, problems| {
+            let label = t!("config-label-line-height");
+            config.editor_line_height =
+                read_number(value, name, Config::LINE_HEIGHT_RANGE, label, problems)
+        },
+        write: |config| config.editor_line_height.map(number),
+    },
     weight_field!(editor_font_weight),
     bool_field!("fontLigatures", editor_font_ligatures),
+    bool_field!("italicComments", editor_italic_comments),
     Field {
         key: "rulers",
         read: |config, value, name, problems| {
@@ -312,12 +322,8 @@ const EDITOR: &[Field] = &[
     },
     bool_field!("stickyScroll", sticky_scroll),
     bool_field!("dragAndDrop", drag_and_drop),
-    auto_pair_field!(Parentheses),
-    auto_pair_field!(SquareBrackets),
-    auto_pair_field!(Braces),
-    auto_pair_field!(DoubleQuotes),
-    auto_pair_field!(SingleQuotes),
-    auto_pair_field!(Backticks),
+    auto_pair_field!(Brackets),
+    auto_pair_field!(Quotes),
     auto_pair_field!(Cjk),
     bool_field!("wordWrap", word_wrap),
     bool_field!("alignColumns", align_columns),
@@ -393,6 +399,7 @@ const EDITOR: &[Field] = &[
     bool_field!("lineNumbers", line_numbers),
     bool_field!("statusBar", status_bar),
     bool_field!("fullTabNames", full_tab_names),
+    bool_field!("closeTabOnDoubleClick", close_tab_on_double_click),
     bool_field!("restoreWindow", restore_window),
 ];
 
