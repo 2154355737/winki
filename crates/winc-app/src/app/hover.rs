@@ -237,6 +237,7 @@ impl Hover {
                         | CommitTarget::History(HistoryTarget::Log | HistoryTarget::Commit(_))
                         | CommitTarget::Sync
                         | CommitTarget::Location
+                        | CommitTarget::StashDropAll
                         | CommitTarget::WorktreeNew
                         | CommitTarget::WorktreeMenu(_)
                         | CommitTarget::Refresh

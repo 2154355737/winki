@@ -17,6 +17,7 @@ impl App {
                 | CommitTarget::DirCheck(_)
                 | CommitTarget::DirStage(..)
                 | CommitTarget::DirRevert(_)
+                | CommitTarget::StashDropAll
                 | CommitTarget::Stash(_)
                 | CommitTarget::StashFile(_)
                 | CommitTarget::StashApply(_)
@@ -33,6 +34,7 @@ impl App {
         match target {
             CommitTarget::History(target) => self.press_history(target),
             CommitTarget::Stashes
+            | CommitTarget::StashDropAll
             | CommitTarget::Stash(_)
             | CommitTarget::StashFile(_)
             | CommitTarget::StashApply(_)
@@ -320,10 +322,11 @@ impl App {
         self.request_redraw();
     }
 
-    /// 处理贮藏列表中的目标：展开、查看、应用和菜单。
+    /// 处理贮藏列表中的目标：展开、查看、应用、批量删除和菜单。
     fn press_commit_stash(&mut self, target: CommitTarget) {
         match target {
             CommitTarget::Stashes => self.toggle_stashes(),
+            CommitTarget::StashDropAll => self.confirm_drop_all_stashes(),
             CommitTarget::Stash(i) => self.show_stash(i),
             CommitTarget::StashFile(at) => self.open_peek_file(at),
             CommitTarget::StashApply(i) => {

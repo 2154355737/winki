@@ -69,6 +69,14 @@ git-peek-no-files = No changes to show
 git-stash-apply = Apply
 git-stash-pop = Pop
 git-stash-drop = Drop
+git-stash-drop-all = Drop All Stashes
+git-stash-drop-all-confirm =
+    { $count ->
+        [one] Drop 1 stash?
+       *[other] Drop { $count } stashes?
+    }
+git-stash-drop-all-confirm-detail = Changes stored in a dropped stash can’t be recovered.
+git-op-stash-drop-all = dropping stashes
 git-stash-drop-confirm = Drop stash “{ $name }”?
 git-stash-gone = This stash no longer exists
 git-stash-drop-confirm-detail = The changes in this stash can’t be recovered after it’s dropped.

@@ -1209,6 +1209,10 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let count = app.git_other_changes();
             (count > 0).then(|| (rect, t!("git-tip-other-worktrees", count = count)))
         }
+        Hover::Commit(target @ CommitTarget::StashDropAll) => {
+            let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
+            Some((rect, t!("git-stash-drop-all").to_owned()))
+        }
         Hover::Commit(target @ CommitTarget::WorktreeNew) => {
             let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
             Some((rect, t!("git-branch-picker-new-worktree").to_owned()))

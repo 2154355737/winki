@@ -376,6 +376,8 @@ pub enum LogConfirmed {
     ///
     /// 使用 `Box`：储藏包含父提交、时间和说明，直接内联会增大发往事件循环的每个事件的大小。
     DropStash(Box<winc_editor::git::Stash>),
+    /// 删除指定仓库中已确认的储藏提交。
+    DropStashes(Box<(PathBuf, Vec<String>)>),
     /// 删除一个本地分支；第二项为真时连同未合并的提交一并删除（[`App::run_delete_branch`]）。
     DeleteBranch(String, bool),
     /// 删除一个标签。
