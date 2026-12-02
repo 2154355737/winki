@@ -85,6 +85,9 @@ fn vim_preview_shows_one_marker_for_an_empty_list_item() {
         .count();
     assert_eq!(markers, 1, "空列表项应只显示一个序号");
     assert_eq!(doc_text(&app), text);
+    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
+        shoot(&mut app, "vim-preview-list-marker");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
