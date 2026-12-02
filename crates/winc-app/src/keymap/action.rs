@@ -174,6 +174,8 @@ pub enum Action {
     TransposeLetters,
     /// 在光标处换行，光标留在原处。
     InsertLineBreak,
+    InsertLineBelow,
+    InsertLineAbove,
     /// 把光标所在行滚到编辑区中间。
     ScrollToCenter,
     IndentLines,
@@ -654,6 +656,8 @@ impl Action {
             CutToLineEnd => t!("cmd-cut-to-line-end"),
             TransposeLetters => t!("cmd-transpose-letters"),
             InsertLineBreak => t!("cmd-insert-line-break"),
+            InsertLineBelow => t!("cmd-insert-line-below"),
+            InsertLineAbove => t!("cmd-insert-line-above"),
             ScrollToCenter => t!("cmd-scroll-to-center"),
             IndentLines => t!("cmd-indent-lines"),
             OutdentLines => t!("cmd-outdent-lines"),
@@ -983,6 +987,8 @@ impl Action {
             | CutToLineEnd
             | TransposeLetters
             | InsertLineBreak
+            | InsertLineBelow
+            | InsertLineAbove
             | ScrollToCenter
             | IndentLines
             | OutdentLines

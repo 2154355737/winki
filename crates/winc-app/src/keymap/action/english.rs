@@ -125,6 +125,8 @@ impl Action {
             CutToLineEnd => "Cut to Line End",
             TransposeLetters => "Transpose Letters",
             InsertLineBreak => "Insert Line Break",
+            InsertLineBelow => "Insert Line Below",
+            InsertLineAbove => "Insert Line Above",
             ScrollToCenter => "Scroll to Center",
             IndentLines => "Indent Line",
             OutdentLines => "Outdent Line",

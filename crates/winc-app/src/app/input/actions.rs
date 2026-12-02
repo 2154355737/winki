@@ -331,6 +331,8 @@ impl App {
             CutToLineEnd => self.cut_to_line_end(),
             TransposeLetters => editing(self, Command::TransposeChars),
             InsertLineBreak => editing(self, Command::LineBreakInsert),
+            InsertLineBelow => editing(self, Command::OpenLine { below: true }),
+            InsertLineAbove => editing(self, Command::OpenLine { below: false }),
             ScrollToCenter => self.recenter_caret(),
             IndentLines => editing(self, Command::IndentLines),
             OutdentLines => editing(self, Command::Outdent),
@@ -803,6 +805,10 @@ impl App {
                 return false;
             }
             Action::StopConfiguration if !self.run_config_running() => return false,
+            // 可编辑的预览中 `⇧↩`、`⌘↩` 另有用途（段内换行、勾选任务项、表格加行），交给预览。
+            Action::InsertLineBelow | Action::InsertLineAbove if self.markdown_live() => {
+                return false;
+            }
             // 写作命令只在编辑 Markdown 时可用；其余位置同一个键执行其他命令。专注、打字机模式
             // 不受 `markdown.shortcuts` 影响。
             Action::MarkdownFocusMode | Action::MarkdownTypewriterMode => {

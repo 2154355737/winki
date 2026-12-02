@@ -150,6 +150,8 @@ pub const ACTIONS: &[Action] = {
         CutToLineEnd,
         TransposeLetters,
         InsertLineBreak,
+        InsertLineBelow,
+        InsertLineAbove,
         ScrollToCenter,
         IndentLines,
         OutdentLines,
