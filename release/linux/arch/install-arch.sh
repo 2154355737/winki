@@ -3,14 +3,13 @@ set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-# Arch Linux 和基于它的发行版：ID 是 arch 或 archarm，或 ID_LIKE 里有 arch / archarm / archlinux
-# （EndeavourOS、Omarchy、Arch Linux ARM 等），或者装着 Arch 的 filesystem 包（/etc/arch-release）；
-# CachyOS 的 os-release 没有 ID_LIKE。
+# Arch Linux 和基于它的发行版：ID 是 arch，或 ID_LIKE 里有 arch（EndeavourOS、Omarchy 等），
+# 或者装着 Arch 的 filesystem 包（/etc/arch-release）；CachyOS 的 os-release 没有 ID_LIKE。
 arch_based() {
-  [[ ${ID:-} == arch || ${ID:-} == archarm || ${ID:-} == cachyos || -e /etc/arch-release ]] && return
+  [[ ${ID:-} == arch || ${ID:-} == cachyos || -e /etc/arch-release ]] && return
   local like
   for like in ${ID_LIKE:-}; do
-    [[ $like == arch || $like == archarm || $like == archlinux ]] && return
+    [[ $like == arch || $like == archlinux ]] && return
   done
   return 1
 }
@@ -24,26 +23,25 @@ include_line="Include = $repo_config"
 
 (($# == 0)) || fail '用法：sudo bash install-arch.sh'
 ((EUID == 0)) || fail '请使用 sudo bash install-arch.sh'
-arch=$(uname -m)
-case "$arch" in
-  x86_64 | aarch64) ;;
-  *) fail 'Winc 的 Arch 软件源当前支持 x86_64 和 aarch64' ;;
-esac
+machine=$(uname -m)
+[[ $machine == x86_64 || $machine == aarch64 ]] ||
+  fail 'Winc 的 Arch 软件源当前支持 x86_64 和 aarch64'
 . /etc/os-release
-arch_based || fail '此安装脚本适用于 Arch Linux 及基于它的发行版（如 CachyOS、Omarchy、Arch Linux ARM）'
+arch_based ||
+  fail '此安装脚本适用于 Arch Linux 及基于它的发行版（如 CachyOS、Omarchy、Arch Linux ARM）'
 [[ $expected_fingerprint =~ ^[0-9A-F]{40}$ ]] || fail '请从 Winc 官网下载正式安装脚本'
 for command in curl gpg pacman pacman-key pacman-conf flock; do
   command -v "$command" >/dev/null || fail "缺少命令 $command"
 done
-# 只有 $arch 时仓库地址用 $arch；还列着 x86_64_v3 等（如 CachyOS）时 $arch 会展开成别的值，
-# 地址固定为 $arch。
+# 只有本机架构时仓库地址用 $arch；还列着 x86_64_v3 等（如 CachyOS）时 $arch 会展开成别的值，
+# 地址固定为本机架构。
 architectures=$(pacman-conf --config "$pacman_config" Architecture)
-if [[ $architectures == "$arch" ]]; then
+if [[ $architectures == "$machine" ]]; then
   server_url=$base_url/\$arch
 else
-  [[ -z $architectures ]] || grep -Fxq "$arch" <<< "$architectures" ||
-    fail "pacman 的 Architecture 必须允许 $arch，请检查 /etc/pacman.conf"
-  server_url=$base_url/$arch
+  [[ -z $architectures ]] || grep -Fxq "$machine" <<< "$architectures" ||
+    fail "pacman 的 Architecture 必须允许 $machine，请检查 /etc/pacman.conf"
+  server_url=$base_url/$machine
 fi
 
 workdir=$(mktemp -d)
@@ -53,8 +51,8 @@ download() {
     --connect-timeout 15 --max-time 60 --output "$workdir/${1##*/}" "$base_url/$1"
 }
 download winc-arch.asc
-download "$arch/$repo.db"
-download "$arch/$repo.db.sig"
+download "$machine/$repo.db"
+download "$machine/$repo.db.sig"
 
 mkdir -m 0700 "$workdir/verify"
 verify_gpg=(gpg --no-options --homedir "$workdir/verify" --batch --no-auto-key-retrieve --no-auto-key-import)
@@ -82,9 +80,9 @@ include_count=$(awk -v path="$repo_config" '
   END {print count+0}
 ' "$pacman_config")
 if [[ -e $repo_config ]] && ! cmp -s "$repo_config" "$workdir/repo.conf"; then
-  # 地址固定为 $arch 时，已启用的、写着 $arch 的旧配置仍需通过下方的实际地址和签名设置检查。
-  [[ $server_url == "$base_url/$arch" && $include_count == 1 ]] &&
-    cmp -s "$repo_config" <(sed "s|/$arch\$|/\$arch|" "$workdir/repo.conf") ||
+  # 地址固定为本机架构时，已启用的、写着 $arch 的旧配置仍需通过下方的实际地址和签名设置检查。
+  [[ $server_url == "$base_url/$machine" && $include_count == 1 ]] &&
+    cmp -s "$repo_config" <(sed "s|/$machine\$|/\$arch|" "$workdir/repo.conf") ||
     fail "已有冲突的仓库配置 $repo_config"
 fi
 repos=$(pacman-conf --config "$pacman_config" --repo-list)
@@ -92,7 +90,7 @@ if grep -Fxq "$repo" <<< "$repos"; then
   server=$(pacman-conf --config "$pacman_config" --repo "$repo" Server)
   siglevel=$(pacman-conf --config "$pacman_config" --repo "$repo" SigLevel)
   usage=$(pacman-conf --config "$pacman_config" --repo "$repo" Usage)
-  [[ $include_count == 1 && -f $repo_config && $server == "$base_url/$arch" &&
+  [[ $include_count == 1 && -f $repo_config && $server == "$base_url/$machine" &&
      $siglevel == $'PackageRequired\nPackageTrustedOnly\nDatabaseRequired\nDatabaseTrustedOnly' && $usage == All ]] ||
     fail "已有冲突的 [$repo] 仓库配置"
 elif [[ $include_count != 0 ]]; then
