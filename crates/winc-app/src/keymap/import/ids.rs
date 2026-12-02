@@ -174,6 +174,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["PreviousTab"],
         &["workbench.action.previousEditor"],
     ),
+    (
+        ToggleExpandedPane,
+        &[],
+        &["workbench.action.toggleEditorWidths"],
+    ),
     (FocusTab1, &[], &["workbench.action.openEditorAtIndex1"]),
     (FocusTab2, &[], &["workbench.action.openEditorAtIndex2"]),
     (FocusTab3, &[], &["workbench.action.openEditorAtIndex3"]),

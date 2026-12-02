@@ -33,6 +33,9 @@ pub(crate) struct Pointer {
     pub(in crate::app) pressed_tab: Option<DocumentId>,
     /// 上一次在顶栏空白处的按下，用于识别双击。
     pub(in crate::app) title_click: Option<Click>,
+    /// 这次按下是拆分时双击标签的第二下：按下时的前台窗格和标签。松开左键时取走，没有变成拖动、
+    /// 前台仍是这个窗格且标签仍在其中时切换是否展开前台窗格（见 `App::finish_press`）。
+    pub(in crate::app) expand_tab: Option<(winc_editor::panes::PaneId, DocumentId)>,
     /// 鼠标按下时所在的标签关闭按钮（或中键按下的标签）；松开时仍在同一个标签上才关闭。
     pub(in crate::app) close_pressed: Option<DocumentId>,
     /// 鼠标按下时所在的窗口按钮；松开时仍在同一个按钮上才执行。

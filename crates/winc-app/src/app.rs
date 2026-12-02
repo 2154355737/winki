@@ -1152,6 +1152,8 @@ impl App {
         self.pointer.drag = Drag::None;
         self.pointer.close_pressed = None;
         self.pointer.control_pressed = None;
+        self.pointer.expand_tab = None;
+        self.end_pane_hold_after_press();
     }
 
     fn reset_blink(&mut self) {
