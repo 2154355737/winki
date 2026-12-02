@@ -534,9 +534,19 @@ fn reading_many_versions_matches_reading_each() {
     let dir = crate::test_util::scratch("git-contents");
     let root = winc_config::files::canonicalize(&dir).unwrap();
     init_repo(&root);
+    set_identity(&root, "t", "t@t");
     let git_in = |args: &[&str]| {
-        let out = Command::new("git").arg("-C").arg(&root).args(args).output();
-        assert!(out.unwrap().status.success(), "git {args:?}");
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     };
     std::fs::write(root.join(".gitattributes"), "*.crlf text eol=crlf\n").unwrap();
     std::fs::write(root.join("a.txt"), "1\n2\n").unwrap();
