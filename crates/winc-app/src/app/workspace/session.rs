@@ -4,7 +4,7 @@ use std::sync::PoisonError;
 
 use super::*;
 
-/// 开始页（没有打开目录时）上可以点击的项。
+/// 开始页（没有打开目录时）和欢迎页（打开了目录但没有标签时）上可以点击的项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartAction {
     /// 打开应用设置（`⌘,`）。
@@ -39,6 +39,8 @@ pub enum StartAction {
     SetupKeymap(usize),
     /// 「首次设置」快捷键一页底部的「完成」：结束首次设置。
     FinishSetup,
+    /// 欢迎页上的一项常用操作：执行该命令，同按它的快捷键。
+    Command(crate::keymap::Action),
 }
 
 impl App {
@@ -743,6 +745,9 @@ impl App {
             StartAction::SetupBack => self.setup_back(),
             StartAction::SetupKeymap(choice) => self.setup_choose(choice),
             StartAction::FinishSetup => self.finish_setup(),
+            StartAction::Command(action) => {
+                self.run_action(action);
+            }
             StartAction::Module(module) => {
                 use crate::keymap::Module;
                 self.settings_toggle(match module {

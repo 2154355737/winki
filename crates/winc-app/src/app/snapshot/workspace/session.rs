@@ -38,6 +38,26 @@ fn shoot_start_page_clone_entry() {
     }
 }
 
+/// 打开了目录但没有标签时，欢迎页上的操作可以点击，执行对应的命令（#923）。
+#[test]
+fn the_welcome_page_runs_the_clicked_command() {
+    use crate::keymap::Action;
+
+    let dir = sample_folder("welcome-click");
+    let mut app = app_with(&dir, false);
+    paint(&mut app);
+    assert!(app.editor.documents.is_empty());
+    let new_file = StartAction::Command(Action::NewFile);
+    let row =
+        (app.hits.start.iter()).find_map(|&(row, action)| (action == new_file).then_some(row));
+    let row = row.unwrap();
+    app.on_mouse_move(row.x + 10.0, row.y + 10.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.editor.documents.len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_file_dropped_on_the_start_page_opens_without_its_folder() {
     let dir = search_folder("drop-file");
