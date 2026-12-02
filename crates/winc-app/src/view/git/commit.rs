@@ -715,7 +715,9 @@ pub(in crate::view) fn draw_count_pill_in(
 ) {
     let size = app.fonts.ui_small;
     let w = frame.measure(Font::ui(size), count) + 12.0;
-    let pill = Rect::new(row.right() - 4.0 - w, row.y + 5.0, w, row.h - 10.0);
+    let h = (row.h - 4.0).clamp(0.0, 14.0);
+    let y = ((row.y + (row.h - h) / 2.0) * 2.0).round() / 2.0;
+    let pill = Rect::new(row.right() - 4.0 - w, y, w, h);
     frame.rect_clipped(pill, pill.h / 2.0, fill, clip);
     caps_label(frame, app, size, (pill.x + 6.0, pill), count, ink, clip);
 }
