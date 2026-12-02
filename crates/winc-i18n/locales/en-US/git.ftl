@@ -921,3 +921,5 @@ git-combined-open-file = Open File
 git-combined-open-diff = Open in Diff Tab
 git-combined-previous = Previous Change
 git-combined-next = Next Change
+git-combined-collapse-files = Collapse All Files
+git-combined-expand-files = Expand All Files
