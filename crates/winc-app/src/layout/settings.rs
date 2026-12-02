@@ -58,6 +58,8 @@ pub enum Setting {
     EditorFont,
     /// 编辑区字号。
     EditorSize,
+    /// 编辑区行高与字号之比（`editor.lineHeight`）。
+    EditorLineHeight,
     /// 编辑区字重（`editor.fontWeight`）。
     EditorFontWeight,
     /// 编辑区的连字（`editor.fontLigatures`）。
@@ -383,6 +385,7 @@ impl Setting {
             S::Language => "language",
             S::EditorFont => "editor.font",
             S::EditorSize => "editor.size",
+            S::EditorLineHeight => "editor.lineHeight",
             S::EditorFontWeight => "editor.fontWeight",
             S::EditorLigatures => "editor.fontLigatures",
             S::TabWidth => "editor.tabWidth",
@@ -525,6 +528,7 @@ impl Setting {
             Setting::SystemTitleBar => t!("settings-system-title-bar"),
             Setting::EditorFont => t!("settings-editor-font"),
             Setting::EditorSize => t!("settings-editor-size"),
+            Setting::EditorLineHeight => t!("settings-editor-line-height"),
             Setting::EditorFontWeight => t!("settings-editor-font-weight"),
             Setting::EditorLigatures => t!("settings-editor-ligatures"),
             Setting::TabWidth => t!("settings-tab-width"),
@@ -810,6 +814,7 @@ impl Setting {
             | Setting::TerminalFont
             | Setting::MarkdownFont => SettingControl::Font,
             Setting::EditorSize
+            | Setting::EditorLineHeight
             | Setting::EditorFontWeight
             | Setting::UiSize
             | Setting::FontWeight

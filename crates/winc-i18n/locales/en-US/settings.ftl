@@ -92,6 +92,7 @@ settings-font-weight = Font Weight
 settings-ui-zoom = Zoom
 settings-editor-font = Font
 settings-editor-size = Font Size
+settings-editor-line-height = Line Height
 settings-editor-font-weight = Font Weight
 settings-editor-ligatures = Ligatures
 settings-tab-width = Tab Width

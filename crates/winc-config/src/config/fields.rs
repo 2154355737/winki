@@ -177,6 +177,15 @@ const EDITOR: &[Field] = &[
         },
         write: |config| config.editor_size.map(number),
     },
+    Field {
+        key: "lineHeight",
+        read: |config, value, name, problems| {
+            let label = t!("config-label-line-height");
+            config.editor_line_height =
+                read_number(value, name, Config::LINE_HEIGHT_RANGE, label, problems)
+        },
+        write: |config| config.editor_line_height.map(number),
+    },
     weight_field!(editor_font_weight),
     bool_field!("fontLigatures", editor_font_ligatures),
     Field {
