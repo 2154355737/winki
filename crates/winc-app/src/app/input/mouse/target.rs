@@ -310,6 +310,7 @@ impl App {
             Target::MarkdownText(Some(link)) => Hover::MarkdownLinkText(link),
             Target::ImageHandle => Hover::ImageHandle,
             Target::MarkdownHandle(_) => Hover::None,
+            Target::MarkdownInsert(element, side) => Hover::MarkdownInsert(element, side),
             Target::MarkdownText(None) | Target::PdfThumb(_) | Target::Picture | Target::Table => {
                 Hover::None
             }
@@ -729,8 +730,11 @@ impl App {
         if self.log_active() && self.log_parts().details.contains(x, y) {
             return Target::LogText;
         }
-        // 块的拖动把手位于正文左侧的留白中，先于标题指示条判断：窄窗口中两者的点击范围可能
-        // 重叠。展开的标题列表已在 `MarkdownPreview::element_at` 中排除。
+        // 块的拖动把手和上下插入按钮位于正文左侧的留白中，先于标题指示条判断：窄窗口中两者的
+        // 点击范围可能重叠。展开的标题列表已在 `MarkdownPreview::element_at` 中排除。
+        if let Some((element, side)) = self.markdown_insert_at(x, y) {
+            return Target::MarkdownInsert(element, side);
+        }
         if let Some(block) = self.markdown_handle_at(x, y) {
             return Target::MarkdownHandle(block);
         }
@@ -1034,6 +1038,7 @@ impl App {
             return;
         }
         let (x, y) = self.pointer.mouse;
+        self.track_markdown_drag_hover(x, y);
         let hover = self.hover_at(x, y);
         if hover != self.pointer.hover {
             self.set_hover(hover);
@@ -1267,6 +1272,7 @@ impl App {
                 | Hover::TerminalBlock(_)
                 | Hover::Diff(crate::app::DiffTarget::Sticky(..))
                 | Hover::MarkdownLink(_)
+                | Hover::MarkdownInsert(..)
                 | Hover::MarkdownToc(
                     crate::app::preview::markdown::TocTarget::Heading(_)
                         | crate::app::preview::markdown::TocTarget::Pin
@@ -1371,6 +1377,11 @@ pub(super) enum Target {
     MarkdownText(Option<usize>),
     /// Markdown 预览中可拖动单元的把手。
     MarkdownHandle(crate::app::preview::markdown::drag::Element),
+    /// Markdown 预览中拖动把手上方或下方的插入块按钮。
+    MarkdownInsert(
+        crate::app::preview::markdown::drag::Element,
+        crate::app::preview::markdown::drag::InsertSide,
+    ),
     /// 可编辑的预览中图片的把手。
     ImageHandle,
     /// 标签，参数为标签下标与是否位于关闭按钮上。
