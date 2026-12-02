@@ -597,7 +597,10 @@ pub fn compile(
     let _ = watchdog.join();
     let output = match run {
         Ok(output) => output,
-        Err(RunError::Cancelled) if !stalled.load(Ordering::Relaxed) => return None,
+        // 调用方已取消时不报告结果，即使同时超过了没有输出的上限。
+        Err(RunError::Cancelled) if cancel.is_cancelled() || !stalled.load(Ordering::Relaxed) => {
+            return None;
+        }
         Err(RunError::Cancelled) => {
             let minutes = STALL.as_secs() / 60;
             return Some(Compiled {
