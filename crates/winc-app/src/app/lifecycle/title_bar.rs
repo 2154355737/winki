@@ -54,6 +54,10 @@ impl App {
             !cfg!(target_os = "macos") && self.config.ui_native_title_bar != Some(true);
         if let Some(window) = &self.window.handle {
             window.set_decorations(!self.window.controls);
+            #[cfg(windows)]
+            if !self.window.corners_supported {
+                crate::windows::extend_frame_for_shadow(window, self.window.controls);
+            }
         }
         self.sync_window_corners();
     }

@@ -1,12 +1,14 @@
-//! 窗口圆角：Windows 11 起桌面窗口管理器为顶层窗口绘制圆角，最大化和贴靠时不绘制。
+//! 桌面窗口管理器绘制的窗口阴影与圆角。
 
 use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{BOOL, HWND};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::UI::Controls::MARGINS;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
@@ -25,6 +27,23 @@ fn hwnd(window: &Window) -> Option<HWND> {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
         _ => None,
     }
+}
+
+/// Windows 10 上把一像素的 DWM 顶部边框延伸到客户区，保留阴影并由应用绘制窗口顶边。
+/// 恢复系统标题栏时撤销延伸。
+#[allow(unsafe_code)] // DwmExtendFrameIntoClientArea
+pub fn extend_frame_for_shadow(window: &Window, enabled: bool) {
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    let margins = MARGINS {
+        cxLeftWidth: 0,
+        cxRightWidth: 0,
+        cyTopHeight: i32::from(enabled),
+        cyBottomHeight: 0,
+    };
+    // SAFETY: `hwnd` 属于仍然存活的 `window`，`margins` 在调用期间可读。
+    unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
 }
 
 /// 请求系统为窗口 `window` 绘制圆角；系统支持窗口圆角（Windows 11 起）时返回 `true`。
