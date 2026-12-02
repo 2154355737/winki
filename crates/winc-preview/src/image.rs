@@ -44,6 +44,61 @@ pub struct Pixels {
     pub rgba: Vec<u8>,
 }
 
+impl Pixels {
+    /// 读取坐标处的像素，返回预乘不透明度的 RGBA，分量范围为 0..=255。越界坐标取最近的边缘。
+    pub(crate) fn texel(&self, x: isize, y: isize) -> [f32; 4] {
+        let x = x.clamp(0, self.width as isize - 1) as usize;
+        let y = y.clamp(0, self.height as isize - 1) as usize;
+        let p = &self.rgba[(y * self.width as usize + x) * 4..][..4];
+        let alpha = f32::from(p[3]) / 255.0;
+        [
+            f32::from(p[0]) * alpha,
+            f32::from(p[1]) * alpha,
+            f32::from(p[2]) * alpha,
+            f32::from(p[3]),
+        ]
+    }
+
+    /// 按双线性插值取预乘颜色。坐标相对图片左上角，第一个像素中心为 (0.5, 0.5)。
+    pub(crate) fn bilinear(&self, u: f32, v: f32) -> [f32; 4] {
+        let (u, v) = (u - 0.5, v - 0.5);
+        let (x, y) = (u.floor(), v.floor());
+        let (fx, fy) = (u - x, v - y);
+        let (x, y) = (x as isize, y as isize);
+        let (tl, tr) = (self.texel(x, y), self.texel(x + 1, y));
+        let (bl, br) = (self.texel(x, y + 1), self.texel(x + 1, y + 1));
+        std::array::from_fn(|i| {
+            let top = tl[i] + (tr[i] - tl[i]) * fx;
+            let bottom = bl[i] + (br[i] - bl[i]) * fx;
+            top + (bottom - top) * fy
+        })
+    }
+
+    /// 把位图按双线性插值缩放到 `size`，只生成目标图中从 (x0, y0) 起、宽高为 (width, height)
+    /// 的区域。颜色按不透明度加权，透明像素中存储的颜色不会渗入边缘。
+    pub fn bilinear_region(&self, size: (u32, u32), [x0, y0, width, height]: [u32; 4]) -> Pixels {
+        let (sx, sy) = (
+            self.width as f32 / size.0 as f32,
+            self.height as f32 / size.1 as f32,
+        );
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in 0..height {
+            let v = (y0 as f32 + y as f32 + 0.5) * sy;
+            for x in 0..width {
+                let [r, g, b, a] = self.bilinear((x0 as f32 + x as f32 + 0.5) * sx, v);
+                let unmul = if a > 0.0 { 255.0 / a } else { 0.0 };
+                let channel = |c: f32| (c * unmul).round() as u8;
+                rgba.extend_from_slice(&[channel(r), channel(g), channel(b), a.round() as u8]);
+            }
+        }
+        Pixels {
+            width,
+            height,
+            rgba,
+        }
+    }
+}
+
 /// 图片内容：位图像素，或 SVG 图形（按显示大小现场绘制，任意缩放都保持清晰）。
 #[derive(Debug, Clone)]
 pub enum Source {
