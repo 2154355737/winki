@@ -417,6 +417,8 @@ impl App {
             };
             let name = winc_editor::display_name(&tab.path).into_owned();
             let title = diff_title(&tab.path, tab.kind);
+            // 合并差异标签的标题随正在查看的段变化，可能与单独的文件差异同名。
+            let combined = self.combined_tab().map(|tab| tab.doc);
             let index = match prepared.target {
                 Target::Refresh(id) => {
                     // 替换内容，保留滚动位置。
@@ -442,13 +444,12 @@ impl App {
                     continue;
                 }
                 Target::Preview(_) => {
-                    let index = self
-                        .editor
-                        .show_diff_in(self.git.commit.preview, &title, view);
+                    let slot = self.git.commit.preview;
+                    let index = self.editor.show_diff_in(slot, &title, view, combined);
                     self.git.commit.preview = Some(self.editor.documents[index].id);
                     index
                 }
-                Target::Open => self.editor.show_diff(&title, view),
+                Target::Open => self.editor.show_diff_in(None, &title, view, combined),
             };
             let id = self.editor.documents[index].id;
             self.git.diff_tabs.insert(id, tab);
