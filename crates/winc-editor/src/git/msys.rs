@@ -1,9 +1,9 @@
-//! MSYS2 运行时的参数展开：识别依赖它的 `git`，并在环境里加上 `noglob`。
+//! 依赖 MSYS2 运行时的 `git`：识别它，并在它的环境里关掉运行时对参数的展开。
 //!
-//! MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开一遍：
-//! `@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。`MSYS=noglob` 关掉这一步。
-//! Git for Windows 的 `git.exe` 是 MinGW 原生程序，不经过 MSYS2 的运行时；给它设置这个变量
-//! 会传给 `git` 拉起的 MSYS2 `sh.exe`，改变 `GIT_SEQUENCE_EDITOR` 的引号解析。
+//! MSYS2 的运行时会把原生 Windows 进程传来的命令行参数按 shell 规则再展开一遍：`@{upstream}`
+//! 变成 `@upstream`，`stash@{0}` 变成 `stash@0`。`MSYS` 中的 `noglob` 关掉这一步。MinGW 原生的
+//! `git` 不经过这个运行时，不设置：变量会传给它拉起的 `sh.exe`，改变 `GIT_SEQUENCE_EDITOR` 的
+//! 引号解析。远端和 WSL 中的 `git` 不读本机的环境，也不设置。
 
 #![allow(
     clippy::disallowed_methods,
@@ -92,18 +92,23 @@ fn import_directory(image: &[u8]) -> Option<(u32, u32, Vec<Section>)> {
     let section_count = u16_at(image, coff.checked_add(2)?)? as usize;
     let optional_size = u16_at(image, coff.checked_add(16)?)? as usize;
     let optional = coff.checked_add(20)?;
-    let directory = match u16_at(image, optional)? {
-        0x10b => optional.checked_add(96)?,
-        0x20b => optional.checked_add(112)?,
+    // 数据目录前是它的项数；PE32 与 PE32+ 的可选头长度不同。
+    let (count, directory) = match u16_at(image, optional)? {
+        0x10b => (optional.checked_add(92)?, optional.checked_add(96)?),
+        0x20b => (optional.checked_add(108)?, optional.checked_add(112)?),
         _ => return None,
     };
-    // 数据目录的第 1 项是导入表（每项 8 字节：RVA 和大小）。
+    // 数据目录的第 1 项是导入表（每项 8 字节：RVA 和大小），可选头里要有这一项。
+    let end = optional.checked_add(optional_size)?;
+    if u32_at(image, count)? < 2 || directory.checked_add(16)? > end {
+        return None;
+    }
     let import_rva = u32_at(image, directory.checked_add(8)?)?;
     let import_size = u32_at(image, directory.checked_add(12)?)?;
     if import_rva == 0 {
         return None;
     }
-    let sections = read_sections(image, optional.checked_add(optional_size)?, section_count)?;
+    let sections = read_sections(image, end, section_count)?;
     Some((import_rva, import_size, sections))
 }
 
@@ -161,48 +166,4 @@ fn u32_at(image: &[u8], offset: usize) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 一个最小的 PE32：一个 `.idata` 节，导入表的第一项指向 `name`。
-    fn image_with_import(name: &str) -> Vec<u8> {
-        let mut image = vec![0u8; 0x400];
-        image[0..2].copy_from_slice(b"MZ");
-        image[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
-        image[0x80..0x84].copy_from_slice(b"PE\0\0");
-        image[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
-        image[0x94..0x96].copy_from_slice(&0xe0u16.to_le_bytes());
-        image[0x98..0x9a].copy_from_slice(&0x10bu16.to_le_bytes());
-        image[0x100..0x104].copy_from_slice(&0x1000u32.to_le_bytes());
-        image[0x104..0x108].copy_from_slice(&40u32.to_le_bytes());
-        image[0x178..0x17e].copy_from_slice(b".idata");
-        image[0x180..0x184].copy_from_slice(&0x100u32.to_le_bytes());
-        image[0x184..0x188].copy_from_slice(&0x1000u32.to_le_bytes());
-        image[0x188..0x18c].copy_from_slice(&0x200u32.to_le_bytes());
-        image[0x18c..0x190].copy_from_slice(&0x200u32.to_le_bytes());
-        image[0x20c..0x210].copy_from_slice(&0x1040u32.to_le_bytes());
-        image[0x240..0x240 + name.len()].copy_from_slice(name.as_bytes());
-        image
-    }
-
-    #[test]
-    fn reads_the_import_table() {
-        assert!(imports_msys(&image_with_import("msys-2.0.dll")));
-        assert!(imports_msys(&image_with_import("MSYS-2.0.DLL")));
-        assert!(!imports_msys(&image_with_import("KERNEL32.dll")));
-        assert!(!imports_msys(b"not a PE"));
-        assert!(!imports_msys(&[]));
-    }
-
-    #[test]
-    fn options_put_noglob_last() {
-        assert_eq!(options(None), "noglob");
-        assert_eq!(options(Some(OsStr::new(""))), "noglob");
-        assert_eq!(
-            options(Some(OsStr::new("winsymlinks:nativestrict"))),
-            "winsymlinks:nativestrict noglob"
-        );
-        assert_eq!(options(Some(OsStr::new("noglob glob"))), "glob noglob");
-        assert_eq!(options(Some(OsStr::new("glob noglob"))), "glob noglob");
-    }
-}
+mod tests;

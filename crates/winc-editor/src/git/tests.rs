@@ -1338,28 +1338,23 @@ fn the_pull_mode_reads_the_branch_setting_first() {
     let _ = remove_repo(&dir);
 }
 
-/// MSYS2 的 `git` 的命令环境里要关掉参数展开，否则 `@{upstream}`、`stash@{0}`
-/// 这类参数到不了 `git`；Git for Windows 不能设置它。
-#[cfg(windows)]
+/// 依赖 MSYS2 运行时的 `git` 的命令把 `noglob` 放在 `MSYS` 选项的最后；其他 `git` 的命令不改
+/// `MSYS`：它会传给 `git` 拉起的 `sh.exe`，改变变基时编辑器命令的引号解析。
 #[test]
-fn git_commands_disable_msys_argument_expansion_only_for_msys_git() {
-    let Some(git) = real_git() else {
+fn only_msys_git_commands_turn_off_argument_expansion() {
+    let Some(mut git) = real_git() else {
         return;
     };
-    let command = git.command(Path::new("."));
-    let msys = command
-        .get_envs()
-        .find_map(|(name, value)| {
-            name.to_str()
-                .filter(|name| name.eq_ignore_ascii_case("MSYS"))
-                .and(value)
-        })
-        .map(|value| value.to_string_lossy().into_owned());
-    let inherited = std::env::var_os("MSYS");
-    let expected = if git.msys {
-        Some(super::msys::options(inherited.as_deref()))
-    } else {
-        inherited.map(|value| value.to_string_lossy().into_owned())
+    let msys = |git: &Git| {
+        let command = git.command(Path::new("."));
+        let value = (command.get_envs())
+            .find(|(name, _)| name.eq_ignore_ascii_case("MSYS"))
+            .and_then(|(_, value)| value);
+        value.map(|value| value.to_string_lossy().into_owned())
     };
-    assert_eq!(msys, expected, "MSYS 被改成了 {msys:?}");
+    git.msys = true;
+    assert!(msys(&git).is_some_and(|value| value.ends_with("noglob")));
+    git.msys = false;
+    let inherited = std::env::var_os("MSYS").map(|value| value.to_string_lossy().into_owned());
+    assert_eq!(msys(&git), inherited);
 }

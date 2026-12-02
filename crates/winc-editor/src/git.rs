@@ -39,7 +39,6 @@ mod history;
 mod line_counts;
 pub use line_counts::LineCounts;
 mod locate;
-#[cfg(windows)]
 mod msys;
 pub use locate::runs_here;
 mod trust;
@@ -670,8 +669,7 @@ impl std::fmt::Display for Unavailable {
 pub struct Git {
     /// `git` 可执行文件的路径。
     program: PathBuf,
-    /// `git` 依赖 MSYS2 运行时：启动前要设置 `MSYS=noglob`，参数才按字面传入。
-    #[cfg(windows)]
+    /// `git` 是否依赖 MSYS2 运行时：依赖时要关掉运行时对参数的展开。
     msys: bool,
     /// 本机是否有可用的 `git`；为否时只有发行版中的仓库可用（发行版内的 `git`）。
     local: bool,
@@ -1257,12 +1255,7 @@ impl Git {
         let mut command = match crate::wsl::locate_here(root) {
             None => {
                 let mut command = self.shell.command(&self.program);
-                // MSYS2 的运行时会把来自原生 Windows 进程的命令行参数当成 shell 命令行再展开
-                // 一遍：`@{upstream}` 会变成 `@upstream`，`stash@{0}` 会变成 `stash@0`。
-                // `noglob` 关掉这一步。Git for Windows 的 `git.exe` 是 MinGW 原生程序，不能
-                // 设置它：它会传给 `git` 拉起的 MSYS2 `sh.exe`，改变 `GIT_SEQUENCE_EDITOR` 的
-                // 引号解析。远端和 WSL 中的 `git` 也拿不到本机的环境，不设置。
-                #[cfg(windows)]
+                // 只对本机依赖 MSYS2 运行时的 `git` 关掉参数展开，原因见 `msys` 模块。
                 if self.msys {
                     msys::set_options(&mut command);
                 }

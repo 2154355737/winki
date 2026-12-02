@@ -104,27 +104,18 @@ pub(in crate::git) fn copy_template(root: &Path, template: Template, build: impl
 /// 构造模板用的本地 Git 命令。关闭自动维护，使子进程退出后仓库不再被后台任务改写。
 pub(in crate::git) fn fixture_command(root: &Path) -> Command {
     static PROGRAM: LazyLock<(PathBuf, bool)> = LazyLock::new(|| {
-        let program = super::real_git()
-            .map(|git| git.program)
-            .unwrap_or_else(|| PathBuf::from("git"));
-        #[cfg(windows)]
-        let msys = super::super::msys::linked(&program);
-        #[cfg(not(windows))]
-        let msys = false;
-        (program, msys)
+        super::real_git().map_or_else(
+            || (PathBuf::from("git"), false),
+            |git| (git.program, git.msys),
+        )
     });
-    #[cfg(windows)]
     let (program, msys) = &*PROGRAM;
-    #[cfg(not(windows))]
-    let (program, _) = &*PROGRAM;
     let mut command = Command::new(program);
     command
         .arg("-C")
         .arg(root)
         .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"]);
-    // 测试也直接运行 `git`：MSYS2 的运行时同样会把 `@{upstream}` 展开成 `@upstream`，
-    // 和被测的命令一样关掉；Git for Windows 不能设置它。
-    #[cfg(windows)]
+    // 和被测的命令一样：依赖 MSYS2 运行时的 `git` 关掉参数展开。
     if *msys {
         let inherited = std::env::var_os("MSYS");
         command.env("MSYS", super::super::msys::options(inherited.as_deref()));
