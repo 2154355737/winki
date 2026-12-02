@@ -12,6 +12,9 @@
 //!   回到上级，`↩` 执行选中的一行，按住 `⌘`（其他系统是 `Ctrl`）的 `↩` 直接打开选中的目录。
 //!
 //! 目录内容在后台读取并按目录缓存，选中的子目录提前读取，进入时通常不必等待。
+//!
+//! 目录阶段也用来选本机的目录（[`App::browse_local_folders`]）：系统的选择面板不能选目录时
+//! （没有桌面门户，或门户太旧），「打开目录」等在这里选，选定后交回原来的流程。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +26,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use super::{After, parse_destination};
 use crate::app::animation::Card;
+use crate::app::workspace::files::Pick;
 use crate::app::workspace::project::opens_on_host;
 use crate::app::{App, Focus, UserEvent};
 use crate::field::TextField;
@@ -32,19 +36,52 @@ pub(crate) struct RemoteList {
     pub(crate) stage: Stage,
     /// 当前显示的各行，由 [`App::remote_picker_refresh`] 按输入重新生成。
     pub(crate) rows: Vec<Row>,
-    /// 读过的目录，按主机和路径。
-    listings: HashMap<(Target, String), Listing>,
-    /// 用于向项目添加目录（见 [`App::browse_remote_to_add`]）：选中的目录加入项目，不打开。
-    adding: bool,
+    /// 读过的目录，按主机（本机为 `None`）和路径。
+    listings: HashMap<(Option<Target>, String), Listing>,
+    /// 选定目录以后做什么。
+    purpose: Purpose,
+}
+
+/// 选定目录以后做什么。
+#[derive(Debug, Clone)]
+enum Purpose {
+    /// 打开远端的目录或项目文件。
+    Open,
+    /// 把远端的目录加入项目（见 [`App::browse_remote_to_add`]）。
+    Add,
+    /// 选本机的目录，交给面板种类 `Pick` 原来的流程（见 [`App::browse_local_folders`]）。
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Pick(Pick),
+}
+
+/// 选定目录的说法，决定第一行的文字和按键提示。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verb {
+    Open,
+    Add,
+    Select,
+}
+
+impl Purpose {
+    fn verb(&self) -> Verb {
+        match self {
+            Purpose::Open => Verb::Open,
+            Purpose::Add => Verb::Add,
+            Purpose::Pick(Pick::AddFolder) => Verb::Add,
+            Purpose::Pick(Pick::WorktreeFolder | Pick::Download(_)) => Verb::Select,
+            Purpose::Pick(_) => Verb::Open,
+        }
+    }
 }
 
 /// 面板所处的阶段。
 pub(crate) enum Stage {
     /// 选择主机或最近的远端目录。
     Hosts,
-    /// 浏览主机 `target` 上的目录 `dir`（绝对路径，根目录以外不以 `/` 结尾）；`home` 是主目录。
+    /// 浏览主机 `target`（本机为 `None`）上的目录 `dir`（绝对路径，根目录以外不以 `/` 结尾）；
+    /// `home` 是主目录。
     Browse {
-        target: Target,
+        target: Option<Target>,
         home: String,
         dir: String,
     },
@@ -74,22 +111,9 @@ pub(crate) struct Row {
     pub(crate) icon: RowIcon,
     /// 行尾是否有「✕」：从最近的记录中移除这一行。
     pub(crate) removable: bool,
-    action: RowAction,
-}
-
-impl Row {
     /// 这一行选中时在右端提示的按键；没有特别的按键时为 `None`。
-    pub(crate) fn hint(&self) -> Option<&'static str> {
-        match self.action {
-            RowAction::OpenHere | RowAction::Project(_) => {
-                Some(t!("workspace-picker-remote-hint-open"))
-            }
-            RowAction::AddHere => Some(t!("workspace-picker-remote-hint-add")),
-            RowAction::Enter(_) => Some(t!("workspace-picker-remote-hint-enter")),
-            RowAction::Host(_) => Some(t!("workspace-picker-remote-hint-edit")),
-            _ => None,
-        }
-    }
+    pub(crate) hint: Option<&'static str>,
+    action: RowAction,
 }
 
 /// 把目录 `dir` 写成便于阅读的样子：主目录 `home` 以内的部分以 `~` 开头；`home` 为空时原样
@@ -131,10 +155,8 @@ enum RowAction {
     Host(Target),
     /// 连接主机并直接打开输入中给出的目录。
     Destination(Target, String),
-    /// 打开正在浏览的目录。
-    OpenHere,
-    /// 将正在浏览的目录加入项目。
-    AddHere,
+    /// 选定正在浏览的目录（打开、加入项目或交回原来的流程，见 [`Purpose`]）。
+    Here,
     /// 进入名为该值的子目录。
     Enter(String),
     /// 打开名为该值的项目文件。
@@ -143,8 +165,8 @@ enum RowAction {
     Up,
 }
 
-/// 后台读好的目录：主机、路径，以及其中可以选择的项或失败的原因。
-type Listed = (Target, String, Result<Entries, String>);
+/// 后台读好的目录：主机（本机为 `None`）、路径，以及其中可以选择的项或失败的原因。
+type Listed = (Option<Target>, String, Result<Entries, String>);
 
 /// 后台读取目录的结果，由 [`App::poll_remote_listings`] 取走。
 #[derive(Default)]
@@ -223,12 +245,12 @@ fn matching<'a>(names: &'a [String], typed: &str) -> Vec<&'a str> {
     leading
 }
 
-/// 读取主机 `target` 上目录 `dir` 中的子目录和项目文件，各自按文件树的顺序排列（在后台线程上
-/// 调用）。
+/// 读取主机 `target`（本机为 `None`）上目录 `dir` 中的子目录和项目文件，各自按文件树的顺序
+/// 排列（在后台线程上调用）。
 ///
 /// 指向目录或项目文件的符号链接也列出；名字不是有效 UTF-8 的项无法在输入框中表示，不列出。
-fn entries(target: &Target, dir: &str) -> Result<Entries, String> {
-    let path = winc_backend::virtual_path(target, dir.as_bytes());
+fn entries(target: Option<&Target>, dir: &str) -> Result<Entries, String> {
+    let path = located(target, dir);
     let listed = winc_backend::fs::read_dir(&path).map_err(|e| e.to_string())?;
     let mut found = Entries {
         folders: Vec::new(),
@@ -255,11 +277,19 @@ fn entries(target: &Target, dir: &str) -> Result<Entries, String> {
     Ok(found)
 }
 
+/// 主机 `target`（本机为 `None`）上的目录 `dir` 在本程序中的路径。
+fn located(target: Option<&Target>, dir: &str) -> PathBuf {
+    target.map_or_else(
+        || PathBuf::from(dir),
+        |target| winc_backend::virtual_path(target, dir.as_bytes()),
+    )
+}
+
 impl App {
     /// 打开面板的主机阶段（命令「连接到 SSH 主机」、项目名菜单、开始页）。
     pub(in crate::app) fn open_remote_picker(&mut self) {
         super::refresh_hosts();
-        self.show_remote_picker(Stage::Hosts);
+        self.show_remote_picker(Stage::Hosts, Purpose::Open);
     }
 
     /// 打开面板的目录阶段：浏览 `target` 上的目录，从主目录 `home` 开始。
@@ -275,20 +305,39 @@ impl App {
         home: String,
         dir: String,
     ) {
-        self.show_remote_picker(Stage::Browse { target, home, dir });
+        let target = Some(target);
+        self.show_remote_picker(Stage::Browse { target, home, dir }, Purpose::Open);
     }
 
     /// 从主机 `target` 上的目录 `dir` 开始浏览，选中的目录加入项目。
     pub(in crate::app) fn browse_remote_to_add(&mut self, target: Target, dir: String) {
-        let home = String::new();
-        self.show_remote_picker(Stage::Browse { target, home, dir });
-        if let Some(list) = &mut self.overlays.picker.remote {
-            list.adding = true;
-        }
-        self.picker_refresh();
+        let (target, home) = (Some(target), String::new());
+        self.show_remote_picker(Stage::Browse { target, home, dir }, Purpose::Add);
     }
 
-    fn show_remote_picker(&mut self, stage: Stage) {
+    /// 在面板中选本机的目录，选定后交给面板种类 `kind` 原来的流程（`App::on_picked`），代替
+    /// 不能选目录的系统面板。从 `kind` 指定的目录开始，没有指定时从主目录开始。
+    ///
+    /// 对话框（新建工作树、克隆）是模态的，会挡住面板：选目录期间先收起，面板关闭时放回，
+    /// 选定的目录随后填入（见 `App::close_picker`）。
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    pub(in crate::app) fn browse_local_folders(&mut self, kind: Pick) {
+        let home = (std::env::var_os("HOME")).and_then(|home| home.into_string().ok());
+        let home = home.unwrap_or_default();
+        let start = match &kind {
+            Pick::FolderOf(dir) => dir.to_str().unwrap_or(&home),
+            _ => &home,
+        };
+        // 与目录阶段的写法一致：根目录以外不以 `/` 结尾。
+        let dir = walk("/", &home, start);
+        let target = None;
+        if let Some(dialog) = self.overlays.form_dialog.take() {
+            self.overlays.parked_dialog = Some(dialog);
+        }
+        self.show_remote_picker(Stage::Browse { target, home, dir }, Purpose::Pick(kind));
+    }
+
+    fn show_remote_picker(&mut self, stage: Stage, purpose: Purpose) {
         self.finish_name_input();
         self.overlays.picker.places = None;
         self.overlays.picker.branch_rows = None;
@@ -314,7 +363,7 @@ impl App {
             stage,
             rows: Vec::new(),
             listings,
-            adding: false,
+            purpose,
         });
         self.overlays.picker.open = true;
         self.overlays.picker.doc = self.editor.active().map(|doc| doc.id);
@@ -331,7 +380,7 @@ impl App {
         let Some(list) = self.overlays.picker.remote.as_mut() else {
             return;
         };
-        let adding = list.adding;
+        let purpose = list.purpose.clone();
         let rows = match &mut list.stage {
             Stage::Hosts => self.host_rows(&typed),
             Stage::Browse { target, home, dir } => {
@@ -353,8 +402,8 @@ impl App {
                     query
                 };
                 let (target, home, dir) = (target.clone(), home.clone(), dir.clone());
-                self.fetch_remote_listing(&target, &dir);
-                self.folder_rows(&target, (&home, &dir), filter, adding)
+                self.fetch_remote_listing(target.as_ref(), &dir);
+                self.folder_rows(target.as_ref(), (&home, &dir), filter, &purpose)
             }
         };
         self.overlays.picker.hits = (0..rows.len()).collect();
@@ -377,6 +426,7 @@ impl App {
                 detail: String::new(),
                 icon: RowIcon::Host,
                 removable: false,
+                hint: None,
                 action: RowAction::NewHost,
             });
         }
@@ -392,6 +442,7 @@ impl App {
                     detail: full,
                     icon: RowIcon::Folder,
                     removable: true,
+                    hint: None,
                     action: RowAction::Recent(folder.clone()),
                 });
             }
@@ -430,6 +481,7 @@ impl App {
                 detail: detail.to_owned(),
                 icon: RowIcon::Host,
                 removable: !kept.contains(host),
+                hint: Some(t!("workspace-picker-remote-hint-edit")),
                 action: RowAction::Host(target),
             });
         }
@@ -441,15 +493,20 @@ impl App {
             && (!folder.is_empty() || !known(target.as_str()))
         {
             let explicit = typed.contains(['@', ':']);
+            let (hint, action) = match folder {
+                "" => (
+                    Some(t!("workspace-picker-remote-hint-edit")),
+                    RowAction::Host(target),
+                ),
+                folder => (None, RowAction::Destination(target, folder.to_owned())),
+            };
             let row = Row {
                 title: t!("workspace-picker-remote-connect", host = typed.trim()),
                 detail: String::new(),
                 icon: RowIcon::Host,
                 removable: false,
-                action: match folder {
-                    "" => RowAction::Host(target),
-                    folder => RowAction::Destination(target, folder.to_owned()),
-                },
+                hint,
+                action,
             };
             if explicit {
                 rows.insert(0, row);
@@ -464,6 +521,7 @@ impl App {
                 detail: "~/.ssh/config".to_owned(),
                 icon: RowIcon::Config,
                 removable: false,
+                hint: None,
                 action: RowAction::Config,
             });
         }
@@ -474,57 +532,78 @@ impl App {
     /// 匹配的子目录和项目文件。目录尚未读好或读取失败时只有前两行，原因见
     /// [`App::remote_picker_message`]。
     ///
-    /// `adding` 为真时第一行为「添加此目录」，不列出项目文件。
+    /// 第一行按 `purpose` 写作「打开此目录」「添加此目录」或「选择此目录」；只有打开远端目录时
+    /// 列出项目文件，其余选的都是目录。
     fn folder_rows(
         &self,
-        target: &Target,
+        target: Option<&Target>,
         (home, dir): (&str, &str),
         typed: &str,
-        adding: bool,
+        purpose: &Purpose,
     ) -> Vec<Row> {
-        let mut rows = Vec::new();
-        if typed.is_empty() {
-            let (title, action) = if adding {
-                (t!("workspace-picker-remote-add-here"), RowAction::AddHere)
-            } else {
-                (t!("workspace-picker-remote-open-here"), RowAction::OpenHere)
-            };
-            // 输入框里就是这个目录，不再重复写出。
-            rows.push(Row {
-                title: title.to_owned(),
-                detail: String::new(),
-                icon: RowIcon::Open,
-                removable: false,
-                action,
-            });
-            if dir != "/" {
-                rows.push(Row {
-                    title: "..".to_owned(),
-                    detail: shorten(&parent(dir), home),
-                    icon: RowIcon::Folder,
-                    removable: false,
-                    action: RowAction::Up,
-                });
-            }
-        }
-        let listing = (self.overlays.picker.remote.as_ref())
-            .and_then(|list| list.listings.get(&(target.clone(), dir.to_owned())));
-        let Some(Listing::Ready(entries)) = listing else {
-            return rows;
+        let verb = purpose.verb();
+        let (here, here_hint, enter_hint) = match verb {
+            Verb::Open => (
+                t!("workspace-picker-remote-open-here"),
+                t!("workspace-picker-remote-hint-open"),
+                t!("workspace-picker-remote-hint-enter"),
+            ),
+            Verb::Add => (
+                t!("workspace-picker-remote-add-here"),
+                t!("workspace-picker-remote-hint-add"),
+                t!("workspace-picker-remote-hint-enter-add"),
+            ),
+            Verb::Select => (
+                t!("workspace-picker-remote-select-here"),
+                t!("workspace-picker-remote-hint-select"),
+                t!("workspace-picker-remote-hint-enter-select"),
+            ),
         };
-        let row = |name: &str, icon, action| Row {
-            title: name.to_owned(),
+        let row = |title: &str, icon, hint, action| Row {
+            title: title.to_owned(),
             detail: String::new(),
             icon,
             removable: false,
+            hint,
             action,
         };
+        let mut rows = Vec::new();
+        if typed.is_empty() {
+            // 输入框里就是这个目录，不再重复写出。
+            rows.push(row(here, RowIcon::Open, Some(here_hint), RowAction::Here));
+            if dir != "/" {
+                rows.push(Row {
+                    detail: shorten(&parent(dir), home),
+                    ..row("..", RowIcon::Folder, None, RowAction::Up)
+                });
+            }
+        }
+        let key = (target.cloned(), dir.to_owned());
+        let listing =
+            (self.overlays.picker.remote.as_ref()).and_then(|list| list.listings.get(&key));
+        let Some(Listing::Ready(entries)) = listing else {
+            return rows;
+        };
         let folders = matching(&entries.folders, typed).into_iter();
-        rows.extend(folders.map(|name| row(name, RowIcon::Folder, RowAction::Enter(name.into()))));
-        // 向项目添加的是目录，不列出项目文件。
-        if !adding {
+        let enter = |name: &str| {
+            row(
+                name,
+                RowIcon::Folder,
+                Some(enter_hint),
+                RowAction::Enter(name.into()),
+            )
+        };
+        rows.extend(folders.map(enter));
+        if matches!(purpose, Purpose::Open) {
             let projects = matching(&entries.projects, typed).into_iter();
-            let open = |name: &str| row(name, RowIcon::Project, RowAction::Project(name.into()));
+            let open = |name: &str| {
+                row(
+                    name,
+                    RowIcon::Project,
+                    Some(here_hint),
+                    RowAction::Project(name.into()),
+                )
+            };
             rows.extend(projects.map(open));
         }
         rows
@@ -559,10 +638,10 @@ impl App {
         }
     }
 
-    /// 正在浏览的主机；主机阶段和面板未打开时为 `None`。显示在输入框的右端。
+    /// 正在浏览的远端主机；主机阶段、浏览本机和面板未打开时为 `None`。显示在输入框的右端。
     pub(crate) fn remote_picker_host(&self) -> Option<&str> {
         match &self.overlays.picker.remote.as_ref()?.stage {
-            Stage::Browse { target, .. } => Some(target.as_str()),
+            Stage::Browse { target, .. } => target.as_ref().map(Target::as_str),
             Stage::Hosts => None,
         }
     }
@@ -586,7 +665,7 @@ impl App {
             Stage::Browse { target, dir, .. } => Some((target.clone(), dir.clone())),
             Stage::Hosts => None,
         };
-        let adding = list.adding;
+        let purpose = list.purpose.clone();
         match (action, browsing) {
             (RowAction::Recent(folder), _) => {
                 self.close_picker();
@@ -606,37 +685,36 @@ impl App {
                 self.close_picker();
                 self.remote_open(target, folder, After::Open);
             }
-            (RowAction::OpenHere, Some((target, dir))) => {
-                self.close_picker();
-                self.remote_open(target, dir, After::Open);
-            }
-            (RowAction::AddHere, Some((target, dir))) => {
-                self.close_picker();
-                self.add_folder(&winc_backend::virtual_path(&target, dir.as_bytes()));
-            }
-            (RowAction::Enter(name), Some((target, dir))) if directly && adding => {
-                self.close_picker();
-                let path = child(&dir, &name);
-                self.add_folder(&winc_backend::virtual_path(&target, path.as_bytes()));
-            }
+            (RowAction::Here, Some((target, dir))) => self.choose_folder(target, dir, purpose),
             (RowAction::Enter(name), Some((target, dir))) if directly => {
-                self.close_picker();
-                self.remote_open(target, child(&dir, &name), After::Open);
+                self.choose_folder(target, child(&dir, &name), purpose);
             }
             (RowAction::Enter(name), Some((_, dir))) => self.remote_picker_go(child(&dir, &name)),
             (RowAction::Project(name), Some((target, dir))) => {
-                self.close_picker();
-                self.remote_open(target, child(&dir, &name), After::Open);
+                self.choose_folder(target, child(&dir, &name), purpose);
             }
             (RowAction::Up, Some((_, dir))) => self.remote_picker_go(parent(&dir)),
             (
-                RowAction::OpenHere
-                | RowAction::AddHere
-                | RowAction::Enter(_)
-                | RowAction::Project(_)
-                | RowAction::Up,
+                RowAction::Here | RowAction::Enter(_) | RowAction::Project(_) | RowAction::Up,
                 None,
             ) => {}
+        }
+    }
+
+    /// 关闭面板，按 `purpose` 处理选定的主机 `target`（本机为 `None`）上的路径 `path`：打开、
+    /// 加入项目，或交回原来的流程。
+    fn choose_folder(&mut self, target: Option<Target>, path: String, purpose: Purpose) {
+        self.close_picker();
+        match (purpose, target) {
+            (Purpose::Open, Some(target)) => self.remote_open(target, path, After::Open),
+            (Purpose::Add, Some(target)) => {
+                self.add_folder(&winc_backend::virtual_path(&target, path.as_bytes()));
+            }
+            (Purpose::Pick(kind), target) => {
+                self.on_picked(kind, Some(located(target.as_ref(), &path)));
+            }
+            // 打开和添加只用于远端主机。
+            (Purpose::Open | Purpose::Add, None) => {}
         }
     }
 
@@ -703,10 +781,18 @@ impl App {
         self.request_redraw();
     }
 
-    /// 目录阶段按 `Esc`：回到主机面板（上一步），返回真；主机阶段返回假，由调用方关闭面板。
+    /// 浏览远端目录时按 `Esc`：回到主机面板（上一步），返回真；主机阶段和浏览本机时返回假，
+    /// 由调用方关闭面板。
     pub(in crate::app) fn remote_picker_back(&mut self) -> bool {
-        let browsing = (self.overlays.picker.remote.as_ref())
-            .is_some_and(|list| matches!(list.stage, Stage::Browse { .. }));
+        let browsing = (self.overlays.picker.remote.as_ref()).is_some_and(|list| {
+            matches!(
+                list.stage,
+                Stage::Browse {
+                    target: Some(_),
+                    ..
+                }
+            )
+        });
         if browsing {
             self.open_remote_picker();
         }
@@ -748,20 +834,20 @@ impl App {
         }
     }
 
-    /// 在后台读取 `target` 上的目录 `dir`；已读过或正在读取时不重复。
-    fn fetch_remote_listing(&mut self, target: &Target, dir: &str) {
+    /// 在后台读取 `target`（本机为 `None`）上的目录 `dir`；已读过或正在读取时不重复。
+    fn fetch_remote_listing(&mut self, target: Option<&Target>, dir: &str) {
         let Some(list) = self.overlays.picker.remote.as_mut() else {
             return;
         };
-        let key = (target.clone(), dir.to_owned());
+        let key = (target.cloned(), dir.to_owned());
         if list.listings.contains_key(&key) {
             return;
         }
         list.listings.insert(key, Listing::Loading);
         let results = Arc::clone(&self.remote.listed.0);
-        let (target, dir) = (target.clone(), dir.to_owned());
+        let (target, dir) = (target.cloned(), dir.to_owned());
         self.spawn_blocking_then(UserEvent::RemoteListed, move || {
-            let listed = entries(&target, &dir);
+            let listed = entries(target.as_ref(), &dir);
             let mut results = results.lock().unwrap_or_else(PoisonError::into_inner);
             results.push((target, dir, listed));
         });
@@ -783,7 +869,7 @@ impl App {
             _ => return,
         };
         let target = target.clone();
-        self.fetch_remote_listing(&target, &next);
+        self.fetch_remote_listing(target.as_ref(), &next);
     }
 
     /// 收下后台读好的目录；正在浏览的目录读好时重新生成各行，选中的行保持不变。
@@ -829,7 +915,7 @@ mod tests {
     fn browse_input_keeps_the_folder_while_filtering_and_navigating() {
         let mut app = App::for_test(Default::default(), Default::default());
         let target = Target::new("picker-test").unwrap();
-        app.show_remote_picker(Stage::Hosts);
+        app.show_remote_picker(Stage::Hosts, Purpose::Open);
         let list = app.overlays.picker.remote.as_mut().unwrap();
         for (dir, names) in [
             ("/", vec!["home"]),
@@ -838,7 +924,7 @@ mod tests {
             ("/home/me/src", vec![]),
         ] {
             list.listings.insert(
-                (target.clone(), dir.into()),
+                (Some(target.clone()), dir.into()),
                 Listing::Ready(Entries {
                     folders: names.into_iter().map(String::from).collect(),
                     projects: Vec::new(),

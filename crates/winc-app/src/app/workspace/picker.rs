@@ -194,6 +194,12 @@ impl App {
             });
         }
         self.ime.field_preedit.clear();
+        // 选目录期间收起的对话框放回；其间又打开了别的对话框时不再放回。
+        if let Some(dialog) = self.overlays.parked_dialog.take()
+            && self.overlays.form_dialog.is_none()
+        {
+            self.overlays.form_dialog = Some(dialog);
+        }
 
         if self.focus == Focus::Picker {
             self.focus = Focus::Editor;

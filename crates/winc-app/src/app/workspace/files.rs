@@ -1376,9 +1376,15 @@ impl App {
         }
     }
 
-    /// 选择面板打不开：按取消处理，并说明原因；没有门户（`error` 为 `None`）时说明替代的办法。
+    /// 选择面板打不开：选目录时改在应用内的面板中选；其余按取消处理，并说明原因，没有门户
+    /// （`error` 为 `None`）时说明替代的办法。
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(in crate::app) fn pick_failed(&mut self, kind: Pick, error: Option<&str>) {
+        // 选目录时系统的面板不可用：在应用内的面板中选（见 `App::browse_local_folders`）。
+        if error.is_none() && kind.chooses_folder() {
+            self.browse_local_folders(kind);
+            return;
+        }
         self.on_picked(kind, None);
         self.notify(
             NoticeKind::Error,
