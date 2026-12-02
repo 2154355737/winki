@@ -189,6 +189,7 @@ impl App {
                 find: Default::default(),
                 goto_input: None,
                 prompt_kind: PromptKind::GoTo,
+                goto_origin: None,
             },
             word_highlights: Vec::new(),
             search_dialog: Default::default(),

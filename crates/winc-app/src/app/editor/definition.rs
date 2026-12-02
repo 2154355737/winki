@@ -730,6 +730,17 @@ impl App {
         self.when_loaded(move |app| app.go_to(line, col, len));
     }
 
+    /// 选中 `target` 指定的位置或范围，并滚动到可见（见 [`App::go_to_target`]）。
+    ///
+    /// 当前标签刚打开、还在读时，焦点马上给编辑区，读好再跳（[`App::when_loaded`]）。
+    pub(in crate::app) fn jump_to_target(&mut self, target: winc_editor::goto::TargetPos) {
+        if self.editor.active().is_none() {
+            return;
+        }
+        self.focus = Focus::Editor;
+        self.when_loaded(move |app| app.go_to_target(target));
+    }
+
     /// 在挂在光标所在名字下方的浮窗中列出 `items`，直接打字可以筛选。
     pub(in crate::app) fn show_places(
         &mut self,

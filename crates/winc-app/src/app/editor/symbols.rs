@@ -64,18 +64,9 @@ impl App {
         self.request_redraw();
     }
 
-    /// 是否正在列出符号，即输入框以 `@` 开头且不在「位置」列表中。
+    /// 是否正在列出符号，即快速打开的输入框以 `@` 开头。
     pub(crate) fn picker_lists_symbols(&self) -> bool {
-        self.overlays.picker.places.is_none()
-            && !self.picker_lists_branches()
-            && !self.picker_lists_locations()
-            && !self.overlays.picker.folders
-            && !self.overlays.picker.languages
-            && !self.overlays.picker.recent_files
-            && !self.overlays.picker.notices
-            && self.overlays.picker.vim_list.is_none()
-            && self.overlays.picker.remote.is_none()
-            && self.overlays.picker.input.text().starts_with('@')
+        self.picker_in_text_mode() && self.overlays.picker.input.text().starts_with('@')
     }
 
     /// 按当前查询刷新符号列表。

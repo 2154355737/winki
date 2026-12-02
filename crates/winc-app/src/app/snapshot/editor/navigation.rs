@@ -954,3 +954,43 @@ fn a_member_call_goes_to_the_receiver_type_not_the_same_name_here() {
     app.close_picker();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 「转到行」：输入时预览目标行，取消或输入无法解析时回到原来的位置、光标不动；范围选中后光标
+/// 停在起点，负数行号从末尾倒数。
+#[test]
+fn go_to_line_previews_selects_ranges_and_restores_on_cancel() {
+    let dir = sample_folder("goto-line-ranges");
+    let long: String = (1..=300).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(dir.join("long.txt"), long).unwrap();
+    let mut app = app_with(&dir.join("long.txt"), false);
+    let scroll = |app: &App| app.editor.active().unwrap().scroll_line;
+    let lines = |app: &App| {
+        let doc = app.editor.active().unwrap();
+        let line = |pos| doc.text().line_of(pos);
+        (line(doc.selection.anchor), line(doc.selection.head))
+    };
+    let typed = |app: &mut App, text: &str| {
+        app.open_goto();
+        app.edit_field(|field| {
+            field.set_text(text);
+            true
+        });
+    };
+
+    typed(&mut app, "200");
+    assert!(scroll(&app) > 150.0, "{}", scroll(&app));
+    app.close_prompt();
+    assert_eq!((scroll(&app), lines(&app)), (0.0, (0, 0)));
+
+    typed(&mut app, "x");
+    app.submit_prompt();
+    assert_eq!((scroll(&app), lines(&app)), (0.0, (0, 0)));
+
+    let cases = [("10-12", (11, 9)), ("10:3-5", (9, 9)), ("-2", (299, 299))];
+    for (input, expected) in cases {
+        typed(&mut app, input);
+        app.submit_prompt();
+        assert_eq!(lines(&app), expected, "{input}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
