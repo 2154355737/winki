@@ -2,9 +2,6 @@
 //!
 //! 图像取自嵌入 Windows 可执行文件的 `winc.ico` 中 256 像素的一项，与安装包中的图标一致。
 
-#[cfg(test)]
-mod tests;
-
 /// 应用图标 `winc.ico`：各尺寸的 PNG 依次存放，前面是图像目录。
 const ICO: &[u8] = include_bytes!("../../../assets/winc.ico");
 
@@ -37,3 +34,6 @@ fn decode(png: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     pixels.truncate(frame.buffer_size());
     rgba.then_some((pixels, frame.width, frame.height))
 }
+
+#[cfg(test)]
+mod tests;
