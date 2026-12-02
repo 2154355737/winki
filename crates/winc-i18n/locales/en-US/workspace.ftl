@@ -21,6 +21,7 @@ workspace-tree-cannot-copy = This item can’t be copied
 workspace-tree-tool-new-file = New file
 workspace-tree-tool-new-folder = New folder
 workspace-tree-tool-refresh = Refresh
+workspace-reloaded-from-disk = Reloaded from disk
 workspace-tree-tool-collapse-all = Collapse all folders
 workspace-tree-tool-locate = Reveal active file
 workspace-sidebar-files = Files

@@ -21,6 +21,7 @@ workspace-tree-cannot-copy = 无法复制此项
 workspace-tree-tool-new-file = 新建文件
 workspace-tree-tool-new-folder = 新建目录
 workspace-tree-tool-refresh = 刷新目录
+workspace-reloaded-from-disk = 已从磁盘重新加载
 workspace-tree-tool-collapse-all = 折叠所有目录
 workspace-tree-tool-locate = 定位当前文件
 workspace-sidebar-files = 文件

@@ -134,6 +134,7 @@ impl App {
 
             NewFile => self.new_file(),
             NewWindow => self.new_window(None),
+            ReloadFromDisk => self.reload_from_disk(),
             OpenFile => self.pick(Pick::Open),
             OpenFolder => self.pick(Pick::OpenFolder),
             AddFolder => self.ask_add_folder(),
@@ -231,6 +232,7 @@ impl App {
                     None => self.flash(winc_i18n::t!("cmd-no-file-for-tab")),
                 }
             }
+            Restart => self.restart(),
             Quit => self.ask_quit(),
 
             Undo | Redo | Cut | Copy | Paste if vim_keys.is_some() => {
