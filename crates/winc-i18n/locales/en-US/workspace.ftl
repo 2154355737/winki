@@ -21,6 +21,7 @@ workspace-tree-cannot-copy = This item can’t be copied
 workspace-tree-tool-new-file = New file
 workspace-tree-tool-new-folder = New folder
 workspace-tree-tool-refresh = Refresh
+workspace-reloaded-from-disk = Reloaded from disk
 workspace-tree-tool-collapse-all = Collapse all folders
 workspace-tree-tool-locate = Reveal active file
 workspace-sidebar-files = Files
@@ -92,6 +93,7 @@ workspace-start-new-file = New File
 workspace-start-open = Open File or Folder
 workspace-start-open-file = Open File
 workspace-start-open-folder = Open Folder
+workspace-start-clone = Clone Repository
 workspace-start-version = Version { $version }
 workspace-start-module-remote = SSH Remote
 workspace-start-theme = Theme
@@ -334,6 +336,11 @@ workspace-picker-files = { $count ->
        *[other] { $count } files
     }
 workspace-picker-placeholder = Search files by name…
+workspace-picker-recent-files = { $count ->
+        [one] { $count } recent file
+       *[other] { $count } recent files
+    }
+workspace-picker-recent-files-placeholder = Filter recent files…
 workspace-picker-no-folder = Open a folder first, or type > to search commands
 workspace-picker-indexing = Indexing files…
 workspace-restoring-tabs = Restoring tabs…
@@ -342,6 +349,8 @@ workspace-picker-goto-line = Go to line { $line }
 workspace-picker-folder-empty = No files in this folder
 workspace-picker-unlisted = The remote host couldn’t list its files; reopen this panel to retry
 workspace-picker-no-matching-files = No matching files. Ignored files are listed only after you open them in this window.
+workspace-picker-no-recent-files = No recently opened files
+workspace-picker-no-matching-recent-files = No matching recent files
 workspace-picker-recently-opened = Recently opened
 workspace-picker-no-matching-commands = No matching commands
 workspace-picker-no-matching-languages = No matching languages

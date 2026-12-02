@@ -122,6 +122,12 @@ impl App {
     ///
     /// 文件表由 `picker_refresh` 在需要时建立；通常已在打开目录时由 `index_folder` 预先建好。
     pub(in crate::app) fn open_picker(&mut self) {
+        self.open_file_picker(false);
+    }
+
+    /// 打开列出文件的面板：`recent` 为真时只列出本窗口最近打开的文件（「打开最近的文件」），
+    /// 否则列出整个目录的文件。
+    pub(in crate::app) fn open_file_picker(&mut self, recent: bool) {
         if self.editor.root().is_none() {
             self.flash(winc_i18n::t!("workspace-open-folder-first"));
             return;
@@ -132,10 +138,12 @@ impl App {
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
+        self.overlays.picker.recent_files = recent;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
         self.overlays.picker.remote = None;
+        self.overlays.picker.compare_file = None;
         self.overlays.picker.open = true;
         // 上一次没能列出远端的文件：打开面板时重试。
         let index = &mut self.overlays.picker.index;
@@ -163,10 +171,12 @@ impl App {
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
+        self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
         self.overlays.picker.remote = None;
+        self.overlays.picker.compare_file = None;
         self.hits.picker_parts.clear();
         self.overlays.picker.fold = None;
         self.overlays.picker.places_in = None;
@@ -404,6 +414,17 @@ impl App {
                 None => false,
             })
             .collect();
+
+        // 「打开最近的文件」只在这些文件中查找。当前文件不列出：第一条是上一个文件，回车即可切回。
+        if self.overlays.picker.recent_files {
+            let active = self.editor.active().and_then(|d| d.path.as_deref());
+            let recent = visited.into_iter().filter(|path| Some(*path) != active);
+            self.overlays.picker.hits = self.overlays.picker.index.search_among(query, recent);
+            // 每一行都是最近打开的，不另标出。
+            self.overlays.picker.recent = 0;
+            return;
+        }
+
         let tabs = (self.editor.documents.iter()).filter_map(|doc| doc.path.as_deref());
         let opened = visited.into_iter().chain(tabs);
         self.overlays.picker.hits = self.overlays.picker.index.search_with_opened(query, opened);
@@ -768,6 +789,9 @@ pub struct Picker {
     pub(crate) location_rows: Option<Vec<crate::app::git::location_picker::Place>>,
     /// 面板是否列出最近打开的目录（`⌃R`）；为真时 `Picker::hits` 是最近列表中的下标。
     pub(crate) folders: bool,
+    /// 面板是否只列出本窗口最近打开的文件（「打开最近的文件」）；为真时 `Picker::hits` 仍是
+    /// 文件表中的下标，都来自 [`History::files`](crate::app::workspace::History::files)。
+    pub(crate) recent_files: bool,
     /// 面板是否列出语言（更改文件的语言）；为真时 `Picker::hits` 的含义见
     /// `status::language_picker::LanguageRow::of`。
     pub(crate) languages: bool,
@@ -779,6 +803,8 @@ pub struct Picker {
     pub(crate) vim_list: Option<crate::app::vim::VimList>,
     /// 分支选择器、位置选择器的展开位置。
     pub(crate) anchor: GitAnchor,
+    /// 「与分支比较…」选中的仓库根目录与文件路径，选择分支后用于打开差异。
+    pub(crate) compare_file: Option<(PathBuf, PathBuf)>,
     /// ⌘P 面板上次排版时的高度，以及当时的窗口大小。
     pub(crate) height: Option<(f32, (f32, f32))>,
     pub(in crate::app) motion: Option<PickerMotion>,
@@ -817,11 +843,13 @@ impl Default for Picker {
             branch_rows: None,
             location_rows: None,
             folders: false,
+            recent_files: false,
             languages: false,
             notices: false,
             remote: None,
             vim_list: None,
             anchor: GitAnchor::Branch,
+            compare_file: None,
             height: None,
             motion: None,
             fold: None,

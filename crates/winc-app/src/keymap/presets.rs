@@ -118,8 +118,14 @@ const fn row(
 use Action::*;
 use When::*;
 
-/// 两套方案共用的键：终端面板、查找条和搜索面板的开关、「快捷键」页。
+/// 两套方案共用的键：预览的显示方式、终端面板、查找条和搜索面板的开关、「快捷键」页。
+///
+/// 预览的显示方式在 Windows、Linux 上用 `Shift+Alt`：Windows 把 `AltGr` 当作 `Ctrl+Alt`，
+/// 不少键盘布局用 `AltGr` 加数字输入 `~`、`^` 等字符。
 pub(super) const COMMON: &[PresetRow] = &[
+    row(ShowPreviewSource, Editor, &["alt+cmd+1"], &["shift+alt+1"]),
+    row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
+    row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),
     row(FocusTerminal1, Terminal, &["ctrl+1"], &["ctrl+shift+1"]),
     row(FocusTerminal2, Terminal, &["ctrl+2"], &["ctrl+shift+2"]),
     row(FocusTerminal3, Terminal, &["ctrl+3"], &["ctrl+shift+3"]),
@@ -413,6 +419,8 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["ctrl+shift+alt+c"],
     ),
     row(HighlightWord, Editor, &["shift+cmd+f7"], &["ctrl+shift+f7"]),
+    row(LspHover, Editor, &["f1"], &["ctrl+q"]),
+    row(LspComplete, Editor, &["ctrl+space"], &["ctrl+space"]),
     row(NextDifference, Editor, &["f7"], &["f7"]),
     row(PreviousDifference, Editor, &["shift+f7"], &["shift+f7"]),
     row(
@@ -443,6 +451,8 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["alt+insert", "ctrl+shift+alt+insert"],
     ),
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
+    // 「最近的文件」：本窗口在当前目录中最近打开过的文件。
+    row(OpenRecentFile, Global, &["cmd+e"], &["ctrl+e"]),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4"]),
     row(
         NextTab,
@@ -479,6 +489,11 @@ pub(super) const IDEA: &[PresetRow] = &[
     row(ShowCommit, Global, &["cmd+k"], &["ctrl+k"]),
     row(GitShowLog, Global, &["cmd+9"], &["alt+9"]),
     row(GitRewordCommit, Editor, &["f2"], &["f2"]),
+    // 排在编辑提交说明之后：日志中的 F2 编辑提交说明，其余位置转到下一处问题。
+    row(LspNextProblem, Editor, &["f2"], &["f2"]),
+    row(LspPreviousProblem, Editor, &["shift+f2"], &["shift+f2"]),
+    row(LspRename, Editor, &["shift+f6"], &["shift+f6"]),
+    row(LspCodeActions, Editor, &["alt+enter"], &["alt+enter"]),
     row(GitGoToChildCommit, Editor, &["left"], &["left"]),
     row(GitGoToParentCommit, Editor, &["right"], &["right"]),
     row(GitPull, Global, &["cmd+t"], &["ctrl+t"]),
@@ -708,6 +723,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(NewWindow, Global, &["shift+cmd+n"], &["ctrl+shift+n"]),
     row(OpenFile, Global, &["cmd+o"], &["ctrl+o"]),
     row(OpenRecent, Global, &["ctrl+r"], &["ctrl+r"]),
+    // 「打开最近的文件」没有对应的命令，不绑定：`Ctrl+E` 在本方案中是快速打开。
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
     row(SaveAs, Global, &["shift+cmd+s"], &["ctrl+shift+s"]),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4", "ctrl+w"]),
@@ -780,6 +796,10 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(ReplaceInFiles, Global, &["shift+cmd+h"], &["ctrl+shift+h"]),
     row(NextResult, Global, &["f4"], &["f4"]),
     row(PreviousResult, Global, &["shift+f4"], &["shift+f4"]),
+    row(LspNextProblem, Editor, &["f8"], &["f8"]),
+    row(LspPreviousProblem, Editor, &["shift+f8"], &["shift+f8"]),
+    row(LspHover, Editor, &["cmd+k cmd+i"], &["ctrl+k ctrl+i"]),
+    row(LspComplete, Editor, &["ctrl+space"], &["ctrl+space"]),
     row(NextDifference, Editor, &["f7", "alt+f5"], &["f7", "alt+f5"]),
     row(
         PreviousDifference,
@@ -799,6 +819,8 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(ShowCommit, Global, &["ctrl+shift+g"], &["ctrl+shift+g"]),
     // 本方案没有这个命令；F2 是重命名，编辑提交说明与之相当。
     row(GitRewordCommit, Editor, &["f2"], &["f2"]),
+    row(LspRename, Editor, &["f2"], &["f2"]),
+    row(LspCodeActions, Editor, &["cmd+."], &["ctrl+."]),
     // 本方案没有提交日志，转到子提交、父提交沿用 IDEA 方案的键。
     row(GitGoToChildCommit, Editor, &["left"], &["left"]),
     row(GitGoToParentCommit, Editor, &["right"], &["right"]),

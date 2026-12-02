@@ -11,7 +11,18 @@ impl App {
             MenuCommand::OpenRecent(i) => self.recent_label(i),
             MenuCommand::GroupFolder(i, j) => self.group_folder_label(i, j),
             MenuCommand::ShowTab(i) => self.tab_list_label(i),
+            MenuCommand::LspProblem(i) => self.lsp_problem_label(i),
+            MenuCommand::LspProblemFile(i) => self.lsp_problem_file(i),
+            MenuCommand::LspProblemsHidden => self.lsp_problems_hidden_label(),
+            MenuCommand::LspApplyAction(i) => self.lsp_action_label(i),
+            MenuCommand::LspActionGroup(i) => self.lsp_action_group_label(i),
             MenuCommand::LatexProblem(i) => self.latex_problem_label(i),
+            MenuCommand::ImportTheme(i) => MenuLabel::plain(
+                self.settings
+                    .theme_sources
+                    .get(i)
+                    .map_or("", |source| &source.name),
+            ),
             MenuCommand::NamedTheme(dark, i) => {
                 MenuLabel::plain(self.themes.list(dark).get(i).map_or("", ThemeEntry::name))
             }
@@ -50,7 +61,7 @@ impl App {
                 t!("menu-git-unstage")
             }),
             MenuCommand::TerminalDock => {
-                let title = if self.terminal_right() {
+                let title = if self.terminal_group_right() {
                     t!("terminal-dock-bottom")
                 } else {
                     t!("terminal-dock-right")
@@ -122,6 +133,7 @@ impl App {
                 }
             }
             MenuCommand::ToolAuto | MenuCommand::ToolPreset(_) => self.tool_label(command),
+            MenuCommand::LspServerChoice(i) => self.lsp_server_label(i),
             MenuCommand::LogCheckout | MenuCommand::LogCherryPick | MenuCommand::LogNewWorktree => {
                 self.log_commit_label(command)
             }

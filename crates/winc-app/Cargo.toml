@@ -17,6 +17,7 @@ winc-syntax.workspace = true
 cpui-render.workspace = true
 cpui-icons.workspace = true
 winc-editor.workspace = true
+winc-lsp.workspace = true
 winc-preview.workspace = true
 winc-typeset.workspace = true
 winc-vim.workspace = true
@@ -28,6 +29,8 @@ ropey.workspace = true
 arboard.workspace = true
 notify.workspace = true
 unicode-segmentation.workspace = true
+roxmltree.workspace = true
+tempfile = "3"
 
 # 全局分配器（large_alloc.rs，仅 macOS）的 mmap、munmap，测量（bench.rs）的 getrusage。
 [target.'cfg(unix)'.dependencies]
@@ -106,7 +109,6 @@ windows-sys = { workspace = true, features = [
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 arboard = { workspace = true, features = ["image-data"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
-roxmltree.workspace = true
 
 [dev-dependencies]
 winc-backend = { workspace = true, features = ["test-support"] }

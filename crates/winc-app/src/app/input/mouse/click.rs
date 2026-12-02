@@ -7,12 +7,57 @@ use crate::app::git::panel::PanelHit;
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        // 同一个键上一次按下没有收到松开：它保持的布局和待切换的展开在命中测试之前结束。
+        if button == MouseButton::Left {
+            self.pointer.expand_tab = None;
+        }
+        self.end_pane_hold_of(button);
+        let pressed_tab = self.pointer.pressed_tab.take();
+        let (x, y) = self.pointer.mouse;
+        // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
+        // 编辑会被拒绝。
+        if self.lsp_renaming() {
+            self.lsp_rename_mouse_down(button, (x, y));
+            if self.lsp_renaming()
+                && matches!(self.target_at(x, y), Target::LspFix | Target::LspTip(_))
+            {
+                return;
+            }
+        }
+        // 语言提示卡片上的按下先于收起卡片处理：点「快速修复」打开代码操作菜单，在卡片其余部分
+        // 选择文字，不移动光标。
+        match self.target_at(x, y) {
+            Target::LspFix if button == MouseButton::Left => {
+                self.clear_lsp_tip_selection();
+                if let Some(card) = self.hits.lsp_diagnostic_card {
+                    self.open_lsp_quick_fix(card.doc, card.at);
+                }
+                return;
+            }
+            Target::LspFix => return,
+            Target::LspTip(index) => {
+                self.lsp_tip_mouse_down(index, button);
+                return;
+            }
+            _ => self.clear_lsp_tip_selection(),
+        }
+        self.dismiss_lsp_tooltip();
+        self.dismiss_lsp_hover();
         self.scroll.keyed = false;
         // 选择面板的动画期间高度还在变，而点击按最终的布局：先取消动画，使显示直接到位。
         if self.overlays.picker.fold.take().is_some() {
             self.relayout();
         }
         let (x, y) = self.pointer.mouse;
+        if button == MouseButton::Left
+            && self
+                .hits
+                .lsp_actions
+                .is_some_and(|rect| rect.contains(x, y))
+        {
+            self.show_lsp_actions();
+            return;
+        }
         // 折叠动画期间绘制的是展开状态，而点击按的是折叠后的布局：先取消动画，使显示直接到位。
         self.motion.fold_motion = None;
         // 跳转过渡期间绘制的是插值位置，而命中测试按滚动位置换算：过渡停在屏幕上显示的位置。
@@ -38,7 +83,7 @@ impl App {
         if let Some(pane) = self.background_pane_at(x, y)
             && self.pane_divider_at(x, y).is_none()
         {
-            self.focus_pane(pane);
+            self.press_pane(pane, button);
         }
         // 点在终端不在用的一栏上：先改用那一栏；按在分栏的分隔线上是调整大小，不换。
         self.focus_terminal_group_at(x, y);
@@ -219,7 +264,11 @@ impl App {
         // 分支：快速打开面板开着时点其他位置关掉快速打开面板，正在输入名字时点其他位置
         // 先提交名字。
         match target {
-            Target::Blocked | Target::Notice(_) | Target::None => {}
+            Target::Blocked
+            | Target::Notice(_)
+            | Target::LspFix
+            | Target::LspTip(_)
+            | Target::None => {}
             Target::NoticeButton(id) => self.run_notice_action(id),
             Target::NoticeClose(id) => self.close_notice(id),
             Target::Change(target) => self.press_change(target),
@@ -295,11 +344,27 @@ impl App {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);
             }
             Target::Tab(index, false) => {
-                // 双击预览标签使其成为普通标签。
-                let double = self.click_count(x, y) == 2;
-                self.press_tab(index, (x, y));
-                if double {
-                    self.keep_tab(index);
+                // 两次按下之间标签栏可能滚动、窗格可能展开，同一位置已是另一个标签：只有两次都按在
+                // 同一个标签上才算双击。设置为双击关闭时关闭该标签；否则双击预览标签使其成为普通
+                // 标签，拆分时双击其他标签，松开时切换是否展开前台窗格（见 `App::finish_press`）。
+                // 按着修饰键的双击用于多选，既不关闭标签，也不切换展开。
+                let id = self.editor.documents.get(index).map(|d| d.id);
+                let double = self.click_count(x, y) == 2 && id.is_some() && pressed_tab == id;
+                if double && self.close_tab_on_double_click() && self.pointer.modifiers.is_empty() {
+                    self.close_tab(index);
+                } else {
+                    let preview = self.preview_index() == Some(index);
+                    self.pointer.pressed_tab = id;
+                    self.press_tab(index, (x, y));
+                    if double && preview {
+                        self.keep_tab(index);
+                    } else if double
+                        && self.editor.panes.is_split()
+                        && self.pointer.modifiers.is_empty()
+                    {
+                        let pane = self.editor.panes.focused;
+                        self.pointer.expand_tab = id.map(|id| (pane, id));
+                    }
                 }
             }
             Target::RulerChange(hunk) => self.go_to_change(hunk),
@@ -396,7 +461,7 @@ impl App {
                 self.focus = Focus::Editor;
                 self.show_whole_line(line);
             }
-            Target::Blame(line) => self.click_blame(line),
+            Target::Blame(line) | Target::InlineBlame(line) => self.click_blame(line),
             Target::ChangeMark(_) => {
                 self.click_change_mark(x, y);
             }
@@ -479,7 +544,7 @@ impl App {
                     HeaderHit::Position => self.toggle_terminal_position(),
                     HeaderHit::Maximize => self.toggle_terminal_maximized(),
                     HeaderHit::Split => self.split_terminal(),
-                    HeaderHit::Hide => self.click_terminal_button(),
+                    HeaderHit::Hide => self.collapse_terminal_dock(),
                     HeaderHit::Editor => self.move_terminal_to_editor(),
                     HeaderHit::Panel => self.move_terminal_to_panel(),
                     HeaderHit::Run(_) | HeaderHit::Find(_) => {}
@@ -531,16 +596,16 @@ impl App {
                 self.pointer.drag = Drag::GitPanelDivider { start: y, size };
             }
             Target::GitPanel(hit) => self.press_git_panel(hit),
-            Target::TerminalDivider => {
+            Target::TerminalDivider(dock) => {
                 // 最大化、还原途中按下时停在终点，从当前大小开始拖。
-                self.terminal.grow = None;
-                let l = self.layout.terminal;
-                let (start, size) = if self.terminal_right() {
+                self.terminal.dock_mut(dock).grow = None;
+                let l = self.terminal_dock_card(dock);
+                let (start, size) = if self.dock_right(dock) {
                     (x, l.w)
                 } else {
                     (y, l.h)
                 };
-                self.pointer.drag = Drag::TerminalDivider { start, size };
+                self.pointer.drag = Drag::TerminalDivider { dock, start, size };
                 self.terminal_dragging(true);
             }
         }
@@ -581,6 +646,10 @@ impl App {
         if self.window.fullscreen {
             return;
         }
+        // 这次按下交给窗口管理器（拖动窗口可能收不到松开）：它在本程序里的部分到此结束。窗格
+        // 因此移动时，普通点击的连击记录随之作废（见 `App::after_expanded_change`）；顶栏的记录
+        // 保留，在同一处空白再按一下仍是双击顶栏。
+        self.end_pane_hold();
         if self.title_bar_pressed(x, y) && self.title_bar_zooms_at(x) {
             self.title_bar_double_click();
         } else if let Some(window) = &self.window.handle {

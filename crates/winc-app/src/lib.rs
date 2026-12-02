@@ -31,6 +31,7 @@ mod macos;
 mod portal;
 #[cfg(any(windows, target_os = "macos", test))]
 mod recents;
+mod relaunch;
 mod release_notes;
 mod shell_command;
 mod shell_integration;
@@ -129,6 +130,7 @@ pub fn run() {
     let (config, mut problems) = Config::load();
     set_locale(config.language.unwrap_or_default().resolve());
     problems.extend(keymap::install_from(&config));
+    app::install_extension_languages(&config);
     for problem in &problems {
         eprintln!("winc: {problem}");
     }
@@ -317,6 +319,7 @@ pub fn run() {
     (app.editor).set_align_columns(app.config.align_columns != Some(false));
     app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
     app.state = state;
+    app.vim_restore_history();
     if restored_folder {
         app.restore_launch_group();
     }
@@ -376,8 +379,14 @@ pub fn run() {
     if winc.fails_on_exit() {
         std::process::exit(1);
     }
+    // 更新程序启动新版本时不再重复启动。
     #[cfg(not(target_os = "macos"))]
-    updates::after_exit();
+    let relaunched = updates::after_exit();
+    #[cfg(target_os = "macos")]
+    let relaunched = false;
+    if !relaunched {
+        relaunch::after_exit();
+    }
 }
 
 /// 按命令行参数打开目录和文件的结果。
