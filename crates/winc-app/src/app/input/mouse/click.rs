@@ -7,6 +7,11 @@ use crate::app::git::panel::PanelHit;
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        // 同一个键上一次按下没有收到松开：它保持的布局和待切换的展开在命中测试之前结束。
+        if button == MouseButton::Left {
+            self.pointer.expand_tab = None;
+        }
+        self.end_pane_hold_of(button);
         let pressed_tab = self.pointer.pressed_tab.take();
         let (x, y) = self.pointer.mouse;
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
@@ -78,7 +83,7 @@ impl App {
         if let Some(pane) = self.background_pane_at(x, y)
             && self.pane_divider_at(x, y).is_none()
         {
-            self.focus_pane(pane);
+            self.press_pane(pane, button);
         }
         // 点在终端不在用的一栏上：先改用那一栏；按在分栏的分隔线上是调整大小，不换。
         self.focus_terminal_group_at(x, y);
@@ -339,17 +344,26 @@ impl App {
                 self.pointer.close_pressed = self.editor.documents.get(index).map(|d| d.id);
             }
             Target::Tab(index, false) => {
-                // 两次按下之间标签栏可能滚动，同一位置已是另一个标签：只有两次都按在同一个标签
-                // 上才算双击。按着修饰键的双击用于多选，不关闭标签。
+                // 两次按下之间标签栏可能滚动、窗格可能展开，同一位置已是另一个标签：只有两次都按在
+                // 同一个标签上才算双击。设置为双击关闭时关闭该标签；否则双击预览标签使其成为普通
+                // 标签，拆分时双击其他标签，松开时切换是否展开前台窗格（见 `App::finish_press`）。
+                // 按着修饰键的双击用于多选，既不关闭标签，也不切换展开。
                 let id = self.editor.documents.get(index).map(|d| d.id);
                 let double = self.click_count(x, y) == 2 && id.is_some() && pressed_tab == id;
                 if double && self.close_tab_on_double_click() && self.pointer.modifiers.is_empty() {
                     self.close_tab(index);
                 } else {
+                    let preview = self.preview_index() == Some(index);
                     self.pointer.pressed_tab = id;
                     self.press_tab(index, (x, y));
-                    if double {
+                    if double && preview {
                         self.keep_tab(index);
+                    } else if double
+                        && self.editor.panes.is_split()
+                        && self.pointer.modifiers.is_empty()
+                    {
+                        let pane = self.editor.panes.focused;
+                        self.pointer.expand_tab = id.map(|id| (pane, id));
                     }
                 }
             }
@@ -632,6 +646,10 @@ impl App {
         if self.window.fullscreen {
             return;
         }
+        // 这次按下交给窗口管理器（拖动窗口可能收不到松开）：它在本程序里的部分到此结束。窗格
+        // 因此移动时，普通点击的连击记录随之作废（见 `App::after_expanded_change`）；顶栏的记录
+        // 保留，在同一处空白再按一下仍是双击顶栏。
+        self.end_pane_hold();
         if self.title_bar_pressed(x, y) && self.title_bar_zooms_at(x) {
             self.title_bar_double_click();
         } else if let Some(window) = &self.window.handle {
