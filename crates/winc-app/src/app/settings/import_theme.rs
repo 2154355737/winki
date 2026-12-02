@@ -128,14 +128,18 @@ impl App {
                 );
             }
         };
-        let (themes, warnings) = Themes::load(Some(&dir));
-        let index = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .and_then(|id| themes.index_of(dark, id));
-        self.reload_themes(Arc::new(themes));
-        if !warnings.is_empty() {
-            self.notify(NoticeKind::Warning, warnings.join("\n"));
+        self.reload_user_themes(&dir);
+        let id = path.file_stem().and_then(|s| s.to_str());
+        let index = id.and_then(|id| self.themes.index_of(dark, id));
+        if replace && let Some(id) = id {
+            let other = if dark {
+                &mut self.config.light_theme
+            } else {
+                &mut self.config.dark_theme
+            };
+            if other.as_deref() == Some(id) {
+                *other = None;
+            }
         }
         if let Some(index) = index {
             self.cancel_theme_import();
@@ -167,7 +171,12 @@ fn save(
             }
         })
         .collect();
-    let id = format!("vscode-{}", stem.trim_matches('-'));
+    let stem = stem.trim_matches('-');
+    let id = if stem.is_empty() {
+        "vscode".to_owned()
+    } else {
+        format!("vscode-{stem}")
+    };
     for n in 1.. {
         let (name, filename) = if n == 1 {
             (theme.name.clone(), id.clone())

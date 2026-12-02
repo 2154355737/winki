@@ -274,6 +274,16 @@ impl App {
         self.settings.replace_theme = None;
         self.settings.theme_sources.clear();
         self.settings.theme_read = None;
+        self.settings.listed.theme_import = None;
+        if matches!(
+            self.settings.selected,
+            Setting::ThemePreview
+                | Setting::SaveTheme
+                | Setting::ReplaceTheme
+                | Setting::CancelTheme
+        ) {
+            self.settings.selected = Setting::ImportTheme;
+        }
         self.settings.motion = self
             .clock(super::animation::DIALOG_OUT)
             .map(|clock| (false, clock));

@@ -182,7 +182,7 @@ impl App {
         Ok(())
     }
 
-    fn reload_user_themes(&mut self, dir: &Path) {
+    pub(super) fn reload_user_themes(&mut self, dir: &Path) {
         self.themes_edited_at = Some(Instant::now());
         let (themes, _) = crate::theme::Themes::load(Some(dir));
         self.reload_themes(Arc::new(themes));

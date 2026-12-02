@@ -777,11 +777,29 @@ fn vscode_theme_preview_cancel_save_copy_and_replace() {
     assert_eq!(app.palette, original);
     assert!(!root.join("themes").exists());
 
+    // 预览期间关闭设置，同步清除预览行状态并把选中项复位到导入入口。
+    app.on_picked(Pick::ImportTheme, Some(path.clone()));
+    assert!(app.settings.listed.theme_import.is_some());
+    assert_eq!(app.settings.selected, Setting::ThemePreview);
+    app.close_settings();
+    assert_eq!(app.settings.listed.theme_import, None);
+    assert_eq!(app.settings.selected, Setting::ImportTheme);
+    app.open_settings();
+    app.settings.motion = None;
+    app.settings_show_page(SettingsPage::Appearance);
+
     app.set_theme_choice(winc_config::ThemeChoice::Auto);
+    let before_save = std::time::Instant::now();
+    let (stale, _) = crate::theme::Themes::load(Some(&root.join("themes")));
     app.on_picked(Pick::ImportTheme, Some(path.clone()));
     click_appearance(&mut app, SettingsPart::Action(Setting::SaveTheme));
     assert_eq!(app.config.dark_theme.as_deref(), Some("vscode-evening"));
     assert!(app.palette.dark, "确认后立即应用深色配色");
+    app.handle_event(UserEvent::ThemesLoaded(
+        before_save,
+        Box::new((stale, Vec::new())),
+    ));
+    assert!(app.themes.index_of(true, "vscode-evening").is_some());
     let file = root.join("themes/vscode-evening.json");
     let first = std::fs::read_to_string(&file).unwrap();
     write_source("#162436");
