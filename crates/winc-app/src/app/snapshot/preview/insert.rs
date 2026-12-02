@@ -274,25 +274,31 @@ fn backspace_after_inserting_block_leaves_no_extra_empty_blocks() {
         "继续退格删除空块后不应残留多余空块"
     );
 
-    // 3. 插入新块后输入空格再退格：只删空格、光标回到行首，再次退格才删除该空块。
+    // 3. 插入新块后输入多个空格再逐次退格：每次只删一个空格，删到行首前不删除该块，
+    // 删完所有空格后再退格才删除该空块。
     hover_handle(&mut app, Element::Block(0));
     let below = insert_center(&app, Element::Block(0), InsertSide::Below);
     app.on_mouse_move(below.0, below.1);
     super::click(&mut app, below);
     settle(&mut app);
-    app.insert_typed_text(" ".into());
+    for _ in 0..5 {
+        app.insert_typed_text(" ".into());
+    }
     settle(&mut app);
-    assert_eq!(with_caret(&app), "前文\n\n |\n测试\n");
-    press_edit_key(&mut app, NamedKey::Backspace);
-    assert_eq!(
-        with_caret(&app),
-        "前文\n\n|\n测试\n",
-        "空块里输入空格后退格应只删空格、光标留在行首，不应直接删除该块"
-    );
-    assert_eq!(
-        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
-        3
-    );
+    assert_eq!(with_caret(&app), "前文\n\n     |\n测试\n");
+    for left in (0..5).rev() {
+        press_edit_key(&mut app, NamedKey::Backspace);
+        let spaces = " ".repeat(left);
+        assert_eq!(
+            with_caret(&app),
+            format!("前文\n\n{spaces}|\n测试\n"),
+            "退格应逐个删除空格，剩余 {left} 个空格时不应提前删除空块"
+        );
+        assert_eq!(
+            app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+            3
+        );
+    }
     press_edit_key(&mut app, NamedKey::Backspace);
     assert_eq!(with_caret(&app), "前文|\n\n测试\n");
     assert_eq!(
@@ -300,13 +306,24 @@ fn backspace_after_inserting_block_leaves_no_extra_empty_blocks() {
         2
     );
 
-    // 4. 在首块上方插入新块后直接向前删除，或输入再删空：均不残留空块。
+    // 4. 在首块上方插入新块后输入多个空格逐个退格，再向前删除：均不提前删块也不残留空块。
     hover_handle(&mut app, Element::Block(0));
     let above = insert_center(&app, Element::Block(0), InsertSide::Above);
     app.on_mouse_move(above.0, above.1);
     super::click(&mut app, above);
     settle(&mut app);
     assert_eq!(with_caret(&app), "|\n前文\n\n测试\n");
+    for _ in 0..3 {
+        app.insert_typed_text(" ".into());
+    }
+    settle(&mut app);
+    for left in (0..3).rev() {
+        press_edit_key(&mut app, NamedKey::Backspace);
+        assert_eq!(
+            with_caret(&app),
+            format!("{}|\n前文\n\n测试\n", " ".repeat(left))
+        );
+    }
     press_edit_key(&mut app, NamedKey::Delete);
     assert_eq!(with_caret(&app), "|前文\n\n测试\n");
     assert_eq!(

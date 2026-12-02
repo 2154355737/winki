@@ -777,12 +777,46 @@ impl App {
         let Some(edit) = winc_preview::markdown::enter::backspace(&before) else {
             // 光标位于块的开头：预览中看不到光标前的缩进和块之间的空行，逐个删除时光标
             // 看起来不动。一次删到上一行的末尾；隔着空行时与上一块合并。
-            if line == 0 || !before.trim().is_empty() {
+            if !before.trim().is_empty() {
                 return false;
             }
-            // 显示为空段落的空行里已有空格、制表符：先按普通文字逐个删除，删完才处理空行。
-            // 列表项去掉记号后留下的缩进不是这种空行，仍按原来的方式合并。
+            // 显示为空段落的空行里已有空格、制表符：逐个删除（不按编辑区缩进宽度一次删完），
+            // 删到行首后再按退格才删除该空段落。列表项去掉记号后留下的缩进不是这种空行，
+            // 仍按原来的方式合并。
             if !before.is_empty() && self.live_blank_line(line) {
+                let command = winc_editor::Command::Backspace { word: false };
+                if !doc.edits_text() {
+                    return false;
+                }
+                if let Some(reason) = doc.edit_blocked(&command) {
+                    self.flash(reason);
+                    return true;
+                }
+                let to = rope.byte_to_char(caret);
+                let removed = rope.slice(to - 1..to).to_string();
+                let transaction = winc_core::Transaction::new(
+                    vec![winc_core::Change {
+                        start: to - 1,
+                        removed,
+                        inserted: String::new(),
+                    }],
+                    winc_core::Selection::point(to),
+                    winc_core::Selection::point(to - 1),
+                    winc_core::EditKind::Other,
+                );
+                if let Some(doc) = self.editor.active_mut() {
+                    doc.apply(transaction);
+                    doc.goal_cell = None;
+                }
+                self.end_stale_text_drag();
+                self.preview.markdown.goal = None;
+                self.start_live_editing();
+                self.ensure_caret_visible();
+                self.reset_blink();
+                self.request_redraw();
+                return true;
+            }
+            if line == 0 {
                 return false;
             }
             // 上一行是显示为空段落的空行：按普通删除去掉这一行。
