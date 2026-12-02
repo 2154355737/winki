@@ -74,6 +74,7 @@ config-not-bool = { $name } 应为 true 或 false，已忽略
 config-not-number = { $name } 应为数字，已忽略
 config-out-of-range = { $setting } 超出{ $label }范围（{ $range }），已忽略
 config-label-font-size = 字号
+config-label-line-height = 行高
 config-label-font-weight = 字重
 config-label-background-opacity = 背景透明度
 config-label-zoom = 界面缩放
