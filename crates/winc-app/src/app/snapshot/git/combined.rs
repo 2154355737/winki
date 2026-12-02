@@ -694,3 +694,71 @@ fn turning_the_view_on_from_a_separate_diff_reuses_the_tab() {
     assert!(separate.diff.is_some(), "单独的差异标签留着");
     let _ = root;
 }
+
+/// 一个提交的更改：文件比一批多时分批比较，每段与单独比较的结果相同（改动、改名、删除、二进制）；
+/// 工具栏的增删行数取自 Git 的统计，读到文件列表时即为最终的数字。
+#[test]
+fn a_commit_compares_its_files_in_batches() {
+    let Some((mut app, root)) = git_app("git-combined-commit", false) else {
+        return;
+    };
+    let files: Vec<String> = (0..20).map(|i| format!("f{i:02}.txt")).collect();
+    for name in files
+        .iter()
+        .map(String::as_str)
+        .chain(["old.txt", "gone.txt"])
+    {
+        std::fs::write(root.join(name), format!("{name}\n")).unwrap();
+    }
+    git_in(&root, &["add", "-A"]);
+    git_in(&root, &["commit", "-q", "-m", "first"]);
+    for name in &files {
+        std::fs::write(root.join(name), format!("{name}\nmore\n")).unwrap();
+    }
+    git_in(&root, &["mv", "old.txt", "new.txt"]);
+    git_in(&root, &["rm", "-q", "gone.txt"]);
+    std::fs::write(root.join("data.bin"), [0u8, 1, 2, 0xff]).unwrap();
+    git_in(&root, &["add", "-A"]);
+    git_in(&root, &["commit", "-q", "-m", "second"]);
+    let rev = |name: &str| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["rev-parse", name])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let (oid, parent) = (rev("HEAD"), rev("HEAD~1"));
+
+    app.open_commit_changes(&oid, Some(&parent), "second");
+    let all_done = |app: &App| {
+        let tab = app.combined_tab().unwrap();
+        !tab.sections.is_empty()
+            && tab
+                .sections
+                .iter()
+                .all(|s| !matches!(s.body, Body::Waiting))
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !all_done(&app) {
+        assert!(std::time::Instant::now() < deadline, "提交的各段没有比较完");
+        app.poll_combined();
+    }
+
+    // 20 个文件各增加一行，删除的文件少一行；二进制文件不计，改名的内容没变。
+    assert_eq!(app.combined_commit().unwrap().lines, (20, 1));
+    let tab = app.combined_tab().unwrap();
+    assert_eq!(tab.sections.len(), 23);
+    for (i, section) in tab.sections.iter().enumerate() {
+        let name = section.path.file_name().unwrap().to_str().unwrap();
+        match (name, &section.body) {
+            ("data.bin" | "new.txt", Body::Skipped(_)) => {}
+            ("gone.txt", Body::Ready(view)) => assert!(view.new.missing),
+            (name, Body::Ready(_)) if name.starts_with('f') => {
+                assert_eq!(view(&app, i).hunks.len(), 1, "{name}");
+            }
+            (name, body) => panic!("{name}: {}", matches!(body, Body::Skipped(_))),
+        }
+    }
+}
