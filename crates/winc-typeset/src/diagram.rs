@@ -291,7 +291,6 @@ impl Cx<'_, '_> {
                 x: pill.x + pad,
                 baseline: pill.y + pill_h / 2.0 + size * 0.35,
                 text: label.into(),
-                context: None,
                 font: Font::new(self.prose, size),
                 color,
                 span: None,

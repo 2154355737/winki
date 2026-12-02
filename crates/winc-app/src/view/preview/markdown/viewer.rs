@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use cpui_render::{Color, Font, Frame, Rect, Stroke};
 
-use super::{body_size, draw_text};
+use super::body_size;
 use crate::app::App;
 use crate::app::preview::markdown::{DiagramLaid, DiagramTool, DiagramView, MAX_ZOOM, MIN_ZOOM};
 use crate::icons;
@@ -207,20 +207,11 @@ fn draw_items(
                 x,
                 baseline,
                 text,
-                context,
                 font,
                 color,
                 ..
             } => {
-                draw_text(
-                    frame,
-                    *font,
-                    (left + x, top + baseline),
-                    text,
-                    context.as_ref(),
-                    *color,
-                    clip,
-                );
+                text.draw(frame, *font, (left + x, top + baseline), *color, clip);
             }
             Item::Fill {
                 rect,

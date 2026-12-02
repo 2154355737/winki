@@ -15,40 +15,22 @@ fn lay(markdown: &str, width: f32) -> Vec<(Out, f32)> {
 
 /// 同 [`lay`]，图片按网址在 `images` 中查找。
 fn lay_with(markdown: &str, width: f32, images: &HashMap<PathBuf, ImageSlot>) -> Vec<(Out, f32)> {
-    lay_in(markdown, width, images, (0.0, 0.0))
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    lay_in(&mut renderer, markdown, width, images, (0.0, 0.0))
 }
 
+/// 同 [`lay_with`]，用 `renderer` 的字体排版。
 fn lay_in(
+    renderer: &mut Renderer,
     markdown: &str,
     width: f32,
     images: &HashMap<PathBuf, ImageSlot>,
     bleed: (f32, f32),
 ) -> Vec<(Out, f32)> {
     let parsed = winc_preview::markdown::parse(markdown);
-    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
-    let mut laid = Vec::new();
-    with_cx(&mut renderer, images, bleed, |cx| {
-        let env = Env {
-            color: TEXT,
-            depth: 0,
-        };
-        for block in &parsed.blocks {
-            let mut out = Out::default();
-            let flow = cx.block(block, 0.0, 0.0, width, env, &mut out);
-            laid.push((out, flow.height));
-        }
-    });
-    laid
-}
-
-fn with_cx(
-    renderer: &mut Renderer,
-    images: &HashMap<PathBuf, ImageSlot>,
-    bleed: (f32, f32),
-    mut check: impl FnMut(&mut Cx<'_, '_>),
-) {
     let toggled = HashSet::new();
     let mut memo = Memo::default();
+    let mut laid = Vec::new();
     renderer.draw(|frame| {
         let accent = Color::hex(0x3574f0);
         let mut cx = Cx {
@@ -76,8 +58,17 @@ fn with_cx(
             toggles: HashMap::new(),
             bleed,
         };
-        check(&mut cx);
+        let env = Env {
+            color: TEXT,
+            depth: 0,
+        };
+        for block in &parsed.blocks {
+            let mut out = Out::default();
+            let flow = cx.block(block, 0.0, 0.0, width, env, &mut out);
+            laid.push((out, flow.height));
+        }
     });
+    laid
 }
 
 /// 返回 `out` 中文字项的（基线，字号，颜色，文字）。
@@ -116,178 +107,92 @@ fn paragraphs_wrap_to_the_width() {
     assert!(narrow[0].1 > wide[0].1 * 3.0);
 }
 
-fn with_kerning(mut check: impl FnMut(&mut Cx<'_, '_>)) {
-    // 固定测试字体中的 AV 字距，以免测试结果取决于系统字体。
-    let font = FontSpec::Bytes(include_bytes!("../tests/fonts/kerning.ttf"));
+#[test]
+fn text_items_end_where_they_are_drawn() {
+    // 测试字体中 AV 之间有字距调整，结果不随系统字体变化；其中没有的字回退到系统字体。
     let mut fonts = FontSet::default();
-    fonts.ui = vec![font.clone()];
-    fonts.mono = vec![font];
-    let mut renderer =
-        Renderer::offscreen_with(800.0, 600.0, 1.0, Color::hex(0xffffff), &fonts).unwrap();
-    with_cx(&mut renderer, &HashMap::new(), (0.0, 0.0), |cx| {
-        let font = Font::ui(cx.base);
-        let separate = cx.frame.advance(font, 'A') + cx.frame.advance(font, 'V');
-        assert!((cx.frame.measure(font, "AV") - separate).abs() > 0.01);
-        check(cx);
-    });
-}
-
-fn paragraph(cx: &mut Cx<'_, '_>, markdown: &str, width: f32) -> Out {
-    let parsed = winc_preview::markdown::parse(markdown);
-    assert_eq!(parsed.blocks.len(), 1);
-    let mut out = Out::default();
-    let env = Env {
-        color: TEXT,
-        depth: 0,
-    };
-    cx.block(&parsed.blocks[0], 0.0, 0.0, width, env, &mut out);
-    out
-}
-
-#[test]
-fn bold_starts_after_the_drawn_plain_run() {
-    with_kerning(|cx| {
-        let out = paragraph(cx, "AV **bold**", 600.0);
-        let [
-            Item::Text {
-                x,
-                text,
-                font,
-                context: Some((paragraph, start)),
-                span: Some(span),
-                ..
-            },
-            Item::Text {
-                x: bold_x,
-                text: bold,
-                ..
-            },
-        ] = out.items.as_slice()
-        else {
-            panic!("段落应排出两项文字");
-        };
-        assert_eq!(text.as_ref(), "AV ");
-        assert_eq!(bold.as_ref(), "bold");
-        let drawn = cx
-            .frame
-            .measure_in(*font, paragraph, *start..*start + text.len());
-        let expected = x + drawn;
-        let width: f32 = span.advances.iter().sum();
-        assert!((bold_x - expected).abs() < 0.01, "{bold_x} != {expected}");
-        assert!((width - drawn).abs() < 0.01, "{width} != {drawn}");
-    });
-}
-
-#[test]
-fn contextual_punctuation_crosses_styles() {
-    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
-    with_cx(&mut renderer, &HashMap::new(), (0.0, 0.0), |cx| {
-        for (markdown, plain, marks, bold_marks) in [
-            ("**中文**——English", "中文——English", "——", 0),
-            ("中文<b>——</b>English", "中文——English", "——", 2),
-            ("他说<b>“OK</b>”", "他说“OK”", "“”", 1),
-        ] {
-            let start = cx.chars;
-            let out = paragraph(cx, markdown, 600.0);
-            let (mut actual, mut bold) = (String::new(), 0);
-            for item in out.items {
+    fonts.ui.insert(
+        0,
+        FontSpec::Bytes(include_bytes!("../tests/fonts/kerning.ttf")),
+    );
+    let white = Color::hex(0xffffff);
+    let mut renderer = Renderer::offscreen_with(800.0, 600.0, 1.0, white, &fonts).unwrap();
+    // 字距、行内代码两侧、样式交界处的标点、折行和硬换行。
+    for (markdown, width) in [
+        ("AV **bold** `AV` AV", 600.0),
+        (
+            "AA 带来双重好处——不仅**单块解压时间砍半**，还能并行解压。",
+            600.0,
+        ),
+        ("他说<b>“OK</b>”，**中文**——*English*", 80.0),
+        ("中文  \n——English", 600.0),
+    ] {
+        let laid = lay_in(&mut renderer, markdown, width, &HashMap::new(), (0.0, 0.0));
+        renderer.draw(|frame| {
+            for item in &laid[0].0.items {
                 if let Item::Text {
+                    x,
+                    baseline,
+                    text,
+                    font,
+                    color,
+                    span: Some(span),
+                } = item
+                {
+                    // 下一段从量出的终点开始画：两者不同时文字重叠或留出空隙。
+                    let end = text.draw(frame, *font, (*x, *baseline), *color, frame.bounds());
+                    let measured = x + span.advances.iter().sum::<f32>();
+                    assert!(
+                        (end - measured).abs() < 0.01,
+                        "{markdown}：{text:?} 画到 {end}，量出 {measured}"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn punctuation_follows_the_whole_sentence_across_styles() {
+    // （Markdown，标点所在的整句）：硬换行之后的文字自成一句。
+    for (markdown, sentence) in [
+        ("**中文**——English", "中文——English"),
+        ("中文<b>——</b>English", "中文——English"),
+        ("他说<b>“OK</b>”", "他说“OK”"),
+        ("中文  \n——English", "——English"),
+    ] {
+        let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+        let laid = lay_in(&mut renderer, markdown, 600.0, &HashMap::new(), (0.0, 0.0));
+        renderer.draw(|frame| {
+            for item in &laid[0].0.items {
+                let Item::Text {
                     text,
                     font,
                     span: Some(span),
                     ..
                 } = item
-                {
-                    let (at, _) = plain.char_indices().nth(span.start - start).unwrap();
-                    let range = at..at + text.len();
-                    assert_eq!(text.as_ref(), &plain[range.clone()]);
-                    // 按相同字重和片段范围比较，使字距和连字不影响对标点上下文的检验。
-                    let expected = cx.frame.advances_in(font, plain, range);
-                    for ((c, &width), expected) in
-                        text.chars().zip(span.advances.iter()).zip(expected)
-                    {
-                        if marks.contains(c) {
-                            actual.push(c);
-                            bold += usize::from(font.weight == Font::ui(cx.base).bold().weight);
-                            assert!(
-                                (width - expected).abs() < 0.01,
-                                "{markdown}: {c} {width} != {expected}"
-                            );
-                        }
-                    }
-                }
-            }
-            assert_eq!(actual, marks);
-            assert_eq!(bold, bold_marks);
-        }
-    });
-}
-
-#[test]
-fn paragraph_context_matches_drawn_segments() {
-    let images = HashMap::from([(PathBuf::from("sample.png"), ImageSlot::Loading)]);
-    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
-    with_cx(&mut renderer, &images, (0.0, 0.0), |cx| {
-        for (markdown, width, expected) in [
-            ("**中文**——*E*", 0.0, "中文——E"),
-            (
-                "A\tB `C` ![图](sample.png) $x$",
-                600.0,
-                "A B \u{fffc}C\u{fffc} \u{fffc} \u{fffc}",
-            ),
-        ] {
-            let out = paragraph(cx, markdown, width);
-            let mut shared = None;
-            let mut dash_lines = Vec::new();
-            let mut drawn = String::new();
-            for item in &out.items {
-                let Item::Text {
-                    x,
-                    baseline,
-                    text,
-                    context,
-                    font,
-                    color,
-                    span,
-                    ..
-                } = item
                 else {
                     continue;
                 };
-                let Some(span) = span else {
-                    assert!(context.is_none());
+                if !text.contains(['—', '“', '”']) {
                     continue;
-                };
-                let (paragraph, start) = context.as_ref().expect("行内文字项应保留段落上下文");
-                let range = *start..*start + text.len();
-                assert_eq!(paragraph.as_ref(), expected);
-                assert_eq!(&paragraph[range.clone()], text.as_ref());
-                assert!(Arc::ptr_eq(shared.get_or_insert(paragraph), paragraph));
-                let end = cx.frame.text_in(
-                    *font,
-                    (*x, *baseline),
-                    paragraph,
-                    range,
-                    *color,
-                    cx.frame.bounds(),
-                );
-                let expected_end = x + span.advances.iter().sum::<f32>();
-                assert!(
-                    (end - expected_end).abs() < 0.01,
-                    "{text}: {end} != {expected_end}"
-                );
-                if text.contains('—') {
-                    dash_lines.push(*baseline);
                 }
-                drawn.push_str(text);
+                let at = sentence.find(&**text).unwrap();
+                let expected = frame.advances_in(*font, sentence, at..at + text.len());
+                let same = span.advances.len() == expected.len()
+                    && span
+                        .advances
+                        .iter()
+                        .zip(&expected)
+                        .all(|(a, b)| (a - b).abs() < 0.01);
+                assert!(
+                    same,
+                    "{markdown}：{text:?} {:?} != {expected:?}",
+                    span.advances
+                );
             }
-            assert_eq!(drawn, expected.replace('\u{fffc}', ""));
-            if width == 0.0 {
-                assert_eq!(dash_lines.len(), 2);
-                assert!(dash_lines[0] < dash_lines[1]);
-            }
-        }
-    });
+        });
+    }
 }
 
 #[test]

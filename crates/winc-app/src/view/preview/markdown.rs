@@ -5,8 +5,6 @@
 //! 时进行，结果按顶层块缓存（[`Laid`]）：文字改了只重排变了的块，宽度、字号、配色或图片大小
 //! 变了才整份重排。换行时不在「，。」这类标点前面、「（“」这类标点后面断。
 
-use std::sync::Arc;
-
 use cpui_render::{Color, Font, Frame, Rect, Stroke};
 use winc_i18n::t;
 
@@ -62,30 +60,6 @@ fn note_images(
     }
 }
 
-/// 使用排版时的段落上下文绘制文字，使标点选字与字符宽度一致。
-fn draw_text(
-    frame: &mut Frame<'_>,
-    font: Font,
-    at: (f32, f32),
-    text: &str,
-    context: Option<&(Arc<str>, usize)>,
-    color: Color,
-    clip: Rect,
-) {
-    if let Some((paragraph, start)) = context {
-        frame.text_in(
-            font,
-            at,
-            paragraph,
-            *start..*start + text.len(),
-            color,
-            clip,
-        );
-    } else {
-        frame.text(font, at, text, color, clip);
-    }
-}
-
 /// 以 `(left, top)` 为块的左上角绘制 `items` 中的底色和文字，裁剪到 `clip`。
 fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), clip: Rect) {
     let at = |r: &Rect| Rect::new(left + r.x, top + r.y, r.w, r.h);
@@ -103,20 +77,11 @@ fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), cl
                 x,
                 baseline,
                 text,
-                context,
                 font,
                 color,
                 ..
             } => {
-                draw_text(
-                    frame,
-                    *font,
-                    (left + x, top + baseline),
-                    text,
-                    context.as_ref(),
-                    *color,
-                    clip,
-                );
+                text.draw(frame, *font, (left + x, top + baseline), *color, clip);
             }
             _ => {}
         }
@@ -482,7 +447,6 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         x,
                         baseline,
                         text,
-                        context,
                         font,
                         color,
                         span,
@@ -547,19 +511,12 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                 }
                             }
                         }
-                        draw_text(
-                            frame,
-                            *font,
-                            (left + x, top + baseline),
-                            text,
-                            context.as_ref(),
-                            if fading.contains(&k) {
-                                color.alpha(color.a * fade)
-                            } else {
-                                *color
-                            },
-                            area,
-                        );
+                        let color = if fading.contains(&k) {
+                            color.alpha(color.a * fade)
+                        } else {
+                            *color
+                        };
+                        text.draw(frame, *font, (left + x, top + baseline), color, area);
                     }
                     // 与页面同色的填充属于页面（连线文字的底色、收起的图下沿），背景图同样透出。
                     Item::Fill {

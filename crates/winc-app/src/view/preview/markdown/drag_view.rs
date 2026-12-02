@@ -282,20 +282,11 @@ fn draw_card_items(
                 x,
                 baseline,
                 text,
-                context,
                 font,
                 color,
                 ..
             } => {
-                super::draw_text(
-                    frame,
-                    *font,
-                    (left + x, top + baseline),
-                    text,
-                    context.as_ref(),
-                    *color,
-                    clip,
-                );
+                text.draw(frame, *font, (left + x, top + baseline), *color, clip);
             }
             Item::Fill {
                 rect,

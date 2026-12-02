@@ -53,7 +53,6 @@ impl Cx<'_, '_> {
                     x: x + pad + gutter - m.cell - w,
                     baseline,
                     text: number.into(),
-                    context: None,
                     font: Font::mono(size),
                     // 行号只作定位参考：不透明度取次要色的 60%（取自调参：浅色、深色主题下都能
                     // 看清，又明显淡于代码）。
@@ -164,7 +163,6 @@ impl Cx<'_, '_> {
                     x: run.3,
                     baseline: baseline(top),
                     text: std::mem::take(&mut run.0).into(),
-                    context: None,
                     font: Font::mono(size),
                     color: run.4.unwrap_or(text_color),
                     span: Some(Span {
@@ -212,7 +210,6 @@ impl Cx<'_, '_> {
                 x: 0.0,
                 baseline: baseline(0.0),
                 text: "".into(),
-                context: None,
                 font: Font::mono(size),
                 color: text_color,
                 span: Some(Span {

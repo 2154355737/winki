@@ -45,11 +45,13 @@ mod inline;
 mod math;
 mod memo;
 mod raw;
+mod slice;
 mod table;
 mod words;
 
 pub use memo::Memo;
 pub use memo::{key as memo_key, shift};
+pub use slice::TextSlice;
 
 /// 一个排好版的顶层块：要画的项，坐标相对块的左上角。
 #[derive(Default)]
@@ -398,10 +400,8 @@ pub enum Item {
         x: f32,
         /// 基线相对顶层块左上角的纵坐标。
         baseline: f32,
-        /// 文字内容。
-        text: Arc<str>,
-        /// 标点选字所用的段落及文字起点（UTF-8 字节偏移），独立文字项为 `None`。
-        context: Option<(Arc<str>, usize)>,
+        /// 文字内容：段落中的文字共享整段，绘制时用 [`TextSlice::draw`]。
+        text: TextSlice,
         /// 字体：种类、字号（逻辑像素）与粗体、斜体。
         font: Font,
         /// 颜色。
@@ -1134,7 +1134,6 @@ impl Cx<'_, '_> {
             x: content_x - size * 0.4 - w,
             baseline,
             text: marker.into(),
-            context: None,
             font: Font::new(self.prose, size),
             color,
             span: None,

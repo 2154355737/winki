@@ -13,7 +13,7 @@ use winc_preview::markdown::{Align, IMAGE_MARK, Inline, Length, Style};
 
 use super::math::MathBox;
 use super::words;
-use super::{Cx, Flow, Item, Para, Span};
+use super::{Cx, Flow, Item, Para, Span, TextSlice};
 use crate::ImageSlot;
 
 /// 行内文字拆出的一个单位（一个字、图片、行内代码两边的留白）。
@@ -41,7 +41,7 @@ fn sequence_start(atoms: &[Atom], c: char, run: usize) -> Option<usize> {
 
 struct Atom {
     kind: AtomKind,
-    /// 在段落上下文中的字节偏移，与原文位置无关。
+    /// 在整段文字（`atoms` 返回的第三项）中的位置（字节偏移）。
     paragraph_at: usize,
     /// 宽度（逻辑像素）。
     width: f32,
@@ -332,18 +332,18 @@ impl Cx<'_, '_> {
                 });
             }
         }
-        // 借用块文字的缓冲区构造上下文，段落内各项共享一份独立的文字。
-        let start = self.text.len();
+        // 整段文字：量宽和绘制都按它选用标点的字体。图片、公式、行内代码的留白记为对象替换符，
+        // 硬换行记为换行符，标点不跨过它们与另一边的文字配对。
+        let mut paragraph = String::with_capacity(atoms.len());
         for atom in &mut atoms {
-            atom.paragraph_at = self.text.len() - start;
-            self.text.push(match atom.kind {
+            atom.paragraph_at = paragraph.len();
+            paragraph.push(match atom.kind {
                 AtomKind::Char(c) => c,
                 AtomKind::Newline => '\n',
                 _ => '\u{fffc}',
             });
         }
-        let paragraph: Arc<str> = self.text[start..].into();
-        self.text.truncate(start);
+        let paragraph: Arc<str> = paragraph.into();
         self.measure_runs(&mut atoms, &runs, &paragraph);
         mark_word_breaks(&mut atoms);
         // 图片后面可以换行。
@@ -358,10 +358,12 @@ impl Cx<'_, '_> {
         (atoms, runs, paragraph)
     }
 
-    /// 按绘制方式测量每段连续同样式文字，非字符原子隔开各段。
+    /// 按绘制的方式量出每个字的宽度：连着的同一样式的字作为一段，按整段文字 `paragraph`
+    /// 选用标点的字体（见 [`cpui_render::Frame::advances_in`]）。
     ///
-    /// 整段绘制时有字距、连字和随上下文选择的字体，逐字量出的宽度与之不同，后面的文字会错位。
-    /// 仅在段内含有 [`needs_shaping`] 判定的字符时标记整形字形簇，禁止在簇内断行。
+    /// 一段文字整体绘制时有字距、连字，标点的字体随前后的文字而定，逐字量出的宽度与之不同，
+    /// 后面的文字错位。段中有需要整形的字符（见 [`needs_shaping`]）时还标出字形簇
+    /// （见 [`cpui_render::TextCluster`]），簇内的字之间不断行。
     fn measure_runs(&mut self, atoms: &mut [Atom], runs: &[RunStyle], paragraph: &str) {
         let mut i = 0;
         while i < atoms.len() {
@@ -383,7 +385,8 @@ impl Cx<'_, '_> {
             let len = segment.len();
             let font = runs[run].font;
             let widths = self.frame.advances_in(font, paragraph, range.clone());
-            // 即使回退为逐字绘制，表情序列的宽度仍归到首字符。
+            // emoji 序列（见 `push_char`）的宽度记在第一个字上：渲染层不按序列绘制时（字体中
+            // 没有该序列）逐字给出宽度。
             let mut first = 0;
             for (k, width) in widths.into_iter().enumerate() {
                 if segment[k].joined {
@@ -420,7 +423,7 @@ impl Cx<'_, '_> {
             AtomKind::Char(p) => Some(p),
             _ => None,
         });
-        // 表情序列内部禁止断行，宽度由整段测量时分配。
+        // 与前面的字符组成 emoji 序列：中间不换行，宽度记在第一个字符上（见 `measure_runs`）。
         if prev.is_some_and(|p| winc_emoji::may_join(p, c))
             && let Some(start) = sequence_start(atoms, c, run)
         {
@@ -563,7 +566,6 @@ impl Cx<'_, '_> {
                     x: pen,
                     baseline,
                     text: "".into(),
-                    context: None,
                     font: Font::new(self.prose, para.size),
                     color: para.color,
                     span: Some(Span {
@@ -766,7 +768,7 @@ impl Cx<'_, '_> {
     }
 }
 
-/// 一行里攒着的一段同样式的文字：文字、每个字的宽度、在块文字里的起点、横坐标。
+/// 一行里攒着的一段同样式的文字：在整段文字中的范围、每个字的宽度、在块文字里的起点、横坐标。
 #[derive(Default)]
 struct Pending {
     range: Range<usize>,
@@ -789,15 +791,13 @@ fn flush_text(
     paragraph: &Arc<str>,
 ) {
     let pending = std::mem::take(text);
-    let text = &paragraph[pending.range.clone()];
-    if text.trim_end().is_empty() && pending.source.is_none() {
+    if paragraph[pending.range.clone()].trim_end().is_empty() && pending.source.is_none() {
         return;
     }
     out.push(Item::Text {
         x: pending.x,
         baseline,
-        text: text.into(),
-        context: Some((Arc::clone(paragraph), pending.range.start)),
+        text: TextSlice::new(Arc::clone(paragraph), pending.range),
         font: st.font,
         color: st.color,
         span: Some(Span {
