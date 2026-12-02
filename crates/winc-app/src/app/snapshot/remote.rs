@@ -172,7 +172,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
         app.overlays.picker.input.text(),
         format!("{}/", link.display())
     );
-    assert_eq!(titles(&app), ["打开此目录", "..", "src"]);
+    assert_eq!(titles(&app), ["打开此目录", "..", "src", "打开本机目录…"]);
     typed(&mut app, "sr");
     assert_eq!(titles(&app), ["src"]);
     typed(&mut app, "x");
@@ -189,7 +189,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
         app.overlays.picker.input.text(),
         format!("{}/src/", link.display())
     );
-    assert_eq!(titles(&app), ["打开此目录", ".."]);
+    assert_eq!(titles(&app), ["打开此目录", "..", "打开本机目录…"]);
     app.edit_field(|field| {
         field.select_all();
         field.delete(crate::field::Unit::Char, false)
@@ -199,7 +199,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
         app.overlays.picker.input.text(),
         format!("{}/", link.display())
     );
-    assert_eq!(titles(&app), ["打开此目录", "..", "src"]);
+    assert_eq!(titles(&app), ["打开此目录", "..", "src", "打开本机目录…"]);
     if repository {
         typed(&mut app, ".");
         assert_eq!(titles(&app), [".git"]);
