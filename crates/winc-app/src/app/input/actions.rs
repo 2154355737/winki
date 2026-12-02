@@ -137,7 +137,7 @@ impl App {
             NewWindow => self.new_window(None),
             ReloadFromDisk => self.reload_from_disk(),
             OpenFile => self.pick(Pick::Open),
-            OpenFolder => self.pick(Pick::OpenFolder),
+            OpenFolder => self.choose_folder_to_open(),
             AddFolder => self.ask_add_folder(),
             SaveProjectAs => self.ask_save_project(),
             OpenProject => self.pick(Pick::OpenProject),

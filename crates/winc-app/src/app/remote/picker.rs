@@ -163,6 +163,8 @@ enum RowAction {
     Project(String),
     /// 回到上级目录。
     Up,
+    /// 改用系统面板选本机的目录打开。
+    Local,
 }
 
 /// 后台读好的目录：主机（本机为 `None`）、路径，以及其中可以选择的项或失败的原因。
@@ -292,10 +294,28 @@ impl App {
         self.show_remote_picker(Stage::Hosts, Purpose::Open);
     }
 
-    /// 打开面板的目录阶段：浏览 `target` 上的目录，从主目录 `home` 开始。
+    /// 打开面板的目录阶段（连接主机之后）：浏览 `target` 上的目录；`home` 是主目录。
+    ///
+    /// 从本次运行中最后浏览的目录开始，没有时从最近列表中这台主机上最近打开的目录开始，都
+    /// 没有时从主目录开始（见 [`App::browse_host`]）。
     pub(in crate::app) fn open_remote_browser(&mut self, target: Target, home: String) {
-        let dir = home.clone();
-        self.browse_remote_folder(target, home, dir);
+        let recent = self.state.recent.iter().find_map(|folder| {
+            let at = winc_backend::locate(folder).filter(|at| at.target == target)?;
+            let path = String::from_utf8_lossy(&at.path).into_owned();
+            // 最近列表中也有项目文件：从它所在的目录开始。
+            Some(match opens_on_host(folder) {
+                true => parent(&path),
+                false => path,
+            })
+        });
+        let dir = recent.unwrap_or_else(|| home.clone());
+        self.browse_host(target, home, dir, Purpose::Open);
+    }
+
+    /// 打开着主机 `target` 上的目录时选别的目录打开：从 `dir`（通常是打开着的目录的上级）开始
+    /// 浏览，本次运行中浏览过这台主机时从最后浏览的目录开始。
+    pub(in crate::app) fn browse_remote_to_open(&mut self, target: Target, dir: String) {
+        self.browse_host(target, String::new(), dir, Purpose::Open);
     }
 
     /// 打开面板的目录阶段：浏览 `target` 上的目录，从 `dir` 开始；`home` 是主目录。
@@ -309,10 +329,24 @@ impl App {
         self.show_remote_picker(Stage::Browse { target, home, dir }, Purpose::Open);
     }
 
-    /// 从主机 `target` 上的目录 `dir` 开始浏览，选中的目录加入项目。
+    /// 从主机 `target` 上的目录 `dir` 开始浏览，选中的目录加入项目；本次运行中浏览过这台主机
+    /// 时从最后浏览的目录开始。
     pub(in crate::app) fn browse_remote_to_add(&mut self, target: Target, dir: String) {
-        let (target, home) = (Some(target), String::new());
-        self.show_remote_picker(Stage::Browse { target, home, dir }, Purpose::Add);
+        self.browse_host(target, String::new(), dir, Purpose::Add);
+    }
+
+    /// 浏览主机 `target` 上的目录：本次运行中浏览过这台主机时从最后浏览的目录开始，否则从
+    /// `dir` 开始。`home` 是主目录，未知（为空）时用浏览时记下的。
+    fn browse_host(&mut self, target: Target, home: String, dir: String, purpose: Purpose) {
+        let (home, dir) = match self.remote.visited.get(&target) {
+            Some((known, last)) => (
+                if home.is_empty() { known.clone() } else { home },
+                last.clone(),
+            ),
+            None => (home, dir),
+        };
+        let target = Some(target);
+        self.show_remote_picker(Stage::Browse { target, home, dir }, purpose);
     }
 
     /// 在面板中选本机的目录，选定后交给面板种类 `kind` 原来的流程（`App::on_picked`），代替
@@ -402,6 +436,9 @@ impl App {
                     query
                 };
                 let (target, home, dir) = (target.clone(), home.clone(), dir.clone());
+                if let Some(target) = &target {
+                    self.remember_visited(target, &home, &dir);
+                }
                 self.fetch_remote_listing(target.as_ref(), &dir);
                 self.folder_rows(target.as_ref(), (&home, &dir), filter, &purpose)
             }
@@ -528,12 +565,21 @@ impl App {
         rows
     }
 
+    /// 记下在主机 `target` 上浏览到了目录 `dir`；主目录 `home` 为空时保留已知的。
+    fn remember_visited(&mut self, target: &Target, home: &str, dir: &str) {
+        let place = self.remote.visited.entry(target.clone()).or_default();
+        if !home.is_empty() {
+            place.0 = home.to_owned();
+        }
+        place.1 = dir.to_owned();
+    }
+
     /// 目录阶段的各行：没有输入时是「打开此目录」、上级目录、各个子目录和项目文件，有输入时是
     /// 匹配的子目录和项目文件。目录尚未读好或读取失败时只有前两行，原因见
     /// [`App::remote_picker_message`]。
     ///
     /// 第一行按 `purpose` 写作「打开此目录」「添加此目录」或「选择此目录」；只有打开远端目录时
-    /// 列出项目文件，其余选的都是目录。
+    /// 列出项目文件，其余选的都是目录。打开远端目录且没有输入时，最后一行是「打开本机目录…」。
     fn folder_rows(
         &self,
         target: Option<&Target>,
@@ -581,30 +627,27 @@ impl App {
         let key = (target.cloned(), dir.to_owned());
         let listing =
             (self.overlays.picker.remote.as_ref()).and_then(|list| list.listings.get(&key));
-        let Some(Listing::Ready(entries)) = listing else {
-            return rows;
-        };
-        let folders = matching(&entries.folders, typed).into_iter();
-        let enter = |name: &str| {
-            row(
-                name,
-                RowIcon::Folder,
-                Some(enter_hint),
-                RowAction::Enter(name.into()),
-            )
-        };
-        rows.extend(folders.map(enter));
-        if matches!(purpose, Purpose::Open) {
-            let projects = matching(&entries.projects, typed).into_iter();
-            let open = |name: &str| {
-                row(
-                    name,
-                    RowIcon::Project,
-                    Some(here_hint),
-                    RowAction::Project(name.into()),
-                )
+        let opening = matches!(purpose, Purpose::Open);
+        if let Some(Listing::Ready(entries)) = listing {
+            let folders = matching(&entries.folders, typed).into_iter();
+            let enter = |name: &str| {
+                let action = RowAction::Enter(name.into());
+                row(name, RowIcon::Folder, Some(enter_hint), action)
             };
-            rows.extend(projects.map(open));
+            rows.extend(folders.map(enter));
+            if opening {
+                let projects = matching(&entries.projects, typed).into_iter();
+                let open = |name: &str| {
+                    let action = RowAction::Project(name.into());
+                    row(name, RowIcon::Project, Some(here_hint), action)
+                };
+                rows.extend(projects.map(open));
+            }
+        }
+        // 打开远端目录时最后一行改从本机选：远端的窗口同样可以打开本机的目录。
+        if opening && target.is_some() && typed.is_empty() {
+            let title = t!("workspace-picker-remote-local");
+            rows.push(row(title, RowIcon::Folder, None, RowAction::Local));
         }
         rows
     }
@@ -694,6 +737,10 @@ impl App {
                 self.choose_folder(target, child(&dir, &name), purpose);
             }
             (RowAction::Up, Some((_, dir))) => self.remote_picker_go(parent(&dir)),
+            (RowAction::Local, _) => {
+                self.close_picker();
+                self.pick(Pick::OpenFolder);
+            }
             (
                 RowAction::Here | RowAction::Enter(_) | RowAction::Project(_) | RowAction::Up,
                 None,
