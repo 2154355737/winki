@@ -39,6 +39,7 @@ mod history;
 mod line_counts;
 pub use line_counts::LineCounts;
 mod locate;
+mod msys;
 pub use locate::runs_here;
 mod trust;
 mod worktree;
@@ -668,6 +669,8 @@ impl std::fmt::Display for Unavailable {
 pub struct Git {
     /// `git` 可执行文件的路径。
     program: PathBuf,
+    /// `git` 是否依赖 MSYS2 运行时：依赖时要关掉运行时对参数的展开。
+    msys: bool,
     /// 本机是否有可用的 `git`；为否时只有发行版中的仓库可用（发行版内的 `git`）。
     local: bool,
     /// 用户 shell 的环境：`git` 命令都在这个环境里运行。
@@ -1252,6 +1255,10 @@ impl Git {
         let mut command = match crate::wsl::locate_here(root) {
             None => {
                 let mut command = self.shell.command(&self.program);
+                // 只对本机依赖 MSYS2 运行时的 `git` 关掉参数展开，原因见 `msys` 模块。
+                if self.msys {
+                    msys::set_options(&mut command);
+                }
                 command.arg("-C").arg(root);
                 command
             }
