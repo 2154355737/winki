@@ -639,7 +639,7 @@ impl App {
             | UserEvent::UpdateTick
             | UserEvent::UpdateState(_)
             | UserEvent::SystemThemeChanged(_)
-            | UserEvent::ThemesLoaded(_) => {}
+            | UserEvent::ThemesLoaded(..) => {}
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {
                 self.open_folder_in(&path, new_window, never_ask);
@@ -711,6 +711,7 @@ impl App {
                 }
             }
             UserEvent::Delete(paths, permanent) => self.delete_entries(&paths, permanent),
+            UserEvent::DeleteTheme(path) => self.delete_theme(&path),
             UserEvent::Formatted => self.poll_formatting(),
             UserEvent::HttpDone => self.poll_http(),
             UserEvent::ToolChoice(answer) => self.answer_tool_choice(*answer),

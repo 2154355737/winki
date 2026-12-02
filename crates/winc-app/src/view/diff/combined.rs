@@ -373,10 +373,13 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         hits.push((rect, hit));
     }
 
-    let (added, removed) = sections
-        .iter()
-        .filter_map(Section::stats)
-        .fold((0, 0), |(a, r), (x, y)| (a + x, r + y));
+    // 提交的增删行数取自 Git 列出文件时的统计，读到文件列表即为最终的数字；未提交的更改按各段的
+    // 比较结果累加，包括编辑器中尚未保存的内容。
+    let (added, removed) = match commit {
+        Some(commit) => commit.lines,
+        None => (sections.iter().filter_map(Section::stats))
+            .fold((0, 0), |(a, r), (x, y)| (a + x, r + y)),
+    };
     // 标签上已经写着「未提交的更改」或提交，这里只写文件数和增删行数（为 0 的不写），与段头的
     // 箭头左对齐。
     let files = match commit {
