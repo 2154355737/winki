@@ -159,7 +159,7 @@ impl App {
         }
     }
 
-    /// 是否正在列出命令，即输入框以 `>` 开头且处于文本快速打开模式。
+    /// 是否正在列出命令：快速打开的输入框以 `>` 开头（见 [`App::picker_in_text_mode`]）。
     pub(crate) fn picker_lists_commands(&self) -> bool {
         self.picker_in_text_mode() && self.overlays.picker.input.text().starts_with('>')
     }

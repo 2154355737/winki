@@ -341,7 +341,8 @@ impl App {
         }
         if self.bars.goto_input.is_some() && self.focus != Focus::Prompt {
             self.bars.goto_input = None;
-            self.restore_goto_origin();
+            // 焦点移到了别处（例如点了编辑区）：停在预览的位置，不再滚回去。
+            self.end_goto_preview(true);
         }
         self.drop_moved_chord();
         // 切换到不能替换的标签时收起替换。

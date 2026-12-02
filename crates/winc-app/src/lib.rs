@@ -59,8 +59,6 @@ static ALLOC: large_alloc::LargeAlloc = large_alloc::LargeAlloc;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use winc_core::Lines;
-
 use winc_config::{Config, Session, State};
 use winc_editor::Editor;
 use winit::event_loop::EventLoop;
@@ -402,7 +400,7 @@ pub(crate) struct Opened {
 
 /// 按命令行参数打开目录和文件。
 ///
-/// 只给出文件时不打开其所在的目录；`文件:行` 等形式的目标会跳到对应位置并选中目标范围。
+/// 只给出文件时不打开其所在的目录；带位置的目标（`文件:行` 等）选中该处。
 /// 不存在的文件打开为新文件，保存时才写入磁盘（见 [`Editor::open_tab_or_new`]）。
 /// 大文件只开标签不读取，留给窗口在后台读取（见 [`App::load_at_launch`]）。临时打开（`--wait`、
 /// `-`）时不接受目录。远端的目标（`ssh://`）跳过：连接之后才能打开，见 [`cli::remote_open`]。
@@ -453,16 +451,11 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
             continue;
         }
         editor.load(index);
-        if let Some(target_pos) = target.pos {
+        if let Some(pos) = target.pos {
+            // 光标停在起点，范围比窗口高时显示起点（同 `App::go_to_target`）。
             let doc = &mut editor.documents[index];
-            let text = doc.text();
-            let (start, end) = target_pos.resolve(
-                text.line_count(),
-                text.end_pos(),
-                |l, c| text.line_col_to_pos(l, c),
-                |l| text.line_len(l),
-            );
-            doc.selection = winc_core::Selection::new(start, end);
+            let (start, end) = pos.resolve(doc.text());
+            doc.selection = winc_core::Selection::new(end, start);
         }
         first_file.get_or_insert(index);
     }

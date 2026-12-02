@@ -1,404 +1,155 @@
 use super::*;
 
-#[test]
-fn parses_goto_inputs_for_lines_columns_ranges_negative_and_offsets() {
-    assert_eq!(parse_goto_input("42"), Some(TargetPos::line(42)));
-    assert_eq!(parse_goto_input(":42"), Some(TargetPos::line(42)));
-    assert_eq!(parse_goto_input(":42:7"), Some(TargetPos::line_col(42, 7)));
-    assert_eq!(parse_goto_input("42, 7"), Some(TargetPos::line_col(42, 7)));
-    assert_eq!(parse_goto_input(":-10"), Some(TargetPos::line(-10)));
-    assert_eq!(parse_goto_input("-10:3"), Some(TargetPos::line_col(-10, 3)));
-    assert_eq!(parse_goto_input("::0"), Some(TargetPos::Offset(0)));
-    assert_eq!(parse_goto_input("::500"), Some(TargetPos::Offset(500)));
-    assert_eq!(parse_goto_input("::-100"), Some(TargetPos::Offset(-100)));
-    assert_eq!(
-        parse_goto_input(":10-20"),
-        Some(TargetPos::LineCol {
-            line: 10,
-            col: None,
-            end_line: Some(20),
-            end_col: None,
-        })
-    );
-    assert_eq!(
-        parse_goto_input("10:5-12:8"),
-        Some(TargetPos::LineCol {
-            line: 10,
-            col: Some(5),
-            end_line: Some(12),
-            end_col: Some(8),
-        })
-    );
-    assert_eq!(parse_goto_input(""), None);
-    assert_eq!(parse_goto_input(":"), None);
-    assert_eq!(parse_goto_input("::"), None);
-    assert_eq!(parse_goto_input(":0"), None);
-    assert_eq!(parse_goto_input(":abc"), None);
-
-    // 正在输入中的未完成范围/列后缀依然可以解析出前段位置。
-    assert_eq!(parse_goto_input(":10-"), Some(TargetPos::line(10)));
-    assert_eq!(parse_goto_input(":10:5-"), Some(TargetPos::line_col(10, 5)));
-    assert_eq!(
-        parse_goto_input(":10:5-12:"),
-        Some(TargetPos::LineCol {
-            line: 10,
-            col: Some(5),
-            end_line: Some(12),
-            end_col: None,
-        })
-    );
-    assert_eq!(parse_goto_input(":10:"), Some(TargetPos::line(10)));
-    assert_eq!(parse_goto_input(":10,"), Some(TargetPos::line(10)));
-    assert_eq!(parse_goto_input(":-10:"), Some(TargetPos::line(-10)));
-    assert_eq!(parse_goto_input(":L10-"), Some(TargetPos::line(10)));
-    assert_eq!(parse_goto_input(":L10-L"), Some(TargetPos::line(10)));
+const fn range(line: i64, col: Option<usize>, end: (usize, Option<usize>)) -> TargetPos {
+    TargetPos {
+        line,
+        col,
+        end: Some(end),
+    }
 }
 
 #[test]
-fn split_quick_open_handles_incomplete_typing_and_quotes() {
-    assert_eq!(split_quick_open("main.rs:"), ("main.rs", None));
-    assert_eq!(split_quick_open("main.rs:-"), ("main.rs", None));
-    assert_eq!(
-        split_quick_open("main.rs:10-"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:10:5-"),
-        ("main.rs", Some(TargetPos::line_col(10, 5)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:10:5-12:"),
+fn positions_typed_into_go_to_line_are_parsed() {
+    let cases: &[(&str, Option<TargetPos>)] = &[
+        ("42", Some(TargetPos::line(42))),
+        (":42", Some(TargetPos::line(42))),
+        ("42:7", Some(TargetPos::point(42, Some(7)))),
+        ("42, 7", Some(TargetPos::point(42, Some(7)))),
+        ("-1", Some(TargetPos::line(-1))),
+        ("-10:3", Some(TargetPos::point(-10, Some(3)))),
+        ("10-20", Some(range(10, None, (20, None)))),
+        ("10:5-12", Some(range(10, Some(5), (10, Some(12))))),
+        ("10:5-12:8", Some(range(10, Some(5), (12, Some(8))))),
+        // 输入到一半的分隔符按已写完的部分解析。
+        ("10:", Some(TargetPos::line(10))),
+        ("10-", Some(TargetPos::line(10))),
+        ("10:5-12:", Some(range(10, Some(5), (10, Some(12))))),
+        ("", None),
+        (":", None),
+        ("-", None),
+        ("0", None),
+        ("abc", None),
+        ("1234567890", None),
+    ];
+    for &(input, expected) in cases {
+        assert_eq!(parse_position(input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn positions_after_a_path_are_split_off() {
+    let cases: &[(&str, &str, Option<TargetPos>)] = &[
+        ("src/a.rs:42", "src/a.rs", Some(TargetPos::line(42))),
         (
-            "main.rs",
-            Some(TargetPos::LineCol {
-                line: 10,
-                col: Some(5),
-                end_line: Some(12),
-                end_col: None,
-            })
-        )
-    );
-    assert_eq!(
-        split_quick_open("main.rs:10,"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(split_quick_open("main.rs#"), ("main.rs", None));
-    assert_eq!(split_quick_open("main.rs#L"), ("main.rs", None));
-    assert_eq!(
-        split_quick_open("main.rs#L10-"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs#L10-L"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs(10"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs(10,"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs[10:"),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(split_quick_open("main.rs:line "), ("main.rs", None));
-    assert_eq!(
-        split_quick_open("main.rs:line 10, col "),
-        ("main.rs", Some(TargetPos::line(10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:-10"),
-        ("main.rs", Some(TargetPos::line(-10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:-10:3"),
-        ("main.rs", Some(TargetPos::line_col(-10, 3)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:-10,3"),
-        ("main.rs", Some(TargetPos::line_col(-10, 3)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:-10:"),
-        ("main.rs", Some(TargetPos::line(-10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:-10,"),
-        ("main.rs", Some(TargetPos::line(-10)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs:-10:3:"),
-        ("main.rs", Some(TargetPos::line_col(-10, 3)))
-    );
-    assert_eq!(
-        split_quick_open(r"C:\proj\main.rs:-10:3"),
-        (r"C:\proj\main.rs", Some(TargetPos::line_col(-10, 3)))
-    );
-    assert_eq!(
-        split_quick_open("main.rs::500"),
-        ("main.rs", Some(TargetPos::Offset(500)))
-    );
-    assert_eq!(
-        split_quick_open("\"src/main.rs\":10-"),
-        ("src/main.rs", Some(TargetPos::line(10)))
-    );
-    // 常规文件名或非跳转符号不被破坏。
-    assert_eq!(split_quick_open("a:b"), ("a:b", None));
-    assert_eq!(split_quick_open("foo(bar"), ("foo(bar", None));
-    assert_eq!(split_quick_open("[id].tsx"), ("[id].tsx", None));
-    assert_eq!(
-        split_quick_open(r"C:\proj\main.rs"),
-        (r"C:\proj\main.rs", None)
-    );
-}
-
-#[test]
-fn resolves_positions_ranges_negative_lines_and_offsets() {
-    // 4 行，每行 4 个字符 + 换行（简化为固定每行 5 个字符：0, 5, 10, 15）。
-    let line_col_to_pos = |l: usize, c: usize| l * 5 + c.min(4);
-    let line_len = |_: usize| 4;
-    assert_eq!(
-        TargetPos::line(-1).resolve(4, 20, line_col_to_pos, line_len),
-        (15, 15)
-    );
-    assert_eq!(
-        TargetPos::line(-2).resolve(4, 20, line_col_to_pos, line_len),
-        (10, 10)
-    );
-    assert_eq!(
-        TargetPos::LineCol {
-            line: 2,
-            col: None,
-            end_line: Some(3),
-            end_col: None,
-        }
-        .resolve(4, 20, line_col_to_pos, line_len),
-        (5, 14)
-    );
-    assert_eq!(
-        TargetPos::Offset(7).resolve(4, 20, line_col_to_pos, line_len),
-        (7, 7)
-    );
-    assert_eq!(
-        TargetPos::Offset(-3).resolve(4, 20, line_col_to_pos, line_len),
-        (17, 17)
-    );
-}
-
-#[test]
-fn parses_fragment_targets_without_confusing_markdown_headings() {
-    assert_eq!(parse_fragment_target("#L10"), Some(TargetPos::line(10)));
-    assert_eq!(
-        parse_fragment_target("#L10-L20"),
-        Some(TargetPos::LineCol {
-            line: 10,
-            col: None,
-            end_line: Some(20),
-            end_col: None,
-        })
-    );
-    assert_eq!(
-        parse_fragment_target("#L10C5"),
-        Some(TargetPos::line_col(10, 5))
-    );
-    assert_eq!(
-        parse_fragment_target("#L10C5-L20C10"),
-        Some(TargetPos::LineCol {
-            line: 10,
-            col: Some(5),
-            end_line: Some(20),
-            end_col: Some(10),
-        })
-    );
-    assert_eq!(
-        parse_fragment_target("#10:5"),
-        Some(TargetPos::line_col(10, 5))
-    );
-    assert_eq!(parse_fragment_target("#overview"), None);
-    assert_eq!(parse_fragment_target("#section-1"), None);
-    assert_eq!(parse_fragment_target("#line-numbers"), None);
-}
-
-#[test]
-fn splits_filter_ranges_across_common_formats() {
-    assert_eq!(split_filter_range("main.rs"), ("main.rs", None));
-    assert_eq!(
-        split_filter_range("main.rs:42"),
-        ("main.rs", Some(TargetPos::line(42)))
-    );
-    assert_eq!(
-        split_filter_range("main.rs:42:"),
-        ("main.rs", Some(TargetPos::line(42)))
-    );
-    assert_eq!(
-        split_filter_range("main.rs:42:7:"),
-        ("main.rs", Some(TargetPos::line_col(42, 7)))
-    );
-    assert_eq!(
-        split_filter_range("main.rs:42,7"),
-        ("main.rs", Some(TargetPos::line_col(42, 7)))
-    );
-    assert_eq!(
-        split_filter_range("main.rs#L10-L20"),
+            "src/a.rs:42:7",
+            "src/a.rs",
+            Some(TargetPos::point(42, Some(7))),
+        ),
         (
-            "main.rs",
-            Some(TargetPos::LineCol {
-                line: 10,
-                col: None,
-                end_line: Some(20),
-                end_col: None,
-            })
-        )
-    );
-    assert_eq!(
-        split_filter_range("src/a.ts(3, 15)"),
-        ("src/a.ts", Some(TargetPos::line_col(3, 15)))
-    );
-    assert_eq!(
-        split_filter_range("src/a.ts[3:15]"),
-        ("src/a.ts", Some(TargetPos::line_col(3, 15)))
-    );
-    assert_eq!(split_filter_range("[id].tsx"), ("[id].tsx", None));
-    assert_eq!(
-        split_filter_range("Foo.cs:line 1260, col 4"),
-        ("Foo.cs", Some(TargetPos::line_col(1260, 4)))
-    );
-    assert_eq!(
-        split_filter_range(r"C:\proj\main.rs:10:5"),
-        (r"C:\proj\main.rs", Some(TargetPos::line_col(10, 5)))
-    );
-    assert_eq!(
-        split_filter_range(r"C:\proj\main.rs"),
-        (r"C:\proj\main.rs", None)
-    );
-    assert_eq!(split_filter_range(":42"), ("", Some(TargetPos::line(42))));
-    assert_eq!(
-        split_filter_range("::128"),
-        ("", Some(TargetPos::Offset(128)))
-    );
-    assert_eq!(split_filter_range("main.rs:"), ("main.rs:", None));
-    assert_eq!(split_filter_range("a:0"), ("a:0", None));
-    assert_eq!(split_filter_range("a:b"), ("a:b", None));
+            "src/a.rs:10-20",
+            "src/a.rs",
+            Some(range(10, None, (20, None))),
+        ),
+        (
+            "a.rs:10:5-12:8",
+            "a.rs",
+            Some(range(10, Some(5), (12, Some(8)))),
+        ),
+        ("a.rs#L10", "a.rs", Some(TargetPos::line(10))),
+        ("a.rs#10", "a.rs", Some(TargetPos::line(10))),
+        ("a.rs#L10-L20", "a.rs", Some(range(10, None, (20, None)))),
+        (
+            "a.rs#L10C5-L20C3",
+            "a.rs",
+            Some(range(10, Some(5), (20, Some(3)))),
+        ),
+        ("a.ts(3,15)", "a.ts", Some(TargetPos::point(3, Some(15)))),
+        ("a.ts (3, 15)", "a.ts", Some(TargetPos::point(3, Some(15)))),
+        ("A.cs:line 42", "A.cs", Some(TargetPos::line(42))),
+        (
+            r"C:\src\a.rs:10:5",
+            r"C:\src\a.rs",
+            Some(TargetPos::point(10, Some(5))),
+        ),
+        // 不是位置的写法保持原样。
+        ("README.md#overview", "README.md", None),
+        ("C:10", "C:10", None),
+        (":10", ":10", None),
+        ("a.rs:", "a.rs:", None),
+        ("a.rs:x", "a.rs:x", None),
+    ];
+    for &(text, path, pos) in cases {
+        let expected = (if pos.is_some() { path } else { text }, pos);
+        assert_eq!(split_position(text), expected, "{text:?}");
+    }
 }
 
 #[test]
-fn scans_terminal_and_editor_locations() {
-    let scan = |s: &str, bare: bool| {
-        let chars: Vec<char> = s.chars().collect();
-        scan_locations(&chars, bare)
-            .into_iter()
-            .map(|l| {
-                let span: String = chars[l.start..l.end].iter().collect();
-                (l.path, l.pos, span)
-            })
-            .collect::<Vec<_>>()
-    };
+fn queries_typed_into_quick_open_keep_the_path_while_the_position_is_unfinished() {
+    let cases: &[(&str, &str, Option<TargetPos>)] = &[
+        ("main.rs", "main.rs", None),
+        ("main.rs:", "main.rs", None),
+        ("main.rs:10-", "main.rs", Some(TargetPos::line(10))),
+        (
+            "main.rs:10:5-12:",
+            "main.rs",
+            Some(range(10, Some(5), (10, Some(12)))),
+        ),
+        ("main.rs#", "main.rs", None),
+        ("main.rs#L", "main.rs", None),
+        ("main.rs#L10-L", "main.rs", Some(TargetPos::line(10))),
+        ("main.rs(10,", "main.rs", Some(TargetPos::line(10))),
+        ("\"src/a b.rs\":3", "src/a b.rs", Some(TargetPos::line(3))),
+        ("'main.rs'", "main.rs", None),
+    ];
+    for &(query, path, pos) in cases {
+        assert_eq!(split_typed(query), (path, pos), "{query:?}");
+    }
+}
 
-    assert_eq!(
-        scan(r"C:\proj\src\main.rs:10:5: error", false),
-        [(
-            r"C:\proj\src\main.rs".into(),
-            Some(TargetPos::line_col(10, 5)),
-            r"C:\proj\src\main.rs:10:5".into(),
-        )]
-    );
-    assert_eq!(
-        scan(r"src\Makefile:3: missing", false),
-        [(
-            r"src\Makefile".into(),
-            Some(TargetPos::line(3)),
-            r"src\Makefile:3".into(),
-        )]
-    );
-    assert_eq!(
-        scan("src/a.ts(3, 15): error TS2322", false),
-        [(
-            "src/a.ts".into(),
-            Some(TargetPos::line_col(3, 15)),
-            "src/a.ts(3, 15)".into(),
-        )]
-    );
-    assert_eq!(
-        scan("src/a.rs:10:5-20", false),
-        [(
-            "src/a.rs".into(),
-            Some(TargetPos::LineCol {
-                line: 10,
-                col: Some(5),
-                end_line: Some(10),
-                end_col: Some(20),
-            }),
-            "src/a.rs:10:5-20".into(),
-        )]
-    );
-    assert_eq!(
-        scan(r#""my dir/foo.py", line 42, col 7"#, false),
-        [(
-            "my dir/foo.py".into(),
-            Some(TargetPos::line_col(42, 7)),
-            r#""my dir/foo.py", line 42, col 7"#.into(),
-        )]
-    );
-    assert_eq!(
-        scan("Foo.cs:line 1260", false),
-        [(
-            "Foo.cs".into(),
-            Some(TargetPos::line(1260)),
-            "Foo.cs:line 1260".into(),
-        )]
-    );
-    assert_eq!(
-        scan("foo.rs[12, 4]", false),
-        [(
-            "foo.rs".into(),
-            Some(TargetPos::line_col(12, 4)),
-            "foo.rs[12, 4]".into(),
-        )]
-    );
-    assert!(scan("https://example.com/a:80", true).is_empty());
-    assert!(scan("finished at 12:30:45", false).is_empty());
-    assert!(scan("localhost:8080", false).is_empty());
+#[test]
+fn targets_resolve_to_ranges_within_the_text() {
+    let text = ropey::Rope::from_str("first\nsecond line\nthird\n");
+    let cases: &[(TargetPos, (usize, usize))] = &[
+        (TargetPos::line(2), (6, 6)),
+        (TargetPos::point(2, Some(3)), (8, 8)),
+        // 超出的行号、列号取到末尾，负数行号从末尾倒数（末尾的空行算一行）。
+        (TargetPos::line(99), (24, 24)),
+        (TargetPos::point(1, Some(99)), (5, 5)),
+        (TargetPos::line(-2), (18, 18)),
+        (range(1, None, (2, None)), (0, 17)),
+        (range(2, Some(1), (2, Some(7))), (6, 12)),
+        (range(3, None, (1, None)), (18, 18)),
+    ];
+    for &(target, expected) in cases {
+        assert_eq!(target.resolve(&text), expected, "{target:?}");
+    }
+}
 
-    // 后段数字无效时回退保留最长有效前缀。
-    assert_eq!(
-        scan("foo.log:12:0 error", false),
-        [(
-            "foo.log".into(),
-            Some(TargetPos::line(12)),
-            "foo.log:12".into(),
-        )]
-    );
-    assert_eq!(
-        scan("foo.log:12:10:20:30 ERROR", false),
-        [(
-            "foo.log".into(),
-            Some(TargetPos::line_col(12, 10)),
-            "foo.log:12:10".into(),
-        )]
-    );
-    assert_eq!(
-        scan("foo.log:12:5-0", false),
-        [(
-            "foo.log".into(),
-            Some(TargetPos::line_col(12, 5)),
-            "foo.log:12:5".into(),
-        )]
-    );
-    assert!(scan("foo.log:0:5", false).is_empty());
-    assert!(scan("foo.rs 339:0", false).is_empty());
+#[test]
+fn suffixes_read_back_as_the_same_target() {
+    let targets = [
+        TargetPos::line(4),
+        TargetPos::point(4, Some(2)),
+        range(4, None, (9, None)),
+        range(4, Some(2), (9, None)),
+        range(4, Some(2), (4, Some(8))),
+    ];
+    for target in targets {
+        let text = format!("a.rs{}", target.suffix());
+        assert_eq!(split_position(&text), ("a.rs", Some(target)), "{text}");
+    }
+}
 
-    // Python traceback 中带引号的无扩展名文件名仍可识别，同时过滤伪文件名与 JSON 键值。
-    assert_eq!(
-        scan(r#"File "script", line 3, in <module>"#, false),
-        [(
-            "script".into(),
-            Some(TargetPos::line(3)),
-            r#""script", line 3"#.into(),
-        )]
-    );
-    assert!(scan(r#"File "<stdin>", line 1"#, false).is_empty());
-    assert!(scan(r#"{"count":10, "port":8080}"#, false).is_empty());
+#[test]
+fn diff_prefixes_are_stripped() {
+    let cases = [
+        ("a/src/x.rs", Some("src/x.rs")),
+        (r"b\src\x.rs", Some(r"src\x.rs")),
+        ("a/", None),
+        ("src/x.rs", None),
+    ];
+    for (path, expected) in cases {
+        assert_eq!(strip_diff_prefix(path), expected, "{path:?}");
+    }
 }

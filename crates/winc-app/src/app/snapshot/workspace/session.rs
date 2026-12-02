@@ -975,27 +975,16 @@ fn a_large_file_from_the_command_line_is_read_after_the_window_opens() {
     assert_eq!(doc.text().line_of(head), 7);
     assert_eq!(head - doc.text().line_start(7), 2);
 
-    // 命令行与单实例打开带范围的目标时保留完整选区。
+    // 带范围的目标：冷启动和交给正在运行的窗口都选中整个范围，光标停在起点。
     let ranged = dir.join("range.txt");
     std::fs::write(&ranged, "abcdef\nghijkl\n").unwrap();
-    let uri = if cfg!(windows) {
-        format!(
-            "winc://file/{}#L1C2-L2C3",
-            ranged.display().to_string().replace('\\', "/")
-        )
-    } else {
-        format!("winc://file{}#L1C2-L2C3", ranged.display())
-    };
-    let parsed = crate::cli::parse([uri.into()]).unwrap();
+    let parsed = crate::cli::parse([format!("{}#L1C2-L2C3", ranged.display()).into()]).unwrap();
     let mut cold = Editor::default();
-    let cold_opened = crate::open_targets(&mut cold, &parsed);
-    assert!(cold_opened.problems.is_empty());
-    let cold_sel = cold.active().unwrap().selection;
-    assert_eq!((cold_sel.anchor, cold_sel.head), (1, 9));
-
+    assert!(crate::open_targets(&mut cold, &parsed).problems.is_empty());
+    let selection = |doc: &winc_editor::Document| (doc.selection.anchor, doc.selection.head);
+    assert_eq!(selection(cold.active().unwrap()), (9, 1));
     app.open_files(&parsed.targets);
-    let hot_sel = app.editor.active().unwrap().selection;
-    assert_eq!((hot_sel.anchor, hot_sel.head), (1, 9));
+    assert_eq!(selection(app.editor.active().unwrap()), (9, 1));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

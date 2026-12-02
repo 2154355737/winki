@@ -74,7 +74,9 @@ impl App {
                     if self.panels.name_input.is_none()
                         && self.bars.prompt_kind == PromptKind::GoTo =>
                 {
-                    self.goto_preview();
+                    let input = self.bars.goto_input.as_ref();
+                    let target = input.and_then(|f| winc_editor::goto::parse_position(f.text()));
+                    self.preview_goto(target);
                 }
                 Focus::Setting => self.settings_live_font(),
                 Focus::LogFilter => self.log_filter_changed(),

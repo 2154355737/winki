@@ -3,9 +3,8 @@
 //! 各元素的几何由 `crate::layout` 计算；本模块按当前状态绘制，并把可点击的按钮记入
 //! `App` 上对应的 `*_hits` 表，点击处理在 `app` 各模块中。
 
-mod modes;
-
 use winc_core::Lines;
+use winc_editor::goto::TargetPos;
 use winc_i18n::t;
 
 use super::*;
@@ -370,30 +369,9 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
                 "workspace-picker-symbols",
                 count = app_mut.overlays.picker.hits.len()
             )
-        } else if app_mut.picker_lists_help() {
-            t!(
-                "workspace-picker-help",
-                count = app_mut.overlays.picker.hits.len()
-            )
-        } else if app_mut.picker_lists_editors() {
-            t!(
-                "workspace-picker-editors",
-                count = app_mut.overlays.picker.hits.len()
-            )
-        } else if app_mut.picker_lists_workspace_symbols() {
-            t!(
-                "workspace-picker-workspace-symbols",
-                count = app_mut.overlays.picker.hits.len()
-            )
-        } else if app_mut.picker_lists_text_search() {
-            t!(
-                "workspace-picker-text-search",
-                count = app_mut.overlays.picker.hits.len()
-            )
-        } else if app_mut.overlays.picker.goto_only {
-            app_mut.editor.active().map_or_else(String::new, |doc| {
-                t!("workspace-goto-total", count = doc.text().line_count())
-            })
+        } else if picker_goes_to_line(app_mut) {
+            let total = app_mut.editor.active().map_or(0, |d| d.text().line_count());
+            t!("workspace-goto-total", count = total)
         } else {
             // 有查询时写成「命中数 / 总数」，否则只显示总数，无法看出筛选后的数量。
             let total = app_mut.overlays.picker.index.quick_open_len();
@@ -488,26 +466,6 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
         draw_symbol_rows(app, frame, &parts);
         return;
     }
-    if app.picker_lists_help() {
-        modes::draw_help_rows(app, frame, &parts);
-        return;
-    }
-    if app.picker_lists_editors() {
-        modes::draw_editor_rows(app, frame, &parts);
-        return;
-    }
-    if app.picker_lists_workspace_symbols() {
-        modes::draw_workspace_symbol_rows(app, frame, &parts);
-        return;
-    }
-    if app.picker_lists_text_search() {
-        modes::draw_text_search_rows(app, frame, &parts);
-        return;
-    }
-    if app.overlays.picker.goto_only {
-        modes::draw_goto_only_row(app, frame, list);
-        return;
-    }
     if app.editor.root().is_none() {
         let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
         let message = t!("workspace-picker-no-folder");
@@ -538,17 +496,24 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
 
     if app.overlays.picker.hits.is_empty() {
         let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
-        let message = if app.overlays.picker.recent_files {
-            match app.overlays.picker.input.text().trim() {
-                "" => t!("workspace-picker-no-recent-files").to_owned(),
-                _ => t!("workspace-picker-no-matching-recent-files").to_owned(),
+        let message = match app.overlays.picker.goto {
+            _ if !picker_goes_to_line(app) => None,
+            Some(goto) => Some(goto_message(goto)),
+            None => Some(t!("workspace-picker-goto-hint").to_owned()),
+        };
+        let message = match message {
+            Some(message) => message,
+            _ if app.overlays.picker.recent_files => {
+                match app.overlays.picker.input.text().trim() {
+                    "" => t!("workspace-picker-no-recent-files").to_owned(),
+                    _ => t!("workspace-picker-no-matching-recent-files").to_owned(),
+                }
             }
-        } else if app.overlays.picker.index.failed() {
-            t!("workspace-picker-unlisted").to_owned()
-        } else if app.overlays.picker.index.quick_open_len() == 0 {
-            t!("workspace-picker-folder-empty").to_owned()
-        } else {
-            t!("workspace-picker-no-matching-files").to_owned()
+            _ if app.overlays.picker.index.failed() => t!("workspace-picker-unlisted").to_owned(),
+            _ if app.overlays.picker.index.quick_open_len() == 0 => {
+                t!("workspace-picker-folder-empty").to_owned()
+            }
+            _ => t!("workspace-picker-no-matching-files").to_owned(),
         };
         ui_text(
             frame,
@@ -1018,13 +983,7 @@ fn draw_symbol_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
         let name_x = row.x + PICKER_TEXT_X + indent;
         let room = (right - name_x - 16.0).max(0.0);
         let name = ellipsize(frame, &symbol.name, app.fonts.ui, room);
-        let marked = if name.len() == symbol.name.len() {
-            app.symbol_matched(&name)
-        } else {
-            Vec::new()
-        };
-        let at = (name_x, row);
-        let x = marked_label(frame, app, app.fonts.ui, at, &name, &marked, p.text, clip);
+        let x = ui_text(frame, app, name_x, row, &name, p.text, clip);
         let room = (right - x - 8.0 - 16.0).max(0.0);
         if !symbols.indented
             && let Some(container) = &symbol.container
@@ -1356,4 +1315,53 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
         button,
         close,
     }
+}
+
+/// 快速打开是否只写了位置（`:行`）：在当前文件中跳转，不列出文件。
+fn picker_goes_to_line(app: &App) -> bool {
+    app.picker_in_text_mode()
+        && app
+            .overlays
+            .picker
+            .input
+            .text()
+            .trim_start()
+            .starts_with(':')
+}
+
+/// 快速打开中只写位置时的说明：转到哪一处，或选中哪一段。
+fn goto_message(goto: TargetPos) -> String {
+    // 行号、列号按文字传入：作为数字时会按界面语言加上千位分隔符。
+    let place = |line: i64, col: Option<usize>| {
+        let line = line.to_string();
+        match col {
+            Some(col) => {
+                let column = col.to_string();
+                t!(
+                    "workspace-picker-place-line-column",
+                    line = line,
+                    column = column
+                )
+            }
+            None => t!("workspace-picker-place-line", line = line),
+        }
+    };
+    let line = goto.line.unsigned_abs().to_string();
+    match (goto.end, goto.col) {
+        (Some((end, col)), _) => {
+            let (start, end) = (place(goto.line, goto.col), place(end as i64, col));
+            t!("workspace-picker-goto-range", start = start, end = end)
+        }
+        _ if goto.line < 0 => t!("workspace-picker-goto-last-line", line = line),
+        (None, Some(col)) => {
+            let column = col.to_string();
+            t!(
+                "workspace-picker-goto-line-column",
+                line = line,
+                column = column
+            )
+        }
+        (None, None) => t!("workspace-picker-goto-line", line = line),
+    }
+    .to_owned()
 }

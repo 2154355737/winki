@@ -730,9 +730,9 @@ impl App {
         self.when_loaded(move |app| app.go_to(line, col, len));
     }
 
-    /// 按 [`winc_editor::goto::TargetPos`] 跳转并选中目标位置（用于终端、链接、快速打开等）。
+    /// 选中 `target` 指定的位置或范围，并滚动到可见（见 [`App::go_to_target`]）。
     ///
-    /// 当前标签还在异步读取时，焦点马上给编辑区，读好再跳（[`App::when_loaded`]）。
+    /// 当前标签刚打开、还在读时，焦点马上给编辑区，读好再跳（[`App::when_loaded`]）。
     pub(in crate::app) fn jump_to_target(&mut self, target: winc_editor::goto::TargetPos) {
         if self.editor.active().is_none() {
             return;

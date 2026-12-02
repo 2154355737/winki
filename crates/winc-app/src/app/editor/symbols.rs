@@ -64,15 +64,6 @@ impl App {
         self.request_redraw();
     }
 
-    /// 当前文件符号列表中查询（去掉开头的 `@` 或 `@:`）在符号名 `text` 里命中的字符下标。
-    pub(crate) fn symbol_matched(&self, text: &str) -> Vec<usize> {
-        let raw = self.overlays.picker.input.text();
-        let query = raw
-            .strip_prefix("@:")
-            .unwrap_or_else(|| raw.trim_start_matches('@'));
-        input::palette::matched(&input::palette::needle(query), text)
-    }
-
     /// 是否正在列出符号，即快速打开的输入框以 `@` 开头。
     pub(crate) fn picker_lists_symbols(&self) -> bool {
         self.picker_in_text_mode() && self.overlays.picker.input.text().starts_with('@')

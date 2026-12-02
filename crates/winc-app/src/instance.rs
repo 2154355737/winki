@@ -3,9 +3,8 @@
 //! 已在运行的 winc 持有 [`AppLock`]（每个用户只有一个），等待连接的位置由 `app_socket_path`
 //! 或 `app_pipe_name` 决定，后者只在 Windows 上使用。Unix 套接字放在只有当前用户能创建的目录中，
 //! 命名管道拒绝来自其他主机的连接。消息格式为一行版本号，第 2 版在其后另有一行激活令牌（见
-//! [`LaunchTokens`]），第 3 版另带要比较的文件，第 4 版支持带范围/偏移的完整
-//! [`winc_editor::goto::TargetPos`]，格式见 [`encode`]。没有激活令牌、要比较的文件及扩展位置时
-//! 发送第 1 版消息。
+//! [`LaunchTokens`]），第 3 版另带要比较的文件，第 4 版的位置可以带范围，格式见 [`encode`]。
+//! 没有激活令牌、要比较的文件和范围时发送第 1 版消息。
 //!
 //! 持有 [`AppLock`] 的进程正在退出时回 `busy`，连接失败时新进程自己打开目标。
 
@@ -26,7 +25,7 @@ const HELLO: &str = "winc-open 1\n";
 const HELLO_TOKEN: &str = "winc-open 2\n";
 /// 带要比较的文件的消息（第 3 版）的第一行，下一行是令牌（没有时为空行）。
 const HELLO_DIFF: &str = "winc-open 3\n";
-/// 带扩展目标位置（范围/倒数行/偏移）的消息（第 4 版）的第一行，下一行是令牌（没有时为空行）。
+/// 位置带范围的消息（第 4 版）的第一行，下一行是令牌（没有时为空行）。
 const HELLO_POS: &str = "winc-open 4\n";
 
 /// 新启动的 winc 交来的内容。
@@ -175,92 +174,66 @@ fn private_dir(dir: &Path) -> bool {
     dir.is_dir()
 }
 
-/// 目标是否带有超出旧版 `line`/`col` 表示能力的扩展位置（范围、倒数行或偏移）。
-fn needs_extended_pos(target: &Target) -> bool {
-    match target.pos {
-        None => false,
-        Some(TargetPos::Offset(_)) => true,
-        Some(TargetPos::LineCol {
-            line,
-            end_line,
-            end_col,
-            ..
-        }) => line <= 0 || end_line.is_some() || end_col.is_some(),
-    }
+/// 目标的位置是否超出第 1 至 3 版能表示的（行号，列号）：带范围，或行号从末尾倒数。
+fn ranged(target: &Target) -> bool {
+    target
+        .pos
+        .is_some_and(|pos| pos.line < 1 || pos.end.is_some())
 }
 
-/// 把 `pos` 编码为第 4 版协议的位置字段文本。
+/// 把位置写成第 4 版的字段 `行:列:结束行:结束列`：行号、列号从 1 起，没有的一项留空；没有位置
+/// 时为空。
 fn encode_pos(pos: Option<TargetPos>) -> String {
-    let opt = |n: Option<usize>| n.map_or_else(String::new, |v| v.to_string());
-    match pos {
-        None => String::new(),
-        Some(TargetPos::Offset(off)) => format!("o:{off}"),
-        Some(TargetPos::LineCol {
-            line,
-            col,
-            end_line,
-            end_col,
-        }) => format!("l:{line}:{}:{}:{}", opt(col), opt(end_line), opt(end_col)),
-    }
+    let Some(pos) = pos else {
+        return String::new();
+    };
+    let text = |n: Option<usize>| n.map(|n| n.to_string()).unwrap_or_default();
+    let (end_line, end_col) = pos
+        .end
+        .map_or((None, None), |(line, col)| (Some(line), col));
+    let (col, end_line, end_col) = (text(pos.col), text(end_line), text(end_col));
+    format!("{}:{col}:{end_line}:{end_col}", pos.line)
 }
 
-/// 把第 4 版协议的位置字段字节解码为 `Option<TargetPos>`。
-fn decode_pos(bytes: &[u8]) -> Option<Option<TargetPos>> {
-    if bytes.is_empty() {
+/// 还原 [`encode_pos`] 写出的字段；格式不对时返回 `None`。
+fn decode_pos(field: &[u8]) -> Option<Option<TargetPos>> {
+    if field.is_empty() {
         return Some(None);
     }
-    let text = std::str::from_utf8(bytes).ok()?;
-    if let Some(off) = text.strip_prefix("o:") {
-        let off = off.parse::<isize>().ok()?;
-        return Some(Some(TargetPos::Offset(off)));
-    }
-    let rest = text.strip_prefix("l:")?;
-    let mut parts = rest.split(':');
-    let line: i64 = parts.next()?.parse().ok()?;
-    let opt = |s: &str| -> Option<Option<usize>> {
-        if s.is_empty() {
-            return Some(None);
-        }
-        s.parse::<usize>().ok().filter(|&n| n > 0).map(Some)
-    };
-    let col = opt(parts.next()?)?;
-    let end_line = opt(parts.next()?)?;
-    let end_col = opt(parts.next()?)?;
-    if line == 0 || parts.next().is_some() {
+    let parts: Vec<&str> = std::str::from_utf8(field).ok()?.split(':').collect();
+    let [line, col, end_line, end_col] = parts[..] else {
         return None;
-    }
-    Some(Some(TargetPos::LineCol {
-        line,
-        col,
-        end_line,
-        end_col,
+    };
+    let number = |text: &str| -> Option<Option<usize>> {
+        match text {
+            "" => Some(None),
+            text => text.parse().ok().filter(|&n| n > 0).map(Some),
+        }
+    };
+    let end = match (number(end_line)?, number(end_col)?) {
+        (Some(line), col) => Some((line, col)),
+        (None, None) => None,
+        (None, Some(_)) => return None,
+    };
+    Some(Some(TargetPos {
+        line: line.parse().ok().filter(|&n: &i64| n != 0)?,
+        col: number(col)?,
+        end,
     }))
 }
 
-/// 把带扩展位置的 `launch` 降级为仅保留起始 `line`/`col` 的兼容版本（供旧版实例回退使用）。
-fn downgrade_launch(launch: &Launch) -> Launch {
-    let targets = launch
-        .targets
-        .iter()
-        .map(|t| Target {
-            path: t.path.clone(),
-            pos: t.pos.and_then(|p| p.line_col_0()).and_then(|(l, c)| {
-                Some(TargetPos::LineCol {
-                    line: i64::try_from(l.checked_add(1)?).ok()?,
-                    col: match c {
-                        Some(c) => Some(c.checked_add(1)?),
-                        None => None,
-                    },
-                    end_line: None,
-                    end_col: None,
-                })
-            }),
+/// 返回去掉范围和倒数行号的 `launch`，交给不支持第 4 版的较早版本。
+fn without_ranges(launch: &Launch) -> Launch {
+    let point = |pos: TargetPos| (pos.line > 0).then_some(TargetPos::point(pos.line, pos.col));
+    let targets = (launch.targets.iter())
+        .map(|target| Target {
+            path: target.path.clone(),
+            pos: target.pos.and_then(point),
         })
         .collect();
     Launch {
         targets,
-        diffs: launch.diffs.clone(),
-        token: launch.token.clone(),
+        ..launch.clone()
     }
 }
 
@@ -268,10 +241,10 @@ fn downgrade_launch(launch: &Launch) -> Launch {
 ///
 /// 第 1、2 版在消息头之后每项依次为路径、行号、列号三个以 NUL 结尾的字段，行号与列号从 0 起，
 /// 未指定时为空。有要比较的文件时用第 3 版：每项先写种类，`open` 之后同上，`diff` 之后是左右
-/// 两个路径。存在范围/倒数行/偏移目标时用第 4 版：`open` 之后为路径与编码后的 `TargetPos`。
+/// 两个路径。位置带范围时用第 4 版：同第 3 版，`open` 之后是路径和位置（见 [`encode_pos`]）。
 fn encode(launch: &Launch) -> Vec<u8> {
     let token = launch.token.as_deref().filter(|token| valid_token(token));
-    let extended = launch.targets.iter().any(needs_extended_pos);
+    let extended = launch.targets.iter().any(ranged);
     let tagged = extended || !launch.diffs.is_empty();
     let mut out = if extended {
         format!("{HELLO_POS}{}\n", token.unwrap_or_default()).into_bytes()
@@ -294,10 +267,8 @@ fn encode(launch: &Launch) -> Vec<u8> {
         if extended {
             field(encode_pos(target.pos).as_bytes());
         } else {
-            let (line, col) = target
-                .pos
-                .and_then(|p| p.line_col_0())
-                .map_or((None, None), |(l, c)| (Some(l), c));
+            let start = target.pos.and_then(|pos| pos.start_0());
+            let (line, col) = start.map_or((None, None), |(line, col)| (Some(line), col));
             for n in [line, col] {
                 field(n.map(|n| n.to_string()).unwrap_or_default().as_bytes());
             }
@@ -375,7 +346,7 @@ fn decode_items(body: &[u8]) -> Option<(Vec<Target>, Vec<Diff>)> {
     Some((targets, diffs))
 }
 
-/// 解码第 4 版消息头之后的各项：支持扩展 `TargetPos` 的打开目标和要比较的文件；格式不对时返回 `None`。
+/// 解码第 4 版消息头之后的各项：同第 3 版，打开的一项是路径和位置；格式不对时返回 `None`。
 fn decode_items_v4(body: &[u8]) -> Option<(Vec<Target>, Vec<Diff>)> {
     let (mut targets, mut diffs) = (Vec::new(), Vec::new());
     if body.is_empty() {
@@ -406,18 +377,12 @@ fn target_from(path: &[u8], line: &[u8], col: &[u8]) -> Option<Target> {
         }
         std::str::from_utf8(field).ok()?.parse().ok().map(Some)
     };
-    let line0 = number(line)?;
-    let col0 = number(col)?;
-    let pos = match line0 {
-        Some(l) => Some(TargetPos::LineCol {
-            line: i64::try_from(l.checked_add(1)?).ok()?,
-            col: match col0 {
-                Some(c) => Some(c.checked_add(1)?),
-                None => None,
-            },
-            end_line: None,
-            end_col: None,
-        }),
+    let col = number(col)?.map(|col: usize| col.saturating_add(1));
+    let pos = match number(line)? {
+        Some(line) => Some(TargetPos::point(
+            i64::try_from(line).ok()?.checked_add(1)?,
+            col,
+        )),
         None => None,
     };
     Some(Target {
@@ -428,16 +393,16 @@ fn target_from(path: &[u8], line: &[u8], col: &[u8]) -> Option<Target> {
 
 /// 经 `send` 把 `launch` 交出，返回对方是否已收下。
 ///
-/// `send` 发出一条消息并返回对方答复的一行，对方未答复即断开时为空字符串。第 4 版消息未得到
-/// 答复时降级为仅带起始行/列的旧版协议重试；带令牌的第 2 版消息未得到答复时，对方是不支持第 2 版的
-/// 较早版本，改发第 1 版消息；答复 `busy` 时不重发。第 3 版消息没有可退回的版本，未收下时由新进程自己打开。
+/// `send` 发出一条消息并返回对方答复的一行，对方未答复即断开时为空字符串。未答复第 4 版消息的
+/// 是较早的版本，去掉范围后重发；带令牌的第 2 版消息未得到答复时，对方是不支持第 2 版的较早版本，
+/// 改发第 1 版消息；答复 `busy` 时不重发。第 3 版消息没有可退回的版本，未收下时由新进程自己打开。
 fn deliver(launch: &Launch, send: impl Fn(&[u8]) -> std::io::Result<String>) -> bool {
     let reply = |launch: &Launch| send(&encode(launch));
     let mut current = launch.clone();
-    if current.targets.iter().any(needs_extended_pos) {
+    if current.targets.iter().any(ranged) {
         match reply(&current) {
             Ok(line) if line == "ok\n" => return true,
-            Ok(line) if line.is_empty() => current = downgrade_launch(&current),
+            Ok(line) if line.is_empty() => current = without_ranges(&current),
             Ok(_) | Err(_) => return false,
         }
     }

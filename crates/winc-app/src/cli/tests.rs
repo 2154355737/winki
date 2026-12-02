@@ -6,22 +6,26 @@ fn args(list: &[&str]) -> Result<Args, String> {
     parse(list.iter().map(OsString::from))
 }
 
+/// 打开 `path` 的目标；`line`、`col` 从 0 起。
 fn at(path: &str, line: Option<usize>, col: Option<usize>) -> Target {
-    let pos = line.map(|l| match col {
-        Some(c) => TargetPos::line_col((l + 1) as i64, c + 1),
-        None => TargetPos::line((l + 1) as i64),
-    });
     Target {
         path: PathBuf::from(path),
-        pos,
+        pos: position(line, col),
     }
 }
 
-fn at_pos(path: &str, pos: TargetPos) -> Target {
-    Target {
-        path: PathBuf::from(path),
-        pos: Some(pos),
-    }
+/// 由从 0 起的行号、列号得到位置。
+fn position(line: Option<usize>, col: Option<usize>) -> Option<TargetPos> {
+    line.map(|line| TargetPos::point(line as i64 + 1, col.map(|col| col + 1)))
+}
+
+/// 选中第 `line` 至 `end` 行（从 1 起）的位置。
+fn lines(line: i64, end: usize) -> Option<TargetPos> {
+    Some(TargetPos {
+        line,
+        col: None,
+        end: Some((end, None)),
+    })
 }
 
 #[test]
@@ -49,62 +53,23 @@ fn files_lines_and_options() {
     assert_eq!(args(&["a:0"]).unwrap().targets, [at("a:0", None, None)]);
     assert_eq!(args(&["a:b"]).unwrap().targets, [at("a:b", None, None)]);
     assert_eq!(args(&[":3"]).unwrap().targets, [at(":3", None, None)]);
-
-    // 兼容 `-g` / `--goto` 以及更多常见行列与范围写法。
-    let goto = args(&[
+    // `-g` 之后同样是 `文件:行[:列]`；范围、行号锚点和 `文件(行,列)` 也拆出位置。
+    let parsed = args(&[
         "-g",
-        "/no/such/a.rs:10:",
-        "--goto",
-        "/no/such/b.ts(3,15)",
-        "/no/such/c.rs#L12",
-        "/no/such/d.rs:10-20",
-        "/no/such/e.rs:10:5-20:10",
-        "/no/such/f.rs#L10C5-L20C10",
-        "/no/such/g.rs(10,5,20,10)",
-    ])
-    .unwrap();
+        "/no/such/a.rs:10-20",
+        "/no/such/b.rs#L10-L20",
+        "/no/such/c.ts(3,15)",
+    ]);
+    let ranged = |path: &str| Target {
+        path: PathBuf::from(path),
+        pos: lines(10, 20),
+    };
     assert_eq!(
-        goto.targets,
+        parsed.unwrap().targets,
         [
-            at("/no/such/a.rs", Some(9), None),
-            at("/no/such/b.ts", Some(2), Some(14)),
-            at("/no/such/c.rs", Some(11), None),
-            at_pos(
-                "/no/such/d.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: None,
-                    end_line: Some(20),
-                    end_col: None,
-                },
-            ),
-            at_pos(
-                "/no/such/e.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: Some(5),
-                    end_line: Some(20),
-                    end_col: Some(10),
-                },
-            ),
-            at_pos(
-                "/no/such/f.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: Some(5),
-                    end_line: Some(20),
-                    end_col: Some(10),
-                },
-            ),
-            at_pos(
-                "/no/such/g.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: Some(5),
-                    end_line: Some(20),
-                    end_col: Some(10),
-                },
-            ),
+            ranged("/no/such/a.rs"),
+            ranged("/no/such/b.rs"),
+            at("/no/such/c.ts", Some(2), Some(14)),
         ]
     );
 }
@@ -175,7 +140,7 @@ fn wsl_resolves_absolute_paths_inside_the_distribution() {
         (place.distro.as_str(), place.path.as_str()),
         ("Ubuntu", "/home/me/a.rs")
     );
-    assert_eq!((parsed.targets[0].pos), Some(TargetPos::line_col(3, 2)));
+    assert_eq!(parsed.targets[0].pos, position(Some(2), Some(1)));
     assert_eq!(parsed.targets[1].path, PathBuf::from("b.rs"));
 }
 
@@ -217,34 +182,9 @@ fn winc_links_open_files_at_a_line() {
         link(&format!("{url}/a%20b.rs:12:3?windowId=1#x")),
         Some(at(&format!("{dir}/a b.rs"), Some(11), Some(2)))
     );
-    assert_eq!(
-        link(&format!("{url}/a.rs#L10")),
-        Some(at(&format!("{dir}/a.rs"), Some(9), None))
-    );
-    assert_eq!(
-        link(&format!("{url}/a.rs#L10-L20")),
-        Some(at_pos(
-            &format!("{dir}/a.rs"),
-            TargetPos::LineCol {
-                line: 10,
-                col: None,
-                end_line: Some(20),
-                end_col: None,
-            },
-        ))
-    );
-    assert_eq!(
-        link(&format!("{url}/a.rs#L10C5-L20C10")),
-        Some(at_pos(
-            &format!("{dir}/a.rs"),
-            TargetPos::LineCol {
-                line: 10,
-                col: Some(5),
-                end_line: Some(20),
-                end_col: Some(10),
-            },
-        ))
-    );
+    // 路径末尾没有位置时，片段可以是行号锚点。
+    let anchored = link(&format!("{url}/a.rs#L10-L20")).unwrap();
+    assert_eq!(anchored.pos, lines(10, 20));
     let upper = url.replacen("winc", "WINC", 1);
     assert_eq!(
         link(&format!("{upper}/dir")),
@@ -276,16 +216,9 @@ fn winc_links_open_files_at_a_line() {
 #[test]
 fn ssh_arguments_name_a_remote_folder_and_files() {
     let host = winc_backend::Target::new("me@devbox:2222").unwrap();
-    let at = |path: &str, line: Option<usize>, col: Option<usize>| Target {
+    let at = |path: &str, line, col| Target {
         path: winc_backend::virtual_path(&host, path.as_bytes()),
-        pos: line.map(|l| match col {
-            Some(c) => TargetPos::line_col((l + 1) as i64, c + 1),
-            None => TargetPos::line((l + 1) as i64),
-        }),
-    };
-    let at_pos = |path: &str, pos| Target {
-        path: winc_backend::virtual_path(&host, path.as_bytes()),
-        pos: Some(pos),
+        pos: position(line, col),
     };
     let parsed = args(&[
         "ssh://me@devbox:2222/home/me/project",
@@ -306,77 +239,18 @@ fn ssh_arguments_name_a_remote_folder_and_files() {
             files: vec![file.clone()],
         }
     );
-    let range_file = at_pos(
-        "/home/me/project/src/range.rs",
-        TargetPos::LineCol {
-            line: 10,
+    // 带范围的位置写回参数时用行号锚点，起点的列号不会被读成同一行内的结束列。
+    let ranged = Target {
+        pos: Some(TargetPos {
             col: Some(5),
-            end_line: Some(20),
-            end_col: Some(10),
-        },
-    );
-    let half_col_range = at_pos(
-        "/home/me/project/src/half.rs",
-        TargetPos::LineCol {
-            line: 10,
-            col: Some(5),
-            end_line: Some(20),
-            end_col: None,
-        },
-    );
-    let line_range = at_pos(
-        "/home/me/project/src/lines.rs",
-        TargetPos::LineCol {
-            line: 10,
-            col: None,
-            end_line: Some(20),
-            end_col: None,
-        },
-    );
-    for target in [&folder, &file, &range_file, &half_col_range, &line_range] {
+            ..lines(10, 20).unwrap()
+        }),
+        ..file.clone()
+    };
+    for target in [&folder, &file, &ranged] {
         let again = parse([argument(target)]).unwrap();
         assert_eq!(again.targets, std::slice::from_ref(target));
     }
-
-    // 远端 `#L...` 与 `:行:列-行:列` 均保留完整范围。
-    let parsed_frag = args(&[
-        "ssh://me@devbox:2222/srv/app/a.rs#L10-L20",
-        "ssh://me@devbox:2222/srv/app/b.rs#L10C5-L20C10",
-        "ssh://me@devbox:2222/srv/app/c.rs:10:5-20:10",
-    ])
-    .unwrap();
-    assert_eq!(
-        parsed_frag.targets,
-        [
-            at_pos(
-                "/srv/app/a.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: None,
-                    end_line: Some(20),
-                    end_col: None,
-                },
-            ),
-            at_pos(
-                "/srv/app/b.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: Some(5),
-                    end_line: Some(20),
-                    end_col: Some(10),
-                },
-            ),
-            at_pos(
-                "/srv/app/c.rs",
-                TargetPos::LineCol {
-                    line: 10,
-                    col: Some(5),
-                    end_line: Some(20),
-                    end_col: Some(10),
-                },
-            ),
-        ]
-    );
 
     // IPv6 地址。
     let scoped = winc_backend::Target::new("me@[fe80::1%eth0]:2222").unwrap();
@@ -385,7 +259,7 @@ fn ssh_arguments_name_a_remote_folder_and_files() {
         parsed.targets[0].path,
         winc_backend::virtual_path(&scoped, b"/srv/app/a.rs")
     );
-    assert_eq!(parsed.targets[0].pos, Some(TargetPos::line(3)));
+    assert_eq!(parsed.targets[0].pos, position(Some(2), None));
 
     // 只有一个不带行号的参数是目录；只给出文件时项目是它所在的目录；`%3A` 不当作行号。
     let one = |text: &str| remote_open(&args(&[text]).unwrap().targets).unwrap();

@@ -9,7 +9,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use winc_editor::goto::TargetPos;
+use winc_editor::goto::{self, TargetPos};
 use winc_i18n::t;
 
 /// 命令行上要打开的一项目录或文件。
@@ -17,12 +17,12 @@ use winc_i18n::t;
 pub struct Target {
     /// 目录或文件的路径。
     pub path: PathBuf,
-    /// 附带的目标位置（行/列/范围/偏移）；未指定时为 `None`。
+    /// `文件:行[:列]` 等写法中的位置，打开后选中该处；未指定时为 `None`。
     pub pos: Option<TargetPos>,
 }
 
 impl Target {
-    /// 只包含路径、不带位置的目标。
+    /// 创建不带位置的目标。
     pub fn path(path: PathBuf) -> Self {
         Self { path, pos: None }
     }
@@ -107,7 +107,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     parsed.new_instance = true;
                     continue;
                 }
-                // 兼容 VS Code 等编辑器习惯：`-g` / `--goto` 后直接跟 `文件:行[:列]`。
+                // 一些工具按 `-g 文件:行[:列]` 调用编辑器；位置本来就写在参数里，标记无需处理。
                 Some("-g" | "--goto") => continue,
                 // 启动脚本传入的标记，不列入用法说明。
                 Some(LAUNCHER_FLAG) => {
@@ -231,10 +231,10 @@ pub(crate) fn names_folder(path: &std::path::Path) -> bool {
 /// 打开文件或目录的链接的前缀，链接为 `winc://file/<绝对路径>[:行[:列]]`。
 pub const LINK_SCHEME: &str = "winc";
 
-/// 把 `winc://file/<绝对路径>[:行[:列]][#L...]` 链接解析为要打开的 [`Target`]，行号和列号从 1 起。
+/// 把 `winc://file/<绝对路径>[:位置]` 链接解析为要打开的 [`Target`]，位置的写法见 [`goto`]。
 ///
-/// 路径按百分号编码解码；查询（`?`）忽略，当路径末尾未带位置时解析 `#L10` / `#L10-L20` / `#L10C5` 等
-/// 片段位置。Windows 路径写作 `winc://file/C:/目录/文件`。不是这种链接、路径不是绝对路径、是网络路径或
+/// 路径按百分号编码解码；查询（`?`）忽略，路径末尾没有位置时片段可以是行号锚点（`#L10-L20`）。
+/// Windows 路径写作 `winc://file/C:/目录/文件`。不是这种链接、路径不是绝对路径、是网络路径或
 /// 解码后不是 UTF-8 时返回 `None`。
 pub fn link(url: &str) -> Option<Target> {
     let (scheme, rest) = url.split_once("://")?;
@@ -242,12 +242,8 @@ pub fn link(url: &str) -> Option<Target> {
     if !scheme.eq_ignore_ascii_case(LINK_SCHEME) || !rest.starts_with('/') {
         return None;
     }
-    let (before_frag, frag) = match rest.split_once('#') {
-        Some((b, f)) => (b, Some(f)),
-        None => (rest, None),
-    };
-    let end = before_frag.find('?').unwrap_or(before_frag.len());
-    let path = percent_decode(&before_frag[..end])?;
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let path = percent_decode(&rest[..rest.find('?').unwrap_or(rest.len())])?;
     // `/C:/…` 是 Windows 盘符路径，去掉开头的斜杠。
     let path = match path.as_bytes() {
         [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => path[1..].to_owned(),
@@ -258,14 +254,9 @@ pub fn link(url: &str) -> Option<Target> {
     if winc_backend::names_host(&path) {
         return None;
     }
-    let mut parsed = target(OsString::from(path));
-    if parsed.pos.is_none()
-        && let Some(frag) = frag
-        && let Some(pos) = winc_editor::goto::parse_fragment_target(frag)
-    {
-        parsed.pos = Some(pos);
-    }
-    parsed.path.is_absolute().then_some(parsed)
+    let mut target = target(OsString::from(path));
+    target.pos = target.pos.or_else(|| goto::parse_anchor(fragment));
+    target.path.is_absolute().then_some(target)
 }
 
 /// 解码百分号编码（`%20` 为空格）；编码不完整或结果不是 UTF-8 时返回 `None`。
@@ -288,12 +279,12 @@ fn percent_decode(text: &str) -> Option<String> {
 /// 远端主机上的目录和文件的参数前缀，参数为 `ssh://[用户@]主机[:端口]/绝对路径[:行[:列]]`。
 pub const SSH_SCHEME: &str = "ssh";
 
-/// 把 `ssh://[用户@]主机[:端口]/绝对路径[:行[:列]][#L...]` 解析为 [`Target`]，路径是该主机的
-/// 虚拟路径，行号和列号从 1 起。
+/// 把 `ssh://[用户@]主机[:端口]/绝对路径[:位置]` 解析为 [`Target`]，路径是该主机的虚拟路径，
+/// 位置的写法见 [`goto`]。
 ///
 /// 主机按 [`winc_backend::Target`] 校验，可以是 `~/.ssh/config` 中的别名；IPv6 地址写在方括号
-/// 中，`%` 写作 `%25`（RFC 6874）。路径末尾的位置后缀总是作为位置目标，路径中的 `:` 写作 `%3A`；
-/// 之后路径按百分号编码解码，查询（`?`）忽略，当路径末尾未带位置时解析 `#L...` 等片段位置。不符合时返回 `None`。
+/// 中，`%` 写作 `%25`（RFC 6874）。路径末尾的位置总是拆出，路径中的 `:` 写作 `%3A`；之后路径按
+/// 百分号编码解码，查询忽略，片段同 [`link`]。不符合时返回 `None`。
 fn ssh(url: &str) -> Option<Target> {
     let (scheme, rest) = url.split_once("://")?;
     if !scheme.eq_ignore_ascii_case(SSH_SCHEME) {
@@ -302,17 +293,10 @@ fn ssh(url: &str) -> Option<Target> {
     let slash = rest.find('/')?;
     let host = winc_backend::Target::new(&rest[..slash].replace("%25", "%"))?;
     let rest = &rest[slash..];
-    let (before_frag, frag) = match rest.split_once('#') {
-        Some((b, f)) => (b, Some(f)),
-        None => (rest, None),
-    };
-    let rest = &before_frag[..before_frag.find('?').unwrap_or(before_frag.len())];
-    let (path, mut pos) = position(rest).map_or((rest, None), |(p, pos)| (p, Some(pos)));
-    if pos.is_none()
-        && let Some(frag) = frag
-    {
-        pos = winc_editor::goto::parse_fragment_target(frag);
-    }
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let rest = &rest[..rest.find('?').unwrap_or(rest.len())];
+    let (path, pos) = goto::split_position(rest);
+    let pos = pos.or_else(|| goto::parse_anchor(fragment));
     let path = percent_decode(path)?;
     Some(Target {
         path: winc_backend::virtual_path(&host, path.as_bytes()),
@@ -383,7 +367,7 @@ fn check_remote(parsed: &Args) -> Result<(), String> {
 }
 
 /// 返回把 `target` 交给另一个 winc 进程时的参数：本机的是绝对路径，远端的是 `ssh://` 写法，
-/// 有位置目标时附上 `:行[:列]` 或范围后缀（从 1 起）。
+/// 有位置时在后面写上位置（见 [`TargetPos::suffix`]）。
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub fn argument(target: &Target) -> OsString {
     let mut arg = match winc_backend::locate(&target.path) {
@@ -393,24 +377,8 @@ pub fn argument(target: &Target) -> OsString {
         }
         None => OsString::from(crate::instance::absolute(&target.path)),
     };
-    if let Some(TargetPos::LineCol {
-        line,
-        col,
-        end_line,
-        end_col,
-    }) = target.pos
-        && line > 0
-    {
-        match (col, end_line, end_col) {
-            (Some(c), Some(el), None) => arg.push(format!("#L{line}C{c}-L{el}")),
-            (Some(c), Some(el), Some(ec)) => arg.push(format!(":{line}:{c}-{el}:{ec}")),
-            (Some(c), None, Some(ec)) => arg.push(format!(":{line}:{c}-{line}:{ec}")),
-            (Some(c), None, None) => arg.push(format!(":{line}:{c}")),
-            (None, Some(el), Some(ec)) => arg.push(format!(":{line}-{el}:{ec}")),
-            (None, Some(el), None) => arg.push(format!(":{line}-{el}")),
-            (None, None, Some(ec)) => arg.push(format!(":{line}-{line}:{ec}")),
-            (None, None, None) => arg.push(format!(":{line}")),
-        }
+    if let Some(pos) = target.pos {
+        arg.push(pos.suffix());
     }
     arg
 }
@@ -428,18 +396,10 @@ fn percent_encode(path: &[u8]) -> String {
     out
 }
 
-/// 拆出 `路径:行[:列]`、`路径(行, 列)`、`路径#L10` 等末尾的位置信息；
-/// 前面的路径为空或无效时返回 `None`。
-fn position(text: &str) -> Option<(&str, TargetPos)> {
-    let (path, pos) = winc_editor::goto::split_filter_range(text);
-    let pos = pos?;
-    (!path.is_empty()).then_some((path, pos))
-}
-
-/// 把一个命令行参数解析为 [`Target`]，识别 `路径:行[:列]`、`路径(行, 列)`、`路径#L...` 与范围写法。
+/// 把一个命令行参数解析为 [`Target`]，识别末尾的位置（写法见 [`goto`]）。
 ///
-/// 仅当整个参数作为路径不存在、末尾带有效位置且前面的路径非空时才拆分，因此名字本身
-/// 带冒号和数字的已有文件仍按原名打开。
+/// 仅当整个参数作为路径不存在、末尾是位置且前面的路径非空时才拆分，因此名字本身带冒号和数字的
+/// 已有文件仍按原名打开。
 #[allow(
     clippy::disallowed_methods,
     reason = "只访问本机：命令行参数是本机路径"
@@ -456,12 +416,12 @@ fn target(arg: OsString) -> Target {
     if whole.path.exists() {
         return whole;
     }
-    match position(text) {
-        Some((path, pos)) => Target {
+    match goto::split_position(text) {
+        (path, Some(pos)) => Target {
             path: PathBuf::from(path),
             pos: Some(pos),
         },
-        None => whole,
+        (_, None) => whole,
     }
 }
 

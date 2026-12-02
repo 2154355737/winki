@@ -150,10 +150,8 @@ fn picker_lists_recent_files_first_and_jumps_to_a_line() {
     // `文件:行:列`：打开文件并跳转到该位置（输入的行号、列号从 1 起）。
     app.overlays.picker.input.set_text("main.rs:2:5");
     app.picker_refresh();
-    assert_eq!(
-        app.overlays.picker.goto,
-        Some(winc_editor::goto::TargetPos::line_col(2, 5))
-    );
+    let goto = winc_editor::goto::TargetPos::point(2, Some(5));
+    assert_eq!(app.overlays.picker.goto, Some(goto));
     assert_eq!(path(&app, 0), "src/main.rs");
     app.picker_accept();
     assert_eq!(app.focus, Focus::Editor);
@@ -179,6 +177,42 @@ fn picker_lists_recent_files_first_and_jumps_to_a_line() {
     app.picker_refresh();
     assert_eq!(path(&app, 0), "added.rs");
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 文件名后面的范围打开后选中，光标停在起点；粘贴的绝对路径和 `git diff` 的 `a/` 路径同样
+/// 找到文件。只写位置时预览目标行，关闭面板后回到原来的位置，光标不动。
+#[test]
+fn quick_open_positions_select_ranges_and_preview_lines() {
+    let dir = sample_folder("picker-positions");
+    let long: String = (1..=300).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(dir.join("long.txt"), long).unwrap();
+    let mut app = app_with(&dir, false);
+    let pasted = format!("{}/src/main.rs:2", app.editor.root().unwrap().display());
+    for query in ["main.rs:2-3", "a/src/main.rs#L2-L3", &pasted] {
+        app.open_picker();
+        app.overlays.picker.input.set_text(query);
+        app.picker_refresh();
+        app.picker_accept();
+        let doc = app.editor.active().unwrap();
+        assert_eq!(doc.name(), "main.rs", "{query}");
+        assert_eq!(doc.text().line_of(doc.selection.head), 1, "{query}");
+    }
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.text().line_of(doc.selection.anchor), 1);
+
+    app.open_path(&dir.join("long.txt"));
+    let scroll = |app: &App| app.editor.active().unwrap().scroll_line;
+    let before = scroll(&app);
+    app.open_picker();
+    app.overlays.picker.input.set_text(":200");
+    app.picker_refresh();
+    assert!(app.overlays.picker.hits.is_empty());
+    assert!(scroll(&app) > 150.0, "{}", scroll(&app));
+    app.close_picker();
+    assert_eq!(scroll(&app), before);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.text().line_of(doc.selection.head), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -219,316 +253,6 @@ fn rewalking_the_folder_keeps_listing_the_old_table() {
     // 只有首次建立文件表、尚无内容可列时，才显示那一行提示文字。
     app.overlays.picker.index = winc_editor::FileIndex::spawn(&dir, || {});
     assert!(app.picker_indexing());
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn missing_file_with_line_does_not_jump_active_file() {
-    let dir = search_folder("picker-missing-goto");
-    let mut app = app_with(&dir, false);
-    let root = app.editor.workspace.as_ref().unwrap().root.clone();
-    app.open_path(&root.join("src/main.rs"));
-    let doc_before = app.editor.active().unwrap().id;
-    let pos_before = app.editor.active().unwrap().selection.head;
-
-    app.open_picker();
-    app.overlays.picker.input.set_text("does_not_exist.rs:3");
-    app.picker_refresh();
-    assert!(!app.overlays.picker.goto_only);
-    assert!(app.overlays.picker.hits.is_empty());
-    app.picker_accept();
-    // 文件不存在时不应关闭面板或误跳当前文件。
-    assert!(app.overlays.picker.open);
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.id, doc_before);
-    assert_eq!(doc.selection.head, pos_before);
-
-    app.close_picker();
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn picker_supports_prefixes_and_live_goto_preview() {
-    let dir = sample_folder("picker-prefixes");
-    std::fs::write(
-        dir.join("lib.rs"),
-        "fn helper_one() {}\nstruct Widget;\nfn helper_two() {}\n",
-    )
-    .unwrap();
-    let mut many = String::new();
-    for i in 1..=80 {
-        many.push_str(&format!("line {i} alpha_needle_{i}\n"));
-    }
-    std::fs::write(dir.join("long.rs"), &many).unwrap();
-    let mut app = app_with(&dir, false);
-    app.open_path(&dir.join("lib.rs"));
-    app.open_path(&dir.join("long.rs"));
-    paint(&mut app);
-
-    // `:` 实时预览滚动，`Esc` 取消后复原。
-    let origin_scroll = app.editor.active().unwrap().scroll_line;
-    app.open_picker();
-    app.overlays.picker.input.set_text(":60");
-    app.picker_refresh();
-    assert!(app.overlays.picker.goto_only);
-    assert!(app.editor.active().unwrap().scroll_line > origin_scroll);
-    app.close_picker();
-    assert!((app.editor.active().unwrap().scroll_line - origin_scroll).abs() < 0.01);
-
-    // `::` 字符偏移与负数行跳转。
-    app.open_picker();
-    app.overlays.picker.input.set_text(":-1");
-    app.picker_refresh();
-    app.picker_accept();
-    assert_eq!(
-        app.editor
-            .active()
-            .unwrap()
-            .text()
-            .line_of(app.editor.active().unwrap().selection.head),
-        80
-    );
-
-    // `@:` 按符号种类分组（Type 排在 Function 之前）。
-    app.open_path(&dir.join("lib.rs"));
-    app.open_symbols();
-    app.overlays.picker.input.set_text("@:");
-    app.picker_refresh();
-    let syms = &app.overlays.picker.symbols.as_ref().unwrap().items;
-    let first_kind = syms[app.overlays.picker.hits[0]].kind;
-    assert_eq!(first_kind, winc_editor::symbols::SymbolKind::Type);
-    app.close_picker();
-
-    // `#` 工作区符号。
-    app.open_picker();
-    app.overlays.picker.input.set_text("#Widget");
-    app.picker_refresh();
-    assert!(!app.overlays.picker.hits.is_empty());
-    app.picker_accept();
-    assert_eq!(app.editor.active().unwrap().name(), "lib.rs");
-
-    // `% ` 快速文本搜索。
-    app.open_picker();
-    app.overlays.picker.input.set_text("% alpha_needle_42");
-    app.picker_refresh();
-    assert_eq!(app.overlays.picker.hits.len(), 1);
-    app.picker_accept();
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.name(), "long.rs");
-    assert_eq!(doc.text().line_of(doc.selection.head), 41);
-
-    // `edt ` / `edt mru ` 切换已打开标签。
-    app.open_picker();
-    app.overlays.picker.input.set_text("edt mru lib");
-    app.picker_refresh();
-    assert_eq!(app.overlays.picker.hits.len(), 1);
-    app.picker_accept();
-    assert_eq!(app.editor.active().unwrap().name(), "lib.rs");
-
-    // `?` 前缀帮助：选中一项后把前缀填入输入框并保持面板打开。
-    app.open_picker();
-    app.overlays.picker.input.set_text("?");
-    app.picker_refresh();
-    assert!(app.overlays.picker.hits.len() >= 8);
-    app.overlays.picker.selected = 1; // `>`
-    app.picker_accept();
-    assert!(app.overlays.picker.open);
-    assert_eq!(app.overlays.picker.input.text(), ">");
-
-    app.close_picker();
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn goto_prompt_previews_scroll_and_restores_on_cancel() {
-    let dir = sample_folder("goto-preview");
-    let mut text = String::new();
-    for i in 1..=80 {
-        text.push_str(&format!("row {i}\n"));
-    }
-    std::fs::write(dir.join("a.txt"), &text).unwrap();
-    let mut app = app_with(&dir.join("a.txt"), false);
-    paint(&mut app);
-    let origin = app.editor.active().unwrap().scroll_line;
-
-    app.open_goto();
-    app.focused_field().unwrap().set_text("60");
-    app.goto_preview();
-    assert!(app.editor.active().unwrap().scroll_line > origin);
-
-    app.close_prompt();
-    assert!((app.editor.active().unwrap().scroll_line - origin).abs() < 0.01);
-
-    // 无效输入提交不跳转到第 1 行，保持在原处。
-    app.goto_line("10");
-    let at_10 = app.editor.active().unwrap().selection.head;
-    app.open_goto();
-    app.goto_line("not_a_number");
-    assert_eq!(app.editor.active().unwrap().selection.head, at_10);
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn picker_tolerates_incomplete_ranges_and_pasted_paths() {
-    let dir = search_folder("picker-progressive");
-    let mut app = app_with(&dir, false);
-    let root = app.editor.workspace.as_ref().unwrap().root.clone();
-    let abs = root.join("src/main.rs").display().to_string();
-
-    for query in [
-        "main.rs:",
-        "main.rs:2-",
-        "main.rs:2:5-",
-        "main.rs#L2-L",
-        "main.rs(2,",
-        "./src/main.rs:2-",
-        "a/src/main.rs:2-",
-        &format!("{abs}:2-"),
-    ] {
-        app.open_picker();
-        app.overlays.picker.input.set_text(query);
-        app.picker_refresh();
-        assert!(
-            !app.overlays.picker.hits.is_empty(),
-            "输入 {query:?} 应保留匹配文件"
-        );
-        let first = app
-            .overlays
-            .picker
-            .index
-            .file(app.overlays.picker.hits[0])
-            .unwrap()
-            .path
-            .to_owned();
-        assert_eq!(first, "src/main.rs", "{query:?}");
-        app.picker_accept();
-        let doc = app.editor.active().unwrap();
-        assert_eq!(doc.name(), "main.rs", "{query:?}");
-        if query != "main.rs:" {
-            assert_eq!(doc.text().line_of(doc.selection.head), 1, "{query:?}");
-        }
-    }
-
-    // 纯 `:60-` 同样保持实时预览滚动。
-    let mut many = String::new();
-    for i in 1..=80 {
-        many.push_str(&format!("line {i}\n"));
-    }
-    std::fs::write(root.join("long.txt"), &many).unwrap();
-    app.open_path(&root.join("long.txt"));
-    paint(&mut app);
-    let origin = app.editor.active().unwrap().scroll_line;
-    app.open_picker();
-    app.overlays.picker.input.set_text(":60-");
-    app.picker_refresh();
-    assert!(app.editor.active().unwrap().scroll_line > origin);
-    app.close_picker();
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn workspace_symbols_refresh_after_edits_and_disk_changes() {
-    let dir = sample_folder("picker-symbol-cache");
-    let file = dir.join("lib.rs");
-    std::fs::write(&file, "fn cached_before() {}\n").unwrap();
-    let mut app = app_with(&file, false);
-
-    app.open_picker();
-    app.overlays.picker.input.set_text("#cached");
-    app.picker_refresh();
-    let names = |app: &App| -> Vec<String> {
-        app.overlays
-            .picker
-            .hits
-            .iter()
-            .map(|&i| app.overlays.picker.workspace_symbols.items[i].name.clone())
-            .collect()
-    };
-    assert_eq!(names(&app), vec!["cached_before"]);
-    app.close_picker();
-
-    let len = app
-        .editor
-        .active()
-        .unwrap()
-        .text_range(0, usize::MAX)
-        .unwrap()
-        .chars()
-        .count();
-    app.select(0, len);
-    app.run(winc_editor::Command::Insert(
-        "\n\nfn cached_after() {}\n".into(),
-    ));
-
-    app.open_picker();
-    app.overlays.picker.input.set_text("#cached");
-    app.picker_refresh();
-    assert_eq!(names(&app), vec!["cached_after"]);
-    app.picker_accept();
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.text().line_of(doc.selection.head), 2);
-
-    // 多个符号下移选中项后，后台/监听重扫使结果减少时自动裁剪 selected。
-    let len = app
-        .editor
-        .active()
-        .unwrap()
-        .text_range(0, usize::MAX)
-        .unwrap()
-        .chars()
-        .count();
-    app.select(0, len);
-    app.run(winc_editor::Command::Insert(
-        "fn sym_a() {}\nfn sym_b() {}\nfn sym_c() {}\n".into(),
-    ));
-    app.open_picker();
-    app.overlays.picker.input.set_text("#sym_");
-    app.picker_refresh();
-    assert_eq!(app.overlays.picker.hits.len(), 3);
-    app.close_picker();
-    let len = app
-        .editor
-        .active()
-        .unwrap()
-        .text_range(0, usize::MAX)
-        .unwrap()
-        .chars()
-        .count();
-    app.select(0, len);
-    app.run(winc_editor::Command::Insert("fn sym_only() {}\n".into()));
-    app.open_picker();
-    app.overlays.picker.input.set_text("#sym_");
-    app.overlays.picker.selected = 2;
-    app.workspace_symbols_refresh();
-    assert_eq!(app.overlays.picker.hits.len(), 1);
-    assert_eq!(app.overlays.picker.selected, 0);
-    app.close_picker();
-
-    // 「打开最近的文件」在后台换用新文件表后同步刷新，并兼容 `./` 查询前缀。
-    let second = dir.join("other.rs");
-    std::fs::write(&second, "fn other() {}\n").unwrap();
-    app.open_path(&dir);
-    app.open_path(&file);
-    app.open_path(&second);
-    app.open_file_picker(true);
-    app.overlays.picker.input.set_text("./lib.rs:1");
-    app.picker_refresh();
-    assert_eq!(app.overlays.picker.hits.len(), 1);
-    assert!(!app.picker_matched(0).is_empty());
-    app.overlays.picker.index.refresh();
-    for _ in 0..500 {
-        app.picker_indexed();
-        if app.overlays.picker.index.is_ready() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(app.overlays.picker.hits.len(), 1);
-    app.picker_accept();
-    assert_eq!(app.editor.active().unwrap().name(), "lib.rs");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
