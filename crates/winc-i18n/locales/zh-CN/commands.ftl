@@ -348,6 +348,8 @@ cmd-show-preview-only = 仅显示预览
 
 cmd-no-selected-file = 未选中文件
 cmd-no-file-for-tab = 当前标签页未关联文件
+cmd-no-local-file-to-reveal = 没有可在文件管理器中显示的本地文件
+cmd-reveal-select-one-file = 请选择一个要在文件管理器中显示的条目
 cmd-no-selection = 未选中任何内容
 cmd-chord-unassigned = { $keys } 未分配任何命令
 cmd-chord-pending = 已按下 { $key }，请按第二个键…

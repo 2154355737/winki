@@ -921,6 +921,7 @@ git-rebase-hint = ↑↓ select · { $alt }↑↓ move · P R E S F D set action
 git-merge-conflict-title = Conflict { $index } of { $count }
 git-merge-edit-conflict = Edit Manually
 git-combined-title = Uncommitted Changes
+git-combined-select-file = Select a file in the diff first
 git-combined-no-text-change = No text changes
 git-combined-comparing = Comparing…
 git-combined-empty = No uncommitted changes

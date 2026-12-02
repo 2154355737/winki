@@ -200,14 +200,13 @@ impl App {
             CloseFolder => self.close_folder(),
             // 只有一个窗口，关闭窗口就是退出，未保存的内容按退出的流程备份或询问。
             CloseWindow => self.request_close_window(),
-            CopyPath | CopyRelativePath | CopyFileName | RevealInFinder => {
-                match self.shortcut_target() {
-                    Some(path) if action == RevealInFinder => self.reveal_in_file_manager(&path),
-                    Some(path) if action == CopyFileName => self.copy_file_names(&[path]),
-                    Some(path) => self.copy_path(&path, action == CopyRelativePath),
-                    None => self.flash(winc_i18n::t!("cmd-no-selected-file")),
-                }
+            CopyPath | CopyRelativePath | CopyActivePath | CopyFileName => {
+                self.copy_path_action(action)
             }
+            RevealInFinder | RevealActiveFile => match self.reveal_action_path(action) {
+                Ok(path) => self.reveal_in_file_manager(&path),
+                Err(message) => self.flash(message),
+            },
             CopyAsPrompt => {
                 let paths = self
                     .editor
@@ -224,13 +223,6 @@ impl App {
                 self.open_in_terminal(target.as_deref());
             }
             RevealActiveInTree => self.locate_active_in_tree(),
-            CopyActivePath | RevealActiveFile => {
-                match self.editor.active().and_then(|d| d.path.clone()) {
-                    Some(path) if action == RevealActiveFile => self.reveal_in_file_manager(&path),
-                    Some(path) => self.copy_path(&path, false),
-                    None => self.flash(winc_i18n::t!("cmd-no-file-for-tab")),
-                }
-            }
             Restart => self.restart(),
             Quit => self.ask_quit(),
 
@@ -711,6 +703,33 @@ impl App {
         }
         self.request_redraw();
         true
+    }
+
+    fn copy_path_action(&mut self, action: Action) {
+        let active_only = action == Action::CopyActivePath;
+        let from_editor =
+            active_only || !matches!(self.focus, Focus::Tree | Focus::Results | Focus::CommitList);
+        let paths = if from_editor {
+            self.editor
+                .active()
+                .and_then(|doc| self.document_file_target(doc.id))
+                .map(Path::to_owned)
+                .into_iter()
+                .collect()
+        } else if self.focus == Focus::CommitList {
+            self.selected_commit_paths()
+        } else {
+            self.shortcut_target().into_iter().collect()
+        };
+        match paths.as_slice() {
+            [] if from_editor && self.combined_active() => {
+                self.flash(winc_i18n::t!("git-combined-select-file"));
+            }
+            [] if active_only => self.flash(winc_i18n::t!("cmd-no-file-for-tab")),
+            [] => self.flash(winc_i18n::t!("cmd-no-selected-file")),
+            paths if action == Action::CopyFileName => self.copy_file_names(paths),
+            paths => self.copy_paths(paths, action == Action::CopyRelativePath),
+        }
     }
 
     /// 命令当前是否可用：属于某个模块的命令只在模块开着时可用。

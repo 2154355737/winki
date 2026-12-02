@@ -7,6 +7,87 @@ pub(super) mod menus;
 mod touch;
 
 #[test]
+fn copy_path_in_a_combined_diff_follows_the_selected_file() {
+    use crate::app::git::combined::CombinedHit;
+    use crate::keymap::Action;
+    use winc_editor::git::{Change, Entry, Status};
+
+    let folder = sample_folder("combined-copy-path");
+    let mut app = app_with(&folder, false);
+    let root = app.editor.root().unwrap().to_path_buf();
+    let ordinary = root.join("short.rs");
+    let first = root.join("first.txt");
+    let second = root.join("second.txt");
+    let third = root.join("third.txt");
+    app.open_path(&ordinary);
+    assert!(app.run_action(Action::CopyPath));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(ordinary.as_path())
+    );
+
+    // 状态中保留已经删除的文件，无需打开它们，也不依赖差异正文加载成功。
+    app.config.git_enabled = Some(true);
+    app.git.root = Some(root);
+    app.git.status = Some(Status {
+        entries: [&first, &second, &third]
+            .map(|path| Entry {
+                path: path.clone(),
+                from: None,
+                staged: None,
+                unstaged: Some(Change::Deleted),
+                is_dir: false,
+            })
+            .to_vec(),
+        ..Status::default()
+    });
+    assert!(app.run_action(Action::GitShowAllChanges));
+    assert!(app.combined_active());
+    for action in [Action::CopyPath, Action::CopyFileName] {
+        assert!(app.run_action(action));
+        assert_eq!(
+            app.clipboard.copied.as_deref().map(Path::new),
+            Some(ordinary.as_path())
+        );
+        assert_eq!(
+            app.status.message.as_deref().or(app.notices.text()),
+            Some(winc_i18n::t!("git-combined-select-file"))
+        );
+    }
+
+    // 三个短段都在同一屏内，前进和后退都要切换所选文件。
+    app.press_combined(CombinedHit::Header(0));
+    assert!(app.run_action(Action::CopyPath));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(first.as_path())
+    );
+    assert!(app.run_action(Action::CopyFileName));
+    assert_eq!(app.clipboard.copied.as_deref(), Some("first.txt"));
+    for (action, name) in [
+        (Action::NextDiffFile, "second.txt"),
+        (Action::NextDiffFile, "third.txt"),
+        (Action::NextDiffFile, "third.txt"),
+        (Action::PreviousDiffFile, "second.txt"),
+        (Action::PreviousDiffFile, "first.txt"),
+        (Action::PreviousDiffFile, "first.txt"),
+        (Action::NextDiffFile, "second.txt"),
+    ] {
+        assert!(app.run_action(action));
+        assert_eq!(app.editor.active().unwrap().scroll_line, 0.0);
+        assert!(app.run_action(Action::CopyRelativePath));
+        assert_eq!(app.clipboard.copied.as_deref(), Some(name));
+    }
+
+    // 前台是没有路径的标签时，仍然打开的合并差异不能成为复制目标。
+    assert!(app.run_action(Action::NewFile));
+    assert!(app.combined_tab().is_some() && !app.combined_active());
+    assert!(app.run_action(Action::CopyPath));
+    assert_eq!(app.clipboard.copied.as_deref(), Some("second.txt"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_key_taken_by_the_input_method_is_no_shortcut_while_composing() {
     use crate::keymap::{KeyCode, Mods, Stroke};
     use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey, PhysicalKey};

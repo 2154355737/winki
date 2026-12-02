@@ -23,6 +23,229 @@ fn active_view(app: &App) -> &DiffView {
     app.editor.active().unwrap().diff.as_deref().unwrap()
 }
 
+fn assert_copied_paths(app: &mut App, expected: &Path) {
+    assert!(app.run_action(Action::CopyPath));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(expected)
+    );
+    assert!(app.run_action(Action::CopyRelativePath));
+    let relative = expected.strip_prefix(app.editor.root().unwrap()).unwrap();
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(relative)
+    );
+    assert!(app.run_action(Action::CopyActivePath));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(expected)
+    );
+    assert!(app.run_action(Action::CopyFileName));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(std::ffi::OsStr::new),
+        expected.file_name()
+    );
+}
+
+#[test]
+fn reveal_actions_distinguish_the_diff_from_the_changes_list() {
+    use winc_editor::git::{Change, Entry, Status};
+    use winc_i18n::t;
+
+    let dir = search_folder("diff-reveal-target");
+    let mut app = app_with(&dir, false);
+    let run = |app: &mut App, action, message: Option<&str>| {
+        app.status.message = None;
+        let _ = app.notices.take_text();
+        assert!(app.run_action(action));
+        assert_eq!(
+            app.status.message.as_deref().or(app.notices.text()),
+            message
+        );
+    };
+    let left = dir.join("short.rs");
+    let right = dir.join("src/main.rs");
+    app.compare_files(&left, &right);
+    let diff = app.editor.active().unwrap().id;
+    assert_eq!(app.document_reveal_path(diff), Some(right.as_path()));
+    run(&mut app, Action::RevealInFinder, None);
+    std::fs::remove_file(&right).unwrap();
+    assert_eq!(app.document_reveal_path(diff), None);
+    let missing = Some(t!("cmd-no-local-file-to-reveal"));
+    use_vscode_keys();
+    let table = crate::keymap::current();
+    let binding = table
+        .iter()
+        .find(|b| b.action == Action::RevealActiveFile)
+        .unwrap();
+    assert!(app.on_shortcut(binding.first));
+    assert!(app.pending_chord.is_some());
+    assert!(app.on_shortcut(binding.second.unwrap()));
+    assert_eq!(
+        app.status.message.as_deref().or(app.notices.text()),
+        missing
+    );
+
+    app.git.root = Some(dir.clone());
+    let folder = dir.join("src");
+    app.git.status = Some(Status {
+        entries: [
+            (&left, Change::Modified, false),
+            (&right, Change::Deleted, false),
+            (&folder, Change::Untracked, true),
+        ]
+        .map(|(path, change, is_dir)| Entry {
+            path: path.clone(),
+            from: None,
+            staged: None,
+            unstaged: Some(change),
+            is_dir,
+        })
+        .to_vec(),
+        ..Status::default()
+    });
+    app.focus = Focus::CommitList;
+    app.select_commit_files(vec![left.clone()]);
+    run(&mut app, Action::RevealInFinder, None);
+    app.select_commit_files(vec![folder]);
+    run(&mut app, Action::RevealInFinder, None);
+    run(&mut app, Action::RevealActiveFile, missing);
+    app.select_commit_files(vec![right.clone()]);
+    run(&mut app, Action::RevealInFinder, missing);
+    std::fs::write(&right, "restored\n").unwrap();
+    app.select_commit_files(vec![left, right.clone()]);
+    run(
+        &mut app,
+        Action::RevealInFinder,
+        Some(t!("cmd-reveal-select-one-file")),
+    );
+    run(&mut app, Action::RevealActiveFile, None);
+
+    app.config.git_enabled = Some(true);
+    assert!(app.run_action(Action::GitShowAllChanges));
+    let combined = app.editor.active().unwrap().id;
+    assert!(app.document_reveal_path(combined).is_none());
+    app.combined_reveal_file(&right, crate::app::git::DiffKind::Whole);
+    assert_eq!(app.document_reveal_path(combined), Some(right.as_path()));
+    std::fs::remove_file(&right).unwrap();
+    run(&mut app, Action::RevealActiveFile, missing);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn reveal_accepts_dangling_links_and_links_to_directories() {
+    use std::os::unix::fs::symlink;
+
+    let dir = sample_folder("reveal-links");
+    let app = app_with(&dir, false);
+    for name in ["missing.rs", "src"] {
+        let link = dir.join(format!("{name}-link"));
+        symlink(dir.join(name), &link).unwrap();
+        assert!(app.can_reveal_file(&link));
+    }
+    assert!(!app.can_reveal_file(&dir.join("missing.rs")));
+    assert!(!app.can_reveal_file(&dir.join("src")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_remote_diff_can_reveal_its_existing_local_mount() {
+    use winc_editor::diff_view::DiffSide;
+
+    let dir = sample_folder("diff-reveal-mounted");
+    let mut app = app_with(&dir, false);
+    let target = winc_backend::Target::new("build").unwrap();
+    let remote = winc_backend::virtual_path(&target, b"/repo/short.rs");
+    let language = winc_syntax::detect("short.rs");
+    let side = || DiffSide::new("snapshot", "text", None, language);
+    let mut view = DiffView::new(side(), side());
+    view.snapshot_path = Some(remote.clone());
+    let index = app.editor.show_diff("history", view);
+    let id = app.editor.documents[index].id;
+    assert!(app.document_reveal_path(id).is_none());
+    app.config
+        .remote_local_folders
+        .insert("build:/repo".into(), dir.to_string_lossy().into_owned());
+    assert_eq!(app.document_reveal_path(id), Some(remote.as_path()));
+    std::fs::remove_file(dir.join("short.rs")).unwrap();
+    assert!(app.document_reveal_path(id).is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn file_pair_copy_path_uses_the_right_file_from_either_pane() {
+    use winc_editor::diff_view::{LEFT, RIGHT};
+
+    let dir = sample_folder("compare-copy-path");
+    let mut app = app_with(&dir, false);
+    let root = app.editor.root().unwrap();
+    let left = root.join("short.rs");
+    let right = root.join("src/main.rs");
+    std::fs::write(&right, "fn changed() {}\n").unwrap();
+    app.compare_files(&left, &right);
+    paint(&mut app);
+    for side in [LEFT, RIGHT] {
+        let parts = app.diff_parts(active_view(&app));
+        let point = (parts.panes[side].text.x + 8.0, parts.body.y + 4.0);
+        click(&mut app, point);
+        assert_eq!(active_view(&app).read_selection.unwrap().side, side);
+        assert_copied_paths(&mut app, &right);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn git_diff_copy_path_covers_worktree_index_renames_and_deletions() {
+    use winc_editor::diff_view::{BlameSource, DiffSide, LEFT, ReadSelection};
+
+    let dir = sample_folder("git-diff-copy-path");
+    let mut app = app_with(&dir, false);
+    let root = app.editor.root().unwrap().to_path_buf();
+    let language = winc_syntax::detect("main.rs");
+    let side = |title: &str, path| DiffSide::new(title, "text\n", path, language);
+    let worktree = root.join("src/main.rs");
+    let mut worktree_view = DiffView::new(
+        side("Index", None),
+        side("Working tree", Some(worktree.clone())),
+    );
+    worktree_view.repo_path = Some(worktree.clone());
+    let staged = root.join("staged.rs");
+    let mut staged_view = DiffView::new(side("HEAD", None), side("Index", None));
+    staged_view.repo_path = Some(staged.clone());
+
+    // 历史两侧都只读；改名记录的左侧仍指向旧名，删除记录的右侧没有内容。
+    let renamed = root.join("renamed.rs");
+    let old_side = side("parent", None).with_blame(BlameSource {
+        root: root.clone(),
+        path: root.join("previous.rs"),
+        rev: Some("parent".to_owned()),
+    });
+    let mut renamed_view = DiffView::new(old_side, side("commit", None));
+    renamed_view.snapshot_path = Some(renamed.clone());
+    let deleted = root.join("deleted.rs");
+    let mut deleted_view = DiffView::new(
+        side("parent", None),
+        DiffSide::new("commit", "", None, language).with_missing(true),
+    );
+    deleted_view.snapshot_path = Some(deleted.clone());
+    for (mut view, path) in [
+        (worktree_view, worktree),
+        (staged_view, staged),
+        (renamed_view, renamed),
+        (deleted_view, deleted),
+    ] {
+        view.read_selection = Some(ReadSelection {
+            side: LEFT,
+            range: (0, 0),
+        });
+        app.editor.show_diff("changes", view);
+        app.focus = Focus::Editor;
+        assert_copied_paths(&mut app, &path);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_whole_file_is_compared_with_the_clipboard_and_stays_editable() {
     let (mut app, file) = main_open("compare-clipboard");
@@ -250,6 +473,15 @@ fn files_given_with_diff_open_side_by_side() {
         app.status.message.as_deref(),
         Some("「old.txt」与「same.txt」相同")
     );
+
+    // 同一文件的两种写法都能复制路径，但不能在同一文件的两侧之间转移改动。
+    for right in ["old.txt", "src/../old.txt"] {
+        app.open_diffs(&[diff("old.txt", right)]);
+        assert!(active_view(&app).file_pair.is_none());
+        assert!(!app.action_available(Action::DiffCopyToLeft));
+        assert!(!app.action_available(Action::DiffCopyToRight));
+        assert_copied_paths(&mut app, &dir.join("old.txt"));
+    }
 
     let tabs = app.editor.documents.len();
     app.open_diffs(&[diff("old.txt", "binary.bin")]);

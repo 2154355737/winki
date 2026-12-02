@@ -348,6 +348,8 @@ cmd-show-preview-only = Show Preview Only
 
 cmd-no-selected-file = No file selected
 cmd-no-file-for-tab = The current tab has no file
+cmd-no-local-file-to-reveal = No local file to show in the file manager
+cmd-reveal-select-one-file = Select one item to show in the file manager
 cmd-no-selection = Nothing selected
 cmd-chord-unassigned = { $keys } isn’t assigned to any command
 cmd-chord-pending = { $key } was pressed. Press the second key…

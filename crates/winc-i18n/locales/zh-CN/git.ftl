@@ -740,6 +740,7 @@ git-rebase-hint = ↑↓ 选择 · { $alt }↑↓ 移动 · P R E S F D 设置�
 git-merge-conflict-title = 冲突 { $index } / { $count }
 git-merge-edit-conflict = 手动编辑
 git-combined-title = 未提交的更改
+git-combined-select-file = 请先在差异视图中选择文件
 git-combined-no-text-change = 无文本更改
 git-combined-comparing = 正在比较…
 git-combined-empty = 没有未提交的更改

@@ -441,7 +441,9 @@ impl App {
                 self.copy_path(&path, command == MenuCommand::CopyRelativePath);
             }
             MenuCommand::CopyFileName => self.copy_file_names(&[path]),
-            MenuCommand::Reveal => self.reveal_in_file_manager(&path),
+            MenuCommand::Reveal if self.can_reveal_file(&path) => {
+                self.reveal_in_file_manager(&path)
+            }
             MenuCommand::RevealInTree => {
                 self.show_files();
                 self.reveal_path(&path);
