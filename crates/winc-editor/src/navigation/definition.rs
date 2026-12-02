@@ -113,6 +113,8 @@ enum Check {
     Statement,
     /// 名字之前是类型：不是语句关键字（[`NOT_TYPES`]），也不是乘法 `a * b` 或按位与 `a & b`。
     CDeclaration,
+    /// 无返回类型的方法写法在 C 中也可能是宏调用。
+    UntypedFunction,
     /// 多行枚举的成员必须位于 `enum` 块内（[`in_enum`]），以区别逐行书写的实参；只看一行时不检查。
     Enumerator,
 }
@@ -148,6 +150,15 @@ fn forms(name: &str, local: bool) -> Vec<(String, Form)> {
             },
         )
     };
+    let untyped_function = |pattern| {
+        (
+            pattern,
+            Form {
+                kind: Kind::Declaration,
+                check: Check::UntypedFunction,
+            },
+        )
+    };
 
     let mut all = vec![
         // 关键字后跟名字：函数、类型、模块和常量的声明。
@@ -164,13 +175,13 @@ fn forms(name: &str, local: bool) -> Vec<(String, Form)> {
         // C 的 `#define` 宏。
         declaration(format!(r"#\s*define\s+(?P<NAME>{escaped}){after}")),
         // shell 函数 `name() {`（`function name` 写法由第一条规则覆盖）。
-        declaration(format!(r"^(?P<NAME>{escaped})\s*\(\)\s*\{{")),
+        untyped_function(format!(r"^(?P<NAME>{escaped})\s*\(\)\s*\{{")),
         // JS 中赋值为函数的写法：`name: function`、`name = (a) =>`、`exports.name = async x =>`。
         declaration(format!(
             r"(?:^|[^\w$])(?P<NAME>{escaped})\s*[:=]\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[\w$]+\s*=>)"
         )),
         // 类中的方法 `name(a, b) {`，名字前可以有修饰词。
-        declaration(format!(
+        untyped_function(format!(
             r"^\s*(?:(?:public|private|protected|static|async|override|get|set)\s+)*(?P<NAME>{escaped})\s*\([^)]*\)\s*\{{"
         )),
         // 至少带一个修饰词的方法（Java、C#、C++）：`public static int name(`。
@@ -442,10 +453,17 @@ impl Finder {
     /// 返回 `text` 第 `index` 行（内容为 `line`）中的定义。
     ///
     /// 多行枚举的成员必须位于 `enum` 块内；块内的 `NAME = 值,` 算声明而非赋值。
-    pub fn definition_at(&self, text: &Rope, index: usize, line: &str) -> Option<Definition> {
+    pub fn definition_at(
+        &self,
+        text: &Rope,
+        index: usize,
+        line: &str,
+        language: &Language,
+    ) -> Option<Definition> {
         let (mut definition, check) = self.matched(line)?;
         match (check, definition.kind) {
             (Check::Enumerator, _) => in_enum(text, index).then_some(definition),
+            (Check::UntypedFunction, _) if matches!(language.id, "c" | "objective-c") => None,
             (_, Kind::Assignment) if definition.indented && in_enum(text, index) => {
                 definition.kind = Kind::Declaration;
                 Some(definition)
@@ -467,7 +485,7 @@ impl Finder {
         let rejected = match form.check {
             Check::Statement => returns_nothing(before),
             Check::CDeclaration => not_a_type(before),
-            Check::None | Check::Enumerator => false,
+            Check::None | Check::UntypedFunction | Check::Enumerator => false,
         };
         if rejected {
             return None;
@@ -496,7 +514,7 @@ impl Finder {
             } else {
                 line.contains(&self.name)
             };
-            if contains && let Some(definition) = self.definition_at(text, i, &line) {
+            if contains && let Some(definition) = self.definition_at(text, i, &line, language) {
                 found.push((i, definition));
             }
         }
