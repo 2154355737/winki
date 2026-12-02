@@ -29,17 +29,26 @@ fn hwnd(window: &Window) -> Option<HWND> {
     }
 }
 
-/// Windows 10 上把一像素的 DWM 顶部边框延伸到客户区，保留阴影并由应用绘制窗口顶边。
-/// 恢复系统标题栏时撤销延伸。
+/// 使去除系统边框、由应用绘制标题栏（`custom`）的窗口 `window` 保留阴影，与其他窗口重叠时
+/// 可以区分边界。
+///
+/// winit 的阴影选项在客户区上方留出一像素：系统支持圆角（`rounded`，Windows 11 起）时被系统
+/// 绘制的窗口边线盖住；Windows 10 上显示为黑线，改为把窗口框架向客户区延伸一像素，由背景盖住。
 #[allow(unsafe_code)] // DwmExtendFrameIntoClientArea
-pub fn extend_frame_for_shadow(window: &Window, enabled: bool) {
+pub fn keep_shadow(window: &Window, rounded: bool, custom: bool) {
+    use winit::platform::windows::WindowExtWindows;
+
+    if rounded {
+        window.set_undecorated_shadow(true);
+        return;
+    }
     let Some(hwnd) = hwnd(window) else {
         return;
     };
     let margins = MARGINS {
         cxLeftWidth: 0,
         cxRightWidth: 0,
-        cyTopHeight: i32::from(enabled),
+        cyTopHeight: i32::from(custom),
         cyBottomHeight: 0,
     };
     // SAFETY: `hwnd` 属于仍然存活的 `window`，`margins` 在调用期间可读。

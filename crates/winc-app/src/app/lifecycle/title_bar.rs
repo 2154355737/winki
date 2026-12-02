@@ -55,9 +55,11 @@ impl App {
         if let Some(window) = &self.window.handle {
             window.set_decorations(!self.window.controls);
             #[cfg(windows)]
-            if !self.window.corners_supported {
-                crate::windows::extend_frame_for_shadow(window, self.window.controls);
-            }
+            crate::windows::keep_shadow(
+                window,
+                self.window.corners_supported,
+                self.window.controls,
+            );
         }
         self.sync_window_corners();
     }

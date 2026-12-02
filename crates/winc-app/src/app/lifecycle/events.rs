@@ -121,17 +121,14 @@ impl ApplicationHandler<UserEvent> for App {
         // 画好，提交后解除遮蔽（见 `App::redraw`）。
         #[cfg(windows)]
         {
-            use winit::platform::windows::WindowExtWindows;
-
             self.touch.window_input = crate::windows::WindowInput::new(&window);
             // 同时把窗口的圆角偏好设为圆角：标题栏由应用绘制时，系统默认不一定绘制圆角。
             self.window.corners_supported = crate::windows::request_round_corners(&window);
-            if self.window.corners_supported {
-                window.set_undecorated_shadow(true);
-            } else if self.window.controls {
-                // Windows 10 上 winit 为保留阴影会在客户区上方留出一像素的系统边线。
-                crate::windows::extend_frame_for_shadow(&window, true);
-            }
+            crate::windows::keep_shadow(
+                &window,
+                self.window.corners_supported,
+                self.window.controls,
+            );
             let maximized = frame.is_some_and(|frame| frame.maximized);
             self.window.cloaked = crate::windows::show_cloaked(&window, maximized);
         }
