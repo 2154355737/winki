@@ -188,6 +188,7 @@ const EDITOR: &[Field] = &[
     },
     weight_field!(editor_font_weight),
     bool_field!("fontLigatures", editor_font_ligatures),
+    bool_field!("italicComments", editor_italic_comments),
     Field {
         key: "rulers",
         read: |config, value, name, problems| {
