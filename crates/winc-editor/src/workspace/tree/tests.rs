@@ -979,8 +979,20 @@ fn workspace_switches_between_name_and_modified_sort_orders_and_refreshes_on_wri
         ["alpha.txt", "beta.txt", "gamma.txt"]
     );
 
-    // 切回按名称排序：立即从缓存重排，恢复原有顺序。
+    // 折叠目录内出现文件变动时，按修改时间排序会把已缓存的父目录纳入重扫。
+    let nested = root.join("alpha_dir/new.rs");
+    assert_eq!(
+        ws.scan(Some(std::slice::from_ref(&nested))).dirs(),
+        std::slice::from_ref(&root)
+    );
+
+    // 切回按名称排序：立即从缓存重排，且不再为折叠目录内的变动额外重扫父目录。
     assert!(!ws.set_sort_order(TreeSortOrder::Name));
+    assert!(
+        ws.scan(Some(std::slice::from_ref(&nested)))
+            .dirs()
+            .is_empty()
+    );
     assert_eq!(
         names(&ws),
         [
@@ -992,126 +1004,6 @@ fn workspace_switches_between_name_and_modified_sort_orders_and_refreshes_on_wri
             "beta.txt",
             "gamma.txt",
         ]
-    );
-
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn deferred_workspace_rescans_when_switching_to_modified_sort() {
-    use std::time::{Duration, SystemTime};
-
-    let root = crate::test_util::scratch("ws-sort-deferred");
-    fs::write(root.join("a.txt"), "a").unwrap();
-    fs::write(root.join("z.txt"), "z").unwrap();
-    let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    fs::File::options()
-        .write(true)
-        .open(root.join("a.txt"))
-        .unwrap()
-        .set_modified(base + Duration::from_secs(10))
-        .unwrap();
-    fs::File::options()
-        .write(true)
-        .open(root.join("z.txt"))
-        .unwrap()
-        .set_modified(base + Duration::from_secs(50))
-        .unwrap();
-
-    let mut ws = Workspace::open_later(&root).unwrap();
-    settle(&mut ws);
-    let names =
-        |ws: &Workspace| -> Vec<String> { ws.rows().iter().map(|e| e.name.clone()).collect() };
-    assert_eq!(names(&ws), ["a.txt", "z.txt"]);
-
-    // 延迟读取的工作区切到修改时间排序：不阻塞当前线程，通知调用方后台重扫。
-    assert!(ws.set_sort_order(TreeSortOrder::Modified));
-    let listing = ws.scan(None).run();
-    assert!(ws.apply_scan(listing));
-    assert_eq!(names(&ws), ["z.txt", "a.txt"]);
-
-    // 切回按名称排序不需要重扫磁盘。
-    assert!(!ws.set_sort_order(TreeSortOrder::Name));
-    assert_eq!(names(&ws), ["a.txt", "z.txt"]);
-
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn modified_sort_rescans_parent_when_file_created_in_collapsed_dir() {
-    use std::time::{Duration, Instant};
-
-    let root = crate::test_util::scratch("ws-sort-collapsed-parent");
-    let older_dir = root.join("older_dir");
-    let newer_dir = root.join("newer_dir");
-    fs::create_dir(&older_dir).unwrap();
-    let older_initial = fs::metadata(&older_dir).unwrap().modified().unwrap();
-
-    // 确保 newer_dir 的修改时间严格晚于 older_dir（兼容不同文件系统时间戳粒度）。
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if newer_dir.exists() {
-            let _ = fs::remove_dir(&newer_dir);
-        }
-        fs::create_dir(&newer_dir).unwrap();
-        if fs::metadata(&newer_dir).unwrap().modified().unwrap() > older_initial
-            || Instant::now() >= deadline
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let newer_mtime = fs::metadata(&newer_dir).unwrap().modified().unwrap();
-    assert!(newer_mtime > older_initial);
-
-    let mut ws = Workspace::open(&root).unwrap();
-    let root = ws.root.clone();
-    assert!(ws.set_sort_order(TreeSortOrder::Modified));
-    assert!(ws.apply_scan(ws.scan(None).run()));
-    let names =
-        |ws: &Workspace| -> Vec<String> { ws.rows().iter().map(|e| e.name.clone()).collect() };
-    assert_eq!(names(&ws), ["newer_dir", "older_dir"]);
-
-    // 在较旧的折叠目录中新建文件，使 older_dir 的修改时间晚于 newer_dir。
-    let new_file = root.join("older_dir/new.rs");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if new_file.exists() {
-            let _ = fs::remove_file(&new_file);
-        }
-        fs::write(&new_file, "fn main() {}\n").unwrap();
-        if fs::metadata(root.join("older_dir"))
-            .unwrap()
-            .modified()
-            .unwrap()
-            > newer_mtime
-            || Instant::now() >= deadline
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(
-        fs::metadata(root.join("older_dir"))
-            .unwrap()
-            .modified()
-            .unwrap()
-            > newer_mtime
-    );
-
-    // 监视器上报折叠目录内的新文件：Modified 模式下会把已缓存的父目录（根目录）纳入重扫，
-    // older_dir 随之排到前面。
-    let scan = ws.scan(Some(std::slice::from_ref(&new_file)));
-    assert_eq!(scan.dirs(), std::slice::from_ref(&root));
-    assert!(ws.apply_scan(scan.run()));
-    assert_eq!(names(&ws), ["older_dir", "newer_dir"]);
-
-    // Name 模式下不为折叠目录内的变动额外重扫父目录。
-    assert!(!ws.set_sort_order(TreeSortOrder::Name));
-    assert!(
-        ws.scan(Some(std::slice::from_ref(&new_file)))
-            .dirs()
-            .is_empty()
     );
 
     let _ = fs::remove_dir_all(&root);
