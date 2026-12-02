@@ -1,6 +1,27 @@
-//! 「编辑器」页设置的测试：字重、连字开关、长行参考线、换行符与光标样式。
+//! 「编辑器」页设置的测试：行高、自动配对和连字开关。
 
 use super::*;
+
+/// 行高是字号的倍数：默认的 20/13 不在 0.1 倍的档位上，加一档移到 1.6，减一档回到 1.5 时没有
+/// 浮点误差；行高随字号一同缩放。
+#[test]
+fn the_line_height_scales_with_the_font_size() {
+    let dir = sample_folder("settings-editor-line-height");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    assert_eq!(app.setting_value(Setting::EditorLineHeight).0, "1.54");
+
+    app.settings_adjust(Setting::EditorLineHeight, true);
+    assert_eq!(app.setting_value(Setting::EditorLineHeight).0, "1.6");
+    // 12 × 1.6 = 19.2，取整到整像素。
+    assert_eq!(app.fonts.line_height, 19.0);
+    app.config.editor_size = Some(20.0);
+    app.apply_font_sizes();
+    assert_eq!(app.fonts.line_height, 32.0);
+
+    app.settings_adjust(Setting::EditorLineHeight, false);
+    assert_eq!(app.config.editor_line_height, Some(1.5));
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 #[test]
 fn auto_pair_switches_apply_to_the_open_document_and_reset_independently() {

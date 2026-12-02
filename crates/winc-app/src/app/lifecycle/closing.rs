@@ -84,6 +84,24 @@ impl App {
         }
     }
 
+    /// 重新启动 Winc：要求退出后再次启动（见 [`crate::relaunch`]），之后与退出相同，未保存的
+    /// 内容写入备份，启动后恢复。已经下载好更新时一并安装。
+    ///
+    /// 是明确要求的操作，不经关闭前确认（`confirm_close`）；退出在保存询问或终端确认中被取消时
+    /// 不再重新启动。
+    pub(in crate::app) fn restart(&mut self) {
+        self.cancel_lsp_rename();
+        crate::relaunch::request();
+        #[cfg(not(target_os = "macos"))]
+        if matches!(
+            *self.link.shared.update_state.borrow(),
+            crate::winc::UpdateState::Ready(_)
+        ) {
+            crate::updates::restart();
+        }
+        self.request_quit();
+    }
+
     /// 处理用户发起的退出：开了关闭前确认（`confirm_close`）时先询问，之后同
     /// [`App::request_quit`]。
     pub(crate) fn ask_quit(&mut self) {
@@ -133,6 +151,7 @@ impl App {
     pub(in crate::app) fn close_confirmed(&mut self, ok: bool) {
         match self.closing.confirming.take() {
             Some(CloseRequest::Quit) if ok => self.request_quit(),
+            Some(CloseRequest::Quit) => quit_abandoned(),
             Some(_) if ok => self.close_window_confirmed(),
             _ => {}
         }
@@ -608,3 +627,11 @@ pub struct Closing {
 
 #[cfg(test)]
 mod tests;
+
+/// 退出在开始之前被取消（关闭前确认、终端确认中选了取消）：之后的退出不再重新启动，也不再
+/// 启动新版本。
+pub(in crate::app) fn quit_abandoned() {
+    crate::relaunch::cancel();
+    #[cfg(not(target_os = "macos"))]
+    crate::updates::cancel_restart();
+}
