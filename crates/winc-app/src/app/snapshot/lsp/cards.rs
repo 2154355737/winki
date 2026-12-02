@@ -89,6 +89,7 @@ fn point(
         TipSource::Tip => locate(&app.lsp_tip_layout().borrow().map),
         TipSource::Completion => locate(&app.lsp_completion_doc().unwrap().1.borrow().map),
         TipSource::Entries(slot) => locate(&app.lsp_entry_layout(slot).borrow().map),
+        TipSource::Blame => locate(&app.blame_card_layout().borrow().map),
     };
     let scroll = app.lsp_tip_scroll(card, hit.stamp);
     (at.x + x + dx, hit.view.y - scroll + at.y + y)

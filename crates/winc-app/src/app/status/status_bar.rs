@@ -32,6 +32,8 @@ pub enum StatusItem {
     Worktree,
     /// Git 的当前分支：点击弹出系统菜单切换。
     Branch,
+    /// 当前行追溯的状态栏兜底项（行尾放不下时显示）：悬停查看完整提交，点击跳转到日志。
+    Blame,
     /// 终端面板的开关（终端模块开着时在设置按钮左边）。
     Terminal,
     /// Git 面板的开关（日志在 Git 面板中时在终端开关左边）。
@@ -80,6 +82,9 @@ impl App {
         if item == StatusItem::Branch {
             return self.open_branch_picker(crate::app::GitAnchor::Status);
         }
+        if item == StatusItem::Blame {
+            return self.open_caret_blame_in_log();
+        }
         if item == StatusItem::Settings {
             return self.open_settings();
         }
@@ -116,6 +121,7 @@ impl App {
             (
                 StatusItem::Position
                 | StatusItem::Branch
+                | StatusItem::Blame
                 | StatusItem::Terminal
                 | StatusItem::GitPanel
                 | StatusItem::Remote

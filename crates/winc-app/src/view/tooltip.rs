@@ -58,6 +58,19 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         }
         return;
     }
+    if let Some((source, line)) = app.blame_card(rested) {
+        let opacity = match source {
+            crate::app::git::blame::BlameCardSource::Caret(_) => 1.0,
+            _ if app.lsp_tip_holds(TipCard::Blame) => 1.0,
+            _ => app.tooltip_opacity(),
+        };
+        if let Some(hit) =
+            frame.with_opacity(opacity, |frame| draw_blame_card(app, frame, source, line))
+        {
+            finish_tip(app, frame, hit, ScrollArea::LspTip);
+        }
+        return;
+    }
     // 鼠标刚离开的提示在原处淡出。
     if let Some((button, label, place, clock)) = &app.overlays.tooltip.leaving {
         draw_tip(app, frame, (*button, label, *place), clock.fade_out());
@@ -622,6 +635,90 @@ fn draw_language_tip(
     Some((rect, hit))
 }
 
+/// 绘制当前行 Git 提交详情卡片：支持完整提交说明折行、超长时卡片内滚动、拖选复制提交号或
+/// 说明，以及点击底部的「在日志中显示」直接跳转到 Git 日志。
+fn draw_blame_card(
+    app: &App,
+    frame: &mut Frame<'_>,
+    source: crate::app::git::blame::BlameCardSource,
+    line: usize,
+) -> Option<TipHit> {
+    use crate::app::git::blame::BlameCardSource;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let lines = app.blame_card_lines(line, now)?;
+    let window = app.layout.window;
+    let (anchor, above, bounds) = match source {
+        BlameCardSource::Caret(at) => (language_anchor(app, at)?, false, app.layout.text),
+        BlameCardSource::Inline(rect) => (rect, false, app.layout.text),
+        BlameCardSource::Status(rect) => {
+            let h = (app.layout.status.y - TOP_BAR_END).max(TIP_LINE);
+            (rect, true, Rect::new(window.x, TOP_BAR_END, window.w, h))
+        }
+    };
+    let max_width = TOOLTIP_MAX_WIDTH.min(window.w - 8.0);
+    let pad_y = pad_y(TIP_LINE);
+    let max_h = (bounds.h / 2.0 - 2.0 * pad_y).max(TIP_LINE);
+    let cache = app.blame_card_layout();
+    let layout = tip_layout(app, cache, frame, &lines, max_width, (false, false));
+    if layout.rows.is_empty() {
+        return None;
+    }
+    let view_h = layout.height.min(max_h);
+    let width = (layout.width + 2.0 * PAD_X).min(max_width).ceil();
+    let rect = popover_rect(app, anchor, above, bounds, (width, 2.0 * pad_y + view_h));
+    let view = Rect::new(rect.x, rect.y + pad_y, rect.w, view_h);
+    let hit = TipHit {
+        card: TipCard::Blame,
+        stamp: layout.stamp,
+        zone: Rect::new(rect.x, rect.y - EDGE, rect.w, rect.h + 2.0 * EDGE),
+        view,
+        content: layout.height,
+        sections: [
+            Some(TipSection {
+                source: TipSource::Blame,
+                x: rect.x + PAD_X,
+                y: 0.0,
+            }),
+            None,
+        ],
+    };
+    let scroll = app
+        .lsp_tip_scroll(TipCard::Blame, hit.stamp)
+        .min(hit.max_scroll());
+    let p = &*app.palette;
+    draw_card(frame, p, rect, RADIUS_POPUP, p.popup_bg);
+    let select = tip_span(app, &hit, 0);
+    draw_tip_rows_inner(
+        app,
+        frame,
+        (&*layout, None, false, true),
+        (rect.x + PAD_X, view.y - scroll),
+        (view, select),
+    );
+    Some(hit)
+}
+
+/// 按锚点 `anchor`、`above` 偏好和纵向可用范围 `bounds` 定位浮层卡片；水平方向限制在窗口内。
+fn popover_rect(app: &App, anchor: Rect, above: bool, bounds: Rect, (w, h): (f32, f32)) -> Rect {
+    let (up, down) = (edge_above(anchor.y) - h, edge_below(anchor.bottom()));
+    let fits_up = up - EDGE >= bounds.y;
+    let fits_down = down + h + EDGE <= bounds.bottom();
+    let y = match (above, fits_up, fits_down) {
+        (true, true, _) | (false, true, false) => up,
+        (_, _, true) => down,
+        _ if anchor.y - bounds.y > bounds.bottom() - anchor.bottom() => up,
+        _ => down,
+    };
+    let max_y = (bounds.bottom() - h).max(bounds.y);
+    let y = y.clamp(bounds.y, max_y);
+    let right = (app.layout.window.right() - w - 4.0).max(4.0);
+    let x = (anchor.x - PAD_X).clamp(4.0, right).round();
+    Rect::new(x, y.round(), w, h)
+}
+
 /// 记录本帧绘制的卡片 `hit`，并在内容超出卡片时绘制区域 `area` 的滚动条。
 pub(in crate::view) fn finish_tip(
     app: &mut App,
@@ -749,8 +846,34 @@ pub(in crate::view) fn draw_tip_rows(
     (x, top): (f32, f32),
     (clip, select): (Rect, Option<TipSpan>),
 ) {
+    draw_tip_rows_inner(
+        app,
+        frame,
+        (layout, emphasis, above, false),
+        (x, top),
+        (clip, select),
+    );
+}
+
+/// [`draw_tip_rows`] 的内部实现；`dim_after_rule` 为真时分隔线之后的普通文字改用次要色
+/// （用于提交详情卡片中的作者、时间与提交号）。
+fn draw_tip_rows_inner(
+    app: &App,
+    frame: &mut Frame<'_>,
+    (layout, emphasis, above, dim_after_rule): (
+        &TipLayout,
+        Option<std::ops::Range<usize>>,
+        bool,
+        bool,
+    ),
+    (x, top): (f32, f32),
+    (clip, select): (Rect, Option<TipSpan>),
+) {
     let p = &*app.palette;
     let size = app.fonts.ui_small;
+    let rule_line = dim_after_rule
+        .then(|| layout.lines.iter().position(HoverLine::is_rule))
+        .flatten();
     if let Some(span) = select {
         draw_tip_selection(frame, p, &layout.map, (x, top), (clip, span));
     }
@@ -796,7 +919,13 @@ pub(in crate::view) fn draw_tip_rows(
                 }
             }
             TipRow::Text { line, bytes } => {
-                let color = if i == 0 || !above { p.text } else { p.text_dim };
+                let color = if rule_line.is_some_and(|rule| *line > rule) {
+                    p.text_muted
+                } else if i == 0 || !above {
+                    p.text
+                } else {
+                    p.text_dim
+                };
                 let text = &layout.lines[*line].text;
                 let font = Font::ui(size);
                 let (mut cx, mut at) = (x, bytes.start);

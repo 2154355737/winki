@@ -159,6 +159,7 @@ impl Hover {
                 )
                 | Hover::Status(
                     StatusItem::Position
+                        | StatusItem::Blame
                         | StatusItem::Terminal
                         | StatusItem::GitPanel
                         | StatusItem::Remote

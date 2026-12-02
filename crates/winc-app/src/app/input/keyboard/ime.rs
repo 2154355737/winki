@@ -14,6 +14,7 @@ impl App {
         if matches!(ime, Ime::Preedit(..) | Ime::Commit(_)) {
             self.dismiss_lsp_tooltip();
             self.dismiss_lsp_hover();
+            self.dismiss_blame_card();
         }
         // 输入法每次启用时清除此前告知的候选窗位置（Wayland 上窗口获得键盘焦点即重新启用），
         // 下一帧重新告知。

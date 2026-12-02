@@ -344,6 +344,308 @@ fn inline_blame_hover_shows_full_commit_and_click_opens_log() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 把离屏界面的窗口改为 `size`（逻辑像素）并重新布局。
+fn resize_app(app: &mut App, size: (f32, f32)) {
+    let renderer = offscreen(app, size, SCALE);
+    app.frame.renderer = Some(renderer);
+    app.relayout();
+    app.clamp_scroll();
+}
+
+/// 窄窗口、长行与自动换行下，行尾当前行追溯会避让滚动条并分级截短；放不下时自动降级到状态栏，
+/// 悬停状态栏项可打开完整的提交详情卡片，点击状态栏项或卡片中的链接均可跳转到 Git 日志。
+#[test]
+fn narrow_window_truncates_inline_blame_and_falls_back_to_status_bar() {
+    use crate::app::StatusItem;
+    use crate::app::git::blame::InlineBlameDisplay;
+    use crate::app::lsp::tip::TipCard;
+    use crate::theme::SCROLLBAR_HIT;
+
+    let Some((mut app, root)) = git_app("git-inline-blame-narrow", false) else {
+        return;
+    };
+    let who = ("Alice Chen", "alice@example.com");
+    let body = "这是一条非常长的提交说明，用来验证窗口变窄时行内追溯会自动截短并在放不下时转由状态栏承接\n\n补充细节：完整说明依然可以在详情卡片中查看";
+    let short_line = "let x = 1;";
+    let long_line = "let very_long_variable_name = compute_something_with_many_arguments(alpha, beta, gamma, delta, epsilon);";
+    let content = format!("{short_line}\n{long_line}\n");
+    dated_commit(&root, "src/narrow.rs", &content, body, who, 2);
+    app.git_refresh();
+    app.open_path(&root.join("src/narrow.rs"));
+    paint(&mut app);
+
+    // 较窄窗口 + 短行：行尾能显示但放不下整句长说明，截短且不侵入垂直滚动条区域；状态栏不重复显示。
+    resize_app(&mut app, (640.0, 500.0));
+    app.select(0, 0);
+    paint(&mut app);
+    assert_eq!(app.inline_blame_display(), InlineBlameDisplay::Truncated);
+    let (hit_rect, hit_line) = app.hits.inline_blame.expect("行尾截短后仍保留命中区");
+    assert_eq!(hit_line, 0);
+    assert!(
+        hit_rect.right() <= app.layout.text.right() - SCROLLBAR_HIT,
+        "行尾标注不应与垂直滚动条重叠: hit={hit_rect:?}, text={:?}",
+        app.layout.text
+    );
+    assert!(
+        !app.hits
+            .status
+            .iter()
+            .any(|(_, item)| *item == StatusItem::Blame),
+        "行尾已显示时状态栏不重复显示"
+    );
+
+    // 窄窗口 + 长行：行尾空间不足自动隐藏，转由状态栏兜底展示。
+    let line1 = app.editor.active().unwrap().text().line_start(1);
+    app.select(line1, line1);
+    paint(&mut app);
+    assert_eq!(app.inline_blame_display(), InlineBlameDisplay::Hidden);
+    assert_eq!(app.hits.inline_blame, None);
+    let status_rect = app
+        .hits
+        .status
+        .iter()
+        .find(|(_, item)| *item == StatusItem::Blame)
+        .expect("行尾放不下时状态栏应出现当前行追溯兜底项")
+        .0;
+
+    // 悬停状态栏兜底项并停留满延迟后，弹出交互式提交详情卡片；移入卡片后保持显示。
+    let sx = status_rect.x + status_rect.w / 2.0;
+    let sy = status_rect.y + status_rect.h / 2.0;
+    app.pointer.cursor_inside = true;
+    app.on_mouse_move(sx, sy);
+    assert_eq!(app.pointer.hover, Hover::Status(StatusItem::Blame));
+    app.overlays.tooltip.since = Some(
+        std::time::Instant::now()
+            - crate::theme::TOOLTIP_DELAY
+            - crate::app::animation::TOOLTIP_FADE,
+    );
+    paint(&mut app);
+    let card = app
+        .hits
+        .lsp_tips
+        .iter()
+        .find(|hit| hit.card == TipCard::Blame)
+        .copied()
+        .expect("悬停状态栏追溯项应绘制提交详情卡片");
+    let full_text: String = app
+        .blame_card_layout()
+        .borrow()
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        full_text.contains("补充细节：完整说明依然可以在详情卡片中查看"),
+        "{full_text}"
+    );
+    assert!(full_text.contains("Alice Chen"), "{full_text}");
+
+    // 鼠标移入详情卡片：保持悬停与卡片显示。
+    app.on_mouse_move(
+        card.view.x + card.view.w / 2.0,
+        card.view.y + card.view.h / 2.0,
+    );
+    paint(&mut app);
+    assert_eq!(app.pointer.hover, Hover::Status(StatusItem::Blame));
+    assert!(
+        app.hits
+            .lsp_tips
+            .iter()
+            .any(|hit| hit.card == TipCard::Blame)
+    );
+
+    // 开启自动换行且末段顶到右边界：同样隐藏行尾并由状态栏兜底（先清除切换自动换行的临时提示）。
+    app.config.word_wrap = Some(true);
+    app.word_wrap_changed();
+    app.status.message = None;
+    app.status.until = None;
+    app.on_mouse_move(0.0, 0.0);
+    let wrap_cells =
+        ((app.layout.text.w - app.text_pad() - SCROLLBAR_HIT) / app.metrics.cell).floor() as usize;
+    let wrapped_line = "a".repeat(wrap_cells.saturating_sub(2));
+    dated_commit(
+        &root,
+        "src/wrapped.rs",
+        &format!("{wrapped_line}\n"),
+        body,
+        who,
+        2,
+    );
+    app.open_path(&root.join("src/wrapped.rs"));
+    app.select(0, 0);
+    paint(&mut app);
+    assert_eq!(app.inline_blame_display(), InlineBlameDisplay::Hidden);
+    assert!(
+        app.hits
+            .status
+            .iter()
+            .any(|(_, item)| *item == StatusItem::Blame)
+    );
+
+    // 点击状态栏兜底项跳转到 Git 日志并选中该提交。
+    let commit = app.blame_commit(0).expect("该行有提交");
+    let status_rect = app
+        .hits
+        .status
+        .iter()
+        .find(|(_, item)| *item == StatusItem::Blame)
+        .expect("状态栏兜底项可用")
+        .0;
+    click(
+        &mut app,
+        (
+            status_rect.x + status_rect.w / 2.0,
+            status_rect.y + status_rect.h / 2.0,
+        ),
+    );
+    assert!(app.log_active());
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 命令「查看当前行提交详情」在极窄窗口、关闭行内追溯或长提交说明时均可立即弹出可滚动卡片，
+/// 点击卡片内的「在日志中显示」或执行「在日志中查看当前行提交」可直接跳转到 Git 日志，按 Esc 关闭。
+#[test]
+fn blame_card_command_scrolls_long_commit_and_links_to_log() {
+    use crate::app::lsp::tip::TipCard;
+    use winit::event::{MouseScrollDelta, TouchPhase};
+    use winit::keyboard::{Key, NamedKey};
+
+    let Some((mut app, root)) = git_app("git-blame-card-command", false) else {
+        return;
+    };
+    let who = ("Bob Lin", "bob@example.com");
+    let mut body = String::from("重构布局模块以适配极窄窗口\n");
+    for i in 1..=30 {
+        body.push_str(&format!(
+            "\n第 {i} 条改动说明：确保长提交正文在卡片内可滚动查看全部内容。"
+        ));
+    }
+    dated_commit(
+        &root,
+        "src/layout.rs",
+        "pub fn layout_all_the_panels_with_a_very_long_signature_that_fills_narrow_viewport() {}\n",
+        &body,
+        who,
+        3,
+    );
+    app.config.git_inline_blame = Some(false);
+    app.git_refresh();
+    app.open_path(&root.join("src/layout.rs"));
+    resize_app(&mut app, (640.0, 480.0));
+    app.select(0, 0);
+    paint(&mut app);
+
+    // 右键菜单中包含「查看当前行提交详情」。
+    let id = app.editor.active().unwrap().id;
+    app.open_context_menu(
+        crate::app::input::context_menu::MenuTarget::Editor(id),
+        (0.0, 0.0),
+    );
+    assert!(menu_commands(&app).contains(&(
+        crate::app::MenuCommand::GitAction(Action::GitLineCommitDetails),
+        true
+    )));
+    app.dismiss_popup();
+
+    // 即使关闭了行内追溯，执行命令后仍能读取并立即在光标处弹出可滚动详情卡片。
+    assert!(app.run_action(Action::GitLineCommitDetails));
+    paint(&mut app);
+    // 后台读取完整提交说明后再次绘制。
+    paint(&mut app);
+    let card = app
+        .hits
+        .lsp_tips
+        .iter()
+        .find(|hit| hit.card == TipCard::Blame)
+        .copied()
+        .expect("命令应立即弹出提交详情卡片");
+    assert!(card.max_scroll() > 0.0, "长提交说明应可滚动: {card:?}");
+    assert!(
+        card.view.y >= 0.0 && card.view.bottom() <= app.layout.window.bottom(),
+        "卡片应限制在窗口范围内: {card:?}"
+    );
+
+    // 滚轮滚动到底部后，点击卡片尾部的「在日志中显示」链接直接跳转到日志。
+    app.pointer.cursor_inside = true;
+    app.on_mouse_move(
+        card.view.x + card.view.w / 2.0,
+        card.view.y + card.view.h / 2.0,
+    );
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -3.0), TouchPhase::Moved);
+    paint(&mut app);
+    assert!(app.lsp_tip_scroll(TipCard::Blame, card.stamp) > 0.0);
+
+    // 滚到底部并定位链接坐标后点击，应关闭卡片并跳转到日志。
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -50.0), TouchPhase::Moved);
+    paint(&mut app);
+    let card = app
+        .hits
+        .lsp_tips
+        .iter()
+        .find(|hit| hit.card == TipCard::Blame)
+        .copied()
+        .expect("卡片仍在显示");
+    let link_at = {
+        let layout = app.blame_card_layout().borrow();
+        let (para, range) = layout
+            .lines
+            .iter()
+            .enumerate()
+            .find_map(|(i, line)| line.links.first().map(|(r, _)| (i, r.clone())))
+            .expect("卡片包含跳转日志链接");
+        let row = layout
+            .map
+            .rows
+            .iter()
+            .find(|r| r.para == para && r.bytes.start <= range.start && range.start < r.bytes.end)
+            .expect("链接所在行已排版");
+        let x0 = layout.map.x_of(row, range.start);
+        let x1 = layout.map.x_of(row, range.end.min(row.bytes.end));
+        let scroll = app.lsp_tip_scroll(TipCard::Blame, card.stamp);
+        let section = card.sections[0].unwrap();
+        (
+            section.x + (x0 + x1) / 2.0,
+            card.view.y - scroll + section.y + row.top + row.height / 2.0,
+        )
+    };
+    let commit = app.blame_commit(0).expect("已有提交");
+    click(&mut app, link_at);
+    assert!(app.log_active());
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
+
+    // 回到文件：再打开卡片按 Esc 关闭，再通过命令「在日志中查看当前行提交」跳转。
+    app.open_path(&root.join("src/layout.rs"));
+    app.select(0, 0);
+    paint(&mut app);
+    assert!(app.run_action(Action::GitLineCommitDetails));
+    paint(&mut app);
+    assert!(
+        app.hits
+            .lsp_tips
+            .iter()
+            .any(|hit| hit.card == TipCard::Blame)
+    );
+    assert!(!app.lsp_card_stroke(&Key::Named(NamedKey::Escape), None));
+    paint(&mut app);
+    assert!(
+        !app.hits
+            .lsp_tips
+            .iter()
+            .any(|hit| hit.card == TipCard::Blame)
+    );
+
+    assert!(app.run_action(Action::GitLineCommitInLog));
+    paint(&mut app);
+    assert!(app.log_active());
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(view.selected_oid(), Some(commit.oid.as_str()));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 截图：逐行追溯（`blame-light`、`blame-dark`）。
 #[test]
 #[ignore]

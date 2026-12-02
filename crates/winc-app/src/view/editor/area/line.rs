@@ -16,6 +16,12 @@ use winc_lsp::Severity;
 /// 仅影响边缘处的标记。
 const OCCURRENCE_MARGIN: usize = 256;
 
+/// 行尾当前行追溯与编辑区右边缘或滚动条之间的留白（逻辑像素）。
+const INLINE_BLAME_PAD: f32 = 4.0;
+/// 行尾当前行追溯在行尾显示的最小可用宽度（逻辑像素）：
+/// 窄于此宽度时不在行尾绘制残缺字符，转由状态栏兜底展示。
+const INLINE_BLAME_MIN_W: f32 = 48.0;
+
 impl Screen<'_> {
     /// 绘制行 `line`：`line_start` 是行首的字符偏移，`content` 是本行的文字，`state` 是行首的
     /// 高亮状态，绘制后更新为下一行行首的状态。
@@ -41,6 +47,7 @@ impl Screen<'_> {
             folded_hits,
             long_hits,
             inline_blame_hit,
+            inline_blame_display,
             http_hits,
             lsp_hits,
             faded,
@@ -175,7 +182,12 @@ impl Screen<'_> {
             frame,
             &row,
             cells,
-            (folded_hits, long_hits, inline_blame_hit),
+            (
+                folded_hits,
+                long_hits,
+                inline_blame_hit,
+                inline_blame_display,
+            ),
         );
         self.draw_carets(frame, &row, ime_cursor, caret);
     }
@@ -828,10 +840,11 @@ impl Screen<'_> {
         frame: &mut Frame<'_>,
         row: &Row<'_>,
         cells: usize,
-        (folded_hits, long_hits, inline_blame_hit): (
+        (folded_hits, long_hits, inline_blame_hit, inline_blame_display): (
             &mut LineHits,
             &mut LineHits,
             &mut Option<(Rect, usize)>,
+            &mut InlineBlameDisplay,
         ),
     ) {
         let (app, p, text_rect) = (self.app, &*self.app.palette, self.text_rect);
@@ -862,22 +875,48 @@ impl Screen<'_> {
             }
         }
 
-        // 当前行追溯：行尾隔开两个字符宽，用小号淡色字写最后修改这一行的提交。截断、折叠的行
-        // 行尾另有内容，不写。
-        if let Some((line, text)) = &self.line_blame
-            && *line == row.line
-            && row.ends
-            && !row.truncated
-            && !row.collapsed
+        // 当前行追溯：行尾隔开两个字符宽，用小号淡色字写最后修改这一行的提交；避让右侧滚动条，
+        // 空间不足时按「作者, 时间 · 说明…」→「作者, 时间」分级截短，再窄或行尾不在可视区内时
+        // 隐藏行尾标注并由状态栏兜底。
+        if let Some(blame) = &self.line_blame
+            && blame.line == row.line
         {
-            let x = origin_x + (cells + 2) as f32 * self.cell;
-            let size = app.fonts.ui_small;
-            let hovered = app.pointer.hover == Hover::InlineBlame(row.line);
-            let color = if hovered { p.text_muted } else { p.text_dim };
-            let end = frame.text(Font::ui(size), (x, tail_baseline), text, color, text_rect);
-            let hit = Rect::new(x, tail_y, (end - x).max(0.0), self.lh).intersect(text_rect);
-            if hit.w > 0.0 && hit.h > 0.0 {
-                *inline_blame_hit = Some((hit, row.line));
+            let visible_y = tail_y + self.lh > text_rect.y && tail_y < text_rect.bottom();
+            if !row.ends || row.truncated || row.collapsed || !visible_y {
+                *inline_blame_display = InlineBlameDisplay::Hidden;
+            } else {
+                let x = origin_x + (cells + 2) as f32 * self.cell;
+                let right_margin = if app.layout.minimap.w > 0.0 {
+                    INLINE_BLAME_PAD
+                } else {
+                    SCROLLBAR_HIT + INLINE_BLAME_PAD
+                };
+                let right_edge = (text_rect.right() - right_margin).max(text_rect.x);
+                let room = right_edge - x;
+                let size = app.fonts.ui_small;
+                if x >= text_rect.x
+                    && let Some((text, display)) =
+                        fit_blame_text(frame, blame, size, room, INLINE_BLAME_MIN_W)
+                {
+                    let hovered = app.pointer.hover == Hover::InlineBlame(row.line);
+                    let color = if hovered { p.text_muted } else { p.text_dim };
+                    let clip = Rect::new(
+                        text_rect.x,
+                        text_rect.y,
+                        (right_edge - text_rect.x).max(0.0),
+                        text_rect.h,
+                    );
+                    let end = frame.text(Font::ui(size), (x, tail_baseline), &text, color, clip);
+                    let hit = Rect::new(x, tail_y, (end - x).max(0.0), self.lh).intersect(clip);
+                    if hit.w > 0.0 && hit.h > 0.0 {
+                        *inline_blame_hit = Some((hit, row.line));
+                        *inline_blame_display = display;
+                    } else {
+                        *inline_blame_display = InlineBlameDisplay::Hidden;
+                    }
+                } else {
+                    *inline_blame_display = InlineBlameDisplay::Hidden;
+                }
             }
         }
 

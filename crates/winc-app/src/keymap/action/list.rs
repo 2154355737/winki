@@ -279,6 +279,8 @@ pub const ACTIONS: &[Action] = {
         GitCompareWithBranch,
         GitSelectionHistory,
         GitBlame,
+        GitLineCommitDetails,
+        GitLineCommitInLog,
         GitRevertChange,
         ToggleTerminal,
         ToggleTerminalPanel,

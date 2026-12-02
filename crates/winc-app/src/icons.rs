@@ -576,6 +576,11 @@ pub fn branch_small(frame: &mut Frame<'_>, center: (f32, f32), color: Color, cli
     draw(frame, Icon::GitBranch, center, 10.08, 1.25, color, clip);
 }
 
+/// 绘制小号提交图标，约 10×10：用于状态栏当前行追溯兜底项。
+pub fn commit_small(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
+    draw(frame, Icon::Commit, center, 10.08, 1.25, color, clip);
+}
+
 /// 日志中引用徽章上的图标，表明引用的种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefMark {

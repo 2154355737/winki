@@ -171,6 +171,7 @@ impl App {
     pub(in crate::app) fn scroll_by_wheel(&mut self, delta: MouseScrollDelta, gesture: bool) {
         self.dismiss_hint();
         self.dismiss_lsp_hover();
+        self.dismiss_blame_card();
         let scale = self
             .frame
             .renderer

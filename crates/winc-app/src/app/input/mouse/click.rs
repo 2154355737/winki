@@ -43,6 +43,7 @@ impl App {
         }
         self.dismiss_lsp_tooltip();
         self.dismiss_lsp_hover();
+        self.dismiss_blame_card();
         self.scroll.keyed = false;
         // 选择面板的动画期间高度还在变，而点击按最终的布局：先取消动画，使显示直接到位。
         if self.overlays.picker.fold.take().is_some() {

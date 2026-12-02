@@ -20,6 +20,7 @@ use winc_syntax::{Language, Token};
 use super::*;
 use crate::app::FoldMotion;
 use crate::app::animation::CaretTarget;
+use crate::app::git::blame::{InlineBlame, InlineBlameDisplay};
 use crate::app::git::merge::MergeTarget;
 
 /// 绘制当前文档的文本区，`index` 是它在 `documents` 中的位置。
@@ -116,6 +117,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         .map_or(0, |d| d.as_secs() as i64);
     // 当前行追溯：光标所在行的末尾写一行说明。
     let line_blame = app.inline_blame(now);
+    let has_line_blame = line_blame.is_some();
     let blame_hover = match app.pointer.hover {
         Hover::Blame(line) => blame.as_ref().and_then(|b| b.lines.get(line).copied()),
         _ => None,
@@ -330,6 +332,14 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     app.hits.folded = scratch.folded_hits;
     app.hits.long_lines = scratch.long_hits;
     app.hits.inline_blame = scratch.inline_blame_hit;
+    if !app.panes.drawing_background {
+        let display = match (has_line_blame, scratch.inline_blame_display) {
+            (false, _) => InlineBlameDisplay::None,
+            (true, InlineBlameDisplay::None) => InlineBlameDisplay::Hidden,
+            (true, shown) => shown,
+        };
+        app.set_inline_blame_display(display);
+    }
     app.hits.http_runs = scratch.http_hits;
     draw_sticky(app, frame, index);
     minimap::draw_minimap(app, frame, index);
@@ -420,8 +430,8 @@ struct Screen<'a> {
     ages: Option<(i64, i64)>,
     now: i64,
     blame_hover: Option<u32>,
-    /// 当前行追溯：光标所在的行和要写在行尾的说明。
-    line_blame: Option<(usize, String)>,
+    /// 当前行追溯：光标所在的行和要写在行尾的作者、时间与说明。
+    line_blame: Option<InlineBlame>,
     /// LaTeX 编译出错的行（从 0 起，从小到大）。
     problems: Vec<usize>,
     /// `.http` 文件中请求行的行号（从 0 起，从小到大）；不是 `.http` 文件时为 `None`。
@@ -476,6 +486,8 @@ struct Scratch {
     long_hits: LineHits,
     /// 行尾当前行追溯标注的位置及其所在的行。
     inline_blame_hit: Option<(Rect, usize)>,
+    /// 当前帧行尾当前行追溯的显示状态。
+    inline_blame_display: InlineBlameDisplay,
     /// `.http` 文件行号栏中发送请求的按钮及其所在的请求行。
     http_hits: LineHits,
     /// 这一帧所绘制的诊断及其提示。
@@ -517,6 +529,7 @@ impl Scratch {
             folded_hits: Vec::new(),
             long_hits: Vec::new(),
             inline_blame_hit: None,
+            inline_blame_display: InlineBlameDisplay::None,
             http_hits: Vec::new(),
             lsp_hits: Vec::new(),
             faded: Vec::new(),

@@ -119,6 +119,7 @@ impl App {
         if !modifier {
             self.dismiss_hint();
             self.dismiss_lsp_hover();
+            self.dismiss_blame_card();
         }
         // 窗口内的提示框、菜单打开时，按键只给它们。
         if self.alert_key(&event.logical_key, cmd) || self.popup_key(event) {
@@ -260,6 +261,7 @@ impl App {
         if matches!(key, Key::Named(NamedKey::Escape)) {
             self.dismiss_lsp_tooltip();
             self.dismiss_lsp_hover();
+            self.dismiss_blame_card();
         }
         false
     }
