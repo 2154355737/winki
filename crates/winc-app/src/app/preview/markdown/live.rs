@@ -307,6 +307,19 @@ impl App {
             self.run(winc_editor::Command::Insert(text));
             return;
         };
+        self.with_live_gaps(leading, trailing, |app| {
+            app.run(winc_editor::Command::Insert(text));
+        });
+    }
+
+    /// 在可编辑预览的当前空行前后按 `(leading, trailing)` 补齐分隔空行后执行 `edit`，两者合并为
+    /// 同一个撤销单元；文档不可用时直接返回。
+    pub(in crate::app) fn with_live_gaps(
+        &mut self,
+        leading: bool,
+        trailing: bool,
+        edit: impl FnOnce(&mut Self),
+    ) {
         let Some(doc) = self.editor.active_mut() else {
             return;
         };
@@ -335,7 +348,7 @@ impl App {
         if let Some(doc) = self.editor.active_mut() {
             doc.selection = winc_core::Selection::point(caret);
         }
-        self.run(winc_editor::Command::Insert(text));
+        edit(self);
         if let Some(doc) = self.editor.active_mut() {
             doc.history.end_group();
         }
@@ -349,10 +362,16 @@ impl App {
     /// 空白、输入的不只是空白的情况；代码块、公式等按原文显示的块里的空行是内容的一部分，
     /// ⇧ 回车留下的段内空行属于这一段（见 [`soft_break`]），都不补。只读光标所在行和上下各一行。
     fn live_gaps(&self, text: &str) -> Option<(bool, bool)> {
-        if !self.markdown_live()
-            || text.contains(['\n', '\r'])
-            || text.chars().all(char::is_whitespace)
-        {
+        if text.contains(['\n', '\r']) || text.chars().all(char::is_whitespace) {
+            return None;
+        }
+        self.live_blank_gaps()
+    }
+
+    /// 可编辑预览中光标停在正文空行上且无选区时，返回这一行前后是否紧邻非空行（之前，之后）；
+    /// 不在正文空行上或属于 ⇧ 回车段内换行时为 `None`。
+    pub(in crate::app) fn live_blank_gaps(&self) -> Option<(bool, bool)> {
+        if !self.markdown_live() {
             return None;
         }
         let doc = self.editor.active()?;
@@ -389,12 +408,7 @@ impl App {
         if rope.char_to_line(doc.selection.to().min(chars)) != line {
             return None;
         }
-        let blank = |l: usize| super::writing::line_text(rope, l).trim().is_empty();
-        if blank(line)
-            || (line > 0 && !blank(line - 1))
-            || line + 1 >= rope.len_lines()
-            || !blank(line + 1)
-        {
+        if line_is_blank(rope, line) || !isolated_before_blank(rope, line) {
             return None;
         }
         Some(line)
@@ -416,14 +430,10 @@ impl App {
             return false;
         };
         let head = doc.selection.head.min(rope.len_chars());
-        if line >= rope.len_lines() || rope.char_to_line(head) != line {
-            return false;
-        }
-        let blank = |l: usize| super::writing::line_text(rope, l).trim().is_empty();
-        if !blank(line)
-            || (line > 0 && !blank(line - 1))
-            || line + 1 >= rope.len_lines()
-            || !blank(line + 1)
+        if line >= rope.len_lines()
+            || rope.char_to_line(head) != line
+            || !line_is_blank(rope, line)
+            || !isolated_before_blank(rope, line)
         {
             return false;
         }
@@ -781,9 +791,12 @@ impl App {
                 return false;
             }
             // 显示为空段落的空行里已有空格、制表符：逐个删除（不按编辑区缩进宽度一次删完），
-            // 删到行首后再按退格才删除该空段落。列表项去掉记号后留下的缩进不是这种空行，
-            // 仍按原来的方式合并。
-            if !before.is_empty() && self.live_blank_line(line) {
+            // 删到行首后再按退格才删除该空段落；大文档后台解析尚未完成时按邻行兜底判断。
+            // 列表项去掉记号后留下的缩进不是这种空行，仍按原来的方式合并。
+            let blank = |l: usize| rope.line(l).chars().all(char::is_whitespace);
+            let blank_paragraph =
+                self.live_blank_line(line) || (blank(line) && (line == 0 || blank(line - 1)));
+            if !before.is_empty() && blank_paragraph {
                 let command = winc_editor::Command::Backspace { word: false };
                 if !doc.edits_text() {
                     return false;
@@ -823,7 +836,6 @@ impl App {
             if before.is_empty() && self.live_blank_line(line - 1) {
                 return false;
             }
-            let blank = |l: usize| rope.line(l).chars().all(char::is_whitespace);
             let to = rope.byte_to_char(caret);
             let from = if !blank(line - 1) {
                 // 同一段的续行：没有缩进时按普通删除合并两行。
@@ -859,10 +871,11 @@ impl App {
                     self.request_redraw();
                     return true;
                 }
-                // 光标在空行上：只去掉一个空行，光标移到上一块的末尾。
+                // 光标在空行上：只去掉一个空行（含 CRLF 完整行尾），光标移到上一块的末尾。
                 if blank(line) {
+                    let break_end = rope.line_to_char(above + 1);
                     if let Some(doc) = self.editor.active_mut() {
-                        doc.selection = winc_core::Selection::new(from, from + 1);
+                        doc.selection = winc_core::Selection::new(from, break_end);
                     }
                     self.run(winc_editor::Command::Insert(String::new()));
                     if let Some(doc) = self.editor.active_mut() {
@@ -1290,6 +1303,18 @@ fn line_end_text(rope: &ropey::Rope, line: usize, at: usize) -> String {
     let end = rope.line_to_byte(line) + rope.line(line).len_bytes();
     let text = rope.byte_slice(at.min(end)..end).to_string();
     text.trim_end_matches(['\n', '\r']).to_owned()
+}
+
+/// 第 `line` 行是否只含空白字符。
+fn line_is_blank(rope: &ropey::Rope, line: usize) -> bool {
+    super::writing::line_text(rope, line).trim().is_empty()
+}
+
+/// 第 `line` 行是否独立于上一行（位于文首或上一行为空）且紧随其后存在空行。
+fn isolated_before_blank(rope: &ropey::Rope, line: usize) -> bool {
+    (line == 0 || line_is_blank(rope, line - 1))
+        && line + 1 < rope.len_lines()
+        && line_is_blank(rope, line + 1)
 }
 
 /// 光标所在的空行是否是 ⇧ 回车刚插入的段内换行：最近一次修改在光标前插入了一个换行（以及

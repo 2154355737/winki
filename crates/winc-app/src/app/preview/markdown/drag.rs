@@ -169,6 +169,19 @@ impl DragState {
         had_hover || had_gutter
     }
 
+    /// 指针 `(x, y)` 是否仍停在点击插入块后记录的原位置附近（未移动超过 1 像素）。
+    fn is_dismissed(&self, x: f32, y: f32) -> bool {
+        self.dismissed_at
+            .is_some_and(|(dx, dy)| (dx - x).hypot(dy - y) < 1.0)
+    }
+
+    /// 指针 `(x, y)` 明显移动后解除点击插入块后的把手抑制。
+    fn clear_dismissed_if_moved(&mut self, x: f32, y: f32) {
+        if self.dismissed_at.is_some() && !self.is_dismissed(x, y) {
+            self.dismissed_at = None;
+        }
+    }
+
     /// 返回 `block` 的列表拆分结果；同一份解析结果只复制、拆分一次。
     ///
     /// 拆分取自该解析结果对应的原文：放下后原文已改写、新解析尚未到达时，返回的仍是与旧排版
@@ -475,10 +488,7 @@ impl MarkdownPreview {
             && self.area.contains(x, y)
             && !self.toc_list.card.contains(x, y)
             && !self.toc_list.track.contains(x, y)
-            && !self
-                .drag
-                .dismissed_at
-                .is_some_and(|(dx, dy)| (dx - x).abs() < 1.0 && (dy - y).abs() < 1.0)
+            && !self.drag.is_dismissed(x, y)
     }
 
     /// 返回窗口坐标 `(x, y)` 处可以拖动的单元。
@@ -920,11 +930,7 @@ impl App {
     /// 更新指针下的可拖动单元；单元或左侧操作列悬停状态改变时重绘，以显示或隐藏把手、
     /// 目标块高亮与插入按钮。
     pub(in crate::app) fn track_markdown_drag_hover(&mut self, x: f32, y: f32) {
-        if let Some((dx, dy)) = self.preview.markdown.drag.dismissed_at
-            && (dx - x).hypot(dy - y) >= 1.0
-        {
-            self.preview.markdown.drag.dismissed_at = None;
-        }
+        self.preview.markdown.drag.clear_dismissed_if_moved(x, y);
         let element = self.preview.markdown.element_at(self, x, y);
         let gutter = element.and_then(|el| {
             let md = &self.preview.markdown;
@@ -959,14 +965,10 @@ impl App {
             return None;
         }
         let element = md.drag.hover?;
-        let handle = md.handle_rect(self, element)?;
-        [InsertSide::Above, InsertSide::Below]
-            .into_iter()
-            .find(|&side| {
-                can_insert(self, element, side)
-                    && insert_rect_from_handle(handle, side).contains(x, y)
-            })
-            .map(|side| (element, side))
+        match md.gutter_part_at(self, element, x, y) {
+            Some(GutterHover::Insert(side)) => Some((element, side)),
+            _ => None,
+        }
     }
 
     /// 返回窗口坐标 `(x, y)` 处的把手所在的单元。

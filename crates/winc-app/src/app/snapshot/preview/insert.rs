@@ -331,6 +331,77 @@ fn backspace_after_inserting_block_leaves_no_extra_empty_blocks() {
         2
     );
 
+    // 5. 模拟大文档后台解析尚未同步（超过内联解析预算）：空块多空格退格仍逐格删除。
+    hover_handle(&mut app, Element::Block(0));
+    let below = insert_center(&app, Element::Block(0), InsertSide::Below);
+    app.on_mouse_move(below.0, below.1);
+    super::click(&mut app, below);
+    settle(&mut app);
+    app.preview.markdown.cost = Some(std::time::Duration::from_secs(1));
+    for _ in 0..3 {
+        app.insert_typed_text(" ".into());
+    }
+    assert!(app.markdown_key(&winit::keyboard::Key::Named(NamedKey::Backspace), false));
+    assert_eq!(with_caret(&app), "前文\n\n  |\n测试\n");
+    app.preview.markdown.cost = None;
+    settle(&mut app);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn crlf_insert_and_backspace_preserve_line_endings_without_extra_blocks() {
+    use winit::keyboard::NamedKey;
+
+    let (mut app, dir) = insert_doc("md-insert-crlf", "前文\r\n\r\n测试\r\n", false);
+    hover_handle(&mut app, Element::Block(0));
+    let below = insert_center(&app, Element::Block(0), InsertSide::Below);
+    app.on_mouse_move(below.0, below.1);
+    super::click(&mut app, below);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\r\n\r\n|\r\n测试\r\n");
+
+    press_edit_key(&mut app, NamedKey::Backspace);
+    assert_eq!(with_caret(&app), "前文|\r\n\r\n测试\r\n");
+    assert_eq!(
+        app.preview.markdown.layout.as_ref().unwrap().blocks.len(),
+        2
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn paste_and_writing_commands_on_inserted_block_stay_apart_from_next_block() {
+    let (mut app, dir) = insert_doc("md-insert-paste-format", "前文\n\n测试\n", false);
+
+    // 1. 插入新块后直接粘贴文本：自动与下一块隔开，且一次撤销连同补行恢复。
+    hover_handle(&mut app, Element::Block(0));
+    let below = insert_center(&app, Element::Block(0), InsertSide::Below);
+    app.on_mouse_move(below.0, below.1);
+    super::click(&mut app, below);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+
+    app.paste_text_as("粘贴内容".into(), true);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n粘贴内容|\n\n测试\n");
+    app.run(Command::Undo);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+
+    // 2. 插入新块后直接插入链接或代码块：均自动与下一块隔开，不粘连。
+    app.markdown_link(false);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n[|]()\n\n测试\n");
+    app.run(Command::Undo);
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n|\n测试\n");
+
+    app.markdown_fenced("```");
+    settle(&mut app);
+    assert_eq!(with_caret(&app), "前文\n\n```|\n\n```\n\n测试\n");
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -420,6 +491,8 @@ fn insert_buttons_work_in_split_mode_and_hide_while_dragging() {
     let (mut app, dir) = insert_doc("md-insert-split", "甲\n\n乙\n", false);
     app.set_preview_mode(PreviewMode::Split);
     settle(&mut app);
+    // 此前在分栏右侧预览里点过：点击插入按钮后应把焦点交还左侧源码编辑区。
+    app.preview.markdown.focused = true;
 
     hover_handle(&mut app, Element::Block(1));
     let above = insert_center(&app, Element::Block(1), InsertSide::Above);
@@ -431,6 +504,10 @@ fn insert_buttons_work_in_split_mode_and_hide_while_dragging() {
     super::click(&mut app, above);
     settle(&mut app);
     assert_eq!(with_caret(&app), "甲\n\n|\n\n乙\n");
+    assert!(
+        !app.preview.markdown.focused,
+        "分栏模式点击插入后焦点应回到左侧源码编辑区，不应滞留预览"
+    );
 
     // 拖动块期间不命中插入按钮。
     app.run(Command::Undo);

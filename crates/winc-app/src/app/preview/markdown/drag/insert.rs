@@ -92,6 +92,8 @@ impl App {
         if self.markdown_live() {
             self.preview.markdown.focused = true;
             self.start_live_editing();
+        } else {
+            self.preview.markdown.focused = false;
         }
         self.ensure_caret_visible();
         self.reset_blink();
@@ -173,7 +175,7 @@ pub(super) fn plan_block_insert<S: Source + ?Sized>(
                     }
                 }
             }
-            if has_following {
+            if has_following || breaks >= 2 {
                 let extra = 2usize.saturating_sub(breaks);
                 let text = eol.repeat(tail_breaks + extra);
                 let caret = body_end_at + eol.len() * 2;
@@ -182,27 +184,12 @@ pub(super) fn plan_block_insert<S: Source + ?Sized>(
                     text,
                     caret,
                 })
-            } else if breaks == 0 {
-                let text = eol.repeat(2);
-                let caret = len + eol.len() * 2;
-                Some(TextInsert {
-                    range: len..len,
-                    text,
-                    caret,
-                })
-            } else if breaks == 1 {
-                let text = eol.to_owned();
-                let caret = len + eol.len();
-                Some(TextInsert {
-                    range: len..len,
-                    text,
-                    caret,
-                })
             } else {
-                let text = eol.repeat(tail_breaks);
-                let caret = body_end_at + eol.len() * 2;
+                let count = 2 - breaks;
+                let text = eol.repeat(count);
+                let caret = len + eol.len() * count;
                 Some(TextInsert {
-                    range: body_end_at..body_end_at,
+                    range: len..len,
                     text,
                     caret,
                 })

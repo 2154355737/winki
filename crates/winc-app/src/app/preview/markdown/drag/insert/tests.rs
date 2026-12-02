@@ -88,6 +88,11 @@ fn inserts_empty_block_below_blocks_and_at_eof() {
         insert_block_live("甲\n\n\n", 0, InsertSide::Below),
         "甲\n\n|\n\n"
     );
+    // 块间分隔空行含空格时仍视为分隔空行，不多插一个空段落。
+    assert_eq!(
+        insert_block_live("甲\n \n乙\n", 0, InsertSide::Below),
+        "甲\n\n| \n乙\n"
+    );
     // 代码块下方也能正确插入。
     assert_eq!(
         insert_block_live("```rust\nfn main() {}\n```\n\n乙\n", 0, InsertSide::Below),
