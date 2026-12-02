@@ -428,10 +428,14 @@ impl DialogLayout {
         }
     }
 
-    /// 计算克隆仓库对话框的几何：地址和位置两行，版式与询问对话框相同。
-    pub fn clone_form(window: Rect) -> Self {
-        let mut layout = Self::question(window, 0, 0, 2, false);
-        let rect = std::mem::take(&mut layout.second);
+    /// 计算克隆仓库对话框的几何：地址、名称和位置三行，版式与询问对话框相同。
+    ///
+    /// 主按钮克隆中显示「正在克隆…」，按字定宽：`confirm_w` 是这一帧的按钮宽度，不足标准宽度时
+    /// 取标准宽度。
+    pub fn clone_form(window: Rect, confirm_w: f32) -> Self {
+        let mut layout = Self::question(window, 0, 0, 3, false);
+        layout.widen_confirm(confirm_w);
+        let rect = std::mem::take(&mut layout.third);
         let change = Rect::new(
             rect.right() - 2.0 - DIALOG_CHANGE_W,
             rect.y + 2.0,

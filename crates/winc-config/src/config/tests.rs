@@ -157,6 +157,7 @@ fn reads_every_field() {
                 "editor": {
                     "font": "Helvetica Neue",
                     "size": 14.5,
+                    "lineHeight": 1.5,
                     "tabWidth": 2
                 },
                 "ui": {
@@ -177,6 +178,7 @@ fn reads_every_field() {
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(config.editor_font.as_deref(), Some("Helvetica Neue"));
     assert_eq!(config.editor_size, Some(14.5));
+    assert_eq!(config.editor_line_height, Some(1.5));
     assert_eq!(config.tab_width, Some(2));
     assert_eq!(
         config.ui_font.as_deref(),
@@ -419,8 +421,10 @@ fn round_trips_through_json() {
     let config = Config {
         editor_font: Some("Menlo".to_string()),
         editor_size: Some(14.0),
+        editor_line_height: Some(1.6),
         editor_font_weight: Some(500),
         editor_font_ligatures: Some(true),
+        editor_italic_comments: Some(false),
         editor_rulers: vec![80, 120],
         render_line_endings: Some(true),
         cursor_style: Some(CursorStyle::Underline),
@@ -465,6 +469,7 @@ fn round_trips_through_json() {
         line_numbers: Some(false),
         status_bar: Some(false),
         full_tab_names: Some(false),
+        close_tab_on_double_click: Some(true),
         restore_window: Some(false),
         theme: Some(ThemeChoice::Dark),
         light_theme: Some("paper".to_string()),

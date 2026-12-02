@@ -33,6 +33,8 @@ pub enum Action {
 
     NewFile,
     NewWindow,
+    /// 从磁盘重新加载：重新扫描打开的目录，按磁盘核对已打开的文档，重启中断的监视。
+    ReloadFromDisk,
     OpenFile,
     OpenFolder,
     /// 把一个目录加为窗口的附加目录。
@@ -90,6 +92,8 @@ pub enum Action {
     RevealActiveFile,
     RevealActiveInTree,
     OpenInTerminal,
+    /// 退出后再次启动，恢复上次的目录、标签和未保存的内容。
+    Restart,
     Quit,
 
     Undo,
@@ -540,6 +544,7 @@ impl Action {
             RecordKeys => t!("cmd-record-keys"),
             NewFile => t!("cmd-new-file"),
             NewWindow => t!("cmd-new-window"),
+            ReloadFromDisk => t!("cmd-reload-from-disk"),
             OpenFile => t!("cmd-open-file"),
             OpenFolder => t!("cmd-open-folder"),
             AddFolder => t!("cmd-add-folder"),
@@ -595,6 +600,7 @@ impl Action {
                 }
             }
             RevealActiveInTree => t!("cmd-reveal-active-file-in-tree"),
+            Restart => t!("cmd-restart"),
             Quit => t!("cmd-quit"),
             Undo => t!("cmd-undo"),
             Redo => t!("cmd-redo"),
@@ -918,7 +924,12 @@ impl Action {
             | CopyKeyPath | RevealActiveFile | RevealActiveInTree | OpenInTerminal | Quit => {
                 Group::File
             }
-            NewWindow | OpenRecent | CopyReference | CopyAbsoluteReference => Group::File,
+            NewWindow
+            | ReloadFromDisk
+            | Restart
+            | OpenRecent
+            | CopyReference
+            | CopyAbsoluteReference => Group::File,
             Undo
             | Redo
             | Cut

@@ -127,6 +127,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["workbench.action.files.newUntitledFile"],
     ),
     (NewWindow, &[], &["workbench.action.newWindow"]),
+    (ReloadFromDisk, &["Synchronize"], &[]),
     (
         OpenFile,
         &["OpenFile"],
@@ -242,6 +243,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["Terminal.OpenInTerminal"],
         &["workbench.action.terminal.openNativeConsole"],
     ),
+    (Restart, &["RestartIde"], &["workbench.action.reloadWindow"]),
     (Quit, &["Exit"], &["workbench.action.quit"]),
     (Undo, &["$Undo"], &["undo"]),
     (Redo, &["$Redo"], &["redo"]),

@@ -436,7 +436,7 @@ impl App {
             MenuCommand::GitRollbackFile => self.confirm_commit_rollback(vec![path]),
             MenuCommand::GitStashFiles => self.ask_stash_files(vec![path]),
             MenuCommand::CommitCheck(on) => self.set_commit_checked(&[path], on),
-            MenuCommand::GitIgnore(kind) => self.git_ignore(&path, kind),
+            MenuCommand::GitIgnore(file, kind) => self.git_ignore(&path, file, kind),
             MenuCommand::CopyPath | MenuCommand::CopyRelativePath => {
                 self.copy_path(&path, command == MenuCommand::CopyRelativePath);
             }
