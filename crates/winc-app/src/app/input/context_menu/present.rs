@@ -102,6 +102,9 @@ impl App {
                 let at = winit::dpi::LogicalPosition::new(f64::from(x) * zoom, f64::from(y) * zoom);
                 window.show_window_menu(at);
             }
+            // 系统的窗口菜单可能收走这次按下的松开：它保持的布局到此结束；另一个键的保持不变。
+            // 只有应用绘制标题栏时才到这里，macOS 上从不如此，因此这次按下是右键。
+            self.end_pane_hold_of(winit::event::MouseButton::Right);
             return;
         }
 
@@ -510,8 +513,17 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
+                let is_repo_root = path
+                    .as_deref()
+                    .is_some_and(|p| self.git_root_at(p).is_some());
+                if is_repo_root {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::GitAction(Action::GitShowLog), true),
+                    ]);
+                }
                 let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
-                if !ignore.is_empty() && file_in_repo.is_none() {
+                if !ignore.is_empty() && file_in_repo.is_none() && !is_repo_root {
                     menu.push(MenuEntry::Separator);
                 }
                 menu.extend(ignore_menus(&ignore));
@@ -1159,6 +1171,8 @@ impl App {
                 min_width: f64::from(min_width) * zoom,
             };
             crate::macos::popup_menu(&window, &items, place);
+            // 菜单关闭后才返回，系统跟踪菜单时收走了这次按下的松开：它保持的布局到此结束。
+            self.end_pane_hold_after_press();
         }
     }
 

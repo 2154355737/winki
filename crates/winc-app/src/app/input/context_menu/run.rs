@@ -641,6 +641,11 @@ impl App {
         }
 
         match command {
+            MenuCommand::GitAction(Action::GitShowLog) => {
+                if let Some(root) = path.as_deref().and_then(|path| self.git_root_at(path)) {
+                    self.git_show_log_for(root);
+                }
+            }
             MenuCommand::FileHistory => {
                 if let Some(path) = &path {
                     self.git_file_history(path);

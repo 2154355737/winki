@@ -99,6 +99,7 @@ impl App {
                     && !self.picker_lists_commands()
                     && !self.picker_lists_symbols()
                     && !self.overlays.picker.folders
+                    && !self.overlays.picker.recent_files
                     && !self.overlays.picker.languages
                     && !self.overlays.picker.notices
                     && self.overlays.picker.vim_list.is_none()
@@ -143,6 +144,7 @@ impl App {
             RemoteConnect => self.open_remote_picker(),
             RemoteDisconnect => self.remote_disconnect(),
             OpenRecent => self.open_recent_folders(),
+            OpenRecentFile => self.open_recent_files(),
             Save => self.save_active(),
             SaveAs => {
                 if let Some(id) = self
@@ -181,6 +183,7 @@ impl App {
             Unsplit => self.unsplit_editor(),
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
+            ToggleExpandedPane => self.toggle_expanded_pane(),
             SplitTerminal => self.split_terminal(),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
             MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
@@ -593,9 +596,22 @@ impl App {
             ChangesShowDiff | ChangesOpenSource | ChangesRollback => {
                 return self.run_changes_action(action);
             }
-            // 面板模式下显示、隐藏 Git 面板，编辑区模式下打开日志标签。
-            GitShowLog if self.git.panel.docked => self.toggle_git_panel(),
-            GitShowLog => self.git_show_log(),
+            GitShowLog => {
+                let selected = self
+                    .editor
+                    .workspace
+                    .as_ref()
+                    .filter(|ws| self.focus == Focus::Tree && !ws.multi_selected())
+                    .and_then(|ws| ws.current_path())
+                    .and_then(|path| self.git_root_at(path));
+                if let Some(root) = selected {
+                    self.git_show_log_for(root);
+                } else if self.git.panel.docked {
+                    self.toggle_git_panel();
+                } else {
+                    self.git_show_log();
+                }
+            }
             GitGoToRevision => self.open_go_to_revision(),
             GitRewordCommit => self.reword_selected_commit(),
             GitGoToChildCommit => self.go_to_log_relative(false),
@@ -811,7 +827,10 @@ impl App {
             {
                 return false;
             }
-            Action::Unsplit | Action::NextPane | Action::PreviousPane
+            Action::Unsplit
+            | Action::NextPane
+            | Action::PreviousPane
+            | Action::ToggleExpandedPane
                 if !self.editor.panes.is_split() =>
             {
                 return false;

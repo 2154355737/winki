@@ -46,6 +46,8 @@ pub enum Action {
     RemoteConnect,
     RemoteDisconnect,
     OpenRecent,
+    /// 列出本窗口在当前目录中最近打开过的文件。
+    OpenRecentFile,
     Save,
     SaveAs,
     CloseTab,
@@ -74,6 +76,8 @@ pub enum Action {
     Unsplit,
     NextPane,
     PreviousPane,
+    /// 切换是否展开前台窗格（见 `App::toggle_expanded_pane`）。
+    ToggleExpandedPane,
     CloseFolder,
     CloseWindow,
     CopyPath,
@@ -551,6 +555,7 @@ impl Action {
             RemoteConnect => t!("cmd-remote-connect"),
             RemoteDisconnect => t!("cmd-remote-disconnect"),
             OpenRecent => t!("cmd-open-recent"),
+            OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
             CloseTab => t!("cmd-close-tab"),
@@ -577,6 +582,7 @@ impl Action {
             Unsplit => t!("cmd-unsplit"),
             NextPane => t!("cmd-next-pane"),
             PreviousPane => t!("cmd-previous-pane"),
+            ToggleExpandedPane => t!("cmd-toggle-expanded-pane"),
             CloseFolder => t!("cmd-close-folder"),
             CloseWindow => t!("cmd-close-window"),
             CopyPath => t!("cmd-copy-path"),
@@ -925,6 +931,7 @@ impl Action {
             | ReloadFromDisk
             | Restart
             | OpenRecent
+            | OpenRecentFile
             | CopyReference
             | CopyAbsoluteReference => Group::File,
             Undo
@@ -1181,7 +1188,8 @@ impl Action {
             | MoveToSplitDown
             | Unsplit
             | NextPane
-            | PreviousPane => Group::View,
+            | PreviousPane
+            | ToggleExpandedPane => Group::View,
         }
     }
 

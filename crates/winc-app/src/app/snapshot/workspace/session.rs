@@ -189,6 +189,7 @@ fn restoring_a_session_whose_active_tab_is_outside_the_front_pane() {
                 },
             ],
             focused: 0,
+            expanded: false,
         }),
         ..Session::default()
     };
@@ -303,6 +304,7 @@ fn a_pane_that_takes_over_the_front_keeps_its_own_active_tab() {
             },
             panes: vec![pane(vec![0, 1, 2], 1), pane(vec![3], 3)],
             focused: 1,
+            expanded: false,
         }),
         ..Session::default()
     };
