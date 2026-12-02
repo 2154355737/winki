@@ -157,6 +157,7 @@ fn reads_every_field() {
                 "editor": {
                     "font": "Helvetica Neue",
                     "size": 14.5,
+                    "lineHeight": 1.5,
                     "tabWidth": 2
                 },
                 "ui": {
@@ -177,6 +178,7 @@ fn reads_every_field() {
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(config.editor_font.as_deref(), Some("Helvetica Neue"));
     assert_eq!(config.editor_size, Some(14.5));
+    assert_eq!(config.editor_line_height, Some(1.5));
     assert_eq!(config.tab_width, Some(2));
     assert_eq!(
         config.ui_font.as_deref(),
@@ -328,6 +330,41 @@ fn remote_local_folders_are_normalised_and_checked() {
     );
 }
 
+/// `editor.extensionLanguages`：扩展名去掉开头的点、转成小写，语言写名字也存成 id；不是扩展名
+/// 的键、认不出的语言和不是字符串的值逐项报告。
+#[test]
+fn extension_languages_are_normalised_and_checked() {
+    let (config, problems) = Config::parse(
+        r#"{"editor": {"extensionLanguages": {
+                ".UX": "Vue",
+                "tpl": "html",
+                "d.ts": "typescript",
+                "": "json",
+                "mdx2": "cobol",
+                "conf": 1
+            }}}"#,
+    );
+    assert_eq!(
+        config.extension_languages,
+        BTreeMap::from([
+            ("tpl".to_string(), "html".to_string()),
+            ("ux".to_string(), "vue".to_string()),
+        ])
+    );
+    for expected in [
+        "editor.extensionLanguages 中的「d.ts」不是扩展名",
+        "editor.extensionLanguages 中的「」不是扩展名",
+        "editor.extensionLanguages 中有无法识别的语言「cobol」",
+        "editor.extensionLanguages.conf 应为字符串",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.contains(expected)),
+            "{expected}：{problems:?}"
+        );
+    }
+    assert_eq!(problems.len(), 4, "{problems:?}");
+}
+
 #[test]
 fn project_configs_only_read_the_format_section() {
     let (config, problems) = Config::parse_project(
@@ -384,6 +421,7 @@ fn round_trips_through_json() {
     let config = Config {
         editor_font: Some("Menlo".to_string()),
         editor_size: Some(14.0),
+        editor_line_height: Some(1.6),
         editor_font_weight: Some(500),
         editor_font_ligatures: Some(true),
         editor_italic_comments: Some(false),
@@ -410,6 +448,7 @@ fn round_trips_through_json() {
         restore_folder: Some(false),
         new_file_on_startup: Some(true),
         default_language: Some("markdown".to_string()),
+        extension_languages: BTreeMap::from([("ux".to_string(), "vue".to_string())]),
         detect_language_on_paste: Some(false),
         drag_and_drop: Some(false),
         auto_pairs: AutoPairs::default(),
@@ -430,6 +469,7 @@ fn round_trips_through_json() {
         line_numbers: Some(false),
         status_bar: Some(false),
         full_tab_names: Some(false),
+        close_tab_on_double_click: Some(true),
         restore_window: Some(false),
         theme: Some(ThemeChoice::Dark),
         light_theme: Some("paper".to_string()),

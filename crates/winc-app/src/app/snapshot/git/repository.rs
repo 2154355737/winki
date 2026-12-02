@@ -175,6 +175,7 @@ fn a_branch_on_a_commit_merges_from_the_commit_menu() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 克隆对话框：地址无效、目标目录不为空、名称无效时不能克隆；名称一栏可以改用其他目录名。
 #[test]
 fn cloning_checks_the_target_and_creates_the_repository() {
     let dir = search_folder("git-clone");
@@ -183,7 +184,8 @@ fn cloning_checks_the_target_and_creates_the_repository() {
     };
     let bare = dir.join("bare.git");
     let target = dir.join("elsewhere");
-    std::fs::create_dir(&target).unwrap();
+    std::fs::create_dir_all(target.join("bare")).unwrap();
+    std::fs::write(target.join("bare/file"), "").unwrap();
     let Some(mut app) = git_app(&work) else {
         return;
     };
@@ -191,30 +193,51 @@ fn cloning_checks_the_target_and_creates_the_repository() {
     paint(&mut app);
     let plan = |app: &App| app.form_plan(app.overlays.form_dialog.as_ref().unwrap());
     assert!(!plan(&app).enabled);
+    // 修改输入框后检查目标目录，同输入时的处理。
+    let fill = |app: &mut App, url: &str, name: &str| {
+        let form = app.overlays.form_dialog.as_mut().unwrap();
+        form.folder = Some(target.clone());
+        form.name.set_text(url);
+        form.second.set_text(name);
+        app.refresh_clone_check();
+    };
 
-    // 地址无法得到目录名、目标目录不为空时不能克隆。
-    let url = bare.to_str().unwrap().to_owned();
-    let form = app.overlays.form_dialog.as_mut().unwrap();
-    form.folder = Some(target.clone());
-    form.name.set_text("--upload-pack=x");
-    assert!(plan(&app).problem.is_some());
-    std::fs::create_dir(target.join("bare")).unwrap();
-    std::fs::write(target.join("bare/file"), "").unwrap();
-    app.overlays
-        .form_dialog
-        .as_mut()
-        .unwrap()
-        .name
-        .set_text(&url);
-    assert!(plan(&app).problem.is_some());
-    std::fs::remove_dir_all(target.join("bare")).unwrap();
-
+    fill(&mut app, "--upload-pack=x", "");
+    assert_eq!(plan(&app).problem.as_deref(), Some("地址无效"));
+    let url = bare.to_str().unwrap();
+    fill(&mut app, url, "");
+    assert_eq!(
+        plan(&app).problem.as_deref(),
+        Some("目标目录已存在且不为空")
+    );
+    assert_eq!(app.clone_name_hint(), "bare");
+    fill(&mut app, url, "a/b");
+    assert_eq!(plan(&app).problem.as_deref(), Some("名称无效"));
+    fill(&mut app, url, "copy");
     assert!(plan(&app).enabled);
-    assert_eq!(plan(&app).dir, Some(target.join("bare")));
+    assert_eq!(plan(&app).dir, Some(target.join("copy")));
+
     paint(&mut app);
     app.submit_form_dialog();
-    assert!(target.join("bare/.git").is_dir());
+    assert!(target.join("copy/.git").is_dir());
     assert!(app.overlays.form_dialog.is_none());
+}
+
+/// 克隆完成前关闭对话框即取消克隆：终止 `git`，结束时只提示已取消，不按失败处理。
+#[test]
+fn closing_the_dialog_cancels_a_running_clone() {
+    let mut app = blank_app(false);
+    app.open_clone_dialog();
+    let cancel = winc_editor::format::Cancel::default();
+    app.git.branch.started += 1;
+    app.git.branch.running = Some("克隆".into());
+    app.git.branch.cancel = Some((app.git.branch.started, cancel.clone()));
+    app.overlays.form_dialog.as_mut().unwrap().running = Some(app.git.branch.started);
+
+    app.close_form_dialog();
+    assert!(cancel.is_cancelled());
+    assert!(app.git.branch.declined);
+    assert!(app.git.branch.cancel.is_none());
 }
 
 #[test]
@@ -292,10 +315,41 @@ fn snapshot_repository_dialogs() {
         return;
     };
     app.open_clone_dialog();
-    let form = app.overlays.form_dialog.as_mut().unwrap();
-    form.name.set_text("https://github.com/DEEIX-AI/Winc.git");
     std::thread::sleep(std::time::Duration::from_millis(400));
-    shoot(&mut app, "git-clone");
+    shoot(&mut app, "git-clone-empty");
+    let form = app.overlays.form_dialog.as_mut().unwrap();
+    let url = "https://github.com/DEEIX-AI/Winc.git";
+    form.name.set_text(url);
+    form.name.set_caret(url.len(), false);
+    form.focus = DialogPart::Second;
+    shoot(&mut app, "git-clone-filled");
+    // 目标目录已存在且不为空。
+    std::fs::create_dir_all(work.parent().unwrap().join("Winc/src")).unwrap();
+    app.refresh_clone_check();
+    shoot(&mut app, "git-clone-occupied");
+    let form = app.overlays.form_dialog.as_mut().unwrap();
+    form.second.set_text("Winc-2");
+    form.second.set_caret("Winc-2".len(), false);
+    form.focus = DialogPart::Second;
+    app.refresh_clone_check();
+    shoot(&mut app, "git-clone-renamed");
+    // 克隆中：主按钮显示总进度，「取消」可以按。
+    let form = app.overlays.form_dialog.as_mut().unwrap();
+    form.running = Some(0);
+    form.focus = DialogPart::Cancel;
+    app.git
+        .clone_progress
+        .store(45, std::sync::atomic::Ordering::Relaxed);
+    // 主按钮换字后按字定宽，等加宽的过渡结束。
+    paint(&mut app);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    shoot(&mut app, "git-clone-running");
+    let form = app.overlays.form_dialog.as_mut().unwrap();
+    form.running = None;
+    let error = "unable to access 'https://github.com/DEEIX-AI/Winc.git/': \
+                 Could not resolve host: github.com";
+    form.error = Some(error.into());
+    shoot(&mut app, "git-clone-failed");
     app.close_form_dialog();
     app.run_branch_command(MenuCommand::GitAddRemote);
     let form = app.overlays.form_dialog.as_mut().unwrap();

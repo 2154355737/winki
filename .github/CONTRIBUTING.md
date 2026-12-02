@@ -50,7 +50,7 @@ clippy.
 
 ```bash
 cargo run --release                 # build and run
-cargo xtask test                    # test the crates changed since HEAD
+cargo xtask test                    # test the crates changed since HEAD on macOS and Linux
 ```
 
 ## Before Opening a Pull Request
@@ -62,8 +62,14 @@ must pass without warnings:
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo xtask test --all
+cargo xtask test --all              # macOS and Linux
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+```
+
+On Windows, run the workspace tests with the command used by CI.
+
+```powershell
+cargo test --workspace --locked --no-fail-fast
 ```
 
 If your change can affect startup time, memory use, or scrolling, also run `cargo xtask bench` and
