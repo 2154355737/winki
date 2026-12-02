@@ -33,7 +33,7 @@ impl App {
         self.pointer.cursor_inside = false;
         self.dismiss_lsp_hover();
         self.overlays.tooltip.lsp_dismissed = false;
-        if self.tabs.width_lock.take().is_some() {
+        if self.tabs.width_lock.take().is_some() || self.preview.markdown.drag.clear_hover() {
             self.request_redraw();
         }
         self.set_hover(Hover::None);

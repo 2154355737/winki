@@ -24,6 +24,8 @@ pub use pages::*;
 pub struct Listed {
     /// 「格式化工具」一组列出的语言 id。
     pub format: Vec<&'static str>,
+    /// Some 表示有待导入的主题，值表示已有同名用户主题。
+    pub theme_import: Option<bool>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
     /// 「服务器」一组列出的语言 id：配置了命令的、内置服务器已安装的，以及在设置中加入的语言。
@@ -157,6 +159,8 @@ pub enum Setting {
     BackgroundOpacity,
     /// 文件树把连续的单子目录合并显示为一行。
     CompactFolders,
+    /// 文件树的排序方式（`tree.sortOrder`）。
+    TreeSortOrder,
     /// 切换、打开文件时在文件树中定位该文件。
     AutoReveal,
     /// 预览标签：在文件树中单击文件时在预览标签中打开。
@@ -173,7 +177,7 @@ pub enum Setting {
     MarkdownSize,
     /// Markdown 预览显示行号（`markdown.lineNumbers`）。
     MarkdownLineNumbers,
-    /// Markdown 预览允许拖动排序（`markdown.drag`）。
+    /// Markdown 预览显示块把手：拖动排序、在上下插入新块（`markdown.drag`）。
     MarkdownDrag,
     /// Markdown 文件的源代码也使用写作快捷键（`markdown.shortcuts`）。
     MarkdownShortcuts,
@@ -201,6 +205,8 @@ pub enum Setting {
     Repository,
     /// 「关于」页的社区群组（Telegram）链接。
     Community,
+    /// 「关于」页的赞助页链接。
+    Sponsor,
     /// 「关于」页的开源许可：许可证名称，链接到许可证全文。
     License,
     /// 界面字体。
@@ -235,6 +241,16 @@ pub enum Setting {
     AddFixLanguage,
     /// 深色（`true`）或浅色主题列表下面的「新建主题」。
     NewTheme(bool),
+    /// 选择 VS Code 配色来源。
+    ImportTheme,
+    /// 待导入主题的代码示例。
+    ThemePreview,
+    /// 保存为新的主题（同名时另存）。
+    SaveTheme,
+    /// 替换预览中已有的同名主题。
+    ReplaceTheme,
+    /// 放弃预览。
+    CancelTheme,
     /// 新建终端时运行的 shell（`terminal.shell`）。
     TerminalShell,
     /// 终端面板的位置：编辑区下方或右侧。
@@ -444,6 +460,7 @@ impl Setting {
             S::BackgroundFit => "ui.backgroundFit",
             S::BackgroundOpacity => "ui.backgroundOpacity",
             S::CompactFolders => "tree.compactFolders",
+            S::TreeSortOrder => "tree.sortOrder",
             S::AutoReveal => "tree.autoReveal",
             S::PreviewOnClick => "tree.previewOnClick",
             S::RemoteImages => "markdown.remoteImages",
@@ -513,8 +530,16 @@ impl Setting {
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
-            S::Website | S::Repository | S::Community | S::License | S::KeySearch => return None,
-            S::Keymap | S::KeyMatches | S::NewTheme(_) => return None,
+            S::Website | S::Repository | S::Community | S::Sponsor | S::License => return None,
+            S::KeySearch => return None,
+            S::Keymap
+            | S::KeyMatches
+            | S::NewTheme(_)
+            | S::ImportTheme
+            | S::ThemePreview
+            | S::SaveTheme
+            | S::ReplaceTheme
+            | S::CancelTheme => return None,
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
         })
@@ -584,6 +609,7 @@ impl Setting {
             Setting::BackgroundOpacity => t!("settings-background-opacity"),
             Setting::Outline => t!("settings-outline"),
             Setting::CompactFolders => t!("settings-compact-folders"),
+            Setting::TreeSortOrder => t!("settings-tree-sort-order"),
             Setting::AutoReveal => t!("settings-auto-reveal"),
             Setting::PreviewOnClick => t!("settings-preview-on-click"),
             Setting::RemoteImages => t!("settings-remote-images"),
@@ -602,6 +628,7 @@ impl Setting {
             Setting::Website => t!("settings-website"),
             Setting::Repository => "GitHub",
             Setting::Community => "Telegram",
+            Setting::Sponsor => t!("settings-sponsor"),
             Setting::License => t!("settings-license"),
             Setting::Updates => t!("settings-updates"),
             Setting::ReleaseNotes => t!("settings-release-notes"),
@@ -616,6 +643,11 @@ impl Setting {
             Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
                 t!("settings-add-language")
             }
+            Setting::ImportTheme => t!("theme-import"),
+            Setting::ThemePreview => t!("theme-import-preview"),
+            Setting::SaveTheme => t!("theme-import-save"),
+            Setting::ReplaceTheme => t!("theme-import-replace"),
+            Setting::CancelTheme => t!("common-cancel"),
             Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
@@ -716,6 +748,7 @@ impl Setting {
             Setting::WholeLines => Some(t!("settings-whole-lines-desc")),
             Setting::Outline => Some(t!("settings-outline-desc")),
             Setting::CompactFolders => Some(t!("settings-compact-folders-desc")),
+            Setting::TreeSortOrder => Some(t!("settings-tree-sort-order-desc")),
             Setting::AutoReveal => Some(t!("settings-auto-reveal-desc")),
             Setting::PreviewOnClick => Some(t!("settings-preview-on-click-desc")),
             Setting::Minimap => Some(t!("settings-minimap-desc")),
@@ -937,6 +970,7 @@ impl Setting {
             | Setting::TerminalTabPosition
             | Setting::TerminalOptionAsMeta
             | Setting::DropFolder
+            | Setting::TreeSortOrder
             | Setting::FindInFiles
             | Setting::AutoSave
             | Setting::CursorStyle
@@ -951,67 +985,24 @@ impl Setting {
             Setting::AddLanguage
             | Setting::AddFixLanguage
             | Setting::AddLspLanguage
-            | Setting::NewTheme(_) => SettingControl::Action,
+            | Setting::NewTheme(_)
+            | Setting::ImportTheme
+            | Setting::SaveTheme
+            | Setting::ReplaceTheme
+            | Setting::CancelTheme => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
             Setting::Version => SettingControl::Product,
+            Setting::ThemePreview => SettingControl::Preview,
             Setting::ReleaseNotes
             | Setting::Website
             | Setting::Repository
             | Setting::Community
+            | Setting::Sponsor
             | Setting::License => SettingControl::Link,
             Setting::Updates | Setting::KeyMatches => SettingControl::Button,
             Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
         }
     }
-}
-
-impl Setting {
-    /// 是否为填写的文本（程序路径、接口地址、模型名、密钥）：没有可选的菜单，始终绘制为输入框。
-    pub fn is_text_field(self) -> bool {
-        matches!(
-            self,
-            Setting::GitPath | Setting::LatexPath | Setting::EditorRulers
-        ) || self.is_ai_text()
-    }
-
-    /// 是否为调用模型的一项文本设置：接口地址、模型名或密钥。
-    pub fn is_ai_text(self) -> bool {
-        matches!(
-            self,
-            Setting::AiBaseUrl | Setting::AiModel | Setting::AiApiKey
-        )
-    }
-}
-
-/// 设置项右边的控件种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingControl {
-    /// 字体名输入框。
-    Font,
-    /// 加减数值。
-    Stepper,
-    /// 外观（跟随系统、浅色、深色）的缩略图，在名称右边。
-    Themes,
-    /// 一排主题缩略图，在名称下面。
-    ThemeList,
-    /// 开关。
-    Switch,
-    /// 格式化工具、默认 shell：点击后弹出菜单的值；选择「自定义命令…」时换成比字体名输入框
-    /// 更宽的输入框。
-    Command,
-    /// 组下方的文字按钮（「添加语言…」）。
-    Action,
-    /// 点击后弹出菜单的值，显示当前选择（如「语言」「排除的语言」）。
-    Choice,
-    /// 「快捷键」页的搜索框；不按设置行排列，整页单独布局（[`KeysLayout`]）。
-    Search,
-    /// 「关于」页顶部的产品信息：图标、名称和版本号，水平居中，没有左侧的名称；点击版本号复制
-    /// （见 [`ProductParts`]）。
-    Product,
-    /// 右侧一段链接文字，后跟外链箭头；点击后在浏览器中打开。
-    Link,
-    /// 右侧的按钮（「检查更新」）。
-    Button,
 }
 
 /// 设置页滚动条的轨道：贴着滚动区域 `area`（正文或快捷键列表）的右边，宽 4，上下各让出 4。
@@ -1452,7 +1443,7 @@ impl SettingsLayout {
             SettingControl::Product => (ProductParts::new(row.row).version.contains(x, y))
                 .then_some(SettingsPart::Copy(row.setting)),
             SettingControl::Link => Some(SettingsPart::Link(row.setting)),
-            SettingControl::Search => None,
+            SettingControl::Search | SettingControl::Preview => None,
         }
     }
 }
@@ -1480,6 +1471,7 @@ fn row_height(
         {
             SETTINGS_ROW_TALL
         }
+        SettingControl::Preview => 104.0,
         SettingControl::Product => SETTINGS_PRODUCT_H,
         _ => match setting.description().filter(|_| described) {
             Some(text) => {

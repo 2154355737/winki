@@ -92,6 +92,8 @@ pub enum Request {
     NewWindow(Option<PathBuf>),
     /// 新建一个窗口并在其中打开指定文件。
     NewWindowFile(PathBuf),
+    /// 新建一个窗口，把窗口 `.0` 交出的文档 `.1` 放进去；不能新建窗口时交还窗口 `.0`。
+    MoveToNewWindow(WindowKey, Handoff),
     /// 启动时为上次开着的目录新建窗口：用该目录记下的大小和位置，不相对当前窗口错开。
     RestoreWindow(PathBuf),
     /// 把这个窗口切到前台（它开着要打开的目录）。
@@ -106,6 +108,40 @@ pub enum Request {
     /// 放下（见 [`App::drop_dragged_in`]）。
     DropOn(WindowKey, Vec<PathBuf>, bool),
 }
+
+/// 从一个窗口移到另一个窗口的文档（见 [`Request::MoveToNewWindow`]）。
+///
+/// 文档不能复制：各份请求共享同一批文档，由接收的窗口取走一次。两份相等当且仅当是同一批。
+#[derive(Clone)]
+pub struct Handoff(Rc<RefCell<Vec<winc_editor::Document>>>);
+
+impl Handoff {
+    /// 交出 `documents`。
+    pub fn new(documents: Vec<winc_editor::Document>) -> Handoff {
+        Handoff(Rc::new(RefCell::new(documents)))
+    }
+
+    /// 取走交出的文档；再取时为空。
+    pub fn take(&self) -> Vec<winc_editor::Document> {
+        std::mem::take(&mut *self.0.borrow_mut())
+    }
+}
+
+impl std::fmt::Debug for Handoff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Handoff")
+            .field(&self.0.borrow().len())
+            .finish()
+    }
+}
+
+impl PartialEq for Handoff {
+    fn eq(&self, other: &Handoff) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Handoff {}
 
 /// 应用内更新的状态，设置的「关于」页显示。
 ///
@@ -843,6 +879,13 @@ impl Winc {
                             && let Some(app) = self.by_key(key)
                         {
                             app.open_path(&file);
+                        }
+                    }
+                    Request::MoveToNewWindow(from, documents) => {
+                        // 不能新建窗口（临时打开）时放回原来的窗口，文档不会丢。
+                        let key = self.new_window(event_loop, None, None, true);
+                        if let Some(app) = self.by_key(key.unwrap_or(from)) {
+                            app.adopt_documents(documents.take());
                         }
                     }
                     Request::RestoreWindow(folder) => {

@@ -124,7 +124,7 @@ workspace-search-scope-directory = Directory
 workspace-search-dock-button = Show at Bottom
 workspace-search-dock-tab = Search
 workspace-search-empty = Type to find in files
-workspace-search-no-folder = Open a folder to find in files
+workspace-search-no-folder = Open a folder to search all of its files
 workspace-search-hint-select = Select
 workspace-search-hint-open = Open
 workspace-search-summary = { $total ->
@@ -145,6 +145,7 @@ workspace-search-no-results = No results found
 workspace-search-no-results-hint = Try different keywords, or adjust the match options and filters
 workspace-search-no-results-hint-ignored = Try other keywords or match options. Ignored files aren’t searched; turn them on next to Exclude.
 workspace-search-no-results-hint-open = Try other keywords or match options. Only open files are searched; turn this off next to Include.
+workspace-search-no-results-hint-no-folder = Try other keywords or match options. Without a folder, only open files are searched.
 workspace-search-remote-failed = The search on the remote host didn’t finish
 workspace-search-remote-failed-hint = The results are incomplete; search again
 workspace-search-not-utf8 = Not UTF-8 encoded; can’t replace
@@ -249,11 +250,22 @@ workspace-picker-remote-hint-enter = { $platform ->
     [macos] ⇥ Enter Folder · ⌘↩ Open
    *[other] Tab Enter Folder · Ctrl+Enter Open
 }
+workspace-picker-remote-hint-enter-add = { $platform ->
+    [macos] ⇥ Enter Folder · ⌘↩ Add
+   *[other] Tab Enter Folder · Ctrl+Enter Add
+}
+workspace-picker-remote-select-here = Select This Folder
+workspace-picker-remote-hint-select = { common-key-enter } Select
+workspace-picker-remote-hint-enter-select = { $platform ->
+    [macos] ⇥ Enter Folder · ⌘↩ Select
+   *[other] Tab Enter Folder · Ctrl+Enter Select
+}
 workspace-picker-remote-hint-edit = { $platform ->
     [macos] ↩ Connect · ⇥ Edit
    *[other] Enter Connect · Tab Edit
 }
 workspace-picker-remote-config = Edit SSH Config File…
+workspace-picker-remote-local = Open Local Folder…
 workspace-remote-config-failed = Couldn’t create the SSH config file: { $error }
 workspace-picker-remote-loading = Loading…
 workspace-picker-remote-failed = Couldn’t read: { $error }
@@ -566,7 +578,7 @@ workspace-save-admin-unavailable = Can’t ask for administrator rights: no auth
 workspace-save-admin-prompt = Winc wants to save “{ $name }” as administrator.
 workspace-saved = Saved { $name }
 workspace-drop-to-open = Drag a file or folder into the window to open it
-workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal, or drag files and folders into the window to open them
+workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal, or drag files into the window to open them
 workspace-picker-failed = Couldn’t open the file chooser: { $error }
 workspace-open-folder-failed = Couldn’t open folder “{ $name }”: { $error }
 workspace-open-folder-unreadable = Couldn’t read the contents of “{ $name }”

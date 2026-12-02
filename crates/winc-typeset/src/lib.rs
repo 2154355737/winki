@@ -1209,8 +1209,10 @@ impl Cx<'_, '_> {
             if i > 0 {
                 top += base * LIST_GAP;
             }
-            // 记号之后没有空格的空项：记号按文字排在列表的左边缘，不画圆点和序号。
-            let (item_x, item_room) = if item.bare {
+            // 记号后面没有空格的空项，或光标在记号上、记号随正文显示为原文时：按文字排在列表的
+            // 左边缘，不画圆点、序号和勾选框。
+            let raw_marker = item.bare || self.shows_list_marker(item);
+            let (item_x, item_room) = if raw_marker {
                 (x, width)
             } else {
                 (content_x, room)
@@ -1219,7 +1221,7 @@ impl Cx<'_, '_> {
             first_baseline = first_baseline.or(flow.first_baseline);
             let baseline = flow.first_baseline;
             match (item.task, start) {
-                _ if item.bare => {}
+                _ if raw_marker => {}
                 (Some(checked), _) => {
                     let size = (base * 0.85).round();
                     let line_mid = baseline.map_or(top + base * 0.75, |b| b - base * 0.35);

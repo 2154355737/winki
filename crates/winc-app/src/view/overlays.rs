@@ -696,7 +696,7 @@ fn draw_remote_rows(
             right = close.x - 8.0;
         }
         // 选中的一行在右端提示可用的按键，说明文字让出相应的位置。
-        if let Some(hint) = item.hint().filter(|_| selected) {
+        if let Some(hint) = item.hint.filter(|_| selected) {
             right -= frame.measure(Font::ui(app.fonts.ui_small), hint);
             ui_text_small(frame, app, right, row, hint, p.text_dim, clip);
             right -= 12.0;

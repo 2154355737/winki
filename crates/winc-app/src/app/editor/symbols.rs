@@ -5,6 +5,8 @@
 //!
 //! 查询为空时列表保持文件中的顺序，符号是完整的树，名字按层级缩进（见 [`SymbolList::indented`]）；
 //! 有查询时按匹配度重排，缩进失去意义，改用行尾淡色的上级符号表示归属。
+//!
+//! 差异中列出光标所在一侧的符号，按该侧的文字和语言提取；预览和跳转都在差异中进行。
 
 use winc_editor::DocumentId;
 use winc_editor::symbols::{self, Symbol};
@@ -16,6 +18,9 @@ use super::*;
 pub struct SymbolList {
     /// 符号所属的文档。
     id: DocumentId,
+    /// 差异中符号所在的一侧（[`LEFT`](winc_editor::diff_view::LEFT) 或右侧）；不是差异时为
+    /// `None`。
+    side: Option<usize>,
     /// 提取到的符号，按在文件中出现的顺序排列。
     pub items: Vec<Symbol>,
     /// 文档是否为大文件（全文没有读入内存）；为真时不提取符号，`items` 为空。
@@ -32,9 +37,9 @@ impl App {
     /// 打开符号列表（命令「转到符号」）：在快速打开的卡片中列出当前文档的符号，不需要先打开
     /// 目录。
     ///
-    /// 没有打开的文档，或当前标签不显示文本时，在状态栏提示并返回。
+    /// 没有打开的文档，或当前标签不显示文本（差异除外）时，在状态栏提示并返回。
     pub(in crate::app) fn open_symbols(&mut self) {
-        if self.editor.active.is_none() || !self.active_shows_text() {
+        if !self.active_shows_text() && self.diff_caret_place().is_none() {
             self.flash(t!("editor-no-open-file"));
             return;
         }
@@ -68,7 +73,7 @@ impl App {
         input::palette::matched(&input::palette::needle(query), text)
     }
 
-    /// 是否正在列出符号，即输入框以 `@` 开头且处于文本快速打开模式。
+    /// 是否正在列出符号，即快速打开的输入框以 `@` 开头。
     pub(crate) fn picker_lists_symbols(&self) -> bool {
         self.picker_in_text_mode() && self.overlays.picker.input.text().starts_with('@')
     }
@@ -85,6 +90,28 @@ impl App {
             self.overlays.picker.hits.clear();
             return;
         };
+        let diff = self.diff_caret_place();
+        if self
+            .overlays
+            .picker
+            .symbols
+            .as_ref()
+            .is_none_or(|l| l.id != doc.id)
+            && let Some(((side, _), view)) = diff.zip(doc.diff.as_deref())
+        {
+            let side_text = view.side(side);
+            let path = side_text.path.as_deref().or(view.file_path());
+            let name = path.map(winc_editor::display_name).unwrap_or_default();
+            let items = symbols::symbols(&side_text.text, winc_syntax::detect(&name));
+            self.overlays.picker.symbols = Some(SymbolList {
+                id: doc.id,
+                side: Some(side),
+                items,
+                too_large: false,
+                indented: true,
+                scroll: (doc.scroll_line, doc.scroll_x),
+            });
+        }
         if self
             .overlays
             .picker
@@ -102,6 +129,7 @@ impl App {
             );
             self.overlays.picker.symbols = Some(SymbolList {
                 id: doc.id,
+                side: None,
                 items,
                 too_large: doc.is_large(),
                 indented: true,
@@ -109,39 +137,21 @@ impl App {
             });
         }
 
-        let raw = self.overlays.picker.input.text();
-        let grouped = raw.starts_with("@:");
-        let query = if grouped {
-            &raw[2..]
-        } else {
-            raw.trim_start_matches('@')
-        };
-        let needle = input::palette::needle(query);
-        // 查询为空且未按种类分组时符号保持文件中的顺序，缩进能读出层级；
-        // 有查询或按种类分组时会重排，缩进会显得浮空。
+        let needle =
+            input::palette::needle(self.overlays.picker.input.text().trim_start_matches('@'));
+        // 查询为空时符号保持文件中的顺序，缩进能读出层级；有查询时按匹配度重排，缩进会显得浮空。
         if let Some(list) = self.overlays.picker.symbols.as_mut() {
-            list.indented = needle.is_empty() && !grouped;
+            list.indented = needle.is_empty();
         }
         let Some(list) = &self.overlays.picker.symbols else {
             return;
         };
-        let caret_line = self
-            .editor
-            .active()
-            .map(|d| d.text().pos_to_line_col(d.selection.head).0);
-        let kind_rank = |kind: winc_editor::symbols::SymbolKind| -> u8 {
-            use winc_editor::symbols::SymbolKind;
-            match kind {
-                SymbolKind::Type => 0,
-                SymbolKind::Module => 1,
-                SymbolKind::Function => 2,
-                SymbolKind::Method => 3,
-                SymbolKind::Variable => 4,
-                SymbolKind::Heading => 5,
-                SymbolKind::Section => 6,
-            }
+
+        let caret_line = match diff {
+            Some((_, line)) => Some(line),
+            None => (self.editor.active()).map(|d| d.text().pos_to_line_col(d.selection.head).0),
         };
-        let mut scored: Vec<(u8, u32, usize)> = list
+        let mut scored: Vec<(u32, usize)> = list
             .items
             .iter()
             .enumerate()
@@ -151,8 +161,7 @@ impl App {
                 } else {
                     input::palette::rate(&needle, &s.name)?
                 };
-                let group = if grouped { kind_rank(s.kind) } else { 0 };
-                Some((group, score, i))
+                Some((score, i))
             })
             .collect();
         scored.sort();
@@ -160,14 +169,14 @@ impl App {
         // 使列表打开时就定位在当前位置。
         if needle.is_empty()
             && let Some(caret) = caret_line
-            && let Some(target_idx) = list.items.iter().rposition(|s| s.line <= caret)
         {
-            self.overlays.picker.selected = scored
+            self.overlays.picker.selected = list
+                .items
                 .iter()
-                .position(|&(_, _, idx)| idx == target_idx)
+                .rposition(|s| s.line <= caret)
                 .unwrap_or(0);
         }
-        self.overlays.picker.hits = scored.into_iter().map(|(_, _, i)| i).collect();
+        self.overlays.picker.hits = scored.into_iter().map(|(_, i)| i).collect();
         self.symbols_preview();
     }
 
@@ -196,6 +205,10 @@ impl App {
         let Some(line) = self.selected_symbol().map(|s| s.line) else {
             return;
         };
+        if let Some(side) = self.overlays.picker.symbols.as_ref().and_then(|l| l.side) {
+            self.diff_reveal(side, line);
+            return;
+        }
         self.scroll_to_line(line, 1.0 / 3.0, true);
         self.request_redraw();
     }
@@ -217,9 +230,18 @@ impl App {
             return;
         };
         // 先清空 `Picker::symbols`，使关闭面板时 `drop_symbols` 不恢复打开前的滚动位置。
-        self.overlays.picker.symbols = None;
+        let side = self
+            .overlays
+            .picker
+            .symbols
+            .take()
+            .and_then(|list| list.side);
         self.close_picker();
-        self.jump_to(symbol.line, symbol.col, symbol.name.chars().count());
+        let len = symbol.name.chars().count();
+        match side {
+            Some(side) => self.diff_select(side, (symbol.line, symbol.col), len),
+            None => self.jump_to(symbol.line, symbol.col, len),
+        }
     }
 
     /// 离开 `@` 模式（关闭面板或删除 `@`）时清理符号列表。

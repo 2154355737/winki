@@ -370,6 +370,16 @@ impl App {
         });
     }
 
+    /// 按 `paths` 在后台重读文件树中受影响的已缓存目录；没有受影响的目录时不做任何事。
+    pub(in crate::app) fn rescan_tree_paths(&mut self, paths: &[PathBuf]) {
+        if let Some(ws) = &self.editor.workspace {
+            let scan = ws.scan(Some(paths));
+            if !scan.dirs().is_empty() {
+                self.spawn_scan(scan, None);
+            }
+        }
+    }
+
     /// 在后台重读文件树中全部已缓存的目录，读好换入后在界面线程上调用 `after`。
     ///
     /// 用于本程序刚改过磁盘（删除、复制、粘贴）或用户要求刷新时；没有打开目录时不调用 `after`。
