@@ -811,36 +811,13 @@ impl App {
             let blank_paragraph = self.live_blank_line(line)
                 || (line_is_blank(rope, line) && (line == 0 || line_is_blank(rope, line - 1)));
             if !before.is_empty() && blank_paragraph {
-                let command = winc_editor::Command::Backspace { word: false };
-                if !doc.edits_text() {
-                    return false;
-                }
-                if let Some(reason) = doc.edit_blocked(&command) {
-                    self.flash(reason);
-                    return true;
-                }
                 let to = rope.byte_to_char(caret);
-                let removed = rope.slice(to - 1..to).to_string();
-                let transaction = winc_core::Transaction::new(
-                    vec![winc_core::Change {
-                        start: to - 1,
-                        removed,
-                        inserted: String::new(),
-                    }],
-                    winc_core::Selection::point(to),
-                    winc_core::Selection::point(to - 1),
-                    winc_core::EditKind::Other,
-                );
                 if let Some(doc) = self.editor.active_mut() {
-                    doc.apply(transaction);
-                    doc.goal_cell = None;
+                    doc.selection = winc_core::Selection::new(to - 1, to);
                 }
-                self.end_stale_text_drag();
+                self.run(winc_editor::Command::Insert(String::new()));
                 self.preview.markdown.goal = None;
                 self.start_live_editing();
-                self.ensure_caret_visible();
-                self.reset_blink();
-                self.request_redraw();
                 return true;
             }
             if line == 0 {

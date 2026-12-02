@@ -783,6 +783,8 @@ impl App {
         // Vim 的插入模式记录执行的输入，供次数与点重复重放。
         let input = self.vim_input(&command);
         let history = matches!(command, Command::Undo | Command::Redo);
+        // 可编辑的预览中删空独立的一段后收回其后的分隔空行（见 `App::live_collapsible_line`）：
+        // 删除从按键、快捷键命令和 Vim 都会走到这里，不在预览中时立即返回。
         let collapse = matches!(
             command,
             Command::Backspace { .. }

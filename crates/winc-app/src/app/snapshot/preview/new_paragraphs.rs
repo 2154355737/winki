@@ -1,5 +1,5 @@
-//! 可编辑预览中在块与块之间新建段落：段落末尾的回车不吞下一个块，空行上输入的文字补上分隔
-//! 的空行，成为独立的一段。
+//! 可编辑预览中在块与块之间新建段落：段落末尾的回车不吞下一个块，空行上输入、粘贴的文字补上
+//! 分隔的空行，成为独立的一段；删空一段时收回分隔的空行，空段落中的空格逐个删除。
 
 use super::*;
 
@@ -383,5 +383,90 @@ fn backspacing_typed_paragraphs_collapses_their_separator_blank_lines() {
         2
     );
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 光标放到 `text` 第 `line` 行（从 0 起）的空段落上：显示为块与块之间的一个空段落。
+fn blank_paragraph(name: &str, text: &str, line: usize) -> (App, PathBuf) {
+    let (mut app, dir) = live_doc(name, text);
+    put_caret_at_line(&mut app, line);
+    (app, dir)
+}
+
+/// 空段落中的空格逐个删除，删完再退格才删除这一段；后台解析跟不上（大文档）时同样如此。
+#[test]
+fn backspace_in_a_blank_paragraph_deletes_one_space_at_a_time() {
+    use winit::keyboard::{Key, NamedKey};
+
+    for lagging in [false, true] {
+        let name = format!("md-live-blank-spaces-{lagging}");
+        let (mut app, dir) = blank_paragraph(&name, "前文\n\n\n测试\n", 2);
+        for _ in 0..3 {
+            app.insert_typed_text(" ".into());
+        }
+        settle(&mut app);
+        if lagging {
+            app.preview.markdown.cost = Some(std::time::Duration::from_secs(1));
+        }
+        for left in (0..3).rev() {
+            assert!(app.markdown_key(&Key::Named(NamedKey::Backspace), false));
+            let expected = format!("前文\n\n{}|\n测试\n", " ".repeat(left));
+            assert_eq!(with_caret(&app), expected, "解析落后：{lagging}");
+        }
+        app.preview.markdown.cost = None;
+        settle(&mut app);
+        assert!(app.markdown_key(&Key::Named(NamedKey::Backspace), false));
+        assert_eq!(with_caret(&app), "前文|\n\n测试\n", "解析落后：{lagging}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// 回归：CRLF 文件中在空段落上退格删除整个行尾，不留下 `\n`。
+#[test]
+fn backspace_on_a_blank_paragraph_removes_a_whole_crlf_line_ending() {
+    use winit::keyboard::{Key, NamedKey};
+
+    let text = "前文\r\n\r\n\r\n测试\r\n";
+    let (mut app, dir) = blank_paragraph("md-live-blank-crlf", text, 2);
+    assert!(app.markdown_key(&Key::Named(NamedKey::Backspace), false));
+    assert_eq!(with_caret(&app), "前文|\r\n\r\n测试\r\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 在空段落中粘贴、插入链接或代码块、加格式时，与下一块之间补上空行，补行与这次编辑一次撤销。
+#[test]
+fn pasting_or_formatting_in_a_blank_paragraph_keeps_it_apart() {
+    type Edit = fn(&mut App);
+    let cases: [(&str, Edit, &str); 4] = [
+        (
+            "粘贴",
+            |app| app.paste_text_as("粘贴".into(), true),
+            "前文\n\n粘贴|\n\n测试\n",
+        ),
+        (
+            "链接",
+            |app| app.markdown_link(false),
+            "前文\n\n[|]()\n\n测试\n",
+        ),
+        (
+            "代码块",
+            |app| app.markdown_fenced("```"),
+            "前文\n\n```|\n\n```\n\n测试\n",
+        ),
+        (
+            "加粗",
+            |app| app.live_format("**"),
+            "前文\n\n**|**\n\n测试\n",
+        ),
+    ];
+    let (mut app, dir) = blank_paragraph("md-live-blank-edits", "前文\n\n\n测试\n", 2);
+    for (name, edit, expected) in cases {
+        edit(&mut app);
+        settle(&mut app);
+        assert_eq!(with_caret(&app), expected, "{name}");
+        app.run(Command::Undo);
+        settle(&mut app);
+        assert_eq!(with_caret(&app), "前文\n\n|\n测试\n", "{name}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
