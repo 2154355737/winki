@@ -267,7 +267,8 @@ pub fn tree_selection_menu(files: usize, remote: bool) -> Vec<MenuEntry> {
 /// 个数，否则是 1），共 `count` 个。
 ///
 /// `has_path` 表示该文档有路径，`in_workspace` 表示该文档在已打开的目录内，`any_saved`
-/// 表示是否有没有未保存修改的标签。
+/// 表示是否有没有未保存修改的标签，`movable` 表示作用的标签都是文件或未命名的文档，可以移到
+/// 新窗口。
 pub fn tab_menu(
     (first, last): (usize, usize),
     selected: usize,
@@ -275,6 +276,7 @@ pub fn tab_menu(
     has_path: bool,
     in_workspace: bool,
     any_saved: bool,
+    movable: bool,
 ) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
@@ -291,6 +293,7 @@ pub fn tab_menu(
         Item(SplitDown, true),
         Item(MoveToSplitRight, count > 1),
         Item(MoveToSplitDown, count > 1),
+        Item(MoveToNewWindow, movable),
         Separator,
         Item(CopyPath, has_path),
         Item(CopyRelativePath, in_workspace),

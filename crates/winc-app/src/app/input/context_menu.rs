@@ -234,6 +234,8 @@ pub enum MenuCommand {
     NewWindow,
     /// 文件树菜单：在新窗口中打开所选目录或文件。
     OpenInNewWindow,
+    /// 标签菜单：把标签连同未保存的修改移到新窗口。
+    MoveToNewWindow,
     OpenFolder,
     /// 项目菜单：打开 WSL 发行版中的目录。
     OpenWslFolder(usize),
@@ -711,6 +713,7 @@ impl MenuCommand {
             MenuCommand::SplitDown => t!("cmd-split-down"),
             MenuCommand::MoveToSplitRight => t!("cmd-move-to-split-right"),
             MenuCommand::MoveToSplitDown => t!("cmd-move-to-split-down"),
+            MenuCommand::MoveToNewWindow => t!("cmd-move-to-new-window"),
             MenuCommand::CloseRight => t!("menu-close-tabs-right"),
             MenuCommand::CloseLeft => t!("menu-close-tabs-left"),
             MenuCommand::OpenFiles => t!("cmd-open-selected"),
@@ -1070,6 +1073,7 @@ impl MenuCommand {
             MenuCommand::SplitDown => Action::SplitDown,
             MenuCommand::MoveToSplitRight => Action::MoveToSplitRight,
             MenuCommand::MoveToSplitDown => Action::MoveToSplitDown,
+            MenuCommand::MoveToNewWindow => Action::MoveToNewWindow,
             MenuCommand::ReadOnly(_) => Action::ToggleReadOnly,
             MenuCommand::ReadOnlyAll(_) => Action::ToggleReadOnlyAll,
             MenuCommand::CloseAll => Action::CloseAllTabs,

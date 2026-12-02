@@ -180,6 +180,7 @@ impl App {
             SplitDown => self.split_editor(Axis::Column),
             MoveToSplitRight => self.move_to_split(Axis::Row),
             MoveToSplitDown => self.move_to_split(Axis::Column),
+            MoveToNewWindow => self.move_tabs_to_new_window(&self.tab_selection()),
             Unsplit => self.unsplit_editor(),
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
@@ -824,6 +825,14 @@ impl App {
             }
             Action::MoveToSplitRight | Action::MoveToSplitDown
                 if self.editor.active.is_none() || self.editor.tab_count() < 2 =>
+            {
+                return false;
+            }
+            Action::MoveToNewWindow
+                if !self
+                    .editor
+                    .active()
+                    .is_some_and(crate::app::workspace::tab_windows::movable) =>
             {
                 return false;
             }

@@ -552,6 +552,31 @@ fn shoot_tab_open() {
     }
 }
 
+/// 截图：标签的右键菜单，鼠标停在「移到新窗口」上（`tab-window-menu-light`、`-dark`）。
+#[test]
+#[ignore = "截图，手动运行"]
+fn shoot_tab_window_menu() {
+    use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+
+    for (tag, dark) in [("light", false), ("dark", true)] {
+        let dir = search_folder(&format!("tab-window-menu-{tag}"));
+        let mut app = app_with(&dir.join("src/main.rs"), dark);
+        app.open_path(&dir.join("Cargo.toml"));
+        paint(&mut app);
+        let tab = app.hits.tabs.iter().find(|h| h.index == 1).unwrap().tab;
+        right_click(&mut app, (tab.x + 20.0, tab.y + tab.h / 2.0));
+        paint(&mut app);
+        let entries = &app.overlays.context_menu.as_ref().unwrap().entries;
+        let at = (entries.iter())
+            .position(|e| *e == MenuEntry::Item(MenuCommand::MoveToNewWindow, true))
+            .unwrap();
+        let row = app.popup().unwrap().levels[0].row_rects[at];
+        app.on_mouse_move(row.x + 40.0, row.y + row.h / 2.0);
+        shoot(&mut app, &format!("tab-window-menu-{tag}"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// 截图：SVG 的源代码，标签栏右端是预览按钮，鼠标停在上面。
 #[test]
 #[ignore = "截图，手动运行"]
