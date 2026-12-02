@@ -217,7 +217,7 @@ impl App {
                 MenuCommand::OpenRecent(i) => self.run_start_action(StartAction::Recent(i)),
                 MenuCommand::OpenRecentInNewWindow(i) => self.open_recent_in_new_window(i),
                 MenuCommand::NewWindow => self.new_window(None),
-                MenuCommand::OpenFolder => self.pick(Pick::OpenFolder),
+                MenuCommand::OpenFolder => self.choose_folder_to_open(),
                 MenuCommand::AddFolder => self.ask_add_folder(),
                 MenuCommand::RenameGroup => self.ask_rename_group(),
                 MenuCommand::SaveProjectAs | MenuCommand::SaveProject => self.ask_save_project(),
@@ -246,6 +246,15 @@ impl App {
                     self.settings_add_language(task, language);
                 }
             }
+            MenuTarget::ImportTheme => match command {
+                MenuCommand::ImportThemeFile => self.pick(Pick::ImportTheme),
+                MenuCommand::ImportTheme(i) => {
+                    if let Some(source) = self.settings.theme_sources.get(i).cloned() {
+                        self.preview_theme_import(&source.path, Some(&source));
+                    }
+                }
+                _ => {}
+            },
             MenuTarget::SkipOnSave => {
                 if let MenuCommand::SkipOnSave(i) = command
                     && let Some(&language) = winc_syntax::languages().get(i)
@@ -823,6 +832,7 @@ impl App {
         if selection.len() > 1 && selection.contains(&id) {
             match command {
                 MenuCommand::Close => return self.close_tabs(selection),
+                MenuCommand::MoveToNewWindow => return self.move_tabs_to_new_window(&selection),
                 MenuCommand::CloseOthers => {
                     let ids = docs
                         .iter()
@@ -862,6 +872,7 @@ impl App {
                 }
             }
             MenuCommand::Close => self.close_tab(index),
+            MenuCommand::MoveToNewWindow => self.move_tabs_to_new_window(&[id]),
             MenuCommand::SplitRight | MenuCommand::SplitDown => {
                 self.activate_tab(index);
                 let down = command == MenuCommand::SplitDown;

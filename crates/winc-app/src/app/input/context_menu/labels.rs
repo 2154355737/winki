@@ -17,6 +17,12 @@ impl App {
             MenuCommand::LspApplyAction(i) => self.lsp_action_label(i),
             MenuCommand::LspActionGroup(i) => self.lsp_action_group_label(i),
             MenuCommand::LatexProblem(i) => self.latex_problem_label(i),
+            MenuCommand::ImportTheme(i) => MenuLabel::plain(
+                self.settings
+                    .theme_sources
+                    .get(i)
+                    .map_or("", |source| &source.name),
+            ),
             MenuCommand::NamedTheme(dark, i) => {
                 MenuLabel::plain(self.themes.list(dark).get(i).map_or("", ThemeEntry::name))
             }

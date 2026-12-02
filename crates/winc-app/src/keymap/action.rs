@@ -73,6 +73,8 @@ pub enum Action {
     SplitDown,
     MoveToSplitRight,
     MoveToSplitDown,
+    /// 把当前标签（多选时为选中的各个）连同未保存的修改移到新窗口。
+    MoveToNewWindow,
     Unsplit,
     NextPane,
     PreviousPane,
@@ -583,6 +585,7 @@ impl Action {
             SplitDown => t!("cmd-split-down"),
             MoveToSplitRight => t!("cmd-move-to-split-right"),
             MoveToSplitDown => t!("cmd-move-to-split-down"),
+            MoveToNewWindow => t!("cmd-move-to-new-window"),
             Unsplit => t!("cmd-unsplit"),
             NextPane => t!("cmd-next-pane"),
             PreviousPane => t!("cmd-previous-pane"),
@@ -1194,6 +1197,7 @@ impl Action {
             | SplitDown
             | MoveToSplitRight
             | MoveToSplitDown
+            | MoveToNewWindow
             | Unsplit
             | NextPane
             | PreviousPane

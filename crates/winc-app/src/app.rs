@@ -153,8 +153,6 @@ pub enum UserEvent {
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
 
-    /// 弹出打开或另存为面板：提示框中选了需要选择路径的按钮。
-    Pick(Pick),
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
     /// 全局搜索产生了新结果，或已搜索完成。
@@ -213,6 +211,8 @@ pub enum UserEvent {
     SystemThemeChanged(Theme),
     /// 后台读取主题目录的开始时刻、主题列表和读取中遇到的问题。
     ThemesLoaded(Instant, Box<(Themes, Vec<String>)>),
+    /// 已读取导入主题的扩展清单或配色文件。
+    ThemeImportReady,
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MenuCommand(isize),
@@ -1037,6 +1037,7 @@ impl App {
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),
+            UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::FileWorked => self.poll_file_work(),
             UserEvent::GitMergeSides => self.poll_merge_sides(),
             UserEvent::GitLog => self.poll_log(),

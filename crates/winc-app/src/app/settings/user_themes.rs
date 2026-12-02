@@ -12,6 +12,45 @@ use crate::theme::ThemeEntry;
 const NEW_THEME_ID: &str = "my-theme";
 
 impl App {
+    /// 选中深色（`dark`）或浅色主题列表里的第 `index` 个并记住。
+    ///
+    /// 外观固定为另一种时切过去，选中后立刻生效；跟随系统时只换该外观的主题，当前不是那种外观时
+    /// 在状态栏说明它何时生效。
+    pub(in crate::app) fn set_named_theme(&mut self, dark: bool, index: usize) {
+        self.select_named_theme(dark, index, false);
+    }
+
+    /// 确认导入时立即应用；只有系统外观与所选主题不同才需要离开跟随系统模式。
+    pub(super) fn select_named_theme(&mut self, dark: bool, index: usize, apply_now: bool) {
+        let Some(entry) = self.themes.list(dark).get(index) else {
+            return;
+        };
+        let id = entry.id.to_string();
+        if dark {
+            self.config.dark_theme = Some(id);
+        } else {
+            self.config.light_theme = Some(id);
+        }
+        let choice = match self.theme_choice {
+            ThemeChoice::Auto if !apply_now || self.palette.dark == dark => ThemeChoice::Auto,
+            _ if dark => ThemeChoice::Dark,
+            _ => ThemeChoice::Light,
+        };
+        if choice != self.theme_choice {
+            self.config.theme = Some(choice);
+        }
+        self.apply_theme(choice);
+        if self.palette.dark != dark {
+            self.flash(if dark {
+                t!("settings-theme-used-when-dark")
+            } else {
+                t!("settings-theme-used-when-light")
+            });
+        }
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 以 `dark` 外观当前的主题为起点新建一套用户主题，选用它，并在编辑区打开文件。
     ///
     /// 文件写出全部基本颜色，改哪种颜色就改哪一行，保存后即生效。
@@ -143,14 +182,14 @@ impl App {
         Ok(())
     }
 
-    fn reload_user_themes(&mut self, dir: &Path) {
+    pub(super) fn reload_user_themes(&mut self, dir: &Path) {
         self.themes_edited_at = Some(Instant::now());
         let (themes, _) = crate::theme::Themes::load(Some(dir));
         self.reload_themes(Arc::new(themes));
     }
 
     /// 返回用户主题目录：配置文件所在目录下的 `themes`；没有配置文件时为 `None`。
-    fn themes_dir(&self) -> Option<PathBuf> {
+    pub(super) fn themes_dir(&self) -> Option<PathBuf> {
         let config = self.store.config_path.as_deref()?;
         Some(config.parent()?.join("themes"))
     }

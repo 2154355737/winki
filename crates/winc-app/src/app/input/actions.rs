@@ -137,7 +137,7 @@ impl App {
             NewWindow => self.new_window(None),
             ReloadFromDisk => self.reload_from_disk(),
             OpenFile => self.pick(Pick::Open),
-            OpenFolder => self.pick(Pick::OpenFolder),
+            OpenFolder => self.choose_folder_to_open(),
             AddFolder => self.ask_add_folder(),
             SaveProjectAs => self.ask_save_project(),
             OpenProject => self.pick(Pick::OpenProject),
@@ -180,6 +180,7 @@ impl App {
             SplitDown => self.split_editor(Axis::Column),
             MoveToSplitRight => self.move_to_split(Axis::Row),
             MoveToSplitDown => self.move_to_split(Axis::Column),
+            MoveToNewWindow => self.move_tabs_to_new_window(&self.tab_selection()),
             Unsplit => self.unsplit_editor(),
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
@@ -831,6 +832,14 @@ impl App {
             {
                 return false;
             }
+            Action::MoveToNewWindow
+                if !self
+                    .editor
+                    .active()
+                    .is_some_and(crate::app::workspace::tab_windows::movable) =>
+            {
+                return false;
+            }
             Action::Unsplit
             | Action::NextPane
             | Action::PreviousPane
@@ -904,8 +913,7 @@ impl App {
         }
         self.focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
-            SidebarView::Search if self.editor.workspace.is_some() => Focus::GlobalQuery,
-            SidebarView::Search => self.focus,
+            SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
         };
     }
