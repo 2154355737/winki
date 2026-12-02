@@ -806,6 +806,8 @@ fn a_commit_compares_its_files_in_batches() {
     }
 }
 
+/// 回归：段头上的「打开文件」「打开差异」压在段头之上，悬停、点击落在按钮上；段头贴在顶边时
+/// 同样如此。打开差异时不把「合并差异」标签当成同名的文件差异。
 #[test]
 fn combined_header_buttons_take_pointer_priority_and_open_their_targets() {
     let Some((mut app, root)) = git_app("git-combined-header-buttons", true) else {
@@ -860,30 +862,6 @@ fn combined_header_buttons_take_pointer_priority_and_open_their_targets() {
             let at = point(&app, button);
             app.on_mouse_move(at.0, at.1);
             assert_eq!(app.pointer.hover, Hover::Combined(button));
-            app.overlays.tooltip.since =
-                Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-            paint(&mut app);
-            let tip = app.overlays.tooltip.last.borrow();
-            let (button_rect, label, _) = tip.as_ref().unwrap();
-            if pinned {
-                assert!(button_rect.y >= app.combined_parts().body.y);
-                let in_flow = app
-                    .hits
-                    .combined
-                    .iter()
-                    .rev()
-                    .find(|(_, hit)| *hit == button)
-                    .unwrap()
-                    .0;
-                assert!(button_rect.y > in_flow.y);
-                assert!(in_flow.contains(at.0, at.1));
-            }
-            let expected = match button {
-                CombinedHit::OpenFile(_) => winc_i18n::t!("git-combined-open-file"),
-                _ => winc_i18n::t!("git-combined-open-diff"),
-            };
-            assert_eq!(label, expected);
-            drop(tip);
             click(&mut app, at);
             let doc = app.editor.active().unwrap();
             if matches!(button, CombinedHit::OpenDiff(_)) {

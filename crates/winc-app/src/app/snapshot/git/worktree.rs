@@ -1,6 +1,7 @@
 //! 工作树的测试：项目菜单里的一组、分支被其他工作树签出、在当前窗口打开，以及附属工作树的徽章。
 
 use super::*;
+use crate::app::git::branch::picker::BranchRow;
 
 /// 在仓库 `root` 旁边用新分支 `feat` 签出一个工作树，返回该目录（解析过符号链接）。
 fn add_worktree(root: &Path) -> PathBuf {
@@ -34,6 +35,20 @@ fn fill_dialog(app: &mut App, name: &str) {
 fn create(app: &mut App, name: &str) {
     fill_dialog(app, name);
     app.submit_form_dialog();
+}
+
+/// 返回分支选择器中选中的一行。
+fn picked_row(app: &App) -> Option<BranchRow> {
+    let rows = app.overlays.picker.branch_rows.as_deref()?;
+    rows.get(app.overlays.picker.selected).cloned()
+}
+
+/// 分支选择器中选中的一行是分支时返回它的名字。
+fn picked_branch(app: &App) -> Option<&str> {
+    match picked_row(app)? {
+        BranchRow::Branch { index, .. } => Some(app.git.branches[index].name.as_str()),
+        _ => None,
+    }
 }
 
 /// 返回对话框输入 `name` 后按「创建」会生成的计划。
@@ -363,7 +378,6 @@ fn a_worktree_row_tells_unmerged_commits_and_merges_them() {
 /// 键盘：`Esc` 关闭，回车创建；点击卡片外面也会关闭。
 #[test]
 fn the_new_worktree_dialog_builds_what_it_shows() {
-    use crate::app::git::branch::picker::BranchRow;
     use crate::layout::DialogPart;
 
     let Some((mut app, root)) = git_app("git-worktree-dialog", false) else {
@@ -413,12 +427,13 @@ fn the_new_worktree_dialog_builds_what_it_shows() {
         let rect = app.dialog_layout().base;
         (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
     };
-    let pick = |app: &App| {
-        app.overlays.picker.branch_rows.as_ref().unwrap()[app.overlays.picker.selected].clone()
-    };
-    assert!(
-        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].current)
-    );
+    let current = app
+        .git
+        .branches
+        .iter()
+        .find(|b| b.current)
+        .map(|b| b.name.clone());
+    assert_eq!(picked_branch(&app), current.as_deref());
     let rows = app.overlays.picker.branch_rows.as_deref().unwrap();
     assert_eq!(
         app.applied_form_base_row(rows),
@@ -443,22 +458,16 @@ fn the_new_worktree_dialog_builds_what_it_shows() {
     click(&mut app, at);
     app.on_ime(winit::event::Ime::Commit("base".into()));
     assert_eq!(app.overlays.picker.input.text(), "base");
-    assert!(
-        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == "base")
-    );
+    assert_eq!(picked_branch(&app), Some("base"));
     git_in(&root, &["branch", "a-before-base"]);
     app.git_refresh();
-    assert!(
-        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == "base")
-    );
+    assert_eq!(picked_branch(&app), Some("base"));
     shoot_if_asked(&mut app, "worktree-base-picker");
     app.picker_accept();
     assert_eq!(app.focus, Focus::Dialog);
 
     assert!(app.dialog_key(&Key::Named(NamedKey::Space), "", false));
-    assert!(
-        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == "base")
-    );
+    assert_eq!(picked_branch(&app), Some("base"));
     let rows = app.overlays.picker.branch_rows.as_deref().unwrap();
     assert_eq!(
         app.applied_form_base_row(rows),
@@ -608,7 +617,6 @@ fn submodule_worktrees_are_listed_and_placed_beside_the_superproject() {
 
 #[test]
 fn the_branch_form_can_reselect_detached_head_from_a_remote_base() {
-    use crate::app::git::branch::picker::BranchRow;
     use crate::layout::DialogPart;
 
     let Some((mut app, root)) = git_app("git-branch-form-detached", false) else {
@@ -624,12 +632,7 @@ fn the_branch_form_can_reselect_detached_head_from_a_remote_base() {
     app.open_branch_dialog(Some(remote.into()), None);
     app.overlays.form_dialog.as_mut().unwrap().focus = DialogPart::Base;
     assert!(app.dialog_key(&Key::Named(NamedKey::Enter), "", false));
-    let pick = |app: &App| {
-        app.overlays.picker.branch_rows.as_ref().unwrap()[app.overlays.picker.selected].clone()
-    };
-    assert!(
-        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == remote)
-    );
+    assert_eq!(picked_branch(&app), Some(remote));
     let old = app.layout.picker;
     app.frame.renderer = Some(offscreen(&app, (520.0, 340.0), SCALE));
     paint(&mut app);
@@ -640,7 +643,7 @@ fn the_branch_form_can_reselect_detached_head_from_a_remote_base() {
 
     let oid = app.git.status.as_ref().unwrap().oid.clone().unwrap();
     app.on_ime(winit::event::Ime::Commit(oid));
-    assert!(matches!(pick(&app), BranchRow::CurrentHead(_)));
+    assert!(matches!(picked_row(&app), Some(BranchRow::CurrentHead(_))));
     app.picker_accept();
     assert_eq!(app.focus, Focus::Dialog);
     assert_eq!(app.overlays.form_dialog.as_ref().unwrap().base, None);
