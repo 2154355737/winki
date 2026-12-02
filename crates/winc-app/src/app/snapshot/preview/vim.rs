@@ -69,6 +69,25 @@ fn vim_keys_move_by_preview_rows_and_edit_the_source() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn vim_preview_shows_one_marker_for_an_empty_list_item() {
+    let text = "3. Previous item\n4. \n";
+    let (mut app, dir) = vim_preview("md-vim-list-marker", text);
+    put_caret(&mut app, "4. ", true);
+    assert!(vim(&mut app, "i<Esc>"));
+
+    let laid = app.preview.markdown.layout.as_ref().unwrap();
+    let markers = laid
+        .blocks
+        .iter()
+        .flat_map(|entry| &entry.block.items)
+        .filter(|item| matches!(item, winc_typeset::Item::Text { text, .. } if text.trim() == "4."))
+        .count();
+    assert_eq!(markers, 1, "空列表项应只显示一个序号");
+    assert_eq!(doc_text(&app), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 截取预览中 Vim 模式的块状光标和可视模式的选区。
 #[test]
 #[ignore = "截图，手动运行"]
