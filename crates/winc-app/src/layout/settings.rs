@@ -139,6 +139,8 @@ pub enum Setting {
     StatusBar,
     /// 编辑器的标签按文件名加宽，不截短文件名。
     FullTabNames,
+    /// 双击编辑器的标签时关闭该标签（`editor.closeTabOnDoubleClick`）。
+    CloseTabOnDoubleClick,
     /// 记住窗口大小和位置。
     RestoreWindow,
     /// 播放界面的过渡动画。
@@ -420,6 +422,7 @@ impl Setting {
             S::HighlightActiveBracketPair => "editor.highlightActiveBracketPair",
             S::StatusBar => "editor.statusBar",
             S::FullTabNames => "editor.fullTabNames",
+            S::CloseTabOnDoubleClick => "editor.closeTabOnDoubleClick",
             S::RestoreWindow => "editor.restoreWindow",
             S::SmoothScrolling => "editor.smoothScrolling",
             S::DropFolder => "editor.dropFolder",
@@ -568,6 +571,7 @@ impl Setting {
             Setting::EditorRulers => t!("settings-editor-rulers"),
             Setting::StatusBar => t!("settings-status-bar"),
             Setting::FullTabNames => t!("settings-full-tab-names"),
+            Setting::CloseTabOnDoubleClick => t!("settings-close-tab-on-double-click"),
             Setting::RestoreWindow => t!("settings-restore-window"),
             Setting::Animations => t!("settings-animations"),
             Setting::SmoothScrolling => t!("settings-smooth-scrolling"),
@@ -725,6 +729,7 @@ impl Setting {
             Setting::EditorRulers => Some(t!("settings-editor-rulers-desc")),
             Setting::StatusBar => Some(t!("settings-status-bar-desc")),
             Setting::FullTabNames => Some(t!("settings-full-tab-names-desc")),
+            Setting::CloseTabOnDoubleClick => Some(t!("settings-close-tab-on-double-click-desc")),
             Setting::RestoreWindow => Some(t!("settings-restore-window-desc")),
             Setting::Animations => Some(t!("settings-animations-desc")),
             Setting::SmoothScrolling => Some(t!("settings-smooth-scrolling-desc")),
@@ -858,6 +863,7 @@ impl Setting {
             | Setting::DiffCollapse
             | Setting::StatusBar
             | Setting::FullTabNames
+            | Setting::CloseTabOnDoubleClick
             | Setting::RestoreWindow
             | Setting::Animations
             | Setting::SmoothScrolling
