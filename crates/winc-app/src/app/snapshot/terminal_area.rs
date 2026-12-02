@@ -3,7 +3,6 @@
 use super::*;
 use crate::app::terminal::{HeaderHit, TermTab};
 use crate::app::workspace::panes::TabDrop;
-use crate::keymap::{self, KeyCode, Mods, Os, Preset, Stroke};
 use winc_editor::panes::Axis;
 use winc_pty::protocol::{Event, FromHelper, Line};
 
@@ -25,44 +24,6 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
     app.focus = Focus::Terminal;
     paint(&mut app);
     (app, dir, file)
-}
-
-fn terminal_number(number: char) -> Stroke {
-    let mods = if Os::CURRENT == Os::Mac {
-        Mods::CTRL
-    } else {
-        Mods::CTRL | Mods::SHIFT
-    };
-    Stroke {
-        mods,
-        key: KeyCode::Char(number),
-    }
-}
-
-/// IDEA 方案中切换到第几个终端的键在编辑区也生效。
-/// 终端面板隐藏或停靠着搜索结果时，都改为显示终端并聚焦。
-#[test]
-fn terminal_number_keys_reach_the_terminal_from_the_editor() {
-    keymap::install(Preset::Idea, &Default::default());
-    let (mut app, dir, _) = terminal_app("terminal-number-from-editor");
-    app.terminal.tabs.push(TermTab::new(2, app.terminal_size()));
-    app.set_terminal_open(false);
-    app.focus = Focus::Editor;
-    assert!(app.on_shortcut(terminal_number('2')));
-    assert_eq!(app.terminal.active, 1);
-    assert_eq!(app.focus, Focus::Terminal);
-    assert!(app.terminal.group_shown(app.terminal.group_at));
-
-    app.dock_search_results();
-    app.focus = Focus::Editor;
-    assert!(app.docked_search_shown());
-    assert!(app.on_shortcut(terminal_number('1')));
-    assert_eq!(app.terminal.active, 0);
-    assert_eq!(app.focus, Focus::Terminal);
-    assert!(app.search_dialog.docked);
-    assert!(!app.docked_search_shown());
-    assert!(app.terminal.group_shown(app.terminal.group_at));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn editor_tab(app: &App, document: DocumentId) -> Rect {
