@@ -177,8 +177,18 @@ const EDITOR: &[Field] = &[
         },
         write: |config| config.editor_size.map(number),
     },
+    Field {
+        key: "lineHeight",
+        read: |config, value, name, problems| {
+            let label = t!("config-label-line-height");
+            config.editor_line_height =
+                read_number(value, name, Config::LINE_HEIGHT_RANGE, label, problems)
+        },
+        write: |config| config.editor_line_height.map(number),
+    },
     weight_field!(editor_font_weight),
     bool_field!("fontLigatures", editor_font_ligatures),
+    bool_field!("italicComments", editor_italic_comments),
     Field {
         key: "rulers",
         read: |config, value, name, problems| {
@@ -255,6 +265,17 @@ const EDITOR: &[Field] = &[
     bool_field!("restoreFolder", restore_folder),
     bool_field!("newFileOnStartup", new_file_on_startup),
     string_field!("defaultLanguage", default_language),
+    Field {
+        key: "extensionLanguages",
+        read: |config, value, name, problems| {
+            read_extension_languages(value, name, &mut config.extension_languages, problems)
+        },
+        write: |config| {
+            let pairs = (config.extension_languages.iter())
+                .map(|(extension, id)| (extension.as_str(), Json::String(id.clone())));
+            (!config.extension_languages.is_empty()).then(|| Json::object(pairs))
+        },
+    },
     bool_field!("detectLanguageOnPaste", detect_language_on_paste),
     bool_field!("openFolderInNewWindow", open_folder_in_new_window),
     Field {
@@ -301,12 +322,8 @@ const EDITOR: &[Field] = &[
     },
     bool_field!("stickyScroll", sticky_scroll),
     bool_field!("dragAndDrop", drag_and_drop),
-    auto_pair_field!(Parentheses),
-    auto_pair_field!(SquareBrackets),
-    auto_pair_field!(Braces),
-    auto_pair_field!(DoubleQuotes),
-    auto_pair_field!(SingleQuotes),
-    auto_pair_field!(Backticks),
+    auto_pair_field!(Brackets),
+    auto_pair_field!(Quotes),
     auto_pair_field!(Cjk),
     bool_field!("wordWrap", word_wrap),
     bool_field!("alignColumns", align_columns),
@@ -382,6 +399,7 @@ const EDITOR: &[Field] = &[
     bool_field!("lineNumbers", line_numbers),
     bool_field!("statusBar", status_bar),
     bool_field!("fullTabNames", full_tab_names),
+    bool_field!("closeTabOnDoubleClick", close_tab_on_double_click),
     bool_field!("restoreWindow", restore_window),
 ];
 
@@ -1271,6 +1289,41 @@ fn read_commands(
                 name = name,
                 language = language
             ));
+        }
+    }
+}
+
+/// 把「扩展名 → 语言」的对象（`editor.extensionLanguages`）读入 `out`，无法理解的地方记入
+/// `problems`，文案中用 `name` 指代这一项。
+///
+/// 扩展名去掉开头的点并转成小写；带其他点或路径分隔符的不是扩展名。语言写 id 或名字都可以，
+/// 存成 id。
+fn read_extension_languages(
+    value: &Json,
+    name: &str,
+    out: &mut BTreeMap<String, String>,
+    problems: &mut Vec<String>,
+) {
+    let Some(pairs) = value.as_object() else {
+        problems.push(t!("config-not-object", name = name));
+        return;
+    };
+    for (key, language) in pairs {
+        let extension = key.trim().trim_start_matches('.').to_ascii_lowercase();
+        if extension.is_empty() || extension.contains(['.', '/', '\\']) {
+            problems.push(t!(
+                "config-invalid-extension",
+                name = name,
+                extension = key.as_str()
+            ));
+            continue;
+        }
+        let Some(language) = language.as_str() else {
+            problems.push(t!("config-not-string", name = format!("{name}.{key}")));
+            continue;
+        };
+        if let Some(id) = language_id(language, name, problems) {
+            out.insert(extension, id);
         }
     }
 }

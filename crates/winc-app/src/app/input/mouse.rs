@@ -16,7 +16,6 @@ use std::time::Instant;
 use winit::event::{MouseButton, MouseScrollDelta, TouchPhase};
 use winit::window::CursorIcon;
 
-use cpui_render::Renderer;
 use winc_core::{Lines, Selection, movement};
 
 use crate::app::{
@@ -46,6 +45,7 @@ impl App {
         }
         // 「未提交的更改」中按下时交给了某一段：松开也交给它。
         if self.combined_mouse_up(button) {
+            self.finish_press(button);
             return;
         }
         // 拖动标签时悬停目标被清除，松开后重新判断鼠标下方的部件。
@@ -128,6 +128,7 @@ impl App {
             self.refresh_pointer_hover();
         }
         self.update_cursor_icon();
+        self.finish_press(button);
     }
 
     /// (`x`, `y`) 处是否盖着浮在编辑区和面板上面的东西：提示框、菜单、表单对话框、设置和命令
@@ -165,7 +166,8 @@ impl App {
             let dy = match delta {
                 MouseScrollDelta::LineDelta(_, lines) => -lines * 3.0 * crate::app::PICKER_ROW,
                 MouseScrollDelta::PixelDelta(p) => {
-                    let scale = (self.frame.renderer.as_ref()).map_or(1.0, Renderer::scale);
+                    let scale =
+                        (self.frame.renderer.as_ref()).map_or(1.0, |renderer| renderer.scale());
                     -(p.y as f32) / scale
                 }
             };
@@ -239,7 +241,11 @@ impl App {
                 if !held {
                     return true;
                 }
-                let scale = self.frame.renderer.as_ref().map_or(1.0, Renderer::scale);
+                let scale = self
+                    .frame
+                    .renderer
+                    .as_ref()
+                    .map_or(1.0, |renderer| renderer.scale());
                 delta.y as f32 / scale / ZOOM_WHEEL_PIXELS
             }
         };

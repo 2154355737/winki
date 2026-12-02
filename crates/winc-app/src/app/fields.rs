@@ -74,7 +74,10 @@ impl App {
                 Focus::LogFilter => self.log_filter_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),
                 Focus::SettingsSearch => self.settings_search_changed(),
-                Focus::Dialog => self.refresh_transfer_list(),
+                Focus::Dialog => {
+                    self.refresh_transfer_list();
+                    self.refresh_clone_check();
+                }
                 // 筛选后列表变短，滚动位置回到顶部。
                 Focus::KeySearch => {
                     self.settings.scroll = 0.0;

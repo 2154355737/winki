@@ -217,6 +217,11 @@ impl App {
         self.config.preview_on_click == Some(true)
     }
 
+    /// 设置中是否启用了双击关闭标签（`editor.closeTabOnDoubleClick`）。
+    pub(in crate::app) fn close_tab_on_double_click(&self) -> bool {
+        self.config.close_tab_on_double_click == Some(true)
+    }
+
     /// 返回预览标签的序号；未启用预览标签、预览标签已关闭或已修改时为 `None`。
     ///
     /// 修改过（有可撤销或重做的修改）的预览标签成为普通标签，撤销修改后仍是普通标签。
@@ -500,25 +505,7 @@ impl App {
                     self.load_active_in_background();
                 }
             }
-            PlaceholderAction::OpenWithDefaultApp => {
-                // 远端的文件：挂载在本机时（`remote.localFolders`）打开本机上的那一份。
-                let local = if winc_backend::is_remote(&path) {
-                    self.local_folder(&path)
-                } else {
-                    Some(path)
-                };
-                match local {
-                    None => self.notify(NoticeKind::Warning, t!("workspace-remote-local-only")),
-                    Some(path) => {
-                        if let Err(e) = system::open_with_default_app(&path) {
-                            self.notify(
-                                NoticeKind::Error,
-                                t!("workspace-open-default-app-failed", error = e.to_string()),
-                            );
-                        }
-                    }
-                }
-            }
+            PlaceholderAction::OpenWithDefaultApp => self.open_with_default_app(&path),
             PlaceholderAction::Reveal => self.reveal_in_file_manager(&path),
             PlaceholderAction::OpenInBrowser => {}
         }
@@ -527,23 +514,31 @@ impl App {
         self.request_redraw();
     }
 
+    /// 用本机的默认应用打开 `path`；失败时提示原因。
+    ///
+    /// 远端的文件在挂载到本机的目录之内时（配置项 `remote.localFolders`）打开本机上的那一份；
+    /// 没有挂载时说明无法打开。
+    pub(in crate::app) fn open_with_default_app(&mut self, path: &Path) {
+        let Some(path) = self.local_copy(path, t!("workspace-remote-local-only")) else {
+            return;
+        };
+        if let Err(e) = system::open_with_default_app(&path) {
+            self.notify(
+                NoticeKind::Error,
+                t!("workspace-open-default-app-failed", error = e.to_string()),
+            );
+        }
+    }
+
     /// 在系统文件管理器中显示 `path`；失败时提示原因。
     ///
     /// 远端的文件在挂载到本机的目录之内时（配置项 `remote.localFolders`）显示本机上的那一份；
     /// 没有挂载时说明可以怎样设置。
     pub(in crate::app) fn reveal_in_file_manager(&mut self, path: &Path) {
-        let local;
-        let path = if winc_backend::is_remote(path) {
-            let Some(mapped) = self.local_folder(path) else {
-                self.notify(NoticeKind::Warning, t!("workspace-remote-reveal-unmapped"));
-                return;
-            };
-            local = mapped;
-            local.as_path()
-        } else {
-            path
+        let Some(path) = self.local_copy(path, t!("workspace-remote-reveal-unmapped")) else {
+            return;
         };
-        if let Err(e) = system::reveal_in_file_manager(path) {
+        if let Err(e) = system::reveal_in_file_manager(&path) {
             self.notify(
                 NoticeKind::Error,
                 t!(

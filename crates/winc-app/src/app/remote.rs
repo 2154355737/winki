@@ -729,6 +729,7 @@ impl App {
         FormPlan {
             enabled: !host.is_empty() && problem.is_none(),
             problem: problem.map(str::to_owned),
+            problem_in: None,
             confirm: match (dialog.running, self.remote_stage()) {
                 (None, _) => t!("workspace-remote-dialog-connect"),
                 (Some(_), None) => t!("workspace-remote-dialog-connecting"),

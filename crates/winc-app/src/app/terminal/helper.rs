@@ -109,7 +109,7 @@ impl App {
         let Some((first, cut)) = self.terminal.tab().map(TermTab::viewport) else {
             return (0, top);
         };
-        let scale = (self.frame.renderer.as_ref()).map_or(1.0, cpui_render::Renderer::scale);
+        let scale = (self.frame.renderer.as_ref()).map_or(1.0, |renderer| renderer.scale());
         let y = top - cut * self.fonts.terminal_line_height;
         (first, (y * scale).round() / scale)
     }
