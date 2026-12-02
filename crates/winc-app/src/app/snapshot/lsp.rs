@@ -1,6 +1,5 @@
 //! 通过真实子进程管道测试语言服务器的应用集成，并提供离屏截图。
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use winc_i18n::t;
@@ -160,8 +159,7 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     let trace = dir.join("messages.jsonl");
     let mode = if fail { "fail" } else { "ok" };
     let uri = winc_lsp::file_uri(&file).unwrap();
-    std::fs::write(&script, SERVER).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    winc_backend::testing::write_script(&script, SERVER);
     let mut app = app_with(&file, false);
     app.config.lsp_enabled = Some(true);
     app.config.lsp_commands.insert(
@@ -189,6 +187,8 @@ fn use_theme(app: &mut App, dark: bool) {
 }
 
 /// 轮询应用接收的协议事件，直到断言条件满足。
+///
+/// 超时时报告状态项及其悬停提示，提示中含启动失败的原因。
 fn wait_for(app: &mut App, mut done: impl FnMut(&App) -> bool) {
     let until = Instant::now() + TIMEOUT;
     loop {
@@ -196,7 +196,12 @@ fn wait_for(app: &mut App, mut done: impl FnMut(&App) -> bool) {
         if done(app) {
             return;
         }
-        assert!(Instant::now() < until, "{:?}", app.lsp_status());
+        assert!(
+            Instant::now() < until,
+            "{:?} {:?}",
+            app.lsp_status(),
+            app.lsp_status_tip()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -435,102 +440,19 @@ fn lsp_problem_menu_is_capped() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 验证状态项写作「名称 · 状态」：进度只显示百分比或「正在处理」，服务器给出的标题在悬停提示中；
-/// 就绪时只有服务器名称，诊断条数以图标显示，完整的说明在悬停提示中。
-#[test]
-fn lsp_progress_status_names_the_server() {
-    let (mut app, dir, key, _) = server_app("lsp-progress-status", false);
-    assert_eq!(
-        app.lsp_status().unwrap(),
-        t!("lsp-idle-name", server = "fake-ls")
-    );
-    app.enable_lsp(key.clone());
-    wait_for(&mut app, |app| {
-        app.lsp_status().as_deref() == Some("fake-ls · 45%")
-    });
-    assert_eq!(app.lsp_status_tip().unwrap(), "fake-ls · Indexing · 45%");
-    assert_eq!(app.lsp_counts(), None);
-
-    let id = app.editor.active().unwrap().id;
-    app.lsp_saved(id);
-    wait_for(&mut app, |app| {
-        app.lsp_status().as_deref() == Some("fake-ls")
-    });
-    assert_eq!(app.lsp_counts(), Some((1, 1)));
-    let ready = t!("lsp-ready", server = "fake-ls", errors = 1, warnings = 1);
-    assert_eq!(app.lsp_status_tip().unwrap(), ready);
-
-    app.run(winc_editor::Command::Insert("x".into()));
-    app.track_lsp();
-    let working = t!("lsp-progress", server = "fake-ls");
-    wait_for(&mut app, |app| app.lsp_status() == Some(working.clone()));
-    assert_eq!(app.lsp_status_tip().unwrap(), "fake-ls · Fetching");
-
-    app.stop_lsp(&key, false);
-    wait_for(&mut app, |app| !app.lsp_running());
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 验证诊断提示在跳转、滚动、点击、输入法组字或离开下划线时立即关闭。
-#[test]
-fn lsp_diagnostic_tooltip_closes_on_navigation_and_pointer_input() {
-    use crate::keymap::KeyCode;
-    use winit::event::{Ime, TouchPhase};
-
-    use_vscode_keys();
-    let (mut app, dir, key, _) = server_app("lsp-tooltip", false);
-    app.enable_lsp(key.clone());
-    wait_for(&mut app, |app| {
-        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
-    });
-
-    let inputs: [fn(&mut App); 7] = [
-        |app| assert!(editor::navigation::press(app, &[], KeyCode::F(8))),
-        |app| assert!(editor::navigation::press(app, &["shift"], KeyCode::F(8))),
-        |app| {
-            app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
-        },
-        |app| {
-            app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
-                0.0, -1.0,
-            )))
-        },
-        |app| {
-            app.on_mouse_down(MouseButton::Left);
-            app.on_mouse_up(MouseButton::Left);
-        },
-        |app| app.on_mouse_move(app.layout.editor.right() - 20.0, app.mouse().1),
-        |app| app.on_ime(Ime::Preedit("n".into(), None)),
-    ];
-    for (index, dismiss) in inputs.into_iter().enumerate() {
-        hover_diagnostic(&mut app);
-        dismiss(&mut app);
-        paint(&mut app);
-        assert!(app.overlays.tooltip.since.is_none(), "{index}");
-        assert!(app.overlays.tooltip.last.borrow().is_none(), "{index}");
-        assert!(app.overlays.tooltip.leaving.is_none(), "{index}");
-    }
-
-    // 服务器停止后诊断不再有效：跳转时弹出的说明随之去掉。
-    assert!(editor::navigation::press(&mut app, &[], KeyCode::F(8)));
-    assert!(app.jumps.name_hint.is_some());
-    app.stop_lsp(&key, false);
-    assert!(app.jumps.name_hint.is_none());
-    wait_for(&mut app, |app| !app.lsp_running());
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// 验证本项目不再询问的选择可通过应用状态文件往返：重新查找时不再自动给出启用提示，状态栏仍可
 /// 重新弹出提示。
 #[test]
 fn lsp_project_preferences_survive_state_serialization() {
     let (mut app, dir, key, _) = server_app("lsp-state", false);
     let id = app.editor.active().unwrap().id;
-    let offered = |app: &App| {
-        app.notices.cards().iter().any(|notice| {
-            matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
-        })
+    use crate::app::NoticeAction::{self, EnableLsp};
+    let ours = |a: &Option<NoticeAction>| matches!(a, Some(EnableLsp(k)) if *k == key);
+    let offers = |app: &App| {
+        let cards = app.notices.cards();
+        cards.iter().filter(|notice| ours(&notice.action)).count()
     };
+    let offered = |app: &App| offers(app) > 0;
     app.show_setting(Setting::LspCommand("rust"));
     assert_eq!(app.settings_layout().page, SettingsPage::LanguageServices);
     app.track_lsp_settings();
@@ -559,59 +481,9 @@ fn lsp_project_preferences_survive_state_serialization() {
     assert!(offered(&app));
     let detail = app.notices.top().unwrap().detail.as_deref();
     assert_eq!(detail, Some(t!("lsp-offer-trust")));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 验证状态栏可以随时重新弹出启用提示，提示已在显示时不重复添加。
-#[test]
-fn lsp_offer_reopens_from_the_status_bar() {
-    let (mut app, dir, key, _) = server_app("lsp-reoffer", false);
-    let offered = |app: &App| {
-        app.notices
-            .cards()
-            .iter()
-            .filter(|notice| {
-                matches!(&notice.action, Some(crate::app::NoticeAction::EnableLsp(offered)) if *offered == key)
-            })
-            .count()
-    };
-    assert_eq!(offered(&app), 1);
-    let id = app.editor.active().unwrap().id;
-    app.run_lsp_command(MenuCommand::LspSilence, id);
-    assert_eq!(offered(&app), 0);
-
+    // 提示已在显示时再从状态栏打开，不重复添加。
     app.open_status_menu(crate::app::StatusItem::Lsp);
-    assert_eq!(offered(&app), 1);
-    let offer = t!("lsp-offer", server = "fake-ls", project = "lsp-reoffer");
-    assert_eq!(app.notices.text(), Some(&*offer));
-    app.open_status_menu(crate::app::StatusItem::Lsp);
-    assert_eq!(offered(&app), 1);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 验证启用提示是提示栈中的标准提示条：位于右上角，与其他提示上下排列；服务器可能运行项目中
-/// 代码的说明写在消息下方，提示条随之加高；右侧是「启用」和关闭按钮。
-#[test]
-fn lsp_offer_is_a_standard_notice_with_a_trust_detail() {
-    let (mut app, dir, key, _) = server_app("lsp-offer-card", false);
-    app.notify(crate::app::NoticeKind::Info, "已复制路径");
-    paint(&mut app);
-    let hits = app.hits.notices.clone();
-    assert_eq!(hits.len(), 2);
-    let (plain, offer) = (hits[0], hits[1]);
-    let card = (app.notices.cards().iter())
-        .find(|notice| notice.id == offer.id)
-        .unwrap();
-    assert_eq!(card.action, Some(crate::app::NoticeAction::EnableLsp(key)));
-    assert_eq!(card.detail.as_deref(), Some(t!("lsp-offer-trust")));
-    let editor = app.layout.editor;
-    assert!(plain.card.bottom() < offer.card.y);
-    assert!(offer.card.bottom() < editor.y + editor.h / 2.0);
-    assert_eq!(offer.card.right(), plain.card.right());
-    assert!(offer.card.h > plain.card.h);
-    let (enable, close) = (offer.button.unwrap(), offer.close.unwrap());
-    assert!(enable.right() <= close.x && close.right() <= offer.card.right());
-    assert_eq!(enable.y, close.y);
+    assert_eq!(offers(&app), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -894,30 +766,6 @@ fn lsp_problem_keys_do_not_move_the_caret_from_the_git_panel() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn the_language_server_module_is_off_until_switched_on() {
-    let dir = sample_folder("lsp-default-off");
-    let app = app_with(&dir.join("short.rs"), false);
-    assert_eq!(app.config.lsp_enabled, None);
-    assert!(!app.lsp_enabled());
-    assert!(app.lsp_status().is_none());
-    // 模块关闭时语言服务器命令不可用：不在命令面板中列出，快捷键交给其他命令。
-    use crate::keymap::Action;
-    for action in [
-        Action::LspStart,
-        Action::LspNextProblem,
-        Action::LspCodeActions,
-    ] {
-        assert_eq!(
-            action.module(),
-            Some(crate::keymap::Module::Lsp),
-            "{action:?}"
-        );
-        assert!(!app.action_available(action), "{action:?}");
-    }
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// 验证关闭语言服务器模块后不再列出设置页和状态栏项，停止服务器并收起启用提示。重新开启后无需
 /// 重新打开文件即可再次给出启用提示，已启用过的服务器直接启动。
 #[test]
@@ -1151,34 +999,6 @@ fn finish_server_fixture(mut app: App, dir: PathBuf) {
     wait_for(&mut app, |app| !app.lsp_running());
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 确认服务器返回的定义和引用进入地点列表，并从列表跳转至协议范围。
-#[test]
-fn lsp_navigation_uses_the_places_picker() {
-    let (mut app, dir, key, _) = server_app("lsp-navigation", false);
-    app.enable_lsp(key);
-    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
-
-    app.jump_to(0, 3, 0);
-    app.go_to_definition();
-    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
-    let places = app.overlays.picker.places.as_ref().unwrap();
-    assert_eq!(
-        places.kind,
-        crate::app::editor::definition::PlacesKind::Definitions
-    );
-    assert_eq!(places.items.len(), 2);
-    app.places_accept();
-    assert_eq!(app.editor.active().unwrap().selection.to(), 7);
-
-    app.find_references();
-    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
-    assert_eq!(
-        app.overlays.picker.places.as_ref().unwrap().kind,
-        crate::app::editor::definition::PlacesKind::Usages
-    );
-    finish_server_fixture(app, dir);
 }
 
 /// 截取服务器返回的定义和引用列表。

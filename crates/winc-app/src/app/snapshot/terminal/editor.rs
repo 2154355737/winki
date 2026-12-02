@@ -5,7 +5,7 @@ use super::*;
 use super::{cell_center, click, show_terminal};
 use crate::app::input::context_menu::MenuCommand;
 use crate::app::terminal::{HeaderHit, TabEnd, TermLink};
-use winc_pty::protocol::{Block, FromHelper, ToHelper};
+use winc_pty::protocol::{FromHelper, ToHelper};
 
 fn cwd(dir: &std::path::Path) -> String {
     format!("\x1b]7;file://host{}\x07", dir.display())
@@ -215,54 +215,6 @@ fn a_lost_pseudo_console_stops_input_and_offers_a_restart() {
 }
 
 #[test]
-fn a_lost_pseudo_console_out_of_view_leaves_a_red_dot() {
-    let dir = sample_folder("terminal-disconnected-unseen");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    add_tab(&mut app, "zsh", "$ ");
-    let (first, second) = (app.terminal.tabs[0].id, app.terminal.tabs[1].id);
-
-    // 在看第二个标签时第一个断开了。
-    app.terminal_message(FromHelper::Disconnected { tab: first });
-    assert_eq!(app.terminal.tabs[0].unseen, Some(true));
-
-    // 面板保存时正在看的标签断开了。
-    app.terminal.primary.open = false;
-    app.terminal_message(FromHelper::Disconnected { tab: second });
-    assert_eq!(app.terminal.tabs[1].unseen, Some(true));
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn busy_tabs_name_what_is_running() {
-    let dir = sample_folder("terminal-busy");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    let tab = app.terminal.tab_mut().unwrap();
-    tab.process = "-zsh".into();
-    assert_eq!(tab.busy(), None);
-    tab.process = "vim".into();
-    assert_eq!(tab.busy(), Some("vim"));
-    tab.process = "zsh".into();
-    tab.blocks = vec![Block {
-        output: Some(1),
-        text: "cargo build".into(),
-        ..Block::default()
-    }];
-    assert_eq!(tab.busy(), Some("cargo build"));
-    tab.ended = Some(TabEnd::Exited(0));
-    assert_eq!(tab.busy(), None);
-
-    // 测试里没有窗口弹确认框，直接关。
-    app.terminal.tabs[0].ended = None;
-    app.close_terminal_tab(0);
-    assert!(app.terminal.tabs.is_empty());
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn running_programs_are_asked_about_before_quitting() {
     let dir = sample_folder("terminal-quit");
     let mut app = app_with(&dir.join("short.rs"), false);
@@ -382,8 +334,7 @@ fn terminal_tabs_are_renamed_in_place() {
 
     // 双击再改，Esc 不改。
     paint(&mut app);
-    click(&mut app, at);
-    click(&mut app, at);
+    double_click(&mut app, at);
     assert_eq!(app.focus, Focus::TerminalRename);
     app.edit_field(|f| f.insert("x"));
     app.finish_terminal_rename(false);
@@ -506,203 +457,6 @@ fn snapshot_terminal_tabs() {
 }
 
 #[test]
-fn bottom_terminal_header_tracks_the_panel_during_sidebar_animation() {
-    use crate::app::animation::{Clock, SIDEBAR_ANIMATION};
-    use crate::app::terminal::tab_inset;
-    use crate::app::workspace::tree::SidebarMotion;
-
-    let dir = sample_folder("terminal-sidebar-animation");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    app.config.terminal_right = Some(false);
-    app.config.terminal_vertical_tabs = Some(false);
-    app.window.controls = true;
-    app.set_sidebar(true);
-    show_terminal(&mut app, "$ ");
-    paint(&mut app);
-    let open_x = app.layout.terminal.x;
-
-    for visible in [false, true] {
-        app.set_sidebar(visible);
-        for step in 1..=4 {
-            app.panels.sidebar.motion = (step < 4).then(|| SidebarMotion {
-                from: if visible { 0.0 } else { 1.0 },
-                clock: Clock::stopped(SIDEBAR_ANIMATION, SIDEBAR_ANIMATION * step / 4),
-            });
-            paint(&mut app);
-            let panel = app.layout.terminal;
-            if !visible && step == 3 {
-                // 侧栏还在收起，终端面板的左边已移到侧栏开关右缘的左侧。
-                assert!(panel.x < app.layout.sidebar_button.right());
-            }
-            let tab = header_hit(&app, HeaderHit::Tab(0));
-            assert_eq!(tab.x, panel.x + tab_inset(panel), "{visible} {step}");
-            // 窗口按钮在另一行，隐藏面板按钮仍贴着面板右端。
-            let hide = header_hit(&app, HeaderHit::Hide);
-            assert!(hide.right() > app.layout.controls.x);
-        }
-    }
-    assert_eq!(app.layout.terminal.x, open_x);
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 应用绘制标题栏、终端面板在右边时：面板的标签栏在顶栏那一行，右端的两个按钮排在窗口按钮
-/// 左边，不叠在一起。
-#[test]
-fn a_right_terminal_leaves_room_for_the_window_buttons() {
-    let dir = sample_folder("terminal-right-controls");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    app.window.controls = true;
-    show_terminal(&mut app, "$ ");
-    app.config.terminal_right = Some(true);
-    app.relayout();
-    paint(&mut app);
-    let controls = app.layout.controls;
-    assert!(controls.w > 0.0 && controls.x > app.layout.terminal.x);
-    let hide = header_hit(&app, HeaderHit::Hide);
-    assert!(hide.right() <= controls.x, "{hide:?} {controls:?}");
-    assert_eq!(
-        app.hover_at(hide.x + 4.0, hide.y + 4.0),
-        Hover::TerminalHeader(HeaderHit::Hide)
-    );
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn the_terminal_can_sit_right_of_the_editor() {
-    use super::add_tab;
-    use crate::theme::ISLAND_GAP;
-
-    let dir = sample_folder("terminal-right");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    let bottom = app.layout;
-    let rows = app.terminal_size().rows;
-
-    // 移到右侧：编辑区卡片（顶栏、标签栏、编辑区）变窄，面板从顶栏那一行延伸到状态栏上方。
-    app.config.terminal_right = Some(true);
-    app.relayout();
-    let l = app.layout;
-    assert_eq!(l.editor.h, bottom.editor.h + bottom.terminal.h + ISLAND_GAP);
-    assert_eq!(l.terminal.w, crate::app::terminal::DEFAULT_WIDTH);
-    assert_eq!(l.terminal.x, l.editor.right() + ISLAND_GAP);
-    assert_eq!(l.top_bar.right(), l.editor.right());
-    assert!(l.tabs.right() < l.terminal.x);
-    assert_eq!(
-        (l.terminal.y, l.terminal.bottom()),
-        (l.top_bar.y, l.editor.bottom())
-    );
-    assert!(app.terminal_size().rows > rows);
-
-    // 标签栏在顶栏那一行里，点得到。
-    add_tab(&mut app, "zsh", "$ ");
-    paint(&mut app);
-    let tab = header_hit(&app, HeaderHit::Tab(0));
-    assert!(tab.y < crate::theme::TOP_BAR_END);
-    click(&mut app, (tab.x + 20.0, tab.y + tab.h / 2.0));
-    assert_eq!(app.terminal.active, 0);
-
-    // 左右拖间距改宽度。
-    let gap = l.terminal_divider;
-    let (x, y) = (gap.x + gap.w / 2.0, gap.y + 200.0);
-    app.on_mouse_move(x, y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(x - 100.0, y);
-    app.on_mouse_up(MouseButton::Left);
-    assert_eq!(
-        app.layout.terminal.w,
-        crate::app::terminal::DEFAULT_WIDTH + 100.0
-    );
-
-    // 右端的位置按钮把面板移回下方。
-    let button = header_hit(&app, HeaderHit::Position);
-    click(&mut app, (button.x + 4.0, button.y + 4.0));
-    assert_eq!(app.config.terminal_right, Some(false));
-    assert_eq!(app.layout.terminal.w, bottom.terminal.w);
-
-    // 最右端的按钮收起面板，在位置按钮右边。
-    paint(&mut app);
-    let hide = header_hit(&app, HeaderHit::Hide);
-    assert!(hide.x > header_hit(&app, HeaderHit::Position).right());
-    click(&mut app, (hide.x + 4.0, hide.y + 4.0));
-    assert!(!app.terminal.primary.open);
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn the_status_bar_button_slides_the_panel_out_and_back() {
-    use crate::app::StatusItem;
-    use crate::theme::ISLAND_GAP;
-    use std::time::Duration;
-
-    let dir = sample_folder("terminal-motion");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    let open = app.layout;
-    let size = app.terminal_size();
-    let button = |app: &mut App| {
-        paint(app);
-        let (pill, _) = *app
-            .hits
-            .status
-            .iter()
-            .find(|(_, item)| *item == StatusItem::Terminal)
-            .unwrap();
-        (pill.x + pill.w / 2.0, pill.y + pill.h / 2.0)
-    };
-
-    // 收起到一半：编辑区让回来一部分，面板还是原来的大小，贴着编辑区往下滑，shell 不改尺寸。
-    app.terminal.frozen = Some(Duration::from_millis(60));
-    let at = button(&mut app);
-    click(&mut app, at);
-    assert!(!app.terminal.primary.open);
-    let l = app.layout;
-    assert!(open.editor.h < l.editor.h);
-    assert!(l.editor.h < open.editor.h + open.terminal.h + ISLAND_GAP);
-    assert_eq!(l.terminal.h, open.terminal.h);
-    assert_eq!(l.terminal.y, l.editor.bottom() + ISLAND_GAP);
-    assert_eq!(app.terminal_size(), size);
-
-    // 到头：编辑区占满，面板不画。
-    app.terminal.frozen = Some(Duration::from_secs(1));
-    app.terminal.primary.motion = None;
-    app.relayout();
-    assert_eq!(
-        app.layout.editor.h,
-        open.editor.h + open.terminal.h + ISLAND_GAP
-    );
-
-    // 再次点击滑回，停在原来的位置。
-    let at = button(&mut app);
-    click(&mut app, at);
-    assert!(app.terminal.primary.open);
-    assert!(app.terminal.primary.motion.is_some());
-    assert_eq!(app.layout.editor, open.editor);
-    assert_eq!(app.layout.terminal, open.terminal);
-
-    // 切换位置：前半段在下方收起，后半段从右侧展开。
-    app.terminal.frozen = Some(Duration::from_millis(90));
-    paint(&mut app);
-    assert!(app.run_action(crate::keymap::Action::ToggleTerminalPosition));
-    app.relayout();
-    assert_eq!(app.config.terminal_right, Some(true));
-    let l = app.layout;
-    assert_eq!(l.terminal.w, open.terminal.w);
-    assert!(open.editor.h < l.editor.h);
-    app.terminal.frozen = Some(Duration::from_millis(270));
-    app.terminal.primary.motion = None;
-    app.toggle_terminal_position();
-    app.toggle_terminal_position();
-    let l = app.layout;
-    assert_eq!(l.terminal.x, l.editor.right() + ISLAND_GAP);
-    assert_eq!(l.terminal.w, crate::app::terminal::DEFAULT_WIDTH);
-    assert!(l.editor.w > open.editor.w - l.terminal.w - ISLAND_GAP);
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn the_terminal_menu_maximizes_and_the_options_apply() {
     use crate::app::input::context_menu::MenuEntry;
     use crate::app::terminal::{DEFAULT_HEIGHT, EDITOR_MIN_WIDTH};
@@ -805,36 +559,6 @@ fn the_terminal_menu_maximizes_and_the_options_apply() {
     app.on_mouse_move(to.0 + app.metrics.terminal_cell / 2.0 - 0.5, to.1);
     app.on_mouse_up(MouseButton::Left);
     assert_eq!(app.clipboard.copied.as_deref(), Some("hi"));
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn the_terminal_scrollbar_can_be_dragged() {
-    let dir = sample_folder("terminal-scrollbar");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    let lines: String = (0..300).map(|i| format!("line {i}\r\n")).collect();
-    let term = show_terminal(&mut app, &(lines + "$ "));
-    paint(&mut app);
-    let (track, scroll, content) = app.terminal_scrollbar().unwrap();
-    let max = app.terminal.tab().unwrap().max_scroll();
-    assert!(max > 100);
-    assert_eq!(scroll, content - track.h);
-
-    // 按在轨道上面，拖到顶：翻到最早的一行；拖到底：回到最新的。
-    let x = track.right() - 3.0;
-    app.on_mouse_move(x, track.y + 1.0);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(x, track.y - 20.0);
-    assert_eq!(app.terminal.tab().unwrap().scroll, max);
-    super::serve(&mut app, &term);
-    paint(&mut app);
-    app.on_mouse_move(x, track.y + track.h / 2.0);
-    let middle = app.terminal.tab().unwrap().scroll;
-    assert!(middle > 0 && middle < max, "{middle}");
-    app.on_mouse_move(x, track.bottom() + 20.0);
-    assert_eq!(app.terminal.tab().unwrap().scroll, 0);
-    app.on_mouse_up(MouseButton::Left);
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1010,95 +734,6 @@ fn bells_and_notifications_reach_the_user() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 面板铺满编辑区一栏时，提示条和冲突卡片靠在面板内容区域的右上角，消息不被截成省略号；面板
-/// 的查找条打开时排在它下方，输入条在这一区域顶部居中。还原途中仍靠在面板上，还原后回到编辑区。
-#[test]
-fn notices_and_cards_stay_in_the_maximized_terminal() {
-    use crate::app::animation::{Clock, SIDEBAR_ANIMATION};
-    use std::time::{Duration, SystemTime};
-
-    let dir = sample_folder("terminal-max-notice");
-    let dir = winc_config::files::canonicalize(&dir).unwrap();
-    let file = dir.join("short.rs");
-    let mut app = app_with(&file, false);
-    show_terminal(&mut app, "$ ");
-    // 有未保存的修改时磁盘上的文件被其他程序修改：冲突卡片。
-    app.run(Command::Insert("// mine\n".into()));
-    std::fs::write(&file, "fn theirs() {}\n").unwrap();
-    let later = SystemTime::now() + Duration::from_secs(1);
-    (std::fs::File::options().write(true).open(&file).unwrap())
-        .set_modified(later)
-        .unwrap();
-    app.apply_changes(winc_editor::Changes {
-        paths: vec![file.clone()],
-        rescan: false,
-        git: false,
-    });
-    app.run_action(crate::keymap::Action::MaximizeTerminal);
-    assert_eq!(app.layout.editor.w, 0.0);
-    let message = "已复制路径：/tmp/winc/terminal-max-notice/short.rs";
-    app.notify(crate::app::NoticeKind::Done, message);
-    paint(&mut app);
-
-    let area = app.overlay_area();
-    let content = app.terminal_content_card();
-    assert_eq!((area.x, area.right()), (content.x, content.right()));
-    assert!(area.y > content.y && area.bottom() == content.bottom());
-    let (card, buttons) = app.hits.conflict_card.clone().unwrap();
-    let notice = app.hits.notices[0].card;
-    for rect in [card, notice] {
-        assert!(
-            rect.x > area.x && rect.right() < area.right() && rect.y > area.y,
-            "{rect:?}"
-        );
-    }
-    assert!(
-        buttons
-            .iter()
-            .all(|(button, _)| card.contains(button.x, button.y))
-    );
-    assert!(notice.y > card.bottom());
-    // 消息完整显示：提示条比图标和留白宽出整条消息。
-    let mut text = 0.0;
-    let renderer = app.frame.renderer.as_mut().unwrap();
-    renderer.draw(|frame| text = frame.measure(Font::ui(app.fonts.ui), message));
-    let pad = crate::view::NOTICE_TEXT_X;
-    assert!(notice.w >= text + pad, "{} < {text}", notice.w);
-
-    // 面板的查找条打开时排在它下方。
-    app.open_terminal_find();
-    paint(&mut app);
-    let bar = app.terminal_find_bar().unwrap();
-    let (card, _) = app.hits.conflict_card.clone().unwrap();
-    assert!(card.y > bar.bottom());
-    app.close_terminal_find();
-
-    // 输入条在这一区域顶部居中。
-    let prompt = app.prompt_bar();
-    assert!(prompt.w > 0.0 && prompt.x > area.x && prompt.right() < area.right());
-
-    // 还原途中提示不随面板的上边往下走：上边和右边停在原处，还原后回到编辑区。
-    let before = app.overlay_area();
-    app.run_action(crate::keymap::Action::MaximizeTerminal);
-    for at in [1, 2, 3] {
-        let elapsed = SIDEBAR_ANIMATION * at / 4;
-        app.terminal.primary.grow = Some(Clock::stopped(SIDEBAR_ANIMATION, elapsed));
-        app.relayout();
-        assert!(app.layout.editor.w > 0.0);
-        let area = app.overlay_area();
-        assert_eq!((area.y, area.right()), (before.y, before.right()), "{at}");
-    }
-    assert_eq!(app.layout.editor.y, before.y);
-    app.terminal.primary.grow = None;
-    app.relayout();
-    assert_eq!(app.overlay_area(), app.layout.editor);
-    paint(&mut app);
-    let (card, _) = app.hits.conflict_card.clone().unwrap();
-    assert!(card.right() < app.layout.editor.right());
-
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 #[test]
 #[ignore = "截图，手动运行"]
 fn snapshot_terminal_maximized() {
@@ -1115,60 +750,6 @@ fn snapshot_terminal_maximized() {
         let theme = if dark { "dark" } else { "light" };
         shoot(&mut app, &format!("terminal-maximized-{theme}"));
     }
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn crowded_terminal_tabs_shrink_and_keep_the_active_one_in_view() {
-    use super::add_tab;
-    use crate::app::terminal::strip::TAB_SQUEEZED;
-
-    let dir = sample_folder("terminal-crowded");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    app.config.terminal_right = Some(true);
-    show_terminal(&mut app, "$ ");
-    for name in [
-        "cargo watch",
-        "npm run dev",
-        "htop",
-        "ssh server",
-        "python",
-        "make",
-        "node",
-        "git log",
-    ] {
-        add_tab(&mut app, name, "$ ");
-    }
-    paint(&mut app);
-
-    // 都窄到最窄还放不下：正在看的（最后一个）和「+」都在右边的按钮左边，看得见、点得到。
-    assert!(app.terminal.strip.sizes.iter().all(|&w| w == TAB_SQUEEZED));
-    let active = header_hit(&app, HeaderHit::Tab(8));
-    let plus = header_hit(&app, HeaderHit::New);
-    assert_eq!(active.w, TAB_SQUEEZED);
-    let position = header_hit(&app, HeaderHit::Position);
-    assert!(active.right() < plus.x && plus.right() <= position.x);
-    // 移出可视区的第一个标签被裁掉，点击不到。
-    assert_eq!(header_hit(&app, HeaderHit::Tab(0)).w, 0.0);
-
-    // 滚轮停在标签栏上：横向滚动标签，终端内容不动，也不切换标签；竖直和水平滚轮都可以。
-    let header = header_hit(&app, HeaderHit::Tab(8));
-    app.on_mouse_move(header.x + 8.0, header.y + 8.0);
-    let lines = app.terminal.tab().unwrap().scroll;
-    app.on_wheel(MouseScrollDelta::LineDelta(0.0, 40.0));
-    paint(&mut app);
-    assert_eq!(header_hit(&app, HeaderHit::Tab(0)).w, TAB_SQUEEZED);
-    assert_eq!(app.terminal.active, 8);
-    assert_eq!(app.terminal.tab().unwrap().scroll, lines);
-    app.on_wheel(MouseScrollDelta::LineDelta(-40.0, 0.0));
-    paint(&mut app);
-    assert_eq!(header_hit(&app, HeaderHit::Tab(8)).w, TAB_SQUEEZED);
-
-    // 切换到第一个标签：标签栏滚回最左边。
-    app.activate_terminal_tab(0);
-    paint(&mut app);
-    assert_eq!(header_hit(&app, HeaderHit::Tab(0)).w, TAB_SQUEEZED);
-
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

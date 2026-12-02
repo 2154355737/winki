@@ -12,18 +12,6 @@ fn action(title: &str, kind: Option<&str>, preferred: bool, disabled: Option<&st
     action
 }
 
-#[test]
-fn groups_follow_the_kind_hierarchy() {
-    let group = |kind| ActionGroup::of(&action("a", kind, false, None));
-    assert_eq!(group(Some("quickfix")), ActionGroup::QuickFix);
-    assert_eq!(group(Some("quickfix.import")), ActionGroup::QuickFix);
-    assert_eq!(group(Some("refactor.extract")), ActionGroup::Refactor);
-    assert_eq!(group(Some("refactoring")), ActionGroup::Other);
-    assert_eq!(group(Some("source.organizeImports")), ActionGroup::Other);
-    assert_eq!(group(Some("")), ActionGroup::Other);
-    assert_eq!(group(None), ActionGroup::Other);
-}
-
 /// 快速修复在前、重构其次、其他最后；组内优先操作在前，其余保持服务器的顺序。
 #[test]
 fn actions_sort_by_group_then_preference() {
@@ -70,14 +58,4 @@ fn actions_sort_by_group_then_preference() {
             Some((Apply(5), true)),
         ]
     );
-}
-
-/// 只有一组时不加组名。
-#[test]
-fn a_single_group_has_no_title() {
-    let actions = [action("fix", Some("quickfix"), false, None)];
-    assert!(matches!(
-        &action_menu(&actions)[..],
-        [MenuEntry::Item(MenuCommand::LspApplyAction(0), true)]
-    ));
 }

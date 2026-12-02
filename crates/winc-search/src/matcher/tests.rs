@@ -21,6 +21,13 @@ fn replacement_expands_backslash_and_dollar_groups() {
             );
         }
     }
+
+    let regex = Pattern::new("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", false, false).unwrap();
+    let template = Replacement::new(r"\10 \9 $10", "\n");
+    assert_eq!(
+        regex.expand_first("abcdefghij", &template).as_deref(),
+        Some("a0 i j")
+    );
 }
 
 #[test]
@@ -33,16 +40,6 @@ fn replacement_distinguishes_missing_and_unmatched_groups() {
             Some(r"<><\2><>")
         );
     }
-}
-
-#[test]
-fn replacement_reads_only_one_digit_after_a_backslash() {
-    let regex = Pattern::new("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", false, false).unwrap();
-    let template = Replacement::new(r"\10 \9 $10", "\n");
-    assert_eq!(
-        regex.expand_first("abcdefghij", &template).as_deref(),
-        Some("a0 i j")
-    );
 }
 
 #[test]

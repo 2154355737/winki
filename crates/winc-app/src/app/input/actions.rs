@@ -48,14 +48,18 @@ impl App {
             }
         };
         let panel = self.key_context() == Context::Panel;
-        // 焦点在终端的输入框里：编辑用的快捷键作用于输入框。
+        // 焦点在终端的输入框里：编辑用的快捷键作用于输入框。输入框沿用终端的键位，复制、粘贴键
+        // 对应终端的复制、粘贴命令，同样作用于输入框。
         if matches!(self.focus, Focus::TerminalFind | Focus::TerminalRename)
-            && matches!(action, Copy | Cut | Paste | SelectAll | Undo | Redo)
+            && matches!(
+                action,
+                Copy | Cut | Paste | TerminalCopy | TerminalPaste | SelectAll | Undo | Redo
+            )
         {
             match action {
-                Copy => self.copy_field(false),
+                Copy | TerminalCopy => self.copy_field(false),
                 Cut => self.copy_field(true),
-                Paste => self.paste(),
+                Paste | TerminalPaste => self.paste(),
                 SelectAll => self.edit_field(|field| {
                     field.select_all();
                     false
@@ -640,6 +644,7 @@ impl App {
                 self.run_branch_command(command);
             }
             GitFileHistory => self.git_current_file_history(),
+            GitCompareWithBranch => self.git_compare_active_with_branch(),
             GitSelectionHistory => self.git_selection_history(),
             GitBlame => self.toggle_blame(),
             GitRevertChange if self.editor.active().is_some_and(|d| d.diff.is_some()) => {
