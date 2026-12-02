@@ -130,8 +130,8 @@ impl App {
             }
             self.open_path_or_new(&target.path);
             self.note_opened_file(&target.path);
-            if let Some(line) = target.line {
-                self.jump_to(line, target.col.unwrap_or(0), 0);
+            if let Some(pos) = target.pos {
+                self.jump_to_target(pos);
             }
         }
         self.raise();
@@ -341,6 +341,8 @@ impl App {
         }
         if self.bars.goto_input.is_some() && self.focus != Focus::Prompt {
             self.bars.goto_input = None;
+            // 焦点移到了别处（例如点了编辑区）：停在预览的位置，不再滚回去。
+            self.end_goto_preview(true);
         }
         self.drop_moved_chord();
         // 切换到不能替换的标签时收起替换。

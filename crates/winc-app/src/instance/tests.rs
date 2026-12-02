@@ -2,11 +2,23 @@
 
 use super::*;
 
+/// 打开 `path` 的目标；`line`、`col` 从 0 起，同消息中的写法。
 fn target(path: &str, line: Option<usize>, col: Option<usize>) -> Target {
     Target {
         path: PathBuf::from(path),
-        line,
-        col,
+        pos: line.map(|line| TargetPos::point(line as i64 + 1, col.map(|col| col + 1))),
+    }
+}
+
+/// 位置带范围的目标：第 10 行第 5 列至第 20 行。
+fn ranged(path: &str) -> Target {
+    Target {
+        path: PathBuf::from(path),
+        pos: Some(TargetPos {
+            line: 10,
+            col: Some(5),
+            end: Some((20, None)),
+        }),
     }
 }
 
@@ -61,6 +73,17 @@ fn messages_round_trip() {
     assert_eq!(decode(b"winc-open 3\n"), None);
     assert_eq!(decode(b"winc-open 3\n\nmove\0/p\0"), None);
     assert_eq!(decode(b"winc-open 3\n\ndiff\0/p\0"), None);
+    // 位置带范围时发第 4 版消息，范围完整还原。
+    let ranged = launch(
+        &[ranged("/p/a.rs"), target("/p/b.rs", None, None)],
+        Some(token),
+    );
+    assert!(encode(&ranged).starts_with(HELLO_POS.as_bytes()));
+    round_trip(ranged);
+    for bad in ["10", "0:::", "1:0::", "1:::3"] {
+        let message = format!("winc-open 4\n\nopen\0/p\0{bad}\0");
+        assert_eq!(decode(message.as_bytes()), None, "{bad:?}");
+    }
 }
 
 #[test]
@@ -107,6 +130,17 @@ fn tokens_fall_back_to_the_first_version_for_older_wincs() {
     };
     assert!(!deliver(&compared, older));
     assert_eq!(sent.take().len(), 1);
+    // 不认识第 4 版的较早版本：去掉范围后按第 2 版、第 1 版依次重发，起点仍然送到。
+    let ranged = Launch {
+        targets: vec![ranged("/p/a.rs")],
+        ..launch(Some("t"))
+    };
+    assert!(deliver(&ranged, older));
+    let messages = sent.take();
+    assert_eq!(messages.len(), 3);
+    assert!(messages[0].starts_with(HELLO_POS.as_bytes()));
+    let start = target("/p/a.rs", Some(9), Some(4));
+    assert_eq!(decode(&messages[2]).unwrap().targets, [start]);
 }
 
 #[cfg(unix)]

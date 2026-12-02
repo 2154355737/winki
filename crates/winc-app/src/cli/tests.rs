@@ -6,12 +6,26 @@ fn args(list: &[&str]) -> Result<Args, String> {
     parse(list.iter().map(OsString::from))
 }
 
+/// 打开 `path` 的目标；`line`、`col` 从 0 起。
 fn at(path: &str, line: Option<usize>, col: Option<usize>) -> Target {
     Target {
         path: PathBuf::from(path),
-        line,
-        col,
+        pos: position(line, col),
     }
+}
+
+/// 由从 0 起的行号、列号得到位置。
+fn position(line: Option<usize>, col: Option<usize>) -> Option<TargetPos> {
+    line.map(|line| TargetPos::point(line as i64 + 1, col.map(|col| col + 1)))
+}
+
+/// 选中第 `line` 至 `end` 行（从 1 起）的位置。
+fn lines(line: i64, end: usize) -> Option<TargetPos> {
+    Some(TargetPos {
+        line,
+        col: None,
+        end: Some((end, None)),
+    })
 }
 
 #[test]
@@ -39,6 +53,25 @@ fn files_lines_and_options() {
     assert_eq!(args(&["a:0"]).unwrap().targets, [at("a:0", None, None)]);
     assert_eq!(args(&["a:b"]).unwrap().targets, [at("a:b", None, None)]);
     assert_eq!(args(&[":3"]).unwrap().targets, [at(":3", None, None)]);
+    // `-g` 之后同样是 `文件:行[:列]`；范围、行号锚点和 `文件(行,列)` 也拆出位置。
+    let parsed = args(&[
+        "-g",
+        "/no/such/a.rs:10-20",
+        "/no/such/b.rs#L10-L20",
+        "/no/such/c.ts(3,15)",
+    ]);
+    let ranged = |path: &str| Target {
+        path: PathBuf::from(path),
+        pos: lines(10, 20),
+    };
+    assert_eq!(
+        parsed.unwrap().targets,
+        [
+            ranged("/no/such/a.rs"),
+            ranged("/no/such/b.rs"),
+            at("/no/such/c.ts", Some(2), Some(14)),
+        ]
+    );
 }
 
 #[test]
@@ -49,7 +82,7 @@ fn existing_files_with_colons_open_as_they_are() {
     std::fs::write(&odd, "").unwrap();
     let parsed = parse([odd.clone().into_os_string()]).unwrap();
     assert_eq!(parsed.targets[0].path, odd);
-    assert_eq!(parsed.targets[0].line, None);
+    assert_eq!(parsed.targets[0].pos, None);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -107,10 +140,7 @@ fn wsl_resolves_absolute_paths_inside_the_distribution() {
         (place.distro.as_str(), place.path.as_str()),
         ("Ubuntu", "/home/me/a.rs")
     );
-    assert_eq!(
-        (parsed.targets[0].line, parsed.targets[0].col),
-        (Some(2), Some(1))
-    );
+    assert_eq!(parsed.targets[0].pos, position(Some(2), Some(1)));
     assert_eq!(parsed.targets[1].path, PathBuf::from("b.rs"));
 }
 
@@ -152,6 +182,9 @@ fn winc_links_open_files_at_a_line() {
         link(&format!("{url}/a%20b.rs:12:3?windowId=1#x")),
         Some(at(&format!("{dir}/a b.rs"), Some(11), Some(2)))
     );
+    // 路径末尾没有位置时，片段可以是行号锚点。
+    let anchored = link(&format!("{url}/a.rs#L10-L20")).unwrap();
+    assert_eq!(anchored.pos, lines(10, 20));
     let upper = url.replacen("winc", "WINC", 1);
     assert_eq!(
         link(&format!("{upper}/dir")),
@@ -185,8 +218,7 @@ fn ssh_arguments_name_a_remote_folder_and_files() {
     let host = winc_backend::Target::new("me@devbox:2222").unwrap();
     let at = |path: &str, line, col| Target {
         path: winc_backend::virtual_path(&host, path.as_bytes()),
-        line,
-        col,
+        pos: position(line, col),
     };
     let parsed = args(&[
         "ssh://me@devbox:2222/home/me/project",
@@ -207,7 +239,15 @@ fn ssh_arguments_name_a_remote_folder_and_files() {
             files: vec![file.clone()],
         }
     );
-    for target in [&folder, &file] {
+    // 带范围的位置写回参数时用行号锚点，起点的列号不会被读成同一行内的结束列。
+    let ranged = Target {
+        pos: Some(TargetPos {
+            col: Some(5),
+            ..lines(10, 20).unwrap()
+        }),
+        ..file.clone()
+    };
+    for target in [&folder, &file, &ranged] {
         let again = parse([argument(target)]).unwrap();
         assert_eq!(again.targets, std::slice::from_ref(target));
     }
@@ -219,7 +259,7 @@ fn ssh_arguments_name_a_remote_folder_and_files() {
         parsed.targets[0].path,
         winc_backend::virtual_path(&scoped, b"/srv/app/a.rs")
     );
-    assert_eq!(parsed.targets[0].line, Some(2));
+    assert_eq!(parsed.targets[0].pos, position(Some(2), None));
 
     // 只有一个不带行号的参数是目录；只给出文件时项目是它所在的目录；`%3A` 不当作行号。
     let one = |text: &str| remote_open(&args(&[text]).unwrap().targets).unwrap();

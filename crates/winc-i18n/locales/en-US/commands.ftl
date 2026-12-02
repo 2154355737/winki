@@ -360,11 +360,13 @@ cmd-cli-usage =
 
       winc                  Restore the last opened folder
       winc .                Open the current folder
-      winc file:line[:col]  Open a file and go to that line
+      winc file:line[:col]  Open a file and go to that line; a range also works (file:10-20)
       winc new-file         Open a file that doesn’t exist yet; it’s created on save
       winc ssh://host/folder [ssh://host/file:line[:col]]
                             Open a folder on a remote host and files in it (needs the Remote module)
       winc -                Read standard input (e.g. cargo build 2>&1 | winc -)
+      -g, --goto file:line[:col]
+                            Same as file:line[:col], for tools that call the editor this way
       -d, --diff file1 file2
                             Compare two files side by side; repeatable (e.g. git difftool: winc -w -d "$LOCAL" "$REMOTE")
       -w, --wait            Exit after all of the files’ tabs are closed (e.g. git config core.editor "winc -w")
