@@ -106,9 +106,30 @@ fn diffs_take_two_files_each() {
     assert!(mixed.contains("ssh://"), "{mixed}");
 }
 
-/// 要比较的文件都存在且是文件时才通过检查；目录和不存在的路径说明原因。
+/// `-m`、`--merge` 之后的四个参数依次是当前、对方、共同祖先和结果（不拆出行号，不当作选项）；
+/// 结果文件同时作为目标打开。不足四个文件时说明原因，不能与 `ssh://` 参数一起使用。
 #[test]
-fn diffs_must_name_existing_files() {
+fn merges_take_four_files_and_open_the_result() {
+    let parsed = args(&["-w", "-m", "l.rs", "-r.rs", "b.rs", "out.rs:3"]).unwrap();
+    let merge = Merge {
+        ours: PathBuf::from("l.rs"),
+        theirs: PathBuf::from("-r.rs"),
+        base: PathBuf::from("b.rs"),
+        result: PathBuf::from("out.rs:3"),
+    };
+    assert_eq!(parsed.merges, [merge]);
+    assert_eq!(parsed.targets, [at("out.rs:3", None, None)]);
+    for list in [&["-m", "a", "b", "c"][..], &["--merge"]] {
+        assert!(args(list).unwrap_err().contains("--merge"), "{list:?}");
+    }
+    let mixed = args(&["ssh://host/srv/a.rs", "-m", "a", "b", "c", "d"]).unwrap_err();
+    assert!(mixed.contains("ssh://"), "{mixed}");
+}
+
+/// 要比较的文件、要合并的三个版本都存在且是文件时才通过检查，合并的结果可以不存在；目录和不存在
+/// 的路径说明原因。
+#[test]
+fn diff_and_merge_inputs_must_name_existing_files() {
     let dir = std::env::temp_dir().join(format!("winc-cli-diff-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.txt");
@@ -118,15 +139,28 @@ fn diffs_must_name_existing_files() {
             left: file.clone(),
             right: right.to_path_buf(),
         }];
-        check_diffs(&Args {
+        check_inputs(&Args {
             diffs,
             ..Args::default()
         })
     };
-    assert_eq!(check(&file), Ok(()));
+    let merge = |base: &std::path::Path| {
+        let merges = vec![Merge {
+            ours: file.clone(),
+            theirs: file.clone(),
+            base: base.to_path_buf(),
+            result: dir.join("missing-result.txt"),
+        }];
+        check_inputs(&Args {
+            merges,
+            ..Args::default()
+        })
+    };
+    assert_eq!((check(&file), merge(&file)), (Ok(()), Ok(())));
     for bad in [dir.clone(), dir.join("missing.txt")] {
-        let error = check(&bad).unwrap_err();
-        assert!(error.contains(&*bad.to_string_lossy()), "{error}");
+        for error in [check(&bad).unwrap_err(), merge(&bad).unwrap_err()] {
+            assert!(error.contains(&*bad.to_string_lossy()), "{error}");
+        }
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

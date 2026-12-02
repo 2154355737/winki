@@ -37,6 +37,19 @@ pub struct Diff {
     pub right: PathBuf,
 }
 
+/// 命令行上要三路合并的文件（`-m`、`--merge`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Merge {
+    /// 当前一侧的版本。
+    pub ours: PathBuf,
+    /// 对方的版本。
+    pub theirs: PathBuf,
+    /// 两侧共同的祖先。
+    pub base: PathBuf,
+    /// 写入合并结果的文件，可以还不存在；它同时列在 [`Args::targets`] 中，按普通文件打开。
+    pub result: PathBuf,
+}
+
 /// 解析后的命令行参数。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Args {
@@ -44,6 +57,8 @@ pub struct Args {
     pub targets: Vec<Target>,
     /// 要比较的文件，每对各开一个差异标签，顺序与命令行一致。
     pub diffs: Vec<Diff>,
+    /// 要三路合并的文件，结果文件各开一个标签，在其中解决冲突。
+    pub merges: Vec<Merge>,
     /// `-w`、`--wait`：所有给出的文件的标签关闭后才退出。
     pub wait: bool,
     /// 是否读取标准输入（`-`）。
@@ -101,6 +116,23 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     };
                     let (left, right) = (PathBuf::from(left), PathBuf::from(right));
                     parsed.diffs.push(Diff { left, right });
+                    continue;
+                }
+                // 其后的四个参数依次是当前、对方、共同祖先和结果（`git mergetool` 的
+                // `$LOCAL $REMOTE $BASE $MERGED`），同样不拆出行号。
+                Some("-m" | "--merge") => {
+                    let paths: Vec<PathBuf> = args.by_ref().take(4).map(PathBuf::from).collect();
+                    let Ok([ours, theirs, base, result]) = <[PathBuf; 4]>::try_from(paths) else {
+                        let message = t!("cmd-cli-merge-needs-files");
+                        return Err(format!("{message}\n\n{}", usage()));
+                    };
+                    parsed.targets.push(Target::path(result.clone()));
+                    (parsed.merges).push(Merge {
+                        ours,
+                        theirs,
+                        base,
+                        result,
+                    });
                     continue;
                 }
                 Some("-n" | "--new-instance") => {
@@ -167,11 +199,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             let path = std::mem::take(&mut target.path);
             target.path = winc_editor::wsl::from_distro(distro, path);
         }
-        for path in parsed
-            .diffs
-            .iter_mut()
-            .flat_map(|d| [&mut d.left, &mut d.right])
-        {
+        let diffs = (parsed.diffs.iter_mut()).flat_map(|d| [&mut d.left, &mut d.right]);
+        let merges = (parsed.merges.iter_mut())
+            .flat_map(|m| [&mut m.ours, &mut m.theirs, &mut m.base, &mut m.result]);
+        for path in diffs.chain(merges) {
             *path = winc_editor::wsl::from_distro(distro, std::mem::take(path));
         }
     }
@@ -202,17 +233,26 @@ pub fn without_launcher_flag(args: impl IntoIterator<Item = OsString>) -> Vec<Os
         .collect()
 }
 
-/// 检查 `--diff` 给出的路径都是本机上存在的文件。
+/// 检查 `--diff` 要比较的文件和 `--merge` 要合并的三个版本都是本机上存在的文件；合并的结果
+/// 文件可以还不存在。
 ///
 /// # Errors
 ///
 /// 有路径不存在或不是文件时，返回面向用户的说明。
-pub fn check_diffs(args: &Args) -> Result<(), String> {
-    for path in args.diffs.iter().flat_map(|d| [&d.left, &d.right]) {
-        if !winc_backend::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
-            let path = path.display().to_string();
-            return Err(t!("cmd-cli-diff-not-file", path = path).to_owned());
-        }
+pub fn check_inputs(args: &Args) -> Result<(), String> {
+    let missing = |path: &&PathBuf| !winc_backend::fs::metadata(path).is_ok_and(|m| m.is_file());
+    let diffs = args.diffs.iter().flat_map(|d| [&d.left, &d.right]);
+    if let Some(path) = diffs.into_iter().find(missing) {
+        let path = path.display().to_string();
+        return Err(t!("cmd-cli-diff-not-file", path = path).to_owned());
+    }
+    let merges = args
+        .merges
+        .iter()
+        .flat_map(|m| [&m.ours, &m.theirs, &m.base]);
+    if let Some(path) = merges.into_iter().find(missing) {
+        let path = path.display().to_string();
+        return Err(t!("cmd-cli-merge-not-file", path = path).to_owned());
     }
     Ok(())
 }
@@ -339,8 +379,8 @@ fn remote_file(target: &Target, targets: &[Target]) -> bool {
         || (targets.iter()).any(|t| t.path != target.path && target.path.starts_with(&t.path))
 }
 
-/// 检查 `ssh://` 参数：都指向同一个连接目标，不与本机路径（含 `--diff` 的文件）、`--wait` 和 `-`
-/// 一起使用，其中至多一个是目录。
+/// 检查 `ssh://` 参数：都指向同一个连接目标，不与本机路径（含 `--diff`、`--merge` 的文件）、
+/// `--wait` 和 `-` 一起使用，其中至多一个是目录。
 fn check_remote(parsed: &Args) -> Result<(), String> {
     let mut remote = parsed.targets.iter().map(|t| winc_backend::locate(&t.path));
     let Some(first) = remote.next().flatten() else {
@@ -349,7 +389,8 @@ fn check_remote(parsed: &Args) -> Result<(), String> {
             None => Ok(()),
         };
     };
-    if !parsed.diffs.is_empty() || remote.any(|at| at.is_none_or(|at| at.target != first.target)) {
+    let compared = !parsed.diffs.is_empty() || !parsed.merges.is_empty();
+    if compared || remote.any(|at| at.is_none_or(|at| at.target != first.target)) {
         return Err(t!("cmd-cli-ssh-mixed").to_owned());
     }
     if parsed.wait || parsed.stdin {

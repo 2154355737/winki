@@ -369,6 +369,8 @@ cmd-cli-usage =
                             与直接写「文件:行[:列]」相同，供以此写法调用编辑器的工具使用
       -d, --diff 文件1 文件2
                             并排比较两个文件，可多次给出（例如 git difftool：winc -w -d "$LOCAL" "$REMOTE"）
+      -m, --merge 当前 对方 共同祖先 结果
+                            三路合并，在结果文件中解决冲突（例如 git mergetool：winc -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"）
       -w, --wait            文件的标签页全部关闭后再退出（例如 git config core.editor "winc -w"）
       -n, --new-instance    不复用正在运行的 Winc，启动新进程（例如在 Winc 的终端中运行开发版本）
       -h, --help            显示帮助
@@ -382,6 +384,8 @@ cmd-cli-ssh-folders = ssh:// 参数中只能有一个目录，其余应为其中
 cmd-cli-wait-needs-file = --wait 需要指定文件
 cmd-cli-diff-needs-files = --diff 需要指定两个文件
 cmd-cli-diff-not-file = 「{ $path }」不存在或不是文件，--diff 只能比较已有的文件
+cmd-cli-merge-needs-files = --merge 需要依次指定当前、对方、共同祖先和结果四个文件
+cmd-cli-merge-not-file = 「{ $path }」不存在或不是文件，--merge 只能合并已有的文件
 cmd-cli-wsl-needs-name = --wsl 需要指定发行版名称
 cmd-cli-wait-needs-openable-file = --wait 需要至少一个可打开的文件
 cmd-cli-wait-folder = 「{ $path }」是目录，--wait 只能打开文件

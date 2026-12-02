@@ -203,6 +203,11 @@ fn launching_a_bundle_passes_absolute_targets() {
     let out = open_arguments(bundle, &args);
     assert_eq!(&out[3..6], ["--args", "--diff", "/p/a.rs"]);
     assert_eq!(out[6], cwd.as_os_str());
+
+    // 要合并的文件写成 `--merge` 和四个绝对路径；结果文件由它列为目标，不重复写出。
+    let args = crate::cli::parse(["-m", "/l", "/r", "/b", "/out"].map(Into::into)).unwrap();
+    let out = open_arguments(bundle, &args);
+    assert_eq!(&out[3..], ["--args", "--merge", "/l", "/r", "/b", "/out"]);
 }
 
 #[test]
