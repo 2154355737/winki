@@ -453,3 +453,20 @@ fn method_declarations_without_a_body_are_definitions() {
         assert_eq!(finds("run", line), None, "{line}");
     }
 }
+
+/// 不写返回类型的函数写法：C 和 Objective-C 中是后接代码块的宏调用，其他语言中是方法和函数。
+#[test]
+fn untyped_functions_are_macro_calls_in_c() {
+    let text = Rope::from_str("    each_index(i, n) {\n");
+    for (file, defined) in [
+        ("main.c", false),
+        ("loop.h", false),
+        ("main.m", false),
+        ("widget.cpp", true),
+        ("widget.js", true),
+    ] {
+        let finder = Finder::new("each_index", false, false).unwrap();
+        let found = finder.in_text(&text, winc_syntax::detect(file));
+        assert_eq!(!found.is_empty(), defined, "{file}");
+    }
+}

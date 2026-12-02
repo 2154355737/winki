@@ -135,15 +135,15 @@ fn go_to_definition_tries_this_file_then_the_project() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 后接代码块的 C 宏调用跳到头文件中的 `#define`；从定义查找用法时列出各处调用。
 #[test]
 fn c_macro_calls_jump_to_the_header_and_remain_in_references() {
     let dir = sample_folder("c-macro-navigation");
     let file = dir.join("main.c");
-    std::fs::write(
-        &file,
-        "#include \"loop.h\"\n\nint sum_indexes(void) {\n    int sum = 0;\n    each_index(i, 3) {\n        sum += i;\n    }\n    each_index(i, 2) {\n        sum += i;\n    }\n    return sum;\n}\n",
-    )
-    .unwrap();
+    let main = "#include \"loop.h\"\n\nint sum_indexes(void) {\n    int sum = 0;\n\
+                    each_index(i, 3) {\n        sum += i;\n    }\n\
+                    each_index(i, 2) {\n        sum += i;\n    }\n    return sum;\n}\n";
+    std::fs::write(&file, main).unwrap();
     std::fs::write(
         dir.join("loop.h"),
         "#define each_index(i, n) for (int i = 0; i < (n); ++i)\n",
@@ -166,7 +166,7 @@ fn c_macro_calls_jump_to_the_header_and_remain_in_references() {
         .map(|p| (p.relative.as_str(), p.line))
         .collect();
     assert_eq!(listed, [("main.c", 4), ("main.c", 7)]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// 转到定义和查找用法一并搜索附加的目录，其中的文件和快速打开一样以目录名开头。

@@ -113,7 +113,10 @@ enum Check {
     Statement,
     /// 名字之前是类型：不是语句关键字（[`NOT_TYPES`]），也不是乘法 `a * b` 或按位与 `a & b`。
     CDeclaration,
-    /// 无返回类型的方法写法在 C 中也可能是宏调用。
+    /// 不写返回类型的函数（`name(…) {`、`name() {`）：C 和 Objective-C 中不算定义。C 自 C99 起
+    /// 没有不写返回类型的函数定义，Objective-C 的方法写作 `- (类型)名字`，这类写法只能是后接
+    /// 代码块的宏调用（`each_index(i, n) {`）。`.h` 按 C 识别，C++ 头文件中类内的构造函数因此
+    /// 同样不算；仅凭一行无法与宏调用区分。
     UntypedFunction,
     /// 多行枚举的成员必须位于 `enum` 块内（[`in_enum`]），以区别逐行书写的实参；只看一行时不检查。
     Enumerator,
@@ -450,9 +453,10 @@ impl Finder {
         self.matched(line).map(|(definition, _)| definition)
     }
 
-    /// 返回 `text` 第 `index` 行（内容为 `line`）中的定义。
+    /// 返回语言为 `language` 的 `text` 中第 `index` 行（内容为 `line`）的定义。
     ///
-    /// 多行枚举的成员必须位于 `enum` 块内；块内的 `NAME = 值,` 算声明而非赋值。
+    /// 多行枚举的成员必须位于 `enum` 块内；块内的 `NAME = 值,` 算声明而非赋值。不写返回类型的
+    /// 函数写法（`name(…) {`）在 C 和 Objective-C 中是宏调用，不算定义。
     pub fn definition_at(
         &self,
         text: &Rope,
