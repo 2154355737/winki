@@ -69,6 +69,13 @@ git-peek-no-files = No changes to show
 git-stash-apply = Apply
 git-stash-pop = Pop
 git-stash-drop = Drop
+git-stash-drop-all = Drop All Stashes
+git-stash-drop-all-confirm =
+    { $count ->
+        [one] Drop 1 stash?
+       *[other] Drop { $count } stashes?
+    }
+git-stash-drop-all-confirm-detail = The changes in these stashes can’t be recovered after they’re dropped.
 git-stash-drop-confirm = Drop stash “{ $name }”?
 git-stash-gone = This stash no longer exists
 git-stash-drop-confirm-detail = The changes in this stash can’t be recovered after it’s dropped.
@@ -700,6 +707,7 @@ git-op-revert = reverting { $commit }
 git-op-reset = resetting “{ $branch }” to { $commit }
 git-op-reset-hard = hard resetting “{ $branch }” to { $commit }
 git-op-stash-drop = dropping stash “{ $name }”
+git-op-stash-drop-all = dropping stashes
 git-log-copied-oid = Copied commit hash { $commit }
 git-log-copied-short-oid = Copied short commit hash { $commit }
 git-log-copied-message = Copied commit message

@@ -973,7 +973,6 @@ impl App {
             MenuTarget::RebaseAction(_) => (crate::app::git::rebase::REBASE_ACTIONS.iter())
                 .map(|&action| MenuEntry::Item(MenuCommand::RebaseAction(action), true))
                 .collect(),
-            MenuTarget::FormBase => form_base_menu(&self.git.branches),
             // 以 `-` 开头的远程名不能推送，不列出。
             MenuTarget::FormRemote => (self.git.remotes.iter().enumerate())
                 .filter(|(_, remote)| !remote.starts_with('-'))
@@ -1147,7 +1146,6 @@ impl App {
             MenuTarget::StashRow(_) | MenuTarget::StashList => {
                 (Vec::new(), self.git.stashes.clone())
             }
-            MenuTarget::FormBase => (self.git.branches.clone(), Vec::new()),
             _ => Default::default(),
         };
         self.overlays.context_menu = Some(ContextMenu {

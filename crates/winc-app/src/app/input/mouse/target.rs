@@ -396,6 +396,13 @@ impl App {
     }
 
     pub(super) fn target_at(&self, x: f32, y: f32) -> Target {
+        if self.picker_chooses_form_base() {
+            return if self.layout.picker.contains(x, y) {
+                Target::Picker
+            } else {
+                Target::Blocked
+            };
+        }
         let l = &self.layout;
         // 提示框和菜单自身的悬停与点击由调用方先行处理。
         if self.modal_open() {
@@ -1099,7 +1106,14 @@ impl App {
         // 新建工作树对话框打开时只判断对话框自身：
         // 名称输入框上显示文本光标（I 形），其余位置显示箭头。
         if self.overlays.form_dialog.is_some() {
-            let icon = if self.dialog_part_at(x, y) == Some(crate::layout::DialogPart::Branch) {
+            let in_field = if self.picker_chooses_form_base() {
+                crate::app::workspace::picker::picker_parts(self, self.layout.picker)
+                    .bar
+                    .contains(x, y)
+            } else {
+                self.dialog_part_at(x, y) == Some(crate::layout::DialogPart::Branch)
+            };
+            let icon = if in_field {
                 CursorIcon::Text
             } else {
                 CursorIcon::Default

@@ -50,6 +50,7 @@ impl App {
         }
         let (x, y) = self.pointer.mouse;
         if button == MouseButton::Left
+            && !self.picker_chooses_form_base()
             && self
                 .hits
                 .lsp_actions
@@ -71,6 +72,18 @@ impl App {
             || self.popup_mouse_down(button)
             || self.tab_switch_mouse_down()
         {
+            return;
+        }
+
+        let control_click = cfg!(target_os = "macos")
+            && button == MouseButton::Left
+            && self.pointer.modifiers.control_key();
+        if self.picker_chooses_form_base() {
+            if button == MouseButton::Left && !control_click {
+                self.click_picker(x, y);
+            } else if !self.layout.picker.contains(x, y) {
+                self.close_picker();
+            }
             return;
         }
 
@@ -180,9 +193,6 @@ impl App {
         }
 
         // 右键菜单。macOS 上 `⌃` 加单击也弹出这个菜单，这是系统约定。
-        let control_click = cfg!(target_os = "macos")
-            && button == MouseButton::Left
-            && self.pointer.modifiers.control_key();
         if button == MouseButton::Right || control_click {
             // 全屏查看的图上不提供右键菜单，被遮住的预览也不响应。
             if self

@@ -218,7 +218,7 @@ fn find_in_a_commit_diff_searches_the_selected_snapshot() {
     let old = format!("左侧\n{common}old\n");
     let new = format!("右侧\n{common}命中二\n");
     let view = DiffView::new(side(&old), side(&new));
-    app.editor.show_diff_in(None, "main.rs", view);
+    app.editor.show_diff_in(None, "main.rs", view, None);
     paint(&mut app);
 
     let find = Stroke {
@@ -281,7 +281,8 @@ fn find_in_a_commit_diff_searches_the_selected_snapshot() {
     // 同一标签换成另一份差异后，同一侧的旧结果作废。
     let id = app.editor.active().unwrap().id;
     let deleted = DiffView::new(side("命中\n命中\n命中\n"), side("").with_missing(true));
-    app.editor.show_diff_in(Some(id), "deleted.rs", deleted);
+    app.editor
+        .show_diff_in(Some(id), "deleted.rs", deleted, None);
     app.advance_search();
     assert_eq!(app.bars.search.matches().len(), 3);
     app.find_next(false);
