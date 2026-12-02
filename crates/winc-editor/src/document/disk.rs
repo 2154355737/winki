@@ -48,10 +48,11 @@ impl Reread {
             revision,
             append,
         } = self;
-        let outcome = match append.and_then(|a| a.read(&path)) {
-            Some(appended) => Outcome::Appended(appended),
-            None => Outcome::Loaded(load_chosen(&path, chosen, allow_binary, encoding, None)),
-        };
+        let outcome = append
+            .and_then(|a| a.read(&path, encoding, chosen.is_none()))
+            .unwrap_or_else(|| {
+                Outcome::Loaded(load_chosen(&path, chosen, allow_binary, encoding, None))
+            });
         DiskRead {
             path,
             revision,
@@ -80,7 +81,7 @@ impl EncodingReread {
     /// 读取文件并按指定编码解码（耗时与文件大小成正比，在后台线程上调用）。
     pub fn read(self) -> EncodingRead {
         EncodingRead {
-            loaded: load_as(&self.path, self.encoding),
+            loaded: load_as(&self.path, self.encoding, None),
             path: self.path,
             encoding: self.encoding,
             revision: self.revision,
@@ -587,7 +588,7 @@ impl Document {
             encoding: self.encoding,
             chosen: self.chosen,
             revision: self.revision,
-            append: self.append_source(),
+            append: self.append_source(metadata.len > self.disk_len),
         })
     }
 
@@ -701,13 +702,11 @@ impl Document {
 
     /// 能否改用 `encoding` 保存。
     ///
-    /// 大文件可以按 UTF-8（带或不带 BOM）或 GB18030 分块写出。
+    /// 大文件支持按字符编码分块写出。
     pub fn can_save_with(&self, encoding: Encoding) -> bool {
         !self.readonly
             && encoding.writable()
-            && (!self.is_large()
-                || encoding == Encoding::Utf8Bom
-                || charset::large_reopen_encoding(encoding))
+            && (!self.is_large() || charset::large_reopen_encoding(encoding))
     }
 
     /// 文件在磁盘上被重命名或移动（例如在文件树中重命名）后更新路径。
@@ -974,17 +973,24 @@ impl Document {
 /// 无法解码的字节替换为 U+FFFD，编码记为 `Lossy`；大文件使用支持按块读取的编码。修改时间
 /// 和大小取自同一个已打开的文件、在读取内容之前获取：读取期间文件被其他程序修改时，记录的
 /// 修改时间早于实际内容，之后的磁盘同步仍能发现这次修改。
-fn load_as(path: &Path, encoding: Encoding) -> Result<Loaded, OpenError> {
+fn load_as(
+    path: &Path,
+    encoding: Encoding,
+    progress: Option<&ReadProgress>,
+) -> Result<Loaded, OpenError> {
     let mut opened = winc_backend::fs::open(path, 0)?;
     let mtime = opened.metadata.modified;
     if opened.metadata.len > OPEN_LIMIT {
         return Err(OpenError::TooLarge(opened.metadata.len));
     }
     if opened.metadata.len > LARGE_FILE {
-        if !charset::large_reopen_encoding(encoding) && encoding != Encoding::Utf8Bom {
+        if !charset::large_reopen_encoding(encoding) {
             return Err(io::Error::other(t!("editor-large-encodings")).into());
         }
-        return load_large(path, opened, Some(encoding), None);
+        if let Some(progress) = progress {
+            progress.begin(opened.metadata.len);
+        }
+        return load_large(path, opened, Some(encoding), progress);
     }
     // 读取期间文件可能继续增长，不按小文件的方式无限读入。
     let mut bytes = Vec::new();
@@ -1023,9 +1029,7 @@ fn load_as(path: &Path, encoding: Encoding) -> Result<Loaded, OpenError> {
     })
 }
 
-/// 按用户选的编码 `chosen` 读文件：选的是 UTF-8 时仍然读（大文件也能读），不再判断是否二进制，
-/// 也不改按 Unicode 转义显示；选的是其他编码时按该编码解码；没有选时同 [`load_auto`]。已读的字节
-/// 计入 `progress`。
+/// 选过编码时按它读取；否则根据新的文件内容识别字符编码。
 fn load_chosen(
     path: &Path,
     chosen: Option<Encoding>,
@@ -1034,9 +1038,16 @@ fn load_chosen(
     progress: Option<&ReadProgress>,
 ) -> Result<Loaded, OpenError> {
     match chosen {
-        Some(Encoding::Utf8) => load_with(path, true, Encoding::Utf8, progress),
-        Some(chosen) => load_as(path, chosen),
-        None => load_auto(path, allow_binary, encoding, progress),
+        Some(chosen) => load_as(path, chosen, progress),
+        // Unicode 转义是文档的显示方式；其他自动识别结果只在确认追加时沿用。
+        None => {
+            let view = if matches!(encoding, Encoding::UnicodeEscapes { .. }) {
+                encoding
+            } else {
+                Encoding::Utf8
+            };
+            load_auto(path, allow_binary, view, progress)
+        }
     }
 }
 
@@ -1260,29 +1271,25 @@ fn load_with(
     if size > OPEN_LIMIT {
         return Err(OpenError::TooLarge(size));
     }
-    let head = std::mem::take(&mut opened.head);
+    let head = &opened.head;
+    let bom = head.starts_with(&UTF8_BOM);
 
-    // UTF-16 的大文件仍按二进制文件处理。
     let large = size > LARGE_FILE;
-    let binary = looks_binary(&head) || (large && utf16_text(&head));
+    let binary = looks_binary(head);
 
     if binary && !allow_binary {
         return Err(OpenError::Binary(size));
     }
 
     if large {
-        let chosen = if binary {
-            Some(Encoding::Binary)
-        } else {
-            allow_binary.then_some(Encoding::Utf8)
-        };
+        let chosen = binary.then_some(Encoding::Binary);
         return load_large(path, opened, chosen, progress);
     }
 
     // 合法的 UTF-8 边读边建 rope，内存中不会同时存在整个文件的另一份副本；BOM 的处理与
     // `decode` 相同。只有非 UTF-8（GBK、UTF-16 等）才把整个文件读入内存，交给 `decode` 识别编码。
     // 不带 BOM 的 UTF-16 也可能是合法的 UTF-8（夹着 NUL）：直接整个读入识别编码。
-    let read = match utf16_unmarked(&head) {
+    let read = match utf16_unmarked(head) {
         Some(_) => Err(io::ErrorKind::InvalidData.into()),
         None => {
             let inner = opened.reader()?;
@@ -1294,7 +1301,6 @@ fn load_with(
     };
     let (rope, encoding) = match read {
         Ok(mut rope) => {
-            let bom = head.starts_with(&UTF8_BOM);
             if bom {
                 rope.remove(..1);
             }
@@ -1341,7 +1347,7 @@ fn load_with(
     })
 }
 
-/// 建立大文件的行索引；非 UTF-8 文本在自动识别或按 GB18030 重新打开时分块解码。
+/// 建立大文件的行索引，按所选或检测到的字符编码分块解码。
 fn load_large(
     path: &Path,
     opened: winc_backend::fs::Opened,
@@ -1370,21 +1376,28 @@ fn read_large(
     chosen: Option<Encoding>,
     progress: Option<&ReadProgress>,
 ) -> io::Result<(LargeText, Encoding)> {
+    let wide = utf16_text(&opened.head);
     let raw = if winc_backend::is_remote(path) {
         open_remote_large(opened, progress)?
     } else {
         LargeText::open_counting(opened.into_handle(), progress)?
     };
-    Ok(match chosen {
-        Some(Encoding::Binary) => (raw, Encoding::Binary),
-        Some(Encoding::Legacy(codec)) if codec == encoding_rs::GB18030 => {
-            raw.decode_gb18030(true, progress)?
+    match chosen {
+        Some(Encoding::Binary) => Ok((raw, Encoding::Binary)),
+        Some(Encoding::Utf8) if raw.has_bom() => raw.decode_file(chosen, progress),
+        Some(Encoding::Utf8 | Encoding::Utf8Bom) if !raw.is_utf8() => Ok((raw, Encoding::Lossy)),
+        Some(e @ (Encoding::Utf8 | Encoding::Utf8Bom)) => Ok((raw, e)),
+        None if !wide && raw.is_utf8() => {
+            let e = if raw.has_bom() {
+                Encoding::Utf8Bom
+            } else {
+                Encoding::Utf8
+            };
+            Ok((raw, e))
         }
-        None if !raw.is_utf8() && !raw.has_bom() => raw.decode_gb18030(false, progress)?,
-        _ if !raw.is_utf8() => (raw, Encoding::Lossy),
-        _ if raw.has_bom() || chosen == Some(Encoding::Utf8Bom) => (raw, Encoding::Utf8Bom),
-        _ => (raw, Encoding::Utf8),
-    })
+        None if raw.has_bom() => Ok((raw, Encoding::Lossy)),
+        _ => raw.decode_file(chosen, progress),
+    }
 }
 
 /// 把 `write` 写出的内容原子地保存到 `path`，返回写入后的文件信息，见 [`winc_backend::fs::save`]。

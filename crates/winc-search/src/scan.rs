@@ -10,7 +10,7 @@ use memchr::{memchr_iter, memchr2_iter};
 use crate::file::{BINARY_SNIFF, LARGE_FILE, LINE_CAP, OPEN_LIMIT, looks_binary, visible_len};
 use crate::lines::{LineMatch, collect, for_each_line, joined_matches, joined_text};
 use crate::matcher::Matcher;
-use crate::text::{UTF8_BOM, decode, gb18030_copy, unicode_escapes_view, utf16_text};
+use crate::text::{Encoding, UTF8_BOM, decode, decode_file, unicode_escapes_view, utf16_text};
 
 /// 读文件时每块的大小（字节，256 KiB；测试中为 7 字节）。
 ///
@@ -27,7 +27,7 @@ const BUFFER_MAX: usize = 1 << 20;
 ///
 /// 判断规则与打开文件时相同，因此搜出的行号和列与打开后一致：开头 [`BINARY_SNIFF`] 字节含 NUL
 /// 的文件是二进制；不是 UTF-8 时整个读入内存并识别编码；大文件（按需从磁盘读取）只按 `\n` 分行，非
-/// UTF-8 的大文件可按 GB18030 无损解码时搜索解码后的文字。`buffer` 是同一线程复用的读取缓冲。
+/// UTF-8 的大文件按相同的字符编码分块解码后搜索。`buffer` 是同一线程复用的读取缓冲。
 pub fn search_file(
     matcher: &Matcher,
     buffer: &mut Vec<u8>,
@@ -47,7 +47,8 @@ pub fn search_file(
     buffer.clear();
     let mut left = size;
     read_chunk(&mut file, buffer, &mut left, CHUNK.max(BINARY_SNIFF)).ok()?;
-    if looks_binary(buffer) || (large && utf16_text(buffer)) {
+    let wide = utf16_text(buffer);
+    if looks_binary(buffer) {
         return None;
     }
 
@@ -113,15 +114,18 @@ pub fn search_file(
         saw_non_ascii: false,
         index: 0,
     };
-    let streamed = if utf16_text(buffer) {
+    let streamed = if wide {
         None
     } else {
         search.run(buffer, &mut file, left, large, cancel)
     };
     drop(file);
     let result = match streamed {
-        // 即使已找到足够多的匹配，也可能只看到了碰巧是合法 UTF-8 的几个 GB18030 字节。
-        Some(()) if large && search.saw_non_ascii && !cancel.load(Relaxed) => {
+        // 自动识别按整个文件判断 UTF-8；达到匹配上限时可能只搜过部分内容。
+        _ if large
+            && (wide || (streamed.is_some() && search.saw_non_ascii))
+            && !cancel.load(Relaxed) =>
+        {
             let check = || {
                 if cancel.load(Relaxed) {
                     Err(std::io::Error::other("search cancelled"))
@@ -129,9 +133,8 @@ pub fn search_file(
                     Ok(())
                 }
             };
-            if let Some((mut copy, _)) =
-                gb18030_copy(&opened.into_handle(), size, false, check).ok()?
-            {
+            let decoded = decode_file(&opened.into_handle(), size, None, check).ok()?;
+            if let Some(mut copy) = decoded.copy {
                 let mut left = copy.metadata().ok()?.len();
                 buffer.clear();
                 read_chunk(&mut copy, buffer, &mut left, CHUNK.max(BINARY_SNIFF)).ok()?;
@@ -140,7 +143,10 @@ pub fn search_file(
                 search.index = 0;
                 search.run(buffer, &mut copy, left, true, cancel)?;
             }
-            Some((search.matches, search.lossy))
+            Some((
+                search.matches,
+                search.lossy || decoded.encoding == Encoding::Lossy,
+            ))
         }
         Some(()) => Some((search.matches, search.lossy)),
         // 不是 UTF-8：整个读入内存并识别编码，从头重新搜索（文件不超过 `LARGE_FILE`）。

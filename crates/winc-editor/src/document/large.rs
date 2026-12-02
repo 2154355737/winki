@@ -85,7 +85,13 @@ struct Loc {
     offset: u64,
 }
 
-/// 本机 GB18030 原文件的版本。UTF-8 副本用于读文本，保存前仍核对原文件。
+/// 已通过原文件大小和旧末尾的检查后，追加内容的 UTF-8 解码结果。
+pub(super) enum Growth {
+    Appended(u64),
+    Damaged,
+}
+
+/// 本机转码前的原文件版本。UTF-8 副本用于读文本，保存前仍核对原文件。
 struct EncodedOriginal {
     file: Handle,
     size: u64,
@@ -195,22 +201,22 @@ impl LargeText {
         self.original.utf8
     }
 
-    /// 原文件按 GB18030 解码后，在关闭即删除的 UTF-8 副本上按需读取。自动识别失败时保留原文。
-    pub(super) fn decode_gb18030(
+    /// 需要转码时在 UTF-8 副本上按需读取，自动识别与搜索共用同一规则。
+    pub(super) fn decode_file(
         self,
-        forced: bool,
+        chosen: Option<Encoding>,
         progress: Option<&ReadProgress>,
     ) -> io::Result<(Self, Encoding)> {
         let source = &self.original;
-        let copy = encoding::gb18030_copy(&source.file, source.size, forced, || {
+        let decoded_file = encoding::decode_file(&source.file, source.size, chosen, || {
             if progress.is_some_and(ReadProgress::is_cancelled) {
                 Err(crate::document::progress::cancelled())
             } else {
                 Ok(())
             }
         })?;
-        let Some((copy, damaged)) = copy else {
-            return Ok((self, Encoding::Lossy));
+        let Some(copy) = decoded_file.copy else {
+            return Ok((self, decoded_file.encoding));
         };
         let mut decoded = Self::open_with(copy.into(), self.line_cap, progress)?;
         // 远端文档的外部修改由文档的磁盘同步发现；界面线程只访问本机文件。
@@ -222,14 +228,7 @@ impl LargeText {
                 tail: self.original.tail,
             }));
         }
-        Ok((
-            decoded,
-            if damaged {
-                Encoding::Lossy
-            } else {
-                Encoding::Legacy(encoding_rs::GB18030)
-            },
-        ))
+        Ok((decoded, decoded_file.encoding))
     }
 
     /// 是否原文件开头有 UTF-8 BOM。
@@ -284,6 +283,13 @@ impl LargeText {
     /// 片段，或新增缓冲非空）；文件没有变长；原有末尾的内容变了；新增部分不是合法 UTF-8。
     /// 末尾尚未写完的多字节字符留到下一次再接入。
     pub fn grow(&mut self) -> Option<u64> {
+        match self.grow_utf8()? {
+            Growth::Appended(chars) => Some(chars),
+            Growth::Damaged => None,
+        }
+    }
+
+    pub(super) fn grow_utf8(&mut self) -> Option<Growth> {
         let only_original = match self.pieces.as_slice() {
             // 没有片段：只有原文件本身为空时才视为未修改，否则说明内容已被全部删除。
             [] => self.original.len == 0,
@@ -317,8 +323,14 @@ impl LargeText {
             .read_full(size - tail_len as u64, &mut tail[..tail_len])
             .ok()?;
         let new_len = size - o.base - (n - complete_prefix(&tail[..n])) as u64;
+        // 末尾不能按 UTF-8 解码时，先核对旧范围仍是 UTF-8，避免原地重写后使用旧编码。
+        let damaged_append = || {
+            let old =
+                encoding::decode_file(&o.file, o.size, Some(Encoding::Utf8Bom), || Ok(())).ok()?;
+            (old.encoding == Encoding::Utf8Bom).then_some(Growth::Damaged)
+        };
         if new_len <= o.len {
-            return None;
+            return damaged_append();
         }
 
         // 从最后一行的行首开始扫描，使最后一行的长度和检查点都能与原索引衔接。
@@ -329,8 +341,11 @@ impl LargeText {
             char: line_char,
         };
         let mut segment = scan_segment(&o.file, o.base, line_byte, new_len, None).ok()?;
-        if !segment.utf8 || segment.end < new_len {
+        if segment.end < new_len {
             return None;
+        }
+        if !segment.utf8 {
+            return damaged_append();
         }
 
         let added_chars = line_char + segment.chars - o.chars;
@@ -383,7 +398,7 @@ impl LargeText {
             orig_line: 0,
         }];
         self.rebuild();
-        Some(added_chars)
+        Some(Growth::Appended(added_chars))
     }
 
     /// 返回 `from` 到 `to`（字符偏移）之间的字节数，用于复制之前判断是否超过上限。
@@ -437,29 +452,55 @@ impl LargeText {
         let mut result = Ok(());
         let mut written = 0u64;
 
-        let mut write = |chunk: &[u8]| -> io::Result<()> {
-            if encoding == Encoding::Legacy(encoding_rs::GB18030) {
-                let mut text = std::str::from_utf8(chunk).map_err(io::Error::other)?;
-                while !text.is_empty() {
-                    let end = complete_prefix(&text.as_bytes()[..CHUNK.min(text.len())]);
-                    let (part, rest) = text.split_at(end);
-                    let bytes = encoding
-                        .encode(part)
-                        .map_err(|c| super::disk::unencodable(c, encoding))?;
-                    out.write_all(&bytes)?;
-                    text = rest;
-                }
-                Ok(())
-            } else {
-                out.write_all(chunk)
+        let mut encoder = match encoding {
+            Encoding::Legacy(codec) => Some(codec.new_encoder()),
+            _ => None,
+        };
+        let wide = matches!(encoding, Encoding::Utf16Le | Encoding::Utf16Be);
+        if wide {
+            out.write_all(encoding.bom())?;
+        }
+        let mut buffer = if encoder.is_some() {
+            vec![0; CHUNK]
+        } else {
+            Vec::new()
+        };
+        let mut write = |chunk: &[u8], last: bool| -> io::Result<()> {
+            if encoder.is_none() && !wide {
+                return out.write_all(chunk);
             }
+            let mut text = std::str::from_utf8(chunk).map_err(io::Error::other)?;
+            if let Some(encoder) = encoder.as_mut() {
+                loop {
+                    let (status, consumed, n) =
+                        encoder.encode_from_utf8_without_replacement(text, &mut buffer, last);
+                    out.write_all(&buffer[..n])?;
+                    match status {
+                        encoding_rs::EncoderResult::InputEmpty => return Ok(()),
+                        encoding_rs::EncoderResult::Unmappable(c) => {
+                            return Err(super::disk::unencodable(c, encoding));
+                        }
+                        encoding_rs::EncoderResult::OutputFull => text = &text[consumed..],
+                    }
+                }
+            }
+            while !text.is_empty() {
+                let end = complete_prefix(&text.as_bytes()[..CHUNK.min(text.len())]);
+                let (part, rest) = text.split_at(end);
+                let bytes = encoding
+                    .encode(part)
+                    .map_err(|c| super::disk::unencodable(c, encoding))?;
+                out.write_all(&bytes[encoding.bom().len()..])?; // UTF-16 BOM 已在文件开头写过。
+                text = rest;
+            }
+            Ok(())
         };
         self.stream(
             Loc {
                 piece: 0,
                 offset: 0,
             },
-            |chunk| match write(chunk) {
+            |chunk| match write(chunk, false) {
                 Ok(()) => {
                     written += chunk.len() as u64;
                     ControlFlow::Continue(())
@@ -471,17 +512,19 @@ impl LargeText {
             },
         );
 
+        result?;
+        write(&[], true)?;
         let expected: u64 = self.pieces.iter().map(|p| p.bytes).sum();
-        if result.is_ok() && written != expected {
+        if written != expected {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 t!("editor-large-original-truncated"),
             ));
         }
-        if result.is_ok() && self.original_changed() {
+        if self.original_changed() {
             return Err(io::Error::other(t!("editor-original-changed")));
         }
-        result
+        Ok(())
     }
 
     fn total_chars(&self) -> u64 {

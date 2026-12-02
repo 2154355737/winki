@@ -7,7 +7,14 @@ use winc_i18n::t;
 
 /// 大文件的「通过编码重新打开」支持的编码。
 pub fn large_reopen_encoding(encoding: Encoding) -> bool {
-    encoding == Encoding::Utf8 || encoding == Encoding::Legacy(encoding_rs::GB18030)
+    matches!(
+        encoding,
+        Encoding::Utf8
+            | Encoding::Utf8Bom
+            | Encoding::Utf16Le
+            | Encoding::Utf16Be
+            | Encoding::Legacy(_)
+    )
 }
 
 /// 编码菜单中列出的编码及其完整名称，仅包含常用项。

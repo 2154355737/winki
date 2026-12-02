@@ -9,6 +9,7 @@ use crate::test_util::scratch;
 use std::fs;
 use std::time::SystemTime;
 
+mod large_encodings;
 mod unicode_escapes;
 
 #[cfg(unix)]
@@ -801,10 +802,10 @@ fn large_files_still_save_after_the_original_grows() {
     let saved = fs::read(&copy).unwrap();
     assert_eq!(saved, format!("a{content}").as_bytes());
 
-    // 可用 UTF-8（带或不带 BOM）以及 GB18030 分块保存。
-    assert!(!doc.can_save_with(Encoding::Utf16Le));
+    // 原文件按需读取，也可以分块写成其他编码。
+    assert!(doc.can_save_with(Encoding::Utf16Le));
     assert!(doc.can_save_with(Encoding::Legacy(encoding_rs::GB18030)));
-    assert!(!doc.set_save_encoding(Encoding::Legacy(encoding_rs::GBK)));
+    assert!(doc.set_save_encoding(Encoding::Legacy(encoding_rs::GBK)));
     assert!(doc.set_save_encoding(Encoding::Utf8Bom));
     assert_eq!(doc.encoding, Encoding::Utf8Bom);
     fs::remove_dir_all(&dir).unwrap();
@@ -1042,22 +1043,6 @@ fn binary_files_reopen_with_a_chosen_encoding_and_keep_it() {
     doc.apply_reread(reread.read()).unwrap();
     assert_eq!(doc.encoding, Encoding::Utf16Le);
     assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "又改了一次 ok\n");
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 文件变大后，无法按块读取的编码也不能退回到把整个文件读入内存。
-#[test]
-fn reopening_with_an_encoding_refuses_files_grown_past_the_large_limit() {
-    let dir = scratch("reopen-large");
-    let path = dir.join("grown.txt");
-    fs::write(&path, "short\n").unwrap();
-    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
-    fs::write(&path, "x".repeat(LARGE_FILE as usize + 1)).unwrap();
-    let error = doc
-        .reopen_with_encoding(Encoding::Legacy(encoding_rs::GBK))
-        .unwrap_err();
-    assert_eq!(error, t!("editor-large-encodings"));
-    assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "short\n");
     fs::remove_dir_all(&dir).unwrap();
 }
 
