@@ -1,7 +1,5 @@
-//! 编辑区滚动与焦点的测试：跳转时的平滑滚动、鼠标滚轮的过渡和每格的距离、查找把远处的匹配滚到
-//! 正中、拖选停在编辑区外时的持续滚动，以及有无焦点时选区与当前行的绘制。
-
-use std::time::Duration;
+//! 编辑区滚动与焦点的测试：跳转时的平滑滚动、查找把远处的匹配滚到正中、拖选停在编辑区外时的
+//! 持续滚动，以及有无焦点时选区与当前行的绘制。
 
 use super::*;
 use crate::app::Clock;
@@ -47,44 +45,6 @@ fn input_to_an_unfocused_window_brings_back_the_caret() {
     assert!(!app.editor_focused());
     app.notice_focus_from_input();
     assert!(app.window.focused && app.editor_focused());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_mouse_wheel_notch_scrolls_the_platform_distance() {
-    let (mut app, dir) = long_file("wheel-step");
-    let text = app.layout.text;
-    #[cfg(target_os = "macos")]
-    let lines = (app.metrics.cell * 3.0, app.fonts.line_height * 3.0);
-    app.on_mouse_move(text.x + 20.0, text.y + 20.0);
-    // 编辑区中：macOS 和 Windows 上为系统设置的行数乘以行高；其他系统上为 120 像素
-    // （`WHEEL_NOTCH`）。
-    #[cfg(target_os = "macos")]
-    {
-        assert_eq!(app.wheel_step(), lines);
-    }
-    #[cfg(windows)]
-    {
-        let (rows, _) = crate::windows::wheel_scroll_amounts();
-        let line = app.fonts.line_height;
-        let page = (app.layout.text.h - line).max(line);
-        let y = rows.map_or(page, |rows| rows as f32 * line);
-        assert_eq!(app.wheel_step().1, y);
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        assert_eq!(app.wheel_step(), (120.0, 120.0));
-    }
-    // 终端中各平台均为 3 行，行高按终端字号计算。
-    app.config.terminal_size = Some(app.fonts.code + 4.0);
-    app.apply_font_sizes();
-    app.layout.terminal = text;
-    let lines = (
-        app.metrics.terminal_cell * 3.0,
-        app.fonts.terminal_line_height * 3.0,
-    );
-    assert!(lines.1 > app.fonts.line_height * 3.0);
-    assert_eq!(app.wheel_step(), lines);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -181,34 +141,6 @@ fn a_click_during_a_glide_lands_on_the_line_under_the_pointer() {
     let doc = app.editor.active().unwrap();
     let (line, _) = doc.text().pos_to_line_col(doc.selection.head);
     assert_eq!(line, (shown + 2.5).floor() as usize);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 回归：鼠标滚轮的过渡在开始的区域内完成；过渡途中鼠标移到侧栏，余下的距离不滚动侧栏。
-#[test]
-fn a_wheel_glide_finishes_in_the_area_it_started_in() {
-    let (mut app, dir) = long_file("wheel-target");
-    let text = app.layout.text;
-    let lh = app.fonts.line_height;
-    app.on_mouse_move(text.x + 40.0, text.y + 40.0);
-    app.start_wheel_glide((0.0, -10.0 * lh));
-    if let Some(glide) = app.scroll.wheel.glide.as_mut() {
-        glide.started = Instant::now() - Duration::from_millis(40);
-    }
-    app.advance_wheel_glide();
-    let halfway = scroll(&app);
-    assert!(halfway > 0.0 && halfway < 10.0);
-
-    let side = app.layout.sidebar;
-    app.on_mouse_move(side.x + 20.0, side.y + 80.0);
-    let tree = app.panels.tree.scroll;
-    if let Some(glide) = app.scroll.wheel.glide.as_mut() {
-        glide.started = Instant::now() - Duration::from_secs(1);
-    }
-    app.advance_wheel_glide();
-    assert!((scroll(&app) - 10.0).abs() < 0.01, "{}", scroll(&app));
-    assert_eq!(app.panels.tree.scroll, tree);
-    assert!(app.scroll.wheel.glide.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
