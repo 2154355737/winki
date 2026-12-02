@@ -88,6 +88,11 @@ impl ApplicationHandler<UserEvent> for App {
             use winit::platform::startup_notify::WindowAttributesExtStartupNotify;
             use winit::platform::wayland::WindowAttributesExtWayland;
             attributes = attributes.with_name("winc", "winc");
+            // X11 的停靠栏找不到桌面项（如 AppImage 未安装桌面项）时显示窗口自身的图标。
+            // Wayland 上图标只由桌面项按 app_id 提供，此设置没有作用。
+            if let Some(icon) = super::window_icon::window_icon() {
+                attributes = attributes.with_window_icon(Some(icon));
+            }
             // 激活令牌：Wayland 上新窗口凭该令牌切换到前台，X11 上凭该令牌结束启动通知。
             if let Some(token) = self.opening.activation.take() {
                 attributes = attributes.with_activation_token(token);
