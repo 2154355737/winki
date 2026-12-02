@@ -281,6 +281,50 @@ fn a_short_file_preview_is_read_once() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 预览的代码可以横向滚动（#843）：匹配在长行的右端时先露出匹配；横向滚轮（鼠标滚轮按住
+/// `Shift`）在代码上滚动代码，不超出最长的一行；换了选中处后恢复为露出匹配。
+#[test]
+fn the_preview_scrolls_sideways_to_long_lines() {
+    use winit::event::{MouseScrollDelta, TouchPhase};
+
+    let dir = search_folder("search-preview-wide");
+    let wide = format!(
+        "let {} = far_marker;\nlet near_marker = 1;\n",
+        "x".repeat(300)
+    );
+    std::fs::write(dir.join("src/wide.rs"), wide).unwrap();
+    let mut app = app_with(&dir, false);
+    paint(&mut app);
+    app.open_search_dialog();
+    app.search_dialog.query.set_text("_marker");
+    app.search_dialog_changed(true);
+    app.search_dialog.engine.wait();
+    app.poll_search_dialog(Instant::now());
+    paint(&mut app);
+    let preview = |app: &App| app.hits.search_preview.unwrap();
+    let far = preview(&app);
+    assert!(far.scroll > 0.0 && far.max >= far.scroll, "{far:?}");
+
+    let at = (far.area.x + far.area.w / 2.0, far.area.y + 10.0);
+    app.on_mouse_move(at.0, at.1);
+    app.on_wheel_event(
+        MouseScrollDelta::PixelDelta((400.0, 0.0).into()),
+        TouchPhase::Moved,
+    );
+    paint(&mut app);
+    assert!(preview(&app).scroll < far.scroll);
+    app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -100.0), TouchPhase::Moved);
+    paint(&mut app);
+    assert_eq!(preview(&app).scroll, far.max);
+    assert_eq!(app.search_dialog.scroll, 0.0, "横向滚动滚到了列表");
+
+    app.search_dialog_select(1);
+    paint(&mut app);
+    assert_eq!(app.search_dialog.preview_x, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 换了查询而新的结果还没到时，列表留着上一次的结果（淡色），新的结果到了再换上并回到第一条。
 #[test]
 fn old_results_stay_until_new_ones_arrive() {
