@@ -69,25 +69,32 @@ fn vim_keys_move_by_preview_rows_and_edit_the_source() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 返回预览中生成的列表记号（序号、圆点等不对应原文的文字）。
+fn generated_markers(app: &App) -> Vec<String> {
+    let laid = app.preview.markdown.layout.as_ref().unwrap();
+    let items = laid.blocks.iter().flat_map(|entry| &entry.block.items);
+    (items.filter_map(|item| match item {
+        winc_typeset::Item::Text {
+            text, span: None, ..
+        } => Some(text.trim().to_owned()),
+        _ => None,
+    }))
+    .collect()
+}
+
+/// 回归：Vim 的光标停在列表项的记号上（空项里按 `Esc` 退到记号后的空格、`0` 回到行首）时，
+/// 这一项从行首显示原文，不再另画序号，序号只出现一次。
 #[test]
-fn vim_preview_shows_one_marker_for_an_empty_list_item() {
+fn a_list_marker_under_the_vim_caret_is_shown_once() {
     let text = "3. Previous item\n4. \n";
     let (mut app, dir) = vim_preview("md-vim-list-marker", text);
     put_caret(&mut app, "4. ", true);
     assert!(vim(&mut app, "i<Esc>"));
+    assert_eq!(generated_markers(&app), ["3."]);
 
-    let laid = app.preview.markdown.layout.as_ref().unwrap();
-    let markers = laid
-        .blocks
-        .iter()
-        .flat_map(|entry| &entry.block.items)
-        .filter(|item| matches!(item, winc_typeset::Item::Text { text, .. } if text.trim() == "4."))
-        .count();
-    assert_eq!(markers, 1, "空列表项应只显示一个序号");
-    assert_eq!(doc_text(&app), text);
-    if std::env::var_os("WINC_SNAPSHOT_DIR").is_some() {
-        shoot(&mut app, "vim-preview-list-marker");
-    }
+    put_caret(&mut app, "item", false);
+    assert!(vim(&mut app, "0"));
+    assert_eq!(generated_markers(&app), ["4."]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

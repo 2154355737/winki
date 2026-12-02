@@ -1184,26 +1184,6 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// 光标所在的正文若从列表项的记号开始，正文排版会显示记号的原文。
-    fn shows_list_marker(&self, item: &ListItem) -> bool {
-        let Some(raw) = self
-            .raw
-            .as_ref()
-            .filter(|r| !r.done && r.kind == RawKind::Prose)
-        else {
-            return false;
-        };
-        let Some(Block::Paragraph(body) | Block::Heading(_, body)) = item.blocks.first() else {
-            return false;
-        };
-        let body = raw.drift.moved(body.source);
-        body <= raw.parsed_end
-            && raw.block.get(raw.leaf.start..body).is_some_and(|prefix| {
-                !prefix.contains(['\n', '\r'])
-                    && winc_preview::markdown::enter::has_list_marker(prefix)
-            })
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn list(
         &mut self,
@@ -1229,7 +1209,8 @@ impl Cx<'_, '_> {
             if i > 0 {
                 top += base * LIST_GAP;
             }
-            // 记号已作为原文显示时，按文字排在列表的左边缘。
+            // 记号后面没有空格的空项，或光标在记号上、记号随正文显示为原文时：按文字排在列表的
+            // 左边缘，不画圆点、序号和勾选框。
             let raw_marker = item.bare || self.shows_list_marker(item);
             let (item_x, item_room) = if raw_marker {
                 (x, width)
