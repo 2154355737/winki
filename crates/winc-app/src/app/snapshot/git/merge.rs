@@ -762,3 +762,52 @@ fn other_repository_conflict_double_click_discards_a_late_diff() {
     assert_eq!(app.editor.active().unwrap().id, id);
     assert_eq!(app.editor.documents.len(), tabs);
 }
+
+/// 命令行要求的三路合并（`winc -m`）：结果文件打开后写入带冲突标记的合并结果，不需要仓库；
+/// 三栏合并的两侧读取给出的文件。全部解决后「完成合并」保存结果并关闭标签。
+///
+/// 样本用 CRLF：还不存在的结果文件沿用合并出的换行，正文中不混入多余的 `\r`。
+#[test]
+fn command_line_merges_resolve_into_the_result_file() {
+    let dir = sample_folder("merge-command-line");
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text.replace('\n', "\r\n")).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let base = write("base.txt", "one\ntwo\nthree\n");
+    let ours = write("ours.txt", "one\nTWO mine\nthree\n");
+    let theirs = write("theirs.txt", "one\nTWO yours\nthree\n");
+    let result = dir.join("result.txt");
+    let args = ["-m", &ours, &theirs, &base, &result.to_string_lossy()];
+    let args = crate::cli::parse(args.map(Into::into)).unwrap();
+    let mut app = app_with(&dir, false);
+    app.open_files(&args.targets);
+    app.start_merges(&args.merges);
+    let index = app.editor.active.unwrap();
+    if app.conflicts(index).is_empty() {
+        // 没有 `git` 时合并失败，提示原因。
+        return;
+    }
+    assert!(app.active_external_merge() && app.active_unmerged());
+    let doc = &app.editor.documents[index];
+    assert!(doc.is_dirty());
+    assert_eq!(doc.line_ending, winc_core::LineEnding::CrLf);
+    assert!(!doc.text().rope().unwrap().to_string().contains("\r\r"));
+
+    app.press_merge(MergeTarget::ThreePane);
+    let panes = app.git.merge.panes.as_ref().unwrap();
+    let sides = (panes.sides.each_ref()).map(|side| side.text.to_string().replace('\r', ""));
+    assert_eq!(sides, ["one\nTWO mine\nthree\n", "one\nTWO yours\nthree\n"]);
+    app.press_merge(MergeTarget::ThreePane);
+
+    app.press_merge(MergeTarget::All(Pick::Theirs));
+    app.press_merge(MergeTarget::MarkResolved);
+    assert_eq!(
+        std::fs::read_to_string(&result).unwrap(),
+        "one\r\nTWO yours\r\nthree\r\n"
+    );
+    let open = |app: &App| (app.editor.documents.iter()).any(|d| d.name() == "result.txt");
+    assert!(!open(&app));
+    let _ = std::fs::remove_dir_all(&dir);
+}

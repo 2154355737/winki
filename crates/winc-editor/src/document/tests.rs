@@ -1168,6 +1168,31 @@ fn large_files_wrap_whole_lines_in_the_background() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 回归（#830）：超过 `LARGE_FILE` 的远端文件整个读入内存，不按需读取；界面线程不能等待远端
+/// 的应答，按需读取时正文为空。
+#[cfg(unix)]
+#[test]
+fn a_large_remote_file_is_read_into_memory() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = scratch("remote-large");
+    let local = dir.join("events.jsonl");
+    let line = "{\"event\":\"中文\"}\n";
+    let count = LARGE_FILE as usize / line.len() + 1;
+    fs::write(&local, line.repeat(count)).unwrap();
+    let target = crate::test_util::loopback("document-remote-large");
+    let far = winc_backend::virtual_path(&target, local.as_os_str().as_bytes());
+
+    let doc = Document::open(DocumentId(1), far).unwrap();
+    winc_backend::remote::forbid_blocking();
+    assert!(doc.text.rope().is_some());
+    assert_eq!(doc.text().line_count(), count + 1);
+    let last = doc.text().line_content(count - 1);
+    assert_eq!(last.slice().to_string(), line.trim_end());
+    winc_backend::remote::disconnect(&target);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 远端主机上的文档：打开、编辑、保存和外部修改的检测都经连接进行，行为与本机的文档相同。
 #[cfg(unix)]
 #[test]

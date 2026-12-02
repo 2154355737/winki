@@ -293,7 +293,7 @@
     {
       "name": "ci: macOS runner",
       "color": "bfdadc",
-      "description": "Run the macOS checks of this pull request on the runner named in MACOS_RUNNER"
+      "description": "Run the macOS tests of this pull request on an Avrea runner"
     }
   ]
 }
