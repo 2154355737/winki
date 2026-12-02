@@ -146,6 +146,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["ManageRecentProjects"],
         &["workbench.action.openRecent"],
     ),
+    (OpenRecentFile, &["RecentFiles"], &[]),
     (Save, &["SaveAll"], &["workbench.action.files.save"]),
     (SaveAs, &[], &["workbench.action.files.saveAs"]),
     (
@@ -173,6 +174,11 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         PreviousTab,
         &["PreviousTab"],
         &["workbench.action.previousEditor"],
+    ),
+    (
+        ToggleExpandedPane,
+        &[],
+        &["workbench.action.toggleEditorWidths"],
     ),
     (FocusTab1, &[], &["workbench.action.openEditorAtIndex1"]),
     (FocusTab2, &[], &["workbench.action.openEditorAtIndex2"]),
