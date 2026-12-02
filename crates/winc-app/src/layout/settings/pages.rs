@@ -148,7 +148,17 @@ impl SettingsPage {
                     interface.push(S::SystemTitleBar);
                 }
                 vec![
-                    group(t!("settings-group-theme"), vec![S::Theme]),
+                    group(t!("settings-group-theme"), {
+                        let mut rows = vec![S::Theme, S::ImportTheme];
+                        if let Some(replace) = listed.theme_import {
+                            rows.extend([S::ThemePreview, S::SaveTheme]);
+                            if replace {
+                                rows.push(S::ReplaceTheme);
+                            }
+                            rows.push(S::CancelTheme);
+                        }
+                        rows
+                    }),
                     // 两组下面各有「新建主题」，以该组选中的主题为起点。
                     group(
                         t!("settings-light-theme"),
@@ -253,7 +263,13 @@ impl SettingsPage {
                 group(t!("settings-group-opening"), vec![S::DropFolder]),
                 group(
                     t!("settings-group-sidebar"),
-                    vec![S::CompactFolders, S::AutoReveal, S::Outline, S::FindInFiles],
+                    vec![
+                        S::TreeSortOrder,
+                        S::CompactFolders,
+                        S::AutoReveal,
+                        S::Outline,
+                        S::FindInFiles,
+                    ],
                 ),
             ],
             SettingsPage::Markdown => vec![
@@ -422,6 +438,7 @@ impl SettingsPage {
                         S::Website,
                         S::Repository,
                         S::Community,
+                        S::Sponsor,
                         S::License,
                     ],
                 ),
@@ -456,9 +473,15 @@ impl Setting {
             S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
                 SettingsPage::Appearance
             }
-            S::BackgroundImage | S::BackgroundFit | S::BackgroundOpacity | S::NewTheme(_) => {
-                SettingsPage::Appearance
-            }
+            S::BackgroundImage
+            | S::BackgroundFit
+            | S::BackgroundOpacity
+            | S::NewTheme(_)
+            | S::ImportTheme
+            | S::ThemePreview
+            | S::SaveTheme
+            | S::ReplaceTheme
+            | S::CancelTheme => SettingsPage::Appearance,
             S::EditorFont
             | S::EditorSize
             | S::EditorLineHeight
@@ -481,9 +504,12 @@ impl Setting {
                 SettingsPage::Editor
             }
             S::VimRelativeNumber | S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
-            S::PreviewOnClick | S::DropFolder | S::CompactFolders | S::Outline | S::FindInFiles => {
-                SettingsPage::Files
-            }
+            S::PreviewOnClick
+            | S::DropFolder
+            | S::TreeSortOrder
+            | S::CompactFolders
+            | S::Outline
+            | S::FindInFiles => SettingsPage::Files,
             S::AutoReveal => SettingsPage::Files,
             S::MarkdownFont
             | S::MarkdownSize
@@ -542,7 +568,7 @@ impl Setting {
             S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
                 SettingsPage::About
             }
-            S::Community | S::License => SettingsPage::About,
+            S::Community | S::Sponsor | S::License => SettingsPage::About,
             S::Keymap | S::KeyMatches | S::KeySearch => SettingsPage::Keys,
         }
     }
