@@ -828,6 +828,7 @@ impl App {
         if selection.len() > 1 && selection.contains(&id) {
             match command {
                 MenuCommand::Close => return self.close_tabs(selection),
+                MenuCommand::MoveToNewWindow => return self.move_tabs_to_new_window(&selection),
                 MenuCommand::CloseOthers => {
                     let ids = docs
                         .iter()
@@ -867,6 +868,7 @@ impl App {
                 }
             }
             MenuCommand::Close => self.close_tab(index),
+            MenuCommand::MoveToNewWindow => self.move_tabs_to_new_window(&[id]),
             MenuCommand::SplitRight | MenuCommand::SplitDown => {
                 self.activate_tab(index);
                 let down = command == MenuCommand::SplitDown;

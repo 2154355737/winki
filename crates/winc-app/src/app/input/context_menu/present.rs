@@ -782,18 +782,21 @@ impl App {
                 let path = docs[index].path.as_deref();
                 let span = self.tab_span(*id, index);
                 let selection = self.tab_selection();
-                let selected = if selection.contains(id) {
-                    selection.len()
+                let targets = if selection.contains(id) {
+                    selection
                 } else {
-                    1
+                    vec![*id]
                 };
+                let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
+                    .all(crate::app::workspace::tab_windows::movable);
                 let mut menu = tab_menu(
                     span,
-                    selected,
+                    targets.len(),
                     docs.len(),
                     path.is_some(),
                     path.is_some_and(|p| self.relative_path(p).is_some()),
                     docs.iter().any(|d| !d.is_dirty()),
+                    movable,
                 );
                 let doc = &docs[index];
                 if path.is_some_and(|path| self.can_run_script(path)) {
