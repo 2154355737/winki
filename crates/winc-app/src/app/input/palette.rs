@@ -131,6 +131,7 @@ impl App {
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
+        self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -165,6 +166,7 @@ impl App {
             && !self.picker_lists_locations()
             && !self.overlays.picker.folders
             && !self.overlays.picker.languages
+            && !self.overlays.picker.recent_files
             && !self.overlays.picker.notices
             && self.overlays.picker.vim_list.is_none()
             && self.overlays.picker.remote.is_none()

@@ -72,7 +72,7 @@ impl App {
             self.open_context_menu(MenuTarget::Shortcut(action), (x, y));
             return;
         }
-        // 用户主题的缩略图：编辑文件、在文件管理器中显示；内置主题没有文件，没有菜单。
+        // 仅用户主题提供文件管理菜单。
         if self.settings.open
             && let Some(SettingsPart::NamedTheme(dark, index)) = self.settings_part_at(x, y)
             && self.theme_file(dark, index).is_some()
@@ -102,6 +102,9 @@ impl App {
                 let at = winit::dpi::LogicalPosition::new(f64::from(x) * zoom, f64::from(y) * zoom);
                 window.show_window_menu(at);
             }
+            // 系统的窗口菜单可能收走这次按下的松开：它保持的布局到此结束；另一个键的保持不变。
+            // 只有应用绘制标题栏时才到这里，macOS 上从不如此，因此这次按下是右键。
+            self.end_pane_hold_of(winit::event::MouseButton::Right);
             return;
         }
 
@@ -382,6 +385,22 @@ impl App {
                 };
                 language_menu(task, listed)
             }
+            MenuTarget::ImportTheme => {
+                let mut entries = vec![MenuEntry::Item(MenuCommand::ImportThemeFile, true)];
+                let mut offset = 0;
+                for group in self
+                    .settings
+                    .theme_sources
+                    .chunk_by(|a, b| a.extension == b.extension)
+                {
+                    let items = (offset..offset + group.len())
+                        .map(|i| MenuEntry::Item(MenuCommand::ImportTheme(i), true))
+                        .collect();
+                    entries.push(MenuEntry::Submenu(group[0].extension.clone(), items));
+                    offset += group.len();
+                }
+                entries
+            }
             MenuTarget::SkipOnSave => skip_menu(&self.settings.listed.format),
             MenuTarget::Locale => locale_menu(),
             MenuTarget::NamedTheme(dark) => (0..self.themes.list(*dark).len())
@@ -510,8 +529,17 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
+                let is_repo_root = path
+                    .as_deref()
+                    .is_some_and(|p| self.git_root_at(p).is_some());
+                if is_repo_root {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::GitAction(Action::GitShowLog), true),
+                    ]);
+                }
                 let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
-                if !ignore.is_empty() && file_in_repo.is_none() {
+                if !ignore.is_empty() && file_in_repo.is_none() && !is_repo_root {
                     menu.push(MenuEntry::Separator);
                 }
                 menu.extend(ignore_menus(&ignore));
@@ -848,6 +876,7 @@ impl App {
             MenuTarget::ThemeFile(..) => vec![
                 MenuEntry::Item(MenuCommand::EditTheme, true),
                 MenuEntry::Item(MenuCommand::Reveal, true),
+                MenuEntry::Item(MenuCommand::DeleteTheme, true),
             ],
             &MenuTarget::Shortcut(action) => {
                 let has_keys = !self.current_keys(action).is_empty();
@@ -880,7 +909,8 @@ impl App {
                 let g = &self.panels.global;
                 let dir = m.is_none() && !g.engine.results.iter().any(|f| &f.path == path);
                 let named = winc_editor::untitled_id(path).is_none();
-                search_result_menu((m.is_none(), dir, named), g.replace_open)
+                let inside = self.relative_path(path).is_some();
+                search_result_menu((m.is_none(), dir, named, inside), g.replace_open)
             }
             MenuTarget::CommitMore => self.commit_more_menu(),
             MenuTarget::StashRow(i) => {
@@ -1158,6 +1188,8 @@ impl App {
                 min_width: f64::from(min_width) * zoom,
             };
             crate::macos::popup_menu(&window, &items, place);
+            // 菜单关闭后才返回，系统跟踪菜单时收走了这次按下的松开：它保持的布局到此结束。
+            self.end_pane_hold_after_press();
         }
     }
 

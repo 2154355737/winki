@@ -748,6 +748,28 @@ impl App {
         Some((owner(&path)?, path))
     }
 
+    /// 如果 `path` 正好是已知仓库的根目录，返回仓库路径。
+    pub(in crate::app) fn git_root_at(&self, path: &Path) -> Option<PathBuf> {
+        let exact = |candidate: &Path| {
+            self.git
+                .repositories
+                .iter()
+                .chain(&self.git.root)
+                .find(|repo| repo.as_path() == candidate)
+                .cloned()
+        };
+        if let Some(root) = exact(path) {
+            return Some(root);
+        }
+        let resolved = self.editor.document_path(path);
+        exact(&resolved)
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_git_running(&mut self, active: bool) {
+        self.git.running = active.then(Cancel::default);
+    }
+
     /// 将当前仓库切换为 `root`；没有变化时不做任何操作。
     pub(in crate::app) fn git_set_root(&mut self, root: Option<PathBuf>) {
         if root == self.git.root {

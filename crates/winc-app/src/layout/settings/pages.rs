@@ -148,7 +148,17 @@ impl SettingsPage {
                     interface.push(S::SystemTitleBar);
                 }
                 vec![
-                    group(t!("settings-group-theme"), vec![S::Theme]),
+                    group(t!("settings-group-theme"), {
+                        let mut rows = vec![S::Theme, S::ImportTheme];
+                        if let Some(replace) = listed.theme_import {
+                            rows.extend([S::ThemePreview, S::SaveTheme]);
+                            if replace {
+                                rows.push(S::ReplaceTheme);
+                            }
+                            rows.push(S::CancelTheme);
+                        }
+                        rows
+                    }),
                     // 两组下面各有「新建主题」，以该组选中的主题为起点。
                     group(
                         t!("settings-light-theme"),
@@ -456,9 +466,15 @@ impl Setting {
             S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
                 SettingsPage::Appearance
             }
-            S::BackgroundImage | S::BackgroundFit | S::BackgroundOpacity | S::NewTheme(_) => {
-                SettingsPage::Appearance
-            }
+            S::BackgroundImage
+            | S::BackgroundFit
+            | S::BackgroundOpacity
+            | S::NewTheme(_)
+            | S::ImportTheme
+            | S::ThemePreview
+            | S::SaveTheme
+            | S::ReplaceTheme
+            | S::CancelTheme => SettingsPage::Appearance,
             S::EditorFont
             | S::EditorSize
             | S::EditorLineHeight

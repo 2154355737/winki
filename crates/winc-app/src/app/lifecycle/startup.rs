@@ -68,6 +68,7 @@ impl App {
             one_off: Default::default(),
             palette,
             themes,
+            themes_edited_at: None,
             fonts,
             metrics,
             focus: Focus::Editor,
@@ -81,6 +82,7 @@ impl App {
                 last_click: None,
                 pressed_tab: None,
                 title_click: None,
+                expand_tab: None,
                 close_pressed: None,
                 control_pressed: None,
                 cursor_icon: CursorIcon::Default,
@@ -167,6 +169,7 @@ impl App {
             },
             overlays: crate::app::input::Overlays {
                 form_dialog: None,
+                parked_dialog: None,
                 alert: None,
                 picker: Default::default(),
                 context_menu: None,

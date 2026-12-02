@@ -24,6 +24,8 @@ pub use pages::*;
 pub struct Listed {
     /// 「格式化工具」一组列出的语言 id。
     pub format: Vec<&'static str>,
+    /// Some 表示有待导入的主题，值表示已有同名用户主题。
+    pub theme_import: Option<bool>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
     /// 「服务器」一组列出的语言 id：配置了命令的、内置服务器已安装的，以及在设置中加入的语言。
@@ -235,6 +237,16 @@ pub enum Setting {
     AddFixLanguage,
     /// 深色（`true`）或浅色主题列表下面的「新建主题」。
     NewTheme(bool),
+    /// 选择 VS Code 配色来源。
+    ImportTheme,
+    /// 待导入主题的代码示例。
+    ThemePreview,
+    /// 保存为新的主题（同名时另存）。
+    SaveTheme,
+    /// 替换预览中已有的同名主题。
+    ReplaceTheme,
+    /// 放弃预览。
+    CancelTheme,
     /// 新建终端时运行的 shell（`terminal.shell`）。
     TerminalShell,
     /// 终端面板的位置：编辑区下方或右侧。
@@ -514,7 +526,14 @@ impl Setting {
             S::VimKey(_) => return None,
             S::AddFixLanguage | S::Version | S::Updates | S::ReleaseNotes => return None,
             S::Website | S::Repository | S::Community | S::License | S::KeySearch => return None,
-            S::Keymap | S::KeyMatches | S::NewTheme(_) => return None,
+            S::Keymap
+            | S::KeyMatches
+            | S::NewTheme(_)
+            | S::ImportTheme
+            | S::ThemePreview
+            | S::SaveTheme
+            | S::ReplaceTheme
+            | S::CancelTheme => return None,
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
         })
@@ -616,6 +635,11 @@ impl Setting {
             Setting::AddLanguage | Setting::AddFixLanguage | Setting::AddLspLanguage => {
                 t!("settings-add-language")
             }
+            Setting::ImportTheme => t!("theme-import"),
+            Setting::ThemePreview => t!("theme-import-preview"),
+            Setting::SaveTheme => t!("theme-import-save"),
+            Setting::ReplaceTheme => t!("theme-import-replace"),
+            Setting::CancelTheme => t!("common-cancel"),
             Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
@@ -703,6 +727,7 @@ impl Setting {
             Setting::DefaultLanguage => Some(t!("settings-default-language-desc")),
             Setting::DetectLanguageOnPaste => Some(t!("settings-detect-language-on-paste-desc")),
             Setting::DragAndDrop => Some(t!("settings-drag-and-drop-desc")),
+            Setting::AutoPair(pair) => Some(auto_pair_desc(pair)),
             Setting::DropFolder => Some(t!("settings-drop-folder-desc")),
             Setting::FindInFiles => Some(t!("settings-find-in-files-desc")),
             Setting::StickyScroll => Some(t!("settings-sticky-scroll-desc")),
@@ -950,9 +975,14 @@ impl Setting {
             Setting::AddLanguage
             | Setting::AddFixLanguage
             | Setting::AddLspLanguage
-            | Setting::NewTheme(_) => SettingControl::Action,
+            | Setting::NewTheme(_)
+            | Setting::ImportTheme
+            | Setting::SaveTheme
+            | Setting::ReplaceTheme
+            | Setting::CancelTheme => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
             Setting::Version => SettingControl::Product,
+            Setting::ThemePreview => SettingControl::Preview,
             Setting::ReleaseNotes
             | Setting::Website
             | Setting::Repository
@@ -980,37 +1010,6 @@ impl Setting {
             Setting::AiBaseUrl | Setting::AiModel | Setting::AiApiKey
         )
     }
-}
-
-/// 设置项右边的控件种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingControl {
-    /// 字体名输入框。
-    Font,
-    /// 加减数值。
-    Stepper,
-    /// 外观（跟随系统、浅色、深色）的缩略图，在名称右边。
-    Themes,
-    /// 一排主题缩略图，在名称下面。
-    ThemeList,
-    /// 开关。
-    Switch,
-    /// 格式化工具、默认 shell：点击后弹出菜单的值；选择「自定义命令…」时换成比字体名输入框
-    /// 更宽的输入框。
-    Command,
-    /// 组下方的文字按钮（「添加语言…」）。
-    Action,
-    /// 点击后弹出菜单的值，显示当前选择（如「语言」「排除的语言」）。
-    Choice,
-    /// 「快捷键」页的搜索框；不按设置行排列，整页单独布局（[`KeysLayout`]）。
-    Search,
-    /// 「关于」页顶部的产品信息：图标、名称和版本号，水平居中，没有左侧的名称；点击版本号复制
-    /// （见 [`ProductParts`]）。
-    Product,
-    /// 右侧一段链接文字，后跟外链箭头；点击后在浏览器中打开。
-    Link,
-    /// 右侧的按钮（「检查更新」）。
-    Button,
 }
 
 /// 设置页滚动条的轨道：贴着滚动区域 `area`（正文或快捷键列表）的右边，宽 4，上下各让出 4。
@@ -1451,7 +1450,7 @@ impl SettingsLayout {
             SettingControl::Product => (ProductParts::new(row.row).version.contains(x, y))
                 .then_some(SettingsPart::Copy(row.setting)),
             SettingControl::Link => Some(SettingsPart::Link(row.setting)),
-            SettingControl::Search => None,
+            SettingControl::Search | SettingControl::Preview => None,
         }
     }
 }
@@ -1479,6 +1478,7 @@ fn row_height(
         {
             SETTINGS_ROW_TALL
         }
+        SettingControl::Preview => 104.0,
         SettingControl::Product => SETTINGS_PRODUCT_H,
         _ => match setting.description().filter(|_| described) {
             Some(text) => {
