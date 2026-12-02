@@ -250,6 +250,16 @@ workspace-picker-remote-hint-enter = { $platform ->
     [macos] ⇥ Enter Folder · ⌘↩ Open
    *[other] Tab Enter Folder · Ctrl+Enter Open
 }
+workspace-picker-remote-hint-enter-add = { $platform ->
+    [macos] ⇥ Enter Folder · ⌘↩ Add
+   *[other] Tab Enter Folder · Ctrl+Enter Add
+}
+workspace-picker-remote-select-here = Select This Folder
+workspace-picker-remote-hint-select = { common-key-enter } Select
+workspace-picker-remote-hint-enter-select = { $platform ->
+    [macos] ⇥ Enter Folder · ⌘↩ Select
+   *[other] Tab Enter Folder · Ctrl+Enter Select
+}
 workspace-picker-remote-hint-edit = { $platform ->
     [macos] ↩ Connect · ⇥ Edit
    *[other] Enter Connect · Tab Edit
@@ -531,7 +541,7 @@ workspace-save-admin-unavailable = Can’t ask for administrator rights: no auth
 workspace-save-admin-prompt = Winc wants to save “{ $name }” as administrator.
 workspace-saved = Saved { $name }
 workspace-drop-to-open = Drag a file or folder into the window to open it
-workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal, or drag files and folders into the window to open them
+workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal, or drag files into the window to open them
 workspace-picker-failed = Couldn’t open the file chooser: { $error }
 workspace-open-folder-failed = Couldn’t open folder “{ $name }”: { $error }
 workspace-open-folder-unreadable = Couldn’t read the contents of “{ $name }”

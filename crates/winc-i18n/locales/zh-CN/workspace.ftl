@@ -199,6 +199,16 @@ workspace-picker-remote-hint-enter = { $platform ->
     [macos] ⇥ 进入 · ⌘↩ 打开
    *[other] Tab 进入 · Ctrl+Enter 打开
 }
+workspace-picker-remote-hint-enter-add = { $platform ->
+    [macos] ⇥ 进入 · ⌘↩ 添加
+   *[other] Tab 进入 · Ctrl+Enter 添加
+}
+workspace-picker-remote-select-here = 选择此目录
+workspace-picker-remote-hint-select = { common-key-enter } 选择
+workspace-picker-remote-hint-enter-select = { $platform ->
+    [macos] ⇥ 进入 · ⌘↩ 选择
+   *[other] Tab 进入 · Ctrl+Enter 选择
+}
 workspace-picker-remote-hint-edit = { $platform ->
     [macos] ↩ 连接 · ⇥ 修改
    *[other] Enter 连接 · Tab 修改
@@ -443,7 +453,7 @@ workspace-save-admin-unavailable = 无法请求管理员权限：没有可用的
 workspace-save-admin-prompt = Winc 要以管理员身份保存「{ $name }」。
 workspace-saved = 已保存 { $name }
 workspace-drop-to-open = 将文件或目录拖到窗口中即可打开
-workspace-picker-unavailable = 系统中无可用的选择面板。请安装 xdg-desktop-portal，或将文件、目录拖到窗口中打开
+workspace-picker-unavailable = 系统中无可用的文件选择面板。请安装 xdg-desktop-portal，或将文件拖到窗口中打开
 workspace-picker-failed = 无法打开选择面板：{ $error }
 workspace-open-folder-failed = 无法打开目录「{ $name }」：{ $error }
 workspace-open-folder-unreadable = 无法读取「{ $name }」中的内容
