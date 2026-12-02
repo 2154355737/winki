@@ -10,7 +10,7 @@ use memchr::{memchr_iter, memchr2_iter};
 use crate::file::{BINARY_SNIFF, LARGE_FILE, LINE_CAP, OPEN_LIMIT, looks_binary, visible_len};
 use crate::lines::{LineMatch, collect, for_each_line, joined_matches, joined_text};
 use crate::matcher::Matcher;
-use crate::text::{UTF8_BOM, decode, unicode_escapes_view, utf16_text};
+use crate::text::{UTF8_BOM, decode, gb18030_copy, unicode_escapes_view, utf16_text};
 
 /// 读文件时每块的大小（字节，256 KiB；测试中为 7 字节）。
 ///
@@ -27,7 +27,7 @@ const BUFFER_MAX: usize = 1 << 20;
 ///
 /// 判断规则与打开文件时相同，因此搜出的行号和列与打开后一致：开头 [`BINARY_SNIFF`] 字节含 NUL
 /// 的文件是二进制；不是 UTF-8 时整个读入内存并识别编码；大文件（按需从磁盘读取）只按 `\n` 分行，非
-/// UTF-8 的字节替换为 U+FFFD。`buffer` 是读文件的缓冲，同一线程搜索多个文件时复用。
+/// UTF-8 的大文件可按 GB18030 无损解码时搜索解码后的文字。`buffer` 是同一线程复用的读取缓冲。
 pub fn search_file(
     matcher: &Matcher,
     buffer: &mut Vec<u8>,
@@ -110,6 +110,7 @@ pub fn search_file(
         limit,
         matches: Vec::new(),
         lossy: false,
+        saw_non_ascii: false,
         index: 0,
     };
     let streamed = if utf16_text(buffer) {
@@ -119,6 +120,28 @@ pub fn search_file(
     };
     drop(file);
     let result = match streamed {
+        // 即使已找到足够多的匹配，也可能只看到了碰巧是合法 UTF-8 的几个 GB18030 字节。
+        Some(()) if large && search.saw_non_ascii && !cancel.load(Relaxed) => {
+            let check = || {
+                if cancel.load(Relaxed) {
+                    Err(std::io::Error::other("search cancelled"))
+                } else {
+                    Ok(())
+                }
+            };
+            if let Some((mut copy, _)) =
+                gb18030_copy(&opened.into_handle(), size, false, check).ok()?
+            {
+                let mut left = copy.metadata().ok()?.len();
+                buffer.clear();
+                read_chunk(&mut copy, buffer, &mut left, CHUNK.max(BINARY_SNIFF)).ok()?;
+                search.matches.clear();
+                search.lossy = false;
+                search.index = 0;
+                search.run(buffer, &mut copy, left, true, cancel)?;
+            }
+            Some((search.matches, search.lossy))
+        }
         Some(()) => Some((search.matches, search.lossy)),
         // 不是 UTF-8：整个读入内存并识别编码，从头重新搜索（文件不超过 `LARGE_FILE`）。
         None if !large => {
@@ -151,6 +174,8 @@ struct Stream<'a> {
     matches: Vec<LineMatch>,
     /// 是否有非 UTF-8 的字节被替换为 U+FFFD（只有大文件会这样）。
     lossy: bool,
+    /// 纯 ASCII 的搜索范围在两种编码下相同，不必为了猜测编码再读文件。
+    saw_non_ascii: bool,
     /// 下一行的行号（从 0 起）。
     index: usize,
 }
@@ -180,6 +205,9 @@ impl Stream<'_> {
         let mut scanned = start;
 
         loop {
+            if large && !self.saw_non_ascii {
+                self.saw_non_ascii = !buffer[scanned..].is_ascii();
+            }
             let eof = left == 0;
             let data = &buffer[start..];
 

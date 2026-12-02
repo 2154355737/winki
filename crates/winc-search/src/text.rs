@@ -10,6 +10,9 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
+mod large;
+pub use large::gb18030_copy;
+
 /// 文件的编码。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
@@ -280,8 +283,19 @@ fn decode_in<'a>(bytes: &'a [u8], region: Option<&str>) -> Decoded<'a> {
         return lossy(bytes);
     }
 
-    let mut detector = chardetng::EncodingDetector::new();
     let (sample, last) = detection_sample(bytes);
+    let encoding = guess_legacy(sample, last, region);
+    match encoding.decode_without_bom_handling_and_without_replacement(bytes) {
+        Some(text) if encoding != encoding_rs::UTF_8 => Decoded {
+            text: Cow::Owned(text.into_owned()),
+            encoding: Encoding::Legacy(encoding),
+        },
+        _ => lossy(bytes),
+    }
+}
+
+fn guess_legacy(sample: &[u8], last: bool, region: Option<&str>) -> &'static encoding_rs::Encoding {
+    let mut detector = chardetng::EncodingDetector::new();
     // 样本截在文件中间时，末尾可能是不完整的多字节字符：只在样本到达文件末尾时告知输入已
     // 结束，否则正确的编码会因末尾的半个字符被排除。
     detector.feed(sample, last);
@@ -289,17 +303,10 @@ fn decode_in<'a>(bytes: &'a [u8], region: Option<&str>) -> Decoded<'a> {
     // `encoding_rs` 的 GBK 解码器与 GB18030 相同（识别四字节扩展），编码器却只能写出 GBK 的
     // 两字节形式：猜成 GBK 的文件含四字节字符（emoji、生僻字）时保存会被拒绝，记成 GB18030
     // 才能写回。
-    let encoding = if guess == encoding_rs::GBK {
+    if guess == encoding_rs::GBK {
         encoding_rs::GB18030
     } else {
         guess
-    };
-    match encoding.decode_without_bom_handling_and_without_replacement(bytes) {
-        Some(text) if encoding != encoding_rs::UTF_8 => Decoded {
-            text: Cow::Owned(text.into_owned()),
-            encoding: Encoding::Legacy(encoding),
-        },
-        _ => lossy(bytes),
     }
 }
 

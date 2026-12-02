@@ -46,9 +46,8 @@ pub fn indent_menu(size_title: &str, editable: bool) -> Vec<MenuEntry> {
 /// 返回状态栏编码菜单的菜单项：两个子菜单「通过编码重新打开」「通过编码保存」，内容是各种编码；
 /// 「Unicode 转义」只在 `properties` 为真（`.properties` 文件）时列出。
 ///
-/// `reopen` 返回能否按某种编码重新打开（未命名的文档都不能，大文件只能用 UTF-8），`hex` 表示能否
-/// 改按十六进制查看（有对应的文件就能）；`save` 返回能否改用某种编码保存（只读的文档都不能，大
-/// 文件只能用 UTF-8）。
+/// `reopen` 返回能否按某种编码重新打开，`hex` 表示能否改按十六进制查看，`save` 返回能否改用
+/// 某种编码保存。
 pub fn encoding_menu(
     properties: bool,
     reopen: impl Fn(Encoding) -> bool,

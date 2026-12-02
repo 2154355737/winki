@@ -175,9 +175,9 @@ fn a_dirty_document_is_not_switched_to_hex_silently() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 超过 16 MB 的文件按十六进制查看时，编码菜单里只有 UTF-8 能切回文本。
+/// 超过 16 MiB 的文件按十六进制查看时，可以用 UTF-8 或 GB18030 切回文本。
 #[test]
-fn a_large_hex_file_returns_to_text_only_as_utf8() {
+fn a_large_hex_file_returns_to_text_as_utf8_or_gb18030() {
     let dir = sample_folder("hex-large");
     let path = dir.join("big.bin");
     std::fs::write(&path, vec![0u8; winc_editor::LARGE_FILE as usize + 1]).unwrap();
@@ -186,12 +186,13 @@ fn a_large_hex_file_returns_to_text_only_as_utf8() {
     app.editor.load_active();
     paint(&mut app);
     app.open_status_menu(crate::app::status::status_bar::StatusItem::Encoding);
-    let utf8 = (CHOICES.iter())
-        .position(|(e, _)| *e == Encoding::Utf8)
-        .unwrap();
     for (command, enabled) in menu_commands(&app) {
         if let MenuCommand::ReopenEncoding(i) = command {
-            assert_eq!(enabled, i == utf8, "{i}");
+            assert_eq!(
+                enabled,
+                matches!(CHOICES[i].0.key(), Some("UTF-8" | "gb18030")),
+                "{i}"
+            );
         }
     }
     let _ = std::fs::remove_dir_all(&dir);

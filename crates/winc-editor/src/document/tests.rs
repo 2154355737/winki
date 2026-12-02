@@ -699,6 +699,76 @@ fn large_files_edit_save_and_undo() {
 }
 
 #[test]
+fn large_gb18030_opens_edits_and_saves_in_its_original_encoding() {
+    let dir = scratch("large-gb18030");
+    let path = dir.join("alltable.tab");
+    let header = "<!Entity=sldscal type=模型表文件>\r\n";
+    let row = "标识\t中文名称\t最高电压类型\t区域编号\t😀\r\n";
+    let gb = Encoding::Legacy(encoding_rs::GB18030);
+    let mut bytes = gb.encode(header).unwrap();
+    let encoded_row = gb.encode(row).unwrap();
+    let rows = (LARGE_FILE as usize - bytes.len()) / encoded_row.len();
+    bytes.extend(encoded_row.repeat(rows));
+    let last_row = bytes.len() - encoded_row.len();
+    bytes.resize(LARGE_FILE as usize, b' ');
+    fs::write(&path, &bytes).unwrap();
+    let small = Document::open(DocumentId(1), path.clone()).unwrap();
+    assert!(!small.is_large());
+    assert_eq!(small.encoding, gb);
+    assert_eq!(small.text().line_content(rows).slice(), row.trim_end());
+    drop(small);
+    bytes.push(b'!');
+    fs::write(&path, &bytes).unwrap();
+
+    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
+    assert!(doc.is_large());
+    assert_eq!(doc.encoding, gb);
+    assert_eq!(doc.text().line_content(0).slice(), header.trim_end());
+    assert_eq!(doc.text().line_content(rows).slice(), row.trim_end());
+    doc.selection = Selection::point(doc.text().line_start(rows));
+    doc.execute(Command::Insert("改😀".into()), 10, 4);
+    let job = doc.begin_save().unwrap().unwrap();
+    doc.finish_save(job.run()).unwrap();
+    bytes.splice(last_row..last_row, gb.encode("改😀").unwrap());
+    assert!(fs::read(&path).unwrap() == bytes);
+    assert_eq!(
+        doc.text().line_content(rows).slice(),
+        format!("改😀{}", row.trim_end()).as_str()
+    );
+    // 手动重开时，选 UTF-8 会显示坏字节；改回 GB18030 后恢复中文。
+    doc.reopen_with_encoding(Encoding::Utf8).unwrap();
+    assert_eq!(doc.encoding, Encoding::Lossy);
+    doc.reopen_with_encoding(gb).unwrap();
+    assert_eq!(
+        doc.text().line_content(rows).slice(),
+        format!("改😀{}", row.trim_end()).as_str()
+    );
+
+    // 末尾只写了四字节字符的一半。自动识别与手选编码都不能把损坏的文件作为可写文本。
+    bytes.extend_from_slice(&[0x94, 0x39]);
+    fs::write(&path, &bytes).unwrap();
+    let mut damaged = Document::open(DocumentId(2), path.clone()).unwrap();
+    assert_eq!(damaged.encoding, Encoding::Lossy);
+    damaged.reopen_with_encoding(gb).unwrap();
+    assert!(damaged.readonly && damaged.save().is_err());
+    assert_eq!(damaged.text().line_content(0).slice(), header.trim_end());
+    assert!(
+        damaged
+            .text()
+            .line_content(rows + 1)
+            .slice()
+            .to_string()
+            .ends_with("!�")
+    );
+    assert!(fs::read(&path).unwrap() == bytes);
+    // 转码副本仍然完整，但用户改写了原文件，不能把编辑器的旧内容覆盖回去。
+    fs::write(&path, b"external").unwrap();
+    assert!(doc.save().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"external");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn large_file_refuses_to_save_after_external_change() {
     let dir = scratch("large-ext");
     let path = dir.join("big.log");
@@ -713,7 +783,7 @@ fn large_file_refuses_to_save_after_external_change() {
 }
 
 #[test]
-fn large_files_still_save_after_the_original_grows_but_only_as_utf8() {
+fn large_files_still_save_after_the_original_grows() {
     use std::io::Write as _;
 
     let dir = scratch("large-grow");
@@ -731,8 +801,9 @@ fn large_files_still_save_after_the_original_grows_but_only_as_utf8() {
     let saved = fs::read(&copy).unwrap();
     assert_eq!(saved, format!("a{content}").as_bytes());
 
-    // 片段原样写出原文件的字节：只能用 UTF-8 保存，带或不带 BOM。
+    // 可用 UTF-8（带或不带 BOM）以及 GB18030 分块保存。
     assert!(!doc.can_save_with(Encoding::Utf16Le));
+    assert!(doc.can_save_with(Encoding::Legacy(encoding_rs::GB18030)));
     assert!(!doc.set_save_encoding(Encoding::Legacy(encoding_rs::GBK)));
     assert!(doc.set_save_encoding(Encoding::Utf8Bom));
     assert_eq!(doc.encoding, Encoding::Utf8Bom);
@@ -974,7 +1045,7 @@ fn binary_files_reopen_with_a_chosen_encoding_and_keep_it() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 回归：文件在打开后增长到超过 `LARGE_FILE` 时，「按编码重新打开」仍把整个文件读入内存再解码。
+/// 文件变大后，无法按块读取的编码也不能退回到把整个文件读入内存。
 #[test]
 fn reopening_with_an_encoding_refuses_files_grown_past_the_large_limit() {
     let dir = scratch("reopen-large");
@@ -985,7 +1056,7 @@ fn reopening_with_an_encoding_refuses_files_grown_past_the_large_limit() {
     let error = doc
         .reopen_with_encoding(Encoding::Legacy(encoding_rs::GBK))
         .unwrap_err();
-    assert_eq!(error, t!("editor-large-utf8-only"));
+    assert_eq!(error, t!("editor-large-encodings"));
     assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "short\n");
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -5,6 +5,11 @@ pub use winc_search::text::*;
 
 use winc_i18n::t;
 
+/// 大文件的「通过编码重新打开」支持的编码。
+pub fn large_reopen_encoding(encoding: Encoding) -> bool {
+    encoding == Encoding::Utf8 || encoding == Encoding::Legacy(encoding_rs::GB18030)
+}
+
 /// 编码菜单中列出的编码及其完整名称，仅包含常用项。
 ///
 /// `encoding_rs` 支持的编码中，部分 DOS 代码页等不常用项不列入。

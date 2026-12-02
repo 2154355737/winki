@@ -283,7 +283,7 @@ impl Document {
                 }
 
                 // 片段引用原文件的字节范围，原地写入会在读取这些片段之前截断原文件。
-                write_atomic(target, bom, false, |out| large.write_to(out))?
+                write_atomic(target, bom, false, |out| large.write_as(out, self.encoding))?
                 // 继续引用被替换掉的原文件（打开着的句柄仍指向原来的内容），与新文件内容相同：
                 // 重新打开要按文件大小重建行索引，同步保存在界面线程上执行（另存为、关闭前保存），
                 // 不在这里做。原文件占的磁盘空间在文档关闭或重新载入时释放。
@@ -632,7 +632,7 @@ impl Document {
     ///
     /// # Errors
     ///
-    /// 文档没有路径、是大文件或二进制文件，或读取失败时返回原因（显示给用户的文字）。
+    /// 文档没有路径、大文件不支持所选编码，或读取失败时返回原因（显示给用户的文字）。
     pub fn reopen_with_encoding(&mut self, encoding: Encoding) -> Result<(), String> {
         let read = self.begin_reopen_with_encoding(encoding)?.read();
         self.finish_reopen_with_encoding(read).map(|_| ())
@@ -642,13 +642,13 @@ impl Document {
     ///
     /// # Errors
     ///
-    /// 文档没有路径或是大文件时返回原因（显示给用户的文字）。二进制文件也可以按选的编码读。
+    /// 文档没有路径或大文件不支持所选编码时返回原因（显示给用户的文字）。
     pub fn begin_reopen_with_encoding(&self, encoding: Encoding) -> Result<EncodingReread, String> {
         let Some(path) = &self.path else {
             return Err(t!("editor-file-no-path").to_owned());
         };
-        if self.is_large() {
-            return Err(t!("editor-large-utf8-only").to_owned());
+        if self.is_large() && !charset::large_reopen_encoding(encoding) {
+            return Err(t!("editor-large-encodings").to_owned());
         }
         Ok(EncodingReread {
             path: path.clone(),
@@ -701,11 +701,13 @@ impl Document {
 
     /// 能否改用 `encoding` 保存。
     ///
-    /// 文档只读或该编码不支持写入时不能。大文件按片段原样写出原文件的字节，
-    /// 只能用 UTF-8（带或不带 BOM）。
+    /// 大文件可以按 UTF-8（带或不带 BOM）或 GB18030 分块写出。
     pub fn can_save_with(&self, encoding: Encoding) -> bool {
-        let utf8 = matches!(encoding, Encoding::Utf8 | Encoding::Utf8Bom);
-        !self.readonly && encoding.writable() && (utf8 || !self.is_large())
+        !self.readonly
+            && encoding.writable()
+            && (!self.is_large()
+                || encoding == Encoding::Utf8Bom
+                || charset::large_reopen_encoding(encoding))
     }
 
     /// 文件在磁盘上被重命名或移动（例如在文件树中重命名）后更新路径。
@@ -969,22 +971,28 @@ impl Document {
 
 /// 读入文件并按 `encoding` 解码（「通过编码重新打开」）。
 ///
-/// 无法解码的字节替换为 U+FFFD，编码记为 `Lossy`；文件超过 `LARGE_FILE` 时返回错误。修改时间
+/// 无法解码的字节替换为 U+FFFD，编码记为 `Lossy`；大文件使用支持按块读取的编码。修改时间
 /// 和大小取自同一个已打开的文件、在读取内容之前获取：读取期间文件被其他程序修改时，记录的
 /// 修改时间早于实际内容，之后的磁盘同步仍能发现这次修改。
 fn load_as(path: &Path, encoding: Encoding) -> Result<Loaded, OpenError> {
     let mut opened = winc_backend::fs::open(path, 0)?;
     let mtime = opened.metadata.modified;
-    // 文档打开时不超过 `LARGE_FILE`，之后文件可能变大：超过时按大文件的规则只支持 UTF-8，
-    // 不把整个文件读进内存再解码。读的过程中还在变大的，读到上限为止再判断。
+    if opened.metadata.len > OPEN_LIMIT {
+        return Err(OpenError::TooLarge(opened.metadata.len));
+    }
+    if opened.metadata.len > LARGE_FILE {
+        if !charset::large_reopen_encoding(encoding) && encoding != Encoding::Utf8Bom {
+            return Err(io::Error::other(t!("editor-large-encodings")).into());
+        }
+        return load_large(path, opened, Some(encoding), None);
+    }
+    // 读取期间文件可能继续增长，不按小文件的方式无限读入。
     let mut bytes = Vec::new();
     (opened.reader()?)
         .take(LARGE_FILE + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LARGE_FILE {
-        return Err(OpenError::Io(io::Error::other(t!(
-            "editor-large-utf8-only"
-        ))));
+        return Err(io::Error::other(t!("editor-original-changed")).into());
     }
     // 按 Unicode 转义读：先按文件的编码解码，再把转义换成字符并记录各行原来的写法。依据
     // `java.util.PropertyResourceBundle`，不是合法的 UTF-8 时按 ISO-8859-1 读。
@@ -1254,7 +1262,7 @@ fn load_with(
     }
     let head = std::mem::take(&mut opened.head);
 
-    // 大文件只支持按需读取 UTF-8；UTF-16 的大文件无法读取，按二进制文件处理。
+    // UTF-16 的大文件仍按二进制文件处理。
     let large = size > LARGE_FILE;
     let binary = looks_binary(&head) || (large && utf16_text(&head));
 
@@ -1263,29 +1271,12 @@ fn load_with(
     }
 
     if large {
-        let large = match winc_backend::is_remote(path) {
-            true => open_remote_large(opened, progress)?,
-            false => LargeText::open_counting(opened.into_handle(), progress)?,
-        };
-        let encoding = match (large.is_utf8(), large.has_bom()) {
-            _ if binary => Encoding::Binary,
-            (false, _) => Encoding::Lossy,
-            (true, true) => Encoding::Utf8Bom,
-            (true, false) => Encoding::Utf8,
-        };
-        let line_ending = if large.is_crlf() {
-            LineEnding::CrLf
+        let chosen = if binary {
+            Some(Encoding::Binary)
         } else {
-            LineEnding::Lf
+            allow_binary.then_some(Encoding::Utf8)
         };
-        return Ok(Loaded {
-            text: Content::Large(Box::new(large)),
-            encoding,
-            line_ending,
-            mtime,
-            len: size,
-            origin: None,
-        });
+        return load_large(path, opened, chosen, progress);
     }
 
     // 合法的 UTF-8 边读边建 rope，内存中不会同时存在整个文件的另一份副本；BOM 的处理与
@@ -1350,6 +1341,52 @@ fn load_with(
     })
 }
 
+/// 建立大文件的行索引；非 UTF-8 文本在自动识别或按 GB18030 重新打开时分块解码。
+fn load_large(
+    path: &Path,
+    opened: winc_backend::fs::Opened,
+    chosen: Option<Encoding>,
+    progress: Option<&ReadProgress>,
+) -> Result<Loaded, OpenError> {
+    let (len, mtime) = (opened.metadata.len, opened.metadata.modified);
+    let (large, encoding) = read_large(path, opened, chosen, progress)?;
+    Ok(Loaded {
+        line_ending: if large.is_crlf() {
+            LineEnding::CrLf
+        } else {
+            LineEnding::Lf
+        },
+        text: Content::Large(Box::new(large)),
+        encoding,
+        mtime,
+        len,
+        origin: None,
+    })
+}
+
+fn read_large(
+    path: &Path,
+    opened: winc_backend::fs::Opened,
+    chosen: Option<Encoding>,
+    progress: Option<&ReadProgress>,
+) -> io::Result<(LargeText, Encoding)> {
+    let raw = if winc_backend::is_remote(path) {
+        open_remote_large(opened, progress)?
+    } else {
+        LargeText::open_counting(opened.into_handle(), progress)?
+    };
+    Ok(match chosen {
+        Some(Encoding::Binary) => (raw, Encoding::Binary),
+        Some(Encoding::Legacy(codec)) if codec == encoding_rs::GB18030 => {
+            raw.decode_gb18030(true, progress)?
+        }
+        None if !raw.is_utf8() && !raw.has_bom() => raw.decode_gb18030(false, progress)?,
+        _ if !raw.is_utf8() => (raw, Encoding::Lossy),
+        _ if raw.has_bom() || chosen == Some(Encoding::Utf8Bom) => (raw, Encoding::Utf8Bom),
+        _ => (raw, Encoding::Utf8),
+    })
+}
+
 /// 把 `write` 写出的内容原子地保存到 `path`，返回写入后的文件信息，见 [`winc_backend::fs::save`]。
 ///
 /// `bom` 为 `true` 时先写入 UTF-8 BOM；`in_memory` 为 `true` 时写出的内容全部在内存中，改名替换
@@ -1403,14 +1440,15 @@ fn write_rope(
                 .try_for_each(|chunk| out.write_all(chunk.as_bytes()))
         });
     }
-    let bytes = charset::encode_with(&rope.to_string(), encoding, origin).map_err(|c| {
-        let (char, encoding) = (c.to_string(), charset::label(encoding));
-        let message = t!(
-            "editor-encoding-unencodable",
-            char = char,
-            encoding = encoding
-        );
-        io::Error::other(message)
-    })?;
+    let bytes = charset::encode_with(&rope.to_string(), encoding, origin)
+        .map_err(|c| unencodable(c, encoding))?;
     write_atomic(target, false, true, |out| out.write_all(&bytes))
+}
+
+pub(super) fn unencodable(c: char, encoding: Encoding) -> io::Error {
+    io::Error::other(t!(
+        "editor-encoding-unencodable",
+        char = c.to_string(),
+        encoding = charset::label(encoding)
+    ))
 }

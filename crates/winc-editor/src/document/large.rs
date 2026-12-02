@@ -19,7 +19,7 @@ use winc_backend::fs::{Handle, Stamp};
 use winc_core::text::{EditBuffer, Line, Lines};
 use winc_i18n::t;
 
-use crate::document::encoding::UTF8_BOM;
+use crate::document::encoding::{self, Encoding, UTF8_BOM};
 use crate::document::progress::ReadProgress;
 pub(crate) use winc_search::{LINE_CAP, complete_prefix, visible_len};
 
@@ -85,12 +85,22 @@ struct Loc {
     offset: u64,
 }
 
+/// 本机 GB18030 原文件的版本。UTF-8 副本用于读文本，保存前仍核对原文件。
+struct EncodedOriginal {
+    file: Handle,
+    size: u64,
+    mtime: Option<Stamp>,
+    tail: Vec<u8>,
+}
+
 /// 大文件的文本：原文留在磁盘上按需读取，内存里只保存新增的文字和片段表。
 ///
 /// 位置使用 `char` 偏移，遵循 [`Lines`] 的约定；读取时按片段换算成文件偏移，因此改动少的
 /// 文件不必整篇读入内存。
 pub struct LargeText {
     original: Original,
+    /// 转码副本所对应的本机原文件。保存前核对原文件的版本；副本自身不会被外部修改。
+    decoded_from: Option<Arc<EncodedOriginal>>,
     /// 新增缓冲：插入的文字都追加在这里，只增不减。
     added: String,
     pieces: Vec<Piece>,
@@ -168,6 +178,7 @@ impl LargeText {
 
         let mut text = LargeText {
             original,
+            decoded_from: None,
             added: String::new(),
             pieces,
             chars_before: Vec::new(),
@@ -182,6 +193,43 @@ impl LargeText {
     /// 是否原文件的全部内容都是合法的 UTF-8。
     pub fn is_utf8(&self) -> bool {
         self.original.utf8
+    }
+
+    /// 原文件按 GB18030 解码后，在关闭即删除的 UTF-8 副本上按需读取。自动识别失败时保留原文。
+    pub(super) fn decode_gb18030(
+        self,
+        forced: bool,
+        progress: Option<&ReadProgress>,
+    ) -> io::Result<(Self, Encoding)> {
+        let source = &self.original;
+        let copy = encoding::gb18030_copy(&source.file, source.size, forced, || {
+            if progress.is_some_and(ReadProgress::is_cancelled) {
+                Err(crate::document::progress::cancelled())
+            } else {
+                Ok(())
+            }
+        })?;
+        let Some((copy, damaged)) = copy else {
+            return Ok((self, Encoding::Lossy));
+        };
+        let mut decoded = Self::open_with(copy.into(), self.line_cap, progress)?;
+        // 远端文档的外部修改由文档的磁盘同步发现；界面线程只访问本机文件。
+        if source.mirror.is_none() {
+            decoded.decoded_from = Some(Arc::new(EncodedOriginal {
+                file: self.original.file,
+                size: self.original.size,
+                mtime: self.original.mtime,
+                tail: self.original.tail,
+            }));
+        }
+        Ok((
+            decoded,
+            if damaged {
+                Encoding::Lossy
+            } else {
+                Encoding::Legacy(encoding_rs::GB18030)
+            },
+        ))
     }
 
     /// 是否原文件开头有 UTF-8 BOM。
@@ -211,14 +259,21 @@ impl LargeText {
         if self.original.mirror.is_some() {
             return false;
         }
-        let Ok(metadata) = self.original.file.metadata() else {
+        let (file, size, mtime) = match self.decoded_from.as_deref() {
+            Some(raw) => (&raw.file, raw.size, raw.mtime),
+            None => (&self.original.file, self.original.size, self.original.mtime),
+        };
+        let Ok(metadata) = file.metadata() else {
             return true;
         };
-        let size = metadata.len;
-        if size == self.original.size && metadata.modified == self.original.mtime {
+        if metadata.len == size && metadata.modified == mtime {
             return false;
         }
-        size <= self.original.size || !self.original.tail_intact()
+        metadata.len <= size
+            || match self.decoded_from.as_deref() {
+                Some(raw) => !tail_intact(&raw.file, 0, raw.size, &raw.tail),
+                None => !self.original.tail_intact(),
+            }
     }
 
     /// 原文件只在末尾增长（如日志持续写入）时，只扫描新增的部分并接到索引之后。
@@ -352,6 +407,7 @@ impl LargeText {
     pub fn try_clone(&self) -> io::Result<Self> {
         Ok(Self {
             original: self.original.try_clone()?,
+            decoded_from: self.decoded_from.clone(),
             added: self.added.clone(),
             pieces: self.pieces.clone(),
             chars_before: self.chars_before.clone(),
@@ -370,15 +426,40 @@ impl LargeText {
     /// 调用方不能用它替换原文件。写完时原文件已被其他程序修改（`LargeText::original_changed`）
     /// 同样返回错误：写出的内容可能混有修改前后的字节，替换原文件还会丢失该程序的修改。
     pub fn write_to(&self, out: &mut (impl Write + ?Sized)) -> io::Result<()> {
+        self.write_as(out, Encoding::Utf8)
+    }
+
+    pub(super) fn write_as(
+        &self,
+        out: &mut (impl Write + ?Sized),
+        encoding: Encoding,
+    ) -> io::Result<()> {
         let mut result = Ok(());
         let mut written = 0u64;
 
+        let mut write = |chunk: &[u8]| -> io::Result<()> {
+            if encoding == Encoding::Legacy(encoding_rs::GB18030) {
+                let mut text = std::str::from_utf8(chunk).map_err(io::Error::other)?;
+                while !text.is_empty() {
+                    let end = complete_prefix(&text.as_bytes()[..CHUNK.min(text.len())]);
+                    let (part, rest) = text.split_at(end);
+                    let bytes = encoding
+                        .encode(part)
+                        .map_err(|c| super::disk::unencodable(c, encoding))?;
+                    out.write_all(&bytes)?;
+                    text = rest;
+                }
+                Ok(())
+            } else {
+                out.write_all(chunk)
+            }
+        };
         self.stream(
             Loc {
                 piece: 0,
                 offset: 0,
             },
-            |chunk| match out.write_all(chunk) {
+            |chunk| match write(chunk) {
                 Ok(()) => {
                     written += chunk.len() as u64;
                     ControlFlow::Continue(())
