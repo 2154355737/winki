@@ -246,6 +246,15 @@ impl App {
                     self.settings_add_language(task, language);
                 }
             }
+            MenuTarget::ImportTheme => match command {
+                MenuCommand::ImportThemeFile => self.pick(Pick::ImportTheme),
+                MenuCommand::ImportTheme(i) => {
+                    if let Some(source) = self.settings.theme_sources.get(i).cloned() {
+                        self.preview_theme_import(&source.path, Some(&source));
+                    }
+                }
+                _ => {}
+            },
             MenuTarget::SkipOnSave => {
                 if let MenuCommand::SkipOnSave(i) = command
                     && let Some(&language) = winc_syntax::languages().get(i)

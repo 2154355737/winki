@@ -3351,6 +3351,7 @@ dependencies = [
  "roxmltree",
  "security-framework",
  "sha2",
+ "tempfile",
  "unicode-segmentation",
  "wayland-backend",
  "wayland-client",

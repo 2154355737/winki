@@ -385,6 +385,22 @@ impl App {
                 };
                 language_menu(task, listed)
             }
+            MenuTarget::ImportTheme => {
+                let mut entries = vec![MenuEntry::Item(MenuCommand::ImportThemeFile, true)];
+                let mut offset = 0;
+                for group in self
+                    .settings
+                    .theme_sources
+                    .chunk_by(|a, b| a.extension == b.extension)
+                {
+                    let items = (offset..offset + group.len())
+                        .map(|i| MenuEntry::Item(MenuCommand::ImportTheme(i), true))
+                        .collect();
+                    entries.push(MenuEntry::Submenu(group[0].extension.clone(), items));
+                    offset += group.len();
+                }
+                entries
+            }
             MenuTarget::SkipOnSave => skip_menu(&self.settings.listed.format),
             MenuTarget::Locale => locale_menu(),
             MenuTarget::NamedTheme(dark) => (0..self.themes.list(*dark).len())
