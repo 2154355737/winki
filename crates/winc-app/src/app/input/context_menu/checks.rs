@@ -97,9 +97,6 @@ impl App {
         }
         // 日志的作者筛选：现在用着的那一项。
         let query = self.log_view().map(|v| &v.query);
-        if let MenuCommand::FormBase(i) = command {
-            return Some(self.form_base_chosen(i));
-        }
         if let MenuCommand::FormRemote(i) = command {
             return Some(self.form_remote_chosen(i));
         }

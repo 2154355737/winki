@@ -434,8 +434,6 @@ pub enum MenuCommand {
     GitAbort,
     /// 跳过变基、拣选、还原正在处理的提交，继续处理其后的提交。
     GitSkip,
-    /// 菜单里分支一组的小标题（不能点）：`false` 本地分支，`true` 远程分支。
-    GitHeading(bool),
     /// 对分支列表里第几个分支做的事。
     GitBranch(crate::app::git::branch::BranchOp, usize),
     /// 提交视图里的文件：打开它和 `HEAD` 的差异。
@@ -464,8 +462,6 @@ pub enum MenuCommand {
     FileHistory,
     /// 状态栏的位置菜单：切换到第几个位置。
     StatusPlace(usize),
-    /// 新建工作树的起点：0 是当前分支，`i + 1` 是分支列表里第 `i` 个分支。
-    FormBase(usize),
     /// 推送对话框的远程：远程列表里第几个。
     FormRemote(usize),
     /// 日志的作者筛选：0 是全部作者，`i + 1` 是作者菜单里第 `i` 个作者。
@@ -912,11 +908,8 @@ impl MenuCommand {
             MenuCommand::LogAuthorMe => t!("menu-log-author-me"),
             MenuCommand::LogColumn(column) => column.label(),
             MenuCommand::LogSince(_) | MenuCommand::LogPath(_) => "",
-            MenuCommand::FormBase(0) => t!("menu-git-current-branch"),
-            MenuCommand::LogAuthor(_) | MenuCommand::FormBase(_) | MenuCommand::FormRemote(_) => "",
+            MenuCommand::LogAuthor(_) | MenuCommand::FormRemote(_) => "",
             MenuCommand::GitAbort => t!("git-operation-abort"),
-            MenuCommand::GitHeading(false) => t!("menu-git-local-branches"),
-            MenuCommand::GitHeading(true) => t!("menu-git-remote-branches"),
             MenuCommand::GitBranch(op, _) => op.label(),
             MenuCommand::Language(i) | MenuCommand::SkipOnSave(i) => {
                 winc_syntax::languages().get(i).map_or("", |l| l.name)
@@ -1320,8 +1313,6 @@ pub enum MenuTarget {
     CommitFile(PathBuf),
     /// 提交视图中一个仓库的标题行（含「没有更改的仓库」下的各行）：该仓库的根目录。
     Repository(PathBuf),
-    /// 新建工作树对话框的「基于」。
-    FormBase,
     /// 推送对话框的远程。
     FormRemote,
     /// 交互式变基列表第几行的处理方式。

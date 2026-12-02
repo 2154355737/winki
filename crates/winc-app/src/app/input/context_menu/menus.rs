@@ -462,26 +462,6 @@ pub fn log_file_menu(exists: bool, in_workspace: bool) -> Vec<MenuEntry> {
     ]
 }
 
-/// 新建工作树对话框「基于」的菜单项：当前分支，然后是其余的本地分支、远程分支两组。
-pub fn form_base_menu(branches: &[winc_editor::git::Branch]) -> Vec<MenuEntry> {
-    use MenuCommand::*;
-    use MenuEntry::{Item, Separator};
-
-    let mut menu = vec![Item(FormBase(0), true)];
-    for remote in [false, true] {
-        let group: Vec<usize> = (0..branches.len())
-            .filter(|&i| branches[i].remote == remote && !branches[i].current)
-            .collect();
-        if group.is_empty() {
-            continue;
-        }
-        menu.push(Separator);
-        menu.push(Item(GitHeading(remote), false));
-        menu.extend(group.into_iter().map(|i| Item(FormBase(i + 1), true)));
-    }
-    menu
-}
-
 /// 返回「加入 .gitignore」「加入 .git/info/exclude」两个子菜单，各列出范围 `kinds`；`kinds`
 /// 为空（不是未跟踪的文件或目录）时返回空。
 pub fn ignore_menus(kinds: &[crate::app::git::commit::IgnoreKind]) -> Vec<MenuEntry> {

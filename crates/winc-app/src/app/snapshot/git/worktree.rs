@@ -363,7 +363,8 @@ fn a_worktree_row_tells_unmerged_commits_and_merges_them() {
 /// 键盘：`Esc` 关闭，回车创建；点击卡片外面也会关闭。
 #[test]
 fn the_new_worktree_dialog_builds_what_it_shows() {
-    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+    use crate::app::git::branch::picker::BranchRow;
+    use crate::layout::DialogPart;
 
     let Some((mut app, root)) = git_app("git-worktree-dialog", false) else {
         return;
@@ -400,25 +401,70 @@ fn the_new_worktree_dialog_builds_what_it_shows() {
     app.click_form_dialog(card.x - 10.0, card.y - 10.0);
     assert!(app.overlays.form_dialog.is_none());
 
-    // 「基于」菜单：当前分支打勾，其余分支都在；选了「base」。
     fill_dialog(&mut app, "from-base");
-    app.open_context_menu(MenuTarget::FormBase, (0.0, 0.0));
-    let base = app
-        .git
-        .branches
-        .iter()
-        .position(|b| b.name == "base")
-        .unwrap();
-    let commands = menu_commands(&app);
-    assert!(commands.contains(&(MenuCommand::FormBase(0), true)));
-    assert!(commands.contains(&(MenuCommand::FormBase(base + 1), true)));
-    assert!(app.menu_checked(MenuCommand::FormBase(0)));
-    assert_eq!(
-        app.menu_label(MenuCommand::FormBase(0)).title,
-        "main（当前分支）"
+    app.overlays.form_dialog.as_mut().unwrap().focus = DialogPart::Base;
+    assert!(app.dialog_key(&Key::Named(NamedKey::Enter), "", false));
+    assert!(app.picker_chooses_form_base());
+    assert_eq!(app.focus, Focus::Picker);
+    assert!(!app.picker_has_actions() && !app.picker_has_branch_menus());
+    let dialog = app.overlays.form_dialog.as_ref().unwrap();
+    let (caret, new_window) = (dialog.name.caret(), dialog.new_window);
+    let base_at = |app: &App| {
+        let rect = app.dialog_layout().base;
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    };
+    let pick = |app: &App| {
+        app.overlays.picker.branch_rows.as_ref().unwrap()[app.overlays.picker.selected].clone()
+    };
+    assert!(
+        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].current)
     );
-    app.run_menu_command(MenuCommand::FormBase(base + 1));
-    assert!(app.menu_checked(MenuCommand::FormBase(base + 1)));
+    let rows = app.overlays.picker.branch_rows.as_deref().unwrap();
+    assert_eq!(
+        app.applied_form_base_row(rows),
+        Some(app.overlays.picker.selected)
+    );
+    let layout = app.dialog_layout();
+    let outside = [layout.cancel, layout.close]
+        .into_iter()
+        .map(|rect| (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0))
+        .find(|&(x, y)| !app.layout.picker.contains(x, y))
+        .unwrap();
+    click(&mut app, outside);
+    assert_eq!(app.focus, Focus::Dialog);
+    let dialog = app.overlays.form_dialog.as_ref().unwrap();
+    assert_eq!(
+        (dialog.name.caret(), dialog.new_window),
+        (caret, new_window)
+    );
+    assert_eq!(dialog.name.text(), "from-base");
+
+    let at = base_at(&app);
+    click(&mut app, at);
+    app.on_ime(winit::event::Ime::Commit("base".into()));
+    assert_eq!(app.overlays.picker.input.text(), "base");
+    assert!(
+        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == "base")
+    );
+    git_in(&root, &["branch", "a-before-base"]);
+    app.git_refresh();
+    assert!(
+        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == "base")
+    );
+    shoot_if_asked(&mut app, "worktree-base-picker");
+    app.picker_accept();
+    assert_eq!(app.focus, Focus::Dialog);
+
+    assert!(app.dialog_key(&Key::Named(NamedKey::Space), "", false));
+    assert!(
+        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == "base")
+    );
+    let rows = app.overlays.picker.branch_rows.as_deref().unwrap();
+    assert_eq!(
+        app.applied_form_base_row(rows),
+        Some(app.overlays.picker.selected)
+    );
+    app.close_picker();
     app.worktree_folder_picked(folder.clone());
     let dialog = app.overlays.form_dialog.as_mut().unwrap();
     dialog.copy = false;
@@ -558,4 +604,44 @@ fn submodule_worktrees_are_listed_and_placed_beside_the_superproject() {
             .all(|r| !r.path.components().any(|c| c.as_os_str() == ".git"))
     );
     let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_branch_form_can_reselect_detached_head_from_a_remote_base() {
+    use crate::app::git::branch::picker::BranchRow;
+    use crate::layout::DialogPart;
+
+    let Some((mut app, root)) = git_app("git-branch-form-detached", false) else {
+        return;
+    };
+    let remote = "origin/team/release";
+    git_in(
+        &root,
+        &["update-ref", "refs/remotes/origin/team/release", "HEAD"],
+    );
+    git_in(&root, &["switch", "--detach", "-q"]);
+    app.git_refresh();
+    app.open_branch_dialog(Some(remote.into()), None);
+    app.overlays.form_dialog.as_mut().unwrap().focus = DialogPart::Base;
+    assert!(app.dialog_key(&Key::Named(NamedKey::Enter), "", false));
+    let pick = |app: &App| {
+        app.overlays.picker.branch_rows.as_ref().unwrap()[app.overlays.picker.selected].clone()
+    };
+    assert!(
+        matches!(pick(&app), BranchRow::Branch { index, .. } if app.git.branches[index].name == remote)
+    );
+    let old = app.layout.picker;
+    app.frame.renderer = Some(offscreen(&app, (520.0, 340.0), SCALE));
+    paint(&mut app);
+    let rect = app.layout.picker;
+    assert_ne!(rect, old);
+    assert!(rect.y >= app.layout.window.y && rect.bottom() <= app.layout.window.bottom());
+    assert!(rect.w <= app.dialog_layout().base.w);
+
+    let oid = app.git.status.as_ref().unwrap().oid.clone().unwrap();
+    app.on_ime(winit::event::Ime::Commit(oid));
+    assert!(matches!(pick(&app), BranchRow::CurrentHead(_)));
+    app.picker_accept();
+    assert_eq!(app.focus, Focus::Dialog);
+    assert_eq!(app.overlays.form_dialog.as_ref().unwrap().base, None);
 }

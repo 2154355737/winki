@@ -161,10 +161,11 @@ impl App {
         self.request_redraw();
     }
 
-    /// 关闭面板：释放符号列表和上一次查询的命中列表，清除输入法组字，并将焦点交还编辑区。
+    /// 关闭面板：释放查询结果，清除输入法组字，并将焦点交还表单或编辑区。
     ///
     /// 位置浮窗关闭后淡出：按关闭时的状态再绘制 100 ms（见 [`PlacesGhost`]）。
     pub(in crate::app) fn close_picker(&mut self) {
+        let form = self.picker_chooses_form_base();
         self.drop_symbols();
         self.overlays.picker.index.forget_query();
         self.overlays.picker.open = false;
@@ -202,7 +203,12 @@ impl App {
         }
 
         if self.focus == Focus::Picker {
-            self.focus = Focus::Editor;
+            self.focus = if form { Focus::Dialog } else { Focus::Editor };
+        }
+        if form {
+            self.pointer.drag = crate::app::Drag::None;
+            self.set_hover(crate::app::Hover::None);
+            self.update_cursor_icon();
         }
 
         self.relayout();
@@ -791,6 +797,8 @@ pub struct Picker {
     pub(crate) places: Option<crate::app::editor::definition::Places>,
     /// 面板列出分支（分支选择器）时的各行。
     pub(crate) branch_rows: Option<Vec<crate::app::git::branch::picker::BranchRow>>,
+    /// 表单选择器中改变过的目录展开状态，与其他分支选择器各自保存。
+    pub(in crate::app) form_branch_folders: std::collections::HashSet<(bool, String)>,
     /// 面板列出位置（位置选择器）时的各行。
     pub(crate) location_rows: Option<Vec<crate::app::git::location_picker::Place>>,
     /// 面板是否列出最近打开的目录（`⌃R`）；为真时 `Picker::hits` 是最近列表中的下标。
@@ -847,6 +855,7 @@ impl Default for Picker {
             symbols: None,
             places: None,
             branch_rows: None,
+            form_branch_folders: Default::default(),
             location_rows: None,
             folders: false,
             recent_files: false,
