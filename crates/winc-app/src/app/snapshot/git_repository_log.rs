@@ -98,5 +98,39 @@ fn repository_log_uses_the_selected_tree_root() {
         assert_eq!(log.query.branches, ["main"]);
         assert_eq!(log.commits[0].subject, "backend");
     }
+
+    // 分支尚在首次读取时，对当前仓库打开日志要等待分支，首次重绘不会提前加载全部分支。
+    let mut app = app_with(&dir, false);
+    app.settings_toggle(Setting::GitModule);
+    app.git_set_root(Some(backend.clone()));
+    app.git.branches.clear();
+    app.git.status = None;
+    app.set_git_running(true);
+    app.git_show_log_for(backend.clone());
+    paint(&mut app);
+    {
+        let log = app.log_view().unwrap();
+        assert!(app.log_loading(log));
+        assert!(!log.is_loading());
+        assert!(log.commits.is_empty());
+    }
+    app.set_git_running(false);
+    app.git_refresh();
+    app.poll_git();
+    app.poll_log();
+    {
+        let log = app.log_view().unwrap();
+        assert_eq!(log.query.branches, ["main"]);
+        assert_eq!(log.commits[0].subject, "backend");
+    }
+
+    // 仓库内指向另一已知仓库的符号链接仍识别为目标仓库根目录。
+    #[cfg(unix)]
+    {
+        let link = backend.join("linked-frontend");
+        std::os::unix::fs::symlink(&frontend, &link).unwrap();
+        assert_eq!(app.git_root_at(&link), Some(frontend));
+    }
+
     let _ = std::fs::remove_dir_all(&dir);
 }

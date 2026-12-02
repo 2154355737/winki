@@ -757,29 +757,31 @@ impl App {
         self.show_repository_log(false);
     }
 
-    /// 从文件树打开指定仓库的日志。刚切换仓库时，等读到分支再按当前分支打开。
+    /// 从文件树打开指定仓库的日志。刚切换仓库或分支仍在读取时，等读到分支再按当前分支打开。
     pub(in crate::app) fn git_show_log_for(&mut self, root: PathBuf) {
         let changed = self.git.root.as_ref() != Some(&root);
         self.git_set_root(Some(root));
-        let wait_for_branches =
-            changed && self.git.branches.is_empty() && self.git.running.is_some();
-        self.show_repository_log(wait_for_branches);
+        self.show_repository_log(changed);
     }
 
-    fn show_repository_log(&mut self, wait_for_branches: bool) {
+    fn show_repository_log(&mut self, switched: bool) {
         if self.git.root.is_none() {
             self.flash(t!("git-not-a-repository"));
             return;
         }
+        let wait_for_branches = self.git.branches.is_empty()
+            && self.git.running.is_some()
+            && (switched || self.git.status.is_none() || self.git.refs_wanted);
         let (id, new) = self.open_log_document(log_title());
         if new {
-            // 新打开的日志默认只显示当前分支的提交；分离 `HEAD` 时显示全部分支。
+            // 新打开的日志默认只显示当前分支的提交，分离 `HEAD` 时显示全部分支。
             let (root, branches) = (self.git.root.clone(), self.current_branches());
             if let Some(view) = self.log_document_mut(id).and_then(|d| d.log.as_deref_mut()) {
                 view.restart(root, branches);
             }
             if wait_for_branches {
                 self.git.log.waiting_branches = true;
+                self.git.log.list_waiting = Some(Instant::now() + LOADING_DELAY);
             } else {
                 self.load_log(id);
             }
@@ -899,7 +901,10 @@ impl App {
         else {
             return;
         };
-        if view.complete || view.is_loading() {
+        if view.complete
+            || view.is_loading()
+            || (self.git.log.waiting_branches && view.query.path.is_none())
+        {
             return;
         }
         // 从头读取（刚打开、刷新、修改筛选）时，`LOADING_DELAY` 内不显示「正在读取」「正在刷新」。
