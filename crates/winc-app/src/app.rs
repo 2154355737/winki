@@ -416,6 +416,10 @@ pub enum UserEvent {
     Saved,
     /// 后台已读取一个刚打开的文件。
     Loaded,
+    /// 远端文件的十六进制视图在后台取回了一块。
+    HexFetched,
+    /// 远端文件的十六进制视图在后台读完了要复制的字节。
+    HexCopied,
     /// 后台已数好 Markdown 文档的字数。
     Counted,
     /// 后台已写入一批热退出备份。
@@ -887,6 +891,8 @@ pub struct App {
     pub format: FormatState,
     /// `.http` 请求文件中正在发送的请求和各文档的请求行。
     pub(crate) http: editor::http::HttpState,
+    /// 远端文件的十六进制视图在后台读取的要复制的字节。
+    pub(crate) hex_copy: editor::hex::HexCopy,
     /// Git 模块：仓库状态、文件树装饰，以及提交、日志、追溯、分支、合并各视图的状态。
     ///
     /// 模块关闭时为空。
@@ -1049,6 +1055,7 @@ impl App {
             UserEvent::TabsPrepared => self.poll_prepared_tabs(),
             UserEvent::Saved => self.poll_saves(),
             UserEvent::Loaded => self.poll_loads(),
+            UserEvent::HexCopied => self.poll_hex_copy(),
             UserEvent::Counted => self.poll_words(),
             UserEvent::BackedUp => self.collect_backups(false),
             UserEvent::Replaced => self.poll_replace_all(),
