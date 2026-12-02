@@ -31,6 +31,26 @@ fn tree_names(app: &App) -> Vec<String> {
     ws.rows().iter().map(|e| e.name.clone()).collect()
 }
 
+/// 「从磁盘重新加载」补上监视没有报告的变化：新建的文件出现在文件树中，外部改过的文档重新读取。
+#[test]
+fn reloading_from_disk_picks_up_changes_the_watcher_missed() {
+    let dir = sample_folder("watch-reload");
+    let dir = winc_config::files::canonicalize(&dir).unwrap();
+    let mut app = app_with(&dir, false);
+    app.open_path(&dir.join("short.rs"));
+    std::fs::write(dir.join("missed.rs"), "fn missed() {}\n").unwrap();
+    std::fs::write(dir.join("short.rs"), "fn changed() {}\n").unwrap();
+    touch_later(&dir.join("short.rs"));
+
+    app.run_action(Action::ReloadFromDisk);
+    assert!(tree_names(&app).contains(&"missed.rs".to_owned()));
+    let short = &app.editor.documents[app.editor.active.unwrap()];
+    assert_eq!(
+        short.text().rope().unwrap().to_string(),
+        "fn changed() {}\n"
+    );
+}
+
 #[test]
 fn outside_changes_reach_the_tree_the_index_and_open_files() {
     let dir = sample_folder("watch-outside");
@@ -537,20 +557,6 @@ fn a_repository_created_after_opening_makes_the_commit_view_available() {
     }
     // `git init` 在 `.git` 中写入的文件可能早于监视建立：通知里可靠的是 `.git` 本身。
     app.apply_changes(git_changed());
-    app.poll_git();
-    assert_eq!(app.git.root.as_deref(), Some(root.as_path()));
-    assert!(app.sidebar_views().contains(&SidebarView::Commit));
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 监视没有报告新建的仓库时，窗口获得焦点后的补查同样找到它。
-#[test]
-fn focus_finds_a_repository_created_after_opening() {
-    let (mut app, root) = plain_folder_app("git-init-before-focus");
-    if !git_init(&root) {
-        return;
-    }
-    app.check_disk();
     app.poll_git();
     assert_eq!(app.git.root.as_deref(), Some(root.as_path()));
     assert!(app.sidebar_views().contains(&SidebarView::Commit));

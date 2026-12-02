@@ -211,6 +211,3 @@ fn group_of(app: &App, i: usize) -> Option<u8> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests;

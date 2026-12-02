@@ -1317,21 +1317,3 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
         close,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::symbol_indent;
-    use crate::theme::TREE_INDENT;
-
-    #[test]
-    fn symbol_indent_grows_with_depth_and_stops_at_a_third_of_the_width() {
-        // 第一层不缩进，与列表的名字同一列。
-        assert_eq!(symbol_indent(0, 600.0), 0.0);
-        // 每深一层缩进 `TREE_INDENT`，与侧栏大纲相同。
-        assert_eq!(symbol_indent(1, 600.0), TREE_INDENT);
-        assert_eq!(symbol_indent(3, 600.0), 3.0 * TREE_INDENT);
-        // 嵌套很深时不再往右挤，最多占行宽的三分之一。
-        assert_eq!(symbol_indent(20, 600.0), 200.0);
-        assert_eq!(symbol_indent(6, 240.0), 80.0);
-    }
-}

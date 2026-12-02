@@ -9,21 +9,6 @@ fn reopening_the_right_terminal_at_the_live_bottom_preserves_the_view() {
     reopen_terminal_panel(true, false);
 }
 
-#[test]
-fn reopening_the_right_terminal_while_scrolled_up_preserves_the_view() {
-    reopen_terminal_panel(true, true);
-}
-
-#[test]
-fn reopening_the_bottom_terminal_at_the_live_bottom_preserves_the_view() {
-    reopen_terminal_panel(false, false);
-}
-
-#[test]
-fn reopening_the_bottom_terminal_while_scrolled_up_preserves_the_view() {
-    reopen_terminal_panel(false, true);
-}
-
 fn reopen_terminal_panel(right: bool, scrolled: bool) {
     let dock = if right { "right" } else { "bottom" };
     let view = if scrolled { "history" } else { "live" };

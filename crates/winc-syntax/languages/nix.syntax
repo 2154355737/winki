@@ -19,6 +19,8 @@ mode code
   /\/\*/   comment push block-comment0
   /#.*/   comment
   /''/   string push block-string0
+  # 属性名：`=` 左边的名字或不含插值的字符串，点分路径逐段着色；`==` 不是赋值。
+  /[A-Za-z_][A-Za-z0-9_'\-]*|"(?:[^"\\$]|\\.)*"/   property ahead /(?:\.(?:[A-Za-z_][A-Za-z0-9_'\-]*|"(?:[^"\\$]|\\.)*"))*[ \t]*=(?:[^=]|$)/
   /"/   string push double
   /\/\//   text
   /(?:~|[A-Za-z0-9_+.\-]*)(?:\/[A-Za-z0-9_+.\-]+)+\/?/   text

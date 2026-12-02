@@ -28,6 +28,10 @@ pub struct Config {
     ///
     /// 可用范围见 [`Config::EDITOR_SIZE_RANGE`]。
     pub editor_size: Option<f32>,
+    /// 编辑区行高与字号之比；未设置时为 20/13，即 13 号字配 20 像素的行高。
+    ///
+    /// 行高为字号乘该值后取整到整像素，随字号一同缩放。可用范围见 [`Config::LINE_HEIGHT_RANGE`]。
+    pub editor_line_height: Option<f32>,
     /// 编辑区等宽文字的字重，默认为 400，与界面字重无关；终端未设置 `terminal.fontWeight` 时
     /// 同样使用该字重。
     ///
@@ -35,6 +39,8 @@ pub struct Config {
     pub editor_font_weight: Option<u16>,
     /// 字体支持时把 `->`、`===` 等相邻的符号画成连写的字形，默认为否。
     pub editor_font_ligatures: Option<bool>,
+    /// 代码注释是否使用斜体，默认为是。
+    pub editor_italic_comments: Option<bool>,
     /// 界面字体（文件树、标签、状态栏）。
     pub ui_font: Option<String>,
     /// 界面字号（点）。
@@ -87,6 +93,9 @@ pub struct Config {
     pub new_file_on_startup: Option<bool>,
     /// 新建的未命名文件的语言（语言的标识，如 `markdown`）；未设置时为纯文本。
     pub default_language: Option<String>,
+    /// 内置规则认不出的扩展名所用的语言（`editor.extensionLanguages`）：扩展名（小写，不带点）
+    /// → 语言的标识。内置规则认得的扩展名不受影响。
+    pub extension_languages: BTreeMap<String, String>,
     /// 向空的未命名纯文本文档粘贴时是否按内容识别语言，默认为是。
     pub detect_language_on_paste: Option<bool>,
     /// 是否可以拖动选中的文字来移动或复制（`editor.dragAndDrop`），默认为是。
@@ -153,6 +162,8 @@ pub struct Config {
     /// 编辑器的标签按文件名加宽、显示完整的文件名，默认为是；关闭后标签有最大宽度，过长的文件名
     /// 截短。
     pub full_tab_names: Option<bool>,
+    /// 双击编辑器的标签时关闭该标签，不再用于保留预览标签，默认为否。
+    pub close_tab_on_double_click: Option<bool>,
     /// 新窗口沿用上次关闭时的大小和位置，默认为是。
     pub restore_window: Option<bool>,
     /// 配色：`auto` 跟随系统，`dark` 或 `light` 强制指定。
@@ -809,6 +820,12 @@ impl Config {
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。
     pub const EDITOR_SIZE_RANGE: std::ops::RangeInclusive<f32> = 8.0..=32.0;
+    /// 编辑区行高与字号之比的合法范围。
+    ///
+    /// 下限 1.2：汉字字形接近占满字身，1 倍时上下两行的汉字相接（macOS 上 12 号字实测），1.2 倍时
+    /// 留出约 0.2 个字号的间隙。上限 2 即双倍行距，取自调参：一屏的行数已降到默认的约 77%。
+    /// 超出范围的值在读入时忽略并报告。
+    pub const LINE_HEIGHT_RANGE: std::ops::RangeInclusive<f32> = 1.2..=2.0;
     /// 界面字号的合法范围（点）。
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。

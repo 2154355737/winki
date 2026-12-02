@@ -152,7 +152,7 @@ impl App {
             .frame
             .renderer
             .as_ref()
-            .map_or(1.0, cpui_render::Renderer::scale);
+            .map_or(1.0, |renderer| renderer.scale());
         Size {
             cols: cols.min(f32::from(u16::MAX)) as u16,
             rows: rows.min(f32::from(u16::MAX)) as u16,

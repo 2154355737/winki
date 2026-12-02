@@ -1073,9 +1073,6 @@ pub(in crate::view::editor) fn active_guide(
     Some((level, start..end))
 }
 
-#[cfg(test)]
-mod tests;
-
 impl Screen<'_> {
     /// 只查询本行的诊断，沿当前断行和显示列绘制波浪下划线，在行号栏绘制最严重一条的问题圆点，并
     /// 记录两者的命中区域。

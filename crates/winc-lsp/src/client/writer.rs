@@ -22,7 +22,7 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 /// 写入线程正常结束后检查进程退出的间隔（20 毫秒）。
 ///
 /// 仅在已发送退出通知、等待子进程回收的关闭阶段使用，空闲期间不会触发。
-/// 发现退出的延迟至多 20 毫秒，相对关闭时限 `SHUTDOWN_TIMEOUT`（3 秒）可以忽略。
+/// 发现退出的延迟至多 20 毫秒，短于关闭时限 `SHUTDOWN_TIMEOUT`。
 const EXIT_POLL: Duration = Duration::from_millis(20);
 /// 进程结束前后等待读写线程排空管道的最长时间（200 毫秒）。
 ///

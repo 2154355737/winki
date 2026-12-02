@@ -34,8 +34,6 @@ mod fields;
 mod git;
 mod overlays;
 mod popover;
-#[cfg(all(test, unix))]
-pub(crate) use overlays::NOTICE_TEXT_X;
 mod popup_menu;
 pub(crate) mod preview;
 mod settings;
@@ -807,6 +805,23 @@ fn draw_action_button(
     let w = frame.measure(Font::ui(app.fonts.ui), text);
     let at = (center(rect).0 - w / 2.0).round();
     ui_text(frame, app, at, rect, text, color, rect);
+}
+
+/// 绘制显示进度的主按钮，文字居中：灰底上从左向右铺强调色，宽度占按钮的 `fraction`（0 到 1）。
+///
+/// 强调色上的文字用白色，其余部分用正文色，文字跨过进度的边界时两侧各自清晰。进行中的按钮不可按，
+/// 不响应悬停。
+fn draw_progress_button(app: &App, frame: &mut Frame<'_>, rect: Rect, text: &str, fraction: f32) {
+    let p = &*app.palette;
+    frame.rounded(rect, RADIUS_ROW, p.hover);
+    let split = (rect.x + rect.w * fraction.clamp(0.0, 1.0)).round();
+    let filled = Rect::new(rect.x, rect.y, split - rect.x, rect.h);
+    let rest = Rect::new(split, rect.y, rect.right() - split, rect.h);
+    frame.rect_clipped(rect, RADIUS_ROW, p.accent_fill, filled);
+    let w = frame.measure(Font::ui(app.fonts.ui), text);
+    let at = (center(rect).0 - w / 2.0).round();
+    ui_text(frame, app, at, rect, text, p.text_on_accent, filled);
+    ui_text(frame, app, at, rect, text, p.text, rest);
 }
 
 /// 在 `row` 中绘制一行勾选项，返回名称右端的 x 坐标。

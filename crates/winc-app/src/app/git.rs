@@ -8,6 +8,7 @@
 pub(crate) mod blame;
 pub(crate) mod branch;
 pub(super) mod changes;
+pub(crate) mod clone;
 pub(crate) mod combined;
 pub(super) mod commit;
 mod diffs;
@@ -290,6 +291,11 @@ pub(crate) struct GitState {
     pub push_preview: Arc<Mutex<Option<PushPreview>>>,
     /// 推送或拉取对话框改了目标后在后台读到的提交（见 [`App::refresh_transfer_list`]）。
     pub(super) transfer_commits: Arc<Mutex<Option<form::TransferCommits>>>,
+    /// 克隆对话框的目标目录在后台检查的结果，按完成的先后排列（见 [`App::refresh_clone_check`]）。
+    pub(in crate::app) clone_check: Arc<Mutex<Vec<(PathBuf, clone::CloneTarget)>>>,
+    /// 正在进行的克隆的总进度（百分点），由克隆的线程写入（见 [`App::submit_clone`]）；还没有
+    /// 进度时为 [`clone::NO_PROGRESS`]。
+    pub(in crate::app) clone_progress: Arc<std::sync::atomic::AtomicU8>,
     /// 已提示过 `git` 版本过低：每次运行只提示一次。
     pub(super) old_git_warned: bool,
     /// 定时获取的状态（见 [`fetch`]）。
@@ -378,6 +384,8 @@ impl Default for GitState {
             output_shown: 0,
             push_preview: Arc::default(),
             transfer_commits: Arc::default(),
+            clone_check: Arc::default(),
+            clone_progress: Arc::new(clone::NO_PROGRESS.into()),
             old_git_warned: false,
             version_read: HashSet::new(),
             authors: Vec::new(),
@@ -398,13 +406,6 @@ impl GitState {
     #[cfg(all(test, unix))]
     pub(in crate::app) fn settled_for_test(&self) -> bool {
         self.running.is_none() && !self.again && self.line_counts_running.is_none()
-    }
-
-    /// 测试用：提供后台读到的仓库状态，不启动 Git 进程。
-    #[cfg(test)]
-    pub(in crate::app) fn summary_for_test(&self, root: PathBuf, status: Status) {
-        self.summaries.lock().unwrap().insert(root, status);
-        self.summaries_changed();
     }
 
     /// 记下各仓库的状态（`summaries`）改过了。
@@ -1027,6 +1028,7 @@ impl App {
         self.git_take_line_counts();
         self.take_push_preview();
         self.take_transfer_commits();
+        self.take_clone_check();
         self.take_auto_fetch();
         // 其他仓库的状态由后台直接写入，读完时同样到达这里：列着其他仓库时重新绘制。
         if self.commit_shows_others() && self.commit_shown() {
