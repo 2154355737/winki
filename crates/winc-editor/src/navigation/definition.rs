@@ -220,6 +220,10 @@ fn forms(name: &str, local: bool) -> Vec<(String, Form)> {
     all.extend([
         // Haskell 的类型签名 `name :: Int -> Int`。
         declaration(format!(r"^(?P<NAME>{escaped})\s+::\s")),
+        // Jai 声明：双冒号可以紧贴名字。限制右侧，避免把 C++ 的 `name::member` 当作定义。
+        declaration(format!(
+            r#"^\s*(?:using\s+)?(?P<NAME>{escaped})\s*::\s*(?:[(#"\d]|(?:struct|enum|enum_flags|union|interface)\b)"#
+        )),
         // Haskell 带参数的函数定义 `name x y = …`。
         declaration(format!(
             r"^(?P<NAME>{escaped})(?:\s+[a-z_][\w']*)+\s*=(?:[^=]|$)"
