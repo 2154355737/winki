@@ -81,7 +81,7 @@ fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), cl
                 color,
                 ..
             } => {
-                frame.text(*font, (left + x, top + baseline), text, *color, clip);
+                text.draw(frame, *font, (left + x, top + baseline), *color, clip);
             }
             _ => {}
         }
@@ -512,17 +512,12 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                 }
                             }
                         }
-                        frame.text(
-                            *font,
-                            (left + x, top + baseline),
-                            text,
-                            if fading.contains(&k) {
-                                color.alpha(color.a * fade)
-                            } else {
-                                *color
-                            },
-                            area,
-                        );
+                        let color = if fading.contains(&k) {
+                            color.alpha(color.a * fade)
+                        } else {
+                            *color
+                        };
+                        text.draw(frame, *font, (left + x, top + baseline), color, area);
                     }
                     // 与页面同色的填充属于页面（连线文字的底色、收起的图下沿），背景图同样透出。
                     Item::Fill {

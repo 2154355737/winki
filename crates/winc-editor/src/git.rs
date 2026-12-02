@@ -11,6 +11,8 @@ pub mod recent;
 
 mod branch;
 mod commit;
+mod contents;
+mod ignore_rules;
 mod output;
 mod parse;
 mod pathspec;
@@ -21,10 +23,12 @@ mod sync;
 
 pub use branch::BranchDeleted;
 pub use commit::RecentHistory;
+pub use contents::VersionContent;
+pub use ignore_rules::{IgnoreFile, add_ignore_rule};
 pub use output::{on_output, output_since, output_snapshot, output_text};
 pub use pending::{FilePatch, PatchLimits, PendingPatch};
 pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo};
-pub use remote::{Remote, TagTarget, repository_dir_name};
+pub use remote::{CloneProgress, Remote, TagTarget, repository_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced};
 mod discover;
 pub use discover::{
@@ -35,6 +39,7 @@ mod history;
 mod line_counts;
 pub use line_counts::LineCounts;
 mod locate;
+mod msys;
 pub use locate::runs_here;
 mod trust;
 mod worktree;
@@ -664,6 +669,8 @@ impl std::fmt::Display for Unavailable {
 pub struct Git {
     /// `git` 可执行文件的路径。
     program: PathBuf,
+    /// `git` 是否依赖 MSYS2 运行时：依赖时要关掉运行时对参数的展开。
+    msys: bool,
     /// 本机是否有可用的 `git`；为否时只有发行版中的仓库可用（发行版内的 `git`）。
     local: bool,
     /// 用户 shell 的环境：`git` 命令都在这个环境里运行。
@@ -672,6 +679,15 @@ pub struct Git {
     trust: Arc<Mutex<Trust>>,
     /// 处理输入请求的 askpass 程序，见 [`Git::with_askpass`]。
     askpass: Option<Askpass>,
+}
+
+/// 运行中的 `git` 命令接受的控制（见 [`Git::run_controlled`]）。
+#[derive(Default)]
+struct Control {
+    /// 取消运行：终止进程组。
+    cancel: Cancel,
+    /// 运行途中读到的输出另外交给它；在远端运行的命令结束后才取回输出，途中不调用。
+    watch: Option<process::Watch>,
 }
 
 /// askpass 程序作为凭据助手运行时的第一个参数，其后是 `git` 给出的动作。
@@ -1002,6 +1018,19 @@ impl Git {
         timeout: Duration,
         prepare: impl FnOnce(&mut Command),
     ) -> Result<String, String> {
+        self.run_controlled(root, args, input, timeout, prepare, Control::default())
+    }
+
+    /// 和 [`Git::run_prepared`] 相同，运行中按 `control` 取消或读取输出。
+    fn run_controlled<S: AsRef<OsStr>>(
+        &self,
+        root: &Path,
+        args: &[S],
+        input: Vec<u8>,
+        timeout: Duration,
+        prepare: impl FnOnce(&mut Command),
+        control: Control,
+    ) -> Result<String, String> {
         let mut command = self.command(root);
         self.ask_through(root, &mut command);
         // 本机的 `git`（不是远端主机和 WSL 里的）在联网的命令上跟随系统的代理设置；暂存、提交
@@ -1016,10 +1045,16 @@ impl Git {
         let live = output::begin(root, args);
         let watch: process::Watch = {
             let live = Arc::clone(&live);
-            Arc::new(move |bytes: &[u8]| output::feed(&live, bytes))
+            let extra = control.watch;
+            Arc::new(move |bytes: &[u8]| {
+                output::feed(&live, bytes);
+                if let Some(extra) = &extra {
+                    extra(bytes);
+                }
+            })
         };
-        let cancel = Cancel::default();
-        match process::run_watched(&mut command, input, timeout, &cancel, Some(watch)) {
+        let cancel = &control.cancel;
+        match process::run_watched(&mut command, input, timeout, cancel, Some(watch)) {
             Ok(output) => {
                 let mut text = output.stderr;
                 text.extend_from_slice(&output.stdout);
@@ -1144,6 +1179,12 @@ impl Git {
     pub fn publish_target(&self, root: &Path) -> Result<String, String> {
         let remotes = self.remotes(root, &Cancel::default())?;
         let usable: Vec<&String> = remotes.iter().filter(|r| !r.starts_with('-')).collect();
+        if usable.is_empty() {
+            return Err(winc_i18n::t!("git-push-no-remote").to_owned());
+        }
+        if let [only] = usable.as_slice() {
+            return Ok((*only).clone());
+        }
         let preferred = self.preferred_remote(root);
         publish_remote(&usable, &preferred)
             .cloned()
@@ -1214,6 +1255,10 @@ impl Git {
         let mut command = match crate::wsl::locate_here(root) {
             None => {
                 let mut command = self.shell.command(&self.program);
+                // 只对本机依赖 MSYS2 运行时的 `git` 关掉参数展开，原因见 `msys` 模块。
+                if self.msys {
+                    msys::set_options(&mut command);
+                }
                 command.arg("-C").arg(root);
                 command
             }

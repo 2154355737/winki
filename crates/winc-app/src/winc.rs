@@ -756,7 +756,9 @@ impl Winc {
     /// 终止退出流程：已经同意退出的窗口保持打开，标签不关闭，备份继续写入。
     fn cancel_quit(&mut self) {
         self.quitting = None;
-        // 为完成更新而发起的退出（`updates::restart`）被取消后，之后的退出不再启动新版本。
+        // 为重新启动、完成更新而发起的退出（`relaunch::request`、`updates::restart`）被取消后，
+        // 之后的退出不再重新启动，也不再启动新版本。
+        crate::relaunch::cancel();
         #[cfg(not(target_os = "macos"))]
         crate::updates::cancel_restart();
         for slot in &mut self.windows {
@@ -1206,9 +1208,9 @@ impl ApplicationHandler<Envelope> for Winc {
             }
             // 语言服务器由各窗口共用：取出事件后在收尾时交给各窗口。
             UserEvent::Lsp(wake) => self.shared.lsp.borrow_mut().drain(Some(wake)),
-            UserEvent::ThemesLoaded(loaded) => {
+            UserEvent::ThemesLoaded(started, loaded) => {
                 let (themes, problems) = *loaded;
-                self.apply_theme_reload(themes, problems);
+                self.apply_theme_reload(started, themes, problems);
             }
             // 连接由各窗口共用，每个窗口都处理。
             UserEvent::RemoteShells => {

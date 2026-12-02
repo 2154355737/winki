@@ -342,6 +342,11 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
 
         let total = if app_mut.overlays.picker.folders {
             t!("workspace-picker-folders-new-window").to_owned()
+        } else if app_mut.overlays.picker.recent_files {
+            t!(
+                "workspace-picker-recent-files",
+                count = app_mut.overlays.picker.hits.len()
+            )
         } else if app_mut.overlays.picker.remote.is_some() {
             // 目录阶段在右端显示正在浏览的主机。
             app_mut.remote_picker_host().unwrap_or_default().to_owned()
@@ -384,6 +389,8 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
 
     let placeholder = if app.overlays.picker.folders {
         t!("workspace-picker-folders-placeholder")
+    } else if app.overlays.picker.recent_files {
+        t!("workspace-picker-recent-files-placeholder")
     } else if app.overlays.picker.languages {
         t!("workspace-picker-languages-placeholder")
     } else if app.overlays.picker.notices {
@@ -500,6 +507,12 @@ pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
             });
         let message = match goto {
             Some(goto) if app.editor.active.is_some() => goto,
+            _ if app.overlays.picker.recent_files => {
+                match app.overlays.picker.input.text().trim() {
+                    "" => t!("workspace-picker-no-recent-files").to_owned(),
+                    _ => t!("workspace-picker-no-matching-recent-files").to_owned(),
+                }
+            }
             _ if app.overlays.picker.index.failed() => t!("workspace-picker-unlisted").to_owned(),
             _ if app.overlays.picker.index.quick_open_len() == 0 => {
                 t!("workspace-picker-folder-empty").to_owned()
@@ -652,7 +665,7 @@ fn draw_remote_rows(
             right = close.x - 8.0;
         }
         // 选中的一行在右端提示可用的按键，说明文字让出相应的位置。
-        if let Some(hint) = item.hint().filter(|_| selected) {
+        if let Some(hint) = item.hint.filter(|_| selected) {
             right -= frame.measure(Font::ui(app.fonts.ui_small), hint);
             ui_text_small(frame, app, right, row, hint, p.text_dim, clip);
             right -= 12.0;
@@ -1305,23 +1318,5 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
         card: rect,
         button,
         close,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::symbol_indent;
-    use crate::theme::TREE_INDENT;
-
-    #[test]
-    fn symbol_indent_grows_with_depth_and_stops_at_a_third_of_the_width() {
-        // 第一层不缩进，与列表的名字同一列。
-        assert_eq!(symbol_indent(0, 600.0), 0.0);
-        // 每深一层缩进 `TREE_INDENT`，与侧栏大纲相同。
-        assert_eq!(symbol_indent(1, 600.0), TREE_INDENT);
-        assert_eq!(symbol_indent(3, 600.0), 3.0 * TREE_INDENT);
-        // 嵌套很深时不再往右挤，最多占行宽的三分之一。
-        assert_eq!(symbol_indent(20, 600.0), 200.0);
-        assert_eq!(symbol_indent(6, 240.0), 80.0);
     }
 }

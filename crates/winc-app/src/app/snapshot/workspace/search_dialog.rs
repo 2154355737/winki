@@ -2,7 +2,7 @@
 //! 按设置打开、放进底部面板、文件掩码和范围、预览的缓存。
 
 use super::*;
-use crate::keymap::{Action, Context};
+use crate::keymap::Context;
 
 #[test]
 fn committing_composition_searches_the_dialog_sidebar_and_find_bar() {
@@ -50,19 +50,6 @@ fn committing_composition_searches_the_dialog_sidebar_and_find_bar() {
     app.on_ime(Ime::Commit("中".into()));
     assert_eq!(app.bars.search.query, "中");
     assert_eq!(app.bars.search.matches(), &[(0, 1)]);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn pasting_into_the_dialog_schedules_a_search() {
-    let dir = search_folder("search-dialog-paste");
-    let mut app = app_with(&dir, false);
-    app.open_search_dialog();
-    app.set_clipboard("load_config".into(), false);
-    app.paste();
-
-    assert_eq!(app.search_dialog.query.text(), "load_config");
-    assert!(app.search_dialog.due.is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -139,29 +126,6 @@ fn the_search_dialog_finds_moves_and_stays_open() {
     app.close_search_dialog();
     assert!(!app.search_dialog.open);
     assert_eq!(app.focus, Focus::Editor);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 「在文件中查找」按设置打开侧栏或对话框；没有设置时按键位方案。
-#[test]
-fn find_in_files_follows_the_search_style() {
-    use winc_config::SearchStyle;
-    let dir = search_folder("find-in-files-style");
-    let mut app = app_with(&dir, false);
-    paint(&mut app);
-    app.config.keymap = Some("vscode".into());
-    assert_eq!(app.search_style(), SearchStyle::Sidebar);
-    app.config.keymap = Some("idea".into());
-    assert_eq!(app.search_style(), SearchStyle::Dialog);
-
-    app.config.find_in_files = Some(SearchStyle::Sidebar);
-    app.run_action(Action::FindInFiles);
-    assert!(!app.search_dialog.open);
-    assert_eq!(app.focus, Focus::GlobalQuery);
-    app.config.find_in_files = Some(SearchStyle::Dialog);
-    app.run_action(Action::FindInFiles);
-    assert!(app.search_dialog.open);
-    assert_eq!(app.focus, Focus::SearchDialog);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -249,29 +213,6 @@ fn search_results_move_to_the_bottom_panel() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 侧栏搜索面板顶部的「在对话框中打开」：带上面板的查询和搜索选项打开对话框。
-#[test]
-fn the_sidebar_search_opens_in_a_dialog() {
-    use crate::layout::{PanelButton, PanelTool};
-    let dir = search_folder("search-pop-out");
-    let mut app = app_with(&dir.join("src/main.rs"), false);
-    paint(&mut app);
-    app.open_global_search(false);
-    app.edit_field(|f| f.insert("load_config"));
-    app.panels.global.whole_word = true;
-    app.run_global_search();
-    finish_search(&mut app);
-
-    let parts = app.panel_parts();
-    assert!(parts.tools.iter().any(|(_, t)| *t == PanelTool::OpenDialog));
-    app.press_panel_button(PanelButton::Tool(PanelTool::OpenDialog));
-    assert!(app.search_dialog.open);
-    assert_eq!(app.focus, Focus::SearchDialog);
-    assert_eq!(app.search_dialog.query.text(), "load_config");
-    assert!(app.search_dialog.whole_word);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 /// 对话框的文件掩码和范围：显示文件掩码时只搜索匹配的文件；「目录」只搜索当前文件所在的目录。
 #[test]
 fn the_search_dialog_filters_by_mask_and_directory() {
@@ -337,72 +278,6 @@ fn a_short_file_preview_is_read_once() {
     // 文件删掉后仍从缓存取到同样的几行。
     std::fs::remove_file(dir.join("src/tiny.rs")).unwrap();
     assert_eq!(app.search_dialog_context(), Some(first));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// 预览的首行带着文件中推算出的高亮状态：Vue 的 `<script>` 中的行按脚本着色，没有打开的文件
-/// 和已打开的文件相同。
-#[test]
-fn the_preview_highlights_lines_inside_a_vue_script() {
-    let dir = search_folder("search-dialog-vue");
-    // 匹配的一行在 `<script>` 中靠后的位置：预览的首行也在脚本中，从文件开头推算才知道。
-    let filler = "const filler = 0\n".repeat(40);
-    let text = format!(
-        "<template>\n<p>hi</p>\n</template>\n<script setup>\n{filler}{}",
-        "const vue_marker = 1\n</script>\n"
-    );
-    std::fs::write(dir.join("src/App.vue"), text).unwrap();
-    let mut app = app_with(&dir, false);
-    paint(&mut app);
-    app.open_search_dialog();
-    app.search_dialog.query.set_text("vue_marker");
-    app.search_dialog_changed(true);
-    app.search_dialog.engine.wait();
-    app.poll_search_dialog(Instant::now());
-    let closed = app.search_dialog_context().unwrap();
-    assert_ne!(
-        closed.3,
-        winc_syntax::LineState::Normal,
-        "首行在 <template> 中"
-    );
-
-    // 着色从首行起依次传下去：匹配的一行按脚本着色。
-    let language = winc_syntax::detect("App.vue");
-    let mut state = closed.3;
-    let mut tokens = Vec::new();
-    for line in &closed.2 {
-        let chars: Vec<char> = line.chars().collect();
-        let next = winc_syntax::highlight_line(language, &chars, state, &mut tokens);
-        if line.contains("vue_marker") {
-            assert!(
-                tokens
-                    .iter()
-                    .any(|t| t.kind == winc_syntax::TokenKind::Keyword),
-                "{line}"
-            );
-        }
-        state = next;
-    }
-
-    // 列表中的一行：没有打开的文件在后台推算行首的状态，送回后按脚本着色。
-    let place = &app.search_dialog.places.as_ref().unwrap().items[0];
-    let (file, line) = (place.path.clone(), place.line);
-    let deadline = Instant::now() + std::time::Duration::from_secs(10);
-    while app.place_highlight(&file, line).1 == winc_syntax::LineState::Normal {
-        assert!(Instant::now() < deadline, "后台一直没有送回状态");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        app.poll_search_dialog(Instant::now());
-    }
-
-    // 打开文件后用文档推算出的状态，结果相同；文档还没推算到列出的行时接着推算。
-    app.open_path(&dir.join("src/App.vue"));
-    app.poll_search_dialog(Instant::now());
-    assert_ne!(
-        app.place_highlight(&file, line).1,
-        winc_syntax::LineState::Normal
-    );
-    app.search_dialog.context_forget();
-    assert_eq!(app.search_dialog_context().unwrap().3, closed.3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

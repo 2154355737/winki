@@ -843,7 +843,7 @@ impl App {
 
     /// 按各区域在屏幕上的滚动位置（见 `App::begin_scroll_frame`）用 `renderer` 绘制并提交一帧，
     /// 返回是否画成。
-    pub(in crate::app) fn draw_scrolled(&mut self, renderer: &mut Renderer) -> bool {
+    pub(in crate::app) fn draw_scrolled(&mut self, renderer: &mut FrameRenderer) -> bool {
         let scrolled = self.begin_scroll_frame();
         let drawn = renderer.draw(|frame| view::draw(self, frame));
         self.end_scroll_frame(scrolled);
@@ -905,7 +905,8 @@ impl App {
         {
             let size = window.inner_size();
             let refresh = frame_interval(window);
-            let reclaimed = (self.frame.renderer.as_mut()).map_or(0, Renderer::take_reclaimed);
+            let reclaimed =
+                (self.frame.renderer.as_mut()).map_or(0, |renderer| renderer.take_reclaimed());
             let size = (size.width, size.height);
             (self.frame.frame_log).record(elapsed, refresh, size, reclaimed);
         }

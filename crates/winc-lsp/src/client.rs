@@ -27,10 +27,10 @@ use crate::{
 /// 时限包含在后台准备命令的时间，其中首次取得登录环境最多等待 5 秒；其余时间供服务器加载并
 /// 应答初始化请求。时限只在服务器失去响应时到达，取值偏大只推迟错误提示，不影响正常启动。
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(15);
-/// 关闭握手的最长等待时间（3 秒）。
+/// 关闭握手的最长等待时间（测试中为 300 毫秒，其他环境为 3 秒）。
 ///
 /// 服务器可在此期间结束工作并退出。时限到达后终止进程，避免关闭应用时长时间保留失去响应的服务器。
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 3_000 });
 /// 每台服务器保留的标准错误上限（64 KiB）。
 ///
 /// 保留最近的输出供排查启动和运行问题。持续输出时移除最早的字节，使日志内存不随运行时间增长。

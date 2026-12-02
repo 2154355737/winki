@@ -122,6 +122,8 @@ pub enum MenuCommand {
     OpenGroup(usize),
     /// 最近列表第几项这一组中的第几个目录（0 为打开的目录）：单独打开它。
     GroupFolder(usize, usize),
+    /// 用系统为该类文件设置的默认应用打开；目录在系统文件管理器中打开。
+    OpenWithDefaultApp,
     /// 在系统文件管理器中显示。
     Reveal,
     OpenInTerminal,
@@ -176,6 +178,12 @@ pub enum MenuCommand {
     ResetAllShortcuts,
     /// 「外观」页：在编辑区打开用户主题的文件。
     EditTheme,
+    /// 「外观」页：确认后将用户主题文件移到回收站。
+    DeleteTheme,
+    /// 选择本地 VS Code 配色文件。
+    ImportThemeFile,
+    /// 扩展清单列出的第几个配色主题。
+    ImportTheme(usize),
     /// 在文件树中显示并选中该文件。
     RevealInTree,
     /// 标签列表：切换到指定标签，参数为 `documents` 的下标。
@@ -438,8 +446,12 @@ pub enum MenuCommand {
     GitRollbackFile,
     /// 提交视图：储藏选中的文件（先输入说明）。
     GitStashFiles,
-    /// 提交视图：把未跟踪的文件按给定的范围加入 `.gitignore`。
-    GitIgnore(crate::app::git::commit::IgnoreKind),
+    /// 提交视图、文件树：把未跟踪的文件或目录按给定的范围加入 `.gitignore` 或
+    /// `.git/info/exclude`。
+    GitIgnore(
+        winc_editor::git::IgnoreFile,
+        crate::app::git::commit::IgnoreKind,
+    ),
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
     /// 两个文件的比较：把光标处的一段改动复制到左侧的文件。
@@ -679,6 +691,7 @@ impl MenuCommand {
             MenuCommand::SaveProject => t!("menu-save-project"),
             MenuCommand::OpenGroup(_) => t!("menu-open-group"),
             MenuCommand::GroupFolder(..) => "",
+            MenuCommand::OpenWithDefaultApp => t!("common-open-with-default-app"),
             MenuCommand::Reveal | MenuCommand::LocationReveal => crate::system::reveal_label(),
             MenuCommand::OpenInNewWindow => t!("menu-open-in-new-window"),
             MenuCommand::OpenInTerminal => t!("menu-open-in-terminal"),
@@ -715,7 +728,10 @@ impl MenuCommand {
             MenuCommand::ShortcutReset => t!("menu-shortcut-reset"),
             MenuCommand::KeymapPreset(preset) => preset.title(),
             MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
+            MenuCommand::ImportThemeFile => t!("theme-import-file"),
+            MenuCommand::ImportTheme(_) => "",
             MenuCommand::EditTheme => t!("menu-edit-theme"),
+            MenuCommand::DeleteTheme => t!("menu-delete-theme"),
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
@@ -785,7 +801,7 @@ impl MenuCommand {
             MenuCommand::GitOpenFile => t!("menu-git-open-file"),
             MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
             MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
-            MenuCommand::GitIgnore(kind) => kind.label(),
+            MenuCommand::GitIgnore(_, kind) => kind.label(),
             MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
             MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),
@@ -1264,6 +1280,8 @@ pub enum MenuTarget {
     Shortcut(Action),
     /// 「外观」页中深色（`true`）或浅色主题列表里第几个用户主题的缩略图。
     ThemeFile(bool, usize),
+    /// 外观设置中的 VS Code 配色来源菜单。
+    ImportTheme,
     /// 「快捷键」页「键位方案」一行的值。
     Keymap,
     /// 状态栏中一个文档的语言。

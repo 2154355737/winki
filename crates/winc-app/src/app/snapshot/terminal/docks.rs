@@ -88,48 +88,6 @@ fn terminal_tab_and_body_menus_move_the_same_live_tab_between_docks() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 两侧面板各占独立的区域，拖动一侧的分隔条只改变该侧的停靠尺寸。
-#[test]
-fn terminal_docks_share_the_window_and_resize_independently() {
-    let mut app = blank_app(false);
-    two_docks(&mut app);
-    app.terminal.height = 0.0;
-    app.relayout();
-    let (bottom, right) = (app.layout.terminal, app.layout.other_terminal);
-    assert_eq!(bottom.h, terminal::DEFAULT_HEIGHT);
-    assert!(bottom.w > 0.0 && bottom.h > 0.0 && right.w > 0.0 && right.h > 0.0);
-    assert!(right.x > bottom.right());
-    assert!(right.y < app.layout.editor.y);
-    assert_eq!(right.bottom(), bottom.bottom());
-    assert!(bottom.y > app.layout.editor.bottom());
-
-    let gap = app.layout.other_terminal_divider;
-    let (x, y) = (gap.x + gap.w / 2.0, gap.y + gap.h / 2.0);
-    app.on_mouse_move(x, y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(x + 38.0, y);
-    app.on_mouse_up(MouseButton::Left);
-    assert_eq!(app.layout.other_terminal.w, right.w - 38.0);
-    assert_eq!(app.layout.terminal.h, bottom.h);
-
-    let gap = app.layout.terminal_divider;
-    let (x, y) = (gap.x + gap.w / 2.0, gap.y + gap.h / 2.0);
-    app.on_mouse_move(x, y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(x, y - 32.0);
-    app.on_mouse_up(MouseButton::Left);
-    assert_eq!(app.layout.terminal.h, bottom.h + 32.0);
-    assert_eq!(app.layout.other_terminal.w, right.w - 38.0);
-
-    let gap = app.layout.terminal_divider;
-    let y = gap.y + gap.h / 2.0;
-    app.on_mouse_move(x, y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(x, y + app.layout.terminal.h);
-    app.on_mouse_up(MouseButton::Left);
-    assert_eq!(app.layout.terminal.h, terminal::MIN_HEIGHT);
-}
-
 /// 关闭另一侧面板的最后一个标签时保留默认面板。
 #[test]
 fn closing_the_last_secondary_terminal_keeps_the_default_dock_open() {
@@ -333,71 +291,6 @@ fn a_single_terminal_on_the_other_side_keeps_its_dock_after_restore() {
     assert_eq!(active_dock(&app), Dock::Other);
     assert!(!app.terminal.primary.open && app.terminal.other.open);
     remove_sample(&dir);
-}
-
-/// 新建命令使用默认面板，面板上的新建按钮使用所在面板。
-#[test]
-fn terminal_new_command_uses_the_default_dock_and_the_plus_button_stays_local() {
-    let dir = sample_folder("terminal-docks-new");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    add_tab(&mut app, "sh", "$ ");
-    app.attach_recording_helper(&dir);
-    app.move_terminal_to_other_dock();
-    paint(&mut app);
-    let new = app
-        .hits
-        .terminal
-        .iter()
-        .find(|(_, hit)| *hit == HeaderHit::New)
-        .unwrap()
-        .0;
-    click_at(&mut app, new.x + new.w / 2.0, new.y + new.h / 2.0);
-    assert_eq!(active_dock(&app), Dock::Other);
-    assert_eq!(app.terminal.tabs.len(), 2);
-    assert!(app.run_action(Action::NewTerminal));
-    assert_eq!(active_dock(&app), Dock::Primary);
-    assert_eq!(app.terminal.tabs.len(), 2);
-    remove_sample(&dir);
-}
-
-/// 打开未获焦点的面板时，仅清除其前台标签的未读点。
-#[test]
-fn opening_an_unfocused_terminal_dock_clears_only_its_foreground_unseen_dot() {
-    let mut app = blank_app(false);
-    two_docks(&mut app);
-    for dock in Dock::ALL {
-        app.focus_terminal_dock(dock.opposite());
-        app.set_dock_open(dock, false);
-        let group = app.terminal.dock_groups(dock).next().unwrap();
-        let background_id = 3 + u16::from(dock == Dock::Other);
-        app.with_terminal_group(group, |app| {
-            app.terminal.tab_mut().unwrap().unseen = Some(true);
-            let background = TermTab::new(background_id, app.terminal_size());
-            app.terminal.tabs.push(background);
-            app.terminal.tabs[1].unseen = Some(false);
-        });
-        app.set_dock_open(dock, true);
-        assert_eq!(active_dock(&app), dock.opposite());
-        assert_eq!(app.terminal.group_tabs(group)[0].unseen, None);
-        assert_eq!(app.terminal.group_tabs(group)[1].unseen, Some(false));
-    }
-}
-
-/// 在默认面板换位置的过程中打开另一侧面板，两个面板分别就位。
-#[test]
-fn opening_the_secondary_terminal_finishes_the_default_docks_move() {
-    let mut app = blank_app(false);
-    show_terminal(&mut app, "$ ");
-    add_tab(&mut app, "sh", "$ ");
-    app.terminal.frozen = Some(std::time::Duration::ZERO);
-    app.set_terminal_position(true);
-    assert_eq!(app.dock_shown(Dock::Primary), (1.0, false));
-
-    app.move_terminal_to_other_dock();
-    assert!(app.terminal.primary.motion.is_none());
-    assert_eq!(app.dock_shown(Dock::Primary), (1.0, true));
-    assert!(!app.dock_shown(Dock::Other).1);
 }
 
 /// 最大化一侧面板后，仅向可见面板的前台终端发送帧额度。

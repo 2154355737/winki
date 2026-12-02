@@ -53,6 +53,11 @@ impl App {
         self.config.line_numbers != Some(false)
     }
 
+    /// 代码注释是否以斜体显示（`editor.italicComments`），默认为是。
+    pub(crate) fn italic_comments(&self) -> bool {
+        self.config.editor_italic_comments != Some(false)
+    }
+
     /// 返回竖向括号对引导线的显示方式。
     pub(crate) fn bracket_pair_guides(&self) -> winc_config::BracketGuides {
         self.config.bracket_pair_guides.unwrap_or_default()

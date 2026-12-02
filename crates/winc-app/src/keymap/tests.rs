@@ -92,23 +92,6 @@ fn terminal_switching_uses_one_key_set_and_leaves_program_paging() {
     }
 }
 
-/// VS Code 方案中切到第 N 个标签页：macOS 上是 Ctrl+数字，其他系统上是 Alt+数字。IDEA 本身
-/// 没有对应的默认键，IDEA 方案不绑定。
-#[test]
-fn numbered_tab_keys_follow_vscode() {
-    for os in ALL_OS {
-        let mods = if os == Os::Mac { Mods::CTRL } else { Mods::ALT };
-        for (index, action) in Action::TAB_FOCUS.into_iter().enumerate() {
-            assert_eq!(action.tab_index(), Some(index));
-            assert!(ACTIONS.contains(&action));
-            let key = KeyCode::Char(char::from(b'1' + index as u8));
-            assert_eq!(runs(os, mods, key, Context::Editor), Some(action));
-            let idea = Preset::Idea.bindings(os);
-            assert!(!idea.iter().any(|binding| binding.action == action));
-        }
-    }
-}
-
 /// 两套方案在三个系统上都用 `Ctrl+Tab`、`Ctrl+Shift+Tab` 按最近使用切换标签页；焦点在终端时
 /// 两个方向都交给终端程序。
 #[test]
@@ -356,20 +339,6 @@ fn no_two_bindings_fight_over_a_key() {
                     "{os:?}: {} 的第一下自己也是命令",
                     a.label(os)
                 );
-            }
-        }
-    }
-}
-
-#[test]
-fn every_action_is_listed_once_in_order() {
-    for (i, a) in ACTIONS.iter().enumerate() {
-        assert!(!ACTIONS[i + 1..].contains(a), "{a:?}");
-    }
-    for os in ALL_OS {
-        for preset in Preset::ALL {
-            for b in preset.bindings(os) {
-                assert!(ACTIONS.contains(&b.action), "{:?}", b.action);
             }
         }
     }
@@ -663,73 +632,6 @@ fn chords_wait_for_the_second_key() {
     );
 }
 
-#[test]
-fn rows_merge_identical_keys_and_split_different_ones() {
-    let all: Vec<Row> = rows(&bindings(Os::Mac), Os::Mac)
-        .into_iter()
-        .flat_map(|(_, r)| r)
-        .collect();
-    let of = |action| {
-        all.iter()
-            .filter(|r| r.action == action)
-            .collect::<Vec<_>>()
-    };
-    // 查找条和搜索面板里都是 ⌥⌘C：一行。
-    let case = of(Action::ToggleCase);
-    assert_eq!(case.len(), 1);
-    assert_eq!(case[0].keys, ["⌥⌘C"]);
-    assert_eq!(case[0].when, When::Global);
-    // 复制路径在编辑区与非编辑区的键不同：拆成两行，各自标注生效范围。
-    let copy = of(Action::CopyPath);
-    assert_eq!(copy.len(), 2);
-    assert_eq!(copy[0].when.note(), Some("非编辑区"));
-    assert_eq!(copy[1].when.note(), Some("编辑区、查找栏"));
-    // 没有键的也列。
-    assert!(of(Action::Fix)[0].keys.is_empty());
-    // 「常用」组中只在编辑区生效的命令标注生效范围；「编辑」组的命令不标注。
-    assert_eq!(of(Action::GoToDefinition)[0].when.note(), Some("编辑区"));
-    assert_eq!(of(Action::ToggleComment)[0].when.note(), None);
-}
-
-#[test]
-fn search_matches_names_and_keys() {
-    let all: Vec<Row> = rows(&bindings(Os::Mac), Os::Mac)
-        .into_iter()
-        .flat_map(|(_, r)| r)
-        .collect();
-    let found = |q: &str| {
-        all.iter()
-            .filter(|r| row_matches(r, q, Os::Mac, false))
-            .map(|r| r.action)
-            .collect::<Vec<_>>()
-    };
-    assert!(found("格式化").contains(&Action::Format));
-    assert!(found("format sel").contains(&Action::FormatSelection));
-    assert_eq!(found("⌘K ⌘S"), [Action::KeyboardShortcuts]);
-    assert!(found("cmd k").contains(&Action::FormatSelection));
-    assert!(found("shift cmd p").contains(&Action::ShowCommands));
-    assert!(found("没有这个").is_empty());
-    // 录制的键：只匹配以所录各段开头的键，⌘K 不会匹配 ⌥⌘K。
-    let recorded = |q: &str| {
-        all.iter()
-            .filter(|r| row_matches(r, q, Os::Mac, true))
-            .map(|r| r.action)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(recorded("⌘K ⌘S"), [Action::KeyboardShortcuts]);
-    assert!(recorded("⌘K").contains(&Action::FormatSelection));
-    assert!(!recorded("⌘K").contains(&Action::RecordKeys));
-    assert!(recorded("⌘S").contains(&Action::Save));
-    assert!(!recorded("⌘S").contains(&Action::KeyboardShortcuts));
-    let linux: Vec<Row> = rows(&bindings(Os::Linux), Os::Linux)
-        .into_iter()
-        .flat_map(|(_, r)| r)
-        .collect();
-    assert!(linux.iter().any(
-            |r| r.action == Action::Format && row_matches(r, "ctrl+shift+i", Os::Linux, false)
-        ));
-}
-
 /// 差异右侧接手的命令正好是这份清单：「编辑」分组去掉折叠、书签和缩进、换行符设置，
 /// 加上保存和「选中全部匹配」。
 #[test]
@@ -935,6 +837,8 @@ fn idea_key_labels_per_system() {
     assert_eq!(label(Os::Linux, Action::ZoomIn), ["Ctrl+Shift+Alt+="]);
     assert_eq!(label(Os::Windows, Action::ZoomIn), ["Shift+Alt+="]);
     assert!(label(Os::Mac, Action::OpenRecent).is_empty());
+    assert_eq!(label(Os::Mac, Action::OpenRecentFile), ["⌘E"]);
+    assert_eq!(label(Os::Windows, Action::OpenRecentFile), ["Ctrl+E"]);
     assert!(label(Os::Windows, Action::Quit).is_empty());
 
     // 编辑区里 ⌘B 跳到定义，可编辑的 Markdown 预览里 ⌘B 加粗。

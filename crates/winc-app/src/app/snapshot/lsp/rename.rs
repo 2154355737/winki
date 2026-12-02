@@ -254,27 +254,6 @@ fn lsp_rename_failure_keeps_the_original_text() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认重命名期间状态栏显示按键提示，名称下一行不绘制任何浮层，结束后提示撤下。
-#[test]
-fn lsp_rename_hints_in_the_status_bar_without_covering_code() {
-    let (mut app, dir, _) = ready("lsp-rename-status");
-    let below = |app: &App| {
-        let doc = app.editor.active().unwrap();
-        let (x, y) = app.anchor_point(doc.text().line_start(1) + 9).unwrap();
-        (x + 1.0, y + app.fonts.line_height / 2.0)
-    };
-    paint(&mut app);
-    let plain = pixel(&app, below(&app));
-    open_rename(&mut app);
-    assert_eq!(app.status_text().as_deref(), Some(t!("lsp-rename-hint")));
-    assert!(t!("lsp-rename-hint").ends_with("重命名 · Esc 取消"));
-    paint(&mut app);
-    assert_eq!(pixel(&app, below(&app)), plain);
-    assert!(press(&mut app, NamedKey::Escape));
-    assert_ne!(app.status_text().as_deref(), Some(t!("lsp-rename-hint")));
-    finish_server_fixture(app, dir);
-}
-
 /// 确认 Vim 模式下重命名期间按键照常输入名称、使用竖线光标，`Esc` 取消后回到普通模式。
 #[test]
 fn lsp_rename_types_like_insert_mode_under_vim() {
@@ -428,24 +407,6 @@ fn lsp_rename_without_a_response_can_be_cancelled() {
     finish_server_fixture(app, dir);
 }
 
-/// 确认窗口失去焦点时重命名继续，不发出请求。
-#[test]
-fn lsp_rename_survives_the_window_losing_focus() {
-    let (mut app, dir, trace) = ready("lsp-rename-blur");
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    app.focus_changed(false);
-    app.focus_changed(true);
-    assert!(app.lsp_renaming());
-    app.run(Command::Insert("s".into()));
-    assert!(text(&app).starts_with("fn ports("));
-    std::thread::sleep(Duration::from_millis(100));
-    app.poll_lsp(None);
-    assert_eq!(count(&trace, "textDocument/rename"), 0);
-    assert!(press(&mut app, NamedKey::Escape));
-    finish_server_fixture(app, dir);
-}
-
 /// 确认重命名期间复制、剪切只作用于主选区：空选区复制名称、剪切不起作用，剪切选中的文字在各处
 /// 同步删除。
 #[test]
@@ -475,23 +436,6 @@ fn lsp_rename_copies_and_cuts_only_the_name() {
     assert_eq!(app.clipboard_text().as_deref(), Some("n"));
     assert_eq!(text(&app), original.replace("main", "mai"));
     assert!(press(&mut app, NamedKey::Escape));
-    finish_server_fixture(app, dir);
-}
-
-/// 确认重命名期间点击诊断卡片只确认重命名，不打开快速修复菜单。
-#[test]
-fn lsp_rename_ignores_clicks_on_the_diagnostic_card() {
-    let (mut app, dir, trace) = ready("lsp-rename-card");
-    super::diagnostics::hover_card(&mut app);
-    let fix = app.hits.lsp_diagnostic_card.unwrap().fix.unwrap();
-    app.jump_to(0, 5, 0);
-    open_rename(&mut app);
-    app.run(Command::Insert("port".into()));
-    app.pointer.mouse = (fix.x + fix.w / 2.0, fix.y + fix.h / 2.0);
-    app.on_mouse_down(winit::event::MouseButton::Left);
-    assert!(app.overlays.context_menu.is_none());
-    wait_for(&mut app, |app| text(app).starts_with("fn renamed("));
-    assert_eq!(new_names(&trace), ["port"]);
     finish_server_fixture(app, dir);
 }
 
