@@ -51,30 +51,28 @@ fn input_to_an_unfocused_window_brings_back_the_caret() {
 }
 
 #[test]
-fn quick_wheel_notches_shorten_the_glide() {
-    use crate::app::scroll::wheel::wheel_glide_length;
-
-    let ms = Duration::from_millis;
-    // 单独的一格和间隔较长的一格按完整时长过渡。
-    assert_eq!(wheel_glide_length(None), SCROLL_GLIDE);
-    assert_eq!(wheel_glide_length(Some(ms(400))), SCROLL_GLIDE);
-    // 回归：每格都按完整时长重新计时时，快速转动滚轮会使画面越来越落后于滚轮。过渡时长取
-    // 两格间隔的两倍，最短 50 毫秒。
-    assert_eq!(wheel_glide_length(Some(ms(40))), ms(80));
-    assert_eq!(wheel_glide_length(Some(ms(8))), ms(50));
-}
-
-#[test]
 fn a_mouse_wheel_notch_scrolls_the_platform_distance() {
     let (mut app, dir) = long_file("wheel-step");
     let text = app.layout.text;
+    #[cfg(target_os = "macos")]
     let lines = (app.metrics.cell * 3.0, app.fonts.line_height * 3.0);
     app.on_mouse_move(text.x + 20.0, text.y + 20.0);
-    // 编辑区中：macOS 上为 3 行；Windows 上随系统设置变化，不检查；其他系统上为 120 像素
+    // 编辑区中：macOS 和 Windows 上为系统设置的行数乘以行高；其他系统上为 120 像素
     // （`WHEEL_NOTCH`）。
-    if cfg!(target_os = "macos") {
+    #[cfg(target_os = "macos")]
+    {
         assert_eq!(app.wheel_step(), lines);
-    } else if !cfg!(windows) {
+    }
+    #[cfg(windows)]
+    {
+        let (rows, _) = crate::windows::wheel_scroll_amounts();
+        let line = app.fonts.line_height;
+        let page = (app.layout.text.h - line).max(line);
+        let y = rows.map_or(page, |rows| rows as f32 * line);
+        assert_eq!(app.wheel_step().1, y);
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
         assert_eq!(app.wheel_step(), (120.0, 120.0));
     }
     // 终端中各平台均为 3 行，行高按终端字号计算。
@@ -189,12 +187,14 @@ fn a_click_during_a_glide_lands_on_the_line_under_the_pointer() {
 /// 回归：鼠标滚轮的过渡在开始的区域内完成；过渡途中鼠标移到侧栏，余下的距离不滚动侧栏。
 #[test]
 fn a_wheel_glide_finishes_in_the_area_it_started_in() {
-    const LENGTH: Duration = Duration::from_millis(100);
     let (mut app, dir) = long_file("wheel-target");
     let text = app.layout.text;
     let lh = app.fonts.line_height;
     app.on_mouse_move(text.x + 40.0, text.y + 40.0);
-    app.start_wheel_glide((0.0, -10.0 * lh), Clock::stopped(LENGTH, LENGTH / 2));
+    app.start_wheel_glide((0.0, -10.0 * lh));
+    if let Some(glide) = app.scroll.wheel.glide.as_mut() {
+        glide.started = Instant::now() - Duration::from_millis(40);
+    }
     app.advance_wheel_glide();
     let halfway = scroll(&app);
     assert!(halfway > 0.0 && halfway < 10.0);
@@ -203,7 +203,7 @@ fn a_wheel_glide_finishes_in_the_area_it_started_in() {
     app.on_mouse_move(side.x + 20.0, side.y + 80.0);
     let tree = app.panels.tree.scroll;
     if let Some(glide) = app.scroll.wheel.glide.as_mut() {
-        glide.clock = Clock::stopped(LENGTH, LENGTH);
+        glide.started = Instant::now() - Duration::from_secs(1);
     }
     app.advance_wheel_glide();
     assert!((scroll(&app) - 10.0).abs() < 0.01, "{}", scroll(&app));
