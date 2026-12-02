@@ -513,8 +513,17 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
+                let is_repo_root = path
+                    .as_deref()
+                    .is_some_and(|p| self.git_root_at(p).is_some());
+                if is_repo_root {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::GitAction(Action::GitShowLog), true),
+                    ]);
+                }
                 let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
-                if !ignore.is_empty() && file_in_repo.is_none() {
+                if !ignore.is_empty() && file_in_repo.is_none() && !is_repo_root {
                     menu.push(MenuEntry::Separator);
                 }
                 menu.extend(ignore_menus(&ignore));
