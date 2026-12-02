@@ -31,8 +31,8 @@ fn messages_round_trip() {
     ];
     let launch = |targets: &[Target], token: Option<&str>| Launch {
         targets: targets.to_vec(),
-        diffs: Vec::new(),
         token: token.map(str::to_owned),
+        ..Launch::default()
     };
     let round_trip = |launch: Launch| assert_eq!(decode(&encode(&launch)), Some(launch));
     round_trip(launch(&targets, None));
@@ -73,6 +73,19 @@ fn messages_round_trip() {
     assert_eq!(decode(b"winc-open 3\n"), None);
     assert_eq!(decode(b"winc-open 3\n\nmove\0/p\0"), None);
     assert_eq!(decode(b"winc-open 3\n\ndiff\0/p\0"), None);
+    // 要合并的文件与要比较的文件一样用第 3 版消息，四个路径都还原。
+    let merged = Launch {
+        merges: vec![Merge {
+            ours: PathBuf::from("/p/l.rs"),
+            theirs: PathBuf::from("/p/r.rs"),
+            base: PathBuf::from("/p/b.rs"),
+            result: PathBuf::from("/p/结果.rs"),
+        }],
+        ..launch(&targets, None)
+    };
+    assert!(encode(&merged).starts_with(HELLO_DIFF.as_bytes()));
+    round_trip(merged);
+    assert_eq!(decode(b"winc-open 3\n\nmerge\0/a\0/b\0/c\0"), None);
     // 位置带范围时发第 4 版消息，范围完整还原。
     let ranged = launch(
         &[ranged("/p/a.rs"), target("/p/b.rs", None, None)],
@@ -92,8 +105,8 @@ fn tokens_fall_back_to_the_first_version_for_older_wincs() {
     let targets = [target("/p", None, None)];
     let launch = |token: Option<&str>| Launch {
         targets: targets.to_vec(),
-        diffs: Vec::new(),
         token: token.map(str::to_owned),
+        ..Launch::default()
     };
     // 较早版本的 winc 不认识第 2 版消息，不答复就断开；改发第 1 版消息后收下。
     let older = |message: &[u8]| {
@@ -217,6 +230,7 @@ fn only_one_winc_waits_for_launches_and_gets_them() {
             targets,
             diffs,
             token: token.map(str::to_owned),
+            ..Launch::default()
         };
         assert!(forward_to_app(&launch));
         let got = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();

@@ -161,7 +161,7 @@ pub fn run() {
     // 闭或读标准输入，总是自己打开；测量时、指定了 `--new-instance` 时也不交出去。读不了的目标现在
     // 就报告：之后可能交给其他进程，错误不再回到这个终端。
     let mut args = args;
-    if let Err(message) = cli::check_diffs(&args) {
+    if let Err(message) = cli::check_inputs(&args) {
         eprintln!("winc: {message}");
         std::process::exit(1);
     }
@@ -332,6 +332,7 @@ pub fn run() {
     if args.one_off() {
         app.start_one_off(&args);
         app.open_diffs(&args.diffs);
+        app.start_merges(&args.merges);
     } else {
         app.store.state_path = state_path;
         app.backup.root = backup_root;
@@ -361,6 +362,7 @@ pub fn run() {
             None => {}
         }
         app.open_diffs(&args.diffs);
+        app.start_merges(&args.merges);
     }
 
     winc.add(key, app);
@@ -481,9 +483,16 @@ fn hand_over(args: &cli::Args, tokens: &instance::LaunchTokens) -> bool {
         left: instance::absolute(&d.left),
         right: instance::absolute(&d.right),
     });
+    let merges = args.merges.iter().map(|m| cli::Merge {
+        ours: instance::absolute(&m.ours),
+        theirs: instance::absolute(&m.theirs),
+        base: instance::absolute(&m.base),
+        result: instance::absolute(&m.result),
+    });
     instance::forward_to_app(&instance::Launch {
         targets: targets.collect(),
         diffs: diffs.collect(),
+        merges: merges.collect(),
         token: tokens.forwarded().map(str::to_owned),
     })
 }

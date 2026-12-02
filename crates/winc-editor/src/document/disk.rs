@@ -1166,14 +1166,16 @@ fn load_with(
     }
     let head = std::mem::take(&mut opened.head);
 
-    // 大文件只支持按需读取 UTF-8；UTF-16 的大文件无法读取，按二进制文件处理。
-    let binary = looks_binary(&head) || (size > LARGE_FILE && utf16_text(&head));
+    // 大文件只支持按需读取 UTF-8；UTF-16 的大文件无法读取，按二进制文件处理。远端的文件不按需
+    // 读取：界面线程不能等待远端的应答（`winc_backend::remote::forbid_blocking`），整个读入内存。
+    let large = size > LARGE_FILE && !winc_backend::is_remote(path);
+    let binary = looks_binary(&head) || (large && utf16_text(&head));
 
     if binary && !allow_binary {
         return Err(OpenError::Binary(size));
     }
 
-    if size > LARGE_FILE {
+    if large {
         let large = LargeText::open_counting(opened.into_handle(), progress)?;
         let encoding = match (large.is_utf8(), large.has_bom()) {
             _ if binary => Encoding::Binary,

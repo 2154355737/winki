@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use winc_editor::goto::TargetPos;
 
-use crate::cli::{Diff, Target};
+use crate::cli::{Diff, Merge, Target};
 
 /// 消息的第一行：协议名和版本。第 1 版不带激活令牌。
 const HELLO: &str = "winc-open 1\n";
@@ -35,6 +35,8 @@ pub struct Launch {
     pub targets: Vec<Target>,
     /// 要比较的文件（`--diff`）。
     pub diffs: Vec<Diff>,
+    /// 要三路合并的文件（`--merge`）；结果文件同时列在 `targets` 中。
+    pub merges: Vec<Merge>,
     /// 新进程收到的激活令牌（见 [`LaunchTokens`]）；没有时为 `None`。
     pub token: Option<String>,
 }
@@ -240,12 +242,13 @@ fn without_ranges(launch: &Launch) -> Launch {
 /// 把 `launch` 编码成消息字节。
 ///
 /// 第 1、2 版在消息头之后每项依次为路径、行号、列号三个以 NUL 结尾的字段，行号与列号从 0 起，
-/// 未指定时为空。有要比较的文件时用第 3 版：每项先写种类，`open` 之后同上，`diff` 之后是左右
-/// 两个路径。位置带范围时用第 4 版：同第 3 版，`open` 之后是路径和位置（见 [`encode_pos`]）。
+/// 未指定时为空。有要比较或合并的文件时用第 3 版：每项先写种类，`open` 之后同上，`diff` 之后是
+/// 左右两个路径，`merge` 之后依次是当前、对方、共同祖先和结果。位置带范围时用第 4 版：同第 3 版，
+/// `open` 之后是路径和位置（见 [`encode_pos`]）。
 fn encode(launch: &Launch) -> Vec<u8> {
     let token = launch.token.as_deref().filter(|token| valid_token(token));
     let extended = launch.targets.iter().any(ranged);
-    let tagged = extended || !launch.diffs.is_empty();
+    let tagged = extended || !launch.diffs.is_empty() || !launch.merges.is_empty();
     let mut out = if extended {
         format!("{HELLO_POS}{}\n", token.unwrap_or_default()).into_bytes()
     } else {
@@ -279,6 +282,12 @@ fn encode(launch: &Launch) -> Vec<u8> {
         field(diff.left.as_os_str().as_encoded_bytes());
         field(diff.right.as_os_str().as_encoded_bytes());
     }
+    for merge in &launch.merges {
+        field(b"merge");
+        for path in [&merge.ours, &merge.theirs, &merge.base, &merge.result] {
+            field(path.as_os_str().as_encoded_bytes());
+        }
+    }
     out
 }
 
@@ -288,27 +297,38 @@ fn decode(bytes: &[u8]) -> Option<Launch> {
         let end = rest.iter().position(|&b| b == b'\n')?;
         Some((std::str::from_utf8(&rest[..end]).ok()?.to_owned(), end + 1))
     };
-    let (token, targets, diffs) = if let Some(rest) = bytes.strip_prefix(HELLO_POS.as_bytes()) {
-        let (token, start) = token_line(rest)?;
-        let (targets, diffs) = decode_items_v4(&rest[start..])?;
-        (Some(token), targets, diffs)
-    } else if let Some(rest) = bytes.strip_prefix(HELLO_DIFF.as_bytes()) {
-        let (token, start) = token_line(rest)?;
-        let (targets, diffs) = decode_items(&rest[start..])?;
-        (Some(token), targets, diffs)
-    } else if let Some(rest) = bytes.strip_prefix(HELLO_TOKEN.as_bytes()) {
-        let (token, start) = token_line(rest)?;
-        (Some(token), decode_targets(&rest[start..])?, Vec::new())
-    } else {
-        let body = bytes.strip_prefix(HELLO.as_bytes())?;
-        (None, decode_targets(body)?, Vec::new())
+    let mut tagged = [(HELLO_POS, true), (HELLO_DIFF, false)].into_iter();
+    let (mut launch, token) = match tagged
+        .find_map(|(hello, ranged)| Some((bytes.strip_prefix(hello.as_bytes())?, ranged)))
+    {
+        Some((rest, ranged)) => {
+            let (token, start) = token_line(rest)?;
+            (decode_items(&rest[start..], ranged)?, Some(token))
+        }
+        None => match bytes.strip_prefix(HELLO_TOKEN.as_bytes()) {
+            Some(rest) => {
+                let (token, start) = token_line(rest)?;
+                let targets = decode_targets(&rest[start..])?;
+                (Launch::with_targets(targets), Some(token))
+            }
+            None => {
+                let targets = decode_targets(bytes.strip_prefix(HELLO.as_bytes())?)?;
+                (Launch::with_targets(targets), None)
+            }
+        },
     };
-    let token = token.filter(|token| valid_token(token));
-    Some(Launch {
-        targets,
-        diffs,
-        token,
-    })
+    launch.token = token.filter(|token| valid_token(token));
+    Some(launch)
+}
+
+impl Launch {
+    /// 只打开 `targets` 的内容，没有要比较、合并的文件和令牌。
+    fn with_targets(targets: Vec<Target>) -> Self {
+        Self {
+            targets,
+            ..Self::default()
+        }
+    }
 }
 
 /// 解码第 1、2 版消息头之后的目标；格式不对时返回 `None`。
@@ -326,47 +346,39 @@ fn decode_targets(body: &[u8]) -> Option<Vec<Target>> {
         .collect()
 }
 
-/// 解码第 3 版消息头之后的各项：要打开的目标和要比较的文件；格式不对时返回 `None`。
-fn decode_items(body: &[u8]) -> Option<(Vec<Target>, Vec<Diff>)> {
-    let (mut targets, mut diffs) = (Vec::new(), Vec::new());
+/// 解码第 3、4 版消息头之后的各项：要打开的目标、要比较和合并的文件；格式不对时返回 `None`。
+///
+/// `ranged` 为真（第 4 版）时打开的一项是路径和位置（见 [`decode_pos`]），否则是路径、行号和
+/// 列号（见 [`target_from`]）。
+fn decode_items(body: &[u8], ranged: bool) -> Option<Launch> {
+    let mut launch = Launch::default();
     if body.is_empty() {
-        return Some((targets, diffs));
+        return Some(launch);
     }
     let mut fields = body.strip_suffix(&[0])?.split(|&b| b == 0);
     while let Some(kind) = fields.next() {
         match kind {
-            b"open" => targets.push(target_from(fields.next()?, fields.next()?, fields.next()?)?),
-            b"diff" => diffs.push(Diff {
-                left: path_from_bytes(fields.next()?)?,
-                right: path_from_bytes(fields.next()?)?,
-            }),
-            _ => return None,
-        }
-    }
-    Some((targets, diffs))
-}
-
-/// 解码第 4 版消息头之后的各项：同第 3 版，打开的一项是路径和位置；格式不对时返回 `None`。
-fn decode_items_v4(body: &[u8]) -> Option<(Vec<Target>, Vec<Diff>)> {
-    let (mut targets, mut diffs) = (Vec::new(), Vec::new());
-    if body.is_empty() {
-        return Some((targets, diffs));
-    }
-    let mut fields = body.strip_suffix(&[0])?.split(|&b| b == 0);
-    while let Some(kind) = fields.next() {
-        match kind {
-            b"open" => targets.push(Target {
+            b"open" if ranged => launch.targets.push(Target {
                 path: path_from_bytes(fields.next()?)?,
                 pos: decode_pos(fields.next()?)?,
             }),
-            b"diff" => diffs.push(Diff {
+            b"open" => {
+                (launch.targets).push(target_from(fields.next()?, fields.next()?, fields.next()?)?)
+            }
+            b"diff" => launch.diffs.push(Diff {
                 left: path_from_bytes(fields.next()?)?,
                 right: path_from_bytes(fields.next()?)?,
+            }),
+            b"merge" => launch.merges.push(Merge {
+                ours: path_from_bytes(fields.next()?)?,
+                theirs: path_from_bytes(fields.next()?)?,
+                base: path_from_bytes(fields.next()?)?,
+                result: path_from_bytes(fields.next()?)?,
             }),
             _ => return None,
         }
     }
-    Some((targets, diffs))
+    Some(launch)
 }
 
 /// 由路径、0 起行号、0 起列号三个字段还原目标；行号、列号为空时未指定，不是数字时返回 `None`。
@@ -408,7 +420,12 @@ fn deliver(launch: &Launch, send: impl Fn(&[u8]) -> std::io::Result<String>) -> 
     }
     let token = current.token.as_deref().is_some_and(valid_token);
     match reply(&current) {
-        Ok(line) if line.is_empty() && token && current.diffs.is_empty() => {
+        Ok(line)
+            if line.is_empty()
+                && token
+                && current.diffs.is_empty()
+                && current.merges.is_empty() =>
+        {
             let untokened = Launch {
                 token: None,
                 ..current

@@ -369,6 +369,8 @@ cmd-cli-usage =
                             Same as file:line[:col], for tools that call the editor this way
       -d, --diff file1 file2
                             Compare two files side by side; repeatable (e.g. git difftool: winc -w -d "$LOCAL" "$REMOTE")
+      -m, --merge current incoming base result
+                            Three-way merge, resolving conflicts in the result file (e.g. git mergetool: winc -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED")
       -w, --wait            Exit after all of the files’ tabs are closed (e.g. git config core.editor "winc -w")
       -n, --new-instance    Start a separate process instead of handing off to the running Winc
       -h, --help            Show this help
@@ -382,6 +384,8 @@ cmd-cli-ssh-folders = Only one ssh:// argument can be a folder; the others must 
 cmd-cli-wait-needs-file = --wait requires a file
 cmd-cli-diff-needs-files = --diff requires two files
 cmd-cli-diff-not-file = “{ $path }” doesn’t exist or isn’t a file; --diff compares existing files only
+cmd-cli-merge-needs-files = --merge requires four files: current, incoming, base and result
+cmd-cli-merge-not-file = “{ $path }” doesn’t exist or isn’t a file; --merge merges existing files only
 cmd-cli-wsl-needs-name = --wsl requires a distribution name
 cmd-cli-wait-needs-openable-file = --wait requires at least one file that can be opened
 cmd-cli-wait-folder = “{ $path }” is a folder; --wait can only open files
