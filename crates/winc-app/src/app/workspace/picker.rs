@@ -122,6 +122,12 @@ impl App {
     ///
     /// 文件表由 `picker_refresh` 在需要时建立；通常已在打开目录时由 `index_folder` 预先建好。
     pub(in crate::app) fn open_picker(&mut self) {
+        self.open_file_picker(false);
+    }
+
+    /// 打开列出文件的面板：`recent` 为真时只列出本窗口最近打开的文件（「打开最近的文件」），
+    /// 否则列出整个目录的文件。
+    pub(in crate::app) fn open_file_picker(&mut self, recent: bool) {
         if self.editor.root().is_none() {
             self.flash(winc_i18n::t!("workspace-open-folder-first"));
             return;
@@ -132,6 +138,7 @@ impl App {
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
+        self.overlays.picker.recent_files = recent;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -154,16 +161,18 @@ impl App {
         self.request_redraw();
     }
 
-    /// 关闭面板：释放符号列表和上一次查询的命中列表，清除输入法组字，并将焦点交还编辑区。
+    /// 关闭面板：释放查询结果，清除输入法组字，并将焦点交还表单或编辑区。
     ///
     /// 位置浮窗关闭后淡出：按关闭时的状态再绘制 100 ms（见 [`PlacesGhost`]）。
     pub(in crate::app) fn close_picker(&mut self) {
+        let form = self.picker_chooses_form_base();
         self.drop_symbols();
         self.overlays.picker.index.forget_query();
         self.overlays.picker.open = false;
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
+        self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -186,9 +195,20 @@ impl App {
             });
         }
         self.ime.field_preedit.clear();
+        // 选目录期间收起的对话框放回；其间又打开了别的对话框时不再放回。
+        if let Some(dialog) = self.overlays.parked_dialog.take()
+            && self.overlays.form_dialog.is_none()
+        {
+            self.overlays.form_dialog = Some(dialog);
+        }
 
         if self.focus == Focus::Picker {
-            self.focus = Focus::Editor;
+            self.focus = if form { Focus::Dialog } else { Focus::Editor };
+        }
+        if form {
+            self.pointer.drag = crate::app::Drag::None;
+            self.set_hover(crate::app::Hover::None);
+            self.update_cursor_icon();
         }
 
         self.relayout();
@@ -291,7 +311,11 @@ impl App {
 
     /// 返回当前文档中位置 `pos` 在窗口中的横坐标，以及它所在显示行的顶边纵坐标（逻辑像素）。
     pub(crate) fn anchor_point(&self, pos: usize) -> Option<(f32, f32)> {
-        let doc = self.editor.active()?;
+        // 差异的文字在两侧，不在标签的文档中：挂在差异的光标处。
+        if self.editor.active().is_some_and(|d| d.diff.is_some()) {
+            return self.diff_caret_point();
+        }
+        let doc = self.editor.active().filter(|_| !self.combined_active())?;
         let text = self.layout.text;
         let row = doc.row_at(pos) as f64;
         let y = text.y + (row - doc.scroll_line) as f32 * self.fonts.line_height;
@@ -406,6 +430,17 @@ impl App {
                 None => false,
             })
             .collect();
+
+        // 「打开最近的文件」只在这些文件中查找。当前文件不列出：第一条是上一个文件，回车即可切回。
+        if self.overlays.picker.recent_files {
+            let active = self.editor.active().and_then(|d| d.path.as_deref());
+            let recent = visited.into_iter().filter(|path| Some(*path) != active);
+            self.overlays.picker.hits = self.overlays.picker.index.search_among(query, recent);
+            // 每一行都是最近打开的，不另标出。
+            self.overlays.picker.recent = 0;
+            return;
+        }
+
         let tabs = (self.editor.documents.iter()).filter_map(|doc| doc.path.as_deref());
         let opened = visited.into_iter().chain(tabs);
         self.overlays.picker.hits = self.overlays.picker.index.search_with_opened(query, opened);
@@ -766,10 +801,15 @@ pub struct Picker {
     pub(crate) places: Option<crate::app::editor::definition::Places>,
     /// 面板列出分支（分支选择器）时的各行。
     pub(crate) branch_rows: Option<Vec<crate::app::git::branch::picker::BranchRow>>,
+    /// 表单选择器中改变过的目录展开状态，与其他分支选择器各自保存。
+    pub(in crate::app) form_branch_folders: std::collections::HashSet<(bool, String)>,
     /// 面板列出位置（位置选择器）时的各行。
     pub(crate) location_rows: Option<Vec<crate::app::git::location_picker::Place>>,
     /// 面板是否列出最近打开的目录（`⌃R`）；为真时 `Picker::hits` 是最近列表中的下标。
     pub(crate) folders: bool,
+    /// 面板是否只列出本窗口最近打开的文件（「打开最近的文件」）；为真时 `Picker::hits` 仍是
+    /// 文件表中的下标，都来自 [`History::files`](crate::app::workspace::History::files)。
+    pub(crate) recent_files: bool,
     /// 面板是否列出语言（更改文件的语言）；为真时 `Picker::hits` 的含义见
     /// `status::language_picker::LanguageRow::of`。
     pub(crate) languages: bool,
@@ -819,8 +859,10 @@ impl Default for Picker {
             symbols: None,
             places: None,
             branch_rows: None,
+            form_branch_folders: Default::default(),
             location_rows: None,
             folders: false,
+            recent_files: false,
             languages: false,
             notices: false,
             remote: None,

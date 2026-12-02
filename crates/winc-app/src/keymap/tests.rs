@@ -848,6 +848,8 @@ fn idea_key_labels_per_system() {
     assert_eq!(label(Os::Linux, Action::ZoomIn), ["Ctrl+Shift+Alt+="]);
     assert_eq!(label(Os::Windows, Action::ZoomIn), ["Shift+Alt+="]);
     assert!(label(Os::Mac, Action::OpenRecent).is_empty());
+    assert_eq!(label(Os::Mac, Action::OpenRecentFile), ["⌘E"]);
+    assert_eq!(label(Os::Windows, Action::OpenRecentFile), ["Ctrl+E"]);
     assert!(label(Os::Windows, Action::Quit).is_empty());
 
     // 编辑区里 ⌘B 跳到定义，可编辑的 Markdown 预览里 ⌘B 加粗。

@@ -46,6 +46,8 @@ pub enum Action {
     RemoteConnect,
     RemoteDisconnect,
     OpenRecent,
+    /// 列出本窗口在当前目录中最近打开过的文件。
+    OpenRecentFile,
     Save,
     SaveAs,
     CloseTab,
@@ -71,9 +73,13 @@ pub enum Action {
     SplitDown,
     MoveToSplitRight,
     MoveToSplitDown,
+    /// 把当前标签（多选时为选中的各个）连同未保存的修改移到新窗口。
+    MoveToNewWindow,
     Unsplit,
     NextPane,
     PreviousPane,
+    /// 切换是否展开前台窗格（见 `App::toggle_expanded_pane`）。
+    ToggleExpandedPane,
     CloseFolder,
     CloseWindow,
     CopyPath,
@@ -551,6 +557,7 @@ impl Action {
             RemoteConnect => t!("cmd-remote-connect"),
             RemoteDisconnect => t!("cmd-remote-disconnect"),
             OpenRecent => t!("cmd-open-recent"),
+            OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
             CloseTab => t!("cmd-close-tab"),
@@ -574,9 +581,11 @@ impl Action {
             SplitDown => t!("cmd-split-down"),
             MoveToSplitRight => t!("cmd-move-to-split-right"),
             MoveToSplitDown => t!("cmd-move-to-split-down"),
+            MoveToNewWindow => t!("cmd-move-to-new-window"),
             Unsplit => t!("cmd-unsplit"),
             NextPane => t!("cmd-next-pane"),
             PreviousPane => t!("cmd-previous-pane"),
+            ToggleExpandedPane => t!("cmd-toggle-expanded-pane"),
             CloseFolder => t!("cmd-close-folder"),
             CloseWindow => t!("cmd-close-window"),
             CopyPath => t!("cmd-copy-path"),
@@ -925,6 +934,7 @@ impl Action {
             | ReloadFromDisk
             | Restart
             | OpenRecent
+            | OpenRecentFile
             | CopyReference
             | CopyAbsoluteReference => Group::File,
             Undo
@@ -1179,9 +1189,11 @@ impl Action {
             | SplitDown
             | MoveToSplitRight
             | MoveToSplitDown
+            | MoveToNewWindow
             | Unsplit
             | NextPane
-            | PreviousPane => Group::View,
+            | PreviousPane
+            | ToggleExpandedPane => Group::View,
         }
     }
 
