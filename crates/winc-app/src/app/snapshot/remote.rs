@@ -10,6 +10,7 @@ use winc_backend::remote;
 
 use super::*;
 use crate::app::git::form::FormKind;
+use crate::app::terminal::python::TermPython;
 use crate::keymap::Action;
 use winc_pty::protocol::Modes;
 
@@ -969,7 +970,10 @@ fn folders_on_a_remote_host_are_not_taken_for_files() {
     // Python 环境：远端的目录按文件树上看得到的判断。看得到环境的目录同样经过询问（测试中没有
     // 窗口，按同意处理）；看不到的不加载，不会不经询问就加载远端的环境。
     app.terminal.want = vec![Vec::new(), want.as_os_str().as_bytes().to_vec()];
-    assert_eq!(app.python_choices(), Some(vec![true, false]));
+    assert_eq!(
+        app.python_choices(),
+        Some(vec![TermPython::Found, TermPython::Off])
+    );
 
     remote::disconnect(&target);
     let _ = std::fs::remove_dir_all(&dir);

@@ -549,6 +549,8 @@ impl App {
             // 沿用状态文件中的记录。
             let repositories = (state.session_for(&folder)).map(|s| s.repositories.clone());
             let repositories = repositories.unwrap_or_default();
+            // 选择的 Python 解释器在选择时已写入（`App::choose_python`），同样沿用。
+            let python = state.session_for(&folder).and_then(|s| s.python.clone());
             state.set_session(Session {
                 folder,
                 tabs,
@@ -558,6 +560,7 @@ impl App {
                 folds,
                 terminal,
                 run,
+                python,
                 folders,
                 name,
                 project,

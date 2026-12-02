@@ -289,6 +289,7 @@ pub const ACTIONS: &[Action] = {
         EnableTerminal,
         RunConfiguration,
         RunCurrentFile,
+        SelectPythonInterpreter,
         StopConfiguration,
         EditRunConfigurations,
         SendHttpRequest,

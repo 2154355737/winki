@@ -299,6 +299,7 @@ cmd-toggle-other-terminal-panel = Terminal: Toggle Other Panel
 cmd-enable-terminal = Terminal: Enable Built-in Terminal
 cmd-run-configuration = Run Current Configuration
 cmd-run-current-file = Run Current File
+cmd-select-python-interpreter = Select Python Interpreter
 cmd-stop-configuration = Stop Current Configuration
 cmd-edit-run-configurations = Edit Run Configurations
 cmd-send-http-request = Send Request

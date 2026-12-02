@@ -418,6 +418,8 @@ pub enum Action {
     RunConfiguration,
     /// 在终端中运行当前标签的文件（见 `App::run_active_file`）。
     RunCurrentFile,
+    /// 选择运行按钮和新建的终端使用的 Python 解释器（见 `App::open_python_picker`）。
+    SelectPythonInterpreter,
     /// 停止当前选中的配置。
     StopConfiguration,
     /// 打开运行配置文件。
@@ -829,6 +831,7 @@ impl Action {
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
             RunCurrentFile => t!("cmd-run-current-file"),
+            SelectPythonInterpreter => t!("cmd-select-python-interpreter"),
             SendHttpRequest => t!("cmd-send-http-request"),
             StopConfiguration => t!("cmd-stop-configuration"),
             EditRunConfigurations => t!("cmd-edit-run-configurations"),
@@ -1151,6 +1154,7 @@ impl Action {
             | EnableTerminal
             | RunConfiguration
             | RunCurrentFile
+            | SelectPythonInterpreter
             | StopConfiguration
             | EditRunConfigurations
             | SendHttpRequest
@@ -1373,6 +1377,7 @@ impl Action {
             | Action::ToggleOtherTerminalPanel
             | Action::RunConfiguration
             | Action::RunCurrentFile
+            | Action::SelectPythonInterpreter
             | Action::StopConfiguration
             | Action::EditRunConfigurations
             | Action::ClearTerminal
