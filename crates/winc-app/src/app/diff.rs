@@ -863,8 +863,11 @@ impl App {
             return true;
         }
         let parts = diff_parts(editor, view, cell, self.diff.split_share);
-        let text_w = parts.panes[LEFT].text.w.min(parts.panes[RIGHT].text.w);
-        let cols = ((text_w - 2.0 * DIFF_TEXT_PAD) / cell).floor().max(1.0) as usize;
+        let cols = parts.panes.map(|pane| {
+            ((pane.text.w - 2.0 * DIFF_TEXT_PAD) / cell)
+                .floor()
+                .max(1.0) as usize
+        });
 
         // 按屏幕上右侧最上方的显示行定位：两侧在视图中线对齐，该行不一定是由滚动位置换算出的行。
         let visible = f64::from(parts.body.h / line_height);

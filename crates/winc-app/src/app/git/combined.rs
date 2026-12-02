@@ -1026,8 +1026,11 @@ impl App {
                 continue;
             };
             let parts = diff_parts(body, view, cell, self.diff.split_share);
-            let text_w = parts.panes[LEFT].text.w.min(parts.panes[RIGHT].text.w);
-            let cols = ((text_w - 2.0 * DIFF_TEXT_PAD) / cell).floor().max(1.0) as usize;
+            let cols = parts.panes.map(|pane| {
+                ((pane.text.w - 2.0 * DIFF_TEXT_PAD) / cell)
+                    .floor()
+                    .max(1.0) as usize
+            });
             changed |= view.set_wrap(wrap.then_some((cols, tab_width)));
         }
         if changed && let Some(anchor) = anchor {
