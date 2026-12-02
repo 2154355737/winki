@@ -81,6 +81,7 @@ pub(crate) use scroll::ScrollTarget;
 pub(crate) use settings::rulers_text;
 pub(crate) use settings::shortcuts::KeyEdit;
 pub use settings::{DialogCache, SettingsState};
+pub(crate) use status::install_extension_languages;
 pub(crate) use status::language_picker::LanguageRow;
 pub use status::motion::{StatusEntry, StatusKey, StatusMotion, StatusRow};
 pub use status::status_bar::{StatusItem, indent_label};
@@ -315,6 +316,8 @@ pub enum UserEvent {
     GitShowLog,
     /// Git 输出有了新的内容：开着的输出标签继续显示。
     GitOutput,
+    /// 正在进行的克隆报告了新的进度。
+    GitProgress,
     /// 提示框中确认提交已勾选的文件并推送。
     GitCommitAndPush,
     /// 「提交并同步」的提示框确认了。

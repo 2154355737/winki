@@ -645,6 +645,7 @@ impl App {
                     self.git_file_history(path);
                 }
             }
+            MenuCommand::GitIgnore(file, kind) => self.git_ignore(&target, file, kind),
             MenuCommand::CompareWithBranch => {
                 if let Some(path) = path {
                     self.open_compare_branch_picker(path);
@@ -847,6 +848,11 @@ impl App {
             MenuCommand::GitRollbackFile => {
                 if let Some(path) = path {
                     self.confirm_commit_rollback(vec![path]);
+                }
+            }
+            MenuCommand::GitIgnore(file, kind) => {
+                if let Some(path) = path {
+                    self.git_ignore(&path, file, kind);
                 }
             }
             MenuCommand::Close => self.close_tab(index),

@@ -582,11 +582,13 @@ pub fn compile(
         std::thread::spawn(move || {
             let step = std::time::Duration::from_millis(200);
             while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = wake.recv_timeout(step) {
-                let quiet = heard.lock().is_ok_and(|at| at.elapsed() > STALL);
-                if quiet {
-                    stalled.store(true, Ordering::Relaxed);
+                // 先看调用方是否取消：看守线程醒得晚时，取消不会被当作没有输出。
+                if outer.is_cancelled() {
+                    inner.cancel();
+                    return;
                 }
-                if quiet || outer.is_cancelled() {
+                if heard.lock().is_ok_and(|at| at.elapsed() > STALL) {
+                    stalled.store(true, Ordering::Relaxed);
                     inner.cancel();
                     return;
                 }
