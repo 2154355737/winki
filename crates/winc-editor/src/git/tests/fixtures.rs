@@ -113,7 +113,10 @@ pub(in crate::git) fn fixture_command(root: &Path) -> Command {
         let msys = false;
         (program, msys)
     });
+    #[cfg(windows)]
     let (program, msys) = &*PROGRAM;
+    #[cfg(not(windows))]
+    let (program, _) = &*PROGRAM;
     let mut command = Command::new(program);
     command
         .arg("-C")
