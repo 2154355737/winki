@@ -440,8 +440,12 @@ pub enum MenuCommand {
     GitRollbackFile,
     /// 提交视图：储藏选中的文件（先输入说明）。
     GitStashFiles,
-    /// 提交视图：把未跟踪的文件按给定的范围加入 `.gitignore`。
-    GitIgnore(crate::app::git::commit::IgnoreKind),
+    /// 提交视图、文件树：把未跟踪的文件或目录按给定的范围加入 `.gitignore` 或
+    /// `.git/info/exclude`。
+    GitIgnore(
+        winc_editor::git::IgnoreFile,
+        crate::app::git::commit::IgnoreKind,
+    ),
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
     /// 两个文件的比较：把光标处的一段改动复制到左侧的文件。
@@ -788,7 +792,7 @@ impl MenuCommand {
             MenuCommand::GitOpenFile => t!("menu-git-open-file"),
             MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
             MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
-            MenuCommand::GitIgnore(kind) => kind.label(),
+            MenuCommand::GitIgnore(_, kind) => kind.label(),
             MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
             MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),

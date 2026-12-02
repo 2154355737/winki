@@ -11,6 +11,7 @@ pub mod recent;
 
 mod branch;
 mod commit;
+mod ignore_rules;
 mod output;
 mod parse;
 mod pathspec;
@@ -21,6 +22,7 @@ mod sync;
 
 pub use branch::BranchDeleted;
 pub use commit::RecentHistory;
+pub use ignore_rules::{IgnoreFile, add_ignore_rule};
 pub use output::{on_output, output_since, output_snapshot, output_text};
 pub use pending::{FilePatch, PatchLimits, PendingPatch};
 pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo};
