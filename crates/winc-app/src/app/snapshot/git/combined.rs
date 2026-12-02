@@ -109,8 +109,9 @@ fn all_changes_line_up_file_by_file() {
     add_big_files(&app.git.root.clone().unwrap());
     app.git_refresh();
     let starts = app.combined_starts();
-    let header = app.combined_header_rows();
-    let hunk = |app: &App, i: usize, h: usize| starts[i] + header + view(app, i).hunk_pos(h);
+    let hunk = |app: &App, i: usize, h: usize| {
+        starts[i] + app.combined_header_rows(i) + view(app, i).hunk_pos(h)
+    };
     let mut seen = Vec::new();
     for _ in 0..3 {
         assert!(app.run_action(Action::NextDifference));
@@ -146,7 +147,7 @@ fn all_changes_line_up_file_by_file() {
     app.press_combined(CombinedHit::Header(0));
     assert!(folded(&app)[0]);
     let starts = app.combined_starts();
-    assert!((starts[1] - starts[0] - header).abs() < 1e-9);
+    assert!((starts[1] - starts[0] - app.combined_header_rows(0)).abs() < 1e-9);
     app.pointer.modifiers = winit::keyboard::ModifiersState::ALT;
     app.press_combined(CombinedHit::Header(0));
     assert!(folded(&app).iter().all(|f| !f));
@@ -316,6 +317,48 @@ fn clicks_go_to_the_section_under_the_pointer() {
     assert_eq!(app.combined_tab().unwrap().current, Some(i));
 }
 
+/// 工具栏上的按钮：还有展开的文件时全部折叠，全部折叠后全部展开；前后都停在视口顶边那个文件
+/// 的段头上。
+#[test]
+fn the_toolbar_folds_and_unfolds_every_file() {
+    let Some((mut app, root)) = git_app("git-combined-fold-files", true) else {
+        return;
+    };
+    // 文件多到全部折叠后段头仍比一屏长，视口顶边才能停在第三个文件上。
+    add_big_files(&root);
+    for i in 0..24 {
+        std::fs::write(root.join(format!("src/small_{i:02}.rs")), "fn f() {}\n").unwrap();
+    }
+    app.git_refresh();
+    assert!(app.run_action(Action::GitShowAllChanges));
+    paint(&mut app);
+    let folded = |app: &App| -> Vec<bool> {
+        let sections = &app.combined_tab().unwrap().sections;
+        sections.iter().map(|s| s.folded).collect()
+    };
+    let button = |app: &App| {
+        let (rect, _) = (app.hits.combined.iter())
+            .find(|(_, hit)| *hit == CombinedHit::FoldFiles)
+            .expect("工具栏上有折叠所有文件的按钮");
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
+    };
+    // 第一段折叠、其余展开时，点按钮折叠其余各段。
+    app.press_combined(CombinedHit::Header(0));
+    let i = 2;
+    app.set_active_scroll(app.combined_heads()[i] + 1.0);
+    paint(&mut app);
+    let at = button(&app);
+    click(&mut app, at);
+    assert!(folded(&app).iter().all(|f| *f));
+    assert_eq!(scroll(&app), app.combined_heads()[i]);
+
+    paint(&mut app);
+    let at = button(&app);
+    click(&mut app, at);
+    assert!(folded(&app).iter().all(|f| !f));
+    assert_eq!(scroll(&app), app.combined_heads()[i]);
+}
+
 /// 回归：平滑滚动中逐帧绘制（绘制时用显示中的滚动位置），开着逐行追溯和自动换行，编辑器里的
 /// 修改让一段变高：每一帧的段头都在按这一帧的位置算出的地方，正文紧接在段头下面，不重叠。
 #[test]
@@ -367,7 +410,7 @@ fn every_frame_keeps_headers_and_bodies_in_place() {
         let mut wrong = Vec::new();
         for (rect, hit) in &app.hits.combined {
             if let CombinedHit::Header(i) = hit {
-                let want = body.y + ((starts[*i] - shown) * lh) as f32 + app.combined_gap();
+                let want = body.y + ((starts[*i] - shown) * lh) as f32 + app.combined_gap(*i);
                 if rect.y > body.y + 1.0 && (rect.y - want).abs() > 0.5 {
                     wrong.push((step, *i, rect.y, want));
                 }
@@ -430,9 +473,9 @@ fn a_header_is_never_pinned_over_itself() {
     app.git_refresh();
     assert!(app.run_action(Action::GitShowAllChanges));
     paint(&mut app);
-    let gap = f64::from(app.combined_gap() / app.fonts.line_height);
     let count = app.combined_tab().unwrap().sections.len();
     for i in 1..count {
+        let gap = f64::from(app.combined_gap(i) / app.fonts.line_height);
         for part in [0.25, 0.5, 0.95] {
             app.set_active_scroll(app.combined_starts()[i] + gap * part);
             paint(&mut app);
@@ -478,7 +521,7 @@ fn scrolling_during_an_unfold_keeps_the_layout() {
             winc_editor::diff_view::SideRow::Line { .. } => None,
         })
         .expect("两处改动之间有折叠的内容");
-    let start = app.combined_starts()[i] + app.combined_header_rows() + 1.0;
+    let start = app.combined_starts()[i] + app.combined_header_rows(i) + 1.0;
     app.set_active_scroll(start);
     paint(&mut app);
     let half = crate::app::animation::Clock::stopped(
@@ -693,4 +736,72 @@ fn turning_the_view_on_from_a_separate_diff_reuses_the_tab() {
     let separate = app.editor.document(diff).unwrap();
     assert!(separate.diff.is_some(), "单独的差异标签留着");
     let _ = root;
+}
+
+/// 一个提交的更改：文件比一批多时分批比较，每段与单独比较的结果相同（改动、改名、删除、二进制）；
+/// 工具栏的增删行数取自 Git 的统计，读到文件列表时即为最终的数字。
+#[test]
+fn a_commit_compares_its_files_in_batches() {
+    let Some((mut app, root)) = git_app("git-combined-commit", false) else {
+        return;
+    };
+    let files: Vec<String> = (0..20).map(|i| format!("f{i:02}.txt")).collect();
+    for name in files
+        .iter()
+        .map(String::as_str)
+        .chain(["old.txt", "gone.txt"])
+    {
+        std::fs::write(root.join(name), format!("{name}\n")).unwrap();
+    }
+    git_in(&root, &["add", "-A"]);
+    git_in(&root, &["commit", "-q", "-m", "first"]);
+    for name in &files {
+        std::fs::write(root.join(name), format!("{name}\nmore\n")).unwrap();
+    }
+    git_in(&root, &["mv", "old.txt", "new.txt"]);
+    git_in(&root, &["rm", "-q", "gone.txt"]);
+    std::fs::write(root.join("data.bin"), [0u8, 1, 2, 0xff]).unwrap();
+    git_in(&root, &["add", "-A"]);
+    git_in(&root, &["commit", "-q", "-m", "second"]);
+    let rev = |name: &str| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["rev-parse", name])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let (oid, parent) = (rev("HEAD"), rev("HEAD~1"));
+
+    app.open_commit_changes(&oid, Some(&parent), "second");
+    let all_done = |app: &App| {
+        let tab = app.combined_tab().unwrap();
+        !tab.sections.is_empty()
+            && tab
+                .sections
+                .iter()
+                .all(|s| !matches!(s.body, Body::Waiting))
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !all_done(&app) {
+        assert!(std::time::Instant::now() < deadline, "提交的各段没有比较完");
+        app.poll_combined();
+    }
+
+    // 20 个文件各增加一行，删除的文件少一行；二进制文件不计，改名的内容没变。
+    assert_eq!(app.combined_commit().unwrap().lines, (20, 1));
+    let tab = app.combined_tab().unwrap();
+    assert_eq!(tab.sections.len(), 23);
+    for (i, section) in tab.sections.iter().enumerate() {
+        let name = section.path.file_name().unwrap().to_str().unwrap();
+        match (name, &section.body) {
+            ("data.bin" | "new.txt", Body::Skipped(_)) => {}
+            ("gone.txt", Body::Ready(view)) => assert!(view.new.missing),
+            (name, Body::Ready(_)) if name.starts_with('f') => {
+                assert_eq!(view(&app, i).hunks.len(), 1, "{name}");
+            }
+            (name, body) => panic!("{name}: {}", matches!(body, Body::Skipped(_))),
+        }
+    }
 }

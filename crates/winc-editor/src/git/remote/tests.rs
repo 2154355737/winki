@@ -19,6 +19,37 @@ fn dir_names_come_from_the_last_part_of_the_address() {
     }
 }
 
+/// 各阶段按出现的先后合成总进度，只增不减；远端主机上的阶段不计入，截在多字节字符中间的
+/// 输出等下一段读到后再解码。
+#[test]
+fn clone_progress_combines_the_phases() {
+    let mut progress = CloneProgress::default();
+    assert!(!progress.feed(b"remote: Counting objects: 100% (5/5), done.\n"));
+    assert_eq!(progress.percent(), None);
+    // 接收对象占 80 个百分点。
+    assert!(progress.feed(b"Receiving objects:  50% (1/2)\r"));
+    assert_eq!(progress.percent(), Some(40));
+    assert!(!progress.feed(b"Receiving objects:  50% (1/2), 1.00 MiB | 2.00 MiB/s\r"));
+    progress.feed(b"Receiving objects: 100% (2/2), done.\n");
+    assert_eq!(progress.percent(), Some(80));
+    // 第二个阶段从 80 开始，按用户的语言输出时同样识别。
+    let text = "解析差异中:  40% (2/5)\r".as_bytes();
+    assert!(!progress.feed(&text[..4]));
+    assert!(progress.feed(&text[4..]));
+    assert_eq!(progress.percent(), Some(86));
+    progress.feed(b"Updating files: 100% (3/3), done.\n");
+    assert_eq!(progress.percent(), Some(100));
+}
+
+/// 进度以回车改写的行只按最后的内容计：结论和失败原因都不夹带中途的进度。
+#[test]
+fn progress_lines_count_only_their_last_part() {
+    let done = b"Receiving objects:  50% (1/2)\rReceiving objects: 100% (2/2), done.\n";
+    assert_eq!(summary(done), "Receiving objects: 100% (2/2), done.");
+    let failed = b"Receiving objects:  10%\rReceiving objects:  20%\r\nfatal: early EOF\n";
+    assert_eq!(failure(failed), "early EOF");
+}
+
 #[test]
 fn a_repository_can_be_created_cloned_and_given_remotes() {
     let Some(git) = git_with_shell(Shell::with_vars(std::env::vars_os().collect())) else {
@@ -33,19 +64,36 @@ fn a_repository_can_be_created_cloned_and_given_remotes() {
     commit_first(&git, &source);
 
     // 克隆后配置了指向来源的 `origin`。
-    git.clone_repository(&root, source.to_str().unwrap(), "copy")
+    let cancel = Cancel::default();
+    git.clone_repository(&root, source.to_str().unwrap(), "copy", &cancel, |_| {})
         .unwrap();
     let copy = root.join("copy");
-    let cancel = Cancel::default();
     let remotes = git.remote_list(&copy, &cancel).unwrap();
     assert_eq!(remotes[0].name, "origin");
     assert_eq!(git.default_remote(&copy).unwrap(), "origin");
 
     // 目标目录不为空时由 `git` 报错，不覆盖其中的内容。
+    let url = source.to_str().unwrap();
     assert!(
-        git.clone_repository(&root, source.to_str().unwrap(), "copy")
+        git.clone_repository(&root, url, "copy", &cancel, |_| {})
             .is_err()
     );
+    assert!(copy.join(".git").exists());
+
+    // 取消时删除写了一部分的目录：原本不存在的整个删除，原本为空的保留为空目录。
+    let cancelled = Cancel::default();
+    cancelled.cancel();
+    assert!(
+        git.clone_repository(&root, url, "gone", &cancelled, |_| {})
+            .is_err()
+    );
+    assert!(!root.join("gone").exists());
+    std::fs::create_dir(root.join("empty")).unwrap();
+    assert!(
+        git.clone_repository(&root, url, "empty", &cancelled, |_| {})
+            .is_err()
+    );
+    assert_eq!(std::fs::read_dir(root.join("empty")).unwrap().count(), 0);
 
     // 只有其他名称的远程时使用第一个；没有远程时报错。
     git.operate(&copy, &["remote", "rename", "--", "origin", "up"])
@@ -66,7 +114,11 @@ fn cloning_refuses_the_ext_protocol() {
     let root = winc_config::files::canonicalize(&dir).unwrap();
     let marker = root.join("ran");
     let url = format!("ext::sh -c touch% {}", marker.display());
-    assert!(git.clone_repository(&root, &url, "copy").is_err());
+    let cancel = Cancel::default();
+    assert!(
+        git.clone_repository(&root, &url, "copy", &cancel, |_| {})
+            .is_err()
+    );
     assert!(!marker.exists());
     let _ = remove_repo(&dir);
 }

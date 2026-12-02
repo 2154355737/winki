@@ -592,3 +592,151 @@ fn a_new_theme_starts_from_the_current_one_and_opens_its_file() {
     assert_eq!(app.config.dark_theme.as_deref(), Some("my-theme-3"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn deleting_a_custom_theme_confirms_the_file_and_persists_the_fallback() {
+    use winit::keyboard::{Key, NamedKey};
+
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+
+    let (mut app, root) = theme_app("delete");
+    app.new_theme(true);
+    app.set_named_theme(false, 1);
+    app.new_theme(false);
+    assert_ne!(app.palette, app.themes.list(false)[0].palette);
+    app.run_action(crate::keymap::Action::SplitRight);
+    assert!(app.editor.panes.is_split());
+    app.open_settings();
+    app.settings.motion = None;
+    app.settings_show_page(SettingsPage::Appearance);
+    paint(&mut app);
+    let dir = root.join("themes");
+    let file = dir.join("my-theme-2.json");
+    let edited_tab = app.editor.active().unwrap().id;
+    let index = app.theme_slot(false);
+    let builtin = settings_point(&app, SettingsPart::NamedTheme(false, 0));
+    assert_eq!(
+        app.settings_part_at(builtin.0, builtin.1),
+        Some(SettingsPart::NamedTheme(false, 0))
+    );
+    app.context_click(builtin.0, builtin.1);
+    assert!(app.overlays.context_menu.is_none());
+    let point = settings_point(&app, SettingsPart::NamedTheme(false, index));
+    app.context_click(point.0, point.1);
+    assert_eq!(
+        menu_commands(&app),
+        [
+            (MenuCommand::EditTheme, true),
+            (MenuCommand::Reveal, true),
+            (MenuCommand::DeleteTheme, true),
+        ]
+    );
+    app.run_menu_command(MenuCommand::DeleteTheme);
+    let alert = app.overlays.alert.as_ref().unwrap();
+    assert!(alert.buttons[0].destructive);
+    assert!(alert.message.contains("我的主题 2"));
+    assert!(alert.detail.contains("my-theme-2.json"));
+    shoot_if_asked(&mut app, "custom-theme-delete-confirm");
+    app.alert_key(&Key::Named(NamedKey::Escape), false);
+    assert!(app.overlays.alert.is_none());
+    assert_eq!(app.focus, Focus::Settings);
+    assert!(file.is_file());
+    assert_eq!(app.config.light_theme.as_deref(), Some("my-theme-2"));
+
+    app.open_context_menu(MenuTarget::ThemeFile(false, index), point);
+    app.run_menu_command(MenuCommand::DeleteTheme);
+    // 等待确认时新增一个排在前面的主题，原来的下标现在指向另一个文件。
+    std::fs::write(dir.join("another.json"), "{}").unwrap();
+    let (themes, problems) = Themes::load(Some(&dir));
+    assert!(problems.is_empty());
+    app.reload_themes(Arc::new(themes));
+    assert_ne!(app.theme_slot(false), index);
+    app.trash = |path| std::fs::rename(path, path.with_extension("trashed"));
+    app.alert_key(&Key::Named(NamedKey::Enter), false);
+    assert!(file.with_extension("trashed").is_file());
+    assert!(app.overlays.alert.is_none());
+    assert!(app.settings.open);
+    assert_eq!(app.focus, Focus::Settings);
+    assert!(app.editor.documents.iter().all(|doc| doc.id != edited_tab));
+    assert!(
+        app.editor
+            .panes
+            .others
+            .iter()
+            .all(|pane| !pane.tabs.contains(&edited_tab))
+    );
+    assert!(app.themes.index_of(false, "my-theme-2").is_none());
+    assert!(app.themes.index_of(false, "another").is_some());
+    assert_eq!(app.config.light_theme, None);
+    assert_eq!(app.theme_slot(false), 0);
+    assert_eq!(*app.palette, *app.themes.list(false)[0].palette);
+    assert_eq!(app.config.dark_theme.as_deref(), Some("my-theme"));
+
+    let (saved, problems) =
+        Config::parse(&std::fs::read_to_string(root.join("config.json")).unwrap());
+    assert!(problems.is_empty());
+    assert_eq!(saved.light_theme, None);
+    assert_eq!(saved.dark_theme.as_deref(), Some("my-theme"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn deleting_a_custom_theme_keeps_the_selection_on_failure_or_when_unused() {
+    let (mut app, root) = theme_app("delete-error");
+    app.new_theme(true);
+    let file = app.theme_file(true, app.theme_slot(true)).unwrap();
+    app.trash = |_| Err(std::io::Error::other("test trash failure"));
+    app.delete_theme(&file);
+    assert!(file.is_file());
+    assert!(app.notices.text().unwrap().contains("test trash failure"));
+    assert!(app.themes.index_of(true, "my-theme").is_some());
+    assert_eq!(app.config.dark_theme.as_deref(), Some("my-theme"));
+    app.set_named_theme(true, 1);
+    let selected = app.config.dark_theme.clone();
+    app.trash = |path| std::fs::rename(path, path.with_extension("trashed"));
+    app.delete_theme(&file);
+    assert!(file.with_extension("trashed").is_file());
+    assert!(app.themes.index_of(true, "my-theme").is_none());
+    assert_eq!(app.config.dark_theme, selected);
+    assert_eq!(*app.palette, *app.themes.list(true)[1].palette);
+
+    // 确认前文件已在外部被删时，刷新主题列表并保留当前配置。
+    app.new_theme(true);
+    let gone = app.theme_file(true, app.theme_slot(true)).unwrap();
+    let gone_id = app.config.dark_theme.clone();
+    std::fs::remove_file(&gone).unwrap();
+    app.delete_theme(&gone);
+    assert_eq!(app.notices.kind(), Some(NoticeKind::Error));
+    assert!(
+        app.themes
+            .index_of(true, gone_id.as_deref().unwrap())
+            .is_none()
+    );
+    assert_eq!(app.config.dark_theme, gone_id);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn deleting_a_custom_theme_for_the_other_appearance_preserves_unsaved_edits() {
+    let (mut app, root) = theme_app("delete-inactive");
+    app.new_theme(false);
+    app.new_theme(true);
+    app.run(Command::Insert("// unsaved".to_owned()));
+    let id = app.editor.active().unwrap().id;
+    assert!(app.editor.active().unwrap().is_dirty());
+    app.set_theme_choice(winc_config::ThemeChoice::Light);
+    let light = Arc::clone(&app.palette);
+    app.trash = |path| std::fs::rename(path, path.with_extension("trashed"));
+    let file = app.theme_file(true, app.theme_slot(true)).unwrap();
+    app.delete_theme(&file);
+    assert_eq!(app.config.dark_theme, None);
+    assert_eq!(app.config.light_theme.as_deref(), Some("my-theme"));
+    assert_eq!(app.palette, light);
+    assert!(
+        app.editor
+            .documents
+            .iter()
+            .any(|doc| doc.id == id && doc.is_dirty())
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

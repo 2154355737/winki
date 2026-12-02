@@ -178,6 +178,8 @@ pub enum MenuCommand {
     ResetAllShortcuts,
     /// 「外观」页：在编辑区打开用户主题的文件。
     EditTheme,
+    /// 「外观」页：确认后将用户主题文件移到回收站。
+    DeleteTheme,
     /// 在文件树中显示并选中该文件。
     RevealInTree,
     /// 标签列表：切换到指定标签，参数为 `documents` 的下标。
@@ -440,8 +442,12 @@ pub enum MenuCommand {
     GitRollbackFile,
     /// 提交视图：储藏选中的文件（先输入说明）。
     GitStashFiles,
-    /// 提交视图：把未跟踪的文件按给定的范围加入 `.gitignore`。
-    GitIgnore(crate::app::git::commit::IgnoreKind),
+    /// 提交视图、文件树：把未跟踪的文件或目录按给定的范围加入 `.gitignore` 或
+    /// `.git/info/exclude`。
+    GitIgnore(
+        winc_editor::git::IgnoreFile,
+        crate::app::git::commit::IgnoreKind,
+    ),
     /// 提交视图里多选时：勾上（`true`）或勾掉选中的各个文件。
     CommitCheck(bool),
     /// 两个文件的比较：把光标处的一段改动复制到左侧的文件。
@@ -719,6 +725,7 @@ impl MenuCommand {
             MenuCommand::KeymapPreset(preset) => preset.title(),
             MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
             MenuCommand::EditTheme => t!("menu-edit-theme"),
+            MenuCommand::DeleteTheme => t!("menu-delete-theme"),
             MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
             MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
             MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
@@ -788,7 +795,7 @@ impl MenuCommand {
             MenuCommand::GitOpenFile => t!("menu-git-open-file"),
             MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
             MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
-            MenuCommand::GitIgnore(kind) => kind.label(),
+            MenuCommand::GitIgnore(_, kind) => kind.label(),
             MenuCommand::DiffCopyToLeft => t!("cmd-diff-copy-to-left"),
             MenuCommand::DiffCopyToRight => t!("cmd-diff-copy-to-right"),
             MenuCommand::GitRevertHunk => t!("menu-git-roll-back-change"),

@@ -476,6 +476,7 @@ impl App {
             },
             MenuTarget::ThemeFile(dark, index) => match command {
                 MenuCommand::EditTheme => self.edit_theme(dark, index),
+                MenuCommand::DeleteTheme => self.ask_delete_theme(dark, index),
                 MenuCommand::Reveal => {
                     if let Some(path) = self.theme_file(dark, index) {
                         self.reveal_in_file_manager(&path);
@@ -640,11 +641,17 @@ impl App {
         }
 
         match command {
+            MenuCommand::GitAction(Action::GitShowLog) => {
+                if let Some(root) = path.as_deref().and_then(|path| self.git_root_at(path)) {
+                    self.git_show_log_for(root);
+                }
+            }
             MenuCommand::FileHistory => {
                 if let Some(path) = &path {
                     self.git_file_history(path);
                 }
             }
+            MenuCommand::GitIgnore(file, kind) => self.git_ignore(&target, file, kind),
             MenuCommand::CompareWithBranch => {
                 if let Some(path) = path {
                     self.open_compare_branch_picker(path);
@@ -847,6 +854,11 @@ impl App {
             MenuCommand::GitRollbackFile => {
                 if let Some(path) = path {
                     self.confirm_commit_rollback(vec![path]);
+                }
+            }
+            MenuCommand::GitIgnore(file, kind) => {
+                if let Some(path) = path {
+                    self.git_ignore(&path, file, kind);
                 }
             }
             MenuCommand::Close => self.close_tab(index),

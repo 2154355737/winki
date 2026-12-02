@@ -24,10 +24,8 @@ fn remote_folders_are_added_and_saved_as_a_project() {
     app.ask_add_folder();
     let parent = dir.parent().unwrap().to_string_lossy().into_owned();
     let first = &app.overlays.picker.remote.as_ref().unwrap().rows[0];
-    assert_eq!(
-        (first.title.as_str(), first.detail.as_str()),
-        ("添加此目录", parent.as_str())
-    );
+    assert_eq!(first.title, "添加此目录");
+    assert_eq!(app.overlays.picker.input.text(), format!("{parent}/"));
     app.overlays.picker.input.set_text("remote-project-other/");
     app.picker_refresh();
     app.overlays.picker.selected = 0;

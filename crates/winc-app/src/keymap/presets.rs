@@ -451,6 +451,8 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["alt+insert", "ctrl+shift+alt+insert"],
     ),
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
+    // 「最近的文件」：本窗口在当前目录中最近打开过的文件。
+    row(OpenRecentFile, Global, &["cmd+e"], &["ctrl+e"]),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4"]),
     row(
         NextTab,
@@ -721,6 +723,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(NewWindow, Global, &["shift+cmd+n"], &["ctrl+shift+n"]),
     row(OpenFile, Global, &["cmd+o"], &["ctrl+o"]),
     row(OpenRecent, Global, &["ctrl+r"], &["ctrl+r"]),
+    // 「打开最近的文件」没有对应的命令，不绑定：`Ctrl+E` 在本方案中是快速打开。
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
     row(SaveAs, Global, &["shift+cmd+s"], &["ctrl+shift+s"]),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4", "ctrl+w"]),

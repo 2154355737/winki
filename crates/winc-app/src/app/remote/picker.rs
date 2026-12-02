@@ -6,9 +6,10 @@
 //!   直接写 `用户@主机` 或 `主机:目录`。选中最近的目录直接打开，选中主机则连接后进入下一阶段；
 //!   `⇥` 在连接对话框中修改选中主机的地址和端口。最近的目录、只来自最近目录的主机可以用行尾
 //!   的「✕」移除；配置中的主机在最后一行「编辑 SSH 配置文件」打开的文件里修改。
-//! - **目录**：列出当前目录的子目录和项目文件，第一行是「打开此目录」。输入用来筛选；输入 `/`
-//!   进入匹配的目录，也可以写绝对路径、`~/…` 或 `../`。`⇥` 进入选中的目录，输入为空时 `⌫` 回到
-//!   上级，`↩` 执行选中的一行，按住 `⌘`（其他系统是 `Ctrl`）的 `↩` 直接打开选中的目录。
+//! - **目录**：列出当前目录的子目录和项目文件，第一行是「打开此目录」。输入框显示当前目录的
+//!   路径，其后的文字用来筛选；输入 `/` 进入匹配的目录，也可以改写路径，或写绝对路径、`~/…`、
+//!   `../`。删去路径末尾的 `/` 即回到上级并按原目录名筛选。`⇥` 进入选中的目录，输入为空时 `⌫`
+//!   回到上级，`↩` 执行选中的一行，按住 `⌘`（其他系统是 `Ctrl`）的 `↩` 直接打开选中的目录。
 //!
 //! 目录内容在后台读取并按目录缓存，选中的子目录提前读取，进入时通常不必等待。
 
@@ -24,6 +25,7 @@ use super::{After, parse_destination};
 use crate::app::animation::Card;
 use crate::app::workspace::project::opens_on_host;
 use crate::app::{App, Focus, UserEvent};
+use crate::field::TextField;
 
 /// 面板的内容。
 pub(crate) struct RemoteList {
@@ -156,6 +158,24 @@ fn child(dir: &str, name: &str) -> String {
     }
 }
 
+/// 在输入框中显示目录 `dir` 及其后的筛选文字，主目录 `home` 之下写成 `~/…`（见 [`shorten`]）。
+/// 光标停在末尾，继续键入即可筛选。
+fn show_folder_input(input: &mut TextField, (home, dir): (&str, &str), filter: &str) {
+    input.set_text(&child(&shorten(dir, home), filter));
+    input.move_to_edge(true, false);
+}
+
+/// 把输入开头的 `~`（单独一个或 `~/…`）换成主目录 `home`；其余输入原样返回。
+fn expand_home(typed: &str, home: &str) -> String {
+    match typed.strip_prefix('~') {
+        Some("") if !home.is_empty() => home.to_owned(),
+        Some(rest) if !home.is_empty() && rest.starts_with('/') => {
+            format!("{}{rest}", home.trim_end_matches('/'))
+        }
+        _ => typed.to_owned(),
+    }
+}
+
 /// 返回目录 `dir` 的上级目录；根目录的上级是它自己。
 fn parent(dir: &str) -> String {
     match dir.rsplit_once('/') {
@@ -274,6 +294,7 @@ impl App {
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
+        self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
         self.overlays.picker.notices = false;
         self.overlays.picker.vim_list = None;
@@ -284,6 +305,11 @@ impl App {
         // 已读过的目录留着：从目录阶段回到主机阶段再进来时不必重读。
         let listings =
             (self.overlays.picker.remote.take()).map_or_else(HashMap::new, |list| list.listings);
+        let input = &mut self.overlays.picker.input;
+        match &stage {
+            Stage::Hosts => input.set_text(""),
+            Stage::Browse { home, dir, .. } => show_folder_input(input, (home, dir), ""),
+        }
         self.overlays.picker.remote = Some(RemoteList {
             stage,
             rows: Vec::new(),
@@ -292,7 +318,6 @@ impl App {
         });
         self.overlays.picker.open = true;
         self.overlays.picker.doc = self.editor.active().map(|doc| doc.id);
-        self.overlays.picker.input.set_text("");
         self.focus = Focus::Picker;
         self.picker_refresh();
         self.relayout();
@@ -306,25 +331,30 @@ impl App {
         let Some(list) = self.overlays.picker.remote.as_mut() else {
             return;
         };
-        // 目录阶段的输入中出现 `/`：最后一个 `/` 之前的部分是要进入的目录，之后的留作筛选。
-        if let Stage::Browse { home, dir, .. } = &mut list.stage
-            && let Some((path, rest)) = typed.rsplit_once('/')
-        {
-            // 单独的 `/` 是根目录：`rsplit_once` 给出的前一部分是空的。
-            let path = if path.is_empty() { "/" } else { path };
-            *dir = walk(dir, home, path);
-            let rest = rest.to_owned();
-            self.overlays.picker.input.set_text("");
-            self.overlays.picker.input.insert(&rest);
-            return self.remote_picker_refresh();
-        }
         let adding = list.adding;
-        let rows = match &list.stage {
+        let rows = match &mut list.stage {
             Stage::Hosts => self.host_rows(&typed),
             Stage::Browse { target, home, dir } => {
+                // 只解析目录前缀之后新输入的路径；替换整个输入框时则从头解析。最后一个 `/` 之前
+                // 是要进入的目录，之后的用来筛选。
+                let expanded = expand_home(&typed, home);
+                let query = expanded
+                    .strip_prefix(dir.trim_end_matches('/'))
+                    .and_then(|tail| tail.strip_prefix('/'))
+                    .unwrap_or(&expanded);
+                let filter = if let Some((path, filter)) = query.rsplit_once('/') {
+                    *dir = walk(dir, home, if path.is_empty() { "/" } else { path });
+                    if typed != child(&shorten(dir, home), filter) {
+                        let input = &mut self.overlays.picker.input;
+                        show_folder_input(input, (home, dir), filter);
+                    }
+                    filter
+                } else {
+                    query
+                };
                 let (target, home, dir) = (target.clone(), home.clone(), dir.clone());
                 self.fetch_remote_listing(&target, &dir);
-                self.folder_rows(&target, (&home, &dir), &typed, adding)
+                self.folder_rows(&target, (&home, &dir), filter, adding)
             }
         };
         self.overlays.picker.hits = (0..rows.len()).collect();
@@ -459,9 +489,10 @@ impl App {
             } else {
                 (t!("workspace-picker-remote-open-here"), RowAction::OpenHere)
             };
+            // 输入框里就是这个目录，不再重复写出。
             rows.push(Row {
                 title: title.to_owned(),
-                detail: shorten(dir, home),
+                detail: String::new(),
                 icon: RowIcon::Open,
                 removable: false,
                 action,
@@ -519,12 +550,10 @@ impl App {
                     Some(Listing::Failed(error)) => {
                         Some(t!("workspace-picker-remote-failed", error = error.as_str()))
                     }
-                    Some(Listing::Ready(entries)) => {
-                        let none = matching(&entries.folders, typed).is_empty()
-                            && (list.adding || matching(&entries.projects, typed).is_empty());
-                        (none && !typed.is_empty())
-                            .then(|| t!("workspace-picker-remote-no-folders").to_owned())
-                    }
+                    Some(Listing::Ready(_)) => list
+                        .rows
+                        .is_empty()
+                        .then(|| t!("workspace-picker-remote-no-folders").to_owned()),
                 }
             }
         }
@@ -661,14 +690,14 @@ impl App {
         self.request_redraw();
     }
 
-    /// 目录阶段改为浏览 `dir`，清空输入。
+    /// 进入目录并在输入框中显示其路径。
     fn remote_picker_go(&mut self, to: String) {
-        if let Some(Stage::Browse { dir, .. }) =
+        if let Some(Stage::Browse { home, dir, .. }) =
             self.overlays.picker.remote.as_mut().map(|l| &mut l.stage)
         {
+            show_folder_input(&mut self.overlays.picker.input, (home, &to), "");
             *dir = to;
         }
-        self.overlays.picker.input.set_text("");
         self.picker_refresh();
         self.relayout();
         self.request_redraw();
@@ -793,6 +822,71 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 目录阶段的输入框显示当前目录（主目录之下写成 `~/…`）：其后的文字用来筛选，进入、回到
+    /// 上级、改写路径时随之更新。
+    #[test]
+    fn browse_input_keeps_the_folder_while_filtering_and_navigating() {
+        let mut app = App::for_test(Default::default(), Default::default());
+        let target = Target::new("picker-test").unwrap();
+        app.show_remote_picker(Stage::Hosts);
+        let list = app.overlays.picker.remote.as_mut().unwrap();
+        for (dir, names) in [
+            ("/", vec!["home"]),
+            ("/home", vec!["me"]),
+            ("/home/me", vec!["src"]),
+            ("/home/me/src", vec![]),
+        ] {
+            list.listings.insert(
+                (target.clone(), dir.into()),
+                Listing::Ready(Entries {
+                    folders: names.into_iter().map(String::from).collect(),
+                    projects: Vec::new(),
+                }),
+            );
+        }
+        app.open_remote_browser(target, "/home/me".into());
+        assert_eq!(app.overlays.picker.input.text(), "~/");
+        app.edit_field(|field| field.insert("sr"));
+        assert_eq!(app.overlays.picker.input.text(), "~/sr");
+        let rows = &app.overlays.picker.remote.as_ref().unwrap().rows;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "src");
+        assert!(app.remote_picker_message().is_none());
+
+        let backspace = Key::Named(NamedKey::Backspace);
+        assert!(!app.remote_picker_key(&backspace));
+        app.remote_picker_accept();
+        assert_eq!(app.overlays.picker.input.text(), "~/src/");
+        // `⌫` 像普通输入框一样删字：删去末尾的 `/` 回到上级，按原目录名筛选。
+        assert!(!app.remote_picker_key(&backspace));
+        app.edit_field(|field| field.delete(crate::field::Unit::Char, false));
+        assert_eq!(app.overlays.picker.input.text(), "~/src");
+        let list = app.overlays.picker.remote.as_ref().unwrap();
+        assert!(matches!(&list.stage, Stage::Browse { dir, .. } if dir == "/home/me"));
+        assert_eq!(list.rows.len(), 1);
+        assert_eq!(list.rows[0].title, "src");
+
+        // 整段改写成另一个路径：按新路径进入并筛选。
+        app.edit_field(|field| {
+            field.select_all();
+            field.insert("/home/m")
+        });
+        assert_eq!(app.overlays.picker.input.text(), "/home/m");
+        assert!(app.remote_picker_key(&Key::Named(NamedKey::Tab)));
+        assert_eq!(app.overlays.picker.input.text(), "~/");
+        // 删去 `~/` 的 `/`：主目录之上同样回到上级，按主目录的名字筛选。
+        app.edit_field(|field| field.delete(crate::field::Unit::Char, false));
+        assert_eq!(app.overlays.picker.input.text(), "/home/me");
+        app.edit_field(|field| field.insert("/"));
+        assert_eq!(app.overlays.picker.input.text(), "~/");
+        app.edit_field(|field| field.insert("../../"));
+        assert_eq!(app.overlays.picker.input.text(), "/");
+        // 输入为空时 `⌫` 回到上级，根目录没有上级。
+        app.overlays.picker.input.set_text("");
+        assert!(app.remote_picker_key(&backspace));
+        assert_eq!(app.overlays.picker.input.text(), "");
+    }
 
     #[test]
     fn folders_are_filtered_by_what_is_typed() {
