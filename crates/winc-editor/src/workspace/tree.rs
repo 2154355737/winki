@@ -283,10 +283,10 @@ impl Workspace {
         self.sort_order
     }
 
-    /// 设置文件树的排序方式；已有缓存时立即重排。
+    /// 设置文件树的排序方式；已有缓存时立即按缓存重排。
     ///
-    /// 切换到按修改时间排序且工作区不在调用线程上读磁盘（远端目录或 [`Workspace::open_later`]）
-    /// 时返回 `true`，由调用方在后台重新扫描以补齐最新的修改时间。
+    /// 切换到按修改时间排序且已有缓存目录时返回 `true`，由调用方在后台重新扫描以补齐最新的
+    /// 修改时间，避免在界面线程上同步遍历目录和查询元数据。
     pub fn set_sort_order(&mut self, order: TreeSortOrder) -> bool {
         if self.sort_order == order {
             return false;
@@ -295,32 +295,13 @@ impl Workspace {
         if self.children.is_empty() {
             return false;
         }
-        match order {
-            TreeSortOrder::Name => {
-                for entries in self.children.values_mut() {
-                    let mut sorted = entries.to_vec();
-                    sort_entries(&mut sorted, order);
-                    *entries = sorted.into();
-                }
-                self.rebuild();
-                false
-            }
-            TreeSortOrder::Modified
-                if self.missing.deferring || winc_backend::is_remote(&self.root) =>
-            {
-                for entries in self.children.values_mut() {
-                    let mut sorted = entries.to_vec();
-                    sort_entries(&mut sorted, order);
-                    *entries = sorted.into();
-                }
-                self.rebuild();
-                true
-            }
-            TreeSortOrder::Modified => {
-                self.refresh();
-                false
-            }
+        for entries in self.children.values_mut() {
+            let mut sorted = entries.to_vec();
+            sort_entries(&mut sorted, order);
+            *entries = sorted.into();
         }
+        self.rebuild();
+        order == TreeSortOrder::Modified
     }
 
     /// 显示路径 `path` 的行的下标（合并显示时也算）；不在可见行里（没展开到那里、不在工作区里）

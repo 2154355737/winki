@@ -21,9 +21,10 @@ impl App {
         let staging = config.git_staging_area == Some(true);
         let docked =
             config.git_log_placement.unwrap_or_default() == winc_config::LogPlacement::Panel;
+        let mut needs_sort_rescan = false;
         if let Some(ws) = &mut editor.workspace {
             ws.set_compact(compact);
-            ws.set_sort_order(sort_order);
+            needs_sort_rescan = ws.set_sort_order(sort_order);
         }
         // 启动时恢复的标签同样计入最近打开的文件，当前标签排在最前。
         let recent_files = {
@@ -261,6 +262,9 @@ impl App {
         };
         if app.config.vim_enabled == Some(true) {
             app.vim_apply_config();
+        }
+        if needs_sort_rescan {
+            app.rescan_tree(|_| {});
         }
         app
     }

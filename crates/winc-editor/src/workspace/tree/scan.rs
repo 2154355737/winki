@@ -137,7 +137,8 @@ impl DirListing {
 
 impl Workspace {
     /// 返回 `paths` 在磁盘上发生变化（被其他程序新建、删除或改名）以后要重读的目录：已缓存且
-    /// 受影响的目录（路径所在的目录，以及路径本身是目录时的该目录）。
+    /// 受影响的目录（路径所在的目录，以及路径本身是目录时的该目录）；按修改时间排序时还会包含
+    /// 所在目录的父目录（子项变动会更新所在目录自身的修改时间，其排序位置记录在父目录缓存中）。
     ///
     /// `paths` 为 `None`（整个重新扫描）时是全部已缓存的目录。
     pub fn scan(&self, paths: Option<&[PathBuf]>) -> DirScan {
@@ -145,7 +146,12 @@ impl Workspace {
             Some(paths) => {
                 let mut dirs: HashSet<&Path> = HashSet::new();
                 for path in paths {
-                    dirs.extend(path.parent());
+                    if let Some(parent) = path.parent() {
+                        dirs.insert(parent);
+                        if self.sort_order == TreeSortOrder::Modified {
+                            dirs.extend(parent.parent());
+                        }
+                    }
                     dirs.insert(path);
                 }
                 dirs.into_iter()

@@ -1094,10 +1094,13 @@ impl App {
                     }
                     self.picker_touched(path.into_iter().collect());
                 } else if let Some(path) = self.editor.document(id).and_then(|d| d.path.clone())
-                    && let Some(ws) = &mut self.editor.workspace
-                    && ws.sort_order() == winc_config::TreeSortOrder::Modified
+                    && self
+                        .editor
+                        .workspace
+                        .as_ref()
+                        .is_some_and(|ws| ws.sort_order() == winc_config::TreeSortOrder::Modified)
                 {
-                    ws.refresh_paths(std::slice::from_ref(&path));
+                    self.rescan_tree_paths(std::slice::from_ref(&path));
                 }
                 true
             }
