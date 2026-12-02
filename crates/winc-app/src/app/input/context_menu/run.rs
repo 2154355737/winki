@@ -217,7 +217,7 @@ impl App {
                 MenuCommand::OpenRecent(i) => self.run_start_action(StartAction::Recent(i)),
                 MenuCommand::OpenRecentInNewWindow(i) => self.open_recent_in_new_window(i),
                 MenuCommand::NewWindow => self.new_window(None),
-                MenuCommand::OpenFolder => self.pick(Pick::OpenFolder),
+                MenuCommand::OpenFolder => self.choose_folder_to_open(),
                 MenuCommand::AddFolder => self.ask_add_folder(),
                 MenuCommand::RenameGroup => self.ask_rename_group(),
                 MenuCommand::SaveProjectAs | MenuCommand::SaveProject => self.ask_save_project(),

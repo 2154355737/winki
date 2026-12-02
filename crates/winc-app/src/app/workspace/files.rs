@@ -9,7 +9,6 @@ use winc_config::AutoSave;
 use winc_i18n::t;
 
 use super::*;
-use crate::app::AlertButton;
 use crate::app::settings::{EXPORTED_SETTINGS, SETTINGS_EXTENSIONS};
 use crate::system;
 
@@ -1096,19 +1095,6 @@ impl App {
         self.pick(kind);
     }
 
-    /// 弹出提示框，说明在文件中查找需要先打开目录；选「打开目录」时弹出选择目录的面板。
-    pub(in crate::app) fn ask_search_folder(&mut self) {
-        let kind = self.search_folder_pick();
-        let buttons = vec![
-            AlertButton::new(t!("editor-welcome-open-folder")),
-            AlertButton::cancel(t!("common-cancel")),
-        ];
-        let message = t!("workspace-search-no-folder");
-        self.show_alert(message, "", buttons, None, move |index, _| {
-            (index == 0).then(|| UserEvent::Pick(kind.clone()))
-        });
-    }
-
     /// 选择搜索目录的面板种类。
     fn search_folder_pick(&self) -> Pick {
         self.search_folder_start()
@@ -1376,9 +1362,15 @@ impl App {
         }
     }
 
-    /// 选择面板打不开：按取消处理，并说明原因；没有门户（`error` 为 `None`）时说明替代的办法。
+    /// 选择面板打不开：选目录时改在应用内的面板中选；其余按取消处理，并说明原因，没有门户
+    /// （`error` 为 `None`）时说明替代的办法。
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(in crate::app) fn pick_failed(&mut self, kind: Pick, error: Option<&str>) {
+        // 选目录时系统的面板不可用：在应用内的面板中选（见 `App::browse_local_folders`）。
+        if error.is_none() && kind.chooses_folder() {
+            self.browse_local_folders(kind);
+            return;
+        }
         self.on_picked(kind, None);
         self.notify(
             NoticeKind::Error,

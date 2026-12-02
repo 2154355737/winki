@@ -87,7 +87,15 @@ impl ApplicationHandler<UserEvent> for App {
         {
             use winit::platform::startup_notify::WindowAttributesExtStartupNotify;
             use winit::platform::wayland::WindowAttributesExtWayland;
+            use winit::platform::x11::ActiveEventLoopExtX11;
             attributes = attributes.with_name("winc", "winc");
+            // X11 的停靠栏找不到桌面项（AppImage 不安装桌面项）时显示窗口自身的图标。Wayland 上
+            // 图标只由桌面项按 app_id 提供，不设置，也就不必解码。
+            if event_loop.is_x11()
+                && let Some(icon) = super::window_icon::window_icon()
+            {
+                attributes = attributes.with_window_icon(Some(icon));
+            }
             // 激活令牌：Wayland 上新窗口凭该令牌切换到前台，X11 上凭该令牌结束启动通知。
             if let Some(token) = self.opening.activation.take() {
                 attributes = attributes.with_activation_token(token);
@@ -516,7 +524,6 @@ impl App {
     /// 提示框由窗口自行绘制时，选中按钮的事件同样直接交给此处。
     pub(in crate::app) fn handle_event(&mut self, event: UserEvent) {
         match event {
-            UserEvent::Pick(kind) => self.pick(kind),
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
             #[cfg(all(unix, not(target_os = "macos")))]
