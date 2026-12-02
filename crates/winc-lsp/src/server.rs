@@ -28,18 +28,12 @@ impl Server {
     }
 }
 
-/// 内置服务器。同一语言按表中顺序选取第一个已安装的命令。
+/// 内置服务器（项，9）。同一语言按表中顺序选取第一个已安装的命令。
 ///
 /// 共用服务器的语言列在同一项中。为 Python 保留多个候选，可使用已安装的实现。
 /// basedpyright 与 pyright 的服务器入口没有版本参数，未指定通信方式时报错并以非零状态退出，
 /// 因此不查询版本，只检查程序是否存在。
 pub const SERVERS: &[Server] = &[
-    Server {
-        name: "jacket",
-        args: &["lsp"],
-        languages: &["jai"],
-        version: Some(&["lsp", "--version"]),
-    },
     Server {
         name: "rust-analyzer",
         args: &[],
@@ -132,7 +126,6 @@ pub fn root_markers(language: &str) -> &'static [&'static str] {
         // rust-analyzer 从 Cargo 清单加载整个 Cargo 工作区，非 Cargo 项目由
         // `rust-project.json` 描述。
         "rust" => &["Cargo.toml", "rust-project.json"],
-        "jai" => &["jacket.toml"],
         // gopls 按 `go.work` 加载多模块工作区，没有时按 `go.mod` 加载单个模块。
         "go" => &["go.work", "go.mod"],
         // Pyright 系列读取 `pyrightconfig.json` 与 `pyproject.toml` 中的配置；其余为打包
@@ -215,11 +208,9 @@ pub fn root_for(
 /// - Rust：最近的、未在 `exclude` 中排除该包的 Cargo 工作区根目录；不在工作区中时取最近的清单。
 ///   外层只是普通包的清单不算：其中嵌套的独立工作区仍各自成根。
 /// - Go：最近的 `go.work` 所在目录；没有时取最外层的 `go.mod`，同一服务器可加载其下各模块。
-/// - Jai：每个 Jacket 项目使用最近的 `jacket.toml`。
 /// - 其余语言取最外层：单体仓库的子项目共用顶层的配置与依赖。
 fn choose_root<'a>(language: &str, marked: &[&'a Path]) -> Option<&'a Path> {
     match language {
-        "jai" => marked.first().copied(),
         "rust" => {
             let package = marked.first()?;
             let workspace = marked.iter().find(|dir| {

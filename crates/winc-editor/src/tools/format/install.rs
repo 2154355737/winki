@@ -47,13 +47,6 @@ enum Package {
 /// `every_preset_says_how_to_install_it`）。
 const INSTALLS: &[Install] = &[
     Install {
-        program: "jacket",
-        ways: &[way("brew", "brew install matteopolak/tap/jacket")],
-        note: None,
-        url: "https://jacket.matteopolak.com/tools/installing",
-        package: None,
-    },
-    Install {
         program: "rustfmt",
         ways: &[way("rustup", "rustup component add rustfmt")],
         note: Some(|| t!("format-install-note-rustfmt")),

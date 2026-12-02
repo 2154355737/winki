@@ -123,7 +123,7 @@ pub fn file_kind(name: &str) -> (FileGlyph, [u32; 2]) {
         "mix.exs" | "rebar.config" | "dune-project" => Some((Package, PURPLE)),
         "build.sbt" => Some((Package, PURPLE)),
         "project.toml" => Some((Package, JULIA)),
-        "build.zig.zon" | "jacket.toml" | "shard.yml" => Some((Package, YELLOW)),
+        "build.zig.zon" | "shard.yml" => Some((Package, YELLOW)),
         "conanfile.txt" | "conanfile.py" | "vcpkg.json" => Some((Package, C)),
         "build.gradle"
         | "build.gradle.kts"

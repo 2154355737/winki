@@ -52,9 +52,6 @@ const MARKERS: &[&str] = &[
     "pubspec.yaml",
     "mix.exs",
     "build.zig",
-    "jacket.toml",
-    "module.jai",
-    "tests",
     "CMakeLists.txt",
     "Makefile",
     "makefile",
@@ -64,18 +61,8 @@ const MARKERS: &[&str] = &[
 /// 根目录下决定识别结果的文件扩展名。
 const MARKER_EXTENSIONS: &[&str] = &["csproj", "fsproj", "vbproj", "sln"];
 
-/// Jacket 没有项目清单时也能识别的程序入口。
-const JAI_PROGRAM_FILES: &[&str] = &["build.jai", "first.jai", "main.jai", "src/main.jai"];
-
 /// `path` 是否是项目根目录 `root` 下决定识别结果的文件。
 pub(super) fn is_marker(root: &Path, path: &Path) -> bool {
-    if let Ok(relative) = path.strip_prefix(root)
-        && JAI_PROGRAM_FILES
-            .iter()
-            .any(|name| relative == Path::new(name))
-    {
-        return true;
-    }
     if path.parent() != Some(root) {
         return false;
     }
@@ -89,7 +76,7 @@ pub(super) fn is_marker(root: &Path, path: &Path) -> bool {
 pub(super) fn detect_commands(root: &Path) -> Vec<(String, String)> {
     let sources = [
         node, deno, rust, go, python, maven, gradle, dotnet, ruby, php, swift, dart, elixir, zig,
-        jai, cmake, make, just,
+        cmake, make, just,
     ];
     let mut commands: Vec<(String, String)> = Vec::new();
     for found in sources.into_iter().flat_map(|source| source(root)) {
@@ -538,28 +525,6 @@ fn zig(root: &Path) -> Vec<(String, String)> {
     commands.push(entry("build", "zig build"));
     if build.contains("\"test\"") {
         commands.push(entry("test", "zig build test"));
-    }
-    commands
-}
-
-fn jai(root: &Path) -> Vec<(String, String)> {
-    // 项目命令不传源文件，由 Jacket 读取清单或选择常规入口。
-    let offer_run = root.join("jacket.toml").is_file()
-        || JAI_PROGRAM_FILES
-            .iter()
-            .any(|name| root.join(name).is_file());
-    if !offer_run && !root.join("module.jai").is_file() {
-        return Vec::new();
-    }
-    let mut commands = Vec::new();
-    if offer_run {
-        commands.push(entry("run", "jacket run"));
-        commands.push(entry("build", "jacket build"));
-    }
-    commands.push(entry("check", "jacket check"));
-    commands.push(entry("lint", "jacket lint"));
-    if root.join("tests").is_dir() {
-        commands.push(entry("test", "jacket test"));
     }
     commands
 }

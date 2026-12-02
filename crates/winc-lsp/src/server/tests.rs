@@ -26,11 +26,6 @@ fn defaults_preserve_python_priority_and_share_language_servers() {
     );
     assert_eq!(language_id("python", Path::new("a.py")), "python");
     assert_eq!(names("latex"), ["texlab"]);
-    assert_eq!(names("jai"), ["jacket"]);
-    assert_eq!(
-        servers_for("jai").next().unwrap().command_line(),
-        "jacket lsp"
-    );
     assert!(names("text").is_empty());
 }
 
@@ -280,8 +275,6 @@ fn markers_of_other_languages_are_ignored() {
             "repo/go.mod",
             "repo/crate/Cargo.toml",
             "repo/crate/pyproject.toml",
-            "repo/jacket.toml",
-            "repo/crate/jacket.toml",
             "repo/crate/src/lib.rs",
             "repo/crate/src/notes.txt",
         ],
@@ -292,7 +285,6 @@ fn markers_of_other_languages_are_ignored() {
     let root = |file: &str, language| root_for(&src.join(file), language, None, &homes);
     assert_eq!(root("lib.rs", "rust"), Some(repo.join("crate")));
     assert_eq!(root("tool.py", "python"), Some(repo.join("crate")));
-    assert_eq!(root("tool.jai", "jai"), Some(repo.join("crate")));
     assert_eq!(root("main.go", "go"), Some(repo.clone()));
     assert_eq!(root("notes.txt", "text"), Some(repo.clone()));
     assert!(root_markers("text").is_empty());

@@ -77,31 +77,6 @@ fn each_language_gets_its_standard_commands() {
             &["zig build run", "zig build", "zig build test"],
         ),
         (
-            "jacket",
-            &[
-                ("jacket.toml", "[project]\nentry = ['tools/my app.jai']"),
-                ("tools/my app.jai", ""),
-                ("tests/example.jai", ""),
-            ],
-            &[
-                "jacket run",
-                "jacket build",
-                "jacket check",
-                "jacket lint",
-                "jacket test",
-            ],
-        ),
-        (
-            "jai",
-            &[("src/main.jai", "")],
-            &["jacket run", "jacket build", "jacket check", "jacket lint"],
-        ),
-        (
-            "jai-library",
-            &[("module.jai", "")],
-            &["jacket check", "jacket lint"],
-        ),
-        (
             "cmake",
             &[("CMakeLists.txt", "enable_testing()")],
             &[
@@ -432,9 +407,6 @@ fn only_markers_in_the_root_count() {
     let root = Path::new("/p");
     assert!(is_marker(root, Path::new("/p/pom.xml")));
     assert!(is_marker(root, Path::new("/p/App.csproj")));
-    assert!(is_marker(root, Path::new("/p/jacket.toml")));
-    assert!(is_marker(root, Path::new("/p/src/main.jai")));
-    assert!(!is_marker(root, Path::new("/p/other/src/main.jai")));
     assert!(!is_marker(root, Path::new("/p/sub/pom.xml")));
     assert!(!is_marker(root, Path::new("/p/readme.md")));
 }
