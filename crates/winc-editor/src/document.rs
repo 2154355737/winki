@@ -39,6 +39,7 @@ use large::LargeText;
 use winc_preview::image::Picture;
 use winc_preview::table::Table;
 
+mod brackets;
 pub(crate) mod content;
 pub(crate) mod disk;
 pub mod editorconfig;
@@ -485,6 +486,8 @@ pub struct Document {
     pub history: History,
     /// 逐行的词法高亮状态。
     pub highlighter: Highlighter,
+    /// 括号对解析结果。只在需要绘制括号对引导线时构建（见 [`Document::update_brackets`]）。
+    brackets: Option<Box<winc_syntax::Brackets>>,
     /// 文件的换行风格；新插入的换行使用同一风格。
     pub line_ending: LineEnding,
     /// 文件的编码；保存时按它写回。
@@ -651,6 +654,7 @@ impl Document {
             goal_cell: None,
             history: History::default(),
             highlighter: Highlighter::new(winc_syntax::detect("")),
+            brackets: None,
             line_ending: LineEnding::default(),
             encoding: Encoding::Utf8,
             detected_indent: None,
@@ -1431,34 +1435,6 @@ impl Document {
         if !extra.is_empty() {
             self.restore_extra(extra);
         }
-    }
-
-    /// 返回从版本 `revision` 至今的改动合并成的一处字节改动，范围覆盖其间的每次改动。
-    ///
-    /// 版本未变、早于最近 64 次改动、其间某次改动有多处（多个光标），或发生了编辑以外的变化
-    /// （从磁盘重新读取）时返回 `None`。
-    pub fn byte_edit_since(&self, revision: u64) -> Option<ByteEdit> {
-        self.edits.bytes_since(revision, self.revision)
-    }
-
-    /// 记录最近一次改动（`revision` 已递增）的起始行 `line` 和起始位置 `offset`（字符偏移）。
-    fn note_edit(&mut self, line: usize, offset: usize) {
-        self.edits.push(self.revision, line, offset);
-    }
-
-    /// 返回从版本 `revision` 至今始终未变的开头行数：此后的每次改动都位于这些行之下。
-    ///
-    /// 只记录最近 64 次改动；版本更早，或期间发生了编辑以外的变化（从磁盘重新读取、
-    /// 更换语言）时返回 0。版本未变时返回 `usize::MAX`。
-    pub fn unchanged_lines_since(&self, revision: u64) -> usize {
-        self.edits.unchanged_since(revision, self.revision).0
-    }
-
-    /// 返回从版本 `revision` 至今始终未变的开头字符数：此后的每次改动都从这些字符之后开始。
-    ///
-    /// 无法确定与版本未变时的返回值同 [`Document::unchanged_lines_since`]。
-    pub fn unchanged_chars_since(&self, revision: u64) -> usize {
-        self.edits.unchanged_since(revision, self.revision).1
     }
 
     /// 处理文本变化的后续工作：让变化所在行起的高亮失效，递增 `revision`，刷新折叠。

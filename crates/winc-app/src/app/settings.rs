@@ -1382,6 +1382,29 @@ impl App {
         }
     }
 
+    /// 设置竖向或横向括号对引导线的显示方式。
+    pub(in crate::app) fn set_bracket_guides(
+        &mut self,
+        setting: Setting,
+        choice: winc_config::BracketGuides,
+    ) {
+        match setting {
+            Setting::BracketGuides => self.config.bracket_pair_guides = Some(choice),
+            Setting::BracketGuidesHorizontal => {
+                self.config.bracket_pair_guides_horizontal = Some(choice)
+            }
+            _ => return,
+        }
+        // 大文件不解析括号对：在此文档中打开引导线时说明原因。
+        if self.bracket_pair_guides() != winc_config::BracketGuides::Off
+            && self.editor.active().is_some_and(|doc| doc.is_large())
+        {
+            self.flash(t!("editor-bracket-guides-large"));
+        }
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置光标移动的动画方式，并写回配置。
     pub(in crate::app) fn set_smooth_caret(&mut self, style: winc_config::SmoothCaret) {
         self.config.smooth_caret_movement = Some(style);

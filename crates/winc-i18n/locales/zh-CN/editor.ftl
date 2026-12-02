@@ -8,7 +8,6 @@ editor-reading-progress = 正在读取「{ $name }」… { $percent }%
 editor-reading-failed = 无法读取「{ $name }」
 editor-open-in-browser = 在浏览器中查看
 editor-open-anyway = 以文本打开
-editor-open-with-default-app = 用默认应用打开
 editor-retry = 重试
 editor-welcome-open = 打开文件或目录
 editor-welcome-open-file = 打开文件
@@ -46,6 +45,7 @@ editor-word-wrap-on-table = 按列对齐的表格不支持自动换行，关闭�
 editor-word-wrap-on = 已开启自动换行
 editor-word-wrap-off = 已关闭自动换行
 editor-fold-large = 文件过大，无法折叠
+editor-bracket-guides-large = 文件过大，无法显示括号对引导线
 editor-large-whole-file = 文件过大，无法对整个文件执行此操作
 
 ## 书签、符号、定义和用法。

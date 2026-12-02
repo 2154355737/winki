@@ -185,6 +185,7 @@ impl SettingsPage {
                     vec![
                         S::EditorFont,
                         S::EditorSize,
+                        S::EditorLineHeight,
                         S::EditorFontWeight,
                         S::TabWidth,
                     ],
@@ -206,8 +207,17 @@ impl SettingsPage {
                         S::WholeLines,
                         S::AlignColumns,
                         S::EditorLigatures,
+                        S::ItalicComments,
                         S::RenderWhitespace,
                         S::RenderLineEndings,
+                    ],
+                ),
+                group(
+                    t!("settings-group-brackets"),
+                    vec![
+                        S::BracketGuides,
+                        S::BracketGuidesHorizontal,
+                        S::HighlightActiveBracketPair,
                     ],
                 ),
                 group(
@@ -248,7 +258,7 @@ impl SettingsPage {
             SettingsPage::Files => vec![
                 group(
                     t!("settings-group-tabs"),
-                    vec![S::PreviewOnClick, S::FullTabNames],
+                    vec![S::PreviewOnClick, S::CloseTabOnDoubleClick, S::FullTabNames],
                 ),
                 group(t!("settings-group-opening"), vec![S::DropFolder]),
                 group(
@@ -465,19 +475,24 @@ impl Setting {
             | S::SaveTheme
             | S::ReplaceTheme
             | S::CancelTheme => SettingsPage::Appearance,
-            S::EditorFont | S::EditorSize | S::EditorFontWeight | S::TabWidth => {
-                SettingsPage::Editor
-            }
-            S::EditorLigatures => SettingsPage::Editor,
+            S::EditorFont
+            | S::EditorSize
+            | S::EditorLineHeight
+            | S::EditorFontWeight
+            | S::TabWidth => SettingsPage::Editor,
+            S::EditorLigatures | S::ItalicComments => SettingsPage::Editor,
             S::LineNumbers | S::WordWrap | S::EditorRulers => SettingsPage::Editor,
             S::AlignColumns => SettingsPage::Editor,
             S::Minimap | S::StickyScroll | S::RenderWhitespace | S::RenderLineEndings => {
                 SettingsPage::Editor
             }
+            S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
+                SettingsPage::Editor
+            }
             S::UnsavedChanges => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
-            S::FullTabNames => SettingsPage::Files,
+            S::FullTabNames | S::CloseTabOnDoubleClick => SettingsPage::Files,
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor
             }

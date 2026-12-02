@@ -276,6 +276,14 @@ impl App {
                     self.set_locale_choice(choice);
                 }
             }
+            MenuTarget::BracketGuides(setting) => {
+                if let MenuCommand::BracketGuides(target, i) = command
+                    && target == setting
+                    && let Some(&choice) = winc_config::BracketGuides::ALL.get(i)
+                {
+                    self.set_bracket_guides(setting, choice);
+                }
+            }
             MenuTarget::Whitespace => {
                 if let MenuCommand::Whitespace(i) = command
                     && let Some(&choice) = winc_config::RenderWhitespace::ALL.get(i)
@@ -477,6 +485,7 @@ impl App {
             },
             MenuTarget::ThemeFile(dark, index) => match command {
                 MenuCommand::EditTheme => self.edit_theme(dark, index),
+                MenuCommand::DeleteTheme => self.ask_delete_theme(dark, index),
                 MenuCommand::Reveal => {
                     if let Some(path) = self.theme_file(dark, index) {
                         self.reveal_in_file_manager(&path);
@@ -641,11 +650,17 @@ impl App {
         }
 
         match command {
+            MenuCommand::GitAction(Action::GitShowLog) => {
+                if let Some(root) = path.as_deref().and_then(|path| self.git_root_at(path)) {
+                    self.git_show_log_for(root);
+                }
+            }
             MenuCommand::FileHistory => {
                 if let Some(path) = &path {
                     self.git_file_history(path);
                 }
             }
+            MenuCommand::GitIgnore(file, kind) => self.git_ignore(&target, file, kind),
             MenuCommand::CompareWithBranch => {
                 if let Some(path) = path {
                     self.open_compare_branch_picker(path);
@@ -659,6 +674,7 @@ impl App {
             }
             MenuCommand::AddFolder => self.ask_add_folder(),
             MenuCommand::RemoveFolder => self.remove_folder(&target),
+            MenuCommand::OpenWithDefaultApp => self.open_with_default_app(&target),
             MenuCommand::Reveal => self.reveal_in_file_manager(&target),
             MenuCommand::OpenInNewWindow => {
                 if let Some(path) = path {
@@ -849,6 +865,11 @@ impl App {
                     self.confirm_commit_rollback(vec![path]);
                 }
             }
+            MenuCommand::GitIgnore(file, kind) => {
+                if let Some(path) = path {
+                    self.git_ignore(&path, file, kind);
+                }
+            }
             MenuCommand::Close => self.close_tab(index),
             MenuCommand::SplitRight | MenuCommand::SplitDown => {
                 self.activate_tab(index);
@@ -898,6 +919,11 @@ impl App {
             MenuCommand::CopyFileName => {
                 if let Some(path) = path {
                     self.copy_file_names(&[path]);
+                }
+            }
+            MenuCommand::OpenWithDefaultApp => {
+                if let Some(path) = path {
+                    self.open_with_default_app(&path);
                 }
             }
             MenuCommand::Reveal => {

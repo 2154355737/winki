@@ -141,6 +141,16 @@ pub fn whitespace_label(choice: winc_config::RenderWhitespace) -> &'static str {
     }
 }
 
+/// 返回括号对引导线设置中选项 `choice` 的名字。
+pub fn bracket_guides_label(choice: winc_config::BracketGuides) -> &'static str {
+    use winc_config::BracketGuides::{Active, All, Off};
+    match choice {
+        Off => t!("settings-bracket-guides-off"),
+        Active => t!("settings-bracket-guides-active"),
+        All => t!("settings-bracket-guides-all"),
+    }
+}
+
 /// 返回「Meta 键」设置中选项 `choice` 的名字。
 pub fn option_as_meta_label(choice: winc_config::OptionAsMeta) -> &'static str {
     use winc_config::OptionAsMeta::{Both, Left, None, Right};
@@ -203,12 +213,18 @@ pub fn vim_key_owner_label(vim: bool) -> &'static str {
 pub(super) fn auto_pair_label(pair: winc_config::AutoPair) -> &'static str {
     use winc_config::AutoPair::*;
     match pair {
-        Parentheses => t!("settings-auto-pair-parentheses"),
-        SquareBrackets => t!("settings-auto-pair-square-brackets"),
-        Braces => t!("settings-auto-pair-braces"),
-        DoubleQuotes => t!("settings-auto-pair-double-quotes"),
-        SingleQuotes => t!("settings-auto-pair-single-quotes"),
-        Backticks => t!("settings-auto-pair-backticks"),
+        Brackets => t!("settings-auto-pair-brackets"),
+        Quotes => t!("settings-auto-pair-quotes"),
         Cjk => t!("settings-auto-pair-cjk"),
+    }
+}
+
+/// 返回自动配对字符组的说明。
+pub(super) fn auto_pair_desc(pair: winc_config::AutoPair) -> &'static str {
+    use winc_config::AutoPair::*;
+    match pair {
+        Brackets => t!("settings-auto-pair-brackets-desc"),
+        Quotes => t!("settings-auto-pair-quotes-desc"),
+        Cjk => t!("settings-auto-pair-cjk-desc"),
     }
 }

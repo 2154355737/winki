@@ -48,14 +48,18 @@ impl App {
             }
         };
         let panel = self.key_context() == Context::Panel;
-        // 焦点在终端的输入框里：编辑用的快捷键作用于输入框。
+        // 焦点在终端的输入框里：编辑用的快捷键作用于输入框。输入框沿用终端的键位，复制、粘贴键
+        // 对应终端的复制、粘贴命令，同样作用于输入框。
         if matches!(self.focus, Focus::TerminalFind | Focus::TerminalRename)
-            && matches!(action, Copy | Cut | Paste | SelectAll | Undo | Redo)
+            && matches!(
+                action,
+                Copy | Cut | Paste | TerminalCopy | TerminalPaste | SelectAll | Undo | Redo
+            )
         {
             match action {
-                Copy => self.copy_field(false),
+                Copy | TerminalCopy => self.copy_field(false),
                 Cut => self.copy_field(true),
-                Paste => self.paste(),
+                Paste | TerminalPaste => self.paste(),
                 SelectAll => self.edit_field(|field| {
                     field.select_all();
                     false
@@ -130,6 +134,7 @@ impl App {
 
             NewFile => self.new_file(),
             NewWindow => self.new_window(None),
+            ReloadFromDisk => self.reload_from_disk(),
             OpenFile => self.pick(Pick::Open),
             OpenFolder => self.pick(Pick::OpenFolder),
             AddFolder => self.ask_add_folder(),
@@ -176,6 +181,7 @@ impl App {
             Unsplit => self.unsplit_editor(),
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
+            ToggleExpandedPane => self.toggle_expanded_pane(),
             SplitTerminal => self.split_terminal(),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
             MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
@@ -227,6 +233,7 @@ impl App {
                     None => self.flash(winc_i18n::t!("cmd-no-file-for-tab")),
                 }
             }
+            Restart => self.restart(),
             Quit => self.ask_quit(),
 
             Undo | Redo | Cut | Copy | Paste if vim_keys.is_some() => {
@@ -587,9 +594,22 @@ impl App {
             ChangesShowDiff | ChangesOpenSource | ChangesRollback => {
                 return self.run_changes_action(action);
             }
-            // 面板模式下显示、隐藏 Git 面板，编辑区模式下打开日志标签。
-            GitShowLog if self.git.panel.docked => self.toggle_git_panel(),
-            GitShowLog => self.git_show_log(),
+            GitShowLog => {
+                let selected = self
+                    .editor
+                    .workspace
+                    .as_ref()
+                    .filter(|ws| self.focus == Focus::Tree && !ws.multi_selected())
+                    .and_then(|ws| ws.current_path())
+                    .and_then(|path| self.git_root_at(path));
+                if let Some(root) = selected {
+                    self.git_show_log_for(root);
+                } else if self.git.panel.docked {
+                    self.toggle_git_panel();
+                } else {
+                    self.git_show_log();
+                }
+            }
             GitGoToRevision => self.open_go_to_revision(),
             GitRewordCommit => self.reword_selected_commit(),
             GitGoToChildCommit => self.go_to_log_relative(false),
@@ -805,7 +825,10 @@ impl App {
             {
                 return false;
             }
-            Action::Unsplit | Action::NextPane | Action::PreviousPane
+            Action::Unsplit
+            | Action::NextPane
+            | Action::PreviousPane
+            | Action::ToggleExpandedPane
                 if !self.editor.panes.is_split() =>
             {
                 return false;

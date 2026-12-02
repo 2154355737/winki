@@ -47,9 +47,8 @@ impl App {
         let dark = forced_theme(&theme_choice) != Some(Theme::Light);
         let slot = super::appearance::configured_theme_slot(&config, &themes, dark);
         let palette = Arc::clone(&themes.list(dark)[slot].palette);
-        let vim = (config.vim_enabled == Some(true)).then(Box::default);
 
-        Self {
+        let mut app = Self {
             editor,
             terminal: terminal::TerminalPanel::default(),
             run: terminal::run::RunConfigs::default(),
@@ -69,6 +68,7 @@ impl App {
             one_off: Default::default(),
             palette,
             themes,
+            themes_edited_at: None,
             fonts,
             metrics,
             focus: Focus::Editor,
@@ -80,7 +80,9 @@ impl App {
                 mouse: (0.0, 0.0),
                 drag: Drag::None,
                 last_click: None,
+                pressed_tab: None,
                 title_click: None,
+                expand_tab: None,
                 close_pressed: None,
                 control_pressed: None,
                 cursor_icon: CursorIcon::Default,
@@ -177,7 +179,7 @@ impl App {
             preview_tab: None,
             startup_file: None,
             clipboard: Default::default(),
-            vim,
+            vim: None,
             bars: crate::app::editor::InputBars {
                 search: Search::default(),
                 find: Default::default(),
@@ -255,7 +257,11 @@ impl App {
                 #[cfg(all(unix, not(target_os = "macos")))]
                 activation: None,
             },
+        };
+        if app.config.vim_enabled == Some(true) {
+            app.vim_apply_config();
         }
+        app
     }
 
     /// 注册 macOS 的系统回调：菜单栏的「设置…」「更新日志」、右键菜单和目录菜单的选中项、`⌘Q`
@@ -379,17 +385,57 @@ fn formatter() -> winc_editor::format::Formatter {
 }
 
 #[cfg(test)]
+thread_local! {
+    // 字体系统只能在创建它的线程中使用。
+    static DEFAULT_SET: FontSet = font_set(&Config::default());
+    static DEFAULT_FONTS: std::cell::OnceCell<FontSystem> = const { std::cell::OnceCell::new() };
+}
+
+/// 当前字体系统是否由测试共用。
+#[cfg(test)]
+pub(super) fn is_cached_test_font(fonts: &FontSystem) -> bool {
+    DEFAULT_FONTS.with(|slot| slot.get().is_some_and(|f| f.revision() == fonts.revision()))
+}
+
+#[cfg(test)]
 impl App {
-    /// 创建测试用的应用状态：没有事件循环，字体按 `config` 加载。
+    /// 创建测试用的应用状态，没有事件循环，字体按 `config` 加载。
+    ///
+    /// # Panics
+    ///
+    /// 找不到可用字体时 panic。
     pub(crate) fn for_test(editor: Editor, config: Config) -> Self {
-        let fonts = FontSystem::new(&font_set(&config)).unwrap();
+        Self::for_test_with(editor, config, |set| FontSystem::new(set).unwrap())
+    }
+
+    /// 创建测试应用，若尚无可复用的默认字体，由 `load` 加载。
+    ///
+    /// # Panics
+    ///
+    /// `load` 无法加载字体时可以 panic。
+    pub(in crate::app) fn for_test_with(
+        editor: Editor,
+        config: Config,
+        load: impl FnOnce(&FontSet) -> FontSystem,
+    ) -> Self {
+        use std::sync::LazyLock;
+
+        static BUILT_IN_THEMES: LazyLock<Arc<Themes>> =
+            LazyLock::new(|| Arc::new(Themes::built_in()));
+
+        let set = font_set(&config);
+        let fonts = if DEFAULT_SET.with(|default| set == *default) {
+            DEFAULT_FONTS.with(|slot| slot.get_or_init(|| load(&set)).clone())
+        } else {
+            load(&set)
+        };
         Self::new(
             editor,
             None,
             Bench::from_env(),
             config,
             fonts,
-            Arc::new(Themes::built_in()),
+            Arc::clone(&BUILT_IN_THEMES),
         )
     }
 }
