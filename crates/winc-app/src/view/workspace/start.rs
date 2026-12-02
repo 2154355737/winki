@@ -57,9 +57,12 @@ const ACTIONS: &[(StartAction, Action)] = if cfg!(target_os = "macos") {
     ]
 };
 
-/// 返回「开始」一段要显示的操作：[`ACTIONS`]，远程模块开着时加上连接到 SSH 主机。
+/// 返回「开始」一段要显示的操作，包括已开启的可选模块所提供的入口。
 fn actions(app: &App) -> Vec<(StartAction, Action)> {
     let mut actions = ACTIONS.to_vec();
+    if app.git_enabled() {
+        actions.push((StartAction::CloneRepository, Action::GitClone));
+    }
     if app.remote_enabled() {
         actions.push((StartAction::Remote, Action::RemoteConnect));
     }
@@ -72,6 +75,7 @@ fn action_label(action: StartAction) -> &'static str {
         StartAction::Settings => t!("workspace-start-settings"),
         StartAction::NewFile => t!("workspace-start-new-file"),
         StartAction::OpenFolder => t!("workspace-start-open-folder"),
+        StartAction::CloneRepository => t!("workspace-start-clone"),
         StartAction::Remote => t!("workspace-start-remote"),
         _ if cfg!(target_os = "macos") => t!("workspace-start-open"),
         _ => t!("workspace-start-open-file"),
@@ -667,6 +671,7 @@ fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect)
         StartAction::Open | StartAction::OpenFolder => {
             icons::folder(frame, (cx - 7.5, cy - 6.0), true, color, clip);
         }
+        StartAction::CloneRepository => icons::git(frame, (cx, cy), 1.0, color, clip),
         StartAction::Remote => icons::server(frame, (cx, cy), color, clip),
         StartAction::Recent(_)
         | StartAction::Forget(_)

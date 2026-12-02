@@ -58,10 +58,14 @@ pub enum Setting {
     EditorFont,
     /// 编辑区字号。
     EditorSize,
+    /// 编辑区行高与字号之比（`editor.lineHeight`）。
+    EditorLineHeight,
     /// 编辑区字重（`editor.fontWeight`）。
     EditorFontWeight,
     /// 编辑区的连字（`editor.fontLigatures`）。
     EditorLigatures,
+    /// 代码注释使用斜体（`editor.italicComments`）。
+    ItalicComments,
     /// Tab 宽度。
     TabWidth,
     /// 自动保存。
@@ -137,6 +141,8 @@ pub enum Setting {
     StatusBar,
     /// 编辑器的标签按文件名加宽，不截短文件名。
     FullTabNames,
+    /// 双击编辑器的标签时关闭该标签（`editor.closeTabOnDoubleClick`）。
+    CloseTabOnDoubleClick,
     /// 记住窗口大小和位置。
     RestoreWindow,
     /// 播放界面的过渡动画。
@@ -383,8 +389,10 @@ impl Setting {
             S::Language => "language",
             S::EditorFont => "editor.font",
             S::EditorSize => "editor.size",
+            S::EditorLineHeight => "editor.lineHeight",
             S::EditorFontWeight => "editor.fontWeight",
             S::EditorLigatures => "editor.fontLigatures",
+            S::ItalicComments => "editor.italicComments",
             S::TabWidth => "editor.tabWidth",
             S::AutoSave => "editor.autoSave",
             S::HotExit => "editor.hotExit",
@@ -417,6 +425,7 @@ impl Setting {
             S::HighlightActiveBracketPair => "editor.highlightActiveBracketPair",
             S::StatusBar => "editor.statusBar",
             S::FullTabNames => "editor.fullTabNames",
+            S::CloseTabOnDoubleClick => "editor.closeTabOnDoubleClick",
             S::RestoreWindow => "editor.restoreWindow",
             S::SmoothScrolling => "editor.smoothScrolling",
             S::DropFolder => "editor.dropFolder",
@@ -525,8 +534,10 @@ impl Setting {
             Setting::SystemTitleBar => t!("settings-system-title-bar"),
             Setting::EditorFont => t!("settings-editor-font"),
             Setting::EditorSize => t!("settings-editor-size"),
+            Setting::EditorLineHeight => t!("settings-editor-line-height"),
             Setting::EditorFontWeight => t!("settings-editor-font-weight"),
             Setting::EditorLigatures => t!("settings-editor-ligatures"),
+            Setting::ItalicComments => t!("settings-italic-comments"),
             Setting::TabWidth => t!("settings-tab-width"),
             Setting::AutoSave => t!("settings-auto-save"),
             Setting::HotExit => t!("settings-hot-exit"),
@@ -564,6 +575,7 @@ impl Setting {
             Setting::EditorRulers => t!("settings-editor-rulers"),
             Setting::StatusBar => t!("settings-status-bar"),
             Setting::FullTabNames => t!("settings-full-tab-names"),
+            Setting::CloseTabOnDoubleClick => t!("settings-close-tab-on-double-click"),
             Setting::RestoreWindow => t!("settings-restore-window"),
             Setting::Animations => t!("settings-animations"),
             Setting::SmoothScrolling => t!("settings-smooth-scrolling"),
@@ -709,6 +721,7 @@ impl Setting {
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),
             Setting::RenderLineEndings => Some(t!("settings-render-line-endings-desc")),
             Setting::EditorLigatures => Some(t!("settings-editor-ligatures-desc")),
+            Setting::ItalicComments => Some(t!("settings-italic-comments-desc")),
             Setting::LineNumbers => Some(t!("settings-line-numbers-desc")),
             Setting::DiffInline => Some(t!("settings-diff-inline-desc")),
             Setting::DiffCollapse => Some(t!("settings-diff-collapse-desc")),
@@ -721,6 +734,7 @@ impl Setting {
             Setting::EditorRulers => Some(t!("settings-editor-rulers-desc")),
             Setting::StatusBar => Some(t!("settings-status-bar-desc")),
             Setting::FullTabNames => Some(t!("settings-full-tab-names-desc")),
+            Setting::CloseTabOnDoubleClick => Some(t!("settings-close-tab-on-double-click-desc")),
             Setting::RestoreWindow => Some(t!("settings-restore-window-desc")),
             Setting::Animations => Some(t!("settings-animations-desc")),
             Setting::SmoothScrolling => Some(t!("settings-smooth-scrolling-desc")),
@@ -810,6 +824,7 @@ impl Setting {
             | Setting::TerminalFont
             | Setting::MarkdownFont => SettingControl::Font,
             Setting::EditorSize
+            | Setting::EditorLineHeight
             | Setting::EditorFontWeight
             | Setting::UiSize
             | Setting::FontWeight
@@ -847,12 +862,14 @@ impl Setting {
             | Setting::HighlightActiveBracketPair
             | Setting::CursorBlinking
             | Setting::EditorLigatures
+            | Setting::ItalicComments
             | Setting::Outline
             | Setting::LineNumbers
             | Setting::DiffInline
             | Setting::DiffCollapse
             | Setting::StatusBar
             | Setting::FullTabNames
+            | Setting::CloseTabOnDoubleClick
             | Setting::RestoreWindow
             | Setting::Animations
             | Setting::SmoothScrolling

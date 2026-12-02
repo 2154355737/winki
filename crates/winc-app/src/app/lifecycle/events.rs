@@ -583,6 +583,7 @@ impl App {
             UserEvent::GitPushConfirmed(intent, never) => self.push_confirmed(intent, never),
             UserEvent::GitShowLog => self.git_show_log(),
             UserEvent::GitOutput => self.refresh_git_output(),
+            UserEvent::GitProgress => self.clone_progressed(),
             UserEvent::GitCommitAndPush => self.git_commit_and_push(),
             UserEvent::GitCommitAndSync => self.git_commit_and_sync(),
             UserEvent::GitUndoCommit => self.undo_last_commit(),
@@ -601,13 +602,11 @@ impl App {
             UserEvent::TerminalPaste(id, text) => self.confirmed_terminal_paste(id, text),
             UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
-            UserEvent::TerminalQuit(ok) => {
-                if let Some(request) = self.closing.confirming.take()
-                    && ok
-                {
-                    self.request_close(request);
-                }
-            }
+            UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
+                Some(request) if ok => self.request_close(request),
+                Some(CloseRequest::Quit) => super::closing::quit_abandoned(),
+                _ => {}
+            },
             UserEvent::CloseConfirmed(ok) => self.close_confirmed(ok),
             UserEvent::StateStored(request, state) => self.state_stored(request, *state),
             UserEvent::LatexRc(approved) => {
