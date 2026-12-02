@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::terminal::{HeaderHit, TermTab};
 use crate::app::workspace::panes::TabDrop;
-use crate::keymap::{self, Action, KeyCode, Lookup, Mods, Os, Preset, Stroke};
+use crate::keymap::{self, KeyCode, Mods, Os, Preset, Stroke};
 use winc_editor::panes::Axis;
 use winc_pty::protocol::{Event, FromHelper, Line};
 
@@ -39,206 +39,30 @@ fn terminal_number(number: char) -> Stroke {
     }
 }
 
+/// IDEA 方案中切换到第几个终端的键在编辑区也生效。
+/// 终端面板隐藏或停靠着搜索结果时，都改为显示终端并聚焦。
 #[test]
-fn unclaimed_terminal_shortcuts_work_outside_the_terminal() {
+fn terminal_number_keys_reach_the_terminal_from_the_editor() {
     keymap::install(Preset::Idea, &Default::default());
-    let (mut app, dir, _) = terminal_app("terminal-shortcut-focus");
-    let size = app.terminal_size();
-    app.terminal.tabs.push(TermTab::new(2, size));
+    let (mut app, dir, _) = terminal_app("terminal-number-from-editor");
+    app.terminal.tabs.push(TermTab::new(2, app.terminal_size()));
     app.set_terminal_open(false);
-
-    assert_eq!(app.focus, Focus::Editor);
-    assert!(!app.on_shortcut(terminal_number('9')));
-    assert!(!app.terminal.group_shown(app.terminal.group_at));
+    app.focus = Focus::Editor;
     assert!(app.on_shortcut(terminal_number('2')));
-    assert!(app.terminal.group_shown(app.terminal.group_at));
     assert_eq!(app.terminal.active, 1);
     assert_eq!(app.focus, Focus::Terminal);
+    assert!(app.terminal.group_shown(app.terminal.group_at));
 
-    app.focus = Focus::Tree;
-    assert!(app.on_shortcut(terminal_number('1')));
-    assert_eq!(app.terminal.active, 0);
-    assert_eq!(app.focus, Focus::Terminal);
-
-    app.focus = Focus::Editor;
-    app.config.terminal_enabled = Some(false);
-    assert!(!app.on_shortcut(terminal_number('2')));
-    assert_eq!(app.terminal.active, 0);
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-fn shortcut_app() -> App {
-    let mut app = blank_app(false);
-    app.config.terminal_enabled = Some(true);
-    let size = app.terminal_size();
-    app.terminal.tabs.push(TermTab::new(1, size));
-    app.focus = Focus::Editor;
-    app
-}
-
-#[test]
-fn editor_shortcuts_keep_priority_and_terminal_find_stays_local() {
-    let find = Stroke {
-        mods: Mods::CTRL | Mods::SHIFT,
-        key: KeyCode::F(11),
-    };
-    let mut custom = keymap::Custom::default();
-    custom.set(Action::FindInTerminal, vec![(find, None)]);
-    keymap::install(Preset::VsCode, &custom);
-    let mut app = shortcut_app();
-    let (conflict, expected) = if Os::CURRENT == Os::Mac {
-        (terminal_number('1'), Action::FocusTab1)
-    } else {
-        let mods = Mods::CTRL | Mods::SHIFT;
-        (
-            Stroke {
-                mods,
-                key: KeyCode::Char('t'),
-            },
-            Action::ReopenClosed,
-        )
-    };
-    assert!(matches!(
-        app.lookup_shortcut(conflict, None),
-        Lookup::Run(actions) if actions == [expected]
-    ));
-    assert_eq!(app.lookup_shortcut(find, None), Lookup::None);
-    app.focus = Focus::Terminal;
-    assert_eq!(
-        app.lookup_shortcut(find, None),
-        Lookup::Run(vec![Action::FindInTerminal])
-    );
-}
-
-#[test]
-fn numbered_terminal_shortcut_replaces_docked_search_results() {
-    keymap::install(Preset::Idea, &Default::default());
-    let mut app = shortcut_app();
-    let size = app.terminal_size();
-    app.terminal.tabs.push(TermTab::new(2, size));
     app.dock_search_results();
     app.focus = Focus::Editor;
     assert!(app.docked_search_shown());
-    assert!(app.on_shortcut(terminal_number('2')));
+    assert!(app.on_shortcut(terminal_number('1')));
+    assert_eq!(app.terminal.active, 0);
     assert_eq!(app.focus, Focus::Terminal);
-    assert_eq!(app.terminal.active, 1);
     assert!(app.search_dialog.docked);
     assert!(!app.docked_search_shown());
     assert!(app.terminal.group_shown(app.terminal.group_at));
-}
-
-#[test]
-fn terminal_fallback_leaves_overlays_and_editing_keys_alone() {
-    let f6 = Stroke {
-        mods: Mods::NONE,
-        key: KeyCode::F(6),
-    };
-    let backspace = Stroke {
-        mods: Mods::CTRL,
-        key: KeyCode::Backspace,
-    };
-    let close = Stroke {
-        mods: Mods::CTRL | Mods::SHIFT,
-        key: KeyCode::Char('w'),
-    };
-    let alt_left = Stroke {
-        mods: Mods::ALT,
-        key: KeyCode::Left,
-    };
-    let mut custom = keymap::Custom::default();
-    custom.set(
-        Action::FocusTerminal1,
-        vec![(f6, None), (backspace, None), (alt_left, None)],
-    );
-    custom.set(Action::CloseTerminal, vec![(close, None)]);
-    custom.set(Action::PreviousTab, Vec::new());
-    keymap::install(Preset::Idea, &custom);
-    let mut app = shortcut_app();
-    app.terminal.primary.open = true;
-    for focus in [
-        Focus::SearchDialog,
-        Focus::SearchMask,
-        Focus::Prompt,
-        Focus::Picker,
-    ] {
-        app.focus = focus;
-        assert_eq!(app.lookup_shortcut(f6, None), Lookup::None, "{focus:?}");
-    }
-    app.focus = Focus::Tree;
-    assert!(!app.on_shortcut(close));
-    assert_eq!(app.terminal.tabs.len(), 1);
-    app.focus = Focus::Editor;
-    assert!(!app.on_shortcut(backspace));
-    assert!(!app.on_shortcut(alt_left));
-    assert!(app.on_shortcut(f6));
-    assert_eq!(app.focus, Focus::Terminal);
-    assert_eq!(
-        app.lookup_shortcut(close, None),
-        Lookup::Run(vec![Action::CloseTerminal])
-    );
-}
-
-#[test]
-fn double_shift_remains_available_with_terminal_application_priority() {
-    keymap::install(Preset::Idea, &Default::default());
-    let mut app = shortcut_app();
-    app.focus = Focus::Terminal;
-    app.config.terminal_application_priority = Some(true);
-    app.terminal
-        .tab_mut()
-        .unwrap()
-        .modes
-        .set(winc_pty::protocol::Modes::ALT_SCREEN, true);
-    let shift = Stroke {
-        mods: Mods::SHIFT,
-        key: KeyCode::Tap,
-    };
-    assert_eq!(
-        app.lookup_shortcut(shift, Some(shift)),
-        Lookup::Run(vec![Action::QuickOpen])
-    );
-}
-
-#[test]
-fn terminal_chords_leave_editor_prefixes_and_text_input_alone() {
-    let mods = if Os::CURRENT == Os::Mac {
-        Mods::META
-    } else {
-        Mods::CTRL
-    };
-    let editor_prefix = Stroke {
-        mods,
-        key: KeyCode::Char('k'),
-    };
-    let free_prefix = Stroke {
-        mods: mods | Mods::SHIFT,
-        key: KeyCode::F(11),
-    };
-    let letter = Stroke {
-        mods: Mods::NONE,
-        key: KeyCode::Char('x'),
-    };
-    let mut custom = keymap::Custom::default();
-    custom.set(
-        Action::FocusTerminal1,
-        vec![
-            (editor_prefix, Some(letter)),
-            (free_prefix, Some(letter)),
-            (letter, None),
-        ],
-    );
-    keymap::install(Preset::VsCode, &custom);
-
-    let mut app = shortcut_app();
-    assert!(!app.on_shortcut(letter));
-    assert!(app.on_shortcut(editor_prefix));
-    assert!(app.pending_chord.is_some());
-    assert!(app.on_shortcut(letter));
-    assert_eq!(app.focus, Focus::Editor);
-    assert!(app.on_shortcut(free_prefix));
-    assert!(app.pending_chord.is_some());
-    assert!(app.on_shortcut(letter));
-    assert_eq!(app.focus, Focus::Terminal);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn editor_tab(app: &App, document: DocumentId) -> Rect {

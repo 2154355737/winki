@@ -1,7 +1,7 @@
 //! 终端按键的归属：管理键留给 Winc，命令历史增强只在明确的 shell 提示符中启用。
 
 use super::*;
-use crate::keymap::{self, Action, Context, KeyCode, Lookup, Mods, Stroke, When};
+use crate::keymap::{self, Action, KeyCode, Lookup, Mods, Stroke};
 
 impl App {
     /// 聚焦显示顺序中从 0 开始的终端；越界时保留当前标签和焦点。
@@ -64,106 +64,59 @@ impl App {
         stroke: Stroke,
         pending: Option<Stroke>,
     ) -> Lookup {
-        let table = keymap::current();
-        let context = self.key_context();
-        if context != Context::Terminal {
-            let lookup = keymap::lookup(&table, stroke, pending, context);
-            let first = pending.unwrap_or(stroke);
-            let unclaimed = matches!(&lookup, Lookup::None)
-                || matches!(&lookup, Lookup::Run(actions) if actions.is_empty());
-            if unclaimed
-                && matches!(
-                    self.focus,
-                    Focus::Editor
-                        | Focus::Tree
-                        | Focus::Results
-                        | Focus::CommitList
-                        | Focus::Outline
-                        | Focus::GitPanel
-                        | Focus::SearchDock
-                )
-                && !self.search_dialog.open
-                && self.terminal_enabled()
-                && terminal_fallback_key(first)
-                && (pending.is_none()
-                    || matches!(keymap::lookup(&table, first, None, context), Lookup::None))
-            {
-                return keymap::lookup_allowed(&table, stroke, pending, Context::Terminal, |b| {
-                    b.when == When::Terminal && self.terminal_shortcut_outside(b.action)
-                });
-            }
-            return lookup;
-        }
         let terminal = self.focus == Focus::Terminal;
         let application = self.config.terminal_application_priority == Some(true);
         let prompt = !terminal || self.terminal_at_prompt();
         let alternate = self.terminal_alternate_screen();
-        keymap::lookup_allowed(&table, stroke, pending, context, |binding| {
-            let action = binding.action;
-            if !terminal {
-                return true;
-            }
-            // 单按 Ctrl 的复制键只在有选区时生效，否则作为控制字符发给程序。
-            if action == Action::TerminalCopy
-                && control_char(binding.first)
-                && !self.terminal_selected()
-            {
-                return false;
-            }
-            if matches!(action, Action::PreviousCommand | Action::NextCommand)
-                && !self.terminal.tab().is_some_and(|tab| {
-                    tab.blocks
-                        .iter()
-                        .any(|block| block.output.is_some() && block.prompt >= tab.history.0)
-                })
-            {
-                return false;
-            }
-            if binding.double_tap()
-                || cfg!(target_os = "macos") && binding.first.mods.has(Mods::META)
-            {
-                return true;
-            }
-            // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。
-            if application && action == Action::ToggleTerminalPanel && control_char(binding.first) {
-                return false;
-            }
-            (!application || terminal_reserved(action))
-                && (!terminal_content(action) || prompt)
-                && (!matches!(
-                    action,
-                    Action::ClearTerminal
-                        | Action::ScrollTerminalTop
-                        | Action::ScrollTerminalBottom
-                ) || !alternate)
-                && (binding.second.is_none() || prompt)
-        })
-    }
-
-    /// 面板外可执行且有目标的终端管理命令。
-    fn terminal_shortcut_outside(&self, action: Action) -> bool {
-        if matches!(action, Action::NewTerminal | Action::SplitTerminal) {
-            return true;
-        }
-        if self.terminal_in_editor() {
-            return false;
-        }
-        if let Some(index) = action.terminal_index() {
-            return index < self.terminal.tabs.len();
-        }
-        let group = self.terminal.group_at;
-        if !self.terminal.group_shown(group)
-            || self.terminal.group_dock(group) == Dock::Primary && self.search_dialog.in_panel
-        {
-            return false;
-        }
-        match action {
-            Action::NextTerminal | Action::PreviousTerminal => self.terminal.tabs.len() > 1,
-            Action::NextTerminalPane | Action::PreviousTerminalPane => {
-                self.action_available(action)
-            }
-            _ => false,
-        }
+        keymap::lookup_allowed(
+            &keymap::current(),
+            stroke,
+            pending,
+            self.key_context(),
+            |binding| {
+                let action = binding.action;
+                if !terminal {
+                    return true;
+                }
+                // 单按 Ctrl 的复制键只在有选区时生效，否则作为控制字符发给程序。
+                if action == Action::TerminalCopy
+                    && control_char(binding.first)
+                    && !self.terminal_selected()
+                {
+                    return false;
+                }
+                if matches!(action, Action::PreviousCommand | Action::NextCommand)
+                    && !self.terminal.tab().is_some_and(|tab| {
+                        tab.blocks
+                            .iter()
+                            .any(|block| block.output.is_some() && block.prompt >= tab.history.0)
+                    })
+                {
+                    return false;
+                }
+                if binding.double_tap()
+                    || cfg!(target_os = "macos") && binding.first.mods.has(Mods::META)
+                {
+                    return true;
+                }
+                // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。
+                if application
+                    && action == Action::ToggleTerminalPanel
+                    && control_char(binding.first)
+                {
+                    return false;
+                }
+                (!application || terminal_reserved(action))
+                    && (!terminal_content(action) || prompt)
+                    && (!matches!(
+                        action,
+                        Action::ClearTerminal
+                            | Action::ScrollTerminalTop
+                            | Action::ScrollTerminalBottom
+                    ) || !alternate)
+                    && (binding.second.is_none() || prompt)
+            },
+        )
     }
 
     /// 当前标签是否有选区。
@@ -195,18 +148,6 @@ impl App {
     /// 回滚缓冲的键盘翻页是否可用；备用屏和终端应用优先时翻页键交给程序。
     pub(in crate::app) fn terminal_scroll_keys(&self) -> bool {
         self.config.terminal_application_priority != Some(true) && !self.terminal_alternate_screen()
-    }
-}
-
-/// 面板外可用于回退的键；方向键、退格等仍由焦点区域处理。
-fn terminal_fallback_key(stroke: Stroke) -> bool {
-    match stroke.key {
-        KeyCode::F(_) => true,
-        KeyCode::Char(_) | KeyCode::Numpad(_) | KeyCode::Space => {
-            stroke.mods.has(Mods::META)
-                || stroke.mods.has(Mods::CTRL) && !stroke.mods.has(Mods::ALT)
-        }
-        _ => false,
     }
 }
 
