@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use winc_i18n::t;
 
 use crate::app::StatusItem;
+use crate::app::input::context_menu::PopupRow;
 use crate::app::lsp::ServerKey;
 
 use super::*;
@@ -236,27 +237,24 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     assert_eq!(card.entries[0].message, "Unexpected token");
     assert_eq!(card.entries[0].severity, Some(winc_lsp::Severity::Error));
 
-    app.open_context_menu(MenuTarget::Lsp(id), (500.0, 500.0));
+    // 在状态项的服务器菜单里点「查看问题」：问题菜单接着弹出，不随服务器菜单一起关掉。
+    let item = StatusItem::Lsp;
+    let status = (app.hits.status.iter())
+        .find(|&&(_, i)| i == item)
+        .unwrap()
+        .0;
+    click(
+        &mut app,
+        (status.x + status.w / 2.0, status.y + status.h / 2.0),
+    );
     paint(&mut app);
-    let problem_menu_title = app.menu_label(MenuCommand::LspProblems).title;
-    let popup = app.popup().unwrap().levels[0].clone();
-    let index = popup
-        .rows
-        .iter()
-        .position(|row| {
-            matches!(
-                row,
-                crate::app::PopupRow::Item { label, .. }
-                    if label.title == problem_menu_title
-            )
-        })
+    let title = app.menu_label(MenuCommand::LspProblems).title;
+    let popup = &app.popup().unwrap().levels[0];
+    let index = (popup.rows.iter())
+        .position(|row| matches!(row, PopupRow::Item { label, .. } if label.title == title))
         .unwrap();
     let row = popup.row_rects[index];
     click(&mut app, (row.x + row.w / 2.0, row.y + row.h / 2.0));
-    assert!(matches!(
-        app.overlays.context_menu.as_ref().map(|menu| &menu.target),
-        Some(MenuTarget::LspProblems)
-    ));
     assert_eq!(
         menu_commands(&app),
         [
@@ -267,11 +265,6 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     );
 
     // 菜单从状态项向上展开，不遮挡状态栏；菜单项文字与状态项文字左对齐，窗口右侧放不下时左移。
-    let item = StatusItem::Lsp;
-    let status = (app.hits.status.iter())
-        .find(|&&(_, i)| i == item)
-        .unwrap()
-        .0;
     paint(&mut app);
     let menu = app.popup().unwrap().levels[0].rect;
     let window = app.layout.window;
