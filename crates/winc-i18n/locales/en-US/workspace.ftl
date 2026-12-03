@@ -303,6 +303,7 @@ workspace-remote-failed = Couldn’t connect to { $host }: { $error }
 workspace-remote-not-project = “{ $name }” isn’t a folder or project file
 workspace-remote-no-server = the installation is missing the remote server program; reinstall Winc
 workspace-remote-unsupported-system = the host’s system ({ $system }) is not supported
+workspace-remote-install-timed-out = installing the server program timed out
 workspace-remote-disabled = Couldn’t open: the SSH Remote module is turned off
 workspace-remote-lost = The connection to { $host } was lost
 workspace-remote-error-lost = the connection to the remote host was lost

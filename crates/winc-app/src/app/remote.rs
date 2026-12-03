@@ -513,6 +513,7 @@ fn connect(
         ConnectError::Unsupported(system) => {
             t!("workspace-remote-unsupported-system", system = system)
         }
+        ConnectError::TimedOut => t!("workspace-remote-install-timed-out").to_owned(),
         other => other.to_string(),
     };
     // 已知是登录 shell 为 cmd 或 PowerShell 的 Windows 主机时直接用那里的命令，不再先探测一次。
