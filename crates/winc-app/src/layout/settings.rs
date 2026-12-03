@@ -192,6 +192,8 @@ pub enum Setting {
     MarkdownSelectionToolbar,
     /// 编译 LaTeX 的程序（`latex.path`）。
     LatexPath,
+    /// 编辑 LaTeX 时淡化光标所在段落以外的文字（`latex.focusMode`）。
+    LatexFocus,
     /// 定时检查更新。
     CheckUpdates,
     /// 联网的命令跟随系统的代理设置（`network.systemProxy`）。
@@ -479,6 +481,7 @@ impl Setting {
             S::MarkdownTypewriter => "markdown.typewriterMode",
             S::MarkdownSelectionToolbar => "markdown.selectionToolbar",
             S::LatexPath => "latex.path",
+            S::LatexFocus => "latex.focusMode",
             S::CheckUpdates => "update.autoCheck",
             S::SystemProxy => "network.systemProxy",
             S::FormatOnSave => "format.onSave",
@@ -692,6 +695,7 @@ impl Setting {
             Setting::AiModel => t!("settings-ai-model"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
             Setting::LatexPath => t!("settings-latex-path"),
+            Setting::LatexFocus => t!("settings-latex-focus"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
             Setting::LspModule => t!("settings-lsp-module"),
@@ -837,6 +841,7 @@ impl Setting {
             Setting::AiModel => Some(t!("settings-ai-model-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
+            Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
             Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),
             Setting::TerminalCursorBlinking => Some(t!("settings-terminal-cursor-blinking-desc")),
@@ -918,6 +923,7 @@ impl Setting {
             | Setting::MarkdownDrag
             | Setting::MarkdownShortcuts
             | Setting::MarkdownFocus
+            | Setting::LatexFocus
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates

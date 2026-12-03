@@ -563,7 +563,10 @@ const MARKDOWN: &[Field] = &[
 ];
 
 /// `latex` 一节。
-const LATEX: &[Field] = &[string_field!("path", latex_path)];
+const LATEX: &[Field] = &[
+    string_field!("path", latex_path),
+    bool_field!("focusMode", latex_focus),
+];
 
 /// `update` 一节。
 const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];

@@ -203,6 +203,8 @@ pub struct Config {
     pub markdown_selection_toolbar: Option<bool>,
     /// 编译 LaTeX 的程序：完整路径或 `PATH` 里的程序名；未设置时自动查找。
     pub latex_path: Option<String>,
+    /// 编辑 LaTeX 时是否淡化光标所在段落以外的文字（专注模式），默认为否。
+    pub latex_focus: Option<bool>,
     /// 粘贴、拖入 Markdown 的图片的目录，相对文档所在的目录，`${filename}` 表示文档主名；未设置
     /// 时为文档所在的目录。
     pub markdown_image_folder: Option<String>,

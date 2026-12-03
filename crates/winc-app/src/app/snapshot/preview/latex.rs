@@ -462,3 +462,130 @@ fn settings_show_which_tex_was_found() {
     assert_eq!(app.config.latex_path, None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn latex_focus_mode_toggles_and_dims_other_paragraphs() {
+    use crate::keymap::Action;
+    let dir = sample_folder("latex-focus");
+    let tex_path = dir.join("paper.tex");
+    std::fs::write(
+        &tex_path,
+        "\\section{引言}\n第一段正文，包含公式 $E=mc^2$。\n\n第二段正文，应被淡化显示。\n",
+    )
+    .unwrap();
+    let rs_path = dir.join("main.rs");
+    std::fs::write(&rs_path, "fn main() {}\n").unwrap();
+
+    // 在非 LaTeX 文件中命令不可用，专注模式不生效。
+    let app = app_with(&rs_path, false);
+    assert!(!app.latex_writing());
+    assert!(!app.action_available(Action::LatexFocusMode));
+
+    // 打开 .tex 源文件：可用 Action::LatexFocusMode 切换专注模式，并同步写入配置。
+    let mut app = app_with(&tex_path, false);
+    app.config.latex_path = Some("/no/such/latexmk".to_owned());
+    assert!(app.latex_writing());
+    assert!(!app.latex_focus());
+    assert!(app.action_available(Action::LatexFocusMode));
+    paint(&mut app);
+    let before = app
+        .frame
+        .renderer
+        .as_ref()
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .pixels
+        .clone();
+
+    assert!(app.run_action(Action::LatexFocusMode));
+    assert_eq!(app.config.latex_focus, Some(true));
+    assert!(app.latex_focus());
+    paint(&mut app);
+    let after = app
+        .frame
+        .renderer
+        .as_ref()
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .pixels
+        .clone();
+    // 专注模式开启后，非当前段落（第 4 行）被淡化，画面像素应产生明确变化。
+    assert_ne!(before, after);
+
+    // 切到分栏预览时源代码侧仍保持专注模式；仅看预览时关闭。
+    app.set_preview_mode(PreviewMode::Split);
+    assert!(app.latex_focus());
+    app.set_preview_mode(PreviewMode::Preview);
+    assert!(!app.latex_focus());
+    app.set_preview_mode(PreviewMode::Source);
+    assert!(app.latex_focus());
+
+    // 再次触发关闭专注模式，恢复原始像素。
+    assert!(app.run_action(Action::LatexFocusMode));
+    assert_eq!(app.config.latex_focus, Some(false));
+    assert!(!app.latex_focus());
+    paint(&mut app);
+    let restored = app
+        .frame
+        .renderer
+        .as_ref()
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .pixels
+        .clone();
+    assert_eq!(before, restored);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn latex_paragraph_lines_handles_environments_items_and_rows() {
+    use crate::app::preview::latex::paragraph_lines;
+
+    let sample = concat!(
+        "% !TeX root = ../main.tex\n",            // 0: comment
+        "\\section{引言}\n",                      // 1: section
+        "\\label{sec:intro}\n",                   // 2: label
+        "\n",                                     // 3: blank
+        "多行普通段落第一行，\n",                 // 4: prose 1
+        "多行普通段落第二行。\n",                 // 5: prose 2
+        "\\begin{enumerate}[leftmargin=1.8em]\n", // 6: env start
+        "  \\item 第一条内容\n",                  // 7: item 1 line 1
+        "    第一条续行\n",                       // 8: item 1 line 2
+        "  \\item 第二条内容\n",                  // 9: item 2
+        "\\end{enumerate}\n",                     // 10: env end
+        "\n",                                     // 11: blank
+        "\\begin{tabular}{ll}\n",                 // 12: table start
+        "  \\toprule\n",                          // 13: toprule
+        "  A & B \\\\\n",                         // 14: row 1
+        "  C & D \\\\[4pt] % note\n",             // 15: row 2
+        "  \\bottomrule\n",                       // 16: bottomrule
+        "\\end{tabular}\n",                       // 17: table end
+    );
+    let rope = ropey::Rope::from_str(sample);
+    let at_line = |l: usize| rope.line_to_char(l) + 1;
+
+    assert_eq!(paragraph_lines(&rope, at_line(0)), (0, 0));
+    assert_eq!(paragraph_lines(&rope, at_line(1)), (1, 1));
+    assert_eq!(paragraph_lines(&rope, at_line(2)), (2, 2));
+    // 普通多行段落整段高亮，且不吞入紧邻的 \begin{enumerate}
+    assert_eq!(paragraph_lines(&rope, at_line(4)), (4, 5));
+    assert_eq!(paragraph_lines(&rope, at_line(5)), (4, 5));
+    // 环境头尾独立按行高亮
+    assert_eq!(paragraph_lines(&rope, at_line(6)), (6, 6));
+    assert_eq!(paragraph_lines(&rope, at_line(10)), (10, 10));
+    // 每个 \item 独立高亮（含自身续行），不合并其他 \item
+    assert_eq!(paragraph_lines(&rope, at_line(7)), (7, 8));
+    assert_eq!(paragraph_lines(&rope, at_line(8)), (7, 8));
+    assert_eq!(paragraph_lines(&rope, at_line(9)), (9, 9));
+    // 表格环境与每条 \\ 数据行逐行高亮
+    assert_eq!(paragraph_lines(&rope, at_line(12)), (12, 12));
+    assert_eq!(paragraph_lines(&rope, at_line(13)), (13, 13));
+    assert_eq!(paragraph_lines(&rope, at_line(14)), (14, 14));
+    assert_eq!(paragraph_lines(&rope, at_line(15)), (15, 15));
+    assert_eq!(paragraph_lines(&rope, at_line(16)), (16, 16));
+    assert_eq!(paragraph_lines(&rope, at_line(17)), (17, 17));
+}

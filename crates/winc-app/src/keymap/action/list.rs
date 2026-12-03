@@ -132,6 +132,7 @@ pub const ACTIONS: &[Action] = {
         MarkdownLink,
         MarkdownImage,
         MarkdownFocusMode,
+        LatexFocusMode,
         MarkdownTypewriterMode,
         MarkdownPastePlain,
         DeleteLine,

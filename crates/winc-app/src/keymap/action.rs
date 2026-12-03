@@ -149,6 +149,8 @@ pub enum Action {
     MarkdownImage,
     /// Markdown 中切换专注模式。
     MarkdownFocusMode,
+    /// LaTeX 中切换专注模式。
+    LatexFocusMode,
     /// Markdown 中切换打字机模式。
     MarkdownTypewriterMode,
     /// Markdown 中粘贴为纯文本。
@@ -640,6 +642,7 @@ impl Action {
             MarkdownLink => t!("cmd-markdown-link"),
             MarkdownImage => t!("cmd-markdown-image"),
             MarkdownFocusMode => t!("cmd-markdown-focus-mode"),
+            LatexFocusMode => t!("cmd-latex-focus-mode"),
             MarkdownTypewriterMode => t!("cmd-markdown-typewriter-mode"),
             MarkdownPastePlain => t!("cmd-markdown-paste-plain"),
             DeleteLine => t!("cmd-delete-line"),
@@ -972,6 +975,7 @@ impl Action {
             | MarkdownLink
             | MarkdownImage
             | MarkdownFocusMode
+            | LatexFocusMode
             | MarkdownTypewriterMode
             | MarkdownPastePlain
             | DeleteLine
@@ -1315,6 +1319,7 @@ impl Action {
             | MarkdownLink
             | MarkdownImage
             | MarkdownFocusMode
+            | LatexFocusMode
             | MarkdownTypewriterMode
             | MarkdownPastePlain => false,
             _ => self.group() == Group::Edit,
