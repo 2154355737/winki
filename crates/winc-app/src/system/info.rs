@@ -155,7 +155,7 @@ fn kernel() -> Option<String> {
 }
 
 #[cfg(windows)]
-mod registry;
+use super::registry;
 
 #[cfg(test)]
 mod tests;

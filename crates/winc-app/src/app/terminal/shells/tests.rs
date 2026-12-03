@@ -76,14 +76,38 @@ fn git_bash_is_found_from_git_on_the_path_or_the_default_folders() {
         r"C:\Program Files\Git\bin\bash.exe",
     ];
     let exists = |path: &str| files.contains(&path);
-    let found = git_bash(&path, vars, exists);
+    let found = git_bash(&path, vars, [], exists);
     assert_eq!(found.as_deref(), Some(r"D:\Tools\Git\bin\bash.exe"));
     // `PATH` 中没有 Git 时查找默认目录：全局安装、当前用户安装。
     let files = [r"C:\Users\me\AppData\Local\Programs\Git\bin\bash.exe"];
     let exists = |path: &str| files.contains(&path);
-    let found = git_bash(&path, vars, exists);
+    let found = git_bash(&path, vars, [], exists);
     assert_eq!(found.as_deref(), Some(files[0]));
-    assert_eq!(git_bash(&path, vars, |_: &str| false), None);
+    assert_eq!(git_bash(&path, vars, [], |_: &str| false), None);
+}
+
+#[test]
+fn windows_uses_a_registered_git_install_outside_the_path() {
+    let path = [r"D:\Tools\On Path\cmd".to_owned()];
+    let registered = [r"D:\Old Git".to_owned(), r"D:\Tools\Git".to_owned()];
+    let vars = |key: &str| (key == "ProgramFiles").then(|| r"C:\Program Files".to_owned());
+    let from_path = r"D:\Tools\On Path\bin\bash.exe";
+    let from_registry = r"D:\Tools\Git\bin\bash.exe";
+    let from_default = r"C:\Program Files\Git\bin\bash.exe";
+    let files = [
+        r"D:\Tools\On Path\cmd\git.exe",
+        from_path,
+        from_registry,
+        from_default,
+    ];
+    let found = git_bash(&path, vars, registered.clone(), |file| {
+        files.contains(&file)
+    });
+    assert_eq!(found.as_deref(), Some(from_path));
+    let found = git_bash(&[], vars, registered.clone(), |file| files.contains(&file));
+    assert_eq!(found.as_deref(), Some(from_registry));
+    let found = git_bash(&[], vars, registered, |file| file == from_default);
+    assert_eq!(found.as_deref(), Some(from_default));
 }
 
 #[test]
