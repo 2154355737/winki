@@ -512,6 +512,7 @@ git-commit-button-finish-revert = 完成还原
 
 git-log-filter-placeholder = 按说明或提交号筛选
 git-log-filter-placeholder-key = 按说明或提交号筛选（{ $key }）
+git-log-branch-search-placeholder = 分支或标签
 git-log-all-branches = 全部分支
 git-log-local-branches = 本地分支
 git-log-remote-branches = 远程分支

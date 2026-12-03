@@ -1,5 +1,6 @@
-//! Git 日志标签的绘制：顶部为标题栏，左侧为提交列表（提交图、引用徽章、说明、作者、时间），
-//! 右侧一栏为选中提交的详情（说明、作者、时间、提交号、父提交、改动的文件和增删行数）。
+//! Git 日志标签的绘制：顶部标题栏分成与分支面板、提交列表、详情一栏对齐的三段，左侧为提交
+//! 列表（提交图、引用徽章、说明、作者、时间），右侧一栏为选中提交的详情（说明、作者、时间、
+//! 提交号、父提交、改动的文件和增删行数）。
 //!
 //! 交互逻辑位于 `crate::app::git::log`。列表每个提交占一行，行高等于编辑区的行高（逻辑像素），
 //! 滚动使用文档的通用逻辑；详情一栏单独滚动。
@@ -114,6 +115,10 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
     app.sync_log_filter();
     let search = draw_search(app, frame, &parts);
     hits.push((search, LogTarget::Search));
+    let branch_search = draw_branch_search(app, frame, &parts);
+    if branch_search.w > 0.0 {
+        hits.push((branch_search, LogTarget::BranchSearch));
+    }
     let pills = match app.log_document(id).and_then(|d| d.log.as_deref()) {
         Some(view) => {
             // 放不下时各下拉只写名字（见 `draw_header`）。
@@ -219,7 +224,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
     );
 }
 
-/// 绘制标题栏左侧的筛选输入框，返回其位置（窗口坐标，逻辑像素）。
+/// 绘制列表标题栏的提交筛选输入框，返回其位置（窗口坐标，逻辑像素）。
 ///
 /// 与侧栏的搜索框共用 `field_box`：无焦点时没有边框、只铺一层淡底色，有焦点时加强调色外环。
 fn draw_search(app: &mut App, frame: &mut Frame<'_>, parts: &LogParts) -> Rect {
@@ -247,9 +252,42 @@ fn draw_search(app: &mut App, frame: &mut Frame<'_>, parts: &LogParts) -> Rect {
     search
 }
 
-/// 绘制标题栏：筛选输入框右侧是「分支」「作者」「日期」「路径」几个下拉框（已筛选时铺淡
-/// 强调色），文件历史另有一个显示文件名的标签，已筛选时最后是「清除筛选」；右端是提交数和刷新
-/// 按钮。
+/// 绘制左侧标题栏的分支、标签搜索输入框，返回其位置；面板关闭时宽度为 0，不绘制。
+///
+/// 外观与提交筛选输入框相同，使用独立的输入框和焦点，占位文字不附带查找快捷键。
+fn draw_branch_search(app: &mut App, frame: &mut Frame<'_>, parts: &LogParts) -> Rect {
+    let search = parts.branch_search();
+    if search.w <= 0.0 {
+        return search;
+    }
+    let p = &*app.palette;
+    let focused = app.focus == Focus::LogBranchSearch;
+    field_box(app, frame, search, p.editor_bg, focused, false);
+    icons::magnifier(
+        frame,
+        (search.x + 14.0, search.y + search.h / 2.0),
+        p.text_dim,
+        search,
+    );
+    let area = Rect::new(
+        search.x + 26.0,
+        search.y,
+        (search.w - 32.0).max(0.0),
+        search.h,
+    );
+    let placeholder = t!("git-log-branch-search-placeholder");
+    let mut field = std::mem::take(&mut app.git.log.branch_filter);
+    let caret = draw_bar_field(app, frame, area, &mut field, placeholder, focused);
+    app.git.log.branch_filter = field;
+    if focused {
+        app.ime.cursor = caret;
+    }
+    search
+}
+
+/// 绘制标题栏：列表标题栏里筛选输入框右侧是「分支」「作者」「日期」「路径」几个下拉框（已筛
+/// 选时铺淡强调色），文件历史另有一个显示文件名的标签，已筛选时最后是「清除筛选」；右端是提交
+/// 数、「⋯」和详情栏开关。详情并排显示时刷新在右侧标题栏，否则也在列表标题栏右端。
 fn draw_header(
     app: &App,
     frame: &mut Frame<'_>,
@@ -342,28 +380,39 @@ fn draw_header(
         x = rect.right() + 4.0;
     }
 
-    // 右端依次为详情栏开关、刷新按钮、「⋯」和提交数。
-    let details_toggle = parts.header_tool(0);
+    // 列表标题栏右端是刷新、「⋯」和提交数；详情并排时最右侧的详情标题栏只放折叠开关，详情
+    // 收起或上下排列时开关回到列表标题栏最右，刷新在它左边。
+    let details_toggle = parts.details_toggle();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::DetailsToggle);
     let details_on =
         app.state.log_details.unwrap_or(true) && parts.details.w > 0.0 && parts.details.h > 0.0;
-    draw_button(frame, p, details_toggle, header, hovered, details_on);
+    let details_clip = if parts.details_header.w > 0.0 {
+        parts.details_header
+    } else {
+        parts.list_header
+    };
+    draw_button(frame, p, details_toggle, details_clip, hovered, details_on);
     let ink = if hovered || details_on {
         p.text
     } else {
         p.text_muted
     };
-    icons::panel(frame, center(details_toggle), !parts.stacked, ink, header);
+    icons::panel(
+        frame,
+        center(details_toggle),
+        !parts.stacked,
+        ink,
+        details_clip,
+    );
     hits.push((details_toggle, LogTarget::DetailsToggle));
-    let refresh = parts.header_tool(1);
+    let refresh = parts.refresh_button();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::Refresh);
-    draw_button(frame, p, refresh, header, hovered, false);
+    draw_button(frame, p, refresh, parts.list_header, hovered, false);
     icons::refresh(frame, center(refresh), p.text_muted, refresh);
     hits.push((refresh, LogTarget::Refresh));
-    // 刷新按钮左边是「⋯」：选择列表显示哪几列。
-    let options = parts.header_tool(2);
+    let options = parts.columns_button();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::Columns);
-    draw_button(frame, p, options, header, hovered, false);
+    draw_button(frame, p, options, parts.list_header, hovered, false);
     icons::more(frame, center(options), p.text_muted, options);
     hits.push((options, LogTarget::Columns));
     let count = view.commits.len();
@@ -427,19 +476,24 @@ fn file_chip(app: &App, frame: &mut Frame<'_>, query: &LogQuery) -> Option<(Stri
 ///
 /// 分隔线可以左右拖动，悬停或拖动时改为较粗的强调色线条。可拖动范围向详情一侧扩展 4 逻辑像素：
 /// 分隔线左侧紧邻列表的滚动条。
-fn draw_divider(app: &App, frame: &mut Frame<'_>, list: Rect, hits: &mut Vec<(Rect, LogTarget)>) {
+fn draw_divider(
+    app: &App,
+    frame: &mut Frame<'_>,
+    parts: &LogParts,
+    hits: &mut Vec<(Rect, LogTarget)>,
+) {
     let p = &*app.palette;
-    let divider = Rect::new(list.right() - 1.0, list.y, 5.0, list.h);
+    let list = parts.list;
+    let top = parts.header.y;
+    let h = list.bottom() - top;
+    let divider = Rect::new(list.right() - 1.0, top, 5.0, h);
     let active = app.log_dividing() || app.pointer.hover == Hover::Log(LogTarget::Divider);
     if active {
-        frame.rect(Rect::new(list.right() - 1.5, list.y, 2.0, list.h), p.accent);
+        frame.rect(Rect::new(list.right() - 1.5, top, 2.0, h), p.accent);
     } else {
-        frame.rect(
-            Rect::new(list.right() - 1.0, list.y, 1.0, list.h),
-            p.separator,
-        );
+        frame.rect(Rect::new(list.right() - 1.0, top, 1.0, h), p.separator);
     }
-    // 命中范围放在命中表最前面，先于各行和详情判定。
+    // 命中范围放在命中表最前面，先于各行和详情判定；包含标题栏，使三段标题与分隔线一起拖动。
     hits.insert(0, (divider, LogTarget::Divider));
 }
 
@@ -780,12 +834,11 @@ fn draw_list(
             let line = Rect::new(list.x, list.bottom() - 1.0, list.w, 1.0);
             frame.rect(line, p.separator);
         } else if app.log_details_shown() >= 1.0 {
-            draw_divider(app, frame, list, hits);
+            draw_divider(app, frame, parts, hits);
         } else {
-            frame.rect(
-                Rect::new(list.right() - 1.0, list.y, 1.0, list.h),
-                p.separator,
-            );
+            let top = parts.header.y;
+            let h = list.bottom() - top;
+            frame.rect(Rect::new(list.right() - 1.0, top, 1.0, h), p.separator);
         }
     }
     // 作者一列的左边缘：左右拖动改宽度，悬停、拖动时画一道强调色的竖线。

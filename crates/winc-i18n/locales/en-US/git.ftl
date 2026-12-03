@@ -636,6 +636,7 @@ git-commit-button-finish-revert = Finish Revert
 
 git-log-filter-placeholder = Filter by message or hash
 git-log-filter-placeholder-key = Filter by message or hash ({ $key })
+git-log-branch-search-placeholder = Branch or tag
 git-log-all-branches = All Branches
 git-log-local-branches = Local Branches
 git-log-remote-branches = Remote Branches
