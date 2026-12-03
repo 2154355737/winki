@@ -18,6 +18,8 @@ pub(super) fn draw_sticky(app: &mut App, frame: &mut Frame<'_>, index: usize) {
 
     let layout = app.layout;
     let text_rect = layout.text;
+    // 固定行覆盖到缩略图左边（没有缩略图时到编辑区右边缘），阴影同样只横贯这段宽度，不压在
+    // 缩略图上；滚动条之后绘制在固定行之上。
     let right = if layout.minimap.w > 0.0 {
         layout.minimap.x
     } else {

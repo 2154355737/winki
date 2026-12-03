@@ -394,6 +394,8 @@ impl App {
             self.gutter_width(),
             status_height,
         );
+        // 缩略图的行高取整到物理像素，行与行之间不出现半个像素的接缝；至少两个物理像素，微缩
+        // 字形才有笔画可见。
         self.layout.minimap_row_height = (MINIMAP_ROW * scale).floor().max(2.0) / scale;
         // 差异标签：查找条放在差异的标题栏下面，不遮住标题栏右端的按钮。
         let diff = self.editor.active().and_then(|d| d.diff.as_deref());

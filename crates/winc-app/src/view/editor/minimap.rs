@@ -1,10 +1,10 @@
 //! 编辑区右侧的缩略图：按语法颜色绘制微缩字形，半透明的滑块标出当前显示的范围。
 //!
 //! 只绘制缩略图容纳得下的行；文档长于缩略图时，缩略图随滚动位置按比例移动。自动换行时每个显示行
-//! 各占一行；按整行断开的长行只读取缩略图范围内的若干段。
+//! 各占一行；按整行断开的长行只读取缩略图范围内的若干段。每个显示行栅格化成位图后按文档行缓存，
+//! 滚动时只绘制新出现的行。
 
-use std::collections::{HashMap, hash_map::Entry};
-use std::ops::ControlFlow;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use winc_editor::panes::PaneId;
@@ -26,7 +26,9 @@ const SLIDER_RADIUS: f32 = 3.0;
 /// 注释字形的不透明度（0 到 1）。
 const COMMENT_OPACITY: f32 = 0.85;
 
-/// 窗口内共用字形位图，每个窗格独立保留自己的行位图。
+/// 缩略图跨帧复用的内容：窗口内共用的微缩字形，以及每个窗格各自的行位图。
+///
+/// 字体、缩放比例或配色改变时全部丢弃。
 #[derive(Default)]
 pub(crate) struct MinimapCache {
     panes: HashMap<PaneId, MinimapRows>,
@@ -37,6 +39,8 @@ pub(crate) struct MinimapCache {
 }
 
 impl MinimapCache {
+    /// 渲染器的字体版本为 `revision`：与缓存所依据的版本不同时（本窗口或共用字体的其他窗口改了
+    /// 字体）丢弃全部内容。
     pub(crate) fn sync_fonts(&mut self, revision: u64) {
         if self.font_revision != revision {
             *self = Self {
@@ -46,10 +50,12 @@ impl MinimapCache {
         }
     }
 
+    /// 只保留仍然存在的窗格 `alive` 的行位图。
     pub(crate) fn retain_panes(&mut self, alive: &[PaneId]) {
         self.panes.retain(|pane, _| alive.contains(pane));
     }
 
+    /// 按缩放比例 `scale` 和当前配色准备字形的栅格化；两者之一改变时重建，并丢弃各窗格的行位图。
     fn prepare(&mut self, app: &App, scale: f32) {
         if self.scale != scale
             || self
@@ -74,6 +80,7 @@ impl MinimapCache {
     }
 }
 
+/// 一个窗格的缩略图行：按文档行号缓存的绘制内容，以及拼成整个缩略图的像素缓冲区。
 #[derive(Default)]
 struct MinimapRows {
     key: Option<RowsKey>,
@@ -86,16 +93,21 @@ struct MinimapRows {
     prepared: usize,
 }
 
+/// 决定行内容的条件；任一项改变时缓存的行全部作废。
 #[derive(PartialEq)]
 struct RowsKey {
     document: winc_editor::DocumentId,
     columns: usize,
     tab_width: usize,
     language: &'static str,
+    /// 自动换行的（断行宽度，Tab 宽度）：改变时各行的分段随之改变。
+    wrap: Option<(usize, usize)>,
     geometry: Geometry,
 }
 
 impl MinimapRows {
+    /// 与文档 `doc` 同步：条件 `key` 改变时清空；文档改动后只丢弃从第一处改动到改动末尾的行，
+    /// 行数改变时丢弃其后的全部行。
     fn sync_document(&mut self, doc: &winc_editor::Document, key: RowsKey) {
         let line_count = doc.text().line_count();
         if self.key.as_ref() != Some(&key) {
@@ -120,13 +132,14 @@ impl MinimapRows {
     }
 }
 
-/// 缓存的一行：行首与下一行行首的高亮状态，以及绘制内容。
+/// 缓存的一行：行首与下一行行首的高亮状态，以及各显示行（自动换行时的各段）的绘制内容。
 struct CachedRow {
     state: LineState,
     next: LineState,
-    ink: RowInk,
+    parts: Vec<RowInk>,
 }
 
+/// 一行的绘制内容：空行、逐字绘制的字形（无法栅格化时），或栅格化好的行位图。
 enum RowInk {
     Blank,
     Glyphs(Vec<MinimapGlyph>),
@@ -146,7 +159,10 @@ struct MinimapGlyph {
 ///
 /// 远大于缩略图通常可同时显示的行数，连续滚动时不会反复清空。
 const ROWS_MAX: usize = 4096;
-/// 每个窗格的行位图回收阈值，至少保留当前可见范围。
+/// 每个窗格的行位图占用的字节数上限（4 MiB），超出时只保留当前显示的行，但至少保留可见范围。
+///
+/// 一行位图是缩略图宽度乘行高的 RGBA 像素，2 倍缩放下约 2 KiB；4 MiB 约容纳两千行，远多于
+/// 缩略图一次显示的行数，又不随缩放比例或缩略图宽度增大而无限增长。
 const BITMAP_BYTES: usize = 4 << 20;
 
 /// 绘制缩略图；当前布局没有缩略图时不执行任何操作。
@@ -203,204 +219,187 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     };
     let (mut chars, mut tokens) = (Vec::new(), Vec::new());
     let text_x = area.x + PAD;
-    let draw = |frame: &mut Frame<'_>, at: (f32, f32), clip: Rect, glyph: &MinimapGlyph| {
-        let x = at.0 + f32::from(glyph.column) * COLUMN_WIDTH;
-        frame.cell_char(
-            font,
-            (x, at.1),
-            glyph_cell,
-            usize::from(glyph.width),
-            glyph.ch,
-            glyph.color(p),
-            clip,
-        );
+    let draw = |frame: &mut Frame<'_>, y: f32, glyphs: &[MinimapGlyph]| {
+        let clip = row_clip(y);
+        for glyph in glyphs {
+            let x = text_x + f32::from(glyph.column) * COLUMN_WIDTH;
+            let width = usize::from(glyph.width);
+            let color = glyph.color(p);
+            frame.cell_char(
+                font,
+                (x, y + baseline),
+                glyph_cell,
+                width,
+                glyph.ch,
+                color,
+                clip,
+            );
+        }
     };
 
-    if !doc.is_wrapping() {
-        let cache = &mut *app.caches.minimap.borrow_mut();
-        cache.prepare(app, scale);
-        let raster = cache.raster.as_mut();
-        let rows = cache.panes.entry(app.editor.panes.focused).or_default();
-        let image_x = (area.x * scale).floor();
-        let geometry = Geometry {
-            width: ((area.right() * scale).ceil() - image_x) as usize,
-            height: row_pixels as usize,
-            text_x: text_x * scale - image_x,
-            baseline: baseline_px as i32,
-        };
-        rows.sync_document(
-            doc,
-            RowsKey {
-                document: doc.id,
-                columns,
-                tab_width,
-                language: language.id,
-                geometry,
-            },
-        );
-        let row_bytes = geometry.width * geometry.height * 4;
-        let max_rows = (BITMAP_BYTES / row_bytes).min(ROWS_MAX).max(shown);
-        if rows.rows.len() > max_rows {
-            rows.rows
-                .retain(|line, _| segments.iter().any(|range| range.contains(line)));
-        }
-        if raster.is_some() {
-            rows.pixels.resize(row_bytes * shown, 0);
-            rows.pixels.fill(0);
-        }
-        let mut raster = raster;
-        let mut row_glyphs = Vec::new();
-        for range in &segments {
-            let mut state = LineState::Normal;
-            for line in range.clone() {
-                let display_row = doc.row_of(line);
-                let y = row_y(display_row);
-                if y >= area.bottom() {
-                    break;
-                }
-                // 不额外推算高亮：已推算出的行首状态直接采用，其余的行由上一行顺推。
-                state = doc.known_highlight_state(line).unwrap_or(state);
-                let row = match rows.rows.entry(line) {
-                    Entry::Occupied(row) if row.get().state == state => row.into_mut(),
-                    entry => {
-                        let content = doc.text().line_prefix(line, cap);
-                        chars.clear();
-                        chars.extend(content.slice().chars().take(MAX_LINE_CHARS + 1));
-                        // 超过 `MAX_LINE_CHARS` 个字符或只读取了前若干列（见 `cap`）的行
-                        // 不改变下一行的状态，只需着色缩略图显示的列。
-                        let cut = cap < MAX_LINE_BYTES && chars.len() > columns;
-                        let long = cut || chars.len() > MAX_LINE_CHARS;
-                        chars.truncate(if long { columns } else { MAX_LINE_CHARS });
-                        let next =
-                            app.highlight_cached(doc, line, language, &chars, state, &mut tokens);
-                        row_glyphs.clear();
-                        glyphs(
-                            (&chars, &tokens),
-                            (0..chars.len(), 0),
-                            tab_width,
-                            columns,
-                            |glyph| row_glyphs.push(glyph),
-                        );
-                        let ink = match raster.as_deref_mut() {
-                            Some(_) if row_glyphs.is_empty() => RowInk::Blank,
-                            Some(raster) => {
-                                #[cfg(test)]
-                                {
-                                    rows.prepared += 1;
-                                }
-                                let (previous, bitmap) =
-                                    rows.last_bitmap.get_or_insert_with(Default::default);
-                                if *previous != row_glyphs {
-                                    *bitmap =
-                                        raster.row(geometry, font, glyph_cell, p, &row_glyphs);
-                                    previous.clone_from(&row_glyphs);
-                                }
-                                RowInk::Bitmap(Rc::clone(bitmap))
-                            }
-                            None => RowInk::Glyphs(std::mem::take(&mut row_glyphs)),
-                        };
-                        entry
-                            .insert_entry(CachedRow {
-                                state,
-                                next: if long { state } else { next },
-                                ink,
-                            })
-                            .into_mut()
-                    }
-                };
-                state = row.next;
-                if y + row_height > area.y {
-                    match &row.ink {
-                        RowInk::Blank => {}
-                        RowInk::Glyphs(glyphs) => {
-                            let clip = row_clip(y);
-                            for glyph in glyphs {
-                                draw(frame, (text_x, y + baseline), clip, glyph);
-                            }
-                        }
-                        RowInk::Bitmap(row) => {
-                            let start = (display_row - first) * row_bytes;
-                            rows.pixels[start..start + row.len()].copy_from_slice(row);
-                        }
-                    }
+    let cache = &mut *app.caches.minimap.borrow_mut();
+    cache.prepare(app, scale);
+    let mut raster = cache.raster.as_mut();
+    let rows = cache.panes.entry(app.editor.panes.focused).or_default();
+    let image_x = (area.x * scale).floor();
+    let geometry = Geometry {
+        width: ((area.right() * scale).ceil() - image_x) as usize,
+        height: row_pixels as usize,
+        text_x: text_x * scale - image_x,
+        baseline: baseline_px as i32,
+    };
+    rows.sync_document(
+        doc,
+        RowsKey {
+            document: doc.id,
+            columns,
+            tab_width,
+            language: language.id,
+            wrap: doc.wrap_width(),
+            geometry,
+        },
+    );
+    // 后台断行完成前各行的分段还会改变：这期间的行只绘制，不缓存。
+    let keep = !doc.wrap_pending();
+    let row_bytes = geometry.width * geometry.height * 4;
+    let max_rows = (BITMAP_BYTES / row_bytes).min(ROWS_MAX).max(shown);
+    if rows.rows.values().map(|row| row.parts.len()).sum::<usize>() > max_rows {
+        rows.rows
+            .retain(|line, _| segments.iter().any(|range| range.contains(line)));
+    }
+    if raster.is_some() {
+        rows.pixels.resize(row_bytes * shown, 0);
+        rows.pixels.fill(0);
+    }
+    // 从显示行 `top` 起绘制一行的各段：行位图拷进整个缩略图的像素，其余逐字绘制。
+    let paint = |frame: &mut Frame<'_>, pixels: &mut [u8], parts: &[RowInk], top: usize| {
+        for (part, ink) in parts.iter().enumerate() {
+            let row = top + part;
+            let y = row_y(row);
+            if y + row_height <= area.y {
+                continue;
+            }
+            if y >= area.bottom() {
+                break;
+            }
+            match ink {
+                RowInk::Blank => {}
+                RowInk::Glyphs(glyphs) => draw(frame, y, glyphs),
+                RowInk::Bitmap(bitmap) => {
+                    let start = (row - first) * row_bytes;
+                    pixels[start..start + bitmap.len()].copy_from_slice(bitmap);
                 }
             }
         }
-        if raster.is_some() {
-            frame.pixels(
-                (image_x / scale, area.y),
-                geometry.width as u32,
-                (geometry.height * shown) as u32,
-                &rows.pixels,
-                area,
-            );
-        }
-        return;
-    }
+    };
 
     for range in &segments {
         let mut state = LineState::Normal;
-        doc.text()
-            .visit_lines(range.start, cap, |line, _, content| {
-                let top = doc.row_of(line);
-                if line >= range.end || row_y(top) >= area.bottom() {
-                    return ControlFlow::Break(());
-                }
-                chars.clear();
-                chars.extend(content.chars().take(MAX_LINE_CHARS + 1));
-                // 不额外推算高亮：已推算出的行首状态直接采用，其余的行由上一行顺推。
-                // 超过 `MAX_LINE_CHARS` 个字符或没有读到行尾的行不改变下一行开头的状态。
-                let long = chars.len() > MAX_LINE_CHARS || content.len() + 3 >= cap;
-                chars.truncate(MAX_LINE_CHARS);
-                state = doc.known_highlight_state(line).unwrap_or(state);
-                let next = app.highlight_cached(doc, line, language, &chars, state, &mut tokens);
-                if !long {
-                    state = next;
-                }
-                // 按整行断开且 `content` 超出默认显示的部分时，只取缩略图范围内的行内窗口；
-                // 着色只覆盖前 `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
-                let rows = doc.rows_of(line);
-                let window = (rows > 1 && exceeds_head(content))
-                    .then(|| {
-                        let from = first.saturating_sub(top).min(rows - 1);
-                        let to = (first + shown).saturating_sub(top).min(rows);
-                        doc.line_window(line, from..to)
-                    })
-                    .flatten();
-                let (shown_chars, breaks) = match &window {
-                    Some(w) => (&w.chars[..], w.breaks.clone()),
-                    None => (&chars[..], fit_breaks(doc.line_breaks(line), chars.len())),
-                };
-                let (first_part, first_col) = window.as_deref().map_or((0, 0), |w| (w.part, w.col));
-                if first_col > 0 {
-                    tokens.retain_mut(|token| {
-                        token.start = token.start.saturating_sub(first_col);
-                        token.end = token.end.saturating_sub(first_col);
-                        token.end > 0
-                    });
-                }
-                for part in 0..breaks.rows() {
-                    let y = row_y(top + first_part + part);
-                    if y + row_height <= area.y {
-                        continue;
-                    }
-                    if y >= area.bottom() {
-                        break;
-                    }
-                    let len = shown_chars.len();
-                    let range = breaks.range(part, len);
-                    let segment = (range.start..range.end.min(len), breaks.indent_of(part));
-                    let clip = row_clip(y);
-                    glyphs(
-                        (shown_chars, &tokens),
-                        segment,
-                        tab_width,
-                        columns,
-                        |glyph| draw(frame, (text_x, y + baseline), clip, &glyph),
-                    );
-                }
-                ControlFlow::Continue(())
+        for line in range.clone() {
+            let top = doc.row_of(line);
+            if row_y(top) >= area.bottom() {
+                break;
+            }
+            // 不额外推算高亮：已推算出的行首状态直接采用，其余的行由上一行顺推。
+            state = doc.known_highlight_state(line).unwrap_or(state);
+            if let Some(row) = rows.rows.get(&line).filter(|row| row.state == state) {
+                paint(frame, &mut rows.pixels, &row.parts, top);
+                state = row.next;
+                continue;
+            }
+            let content = doc.text().line_prefix(line, cap);
+            let content = content.slice();
+            chars.clear();
+            chars.extend(content.chars().take(MAX_LINE_CHARS + 1));
+            // 超过 `MAX_LINE_CHARS` 个字符或没有读到行尾（见 `cap`）的行不改变下一行开头的状态。
+            let long = chars.len() > MAX_LINE_CHARS || content.len_bytes() + 3 >= cap;
+            let wrapped = doc.rows_of(line) > 1;
+            // 不断开的长行只需着色缩略图显示的列。
+            chars.truncate(if long && !wrapped {
+                columns
+            } else {
+                MAX_LINE_CHARS
             });
+            let next = app.highlight_cached(doc, line, language, &chars, state, &mut tokens);
+            let next = if long { state } else { next };
+            // 按整行断开的长行只取缩略图范围内的行内窗口，不缓存；着色只覆盖前
+            // `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
+            let window = (wrapped && long)
+                .then(|| {
+                    let count = doc.rows_of(line);
+                    let from = first.saturating_sub(top).min(count - 1);
+                    let to = (first + shown).saturating_sub(top).min(count);
+                    doc.line_window(line, from..to)
+                })
+                .flatten();
+            let (line_chars, breaks, first_part) = match &window {
+                Some(w) => {
+                    if w.col > 0 {
+                        tokens.retain_mut(|token| {
+                            token.start = token.start.saturating_sub(w.col);
+                            token.end = token.end.saturating_sub(w.col);
+                            token.end > 0
+                        });
+                    }
+                    (&w.chars[..], w.breaks.clone(), w.part)
+                }
+                None => (
+                    &chars[..],
+                    fit_breaks(doc.line_breaks(line), chars.len()),
+                    0,
+                ),
+            };
+            // 不缓存的行直接逐字绘制，不必栅格化。
+            let cached = keep && window.is_none();
+            let len = line_chars.len();
+            let mut parts = Vec::with_capacity(breaks.rows());
+            for part in 0..breaks.rows() {
+                let range = breaks.range(part, len);
+                let segment = (range.start..range.end.min(len), breaks.indent_of(part));
+                let mut row_glyphs = Vec::new();
+                glyphs(
+                    (line_chars, &tokens),
+                    segment,
+                    tab_width,
+                    columns,
+                    |glyph| {
+                        row_glyphs.push(glyph);
+                    },
+                );
+                parts.push(match raster.as_deref_mut().filter(|_| cached) {
+                    None => RowInk::Glyphs(row_glyphs),
+                    Some(_) if row_glyphs.is_empty() => RowInk::Blank,
+                    Some(raster) => {
+                        #[cfg(test)]
+                        {
+                            rows.prepared += 1;
+                        }
+                        // 相邻的相同行（例如重复的代码）共用一份位图。
+                        let (previous, bitmap) =
+                            rows.last_bitmap.get_or_insert_with(Default::default);
+                        if *previous != row_glyphs {
+                            *bitmap = raster.row(geometry, font, glyph_cell, p, &row_glyphs);
+                            *previous = row_glyphs;
+                        }
+                        RowInk::Bitmap(Rc::clone(bitmap))
+                    }
+                });
+            }
+            paint(frame, &mut rows.pixels, &parts, top + first_part);
+            if cached {
+                rows.rows.insert(line, CachedRow { state, next, parts });
+            }
+            state = next;
+        }
+    }
+    if raster.is_some() {
+        frame.pixels(
+            (image_x / scale, area.y),
+            geometry.width as u32,
+            (geometry.height * shown) as u32,
+            &rows.pixels,
+            area,
+        );
     }
 }
 

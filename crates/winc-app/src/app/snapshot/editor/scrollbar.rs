@@ -76,23 +76,29 @@ fn minimap_rebuilds_rows_when_another_window_updates_shared_fonts() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 编辑一行后只重画这一行；自动换行时重画这一行的各段。
 #[test]
 fn minimap_reuses_rows_after_editing_one_line() {
     let dir = sample_folder("minimap-edit");
     let path = dir.join("edit.rs");
-    std::fs::write(&path, "fn paint() {}\n".repeat(1500)).unwrap();
-    let mut app = app_with(&path, false);
-    app.config.word_wrap = Some(false);
-    app.settings_toggle(Setting::Minimap);
-    paint(&mut app);
+    let line = format!("fn paint() {{ {} }}\n", "let value = 1; ".repeat(30));
+    std::fs::write(&path, line.repeat(1500)).unwrap();
+    for wrap in [false, true] {
+        let mut app = app_with(&path, false);
+        app.config.word_wrap = Some(wrap);
+        app.settings_toggle(Setting::Minimap);
+        paint(&mut app);
 
-    let pane = app.editor.panes.focused;
-    let prepared = |app: &App| app.caches.minimap.borrow().prepared_rows(pane).unwrap();
-    let before = prepared(&app);
-    assert!(before > 100);
-    app.run(Command::Insert("pub ".into()));
-    paint(&mut app);
-    assert_eq!(prepared(&app), before + 1);
+        let pane = app.editor.panes.focused;
+        let prepared = |app: &App| app.caches.minimap.borrow().prepared_rows(pane).unwrap();
+        let before = prepared(&app);
+        assert!(before > 100, "{wrap}");
+        app.run(Command::Insert("pub ".into()));
+        paint(&mut app);
+        let parts = app.editor.active().unwrap().rows_of(0);
+        assert!(!wrap || parts > 1);
+        assert_eq!(prepared(&app), before + parts, "{wrap}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

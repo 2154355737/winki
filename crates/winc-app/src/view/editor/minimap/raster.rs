@@ -10,18 +10,26 @@ use super::{COLUMN_WIDTH, MinimapGlyph, Palette};
 /// 行位图的物理尺寸、基线和文字起点。
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Geometry {
+    /// 宽度（物理像素）。
     pub width: usize,
+    /// 高度（物理像素），即一行的高度。
     pub height: usize,
+    /// 第 0 列文字的横坐标（物理像素，可为小数）。
     pub text_x: f32,
+    /// 基线到行顶的距离（物理像素）。
     pub baseline: i32,
 }
 
+/// 把微缩字形栅格化成只记录着墨像素的小块，再拼成行位图。
+///
+/// 用自己的离屏渲染器绘制字形：绘制缩略图时窗口的渲染器正在使用中。
 pub(super) struct Raster {
     renderer: Renderer,
     tiles: HashMap<TileKey, Box<[Ink]>>,
     row: Vec<u32>,
 }
 
+/// 区分字形小块的条件：字符、占用列数、横向的四分之一像素相位和语法类别（决定颜色）。
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 struct TileKey {
     ch: char,
@@ -30,15 +38,22 @@ struct TileKey {
     kind: u8,
 }
 
+/// 字形小块中的一个着墨像素：相对笔位的横坐标、行内的纵坐标和预乘透明度的 ARGB 颜色。
 struct Ink {
     x: i32,
     y: usize,
     argb: u32,
 }
 
+/// 字形小块的数量上限，超出时全部丢弃重建。
+///
+/// 常见代码只用到数百个字符，乘以四种相位和语法类别也在数千以内；上限防止大量不同字符（例如
+/// 中日韩文本）使缓存无限增长。
 const MAX_TILES: usize = 8192;
 
 impl Raster {
+    /// 按缩放比例 `scale`、背景色 `background` 和字体 `fonts` 创建；没有可用字体时返回 `None`，
+    /// 缩略图改为逐字绘制。
     pub fn new(scale: f32, background: Color, fonts: &FontSet) -> Option<Self> {
         let renderer = Renderer::offscreen_with(2.0, 2.0, scale, background, fonts).ok()?;
         Some(Self {
@@ -48,6 +63,7 @@ impl Raster {
         })
     }
 
+    /// 按 `geometry` 拼出一行字形 `glyphs` 的位图，返回非预乘透明度的 RGBA 像素。
     pub fn row(
         &mut self,
         geometry: Geometry,
@@ -105,6 +121,7 @@ impl Raster {
     }
 }
 
+/// 栅格化一个字形小块，只保留着墨的像素。
 fn tile(
     renderer: &mut Renderer,
     geometry: Geometry,
@@ -143,6 +160,7 @@ fn tile(
         .collect()
 }
 
+/// 把预乘透明度的 ARGB 颜色 `src` 叠在 `dst` 上。
 fn over(src: u32, dst: u32) -> u32 {
     if dst == 0 {
         return src;
