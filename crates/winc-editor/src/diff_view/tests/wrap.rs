@@ -107,7 +107,11 @@ fn switching_to_unified_and_back_restores_independent_widths() {
 
 #[test]
 fn independent_wrapping_keeps_code_folds_and_cell_mapping() {
-    let text = "fn main() {\n\tlet 消息 = \"很长的内容，用来检查不同宽度下的换行与光标位置\";\n    work();\n}\n";
+    let text = concat!(
+        "fn main() {\n",
+        "\tlet 消息 = \"很长的内容，用来检查不同宽度下的换行与光标位置\";\n",
+        "    work();\n}\n",
+    );
     let mut v = view(text, text);
     v.set_wrap(Some(([16, 48], 4)));
     for side in [LEFT, RIGHT] {

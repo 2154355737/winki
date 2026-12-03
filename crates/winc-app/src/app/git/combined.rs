@@ -14,9 +14,9 @@ use super::diffs::{Target, prepare};
 use super::*;
 use crate::app::animation::{Clock, FOLD_ANIMATION};
 use crate::app::diff::{DIFF_HEADER, DiffTarget};
+use crate::app::diff_parts;
 use crate::app::git::blame::{BlameKey, blame_label};
 use crate::app::git::commit::CommitGroup;
-use crate::app::{DIFF_TEXT_PAD, diff_parts};
 use cpui_render::Rect;
 use winc_core::Selection;
 use winc_editor::diff_view::{LEFT, RIGHT};
@@ -1026,11 +1026,7 @@ impl App {
                 continue;
             };
             let parts = diff_parts(body, view, cell, self.diff.split_share);
-            let cols = parts.panes.map(|pane| {
-                ((pane.text.w - 2.0 * DIFF_TEXT_PAD) / cell)
-                    .floor()
-                    .max(1.0) as usize
-            });
+            let cols = parts.wrap_columns(cell);
             changed |= view.set_wrap(wrap.then_some((cols, tab_width)));
         }
         if changed && let Some(anchor) = anchor {

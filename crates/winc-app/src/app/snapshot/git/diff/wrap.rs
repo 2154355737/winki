@@ -33,16 +33,15 @@ fn dragging_the_diff_split_wraps_each_side_to_its_own_width() {
             paint(&mut app);
             let view = app.editor.active().unwrap().diff.as_deref().unwrap();
             let parts = app.diff_parts(view);
+            let cols = parts.wrap_columns(app.metrics.cell);
             for side in [LEFT, RIGHT] {
                 if side == LEFT && old.is_empty() {
                     continue;
                 }
-                let cols = ((parts.panes[side].text.w - 2.0 * DIFF_TEXT_PAD) / app.metrics.cell)
-                    .floor() as usize;
                 let chars: Vec<_> = text.trim_end().chars().collect();
                 assert_eq!(
                     view.breaks(side, 0),
-                    winc_core::wrap::breaks(&chars, cols, app.editor.active_tab_width()),
+                    winc_core::wrap::breaks(&chars, cols[side], app.editor.active_tab_width()),
                     "side {side}, delta {delta}, missing old {}",
                     old.is_empty()
                 );
@@ -79,10 +78,12 @@ fn combined_diffs_use_each_sections_pane_widths() {
         };
         let parts =
             crate::app::diff::diff_parts(body, view, app.metrics.cell, app.diff.split_share);
+        let cols = parts.wrap_columns(app.metrics.cell);
         for side in [LEFT, RIGHT] {
-            let cols = ((parts.panes[side].text.w - 2.0 * DIFF_TEXT_PAD) / app.metrics.cell).floor()
-                as usize;
-            assert_eq!(view.wrap(side), Some((cols, app.editor.active_tab_width())));
+            assert_eq!(
+                view.wrap(side),
+                Some((cols[side], app.editor.active_tab_width()))
+            );
         }
     }
     std::fs::remove_dir_all(&root).unwrap();
