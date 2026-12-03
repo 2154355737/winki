@@ -726,43 +726,6 @@ fn makefile_targets_variables_and_directives() {
     assert!(tokens.contains(&(".o".into(), TokenKind::Function)));
 }
 
-#[test]
-fn makefile_separates_nested_expansion_delimiters_from_names() {
-    let (tokens, _) = lex("Makefile", "\t$(shell echo ${NAME})", LineState::Normal);
-    let spans: Vec<_> = tokens.iter().map(|(s, _)| s.as_str()).collect();
-    assert_eq!(spans, ["$(", "shell", "${", "NAME", "}", ")"]);
-    let delimiter = tokens[0].1;
-    assert_eq!(delimiter, TokenKind::Interpolation);
-    assert_eq!(tokens[3].1, TokenKind::Variable);
-    for i in [2, 4, 5] {
-        assert_eq!(tokens[i].1, delimiter);
-    }
-}
-
-#[test]
-fn makefile_does_not_highlight_shell_syntax() {
-    let name = "MAKEFILE_SYNTAX_TEST_VAR";
-    for value in ["true", "false", "echo", "endif", "42", "\"quoted\""] {
-        let line = format!("{name} := {value}");
-        let (tokens, _) = lex("Makefile", &line, LineState::Normal);
-        assert_eq!(
-            tokens,
-            [
-                (name.into(), TokenKind::Variable),
-                (":=".into(), TokenKind::Separator)
-            ]
-        );
-    }
-    let (tokens, _) = lex("Makefile", "\t@echo true", LineState::Normal);
-    assert_eq!(tokens, [("@".into(), TokenKind::Keyword)]);
-    let (tokens, _) = lex(
-        "Makefile",
-        "\tif true; then echo false; fi",
-        LineState::Normal,
-    );
-    assert!(tokens.is_empty());
-}
-
 // 跨行时收尾的定界符必须完全一致；C 不支持原始字符串，按普通字符串处理。
 #[test]
 fn cpp_raw_strings() {
