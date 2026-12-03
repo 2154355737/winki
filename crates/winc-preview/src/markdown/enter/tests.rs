@@ -336,3 +336,42 @@ fn task_boxes_are_found_after_quotes_and_markers() {
     assert_eq!(task_box("> 1. [x] 乙"), Some((5, true)));
     assert_eq!(task_box("- 丙"), None);
 }
+
+#[test]
+fn double_blank_lines_split_renumbering_and_extra_spaces_backspace_one_by_one() {
+    // 记号后多于一个空格时退格先按普通删除逐个删空格，不提前移除记号。
+    assert_eq!(delete("-  "), None);
+    assert_eq!(delete("1.   "), None);
+    assert!(is_empty_top_level_list_marker("- ", ""));
+    assert!(is_empty_top_level_list_marker("4. ", "  "));
+    assert!(!is_empty_top_level_list_marker("4.  ", ""));
+    assert!(!is_empty_top_level_list_marker("  - ", ""));
+    assert!(!is_empty_top_level_list_marker("- [ ] ", ""));
+    assert!(!is_empty_top_level_list_marker("- ", "乙"));
+
+    assert!(is_empty_list_exit("1. [ ] ", ""));
+    assert!(is_empty_list_exit("3.  ", ""));
+    assert!(!is_empty_list_exit("  - ", ""));
+
+    // 连续两个空行阻断重编号，不同分隔符不互相重排，拆分后的下方有序列表从 1 重新编号。
+    assert!(renumber("2. ff", ["", "", "1. dd", "2. ff"].iter()).is_empty());
+    assert!(renumber("1. a", ["5) b"].iter()).is_empty());
+    assert_eq!(
+        renumber_from("1. dd", ["", "", "2. ff", "1. aa"].iter().copied()),
+        vec![0]
+    );
+    assert_eq!(
+        renumber_restart("3. ", ["4. dd", "5. ff", "", "", "9. 另一段"].iter()),
+        vec![(0, 0..1, 1), (1, 0..1, 2)]
+    );
+
+    // 同类列表在去掉空行后可合并，不同种类不合并。
+    assert!(merges_lists("1. dd", ["2. ff", "1. aa"].iter().copied()));
+    assert!(merges_lists(
+        "1. dd",
+        ["   - 子项", "2. ff"].iter().copied()
+    ));
+    assert!(merges_lists("- dd", ["- ff"].iter().copied()));
+    assert!(!merges_lists("- dd", ["2. ff"].iter().copied()));
+    assert!(!merges_lists("1. dd", ["普通段落"].iter().copied()));
+}

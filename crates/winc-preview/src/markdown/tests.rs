@@ -930,6 +930,120 @@ fn extra_blank_lines_become_empty_paragraphs() {
     assert_eq!(md.blocks.len(), 5);
 }
 
+#[test]
+fn extra_blank_lines_inside_lists_become_empty_paragraphs() {
+    // 列表中间的单个空行只是松散列表的分隔，不拆分也不插入空段落；连续两个及以上空行将顶层
+    // 列表拆为独立列表，并在中间插入对应数量的顶层空段落。
+    let loose = "- 甲\n\n- 乙\n";
+    let md = parse(loose).with_blank_lines(loose);
+    assert_eq!(md.blocks.len(), 1);
+    assert_eq!(md.leaves.len(), 2);
+
+    let text = "- 追踪\n- 监控\n\n\n\n- 调试\n- 评估\n";
+    let md = parse(text).with_blank_lines(text);
+    let [
+        Block::List(None, upper),
+        Block::Paragraph(blank1),
+        Block::Paragraph(blank2),
+        Block::List(None, lower),
+    ] = md.blocks.as_slice()
+    else {
+        panic!("{:?}", md.blocks);
+    };
+    assert_eq!(upper.len(), 2);
+    assert_eq!(lower.len(), 2);
+    assert!(blank1.text.is_empty() && blank2.text.is_empty());
+    let empty_leaves: Vec<usize> = md
+        .leaves
+        .iter()
+        .filter(|l| l.range.is_empty())
+        .map(|l| l.range.start)
+        .collect();
+    let first_blank = text.find("\n\n\n\n").unwrap() + 2;
+    assert_eq!(empty_leaves, [first_blank, first_blank + 1]);
+    assert!(md.leaves.is_sorted_by_key(|l| l.range.start));
+
+    // 有序列表被连续两个空行拆分后，下方列表采用自身的起始编号。
+    let ordered = "1. aa\n2. ff\n\n\n1. dd\n2. ff\n";
+    let md = parse(ordered).with_blank_lines(ordered);
+    let [
+        Block::List(Some(1), upper),
+        Block::Paragraph(blank),
+        Block::List(Some(1), lower),
+    ] = md.blocks.as_slice()
+    else {
+        panic!("{:?}", md.blocks);
+    };
+    assert_eq!((upper.len(), lower.len()), (2, 2));
+    assert!(blank.text.is_empty());
+
+    // 列表项中的围栏代码块里的连续空行属于代码，不拆分也不插入空段落。
+    let fenced = "- 甲\n\n  ```rust\n  fn a() {}\n\n\n  fn b() {}\n  ```\n\n- 乙\n";
+    let md = parse(fenced).with_blank_lines(fenced);
+    assert_eq!(md.blocks.len(), 1);
+    assert!(md.leaves.iter().all(|l| !l.range.is_empty()));
+
+    // 空围栏代码块无论在空行之前还是之后，其源码起点都能参与拆分定位。
+    let empty_code_before = "- ```\n  ```\n\n\n- 乙\n";
+    let md = parse(empty_code_before).with_blank_lines(empty_code_before);
+    let [
+        Block::List(None, upper),
+        Block::Paragraph(blank),
+        Block::List(None, lower),
+    ] = md.blocks.as_slice()
+    else {
+        panic!("{:?}", md.blocks);
+    };
+    assert_eq!((upper.len(), lower.len()), (1, 1));
+    assert!(blank.text.is_empty());
+
+    let empty_code_after = "- 甲\n\n\n- ```\n  ```\n- 乙\n";
+    let md = parse(empty_code_after).with_blank_lines(empty_code_after);
+    let [
+        Block::List(None, upper),
+        Block::Paragraph(blank),
+        Block::List(None, lower),
+    ] = md.blocks.as_slice()
+    else {
+        panic!("{:?}", md.blocks);
+    };
+    assert_eq!((upper.len(), lower.len()), (1, 2));
+    assert!(blank.text.is_empty());
+
+    // 嵌套列表中间的多余空行插在内层列表项里，不拆分外层列表。
+    let nested = "- 外一\n  - 内一\n\n\n  - 内二\n- 外二\n";
+    let md = parse(nested).with_blank_lines(nested);
+    let [Block::List(None, outer)] = md.blocks.as_slice() else {
+        panic!("{:?}", md.blocks);
+    };
+    let Block::List(None, inner) = &outer[0].blocks[1] else {
+        panic!("{:?}", outer[0].blocks);
+    };
+    assert_eq!(inner[0].blocks.len(), 2);
+    assert!(matches!(&inner[0].blocks[1], Block::Paragraph(i) if i.text.is_empty()));
+
+    // 0 至 3 空格混合缩进与空记号下接嵌套子列表的顶层列表在连续两个空行处同样拆分。
+    let mixed_indent = "1. a\n\n\n 1. b\n";
+    let md = parse(mixed_indent).with_blank_lines(mixed_indent);
+    assert_eq!(md.blocks.len(), 3);
+    assert!(matches!(md.blocks[0], Block::List(Some(1), _)));
+    assert!(matches!(md.blocks[2], Block::List(Some(1), _)));
+
+    let empty_marker_nested = "- a\n\n\n-\n\n  - sub\n";
+    let md = parse(empty_marker_nested).with_blank_lines(empty_marker_nested);
+    assert_eq!(md.blocks.len(), 3);
+    assert!(matches!(md.blocks[0], Block::List(None, _)));
+    assert!(matches!(md.blocks[2], Block::List(None, _)));
+
+    // 松散任务列表的叶子块范围应从任务正文开始，与紧凑任务列表一致，不含 `[ ] `。
+    let tight_task = "- [ ] dd\n- [ ] hh\n";
+    let loose_task = "- [ ] dd\n\n- [ ] hh\n";
+    let tight_md = parse(tight_task);
+    let loose_md = parse(loose_task);
+    assert_eq!(&tight_task[tight_md.leaves[0].range.clone()], "dd");
+    assert_eq!(&loose_task[loose_md.leaves[0].range.clone()], "dd");
+}
+
 /// 标题的锚点按 GitHub 的规则生成：小写，空格换成 `-`，去掉标点，保留下划线、连字符和中文。
 #[test]
 fn headings_get_github_anchors() {

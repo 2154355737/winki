@@ -553,41 +553,34 @@ impl App {
         } else {
             from - edit.before
         };
-        let b = (to + edit.after).min(rope.len_bytes());
-        // 有序列表中续出一项：其后同一层各项的序号顺延，与新增的一项在同一次修改中完成，
-        // 撤销一步即可恢复。
+        let list_exit =
+            !shift && edit.before == before.len() && enter::is_empty_list_exit(&before, &after);
+        // 松散列表中间连按回车退出列表时，紧随其后的单个空行已是列表分隔，一并消费当前行
+        // 换行符以避免多出一条空行、确保一次退格即可合并。
+        let loose_list_gap = !source
+            && list_exit
+            && to_line + 2 < rope.len_lines()
+            && line_is_blank(rope, to_line + 1)
+            && enter::merges_lists(&line_text(to_line + 2), std::iter::once(before.as_str()));
+        let b = if loose_list_gap {
+            rope.line_to_byte(to_line + 1)
+        } else {
+            (to + edit.after).min(rope.len_bytes())
+        };
+        // 有序列表中续出一项：其后同一层各项的序号顺延；退出顶层有序列表拆成两段时，下方
+        // 列表从 1 重新编号。均与本次修改合并为一个撤销单元。
         let item = edit.text.rsplit('\n').next().unwrap_or_default();
         let below = (to_line + 1..rope.len_lines()).map(line_text);
-        let changes = if shift || !edit.text.contains('\n') {
+        let changes = if shift {
             Vec::new()
-        } else {
+        } else if edit.text.contains('\n') && !item.is_empty() {
             enter::renumber(item, below)
+        } else if list_exit {
+            enter::renumber_restart(&before, below)
+        } else {
+            Vec::new()
         };
-        let mut text = edit.text.clone();
-        let mut end = b;
-        for (i, range, number) in changes {
-            let start = rope.line_to_byte(to_line + 1 + i);
-            text.push_str(&rope.byte_slice(end..start + range.start).to_string());
-            text.push_str(&number.to_string());
-            end = start + range.end;
-        }
-        let (a, b) = (rope.byte_to_char(a), rope.byte_to_char(end));
-        // 光标停在新增的一项之后；换行符在插入时按文档的行尾风格转换，长度随之变化。
-        let caret = (text.len() > edit.text.len()).then(|| {
-            let ending = doc.line_ending.as_str().chars().count();
-            let breaks = edit.text.matches('\n').count();
-            a + edit.text.chars().count() + breaks * (ending - 1)
-        });
-        if let Some(doc) = self.editor.active_mut() {
-            doc.collapse_selections();
-            doc.selection = winc_core::Selection::new(a, b);
-        }
-        self.run(winc_editor::Command::Insert(text));
-        if let Some(caret) = caret
-            && let Some(doc) = self.editor.active_mut()
-        {
-            doc.selection = winc_core::Selection::point(caret);
-        }
+        self.apply_live_renumber_edit(a..b, to_line, &edit.text, changes);
         self.preview.markdown.goal = None;
         if source {
             self.ensure_caret_visible();
@@ -595,6 +588,47 @@ impl App {
             self.start_live_editing();
         }
         true
+    }
+
+    /// 将字节范围 `replace` 替换为 `inserted`，并把位于 `to_line` 之后的有序列表重排改动
+    /// `changes` 合并进同一次编辑与撤销单元；撤销时恢复修改前的原光标，不残留跨行选区。
+    fn apply_live_renumber_edit(
+        &mut self,
+        replace: std::ops::Range<usize>,
+        to_line: usize,
+        inserted: &str,
+        changes: Vec<(usize, std::ops::Range<usize>, u64)>,
+    ) {
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        let Some(rope) = doc.text().rope() else {
+            return;
+        };
+        let before = doc.selection;
+        let eol = doc.line_ending.as_str();
+        let inserted = if eol == "\n" {
+            std::borrow::Cow::Borrowed(inserted)
+        } else {
+            std::borrow::Cow::Owned(inserted.replace('\n', eol))
+        };
+        let mut text = inserted.as_ref().to_owned();
+        let mut end = replace.end;
+        for (i, range, number) in changes {
+            let item_start = rope.line_to_byte(to_line + 1 + i);
+            text.push_str(&rope.byte_slice(end..item_start + range.start).to_string());
+            text.push_str(&number.to_string());
+            end = item_start + range.end;
+        }
+        let (a, b) = (rope.byte_to_char(replace.start), rope.byte_to_char(end));
+        let after = winc_core::Selection::point(a + inserted.chars().count());
+        let _ = self.apply_live_transaction(
+            winc_editor::Command::Insert(String::new()),
+            a..b,
+            text,
+            before,
+            after,
+        );
     }
 
     /// 在源代码中按回车：Markdown 文件开着写作快捷键、光标不在代码块或公式块中时，列表项和
@@ -799,6 +833,11 @@ impl App {
         if winc_preview::markdown::enter::quote_gap(&before, &after, prev) {
             return self.live_enter(false, false);
         }
+        // 最外层空列表项（`- |`、`4. |`）：退格移除记号并把光标放回行首空行，不残留缩进，
+        // 若拆开有序列表则让下方列表从 1 重新编号；再次退格才删除该空行回到上一项。
+        if winc_preview::markdown::enter::is_empty_top_level_list_marker(&before, &after) {
+            return self.live_exit_empty_list_item(line, caret);
+        }
         let Some(edit) = winc_preview::markdown::enter::backspace(&before) else {
             // 光标位于块的开头：预览中看不到光标前的缩进和块之间的空行，逐个删除时光标
             // 看起来不动。一次删到上一行的末尾；隔着空行时与上一块合并。
@@ -862,15 +901,37 @@ impl App {
                     self.request_redraw();
                     return true;
                 }
-                // 光标在空行上：只去掉一个空行（含 CRLF 完整行尾），光标移到上一块的末尾。
+                // 光标在空行上：若恰好是拆开的两个同类列表之间最后一条可见空行，则一并收回
+                // 两个空行以重新合并为一个列表；否则只去掉一个空行（含 CRLF 完整行尾），光标
+                // 移到上一块的末尾。
                 if line_is_blank(rope, line) {
-                    let break_end = rope.line_to_char(above + 1);
-                    if let Some(doc) = self.editor.active_mut() {
-                        doc.selection = winc_core::Selection::new(from, break_end);
-                    }
-                    self.run(winc_editor::Command::Insert(String::new()));
-                    if let Some(doc) = self.editor.active_mut() {
-                        doc.selection = winc_core::Selection::point(from);
+                    let merge_lists = line == above + 2
+                        && line + 1 < rope.len_lines()
+                        && !line_is_blank(rope, line + 1)
+                        && {
+                            let below = super::writing::line_text(rope, line + 1);
+                            let upper: Vec<String> = (above.saturating_sub(200)..=above)
+                                .rev()
+                                .map(|l| super::writing::line_text(rope, l))
+                                .collect();
+                            winc_preview::markdown::enter::merges_lists(
+                                &below,
+                                upper.iter().map(String::as_str),
+                            )
+                        };
+                    let delete_range = if merge_lists {
+                        from..to
+                    } else {
+                        from..rope.line_to_char(above + 1)
+                    };
+                    if !self.apply_live_transaction(
+                        winc_editor::Command::Backspace { word: false },
+                        delete_range,
+                        String::new(),
+                        winc_core::Selection::point(to),
+                        winc_core::Selection::point(from),
+                    ) {
+                        return false;
                     }
                     self.preview.markdown.goal = None;
                     self.start_live_editing();
@@ -895,6 +956,97 @@ impl App {
             doc.selection = winc_core::Selection::new(a, b);
         }
         self.run(winc_editor::Command::Insert(edit.text));
+        if let Some(line) = collapse
+            && self.live_collapse_emptied_gap(line)
+        {
+            self.relayout();
+        }
+        self.preview.markdown.goal = None;
+        self.start_live_editing();
+        true
+    }
+
+    /// 以单个撤销事务将字符范围 `replace` 替换为 `inserted`，记录精确的修改前后选区（避免
+    /// 撤销时残留临时跨行选区），并在行数变化时触发重排与有序列表编号同步。
+    fn apply_live_transaction(
+        &mut self,
+        command: winc_editor::Command,
+        replace: std::ops::Range<usize>,
+        inserted: String,
+        before: winc_core::Selection,
+        after: winc_core::Selection,
+    ) -> bool {
+        let Some(doc) = self.editor.active() else {
+            return false;
+        };
+        let Some(rope) = doc.text().rope() else {
+            return false;
+        };
+        if !doc.edits_text() {
+            return false;
+        }
+        if let Some(reason) = doc.edit_blocked(&command) {
+            self.flash(reason);
+            return true;
+        }
+        let lines_before = rope.len_lines();
+        let removed = rope.slice(replace.clone()).to_string();
+        let revision = doc.revision;
+        let transaction = winc_core::Transaction::new(
+            vec![winc_core::Change {
+                start: replace.start,
+                removed,
+                inserted,
+            }],
+            before,
+            after,
+            winc_core::EditKind::Other,
+        );
+        let lines_after = if let Some(doc) = self.editor.active_mut() {
+            doc.collapse_selections();
+            doc.apply(transaction);
+            doc.goal_cell = None;
+            doc.text()
+                .rope()
+                .map_or(lines_before, ropey::Rope::len_lines)
+        } else {
+            lines_before
+        };
+        self.end_stale_text_drag();
+        if lines_after != lines_before {
+            self.relayout();
+            self.renumber_markdown_lists(revision);
+        }
+        self.ensure_caret_visible();
+        self.reset_blink();
+        self.request_redraw();
+        true
+    }
+
+    /// 退格退出最外层空列表项（`- |`、`4. |`）：移除记号并将光标停在行首空行；若上方紧邻
+    /// 非空行则补一条分隔空行，若下方为有序列表则同次修改从 1 起重排。
+    fn live_exit_empty_list_item(&mut self, line: usize, caret: usize) -> bool {
+        use winc_preview::markdown::enter;
+        let Some(rope) = self.editor.active().and_then(|d| d.text().rope()) else {
+            return false;
+        };
+        let start = rope.line_to_byte(line);
+        let before = rope.byte_slice(start..caret).to_string();
+        let after = line_end_text(rope, line, caret);
+        let prev_non_blank = line > 0 && !line_is_blank(rope, line - 1);
+        let next_blank = line + 1 < rope.len_lines() && line_is_blank(rope, line + 1);
+        let collapse = (!prev_non_blank)
+            .then(|| self.live_collapsible_line())
+            .flatten();
+        let inserted = if prev_non_blank { "\n" } else { "" };
+        let b = if prev_non_blank && next_blank {
+            rope.line_to_byte(line + 1)
+        } else {
+            (caret + after.len()).min(rope.len_bytes())
+        };
+        let below = (line + 1..rope.len_lines()).map(|l| super::writing::line_text(rope, l));
+        let changes = enter::renumber_restart(&before, below);
+        self.apply_live_renumber_edit(start..b, line, inserted, changes);
         if let Some(line) = collapse
             && self.live_collapse_emptied_gap(line)
         {

@@ -81,6 +81,12 @@ impl Marker<'_> {
         self.bullet[..self.bullet.len() - 1].parse().ok()
     }
 
+    /// 两个记号是否属于同一种列表：同为有序且分隔符相同，或同为无序且符号相同。
+    fn same_kind(&self, other: &Marker<'_>) -> bool {
+        self.ordered() == other.ordered()
+            && self.bullet.as_bytes().last() == other.bullet.as_bytes().last()
+    }
+
     /// 记号（连同空格、任务框）占的宽度（字节）：同一项的续行缩进到这里。
     fn width(&self) -> usize {
         self.bullet.len() + self.gap.len() + if self.task { 4 } else { 0 }
@@ -300,38 +306,85 @@ pub fn task_box(line: &str) -> Option<(usize, bool)> {
 /// 返回有序列表中新增一项之后，其后同一层各项需要修改的序号。
 ///
 /// `item` 是新增的一项所在的行，`below` 是其后的各行。返回的每一项依次为：行在 `below` 中的
-/// 序号、序号在该行中的范围（字节偏移）、新的序号。子项、续行和空行不改；遇到序号已经正确的
-/// 项、缩进更少的行或不是有序列表项的同层行时停止。`item` 不是有序列表项时返回空表。
+/// 序号、序号在该行中的范围（字节偏移）、新的序号。子项、续行和单个空行不改；遇到连续两个
+/// 及以上空行（拆分后的独立列表）、序号已经正确的项、缩进更少的行或不是有序列表项的同层行时
+/// 停止。`item` 不是有序列表项时返回空表。
 pub fn renumber<S: AsRef<str>>(
     item: &str,
     below: impl Iterator<Item = S>,
 ) -> Vec<(usize, std::ops::Range<usize>, u64)> {
     let p = parse(item);
-    let Some(mut next) = p.marker.as_ref().and_then(Marker::number) else {
+    let Some((delim, next)) = p
+        .marker
+        .as_ref()
+        .and_then(|m| Some((*m.bullet.as_bytes().last()?, m.number()?)))
+    else {
         return Vec::new();
     };
+    renumber_after(depth(p.quote), p.indent.len(), delim, next, below)
+}
+
+/// 退出有序列表将其拆分为两个独立列表后，返回下方列表需要从 1 起重新编号的各项。
+///
+/// `before` 是正在退出的空有序列表项，`below` 是其后的各行；返回格式同 [`renumber`]。
+pub fn renumber_restart<S: AsRef<str>>(
+    before: &str,
+    below: impl Iterator<Item = S>,
+) -> Vec<(usize, std::ops::Range<usize>, u64)> {
+    let p = parse(before);
+    let Some(delim) = p
+        .marker
+        .as_ref()
+        .filter(|m| m.ordered())
+        .and_then(|m| m.bullet.as_bytes().last().copied())
+    else {
+        return Vec::new();
+    };
+    renumber_after(depth(p.quote), p.indent.len(), delim, 0, below)
+}
+
+/// 按 `quote_depth`、`base_indent` 与分隔符 `delim` 扫描 `below`，把同层有序列表项依次从
+/// `next + 1` 起编号。
+fn renumber_after<S: AsRef<str>>(
+    quote_depth: usize,
+    base_indent: usize,
+    delim: u8,
+    mut next: u64,
+    below: impl Iterator<Item = S>,
+) -> Vec<(usize, std::ops::Range<usize>, u64)> {
     let mut changes = Vec::new();
+    let mut blanks = 0usize;
     for (i, line) in below.enumerate() {
         let line = line.as_ref();
         if line.trim().is_empty() {
+            blanks += 1;
+            if blanks >= 2 {
+                break;
+            }
             continue;
         }
+        blanks = 0;
         let q = parse(line);
-        if depth(q.quote) != depth(p.quote) {
+        if depth(q.quote) != quote_depth {
             break;
         }
         let indent = match &q.marker {
             Some(_) => q.indent.len(),
             None => q.rest.len() - q.rest.trim_start().len(),
         };
-        if indent > p.indent.len() {
+        if indent > base_indent {
             continue;
         }
-        let Some((m, number)) = q.marker.as_ref().and_then(|m| Some((m, m.number()?))) else {
+        let Some((m, number)) = q
+            .marker
+            .as_ref()
+            .filter(|m| m.bullet.as_bytes().last() == Some(&delim))
+            .and_then(|m| Some((m, m.number()?)))
+        else {
             break;
         };
         next += 1;
-        if indent < p.indent.len() || number == next {
+        if indent < base_indent || number == next {
             break;
         }
         let start = q.quote.len() + q.indent.len();
@@ -344,7 +397,8 @@ pub fn renumber<S: AsRef<str>>(
 /// 位于改动处或其上方、离改动处最近的一项。
 ///
 /// `line` 是第一处改动所在的行，`above` 是从上一行起向上的各行。返回的每一项是从 `line`
-/// 向上数的行数，0 表示 `line` 本身（它是同层的第一项时）。
+/// 向上数的行数，0 表示 `line` 本身（它是同层的第一项时）。连续两个及以上空行视为两个独立列表
+/// 的边界，不再向上跨越。
 pub fn renumber_from<'a>(line: &str, above: impl Iterator<Item = &'a str>) -> Vec<usize> {
     let own = parse(line);
     let quote = depth(own.quote);
@@ -354,11 +408,17 @@ pub fn renumber_from<'a>(line: &str, above: impl Iterator<Item = &'a str>) -> Ve
         None => usize::MAX,
     };
     let mut first = true;
+    let mut blanks = usize::from(line.trim().is_empty());
     let mut found = Vec::new();
     for (i, text) in above.take(LOOKBACK).enumerate() {
         if text.trim().is_empty() {
+            blanks += 1;
+            if blanks >= 2 {
+                break;
+            }
             continue;
         }
+        blanks = 0;
         let p = parse(text);
         if depth(p.quote) != quote {
             break;
@@ -388,6 +448,95 @@ pub fn renumber_from<'a>(line: &str, above: impl Iterator<Item = &'a str>) -> Ve
     }
     found.retain(|&i| i > 0 || own.marker.as_ref().is_some_and(Marker::ordered));
     found
+}
+
+/// 去掉 `below` 上方的分隔空行后，`below` 是否能与 `above`（从上方最近非空行起向上）里的同类
+/// 列表合并为一个列表。
+pub fn merges_lists<'a>(below: &str, above: impl Iterator<Item = &'a str>) -> bool {
+    let target = parse(below);
+    let Some(target_marker) = target.marker.as_ref() else {
+        return false;
+    };
+    let target_quote = depth(target.quote);
+    let target_indent = target.indent.len();
+    let mut blanks = 0usize;
+    for text in above.take(LOOKBACK) {
+        if text.trim().is_empty() {
+            blanks += 1;
+            if blanks >= 2 {
+                return false;
+            }
+            continue;
+        }
+        blanks = 0;
+        let p = parse(text);
+        if depth(p.quote) != target_quote {
+            return false;
+        }
+        match &p.marker {
+            Some(m) if p.indent.len() == target_indent => return m.same_kind(target_marker),
+            Some(_) if p.indent.len() > target_indent => {}
+            Some(_) => return false,
+            None => {
+                let indent = p.rest.len() - p.rest.trim_start_matches([' ', '\t']).len();
+                if indent <= target_indent {
+                    return false;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 若 `line` 以缩进不超过 3 空格的对应种类（有序/无序）列表记号开头（含记号后无空白的空项
+/// `-`、`1.`），返回 `(缩进字节数, 有序起始编号)`；否则返回 `None`。
+pub(super) fn top_level_list_marker(line: &str, ordered: bool) -> Option<(usize, Option<u64>)> {
+    let p = parse(line);
+    if let Some(m) = &p.marker {
+        if !p.quote.is_empty() || p.indent.len() > 3 || m.ordered() != ordered {
+            return None;
+        }
+        return Some((p.indent.len(), ordered.then(|| m.number()).flatten()));
+    }
+    let trimmed = line.trim_start_matches(' ');
+    let indent = line.len() - trimmed.len();
+    if indent > 3 {
+        return None;
+    }
+    if ordered {
+        let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+        if (1..=9).contains(&digits)
+            && matches!(trimmed.as_bytes().get(digits), Some(b'.' | b')'))
+            && trimmed.len() == digits + 1
+        {
+            return Some((indent, trimmed[..digits].parse().ok()));
+        }
+        return None;
+    }
+    (trimmed.len() == 1 && matches!(trimmed.as_bytes()[0], b'-' | b'*' | b'+'))
+        .then_some((indent, None))
+}
+
+/// 光标所在行是否为最外层、无内容的列表项（含任务列表及标记后的多余空白），按回车退出后
+/// 应拆分列表。
+pub fn is_empty_list_exit(before: &str, after: &str) -> bool {
+    let p = parse(before);
+    p.quote.is_empty()
+        && p.indent.is_empty()
+        && p.rest.trim().is_empty()
+        && after.trim().is_empty()
+        && p.marker.is_some()
+}
+
+/// 光标所在行是否为最外层、无内容的非任务列表项（例如 `- |`、`4. |`），且记号后恰好只有一个
+/// 空白字符；退格时直接退出列表回到行首空行。
+pub fn is_empty_top_level_list_marker(before: &str, after: &str) -> bool {
+    let p = parse(before);
+    p.quote.is_empty()
+        && p.indent.is_empty()
+        && p.rest.is_empty()
+        && after.trim().is_empty()
+        && matches!(&p.marker, Some(m) if !m.task && m.gap.len() == 1)
 }
 
 /// `line` 去掉开头的引用标记（`>`）和缩进后，是否以列表记号及其后的空白开始。
@@ -492,9 +641,10 @@ pub fn shorthand(before: &str, after: &str) -> Option<Edit> {
 /// 返回在光标紧跟块标记（光标前只有标记）时按删除键要做的修改；否则返回 `None`，按普通删除
 /// 处理。
 ///
-/// `before` 是光标所在行从行首到光标的文字。任务框移除 `[ ]`；列表记号替换为等宽的空格，该项
-/// 成为上一项中的另一段（第一项则成为段落）；引用移除最内层的 `>`；标题的 `#` 全部移除。预览中
-/// 不显示标记原文，按普通删除会删掉记号后的空格，使 `- 甲` 变为 `-甲`，列表变成段落。
+/// `before` 是光标所在行从行首到光标的文字。任务框移除 `[ ]`；非任务列表记号后恰好一个
+/// 空白时替换为等宽空格，使该项成为上一项中的另一段（第一项则成为段落），记号后多于一个
+/// 空白时返回 `None`，先按普通删除逐个删空格；引用移除最内层的 `>`；标题的 `#` 全部移除。
+/// 预览中不显示标记原文，按普通删除会删掉记号后的空格，使 `- 甲` 变为 `-甲`，列表变成段落。
 pub fn backspace(before: &str) -> Option<Edit> {
     let p = parse(before);
     let replace = |len: usize, text: String| Edit {
@@ -520,6 +670,7 @@ pub fn backspace(before: &str) -> Option<Edit> {
             let bullet = p.quote.len() + p.indent.len() + m.bullet.len() + m.gap.len();
             Some(replace(before.len() - bullet, String::new()))
         }
+        Some(m) if m.gap.len() > 1 => None,
         Some(m) => {
             let width = m.bullet.len() + m.gap.len();
             Some(replace(width, " ".repeat(width)))
