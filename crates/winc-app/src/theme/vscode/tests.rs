@@ -1,6 +1,31 @@
 use super::*;
 
 #[test]
+fn make_expansion_delimiters_inherit_interpolated_strings_unless_overridden() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("theme.json");
+    for (specific, expected) in [
+        ("", 0x9ECBFF),
+        (
+            r##"{"scope":"punctuation.definition.variable.makefile","settings":{"foreground":"#123456"}},"##,
+            0x123456,
+        ),
+    ] {
+        let theme = format!(
+            r##"{{"tokenColors":[{specific}{{"scope":"string","settings":{{"foreground":"#9ECBFF"}}}}]}}"##
+        );
+        std::fs::write(&path, theme).unwrap();
+        let imported = convert(&path, None, true).unwrap();
+        let (saved, warnings) = custom::parse_theme("saved", &imported.file("Saved")).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(
+            saved.palette.token(winc_syntax::TokenKind::Interpolation),
+            Color::hex(expected)
+        );
+    }
+}
+
+#[test]
 fn inherited_jsonc_preserves_colors_and_ignores_language_specific_overrides() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().join("base.json");

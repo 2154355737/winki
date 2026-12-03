@@ -683,15 +683,18 @@ fn shell_heredocs() {
     }
 }
 
-// 行首的目标名是键，`$(…)`、`$@` 等引用是变量，`$(shell …)` 只把函数名按函数着色。
+// 目标名单独着色，配方中只识别 Make 展开式和命令前缀。
 #[test]
 fn makefile_targets_variables_and_directives() {
     let (tokens, _) = lex("Makefile", "all: $(OUT) build", LineState::Normal);
     assert_eq!(
         tokens,
         vec![
-            ("all".into(), TokenKind::Property),
-            ("$(OUT)".into(), TokenKind::Variable),
+            ("all".into(), TokenKind::Function),
+            (":".into(), TokenKind::Separator),
+            ("$(".into(), TokenKind::Interpolation),
+            ("OUT".into(), TokenKind::Variable),
+            (")".into(), TokenKind::Interpolation),
         ]
     );
     let (tokens, _) = lex(
@@ -702,19 +705,62 @@ fn makefile_targets_variables_and_directives() {
     assert_eq!(
         tokens,
         vec![
-            ("$(CC)".into(), TokenKind::Variable),
+            ("$(".into(), TokenKind::Interpolation),
+            ("CC".into(), TokenKind::Variable),
+            (")".into(), TokenKind::Interpolation),
             ("$@".into(), TokenKind::Variable),
             ("$^".into(), TokenKind::Variable),
-            ("$(SRC:.c=.o)".into(), TokenKind::Variable),
-            ("$$HOME".into(), TokenKind::Variable),
+            ("$(".into(), TokenKind::Interpolation),
+            ("SRC:.c=.o".into(), TokenKind::Variable),
+            (")".into(), TokenKind::Interpolation),
+            ("$$".into(), TokenKind::Variable),
         ]
     );
     let (tokens, _) = lex("Makefile", "FILES := $(shell ls)", LineState::Normal);
-    assert_eq!(tokens, vec![("$(shell".into(), TokenKind::Function)]);
+    assert!(tokens.contains(&("shell".into(), TokenKind::Function)));
+    assert!(tokens.iter().all(|(text, _)| text != "ls"));
     let (tokens, _) = lex("Makefile", "ifeq ($(OS),Darwin)", LineState::Normal);
     assert_eq!(tokens[0], ("ifeq".into(), TokenKind::Keyword));
     let (tokens, _) = lex("Makefile", "%.o: %.c", LineState::Normal);
-    assert_eq!(tokens, vec![("%.o".into(), TokenKind::Property)]);
+    assert!(tokens.contains(&("%".into(), TokenKind::Builtin)));
+    assert!(tokens.contains(&(".o".into(), TokenKind::Function)));
+}
+
+#[test]
+fn makefile_separates_nested_expansion_delimiters_from_names() {
+    let (tokens, _) = lex("Makefile", "\t$(shell echo ${NAME})", LineState::Normal);
+    let spans: Vec<_> = tokens.iter().map(|(s, _)| s.as_str()).collect();
+    assert_eq!(spans, ["$(", "shell", "${", "NAME", "}", ")"]);
+    let delimiter = tokens[0].1;
+    assert_eq!(delimiter, TokenKind::Interpolation);
+    assert_eq!(tokens[3].1, TokenKind::Variable);
+    for i in [2, 4, 5] {
+        assert_eq!(tokens[i].1, delimiter);
+    }
+}
+
+#[test]
+fn makefile_does_not_highlight_shell_syntax() {
+    let name = "MAKEFILE_SYNTAX_TEST_VAR";
+    for value in ["true", "false", "echo", "endif", "42", "\"quoted\""] {
+        let line = format!("{name} := {value}");
+        let (tokens, _) = lex("Makefile", &line, LineState::Normal);
+        assert_eq!(
+            tokens,
+            [
+                (name.into(), TokenKind::Variable),
+                (":=".into(), TokenKind::Separator)
+            ]
+        );
+    }
+    let (tokens, _) = lex("Makefile", "\t@echo true", LineState::Normal);
+    assert_eq!(tokens, [("@".into(), TokenKind::Keyword)]);
+    let (tokens, _) = lex(
+        "Makefile",
+        "\tif true; then echo false; fi",
+        LineState::Normal,
+    );
+    assert!(tokens.is_empty());
 }
 
 // 跨行时收尾的定界符必须完全一致；C 不支持原始字符串，按普通字符串处理。
