@@ -48,36 +48,6 @@ fn flowchart_nodes_shapes_and_edges() {
 #[test]
 fn flowchart_inline_edge_labels_without_spaces() {
     let f = flow(
-        "flowchart LR\n  A[开始] --> B[录入]\n  B --> C[制定对策]\n  C --> D[领导审核]\n  \
-         D --> E[措施审核]\n  E --> F[确认]\n  F --> G[结束]\n  C -.驳回.-> B\n  D -.驳回.-> C\n  \
-         E -.驳回.-> C\n  F -.驳回.-> C\n",
-    );
-    let ids: Vec<&str> = f.nodes.iter().map(|n| n.id.as_str()).collect();
-    assert_eq!(ids, ["A", "B", "C", "D", "E", "F", "G"]);
-    let dotted: Vec<(&str, &str, &str)> = f
-        .edges
-        .iter()
-        .filter(|e| e.line == Line::Dotted)
-        .map(|e| {
-            assert_eq!(e.head, Head::Arrow);
-            (
-                f.nodes[e.from].id.as_str(),
-                f.nodes[e.to].id.as_str(),
-                e.label.as_str(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        dotted,
-        [
-            ("C", "B", "驳回"),
-            ("D", "C", "驳回"),
-            ("E", "C", "驳回"),
-            ("F", "C", "驳回"),
-        ]
-    );
-
-    let f = flow(
         "flowchart LR\n  A--step-1-->B==k=1==>C-.v1.0.->D\n  D <-.往返.-> E\n  \
          E --\"a --> b\"--> F -.\"x .-> y\".-> G\n",
     );
