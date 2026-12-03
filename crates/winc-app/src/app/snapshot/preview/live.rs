@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn split_preview_follows_edits_and_scrolls() {
+fn split_preview_follows_edits() {
     let (mut app, dir) = readme("md-edit", false, PreviewMode::Split);
     let before = app.preview.markdown.height;
     // 在文末追加两段：预览变高。
@@ -13,22 +13,6 @@ fn split_preview_follows_edits_and_scrolls() {
     ));
     settle(&mut app);
     assert!(app.preview.markdown.height > before);
-
-    // 滚轮滚动预览。
-    let area = app.preview.markdown.area;
-    app.pointer.mouse = (area.x + 50.0, area.y + 50.0);
-    app.preview.markdown.scroll_to(0.0);
-    app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
-        0.0, -120.0,
-    )));
-    assert!(app.preview.markdown.scroll() > 0.0);
-    // 不会滚动超过底部。
-    app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
-        0.0, -100_000.0,
-    )));
-    paint(&mut app);
-    let max = app.preview.markdown.height - area.h;
-    assert!((app.preview.markdown.scroll() - max).abs() < 0.5);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

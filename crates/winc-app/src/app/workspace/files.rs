@@ -1034,6 +1034,7 @@ impl App {
                 self.latex_saved(id);
                 self.lsp_saved(id);
                 self.run_file_saved(id);
+                self.exclude_file_saved(id);
                 if saved_as {
                     if let Some((other, _)) = other {
                         self.close_documents(&[other]);
