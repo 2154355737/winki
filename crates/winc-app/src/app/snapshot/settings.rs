@@ -452,6 +452,7 @@ fn the_start_page_shows_only_first_time_setup_until_it_is_finished() {
     assert!(!app.setup_shown());
 }
 
+#[cfg(not(windows))]
 #[test]
 fn the_window_frame_is_noted_once_resizing_settles() {
     use std::time::Instant;

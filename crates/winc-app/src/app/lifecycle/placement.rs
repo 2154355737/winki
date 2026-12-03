@@ -196,9 +196,14 @@ pub(super) fn screens(event_loop: &ActiveEventLoop) -> Vec<Screen> {
 }
 
 impl App {
-    /// 安排在 [`FRAME_SETTLE`] 之后记录窗口的大小和位置；在此之前再次调用时推迟到新的时刻。
+    /// Windows 在移动或调整大小时立即记录正常窗口的大小和位置，以免紧随其后的最大化或最小化
+    /// 使正常窗口无法再测量。其他系统等待 [`FRAME_SETTLE`]，避免记录缩放动画中的大小。
     pub(in crate::app) fn window_frame_changed(&mut self) {
-        self.window.frame_due = Some(Instant::now() + FRAME_SETTLE);
+        if cfg!(windows) {
+            self.note_window_frame();
+        } else {
+            self.window.frame_due = Some(Instant::now() + FRAME_SETTLE);
+        }
     }
 
     /// 到达安排的时刻时记录窗口的大小和位置，返回下一次唤醒的时刻；没有待记录的变化时返回 `None`。
