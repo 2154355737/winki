@@ -87,7 +87,7 @@ jobs:
           fi
           code="$(git diff --name-only "${BASE}...${HEAD}" -- . \
             ':!*.md' ':!LICENSE' ':!NOTICE' ':!.github/ISSUE_TEMPLATE/' \
-            ':!.github/workflows/cla.yml' ':!.github/workflows/commits.yml')"
+            ':!.github/workflows/pull-requests.yml' ':!.github/scripts/')"
           echo "code=$([[ -n "${code}" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   # Formatting is the same on every platform, so it is checked once, on Linux.
