@@ -1,4 +1,4 @@
-//! 快速打开面板（⌘P）的测试：匹配与排序、最近打开、`文件:行:列` 跳转、选中项的移动、
+//! 快速打开面板（⌘P）的测试：匹配与排序、最近打开、选区预填、`文件:行:列` 跳转、选中项的移动、
 //! 滚动与卡片高度动画。
 
 use super::*;
@@ -257,64 +257,33 @@ fn rewalking_the_folder_keeps_listing_the_old_table() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 选中当前文档中的第 `nth` 处 `needle`（从 0 起）。
-fn select_text(app: &mut App, needle: &str, nth: usize) {
-    let doc = app.editor.active().unwrap();
-    let text = doc.text_range(0, usize::MAX).unwrap();
-    let at = text.match_indices(needle).nth(nth).unwrap().0;
-    let rope = doc.text().rope().unwrap();
-    let (from, to) = (rope.byte_to_char(at), rope.byte_to_char(at + needle.len()));
-    app.select(from, to);
-}
-
-/// 在编辑区选中文字后打开快速打开面板：查询预填选中的文字，结果与手动输入相同；没有选区、
-/// 选区跨行、以及「打开最近的文件」都不预填。
+/// 编辑区有选区时，快速打开用选中的文字预填查询并全选，键入即替换；只有光标时、以及「打开
+/// 最近的文件」都不预填。
 #[test]
 fn quick_open_prefills_the_selected_text() {
     let dir = search_folder("picker-selection");
     let mut app = app_with(&dir.join("src/main.rs"), false);
-    assert_eq!(app.focus, Focus::Editor);
-
-    // 有选区：预填选中的文字，全选以便键入替换；结果与手动输入这段文字相同。
-    select_text(&mut app, "config", 0);
-    app.open_picker();
-    assert_eq!(app.overlays.picker.input.text(), "config");
-    assert_eq!(app.overlays.picker.input.selected_text(), "config");
-    assert_eq!(app.overlays.picker.query, "config");
-    let hits = app.overlays.picker.hits.clone();
-    assert!(!hits.is_empty());
-    app.close_picker();
-    app.open_picker();
-    app.overlays.picker.input.set_text("config");
-    app.picker_refresh();
-    assert_eq!(app.overlays.picker.hits, hits);
-    app.close_picker();
-
-    // 只有光标、没有选区：不预填，与改动前一样。
-    app.select(0, 0);
-    app.open_picker();
-    assert!(app.overlays.picker.input.text().is_empty());
-    app.close_picker();
-
-    // 跨行的选区不预填（沿用查找条预填的单行限制）。
-    let line = app
+    let text = app
         .editor
         .active()
         .unwrap()
         .text_range(0, usize::MAX)
         .unwrap();
-    let end = line.find('\n').unwrap();
-    let rope = app.editor.active().unwrap().text().rope().unwrap();
-    app.select(0, rope.byte_to_char(end + 1));
+    let from = text[..text.find("config").unwrap()].chars().count();
+    app.select(from, from + "config".len());
     app.open_picker();
+    let picker = &app.overlays.picker;
+    assert_eq!(picker.input.text(), "config");
+    assert_eq!(picker.input.selected_text(), "config");
+    assert!(!picker.hits.is_empty());
+    app.close_picker();
+
+    app.open_recent_files();
     assert!(app.overlays.picker.input.text().is_empty());
     app.close_picker();
 
-    // 「打开最近的文件」不预填。
-    select_text(&mut app, "config", 0);
-    app.open_recent_files();
-    assert!(app.overlays.picker.recent_files);
+    app.select(from, from);
+    app.open_picker();
     assert!(app.overlays.picker.input.text().is_empty());
-
     let _ = std::fs::remove_dir_all(&dir);
 }

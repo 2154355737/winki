@@ -118,18 +118,23 @@ impl App {
         self.open_file_picker(false);
     }
 
-    /// 返回打开面板时要预填的查询：焦点在编辑区、且当前文档有选区时取选区的文字。
-    ///
-    /// 长度与单行的限制沿用查找条的预填（见 [`App::search_seed`]）；没有选区时返回 `None`，
-    /// 面板照旧列出最近打开的文件。「打开最近的文件」不预填。
+    /// 返回快速打开预填的查询：焦点在编辑区且有选区时取选区的文字，Markdown 预览和只读差异视图
+    /// 中的选区也算，长度与单行的限制同 [`App::search_seed`]。只有光标时不取光标所在的词：面板
+    /// 照旧列出最近打开的文件。
     fn picker_seed(&self) -> Option<String> {
         if self.focus != Focus::Editor {
             return None;
         }
-        if self.editor.active()?.selection.is_empty() {
-            return None;
-        }
-        self.search_seed()
+        // Markdown 预览只取选区，没有选区时 `search_seed` 返回 `None`。
+        let selected = if self.markdown_focused() {
+            true
+        } else if let Some(view) = self.readonly_diff() {
+            view.read_selection
+                .is_some_and(|read| read.range.0 != read.range.1)
+        } else {
+            !self.editor.active()?.selection.is_empty()
+        };
+        selected.then(|| self.search_seed()).flatten()
     }
 
     /// 打开列出文件的面板：`recent` 为真时只列出本窗口最近打开的文件（「打开最近的文件」），
