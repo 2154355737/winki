@@ -261,7 +261,8 @@ impl App {
 
     /// 在缩略图上按下，开始拖动滑块。
     ///
-    /// 点在滑块外时将缩略图中点到的显示行居中，随后从新的滚动位置开始拖动。
+    /// 点在滑块外时把缩略图上点到的显示行居中，再从新的滚动位置开始拖动；点在文档末尾之后的
+    /// 空白处时不滚动，也不开始拖动。
     pub(in crate::app) fn press_minimap(&mut self, y: f32) {
         let (first, slider) = self.minimap_place();
         if y < slider.y || y >= slider.bottom() {
