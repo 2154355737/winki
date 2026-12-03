@@ -466,7 +466,7 @@ impl App {
                 tool_menu(task, id, install, removable)
             }
             MenuTarget::Project => {
-                let root = self.editor.root();
+                let root = self.session_path();
                 let current = root.and_then(|r| self.state.recent.iter().position(|p| p == r));
                 let mut menu: Vec<MenuEntry> = Vec::new();
                 menu.extend(project_menu(
@@ -476,7 +476,7 @@ impl App {
                     crate::system::wsl_distributions().len(),
                     // 每次打开菜单重新读取：用户可能刚修改了 `ssh` 配置。
                     (self.remote_enabled()).then(crate::app::remote::refresh_hosts),
-                    root.is_some_and(winc_backend::is_remote),
+                    self.editor.root().is_some_and(winc_backend::is_remote),
                 ));
                 self.add_folder_entries(&mut menu);
                 menu
@@ -1157,11 +1157,22 @@ impl App {
             }
             _ => Default::default(),
         };
+        let recent = if target == MenuTarget::Project {
+            self.state
+                .recent
+                .iter()
+                .take(winc_config::RECENT_IN_MENU)
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.overlays.context_menu = Some(ContextMenu {
             target,
             entries: entries.clone(),
             branches,
             stashes,
+            recent,
             popup: None,
         });
         self.set_hover(Hover::None);

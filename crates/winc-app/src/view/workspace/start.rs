@@ -172,6 +172,22 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     }
 
     y += GAP;
+    let clear = t!("workspace-recent-clear");
+    let clear_w = frame.measure(Font::ui(app.fonts.ui_small), clear) + 16.0;
+    let control = Rect::new(x + w - clear_w - 4.0, y, clear_w, SECTION_TITLE);
+    let action = StartAction::ClearRecent;
+    let hovered = app.pointer.hover == Hover::Start(action);
+    draw_button(frame, p, control, editor, hovered, false);
+    ui_text_small(
+        frame,
+        app,
+        control.x + 8.0,
+        control,
+        clear,
+        p.text_muted,
+        editor,
+    );
+    app.hits.start.push((control, action));
     y = section_title(app, frame, t!("workspace-start-section-recent"), x, y, w);
 
     let parents = crate::app::parents(&app.state.recent);
@@ -675,6 +691,7 @@ fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect)
         StartAction::Remote => icons::server(frame, (cx, cy), color, clip),
         StartAction::Recent(_)
         | StartAction::Forget(_)
+        | StartAction::ClearRecent
         | StartAction::Language
         | StartAction::Appearance(_)
         | StartAction::Theme

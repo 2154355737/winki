@@ -285,10 +285,36 @@ impl App {
 
     /// 整理项目菜单 `menu` 中与项目有关的项。
     ///
-    /// 最近列表中没有项目文件的一组目录展开为子菜单。「打开目录…」后加入「打开项目…」；「关闭」
-    /// 前另起一组：添加目录、保存项目，以及重命名项目（仅无项目文件且有附加目录时）。窗口中是
-    /// 项目时，「关闭目录」改为「关闭项目」。
+    /// 没有项目文件的目录组展开为子菜单，最近目录后提供移除和清空。「打开目录…」后加入
+    /// 「打开项目…」，「关闭」前另起一组：添加目录、保存项目，以及重命名项目（仅无项目文件且有
+    /// 附加目录时）。窗口中是项目时，「关闭目录」改为「关闭项目」。
     pub(in crate::app) fn add_folder_entries(&self, menu: &mut Vec<MenuEntry>) {
+        let mut remove: Vec<_> = menu
+            .iter()
+            .filter_map(|item| match item {
+                MenuEntry::Item(MenuCommand::OpenRecent(i), _) => {
+                    Some(MenuEntry::Item(MenuCommand::RemoveRecentFolder(*i), true))
+                }
+                _ => None,
+            })
+            .collect();
+        if !self.state.recent.is_empty() || !self.state.recent_files.is_empty() {
+            let end = menu
+                .iter()
+                .position(|item| *item == MenuEntry::Separator)
+                .unwrap_or(0);
+            if !remove.is_empty() {
+                remove.push(MenuEntry::Separator);
+            }
+            remove.push(MenuEntry::Item(MenuCommand::ClearRecent, true));
+            menu.insert(
+                end,
+                MenuEntry::Submenu(t!("menu-remove-from-recent").to_owned(), remove),
+            );
+            if end == 0 {
+                menu.insert(1, MenuEntry::Separator);
+            }
+        }
         let mut at = 0;
         while at < menu.len() {
             let MenuEntry::Item(MenuCommand::OpenRecent(i), _) = menu[at] else {

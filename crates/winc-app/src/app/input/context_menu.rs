@@ -228,6 +228,10 @@ pub enum MenuCommand {
     RunEdit,
     /// 项目名菜单：最近列表中的目录，参数为列表下标（从 0 起）。
     OpenRecent(usize),
+    /// 移除菜单弹出时该位置显示的目录。
+    RemoveRecentFolder(usize),
+    /// 询问是否清空最近列表。
+    ClearRecent,
     /// 项目名菜单（按住 `⌥`）：在新窗口中打开最近列表中的目录。
     OpenRecentInNewWindow(usize),
     /// 项目菜单：新建窗口。
@@ -754,7 +758,9 @@ impl MenuCommand {
             MenuCommand::LspCodeActions => t!("cmd-lsp-code-actions"),
             MenuCommand::LspRename => t!("cmd-lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
-            MenuCommand::OpenRecent(_)
+            MenuCommand::ClearRecent => t!("menu-clear-recent"),
+            MenuCommand::RemoveRecentFolder(_)
+            | MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
             | MenuCommand::ShowTab(_)
             | MenuCommand::LatexProblem(_)
@@ -1427,6 +1433,8 @@ pub struct ContextMenu {
     pub target: MenuTarget,
     /// 菜单项。
     pub entries: Vec<MenuEntry>,
+    /// 项目菜单弹出时的最近目录。
+    pub recent: Vec<PathBuf>,
     /// 弹出菜单时的分支列表：菜单项中的分支下标按此列表解释。
     ///
     /// 菜单打开期间 Git 状态可能刷新，最新的列表与菜单项不再对应。只有分支、日志的分支筛选和

@@ -98,6 +98,8 @@ pub enum Request {
     RestoreWindow(PathBuf),
     /// 把这个窗口切到前台（它开着要打开的目录）。
     Focus(WindowKey),
+    /// 同步刚执行的最近列表修改。
+    Recent(Option<WindowKey>, crate::app::RecentChange),
     /// 文件或目录从 `.0` 移到了 `.1`（在一个窗口剪切、到另一个窗口粘贴）：各窗口里打开的
     /// 文件、最近的文件、文件树跟着更新。
     Moved(PathBuf, PathBuf),
@@ -602,6 +604,14 @@ impl Winc {
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。
         let mut dropped = None;
         requests.retain(|request| match request {
+            Request::Recent(from, change) => {
+                for slot in &mut self.windows {
+                    if Some(slot.key) != *from {
+                        slot.app.receive_recent_change(change);
+                    }
+                }
+                false
+            }
             Request::Moved(from, to) => {
                 for slot in &mut self.windows {
                     slot.app.moved_elsewhere(from, to);
@@ -898,7 +908,10 @@ impl Winc {
                         self.activate(key);
                     }
                     // 已在 `settle` 里处理。
-                    Request::Moved(..) | Request::DragOver(..) | Request::DropOn(..) => {}
+                    Request::Recent(..)
+                    | Request::Moved(..)
+                    | Request::DragOver(..)
+                    | Request::DropOn(..) => {}
                 }
             }
         }

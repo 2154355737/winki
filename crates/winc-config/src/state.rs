@@ -136,11 +136,8 @@ pub struct State {
     /// 从磁盘映像等位置运行时不询问是否移到「应用程序」文件夹：用户曾选择不移动并勾选「不再
     /// 询问」。仅在 macOS 上使用。
     pub stay_outside_applications: bool,
-    /// 最近列表前 [`BADGE_COLORS`] 个目录的徽章颜色（值在 `0..BADGE_COLORS` 之内），互不相同；
-    /// 更早的目录按名字取色。
-    ///
-    /// 目录进入这一段时选一个其他目录未使用的颜色，之后保持不变，使项目名旁和最近项目菜单中
-    /// 始终显示同一种颜色。
+    /// 最近列表前 [`BADGE_COLORS`] 个目录各有一种徽章颜色，余下的目录按名字取色。
+    /// 移除列表记录后随现场保留已分配的颜色，使开着的目录保持原色。
     badges: Vec<(PathBuf, usize)>,
     /// 用户对项目自带格式化工具（位于 `node_modules/.bin` 等目录）的确认结果，最近的在前。
     ///
@@ -618,8 +615,6 @@ impl State {
             vim_searches,
             ..State::default()
         };
-        // 旧文件和手工修改过的文件里，颜色可能缺失、重复或越界；读入后统一理顺。
-        state.assign_badges();
         state.lsp_approved = root
             .get("lspApproved")
             .and_then(Json::as_array)
@@ -745,6 +740,8 @@ impl State {
                 state.places.push((path, FilePlace { text: None, view }));
             }
         }
+        // 旧文件和手工修改过的文件里，颜色可能缺失、重复或越界；读入后统一理顺。
+        state.assign_badges();
         Some(state)
     }
 
@@ -1033,12 +1030,13 @@ impl State {
         self.recent_files.retain(|p| p != file);
     }
 
-    /// 从最近列表中移除目录 `folder`（目录已不存在，或用户选择移除）。
+    /// 从最近列表中移除已经不存在的目录 `folder`。
     ///
     /// 同时丢弃该目录的现场；该目录是上次退出时的目录时，清空 `last`。其徽章颜色被释放，
     /// 供之后的目录使用。
     pub fn forget(&mut self, folder: &Path) {
         self.recent.retain(|p| p != folder);
+        self.badges.retain(|(p, _)| p != folder);
         self.sessions.retain(|s| s.folder != folder);
         if self.last.as_deref() == Some(folder) {
             self.last = None;
@@ -1167,12 +1165,17 @@ impl State {
             }
         }
 
-        self.badges = self
-            .recent
-            .iter()
-            .cloned()
-            .zip(colors.into_iter().flatten())
-            .collect();
+        self.badges.retain(|(path, color)| {
+            *color < BADGE_COLORS
+                && !self.recent.contains(path)
+                && self.sessions.iter().any(|session| session.folder == *path)
+        });
+        self.badges.extend(
+            self.recent
+                .iter()
+                .cloned()
+                .zip(colors.into_iter().flatten()),
+        );
     }
 }
 
@@ -1460,6 +1463,7 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
 
 mod chosen;
 mod places;
+mod recent;
 mod rename;
 mod repositories;
 mod session;

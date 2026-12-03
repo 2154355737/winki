@@ -260,3 +260,6 @@ menu-shortcut-reset = Reset to Default
 
 menu-hex-copy-text = Copy as Text
 menu-hex-go-to = Go to Offset…
+
+menu-clear-recent = Clear Recent…
+menu-remove-from-recent = Remove from Recent

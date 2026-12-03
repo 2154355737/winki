@@ -250,3 +250,6 @@ menu-shortcut-reset = 恢复默认
 
 menu-hex-copy-text = 按文字复制
 menu-hex-go-to = 转到偏移…
+
+menu-clear-recent = 清空最近列表…
+menu-remove-from-recent = 从最近列表中移除

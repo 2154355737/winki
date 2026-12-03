@@ -504,3 +504,7 @@ workspace-stdin-read-failed = 无法读取标准输入：{ $error }
 workspace-stdin-truncated = 仅读取了标准输入的前 { $size } MB
 workspace-backup-locked = 此目录已在另一个 Winc 窗口中打开，此窗口未保存的修改不会自动备份
 workspace-backup-failed = 无法备份未保存的修改：{ $error }
+
+workspace-recent-clear = 清空
+workspace-recent-clear-title = 清空最近列表？
+workspace-recent-clear-detail = 仅移除最近打开的记录，磁盘上的文件和目录不会更改。

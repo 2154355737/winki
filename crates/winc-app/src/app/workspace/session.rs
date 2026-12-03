@@ -21,6 +21,8 @@ pub enum StartAction {
     Remote,
     /// 打开最近列表中的目录，参数为列表下标（从 0 起）。
     Recent(usize),
+    /// 询问是否清空最近列表。
+    ClearRecent,
     /// 从最近列表中移除一项（悬停时右端的 ✕），参数为列表下标（从 0 起）。
     Forget(usize),
     /// 「首次设置」：弹出「语言」菜单。
@@ -604,14 +606,19 @@ impl App {
         };
         let Some(proxy) = self.link.proxy.clone() else {
             let (state, result) = State::update(&path, &self.state, change);
+            let changed = system_recents_changed(&self.state, &state);
             self.state = state;
             report_state_error(&result);
-            self.sync_system_recents();
+            if changed {
+                self.sync_system_recents();
+            }
             return;
         };
         let current = self.state.clone();
         change.clone()(&mut self.state);
-        self.sync_system_recents();
+        if system_recents_changed(&current, &self.state) {
+            self.sync_system_recents();
+        }
         self.store.state_requests += 1;
         let request = self.store.state_requests;
         winc_config::state_writer::update(path, current, change, move |state, result| {
@@ -646,17 +653,14 @@ impl App {
         if request != self.store.state_requests {
             return;
         }
-        let recents = |state: &State| (state.recent.clone(), state.recent_files.clone());
-        let changed = recents(&state) != recents(&self.state);
+        let recent_changed = state.recent_display_changed(&self.state);
+        let system_changed = system_recents_changed(&self.state, &state);
         self.state = state;
-        if changed {
+        if system_changed {
             self.sync_system_recents();
-            // 开始页、菜单和选择面板按序号记着最近列表里的项：列表变了，画面上的还是旧的。
-            // 清掉可点击的区域，重绘之前的点击不会落到另一项上。
-            self.hits.clear();
-            if self.overlays.picker.open && self.overlays.picker.folders {
-                self.picker_refresh();
-            }
+        }
+        if recent_changed {
+            self.refresh_recent_view();
         }
         self.request_redraw();
     }
@@ -713,13 +717,24 @@ impl App {
         let Some(folder) = self.state.recent.get(index).cloned() else {
             return;
         };
-        if self.reopen_remote(&folder) {
+        self.open_recent_folder(&folder, true);
+    }
+
+    /// 打开指定的最近目录或项目，缺失时更新最近列表。
+    pub(in crate::app) fn open_recent_folder(&mut self, folder: &Path, new_window: bool) {
+        if self.reopen_remote(folder) {
             return;
         }
-        if winc_backend::fs::is_dir(&folder) || super::project::is_project(&folder) {
-            self.new_window(Some(folder));
+        let project = super::project::is_project(folder);
+        let directory = winc_backend::fs::is_dir(folder);
+        if new_window && (directory || project) {
+            self.new_window(Some(folder.to_path_buf()));
+        } else if directory {
+            self.open_path(folder);
+        } else if project {
+            self.open_folder(folder);
         } else {
-            self.forget_missing_recent(&folder);
+            self.forget_missing_recent(folder);
         }
     }
 
@@ -766,20 +781,12 @@ impl App {
                 let Some(folder) = self.state.recent.get(index).cloned() else {
                     return;
                 };
-                if self.reopen_remote(&folder) {
-                    return;
-                }
-                if winc_backend::fs::is_dir(&folder) {
-                    self.open_path(&folder);
-                } else if super::project::is_project(&folder) {
-                    self.open_folder(&folder);
-                } else {
-                    self.forget_missing_recent(&folder);
-                }
+                self.open_recent_folder(&folder, false);
             }
+            StartAction::ClearRecent => self.ask_clear_recent(),
             StartAction::Forget(index) => {
                 if let Some(folder) = self.state.recent.get(index).cloned() {
-                    self.update_state(move |state| state.forget(&folder));
+                    self.remove_recent(folder, true);
                 }
             }
         }
@@ -787,6 +794,11 @@ impl App {
         self.set_hover(Hover::None);
         self.request_redraw();
     }
+}
+
+/// 系统列表所用的目录或文件顺序是否改变。
+fn system_recents_changed(previous: &State, next: &State) -> bool {
+    previous.recent != next.recent || previous.recent_files != next.recent_files
 }
 
 /// 状态文件没能写入时在标准错误输出原因。

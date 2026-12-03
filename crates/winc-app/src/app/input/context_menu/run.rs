@@ -208,8 +208,20 @@ impl App {
                 }
             }
             MenuTarget::Project => match command {
-                MenuCommand::OpenRecent(i) => self.run_start_action(StartAction::Recent(i)),
-                MenuCommand::OpenRecentInNewWindow(i) => self.open_recent_in_new_window(i),
+                MenuCommand::RemoveRecentFolder(i) => {
+                    if let Some(path) = menu.recent.get(i) {
+                        self.remove_recent(path.clone(), true);
+                    }
+                }
+                MenuCommand::ClearRecent => self.ask_clear_recent(),
+                MenuCommand::OpenRecent(i) | MenuCommand::OpenRecentInNewWindow(i) => {
+                    if let Some(path) = menu.recent.get(i) {
+                        self.open_recent_folder(
+                            path,
+                            matches!(command, MenuCommand::OpenRecentInNewWindow(_)),
+                        );
+                    }
+                }
                 MenuCommand::NewWindow => self.new_window(None),
                 MenuCommand::OpenFolder => self.choose_folder_to_open(),
                 MenuCommand::AddFolder => self.ask_add_folder(),
