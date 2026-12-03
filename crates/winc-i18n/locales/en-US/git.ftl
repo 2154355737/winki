@@ -866,6 +866,8 @@ git-log-files-changed = { $count ->
     [one] { $count } file changed
    *[other] { $count } files changed
 }
+git-log-files-expand-all = Expand All
+git-log-files-collapse-all = Collapse All
 git-log-file-binary = Binary
 
 ## Blame

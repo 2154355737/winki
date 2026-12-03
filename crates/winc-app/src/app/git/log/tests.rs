@@ -7,6 +7,33 @@ use super::*;
 pub(crate) const LOG_TITLE: &str = "Git 日志";
 
 #[test]
+fn file_folds_expand_and_collapse_all_dirs() {
+    let mut folds = FileFolds::default();
+    let dirs = ["src", "src/app", "docs"];
+    // 没有收起的目录时再展开：不重排。
+    folds.expand_all("one");
+    assert_eq!(folds.version(), 0);
+    assert!(folds.of("one").unwrap().is_empty());
+    // 全部收起记下所有目录；再收起一次内容相同，不重排。
+    folds.collapse_all("one", dirs.iter().map(|dir| (*dir).to_owned()));
+    assert_eq!(folds.version(), 1);
+    assert_eq!(folds.of("one").unwrap().len(), 3);
+    folds.collapse_all("one", dirs.iter().map(|dir| (*dir).to_owned()));
+    assert_eq!(folds.version(), 1);
+    // 全部展开清空；换了文件组时不沿用上一组的收起状态。
+    folds.expand_all("one");
+    assert_eq!(folds.version(), 2);
+    assert!(folds.of("one").unwrap().is_empty());
+    folds.toggle("one", "src");
+    assert_eq!(folds.of("one").unwrap().len(), 1);
+    folds.collapse_all("two", ["docs"].iter().map(|dir| (*dir).to_owned()));
+    assert!(folds.of("one").is_none());
+    assert_eq!(folds.of("two").unwrap().len(), 1);
+    folds.expand_all("two");
+    assert!(folds.of("two").unwrap().is_empty());
+}
+
+#[test]
 fn local_text_converts_with_the_offset() {
     let at = naive_seconds("2026-10-26 14:32").unwrap() - 8 * 3600;
     assert_eq!(local_text(at, 8 * 3600), "2026-10-26 14:32");

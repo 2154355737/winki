@@ -117,6 +117,31 @@ impl FileFolds {
             self.version += 1;
         }
     }
+
+    /// 展开文件组 `id` 里的所有目录。
+    pub(super) fn expand_all(&mut self, id: &str) {
+        if self.id != id {
+            self.id = id.to_owned();
+            self.dirs.clear();
+        }
+        if !self.dirs.is_empty() {
+            self.dirs.clear();
+            self.version += 1;
+        }
+    }
+
+    /// 收起文件组 `id` 里的 `dirs`（全部展开时得到的各目录）。
+    pub(super) fn collapse_all(&mut self, id: &str, dirs: impl IntoIterator<Item = String>) {
+        if self.id != id {
+            self.id = id.to_owned();
+            self.dirs.clear();
+        }
+        let dirs: HashSet<String> = dirs.into_iter().collect();
+        if dirs != self.dirs {
+            self.dirs = dirs;
+            self.version += 1;
+        }
+    }
 }
 
 /// 文件 `file` 相对仓库根目录 `root` 的路径；不在根目录下时只取文件名。
@@ -554,6 +579,40 @@ impl App {
         let after = self.log_file_layout();
         self.git.log.details_fold = self.file_fold(row, before, after);
         self.request_redraw();
+    }
+
+    /// 展开详情里当前提交（或比较）的全部目录。
+    pub(in crate::app) fn expand_log_details_dirs(&mut self) {
+        let (id, _) = self.log_details_shape();
+        self.git.log.details_folds.expand_all(&id);
+        self.git.log.details_fold = None;
+        self.request_redraw();
+    }
+
+    /// 收起详情里当前提交（或比较）的全部目录，只留下顶层目录。
+    pub(in crate::app) fn collapse_log_details_dirs(&mut self) {
+        let dirs = self.log_details_all_dirs();
+        let (id, _) = self.log_details_shape();
+        self.git.log.details_folds.collapse_all(&id, dirs);
+        self.git.log.details_fold = None;
+        self.request_redraw();
+    }
+
+    /// 详情里当前文件组完全展开时的各目录（相对仓库根目录）。
+    ///
+    /// 只有收起全部时才调用：临时展开排一遍，不复用只缓存一行的 `rows_cache`，免得把缓存换成
+    /// 展开后的各行。
+    fn log_details_all_dirs(&self) -> Vec<String> {
+        let files = self.log_shown_files().unwrap_or_default();
+        let (_, shape) = self.log_details_shape();
+        let root = self.active_log_root();
+        log_file_rows(root, files, shape, &HashSet::new())
+            .into_iter()
+            .filter_map(|row| match row {
+                LogFileRow::Dir { dir, .. } => Some(dir),
+                LogFileRow::File { .. } => None,
+            })
+            .collect()
     }
 
     /// 文件列表第 `parent` 行的目录从 `before` 变成 `after` 时的动画；没有行要露出、收回或者

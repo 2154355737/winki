@@ -299,6 +299,20 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 _ => return None,
             }
         }
+        // 日志详情里文件树右端的「全部展开」「全部收起」。
+        Hover::Log(
+            target @ (crate::app::git::log::LogTarget::FilesExpandAll
+            | crate::app::git::log::LogTarget::FilesCollapseAll),
+        ) => {
+            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
+            let label = match target {
+                crate::app::git::log::LogTarget::FilesExpandAll => {
+                    t!("git-log-files-expand-all").to_owned()
+                }
+                _ => t!("git-log-files-collapse-all").to_owned(),
+            };
+            (hit.0, label)
+        }
         // 日志列表中延伸到右端仍放不下的提交说明：提示整句。
         Hover::Log(crate::app::git::log::LogTarget::Row(i)) if app.git.log.clipped == Some(i) => {
             let hit = app
