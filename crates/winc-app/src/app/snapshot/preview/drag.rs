@@ -115,6 +115,26 @@ fn a_tiny_pointer_wobble_does_not_start_a_drag() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 列表项在两个空行前移动：展示用的解析结果把空行算作空段落，核对结构时必须也用带空行的
+/// 解析结果，否则后面的两个列表会被误判为合并成一块。
+#[test]
+fn a_list_item_moves_across_blank_lines_before_another_list() {
+    let text = "1. a\n2. b\n3. c\n4. d\n\n\n- a\n- c\n- d\n\n\n- [ ] dd \n- [ ] dd \n";
+    let (mut app, dir) = drag_doc("md-list-item-blank-lines", text);
+    let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
+    app.on_mouse_down(MouseButton::Left);
+    let (_, last_y) = element_handle(&app, Element::Item { block: 0, item: 3 });
+    app.on_mouse_move(hx, last_y + 16.0);
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "1. b\n2. c\n3. d\n4. a\n\n\n- a\n- c\n- d\n\n\n- [ ] dd \n- [ ] dd \n"
+    );
+    assert_eq!(app.status.message, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 按下后纵向移动超过阈值即开始拖动：会话出现、按住状态清除；松开时没有越过块边界，
 /// 原文不变。
 #[test]
