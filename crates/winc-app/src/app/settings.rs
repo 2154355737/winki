@@ -6,6 +6,8 @@
 mod adopt;
 mod card;
 mod formatters;
+mod import_theme;
+mod lists;
 pub(super) mod shortcuts;
 mod stepper;
 mod switches;
@@ -13,6 +15,7 @@ mod transfer;
 mod user_themes;
 mod values;
 
+pub(crate) use lists::{exclude_text, rulers_text};
 use stepper::step;
 pub(in crate::app) use transfer::{EXPORTED_SETTINGS, SETTINGS_EXTENSIONS};
 
@@ -31,6 +34,14 @@ use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView, theme_tile};
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
 pub struct SettingsState {
+    /// 上次打开导入菜单时找到的 VS Code 配色主题。
+    pub(crate) theme_sources: Vec<crate::theme::vscode::Source>,
+    /// 保存前只在外观页绘制这套配色。
+    pub(crate) theme_preview: Option<Box<crate::theme::vscode::Import>>,
+    /// 预览时允许替换的同名用户主题。
+    replace_theme: Option<PathBuf>,
+    /// 关闭设置或选择另一来源后丢弃前一次读取。
+    theme_read: Option<std::sync::mpsc::Receiver<import_theme::ReadResult>>,
     /// 浮层是否打开。
     ///
     /// 打开时覆盖整个窗口，键盘和鼠标都先交给浮层。
@@ -62,7 +73,7 @@ pub struct SettingsState {
     /// 格式化页的语言在打开设置后、后台第一次算出工具选择时按语言表的顺序排列，此后只会增加，
     /// 不会减少，已列出的语言也不换位置；Vim 的冲突键随 Vim 模式和键位表的变化重新算。
     pub listed: Listed,
-    /// 格式化页每一行（格式化工具、修复工具）上显示的内容。
+    /// 格式化页每一行（格式化工具、修复工具）与语言服务器页每种语言一行上显示的内容。
     pub tool_rows: Vec<(Setting, FormatRow)>,
     /// 格式化页各行所用的工具选择，在后台计算。
     pub tool_plans: formatters::ToolPlans,
@@ -120,7 +131,8 @@ pub struct DialogCache {
     pub card: cpui_render::Capture,
 }
 
-/// 格式化页中一种语言的一行（格式化工具或修复工具）：右侧显示工具，名称下方显示来源和提醒。
+/// 格式化页中一种语言的一行（格式化工具或修复工具），或语言服务器页中一种语言的一行：右侧显示
+/// 工具，名称下方显示来源和提醒。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormatRow {
     /// 按钮上显示的文字：工具名（例如「Ruff」）；自己写的命令为「自定义」；
@@ -142,8 +154,8 @@ pub struct FormatRow {
     pub warning: Option<String>,
     /// 没装但知道安装方法的工具，菜单中有「安装方法…」。
     pub install: Vec<String>,
-    /// 能否从列表中移除（菜单中有「移除」）：只有格式化工具一行，且这种语言是用户自己加的
-    /// （或写过命令），不看用户设置时不会列出。
+    /// 能否从列表中移除（菜单中有「移除」）：只有格式化工具和语言服务器的行，且这种语言是用户
+    /// 自己加的（或写过命令），不看用户设置时不会列出。
     pub removable: bool,
 }
 
@@ -158,7 +170,7 @@ impl Listed {
 }
 
 impl SettingsState {
-    /// 返回设置项 `setting`（`FormatCommand` 或 `FixCommand`）那一行上显示的内容。
+    /// 返回设置项 `setting`（`FormatCommand`、`FixCommand` 或 `LspCommand`）那一行上显示的内容。
     pub fn tool_row(&self, setting: Setting) -> Option<&FormatRow> {
         self.tool_rows
             .iter()
@@ -228,6 +240,7 @@ impl App {
         self.format.formatter.forget_wsl();
         self.settings.tool_plans.restart(self.format_dir());
         self.refresh_format_rows(true);
+        self.reset_lsp_settings();
         self.settings.integration = crate::shell_integration::read();
         self.refresh_changed_settings();
         // 列出字体要读取字体文件，先在后台读好，打开字体菜单时不必等待；「默认 Shell」菜单中的
@@ -259,6 +272,20 @@ impl App {
             self.pointer.drag = Drag::None;
         }
         self.settings.open = false;
+        self.settings.theme_preview = None;
+        self.settings.replace_theme = None;
+        self.settings.theme_sources.clear();
+        self.settings.theme_read = None;
+        self.settings.listed.theme_import = None;
+        if matches!(
+            self.settings.selected,
+            Setting::ThemePreview
+                | Setting::SaveTheme
+                | Setting::ReplaceTheme
+                | Setting::CancelTheme
+        ) {
+            self.settings.selected = Setting::ImportTheme;
+        }
         self.settings.motion = self
             .clock(super::animation::DIALOG_OUT)
             .map(|clock| (false, clock));
@@ -437,6 +464,7 @@ impl App {
                 .share(self.terminal_enabled()),
             git: self.motion.module_fx.git.share(self.git_enabled()),
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
+            lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
             scroll: self.settings.scroll,
             offset: self.settings.offset,
@@ -455,6 +483,7 @@ impl App {
             git: self.git_enabled(),
             terminal: self.terminal_enabled(),
             remote: self.remote_enabled(),
+            lsp: self.lsp_enabled(),
         }
     }
 
@@ -667,7 +696,7 @@ impl App {
     }
 
     /// 滚动设置页，使选中的设置项进入可见范围。
-    fn settings_scroll_into_view(&mut self) {
+    pub(in crate::app) fn settings_scroll_into_view(&mut self) {
         let layout = self.settings_layout();
         let Some(row) = layout.row(self.settings.selected) else {
             return;
@@ -748,6 +777,7 @@ impl App {
             | SettingControl::Choice
             | SettingControl::Search
             | SettingControl::Product
+            | SettingControl::Preview
             | SettingControl::Link
             | SettingControl::Button => {}
         }
@@ -819,6 +849,7 @@ impl App {
             | SettingControl::Choice
             | SettingControl::Button => self.settings_open_menu(setting),
             SettingControl::Product => self.settings_copy_value(setting),
+            SettingControl::Preview => {}
             SettingControl::Link => self.settings_open_link(setting),
             SettingControl::Stepper | SettingControl::Themes | SettingControl::ThemeList => {
                 self.settings_step(true)
@@ -838,10 +869,14 @@ impl App {
 
         let current = match tool_setting(setting) {
             Some((task, id)) => task_commands(&self.config, task).get(id).cloned(),
+            None if let Setting::LspCommand(id) = setting => {
+                self.config.lsp_commands.get(id).cloned()
+            }
             None if setting == Setting::TerminalShell => self.config.terminal_shell.clone(),
             None if setting == Setting::GitPath => self.config.git_path.clone(),
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
+            None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
             None if setting.is_ai_text() => ai_text(&mut self.config, setting).clone(),
             None => self.font_setting(setting).clone(),
         };
@@ -961,6 +996,7 @@ impl App {
 
         match tool_setting(setting) {
             Some((task, id)) => self.settings_commit_command(task, id, value),
+            None if let Setting::LspCommand(id) = setting => self.settings_commit_lsp(id, value),
             None if setting == Setting::TerminalShell => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;
@@ -983,6 +1019,7 @@ impl App {
                 self.set_latex_path(value);
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
+            None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
             None if setting.is_ai_text() => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;
@@ -997,28 +1034,6 @@ impl App {
             }
             None => self.settings_commit_font(setting, value),
         }
-    }
-
-    /// 提交长行参考线的列号并写回配置；清空表示不显示。
-    ///
-    /// 无法识别时留在输入框中并说明原因，配置不变。
-    fn settings_commit_rulers(&mut self, value: Option<String>) {
-        let Some(columns) = parse_rulers(value.as_deref().unwrap_or("")) else {
-            let max = *Config::RULER_RANGE.end();
-            let message = t!("settings-editor-rulers-invalid", max = max);
-            self.settings.error = Some((Setting::EditorRulers, message));
-            self.request_redraw();
-            return;
-        };
-        self.settings.editing = None;
-        self.settings.editing_original = None;
-        self.settings.error = None;
-        self.focus = Focus::Settings;
-        if self.config.editor_rulers != columns {
-            self.config.editor_rulers = columns;
-            self.save_config();
-        }
-        self.request_redraw();
     }
 
     /// 提交格式化（修复）命令并写回配置；`command` 为 `None`（清空）表示自动选择。
@@ -1176,40 +1191,6 @@ impl App {
         self.save_config();
     }
 
-    /// 选中深色（`dark`）或浅色主题列表里的第 `index` 个并记住。
-    ///
-    /// 外观固定为另一种时切过去，选中后立刻生效；跟随系统时只换该外观的主题，当前不是那种外观时
-    /// 在状态栏说明它何时生效。
-    pub(super) fn set_named_theme(&mut self, dark: bool, index: usize) {
-        let Some(entry) = self.themes.list(dark).get(index) else {
-            return;
-        };
-        let id = entry.id.to_string();
-        if dark {
-            self.config.dark_theme = Some(id);
-        } else {
-            self.config.light_theme = Some(id);
-        }
-        let choice = match self.theme_choice {
-            ThemeChoice::Auto => ThemeChoice::Auto,
-            _ if dark => ThemeChoice::Dark,
-            _ => ThemeChoice::Light,
-        };
-        if choice != self.theme_choice {
-            self.config.theme = Some(choice);
-        }
-        self.apply_theme(choice);
-        if self.palette.dark != dark {
-            self.flash(if dark {
-                t!("settings-theme-used-when-dark")
-            } else {
-                t!("settings-theme-used-when-light")
-            });
-        }
-        self.save_config();
-        self.request_redraw();
-    }
-
     /// 切换主题并记住选择。
     pub(super) fn set_theme_choice(&mut self, choice: ThemeChoice) {
         if choice != self.theme_choice {
@@ -1304,6 +1285,14 @@ impl App {
         self.request_redraw();
     }
 
+    /// 设置文件树的排序方式（`tree.sortOrder`），立即重排当前文件树并写入配置文件。
+    pub(in crate::app) fn set_tree_sort_order(&mut self, choice: winc_config::TreeSortOrder) {
+        self.config.tree_sort_order = Some(choice);
+        self.apply_tree_sort_order();
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置新建终端时运行的命令（`terminal.shell`）；`None` 表示系统默认。已打开的终端不受影响。
     pub(in crate::app) fn set_terminal_shell(&mut self, command: Option<String>) {
         self.settings.selected = Setting::TerminalShell;
@@ -1393,6 +1382,29 @@ impl App {
         }
     }
 
+    /// 设置竖向或横向括号对引导线的显示方式。
+    pub(in crate::app) fn set_bracket_guides(
+        &mut self,
+        setting: Setting,
+        choice: winc_config::BracketGuides,
+    ) {
+        match setting {
+            Setting::BracketGuides => self.config.bracket_pair_guides = Some(choice),
+            Setting::BracketGuidesHorizontal => {
+                self.config.bracket_pair_guides_horizontal = Some(choice)
+            }
+            _ => return,
+        }
+        // 大文件不解析括号对：在此文档中打开引导线时说明原因。
+        if self.bracket_pair_guides() != winc_config::BracketGuides::Off
+            && self.editor.active().is_some_and(|doc| doc.is_large())
+        {
+            self.flash(t!("editor-bracket-guides-large"));
+        }
+        self.save_config();
+        self.request_redraw();
+    }
+
     /// 设置光标移动的动画方式，并写回配置。
     pub(in crate::app) fn set_smooth_caret(&mut self, style: winc_config::SmoothCaret) {
         self.config.smooth_caret_movement = Some(style);
@@ -1427,29 +1439,6 @@ fn ai_text(config: &mut Config, setting: Setting) -> &mut Option<String> {
         Setting::AiModel => &mut config.ai_model,
         _ => &mut config.ai_api_key,
     }
-}
-
-/// 返回设置中显示的长行参考线的列号，例如「80, 120」；未设置参考线时返回 `None`。
-pub(crate) fn rulers_text(columns: &[usize]) -> Option<String> {
-    let text: Vec<String> = columns.iter().map(usize::to_string).collect();
-    (!text.is_empty()).then(|| text.join(", "))
-}
-
-/// 解析设置中输入的长行参考线列号，按从小到大排列并去掉重复的列。
-///
-/// 各项以逗号、顿号或空白分隔；任一项不是 [`Config::RULER_RANGE`] 内的整数时返回 `None`。
-fn parse_rulers(text: &str) -> Option<Vec<usize>> {
-    let separator = |c: char| matches!(c, ',' | '，' | '、') || c.is_whitespace();
-    let mut columns = (text.split(separator).filter(|part| !part.is_empty()))
-        .map(|part| {
-            part.parse()
-                .ok()
-                .filter(|c| Config::RULER_RANGE.contains(c))
-        })
-        .collect::<Option<Vec<usize>>>()?;
-    columns.sort_unstable();
-    columns.dedup();
-    Some(columns)
 }
 
 #[cfg(test)]
