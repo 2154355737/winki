@@ -165,7 +165,7 @@ fn keyword_tables_cover_common_words() {
     for word in ["until", "select", "declare", "break"] {
         assert!(has("a.sh", word), "Shell: {word}");
     }
-    for word in ["ifeq", "include", "define", "export"] {
+    for word in ["ifeq", "endif", "include", "define", "export"] {
         assert!(has("Makefile", word), "Makefile: {word}");
     }
     assert!(!has("a.sh", "ifeq"));
