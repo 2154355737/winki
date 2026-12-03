@@ -32,6 +32,7 @@ pub(super) fn draw_files(
     (x, mut y, width): (f32, f32, f32),
     area: Rect,
     (hits, long_files): (&mut Vec<(Rect, LogTarget)>, &mut Vec<usize>),
+    opened: Option<usize>,
 ) -> f32 {
     let flat = app.log_details_flat();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::FilesLayout);
@@ -60,8 +61,11 @@ pub(super) fn draw_files(
             spill: None,
         },
     };
-    // 键盘选中的文件（按 `Tab` 进入文件列表以后）铺选中的底色。
-    let chosen = (app.git.log.file, app.focus == app.log_focus());
+    // 键盘正在操作文件列表时标出键盘选中的行，否则标出刚打开差异的文件。
+    let chosen = match app.git.log.file {
+        Some(file) if app.focus == app.log_focus() => (Some(file), true),
+        cursor => (opened.or(cursor), false),
+    };
     let out = draw_file_list(app, frame, &list, hover, chosen);
     for (rect, hit) in out.hits {
         hits.push((rect, hit.log()));

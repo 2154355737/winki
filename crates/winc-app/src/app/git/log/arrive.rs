@@ -224,6 +224,7 @@ impl App {
                         Ok(compare) => {
                             view.compare_request += 1;
                             view.compare = Some(compare);
+                            view.opened_file = None;
                             view.details_scroll = 0.0;
                             self.git.log.file = None;
                             self.git.log.waiting = None;
