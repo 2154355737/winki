@@ -43,6 +43,21 @@ fn arguments_are_quoted_for_the_shell() {
     assert_eq!(quote("a \"b\"", ShellKind::Cmd), "\"a \"\"b\"\"\"");
 }
 
+/// 横幅中的控制字符换成空格：运行配置来自项目文件，不能借此向终端写入控制序列。
+#[test]
+fn the_banner_replaces_control_characters() {
+    let config = RunConfig {
+        command: "run\x1b[2J\nmore".into(),
+        args: Vec::new(),
+        cwd: Some("out\x07".into()),
+        ..config()
+    };
+    assert_eq!(
+        String::from_utf8(banner(&config, ShellKind::Posix)).unwrap(),
+        "\x1b]133;A\x07\x1b]133;B\x07\x1b[2m▶ run [2J more  (out )\x1b[0m\r\n\x1b]133;C\x07"
+    );
+}
+
 /// Unix 上由默认 shell 以交互方式执行命令行，相对目录基于打开的目录，环境变量覆盖继承的同名变量。
 #[test]
 fn posix_runs_the_line_in_the_default_shell() {

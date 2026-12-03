@@ -36,6 +36,11 @@ pub struct Changes {
     ///
     /// 这些路径不在 `paths` 里。
     pub git: bool,
+    /// 某个 `.git` 本身是否变了（新建、删除仓库）；为 `true` 时 `git` 同样为 `true`。
+    ///
+    /// 只有这类变化和 `rescan` 会使打开的目录中的仓库增加或减少，其余的 `git` 变化只涉及已有
+    /// 仓库的状态。
+    pub repository: bool,
 }
 
 impl Changes {
@@ -50,6 +55,7 @@ struct Pending {
     paths: HashSet<PathBuf>,
     rescan: bool,
     git: bool,
+    repository: bool,
     /// 是否超出了系统允许的监视数量且尚未告知用户。
     limit: bool,
     /// 在打开的目录之外另外监视的公共 Git 目录。
@@ -65,6 +71,7 @@ impl Pending {
         for path in paths {
             if git_state(&path) {
                 self.git = true;
+                self.repository |= path.file_name() == Some(std::ffi::OsStr::new(".git"));
             } else if (self.git_dir.as_ref()).is_some_and(|dir| path.starts_with(dir)) {
                 // 公共 Git 目录里的其他文件不是打开的目录里的东西。
             } else if !self.rescan && !hidden(base, &path) {
@@ -302,8 +309,14 @@ impl Watcher {
         paths.sort();
         let rescan = std::mem::take(&mut pending.rescan);
         let git = std::mem::take(&mut pending.git);
+        let repository = std::mem::take(&mut pending.repository);
         pending.woken = false;
-        Changes { paths, rescan, git }
+        Changes {
+            paths,
+            rescan,
+            git,
+            repository,
+        }
     }
 }
 

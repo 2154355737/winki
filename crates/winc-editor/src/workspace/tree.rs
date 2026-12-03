@@ -807,7 +807,7 @@ impl Workspace {
 ///
 /// 当前线程不能等待读取时（界面线程上的远端目录），或工作区的目录都交给后台读时
 /// （[`Workspace::open_later`]）不写入缓存，把目录记入 `missing`，这次按空目录处理，读好后由
-/// [`Workspace::apply_scan`] 换入。
+/// [`Workspace::apply_scan`] 换入。按修改时间排序时先按名称排列，修改时间同样由后台补齐。
 fn cached_children(
     cache: &mut HashMap<PathBuf, Rc<[DirEntry]>>,
     missing: &mut Missing,
@@ -821,8 +821,17 @@ fn cached_children(
         missing.want(dir.to_path_buf());
         return Rc::from([]);
     }
-    let children: Rc<[DirEntry]> = match list_dir_sorted(dir, order) {
-        Ok(children) => children.into(),
+    // 按修改时间排序时这里只按名称列出，不逐项查询元数据；后台带修改时间重读后由
+    // [`Workspace::apply_scan`] 换入。
+    let modified = order == TreeSortOrder::Modified;
+    let listed = list_dir_sorted(dir, if modified { TreeSortOrder::Name } else { order });
+    let children: Rc<[DirEntry]> = match listed {
+        Ok(children) => {
+            if modified && !children.is_empty() {
+                missing.want(dir.to_path_buf());
+            }
+            children.into()
+        }
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
             missing.want(dir.to_path_buf());
             return Rc::from([]);

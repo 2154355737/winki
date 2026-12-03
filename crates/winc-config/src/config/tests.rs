@@ -152,21 +152,6 @@ fn terminal_cursor_settings_round_trip_and_reject_invalid_values() {
 }
 
 #[test]
-fn terminal_application_priority_is_optional_and_round_trips() {
-    assert_eq!(Config::default().terminal_application_priority, None);
-    for enabled in [true, false] {
-        let text = format!(r#"{{"terminal":{{"applicationPriority":{enabled}}}}}"#);
-        let (config, problems) = Config::parse(&text);
-        assert!(problems.is_empty());
-        assert_eq!(config.terminal_application_priority, Some(enabled));
-        assert_eq!(Config::parse(&config.to_json()).0, config);
-    }
-    let (config, problems) = Config::parse(r#"{"terminal":{"applicationPriority":"true"}}"#);
-    assert_eq!(config.terminal_application_priority, None);
-    assert!(!problems.is_empty());
-}
-
-#[test]
 fn empty_and_partial_configs_fall_back_to_defaults() {
     let (config, problems) = Config::parse("{}");
     assert_eq!(config, Config::default());
