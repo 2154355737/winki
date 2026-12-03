@@ -75,6 +75,75 @@ fn clicking_the_handle_alone_does_not_edit_or_select() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 单击把手：按下到绘制之间没有拖动，不建立拖动会话，也不出现浮动卡片。
+#[test]
+fn clicking_the_handle_does_not_show_the_drag_card() {
+    let (mut app, dir) = drag_doc("md-block-press-click", "甲\n\n乙\n\n丙\n");
+    let revision = app.editor.active().unwrap().revision;
+    hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert!(app.preview.markdown.drag.drop_card.is_none());
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    assert_eq!(app.editor.active().unwrap().revision, revision);
+    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按住后只移动 1 像素仍不算拖动：没有拖动会话，松开也不改动原文。
+#[test]
+fn a_tiny_pointer_wobble_does_not_start_a_drag() {
+    let (mut app, dir) = drag_doc("md-block-press-wobble", "甲\n\n乙\n\n丙\n");
+    let revision = app.editor.active().unwrap().revision;
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(hx + 1.0, hy - 1.0);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    assert!(app.preview.markdown.drag.session.is_none());
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert_eq!(app.editor.active().unwrap().revision, revision);
+    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按下后纵向移动超过阈值即开始拖动：会话出现、按住状态清除；松开时没有越过块边界，
+/// 原文不变。
+#[test]
+fn moving_past_the_drag_threshold_starts_the_block_drag() {
+    let (mut app, dir) = drag_doc("md-block-press-move", "甲\n\n乙\n\n丙\n");
+    let revision = app.editor.active().unwrap().revision;
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.session.is_none());
+    app.on_mouse_move(hx, hy + 5.0);
+    let session = app
+        .preview
+        .markdown
+        .drag
+        .session
+        .as_ref()
+        .expect("越过阈值后应开始拖动");
+    assert_eq!(session.element, Element::Block(0));
+    assert!(app.preview.markdown.drag.press.is_none());
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert!(app.preview.markdown.drag.drop_card.is_none());
+    assert_eq!(app.editor.active().unwrap().revision, revision);
+    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn dragging_the_last_block_up_adds_the_separator() {
     let (mut app, dir) = drag_doc("md-block-drag-up", "甲\n\n乙\n\n丙\n");
