@@ -220,8 +220,7 @@ impl Hover {
                     git::log::LogTarget::CopyOid
                         | git::log::LogTarget::Refresh
                         | git::log::LogTarget::DetailsToggle
-                        | git::log::LogTarget::FilesExpandAll
-                        | git::log::LogTarget::FilesCollapseAll
+                        | git::log::LogTarget::FilesFoldAll
                         | git::log::LogTarget::Avatar(_)
                         | git::log::LogTarget::Row(_)
                         | git::log::LogTarget::File(_)
@@ -281,8 +280,7 @@ impl Hover {
                         | DiffTarget::Collapse
                         | DiffTarget::FilesToggle
                         | DiffTarget::FilesLayout
-                        | DiffTarget::FilesExpandAll
-                        | DiffTarget::FilesCollapseAll
+                        | DiffTarget::FilesFoldAll
                         | DiffTarget::File(_)
                         | DiffTarget::Revert(_)
                         | DiffTarget::Include(_)

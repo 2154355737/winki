@@ -118,29 +118,14 @@ impl FileFolds {
         }
     }
 
-    /// 展开文件组 `id` 里的所有目录。
-    pub(super) fn expand_all(&mut self, id: &str) {
-        if self.id != id {
-            self.id = id.to_owned();
-            self.dirs.clear();
+    /// 把文件组 `id` 里收起的目录换成 `dirs`（全部收起、全部展开）；`dirs` 为空时全部展开。
+    pub(super) fn set_all(&mut self, id: &str, dirs: HashSet<String>) {
+        if self.id == id && self.dirs == dirs {
+            return;
         }
-        if !self.dirs.is_empty() {
-            self.dirs.clear();
-            self.version += 1;
-        }
-    }
-
-    /// 收起文件组 `id` 里的 `dirs`（全部展开时得到的各目录）。
-    pub(super) fn collapse_all(&mut self, id: &str, dirs: impl IntoIterator<Item = String>) {
-        if self.id != id {
-            self.id = id.to_owned();
-            self.dirs.clear();
-        }
-        let dirs: HashSet<String> = dirs.into_iter().collect();
-        if dirs != self.dirs {
-            self.dirs = dirs;
-            self.version += 1;
-        }
+        self.id = id.to_owned();
+        self.dirs = dirs;
+        self.version += 1;
     }
 }
 
@@ -151,6 +136,32 @@ fn relative<'a>(root: Option<&Path>, file: &'a CommitFile) -> &'a Path {
         Some(rel) => rel,
         None => path.file_name().map_or(path.as_path(), Path::new),
     }
+}
+
+/// 各行里的目录中有没有展开着的；没有目录行（平铺、或文件都在根目录下）时为 `None`。标题行的
+/// 「全部折叠」「全部展开」按它切换。
+pub(crate) fn dirs_open(rows: &[LogFileRow]) -> Option<bool> {
+    let mut dirs = rows.iter().filter_map(|row| match row {
+        LogFileRow::Dir { open, .. } => Some(*open),
+        LogFileRow::File { .. } => None,
+    });
+    let first = dirs.next()?;
+    Some(first || dirs.any(|open| open))
+}
+
+/// 文件 `files` 排成树并全部展开时的各个目录（相对仓库根目录），全部收起时都记为收起。
+pub(super) fn tree_dirs(
+    root: Option<&Path>,
+    files: &[CommitFile],
+    shape: RowsShape,
+) -> HashSet<String> {
+    let rows = log_file_rows(root, files, shape, &HashSet::new());
+    rows.into_iter()
+        .filter_map(|row| match row {
+            LogFileRow::Dir { dir, .. } => Some(dir),
+            LogFileRow::File { .. } => None,
+        })
+        .collect()
 }
 
 /// 改动的文件 `files` 怎么排：平铺时按原来的顺序一个文件一行；否则同文件视图排成树，先是目录、
@@ -581,38 +592,23 @@ impl App {
         self.request_redraw();
     }
 
-    /// 展开详情里当前提交（或比较）的全部目录。
-    pub(in crate::app) fn expand_log_details_dirs(&mut self) {
-        let (id, _) = self.log_details_shape();
-        self.git.log.details_folds.expand_all(&id);
+    /// 收起详情里当前文件组的全部目录；已经全部收起时全部展开。不播放收起、展开的动画。
+    pub(in crate::app) fn fold_all_log_details(&mut self) {
+        let Some(open) = dirs_open(&self.log_file_layout()) else {
+            return;
+        };
+        let (id, shape) = self.log_details_shape();
+        let dirs = match open {
+            true => tree_dirs(
+                self.active_log_root(),
+                self.log_shown_files().unwrap_or_default(),
+                shape,
+            ),
+            false => HashSet::new(),
+        };
+        self.git.log.details_folds.set_all(&id, dirs);
         self.git.log.details_fold = None;
         self.request_redraw();
-    }
-
-    /// 收起详情里当前提交（或比较）的全部目录，只留下顶层目录。
-    pub(in crate::app) fn collapse_log_details_dirs(&mut self) {
-        let dirs = self.log_details_all_dirs();
-        let (id, _) = self.log_details_shape();
-        self.git.log.details_folds.collapse_all(&id, dirs);
-        self.git.log.details_fold = None;
-        self.request_redraw();
-    }
-
-    /// 详情里当前文件组完全展开时的各目录（相对仓库根目录）。
-    ///
-    /// 只有收起全部时才调用：临时展开排一遍，不复用只缓存一行的 `rows_cache`，免得把缓存换成
-    /// 展开后的各行。
-    fn log_details_all_dirs(&self) -> Vec<String> {
-        let files = self.log_shown_files().unwrap_or_default();
-        let (_, shape) = self.log_details_shape();
-        let root = self.active_log_root();
-        log_file_rows(root, files, shape, &HashSet::new())
-            .into_iter()
-            .filter_map(|row| match row {
-                LogFileRow::Dir { dir, .. } => Some(dir),
-                LogFileRow::File { .. } => None,
-            })
-            .collect()
     }
 
     /// 文件列表第 `parent` 行的目录从 `before` 变成 `after` 时的动画；没有行要露出、收回或者

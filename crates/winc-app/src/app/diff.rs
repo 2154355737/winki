@@ -213,10 +213,8 @@ pub enum DiffTarget {
     Split,
     /// 文件栏标题行上平铺与树的切换。
     FilesLayout,
-    /// 文件栏标题行上的「全部展开」。
-    FilesExpandAll,
-    /// 文件栏标题行上的「全部收起」。
-    FilesCollapseAll,
+    /// 文件栏标题行上的「全部折叠」「全部展开」：有展开着的目录时全部折叠，否则全部展开。
+    FilesFoldAll,
     /// 文件栏里树的一个目录（[`App::log_files_rows`] 的下标）：点击收起或展开。
     FilesDir(usize),
     /// 文件栏里的第几个文件（提交的文件列表中的下标）。
@@ -387,8 +385,7 @@ impl App {
             DiffTarget::Blame(side, line) => self.click_diff_blame(side, line),
             DiffTarget::FilesToggle => self.toggle_log_files_panel(),
             DiffTarget::FilesLayout => self.toggle_diff_files_layout(),
-            DiffTarget::FilesExpandAll => self.expand_log_files_dirs(),
-            DiffTarget::FilesCollapseAll => self.collapse_log_files_dirs(),
+            DiffTarget::FilesFoldAll => self.fold_all_log_files(),
             DiffTarget::FilesDir(row) => {
                 let rows = self.log_files_rows();
                 if let Some(crate::app::git::log::LogFileRow::Dir { dir, .. }) = rows.get(row) {

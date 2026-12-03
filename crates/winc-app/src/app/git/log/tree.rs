@@ -4,7 +4,7 @@
 //! 文件的排法和详情一栏相同（[`log_file_rows`]），收起的目录各记各的。侧栏的提交视图始终是
 //! 工作区的改动。
 
-use super::details::{RowsKey, RowsShape, log_file_rows};
+use super::details::{RowsKey, RowsShape, dirs_open, log_file_rows, tree_dirs};
 use super::*;
 use crate::app::diff::DIFF_FILES_MIN;
 
@@ -127,43 +127,23 @@ impl App {
         self.request_redraw();
     }
 
-    /// 展开文件栏里当前提交（或比较）的全部目录。
-    pub(in crate::app) fn expand_log_files_dirs(&mut self) {
-        let Some(id) = self.git.log.tree.as_ref().map(|tree| tree.source.id()) else {
+    /// 收起文件栏里当前文件组的全部目录；已经全部收起时全部展开。不播放收起、展开的动画。
+    pub(in crate::app) fn fold_all_log_files(&mut self) {
+        let Some(open) = dirs_open(&self.log_files_rows()) else {
             return;
         };
-        self.git.log.files.folds.expand_all(&id);
-        self.git.log.panel_fold = None;
-        self.request_redraw();
-    }
-
-    /// 收起文件栏里当前提交（或比较）的全部目录，只留下顶层目录。
-    pub(in crate::app) fn collapse_log_files_dirs(&mut self) {
-        let dirs = self.log_files_all_dirs();
-        let Some(id) = self.git.log.tree.as_ref().map(|tree| tree.source.id()) else {
-            return;
-        };
-        self.git.log.files.folds.collapse_all(&id, dirs);
-        self.git.log.panel_fold = None;
-        self.request_redraw();
-    }
-
-    /// 文件栏里当前文件组完全展开时的各目录（相对仓库根目录）。
-    ///
-    /// 同详情一栏：临时展开排一遍，不复用 `rows_cache`。
-    fn log_files_all_dirs(&self) -> Vec<String> {
         let Some(tree) = &self.git.log.tree else {
-            return Vec::new();
+            return;
         };
         let source = &tree.source;
-        let shape = self.diff_files_shape();
-        log_file_rows(Some(&source.root), &source.files, shape, &HashSet::new())
-            .into_iter()
-            .filter_map(|row| match row {
-                LogFileRow::Dir { dir, .. } => Some(dir),
-                LogFileRow::File { .. } => None,
-            })
-            .collect()
+        let id = source.id();
+        let dirs = match open {
+            true => tree_dirs(Some(&source.root), &source.files, self.diff_files_shape()),
+            false => HashSet::new(),
+        };
+        self.git.log.files.folds.set_all(&id, dirs);
+        self.git.log.panel_fold = None;
+        self.request_redraw();
     }
 
     /// 文件栏里第 `i` 个文件的悬停提示：截短或改过名时写完整路径，否则为 `None`。

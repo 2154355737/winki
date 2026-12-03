@@ -10,7 +10,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::app::animation::stage;
-use crate::app::git::log::{LogFileRow, PanelFold, RowName};
+use crate::app::git::log::{LogFileRow, PanelFold, RowName, dirs_open};
 use crate::app::{LabelCause, LabelView, TreeLabels};
 use crate::theme::TREE_INDENT;
 use crate::view::git::commit::{dir_parts, draw_name, file_parts, parts_width, shown_width};
@@ -38,25 +38,14 @@ pub(super) fn draw_files(
     let rows = fold.map_or_else(|| app.log_file_rows_of(files), |f| Rc::clone(&f.rows));
     let hovered = match app.pointer.hover {
         Hover::Log(LogTarget::FilesLayout) => Some(TitlePart::Layout),
-        Hover::Log(LogTarget::FilesExpandAll) => Some(TitlePart::Expand),
-        Hover::Log(LogTarget::FilesCollapseAll) => Some(TitlePart::Collapse),
+        Hover::Log(LogTarget::FilesFoldAll) => Some(TitlePart::FoldAll),
         _ => None,
     };
-    let title = draw_files_title(
-        app,
-        frame,
-        files,
-        (x, y, width, flat),
-        fold_state(&rows),
-        hovered,
-        area,
-    );
+    let open = dirs_open(&rows);
+    let title = draw_files_title(app, frame, files, (x, y, width, flat), open, hovered, area);
     hits.push((title.layout.intersect(area), LogTarget::FilesLayout));
-    if let Some(rect) = title.expand {
-        hits.push((rect.intersect(area), LogTarget::FilesExpandAll));
-    }
-    if let Some(rect) = title.collapse {
-        hits.push((rect.intersect(area), LogTarget::FilesCollapseAll));
+    if let Some(rect) = title.fold {
+        hits.push((rect.intersect(area), LogTarget::FilesFoldAll));
     }
     y += 26.0;
 
@@ -234,58 +223,33 @@ pub(in crate::view) fn fold_slot<R>(
     )
 }
 
-/// 文件列表标题行右端的按钮位置。全量展开、收起的按钮只在树形且当前文件组里有目录时才有。
+/// 文件列表标题行右端的按钮位置。
 #[derive(Debug, Clone, Copy)]
 pub(in crate::view) struct FilesTitle {
     /// 平铺与树的切换。
     pub layout: Rect,
-    /// 全部展开。
-    pub expand: Option<Rect>,
-    /// 全部收起。
-    pub collapse: Option<Rect>,
+    /// 「全部折叠」「全部展开」：只在排成树、且有目录时才有。
+    pub fold: Option<Rect>,
 }
 
 /// 标题行上鼠标停着的按钮。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::view) enum TitlePart {
     Layout,
-    Expand,
-    Collapse,
-}
-
-/// 当前各行里目录的状态，决定标题行上两个全量按钮画不画、能不能点。
-#[derive(Debug, Clone, Copy, Default)]
-pub(in crate::view) struct FoldState {
-    /// 当前文件组里有目录行。
-    pub dirs: bool,
-    /// 有展开着的目录，「全部收起」可点。
-    pub open: bool,
-    /// 有收起的目录，「全部展开」可点。
-    pub folded: bool,
-}
-
-/// 按当前各行（见 [`draw_file_list`]）算出目录状态。
-pub(in crate::view) fn fold_state(rows: &[LogFileRow]) -> FoldState {
-    let mut state = FoldState::default();
-    for row in rows {
-        if let LogFileRow::Dir { open, .. } = row {
-            state.dirs = true;
-            state.open |= *open;
-            state.folded |= !*open;
-        }
-    }
-    state
+    FoldAll,
 }
 
 /// 文件列表的标题行：「N 个文件 +A −D」，右端是平铺与树的切换按钮（图标是切换以后的样子；
-/// `flat` 是现在是否平铺），树形时还有「全部展开」「全部收起」两个按钮。详情一栏和差异的文件栏
-/// 共用，返回三个按钮的位置。
+/// `flat` 是现在是否平铺），返回按钮的位置。详情一栏和差异的文件栏共用。
+///
+/// `open` 是各行里的目录中有没有展开着的（见 [`dirs_open`]）；有目录时切换按钮左边还有「全部
+/// 折叠」「全部展开」，同搜索结果的标题行：有展开着的目录时全部折叠，否则全部展开。
 pub(in crate::view) fn draw_files_title(
     app: &App,
     frame: &mut Frame<'_>,
     files: &[CommitFile],
     (x, y, width, flat): (f32, f32, f32, bool),
-    state: FoldState,
+    open: Option<bool>,
     hovered: Option<TitlePart>,
     area: Rect,
 ) -> FilesTitle {
@@ -294,17 +258,17 @@ pub(in crate::view) fn draw_files_title(
         .iter()
         .filter_map(|f| f.lines)
         .fold((0, 0), |(a, d), (x, y)| (a + x, d + y));
-    // 三个按钮从右往左排：平铺与树、全部收起、全部展开，各宽 24、间隔 2 逻辑像素。
-    let right = x + width + ROW_PAD - BLOCKS_INSET - 6.5;
-    let slot = |i: usize| Rect::new(right - 12.0 - i as f32 * 26.0, y - 1.0, 24.0, 24.0);
-    let layout = slot(0);
-    let collapse = slot(1);
-    let expand = slot(2);
-    let fold = (!flat && state.dirs).then_some((expand, collapse));
-    // 标题行高 22 逻辑像素（取自调参），下面留 4 逻辑像素再开始画文件。统计文字只画到最左边的
-    // 按钮左边，窄栏里截断而不是压在按钮上。
+    // 按钮各宽 24、间隔 2 逻辑像素，从右往左排；切换按钮图标（宽 13）的右端与文件行增删方块的
+    // 右端对齐。
+    let cx = x + width + ROW_PAD - BLOCKS_INSET - 6.5;
+    let layout = Rect::new(cx - 12.0, y - 1.0, 24.0, 24.0);
+    let fold = open
+        .filter(|_| !flat)
+        .map(|_| Rect::new(layout.x - 26.0, layout.y, 24.0, 24.0));
+    // 标题行高 22 逻辑像素（取自调参），下面留 4 逻辑像素再开始画文件。统计文字只画到按钮
+    // 左边，窄栏里截断而不压在按钮上。
     let row = Rect::new(x, y, width, 22.0);
-    let first = fold.map_or(layout, |(expand, _)| expand);
+    let first = fold.unwrap_or(layout);
     let room = Rect::new(x, row.y, (first.x - 4.0 - x).max(0.0), row.h).intersect(area);
     let count = t!("git-log-files-changed", count = files.len());
     let end = ui_text_small(frame, app, x, row, &count, p.text_muted, room);
@@ -312,66 +276,42 @@ pub(in crate::view) fn draw_files_title(
     let end = ui_text_small(frame, app, end + 10.0, row, &added, p.git_added, room);
     let removed = format!("−{removed}");
     ui_text_small(frame, app, end + 6.0, row, &removed, p.git_deleted, room);
-    // 图标（宽 13）的右端与文件行增删方块的右端对齐。
-    let hovered = |part| hovered == Some(part);
-    draw_button(frame, p, layout, area, hovered(TitlePart::Layout), false);
-    let ink = if hovered(TitlePart::Layout) {
-        p.text
-    } else {
-        p.text_muted
+
+    let ink = |part| match hovered == Some(part) {
+        true => p.text,
+        false => p.text_muted,
     };
-    let at = (layout.x + 12.0, layout.y + 12.0);
-    match flat {
-        true => icons::tree_view(frame, at, ink, area),
-        false => icons::list_view(frame, at, ink, area),
-    }
-    if let Some((expand, collapse)) = fold {
-        // 全部收起：还有展开着的目录时可点。
-        draw_button(
-            frame,
-            p,
-            collapse,
-            area,
-            state.open && hovered(TitlePart::Collapse),
-            false,
-        );
-        let ink = match (state.open, hovered(TitlePart::Collapse)) {
-            (false, _) => p.text_dim,
-            (true, true) => p.text,
-            (true, false) => p.text_muted,
-        };
-        icons::collapse_all(
-            frame,
-            (collapse.x + 12.0, collapse.y + 12.0),
-            ink,
-            collapse.intersect(area),
-        );
-        // 全部展开：还有收起的目录时可点。
-        draw_button(
-            frame,
-            p,
-            expand,
-            area,
-            state.folded && hovered(TitlePart::Expand),
-            false,
-        );
-        let ink = match (state.folded, hovered(TitlePart::Expand)) {
-            (false, _) => p.text_dim,
-            (true, true) => p.text,
-            (true, false) => p.text_muted,
-        };
-        icons::expand_all(
-            frame,
-            (expand.x + 12.0, expand.y + 12.0),
-            ink,
-            expand.intersect(area),
-        );
-    }
-    FilesTitle {
+    draw_button(
+        frame,
+        p,
         layout,
-        expand: fold.map(|(expand, _)| expand),
-        collapse: fold.map(|(_, collapse)| collapse),
+        area,
+        hovered == Some(TitlePart::Layout),
+        false,
+    );
+    let at = (cx, layout.y + layout.h / 2.0);
+    match flat {
+        true => icons::tree_view(frame, at, ink(TitlePart::Layout), area),
+        false => icons::list_view(frame, at, ink(TitlePart::Layout), area),
     }
+    if let Some(button) = fold {
+        draw_button(
+            frame,
+            p,
+            button,
+            area,
+            hovered == Some(TitlePart::FoldAll),
+            false,
+        );
+        let at = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        let ink = ink(TitlePart::FoldAll);
+        // 图标是点击以后的样子，同搜索结果的标题行。
+        match open {
+            Some(true) => icons::collapse_all(frame, at, ink, area),
+            _ => icons::expand_all(frame, at, ink, area),
+        }
+    }
+    FilesTitle { layout, fold }
 }
 
 /// 树里第 `depth` 层箭头的中心：箭头的左端与标题的文字对齐，每深一层缩进 `TREE_INDENT`；缩进

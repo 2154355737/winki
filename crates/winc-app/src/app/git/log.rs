@@ -27,7 +27,7 @@ pub(crate) use tree::FILES_TITLE;
 
 pub(crate) use branches::{BRANCH_ROW, BranchRow, PanelFold};
 pub(crate) use columns::{AUTHOR_PAD, LogColumn, author_fit, log_author_width};
-pub(crate) use details::{FileFolds, LogFileRow, RowName, path_tree_rows};
+pub(crate) use details::{FileFolds, LogFileRow, RowName, dirs_open, path_tree_rows};
 pub(crate) use filter::{LogPill, since_label};
 pub(crate) use time::*;
 pub(crate) use tree::LogDiffTree;
@@ -291,10 +291,9 @@ pub enum LogTarget {
     Path,
     /// 详情里改动的文件一行右端的按钮：平铺与树之间切换。
     FilesLayout,
-    /// 详情里文件树右端的「全部展开」。
-    FilesExpandAll,
-    /// 详情里文件树右端的「全部收起」。
-    FilesCollapseAll,
+    /// 详情里改动的文件一行右端的「全部折叠」「全部展开」：有展开着的目录时全部折叠，否则
+    /// 全部展开。
+    FilesFoldAll,
     /// 详情里文件树的一个目录（[`App::log_file_layout`] 的下标）：点击收起或展开。
     FilesDir(usize),
     /// 标题栏最左边的按钮：显示、隐藏分支面板。
@@ -1223,8 +1222,7 @@ impl App {
                 self.open_context_menu(MenuTarget::LogAuthor, (rect.x, rect.bottom() + 4.0));
             }
             LogTarget::FilesLayout => self.toggle_log_details_layout(),
-            LogTarget::FilesExpandAll => self.expand_log_details_dirs(),
-            LogTarget::FilesCollapseAll => self.collapse_log_details_dirs(),
+            LogTarget::FilesFoldAll => self.fold_all_log_details(),
             LogTarget::FilesDir(row) => {
                 let rows = self.log_file_layout();
                 if let Some(LogFileRow::Dir { dir, .. }) = rows.get(row) {

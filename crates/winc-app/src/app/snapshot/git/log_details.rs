@@ -400,127 +400,66 @@ fn unloaded_parent_and_graph_line_auto_load_history_with_bound() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 日志详情和差异文件栏的目录树可以一键全部展开、全部收起；平铺时不出现这两个按钮，两处各记
-/// 各的收起状态。
+/// 日志详情和差异文件栏的目录树：标题行上的按钮有展开着的目录时全部折叠，全部折叠后全部展开；
+/// 平铺时没有这个按钮。两处各记各的折叠状态。
 #[test]
-fn the_log_file_trees_expand_and_collapse_all_dirs() {
-    use crate::app::git::log::{LogFileRow, LogTarget};
+fn the_log_file_trees_fold_and_unfold_all_dirs() {
+    use crate::app::git::log::{LogTarget, dirs_open};
 
     let Some((mut app, root)) = history_app("git-log-fold-all", 6, false) else {
         return;
     };
-    // 一个改动跨三个目录的提交：树里有多级目录。
-    for (path, text) in [
-        ("src/app/view.rs", "fn view() {}\n"),
-        ("src/core/model.rs", "struct Model;\n"),
-        ("docs/guide.md", "# 指南\n"),
-    ] {
+    for path in ["src/app/view.rs", "src/core/model.rs", "docs/guide.md"] {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, text).unwrap();
+        std::fs::write(&path, "text\n").unwrap();
     }
     git_in(&root, &["add", "."]);
-    git_in(
-        &root,
-        &[
-            "-c",
-            "user.name=张伟",
-            "-c",
-            "user.email=zhang@example.com",
-            "commit",
-            "-q",
-            "-m",
-            "多目录改动",
-        ],
-    );
+    git_in(&root, &["commit", "-q", "-m", "spread over folders"]);
     app.git_refresh();
     app.run_action(Action::GitShowLog);
     paint(&mut app);
     app.select_log_row(0);
     paint(&mut app);
+    let shown = app.log_file_order().len();
+    let button = |app: &App| {
+        app.hits
+            .log
+            .iter()
+            .any(|(_, t)| *t == LogTarget::FilesFoldAll)
+    };
 
-    // 默认平铺：详情里没有这两个按钮。
-    let hit = |app: &App, target: LogTarget| app.hits.log.iter().any(|(_, t)| *t == target);
-    assert!(!hit(&app, LogTarget::FilesExpandAll));
-    assert!(!hit(&app, LogTarget::FilesCollapseAll));
-    // 切到树形：默认全部展开，两个按钮都在。
+    assert!(!button(&app));
     app.press_log(LogTarget::FilesLayout);
     paint(&mut app);
-    assert!(hit(&app, LogTarget::FilesExpandAll));
-    assert!(hit(&app, LogTarget::FilesCollapseAll));
-    let file_count = {
-        let view = app.editor.active().unwrap().log.as_deref().unwrap();
-        view.details.as_ref().unwrap().files.as_ref().unwrap().len()
-    };
-    assert_eq!(app.log_file_order().len(), file_count);
-    let rows = app.log_file_layout();
-    assert!(rows.iter().any(|row| matches!(row, LogFileRow::Dir { .. })));
-    assert!(
-        rows.iter()
-            .all(|row| !matches!(row, LogFileRow::Dir { open: false, .. }))
-    );
-    shoot_if_asked(&mut app, "git-log-files-fold-all");
-
-    // 本来就全展开：再点「全部展开」不重排（各行还是缓存里的那一份）。
-    let before = app.log_file_layout();
-    app.press_log(LogTarget::FilesExpandAll);
-    assert!(std::rc::Rc::ptr_eq(&before, &app.log_file_layout()));
-
-    // 全部收起：只剩目录行，文件都在目录里。
-    app.press_log(LogTarget::FilesCollapseAll);
+    assert!(button(&app));
+    assert_eq!(dirs_open(&app.log_file_layout()), Some(true));
+    app.press_log(LogTarget::FilesFoldAll);
     paint(&mut app);
-    let rows = app.log_file_layout();
-    assert!(rows.iter().any(|row| matches!(row, LogFileRow::Dir { .. })));
-    assert!(
-        rows.iter()
-            .all(|row| !matches!(row, LogFileRow::Dir { open: true, .. }))
-    );
-    assert_eq!(app.log_file_order().len(), 0);
-
-    // 全部展开：文件重新露出来。
-    app.press_log(LogTarget::FilesExpandAll);
+    assert_eq!(dirs_open(&app.log_file_layout()), Some(false));
+    assert!(app.log_file_order().is_empty());
+    app.press_log(LogTarget::FilesFoldAll);
     paint(&mut app);
-    assert_eq!(app.log_file_order().len(), file_count);
-    assert!(
-        app.log_file_layout()
-            .iter()
-            .all(|row| !matches!(row, LogFileRow::Dir { open: false, .. }))
-    );
+    assert_eq!(app.log_file_order().len(), shown);
 
-    // 打开一个文件进差异标签：文件栏同样可全量收起、展开，且与详情栏各记各的。
+    // 差异的文件栏：同样切换，详情一栏的状态不受影响。
+    app.press_log(LogTarget::FilesFoldAll);
     app.press_log(LogTarget::File(0));
     paint(&mut app);
-    paint(&mut app);
-    let diff_hit = |app: &App, target: DiffTarget| app.hits.diff.iter().any(|(_, t)| *t == target);
-    // 文件栏默认平铺：没有这两个按钮。
-    assert!(!diff_hit(&app, DiffTarget::FilesCollapseAll));
     app.press_diff(DiffTarget::FilesLayout);
     paint(&mut app);
-    assert!(diff_hit(&app, DiffTarget::FilesExpandAll));
-    shoot_if_asked(&mut app, "git-diff-files-fold-all");
-    app.press_diff(DiffTarget::FilesCollapseAll);
-    paint(&mut app);
     assert!(
-        app.log_files_rows()
+        app.hits
+            .diff
             .iter()
-            .all(|row| !matches!(row, LogFileRow::Dir { open: true, .. }))
+            .any(|(_, t)| *t == DiffTarget::FilesFoldAll)
     );
-    app.press_diff(DiffTarget::FilesExpandAll);
-    paint(&mut app);
-    assert!(
-        app.log_files_rows()
-            .iter()
-            .all(|row| !matches!(row, LogFileRow::Dir { open: false, .. }))
-    );
-    // 回到日志标签：详情栏的树没有跟着收起来。
+    app.press_diff(DiffTarget::FilesFoldAll);
+    assert_eq!(dirs_open(&app.log_files_rows()), Some(false));
+    app.press_diff(DiffTarget::FilesFoldAll);
+    assert_eq!(dirs_open(&app.log_files_rows()), Some(true));
     app.run_action(Action::GitShowLog);
     paint(&mut app);
-    assert_eq!(app.log_file_order().len(), file_count);
-
-    // 两个视图里这两个按钮都有悬停提示。
-    assert!(Hover::Log(LogTarget::FilesExpandAll).has_tooltip());
-    assert!(Hover::Log(LogTarget::FilesCollapseAll).has_tooltip());
-    assert!(Hover::Diff(DiffTarget::FilesExpandAll).has_tooltip());
-    assert!(Hover::Diff(DiffTarget::FilesCollapseAll).has_tooltip());
+    assert_eq!(dirs_open(&app.log_file_layout()), Some(false));
     let _ = std::fs::remove_dir_all(&root);
 }

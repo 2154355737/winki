@@ -1,9 +1,9 @@
 //! 从日志打开的差异左侧的文件栏：标题行和文件列表的画法与日志详情一栏相同。
 
 use super::*;
-use crate::app::git::log::{FILES_TITLE, LogFileRow};
+use crate::app::git::log::{FILES_TITLE, LogFileRow, dirs_open};
 use crate::view::git::log::files::{
-    FileHit, FileList, Lane, TitlePart, draw_file_list, draw_files_title, fold_state,
+    FileHit, FileList, Lane, TitlePart, draw_file_list, draw_files_title,
 };
 use std::rc::Rc;
 
@@ -81,26 +81,15 @@ fn draw_list(
     let width = slid.w - 24.0;
     let hovered = match app.pointer.hover {
         Hover::Diff(DiffTarget::FilesLayout) => Some(TitlePart::Layout),
-        Hover::Diff(DiffTarget::FilesExpandAll) => Some(TitlePart::Expand),
-        Hover::Diff(DiffTarget::FilesCollapseAll) => Some(TitlePart::Collapse),
+        Hover::Diff(DiffTarget::FilesFoldAll) => Some(TitlePart::FoldAll),
         _ => None,
     };
     let flat = app.diff_files_flat();
-    let title = draw_files_title(
-        app,
-        frame,
-        files,
-        (x, title_y, width, flat),
-        fold_state(rows),
-        hovered,
-        area,
-    );
+    let place = (x, title_y, width, flat);
+    let title = draw_files_title(app, frame, files, place, dirs_open(rows), hovered, area);
     hits.push((title.layout.intersect(area), DiffTarget::FilesLayout));
-    if let Some(rect) = title.expand {
-        hits.push((rect.intersect(area), DiffTarget::FilesExpandAll));
-    }
-    if let Some(rect) = title.collapse {
-        hits.push((rect.intersect(area), DiffTarget::FilesCollapseAll));
+    if let Some(rect) = title.fold {
+        hits.push((rect.intersect(area), DiffTarget::FilesFoldAll));
     }
 
     let hover = match app.pointer.hover {
