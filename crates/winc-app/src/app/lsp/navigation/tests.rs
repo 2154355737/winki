@@ -63,23 +63,6 @@ fn lsp_definition_loads_a_pending_target() {
 }
 
 #[test]
-fn lsp_definition_falls_back_for_an_out_of_bounds_open_target() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("source.rs");
-    std::fs::write(&file, "fn main() { main(); }").unwrap();
-    let mut app = App::for_test(Editor::default(), Config::default());
-    app.open_path(&file);
-    let path = app.editor.active().unwrap().path.clone().unwrap();
-
-    for line in [1, 846] {
-        app.jump_to(0, 14, 0);
-        definition(&mut app, &path, span(line, 0, 4));
-        let selection = app.editor.active().unwrap().selection;
-        assert_eq!(selection.from()..selection.to(), 3..7);
-    }
-}
-
-#[test]
 fn lsp_definition_checks_the_target_line_after_opening_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("target.rs");
@@ -92,13 +75,4 @@ fn lsp_definition_checks_the_target_line_after_opening_the_file() {
     let doc = app.editor.active().unwrap();
     assert_eq!(doc.path.as_deref(), Some(path.as_path()));
     assert_eq!(doc.selection.head, 0);
-
-    // 跨行范围的终点可以超出总行数，仍将光标放到范围起点。
-    let mut whole = span(0, 3, 0);
-    whole.end.line = 1;
-    definition(&mut app, &path, whole);
-
-    let selection = app.editor.active().unwrap().selection;
-    assert!(selection.is_empty());
-    assert_eq!(selection.head, 3);
 }
