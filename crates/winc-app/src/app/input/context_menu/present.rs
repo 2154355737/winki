@@ -792,12 +792,18 @@ impl App {
                 };
                 let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
                     .all(crate::app::workspace::tab_windows::movable);
+                // 差异标签没有自己的路径，复制和定位的是它所比较的文件。
+                let file = self.document_file_target(*id);
                 let mut menu = tab_menu(
                     span,
                     targets.len(),
                     docs.len(),
-                    path.is_some(),
-                    path.is_some_and(|p| self.relative_path(p).is_some()),
+                    TabFileActions {
+                        opened: path.is_some(),
+                        copy: file.is_some(),
+                        relative: file.is_some_and(|p| self.relative_path(p).is_some()),
+                        reveal: self.document_reveal_path(*id).is_some(),
+                    },
                     docs.iter().any(|d| !d.is_dirty()),
                     movable,
                 );
@@ -893,9 +899,11 @@ impl App {
                 commit_selection_menu(any_exists)
             }
             MenuTarget::CommitFile(path) => {
+                // 更改列表中有未跟踪的目录，目录也可以在文件管理器中显示。
                 let mut menu = commit_file_menu(
                     self.may_exist(path),
                     self.relative_path(path).is_some(),
+                    self.local_entry_type(path).is_some(),
                     &self.ignore_kinds(path),
                 );
                 // 暂存区视图中在「回滚」之前加暂存、取消暂存，按该文件现在的状态列出。
@@ -978,9 +986,11 @@ impl App {
                 .filter(|(_, remote)| !remote.starts_with('-'))
                 .map(|(i, _)| MenuEntry::Item(MenuCommand::FormRemote(i), true))
                 .collect(),
-            MenuTarget::LogFile(_, path) => {
-                log_file_menu(self.may_exist(path), self.relative_path(path).is_some())
-            }
+            MenuTarget::LogFile(_, path) => log_file_menu(
+                self.may_exist(path),
+                self.relative_path(path).is_some(),
+                self.can_reveal_file(path),
+            ),
             MenuTarget::LogCommit(oid) | MenuTarget::HistoryCommit(oid) => {
                 let in_log = matches!(target, MenuTarget::LogCommit(_));
                 let commit = self.log_commit(oid, in_log);
@@ -1032,7 +1042,7 @@ impl App {
         // 菜单所指的文件在远端主机上：不列出只能在本机执行的项。
         let place = match &target {
             MenuTarget::Tree(path) => path.as_deref().or(self.editor.root()),
-            MenuTarget::Tab(id) => (self.editor.document(*id)).and_then(|d| d.path.as_deref()),
+            MenuTarget::Tab(id) => self.document_file_target(*id),
             MenuTarget::CommitFile(path)
             | MenuTarget::LogFile(_, path)
             | MenuTarget::Repository(path) => Some(path.as_path()),

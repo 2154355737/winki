@@ -245,7 +245,7 @@ pub fn move_to_trash(path: &Path) -> io::Result<()> {
 pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
     // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
     winc_backend::ensure_local(path)?;
-    if !path.exists() {
+    if path.symlink_metadata().is_err() {
         let folder = path.parent().unwrap_or(path);
         return open_with_default_app(folder);
     }

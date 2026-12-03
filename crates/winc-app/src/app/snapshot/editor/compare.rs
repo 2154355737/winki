@@ -23,6 +23,52 @@ fn active_view(app: &App) -> &DiffView {
     app.editor.active().unwrap().diff.as_deref().unwrap()
 }
 
+fn assert_copied_paths(app: &mut App, expected: &Path) {
+    assert!(app.run_action(Action::CopyPath));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(expected)
+    );
+    assert!(app.run_action(Action::CopyRelativePath));
+    let relative = expected.strip_prefix(app.editor.root().unwrap()).unwrap();
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(relative)
+    );
+    assert!(app.run_action(Action::CopyActivePath));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(expected)
+    );
+    assert!(app.run_action(Action::CopyFileName));
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(std::ffi::OsStr::new),
+        expected.file_name()
+    );
+}
+
+#[test]
+fn file_pair_copy_path_uses_the_right_file_from_either_pane() {
+    use winc_editor::diff_view::{LEFT, RIGHT};
+
+    let dir = sample_folder("compare-copy-path");
+    let mut app = app_with(&dir, false);
+    let root = app.editor.root().unwrap();
+    let left = root.join("short.rs");
+    let right = root.join("src/main.rs");
+    std::fs::write(&right, "fn changed() {}\n").unwrap();
+    app.compare_files(&left, &right);
+    paint(&mut app);
+    for side in [LEFT, RIGHT] {
+        let parts = app.diff_parts(active_view(&app));
+        let point = (parts.panes[side].text.x + 8.0, parts.body.y + 4.0);
+        click(&mut app, point);
+        assert_eq!(active_view(&app).read_selection.unwrap().side, side);
+        assert_copied_paths(&mut app, &right);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_whole_file_is_compared_with_the_clipboard_and_stays_editable() {
     let (mut app, file) = main_open("compare-clipboard");
@@ -175,6 +221,15 @@ fn files_given_with_diff_open_side_by_side() {
         app.status.message.as_deref(),
         Some("「old.txt」与「same.txt」相同")
     );
+
+    // 同一文件的两种写法都能复制路径，但不能在同一文件的两侧之间转移改动。
+    for right in ["old.txt", "src/../old.txt"] {
+        app.open_diffs(&[diff("old.txt", right)]);
+        assert!(active_view(&app).file_pair.is_none());
+        assert!(!app.action_available(Action::DiffCopyToLeft));
+        assert!(!app.action_available(Action::DiffCopyToRight));
+        assert_copied_paths(&mut app, &dir.join("old.txt"));
+    }
 
     let tabs = app.editor.documents.len();
     app.open_diffs(&[diff("old.txt", "binary.bin")]);
