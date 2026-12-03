@@ -243,13 +243,7 @@ impl App {
             }
             ScrollTarget::Dialog => self.rebase_wheel(dy),
             ScrollTarget::Settings => self.settings_scroll_by(dy),
-            ScrollTarget::SettingsNav => {
-                let layout = self.settings_layout();
-                self.settings.nav_scroll =
-                    (layout.nav_scroll - dy).clamp(0.0, layout.nav_max_scroll);
-                self.settings.hover =
-                    self.settings_part_at(self.pointer.mouse.0, self.pointer.mouse.1);
-            }
+            ScrollTarget::SettingsNav => self.settings_nav_scroll_by(dy),
             ScrollTarget::TerminalFind(on_field) => {
                 if let Some(find) = self.terminal.find.as_mut().filter(|_| on_field) {
                     find.field.wheel_scroll(-along);

@@ -14,9 +14,8 @@ use crate::app::DialogCache;
 use crate::app::Focus;
 use crate::icons::Direction;
 use crate::layout::{
-    ProductParts, Scrollbar, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage,
-    SettingsPart, StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb,
-    theme_tile,
+    ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage, SettingsPart,
+    StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb, theme_tile,
 };
 use winc_config::ThemeChoice;
 use winc_i18n::t;
@@ -119,12 +118,12 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
 
     let search_caret = draw_search(app, frame, layout);
     frame.within(layout.nav_body, |frame| draw_nav(app, frame, layout));
-    if let Some(thumb) = settings_thumb(layout.nav_body, layout.nav_scroll, layout.nav_max_scroll) {
-        let color = if app.pointer.hover == Hover::Scrollbar(Scrollbar::SettingsNav) {
-            app.palette.scrollbar_active
-        } else {
-            app.palette.scrollbar
-        };
+    // 分类放不下时，列表右侧的滚动条与正文的相同：滚动时或鼠标移到右边缘时显示。
+    let thumb = settings_thumb(layout.nav_body, layout.nav_scroll, layout.nav_max_scroll);
+    let area = thumb.map(|_| layout.nav_body);
+    let look = app.scrollbar_look(ScrollArea::SettingsNav, 0, layout.nav_scroll, area);
+    if let Some(thumb) = thumb {
+        let color = look.color(app.palette.scrollbar, app.palette.scrollbar_active);
         frame.rounded(thumb, 2.0, color);
     }
     draw_header(app, frame, layout);

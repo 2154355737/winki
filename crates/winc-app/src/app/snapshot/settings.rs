@@ -1,4 +1,5 @@
-//! 设置浮层的测试：模态行为、键盘遍历、快捷键打开、窗口位置的记录，以及开始页的首次设置。
+//! 设置浮层的测试：模态行为、键盘遍历、快捷键打开、分类列表的滚动、窗口位置的记录，以及开始页的
+//! 首次设置。
 
 // 格式化设置页的测试用 sh 脚本冒充格式化工具。
 mod appearance;
@@ -205,6 +206,59 @@ fn settings_open_from_the_shortcut_without_a_tab() {
     assert!(app.settings.open);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 窗口矮、放不下全部分类时，分类列表在搜索框下方单独滚动：滚轮和拖动滚动条都可以，正文不动；
+/// 从其他地方切换到列表下方的页时，列表滚到能看到它。
+#[test]
+fn settings_categories_scroll_below_the_search_field() {
+    use winit::event::{MouseScrollDelta, TouchPhase};
+
+    let mut app = blank_app(false);
+    app.frame.renderer = Some(offscreen(&app, (1000.0, 440.0), SCALE));
+    app.config.ui_zoom = Some(125);
+    app.apply_zoom();
+    app.open_settings();
+    app.settings.motion = None;
+    let layout = app.settings_layout();
+    let about = SettingsPart::Page(SettingsPage::About);
+    assert!(settings_point(&app, about).1 >= layout.nav.bottom());
+
+    let at = (
+        layout.nav.x + layout.nav.w / 2.0,
+        layout.nav.bottom() - 20.0,
+    );
+    app.on_mouse_move(at.0, at.1);
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -12.0), TouchPhase::Moved);
+    let (x, y) = settings_point(&app, about);
+    assert!(layout.nav_body.contains(x, y));
+    assert_eq!(app.settings.scroll, 0.0);
+    click(&mut app, (x, y));
+    assert_eq!(app.settings.selected.page(), SettingsPage::About);
+    let scrolled = app.settings_layout();
+    assert_eq!(scrolled.search, layout.search);
+    assert!(scrolled.nav_scroll > 0.0);
+
+    // 把滑块拖到顶端，回到第一项。
+    let thumb = crate::layout::settings_thumb(
+        scrolled.nav_body,
+        scrolled.nav_scroll,
+        scrolled.nav_max_scroll,
+    )
+    .unwrap();
+    let bar_x = thumb.x + thumb.w / 2.0;
+    app.on_mouse_move(bar_x, thumb.y + thumb.h / 2.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(bar_x, scrolled.nav_body.y);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.settings.nav_scroll, 0.0);
+    let general = SettingsPart::Page(SettingsPage::General);
+    let (x, y) = settings_point(&app, general);
+    assert_eq!(app.settings_part_at(x, y), Some(general));
+
+    app.settings_show_page(SettingsPage::About);
+    let (x, y) = settings_point(&app, about);
+    assert!(app.settings_layout().nav_body.contains(x, y));
 }
 
 /// 创建格式化设置页测试用的应用，返回应用及其项目目录。

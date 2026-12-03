@@ -49,6 +49,8 @@ pub(crate) enum ScrollArea {
     LogBranches,
     /// 设置页的内容，包括快捷键列表。
     Settings,
+    /// 设置浮层的分类列表。
+    SettingsNav,
     /// 终端面板的回滚缓冲。
     Terminal,
     /// Markdown 预览。
@@ -79,7 +81,7 @@ pub(crate) enum ScrollArea {
 
 impl ScrollArea {
     /// 全部区域，遍历时用。
-    const ALL: [ScrollArea; 26] = [
+    const ALL: [ScrollArea; 27] = [
         ScrollArea::Editor,
         ScrollArea::EditorHorizontal,
         ScrollArea::DiffLeftHorizontal,
@@ -93,6 +95,7 @@ impl ScrollArea {
         ScrollArea::Outline,
         ScrollArea::LogBranches,
         ScrollArea::Settings,
+        ScrollArea::SettingsNav,
         ScrollArea::Terminal,
         ScrollArea::Markdown,
         ScrollArea::MarkdownTable,
@@ -124,6 +127,7 @@ impl ScrollArea {
             ScrollArea::Outline => Some(Scrollbar::Outline),
             ScrollArea::LogBranches => Some(Scrollbar::LogBranches),
             ScrollArea::Settings => Some(Scrollbar::Settings),
+            ScrollArea::SettingsNav => Some(Scrollbar::SettingsNav),
             ScrollArea::Terminal => Some(Scrollbar::Terminal),
             ScrollArea::Markdown => Some(Scrollbar::Markdown),
             ScrollArea::MarkdownTable => Some(Scrollbar::MarkdownTable),
@@ -333,7 +337,8 @@ impl App {
         let settings = self.settings.open;
         let covered = self.overlays.form_dialog.is_some() || self.modal_open();
         let hovered = ScrollArea::ALL.into_iter().find(|&area| {
-            if covered || settings != (area == ScrollArea::Settings) {
+            let in_settings = matches!(area, ScrollArea::Settings | ScrollArea::SettingsNav);
+            if covered || settings != in_settings {
                 return false;
             }
             // 鼠标在展开了完整名称的一行上：不唤出文件树的滚动条。

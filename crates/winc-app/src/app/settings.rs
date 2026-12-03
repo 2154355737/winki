@@ -575,6 +575,7 @@ impl App {
         } else {
             Focus::Settings
         };
+        self.settings_nav_into_view();
         self.reset_blink();
         self.request_redraw();
     }
@@ -685,6 +686,7 @@ impl App {
         } else {
             Focus::Settings
         };
+        self.settings_nav_into_view();
         self.settings_scroll_into_view();
         self.request_redraw();
     }
@@ -719,6 +721,32 @@ impl App {
 
         let scroll = scroll_to_show(self.settings.scroll, top, bottom, layout.body.h);
         self.settings.scroll = scroll.clamp(0.0, layout.max_scroll());
+    }
+
+    /// 把当前页在分类列表中的一项滚到可见范围内：从其他地方切换过来的页（如打开快捷键页）、
+    /// 用键盘移到的下一页在列表下方时，也能看到它被选中。
+    fn settings_nav_into_view(&mut self) {
+        let layout = self.settings_layout();
+        let page = self.settings.selected.page();
+        let Some(&(_, row)) = layout.pages.iter().find(|(p, _)| *p == page) else {
+            return;
+        };
+        // 行的位置已减去滚动量，先换算回内容坐标再比较。
+        let list = layout.nav_body;
+        let top = row.y - list.y + layout.nav_scroll;
+        let bottom = row.bottom() - list.y + layout.nav_scroll;
+        let scroll = scroll_to_show(layout.nav_scroll, top, bottom, list.h);
+        self.settings.nav_scroll = scroll.clamp(0.0, layout.nav_max_scroll);
+    }
+
+    /// 按滚轮增量 `dy`（逻辑像素）滚动分类列表，滚动位置限制在有效范围内；列表移动后鼠标下方
+    /// 的分类随之改变。
+    pub(in crate::app) fn settings_nav_scroll_by(&mut self, dy: f32) {
+        let layout = self.settings_layout();
+        self.settings.nav_scroll = (layout.nav_scroll - dy).clamp(0.0, layout.nav_max_scroll);
+        let (x, y) = self.pointer.mouse;
+        self.settings.hover = self.settings_part_at(x, y);
+        self.request_redraw();
     }
 
     /// 按滚轮增量 `dy`（逻辑像素）滚动当前页，滚动位置限制在有效范围内。

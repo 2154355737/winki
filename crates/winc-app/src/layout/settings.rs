@@ -11,6 +11,7 @@ mod about;
 mod choices;
 mod controls;
 mod keys;
+mod nav;
 mod pages;
 
 pub use about::*;
@@ -1255,51 +1256,20 @@ impl SettingsLayout {
         let card = settings_card(window, offset);
 
         let nav = Rect::new(card.x, card.y, SETTINGS_NAV_W.min(card.w), card.h);
-        // 搜索框与右侧标题行垂直居中对齐，各页列在其下。「语言服务器」「Git」「终端」「远程」四项的
-        // 高度按显示比例收放，下方各项随之滑动。
-        let search = Rect::new(
-            nav.x + 8.0,
-            card.y + (SETTINGS_HEADER - SETTINGS_CONTROL_H) / 2.0,
-            (nav.w - 16.0).max(0.0),
-            SETTINGS_CONTROL_H,
-        );
-        let nav_top = (search.bottom() + 4.0).min(nav.bottom());
-        let nav_body = Rect::new(
-            nav.x,
-            nav_top,
-            nav.w,
-            (nav.bottom() - nav_top - 4.0).max(0.0),
-        );
-        let mut y = search.bottom() + 8.0;
-        let mut pages: Vec<_> = SettingsPage::ALL
-            .into_iter()
-            .filter_map(|page| {
-                let share = match page {
-                    SettingsPage::Terminal => terminal,
-                    SettingsPage::Git => git,
-                    SettingsPage::Remote => remote,
-                    SettingsPage::LanguageServices => lsp,
-                    _ => 1.0,
-                };
-                let h = SETTINGS_NAV_ROW * share;
-                let row = Rect::new(nav.x + 8.0, y, (nav.w - 16.0).max(0.0), h);
-                y += (SETTINGS_NAV_ROW + SETTINGS_NAV_GAP) * share;
-                (share > 0.0).then_some((page, row))
-            })
-            .collect();
-        let nav_max_scroll = pages.last().map_or(0.0, |(_, row)| {
-            (row.bottom() + 4.0 - nav_body.bottom()).max(0.0)
+        // 「语言服务器」「Git」「终端」「远程」四项的高度按显示比例收放，下方各项随之滑动。
+        let nav::NavParts {
+            search,
+            list: nav_body,
+            scroll: nav_scroll,
+            max_scroll: nav_max_scroll,
+            pages,
+        } = nav::NavParts::compute(nav, nav_scroll, |page| match page {
+            SettingsPage::Terminal => terminal,
+            SettingsPage::Git => git,
+            SettingsPage::Remote => remote,
+            SettingsPage::LanguageServices => lsp,
+            _ => 1.0,
         });
-        let nav_scroll = nav_scroll.clamp(0.0, nav_max_scroll);
-        let scrollbar_inset = if nav_max_scroll > 0.0 {
-            SCROLLBAR_HIT - 8.0
-        } else {
-            0.0
-        };
-        for (_, row) in &mut pages {
-            row.y -= super::drawn_scroll(nav_scroll);
-            row.w = (row.w - scrollbar_inset).max(0.0);
-        }
 
         let right = Rect::new(nav.right(), card.y, (card.w - nav.w).max(0.0), card.h);
         let header = Rect::new(right.x, right.y, right.w, SETTINGS_HEADER.min(right.h));
