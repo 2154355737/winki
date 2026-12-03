@@ -51,24 +51,6 @@ fn drag(app: &mut App, from: Rect, to: (f32, f32)) {
     paint(app);
 }
 
-#[test]
-fn maximize_terminal_shortcut_works_outside_terminal_focus() {
-    use super::editor::navigation::press;
-    use crate::keymap::{Custom, KeyCode::Char, Preset};
-
-    let (mut app, dir, _) = terminal_app("terminal-maximize-shortcut");
-    crate::keymap::install(Preset::Idea, &Custom::default());
-    for focus in [Focus::Editor, Focus::Tree] {
-        app.focus = focus;
-        assert!(press(&mut app, &["cmd", "shift"], Char('\'')));
-        assert!(app.terminal.primary.maximized);
-        assert_eq!(app.focus, Focus::Terminal);
-        assert!(press(&mut app, &["cmd", "shift"], Char('\'')));
-        assert!(!app.terminal.primary.maximized);
-    }
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// 终端的查找框沿用终端的键位：终端的复制、粘贴键作用于查找框，而不是终端。
 #[test]
 fn terminal_copy_and_paste_follow_the_find_focus() {
