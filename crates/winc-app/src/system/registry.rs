@@ -14,6 +14,9 @@ use windows_sys::Win32::System::Registry::{
 /// 返回 `None`。
 const TEXT_LEN: usize = 256;
 
+/// 路径值的缓冲区长度（UTF-16 码元）：Windows 路径最长 32,767 个码元，加上结尾的 NUL。
+const PATH_LEN: usize = 32_768;
+
 /// 返回以 NUL 结尾的 UTF-16 文字。
 fn wide(text: &str) -> Vec<u16> {
     std::ffi::OsStr::new(text)
@@ -27,7 +30,8 @@ pub(super) fn string(key: &str, name: &str) -> Option<String> {
     string_at(HKEY_LOCAL_MACHINE, key, name, 0, &mut [0u16; TEXT_LEN])
 }
 
-/// 读取指定注册表视图中的字符串，缓冲区不足时返回 `None`。
+/// 读取 `root\key` 中的字符串值 `name`，`view` 指定 64 位或 32 位的注册表视图（`0` 为本程序
+/// 所用的视图），`text` 是缓冲区；不存在、类型不对、长于缓冲区或为空时返回 `None`。
 fn string_at(
     root: HKEY,
     key: &str,
@@ -58,25 +62,29 @@ fn string_at(
     (!value.is_empty()).then_some(value)
 }
 
-/// Git for Windows 安装程序登记的目录：先查每用户安装，再查系统的 64 位及 32 位注册表视图。
+/// 返回 Git for Windows 安装程序登记的安装目录（`Software\GitForWindows` 中的 `InstallPath`），
+/// 末尾不带 `\`：先查当前用户的安装，再查本机 64 位、32 位注册表视图中的安装。按需逐项读取，
+/// 不是绝对路径的值略过。
 pub(crate) fn git_for_windows_installs() -> impl Iterator<Item = String> {
+    let mut text = vec![0u16; PATH_LEN];
     [
         (HKEY_CURRENT_USER, 0),
         (HKEY_LOCAL_MACHINE, RRF_SUBKEY_WOW6464KEY),
         (HKEY_LOCAL_MACHINE, RRF_SUBKEY_WOW6432KEY),
     ]
     .into_iter()
-    .filter_map(|(root, view)| {
-        // 安装路径可能超过普通版本字符串的长度。
-        let mut text = vec![0u16; 32_768];
-        string_at(
+    .filter_map(move |(root, view)| {
+        let dir = string_at(
             root,
             r"Software\GitForWindows",
             "InstallPath",
             view,
             &mut text,
-        )
-        .filter(|dir| std::path::Path::new(dir).is_absolute())
+        )?;
+        // 先判断再去掉末尾的 `\`：`C:\` 去掉之后不再是绝对路径，`C:\bin` 仍然拼得出来。
+        std::path::Path::new(&dir)
+            .is_absolute()
+            .then(|| dir.trim_end_matches('\\').to_owned())
     })
 }
 

@@ -222,9 +222,10 @@ const GIT_DIRS: [(&str, &str); 5] = [
 
 /// 返回 Git Bash（Git for Windows 安装目录下的 `bin\bash.exe`）的路径；找不到时返回 `None`。
 ///
-/// `path` 是 `PATH` 中的目录，`var` 读取环境变量，`exists` 判断文件是否存在。先查 `PATH` 中
-/// 含 `git.exe` 的 `cmd` 目录（安装程序将 `<安装目录>\cmd` 加入 `PATH`），以找到自定义位置的
-/// 安装；再查安装程序在本机注册表中登记的目录，最后查默认安装目录。
+/// `path` 是 `PATH` 中的目录，`var` 读取环境变量，`installed` 是安装程序在注册表中登记的安装
+/// 目录，`exists` 判断文件是否存在。先查 `PATH` 中含 `git.exe` 的 `cmd` 目录（安装程序将
+/// `<安装目录>\cmd` 加入 `PATH`）；再查登记的目录，以找到自定义位置、又没有加入 `PATH` 的安装；
+/// 最后查 [`GIT_DIRS`] 中的默认安装目录。登记的目录下没有 Git Bash（已卸载或移走）时继续往下查。
 fn git_bash(
     path: &[String],
     var: impl Fn(&str) -> Option<String>,
