@@ -49,8 +49,6 @@ pub struct LogView {
     pub previous: Option<Details>,
     /// 详情一栏滚动的距离（逻辑像素）。
     pub details_scroll: f32,
-    /// 详情一栏中上次打开差异的文件下标。
-    pub opened_file: Option<usize>,
     /// 重取的次数；后台请求交回来时该值不匹配就丢弃。
     generation: u64,
     /// 所在仓库的根目录，取提交、详情和差异都在这里取。
@@ -308,7 +306,6 @@ impl LogView {
         self.head = None;
         self.lanes = Graph::default();
         self.selected = None;
-        self.opened_file = None;
     }
 
     /// 下一批从第几个提交继续取；重取时从头。

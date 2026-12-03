@@ -830,7 +830,6 @@ impl App {
                         ..LogQuery::default()
                     };
                     view.selected = None;
-                    view.opened_file = None;
                     view.reset();
                     view.details = Some(Details {
                         oid: oid.to_owned(),
@@ -1041,7 +1040,6 @@ impl App {
         self.git.log.text_sel = None;
         let same = view.details.as_ref().is_some_and(|d| d.oid == oid);
         if !same {
-            view.opened_file = None;
             view.details_scroll = 0.0;
         }
         if view
@@ -1310,18 +1308,8 @@ impl App {
         }) else {
             return;
         };
-        if i >= source.files.len() {
-            return;
-        }
-        if let Some(view) = self
-            .log_document_mut(log)
-            .and_then(|d| d.log.as_deref_mut())
-        {
-            view.opened_file = Some(i);
-        }
         self.diff.land = None;
         self.load_log_diff(Arc::new(source), i);
-        self.request_redraw();
     }
 
     fn load_log_diff(&mut self, source: Arc<LogDiffSource>, i: usize) {

@@ -46,7 +46,6 @@ impl App {
             to: to.clone(),
             ..Compare::default()
         });
-        view.opened_file = None;
         view.details_scroll = 0.0;
         self.git.log.waiting = Some(Instant::now() + LOADING_DELAY);
         let sender = self.git.log.results.0.clone();
@@ -135,7 +134,6 @@ impl App {
             if view.compare.take().is_none() {
                 return;
             }
-            view.opened_file = None;
             view.details_scroll = 0.0;
             self.request_redraw();
         }

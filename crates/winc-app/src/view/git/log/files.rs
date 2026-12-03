@@ -24,7 +24,8 @@ pub(in crate::view) const ROW_PAD: f32 = 6.0;
 /// 绘制改动的文件：标题行「N 个文件 +A −D」，下面是 [`draw_file_list`] 画的各行。
 ///
 /// 从 `(x, y)` 开始画，宽 `width`，返回画完后的 y 坐标；坐标都是逻辑像素。名字展开后仍写不下、
-/// 或改过名的文件记进 `long_files`：悬停时提示完整的路径。
+/// 或改过名的文件记进 `long_files`：悬停时提示完整的路径。`shown` 是差异标签正在显示的文件
+/// （见 [`App::log_details_shown_file`]）。
 pub(super) fn draw_files(
     app: &App,
     frame: &mut Frame<'_>,
@@ -32,7 +33,7 @@ pub(super) fn draw_files(
     (x, mut y, width): (f32, f32, f32),
     area: Rect,
     (hits, long_files): (&mut Vec<(Rect, LogTarget)>, &mut Vec<usize>),
-    opened: Option<usize>,
+    shown: Option<usize>,
 ) -> f32 {
     let flat = app.log_details_flat();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::FilesLayout);
@@ -61,10 +62,11 @@ pub(super) fn draw_files(
             spill: None,
         },
     };
-    // 键盘正在操作文件列表时标出键盘选中的行，否则标出刚打开差异的文件。
+    // 键盘正在操作文件列表时标出键盘选中的行；否则标出差异标签正在显示的文件，与提交视图的
+    // 改动列表相同。
     let chosen = match app.git.log.file {
         Some(file) if app.focus == app.log_focus() => (Some(file), true),
-        cursor => (opened.or(cursor), false),
+        cursor => (shown.or(cursor), false),
     };
     let out = draw_file_list(app, frame, &list, hover, chosen);
     for (rect, hit) in out.hits {

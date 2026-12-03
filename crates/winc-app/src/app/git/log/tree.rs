@@ -67,6 +67,30 @@ impl App {
         });
     }
 
+    /// 日志详情 `view` 列出的文件中，差异标签正在显示的一个（文件列表中的下标）；差异标签已经
+    /// 关闭，或显示的不是这次提交（比较）的文件时为 `None`。
+    ///
+    /// 在差异标签中换看别的文件（文件栏、上一个或下一个文件）时随之改变。
+    pub(crate) fn log_details_shown_file(
+        &self,
+        view: &winc_editor::git::log::LogView,
+    ) -> Option<usize> {
+        let tree = self.git.log.tree.as_ref()?;
+        self.editor.document(self.git.log.preview?)?;
+        let source = &tree.source;
+        let (old, new) = match &view.compare {
+            Some(compare) => (Some(compare.from.as_str()), compare.to.as_str()),
+            None => {
+                let details = view.details.as_ref()?;
+                (details.base.as_deref(), details.oid.as_str())
+            }
+        };
+        let same = view.root.as_deref() == Some(source.root.as_path())
+            && source.old.as_deref() == old
+            && source.new == new;
+        same.then_some(tree.selected)
+    }
+
     /// 返回按文件栏的顺序（收起的目录也算），与当前文件相邻的文件：（下标，在这个顺序中的
     /// 位置）；`forward` 为 `true` 时取下一个，没有时返回 `None`。
     pub(super) fn log_diff_neighbor(&self, forward: bool) -> Option<(usize, usize)> {

@@ -229,7 +229,7 @@ fn click_diff(app: &mut App, target: crate::app::DiffTarget) {
 
 /// 从日志打开的差异：侧栏仍是工作区的改动；差异上方写明提交，左侧文件栏只列出这个提交改动的
 /// 文件，点击在同一个标签里切换；日志改选其他提交后仍对应原提交；「返回日志」和 Esc 回到日志，
-/// 关掉差异标签后文件列表作废。
+/// 关掉差异标签后文件列表作废。日志详情标出差异标签正在显示的文件，随之切换，关掉标签后不再标出。
 #[test]
 fn a_history_diff_lists_its_files_beside_the_diff_and_keeps_the_sidebar() {
     use crate::app::DiffTarget;
@@ -248,6 +248,11 @@ fn a_history_diff_lists_its_files_beside_the_diff_and_keeps_the_sidebar() {
     app.git_refresh();
     show_all_log(&mut app);
     let log_index = app.editor.active.unwrap();
+    let row = app.log_view().unwrap().selected.unwrap();
+    let shown = |app: &App| {
+        let log = app.editor.documents[log_index].log.as_deref();
+        app.log_details_shown_file(log.unwrap())
+    };
     app.set_sidebar_view(SidebarView::Commit);
     app.press_log(LogTarget::File(0));
     app.poll_log();
@@ -275,14 +280,17 @@ fn a_history_diff_lists_its_files_beside_the_diff_and_keeps_the_sidebar() {
         app.editor.active().unwrap().id,
         app.editor.documents.len(),
     );
+    assert_eq!(shown(&app), Some(0));
     click_diff(&mut app, DiffTarget::File(1));
     assert!(title(&app).starts_with("two.txt · "));
     assert_eq!(app.editor.active().unwrap().id, doc);
     assert_eq!(app.editor.documents.len(), tabs);
+    assert_eq!(shown(&app), Some(1));
 
     // 日志标签改选另一个提交后，差异的文件栏仍是原提交的文件。
     app.activate_tab(log_index);
     app.select_log_row(1);
+    assert_eq!(shown(&app), None);
     app.activate_tab(diff_index);
     click_diff(&mut app, DiffTarget::File(0));
     assert!(title(&app).starts_with("one.txt · "));
@@ -294,9 +302,13 @@ fn a_history_diff_lists_its_files_beside_the_diff_and_keeps_the_sidebar() {
     app.diff_key(&Key::Named(NamedKey::Escape), false);
     assert!(app.log_active());
 
-    // 关掉差异标签后文件列表作废。
+    // 关掉差异标签后文件列表作废，日志详情也不再标出。
+    app.activate_tab(log_index);
+    app.select_log_row(row);
+    assert_eq!(shown(&app), Some(0));
     app.close_tab(diff_index);
     assert!(app.next_log_file(true).is_none() && app.next_log_file(false).is_none());
+    assert_eq!(shown(&app), None);
     let _ = std::fs::remove_dir_all(&root);
 }
 

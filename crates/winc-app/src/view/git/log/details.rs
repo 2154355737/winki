@@ -292,7 +292,7 @@ pub(super) fn draw_details(
         (x, y, width),
         area,
         (hits, long_files),
-        view.opened_file,
+        app.log_details_shown_file(view),
     )
 }
 
@@ -454,7 +454,7 @@ fn draw_compare(
             (x, y, width),
             area,
             (hits, long_files),
-            view.opened_file,
+            app.log_details_shown_file(view),
         ),
         None if app.log_quiet() => y,
         None => {
