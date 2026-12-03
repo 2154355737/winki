@@ -27,17 +27,6 @@ fn the_start_page_opens_the_clone_dialog_when_git_is_enabled() {
     assert!(app.overlays.form_dialog.is_some());
 }
 
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_start_page_clone_entry() {
-    for (theme, dark) in [("light", false), ("dark", true)] {
-        let mut app = blank_app(dark);
-        shoot(&mut app, &format!("start-page-git-off-{theme}"));
-        app.config.git_enabled = Some(true);
-        shoot(&mut app, &format!("start-page-git-on-{theme}"));
-    }
-}
-
 /// 打开了目录但没有标签时，欢迎页上的操作可以点击，执行对应的命令（#923）。
 #[test]
 fn the_welcome_page_runs_the_clicked_command() {

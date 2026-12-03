@@ -21,6 +21,11 @@
 # up; adding or removing a label starts the checks again, so the change takes effect at once. The
 # macOS lint stays on GitHub's runner. The runner is named here rather than in a repository
 # variable: pull requests from forks receive no variables.
+#
+# Other labels also start a run, since a trigger cannot filter by label name. Such a run takes its
+# own concurrency group, so it does not cancel the checks in progress, and all its jobs are skipped.
+# A skipped job reports success under its name, so "CI" takes another name in that run and the
+# result of the last real run stays in place.
 
 name: CI
 
@@ -35,9 +40,12 @@ on:
 permissions:
   contents: read
 
-# A new commit on the same pull request or branch cancels the checks still running.
+# A new commit on the same pull request or branch cancels the checks still running. A run for
+# another label is alone in its group; see the top of this file.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: >-
+    ci-${{ github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+    && github.event.label.name != 'ci: macOS runner' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -49,6 +57,10 @@ env:
 jobs:
   changes:
     name: Changes
+    # Skips the run for other labels; the jobs that need this one are skipped with it.
+    if: >-
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled')
+      || github.event.label.name == 'ci: macOS runner'
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -225,8 +237,13 @@ jobs:
           Remove-Item target/debug/conpty.dll, target/debug/OpenConsole.exe
 
   result:
-    name: CI
-    if: always()
+    name: >-
+      ${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+      && github.event.label.name != 'ci: macOS runner' && 'CI (label change)' || 'CI' }}
+    if: >-
+      always()
+      && ((github.event.action != 'labeled' && github.event.action != 'unlabeled')
+          || github.event.label.name == 'ci: macOS runner')
     needs: [changes, format, lint, test]
     runs-on: ubuntu-24.04
     steps:

@@ -740,6 +740,7 @@ impl App {
             paths,
             rescan: false,
             git: false,
+            repository: false,
         });
     }
 
