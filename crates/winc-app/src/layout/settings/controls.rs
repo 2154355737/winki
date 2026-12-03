@@ -21,6 +21,163 @@ impl Setting {
     }
 }
 
+impl Setting {
+    /// 返回设置项右侧的控件种类。
+    pub fn control(self) -> SettingControl {
+        match self {
+            Setting::EditorFont
+            | Setting::UiFont
+            | Setting::TerminalFont
+            | Setting::MarkdownFont => SettingControl::Font,
+            Setting::EditorSize
+            | Setting::EditorLineHeight
+            | Setting::EditorFontWeight
+            | Setting::UiSize
+            | Setting::FontWeight
+            | Setting::BackgroundOpacity
+            | Setting::TerminalSize
+            | Setting::TerminalFontWeight
+            | Setting::MarkdownSize
+            | Setting::TabWidth
+            | Setting::GitScanDepth
+            | Setting::AiTimeout => SettingControl::Stepper,
+            Setting::Theme => SettingControl::Themes,
+            Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
+            Setting::SystemTitleBar
+            | Setting::HotExit
+            | Setting::ConfirmClose
+            | Setting::QuitOnLastWindowClose
+            | Setting::RestoreFolder
+            | Setting::NewFileOnStartup
+            | Setting::DetectLanguageOnPaste
+            | Setting::DragAndDrop
+            | Setting::AutoPair(_)
+            | Setting::CompactFolders
+            | Setting::AutoReveal
+            | Setting::PreviewOnClick
+            | Setting::StickyScroll
+            | Setting::VimMode
+            | Setting::VimRelativeNumber
+            | Setting::VimYankHighlight
+            | Setting::WordWrap
+            | Setting::AlignColumns
+            | Setting::WholeLines
+            | Setting::Minimap
+            | Setting::UnsavedChanges
+            | Setting::RenderLineEndings
+            | Setting::HighlightActiveBracketPair
+            | Setting::CursorBlinking
+            | Setting::EditorLigatures
+            | Setting::ItalicComments
+            | Setting::Outline
+            | Setting::LineNumbers
+            | Setting::DiffInline
+            | Setting::DiffCollapse
+            | Setting::StatusBar
+            | Setting::FullTabNames
+            | Setting::CloseTabOnDoubleClick
+            | Setting::RestoreWindow
+            | Setting::Animations
+            | Setting::SmoothScrolling
+            | Setting::RemoteImages
+            | Setting::MarkdownLineNumbers
+            | Setting::MarkdownDrag
+            | Setting::MarkdownShortcuts
+            | Setting::MarkdownFocus
+            | Setting::MarkdownTypewriter
+            | Setting::MarkdownSelectionToolbar
+            | Setting::CheckUpdates
+            | Setting::FormatOnSave
+            | Setting::FixOnSave
+            | Setting::LspAutoStart
+            | Setting::GitModule
+            | Setting::GitConfirmPush
+            | Setting::GitRememberCredentials
+            | Setting::GitTrustAllRepositories
+            | Setting::SystemProxy
+            | Setting::GitInlineBlame
+            | Setting::GitCommitHistory
+            | Setting::GitLineCounts
+            | Setting::GitAutoFetch
+            | Setting::GitTree
+            | Setting::GitStagingArea
+            | Setting::GitCombinedDiff
+            | Setting::GitGenerateCommitMessage
+            | Setting::ExplorerMenu
+            | Setting::FileAssociations
+            | Setting::TerminalModule
+            | Setting::RemoteModule
+            | Setting::LspModule
+            | Setting::RemoteRememberPasswords
+            | Setting::TerminalCursorBlinking
+            | Setting::TerminalCopyOnSelect
+            | Setting::TerminalConfirmClose
+            | Setting::TerminalPrompt
+            | Setting::TerminalShellIntegration
+            | Setting::TerminalApplicationPriority => SettingControl::Switch,
+            Setting::FormatCommand(_)
+            | Setting::FixCommand(_)
+            | Setting::LspCommand(_)
+            | Setting::TerminalShell
+            | Setting::GitPath
+            | Setting::LatexPath
+            | Setting::EditorRulers
+            | Setting::FilesExclude
+            | Setting::AiBaseUrl
+            | Setting::AiModel
+            | Setting::AiApiKey => SettingControl::Command,
+            Setting::SkipOnSave
+            | Setting::Language
+            | Setting::BackgroundImage
+            | Setting::BackgroundFit
+            | Setting::TextWidth
+            | Setting::SplitPreviewPosition
+            | Setting::DefaultLanguage
+            | Setting::Zoom
+            | Setting::RenderWhitespace
+            | Setting::BracketGuides
+            | Setting::BracketGuidesHorizontal
+            | Setting::VimClipboard
+            | Setting::VimKey(_)
+            | Setting::TerminalPosition
+            | Setting::TerminalTabPosition
+            | Setting::TerminalOptionAsMeta
+            | Setting::DropFolder
+            | Setting::TreeSortOrder
+            | Setting::FindInFiles
+            | Setting::AutoSave
+            | Setting::CursorStyle
+            | Setting::TerminalCursorStyle
+            | Setting::SmoothCaret
+            | Setting::TerminalRightClick
+            | Setting::GitOpenWorktree
+            | Setting::GitLogPlacement
+            | Setting::GitPullMode
+            | Setting::AiProtocol
+            | Setting::Keymap => SettingControl::Choice,
+            Setting::AddLanguage
+            | Setting::AddFixLanguage
+            | Setting::AddLspLanguage
+            | Setting::NewTheme(_)
+            | Setting::ImportTheme
+            | Setting::SaveTheme
+            | Setting::ReplaceTheme
+            | Setting::CancelTheme => SettingControl::Action,
+            Setting::KeySearch => SettingControl::Search,
+            Setting::Version => SettingControl::Product,
+            Setting::ThemePreview => SettingControl::Preview,
+            Setting::ReleaseNotes
+            | Setting::Website
+            | Setting::Repository
+            | Setting::Community
+            | Setting::Sponsor
+            | Setting::License => SettingControl::Link,
+            Setting::Updates | Setting::KeyMatches => SettingControl::Button,
+            Setting::ExportSettings | Setting::ImportSettings => SettingControl::Button,
+        }
+    }
+}
+
 /// 设置项右边的控件种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingControl {
