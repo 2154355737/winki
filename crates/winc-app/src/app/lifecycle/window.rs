@@ -4,6 +4,9 @@ use super::*;
 
 use crate::app::scroll::set_scroll_line;
 
+#[cfg(all(test, windows))]
+mod tests;
+
 /// 预览滚动测量中每帧滚动的距离（逻辑像素）。
 ///
 /// 取默认字号下约三行的高度：文本的滚动测量每帧滚动三行。
@@ -260,6 +263,31 @@ impl App {
     pub(crate) fn enter_fullscreen(&self) {
         if let Some(window) = &self.window.handle {
             window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        }
+    }
+
+    /// 当前窗口是否支持置顶。winit 在 Wayland 上不实现窗口层级的调整。
+    pub(in crate::app) fn can_toggle_always_on_top(&self) -> bool {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        self.window
+            .handle
+            .as_ref()
+            .and_then(|window| window.window_handle().ok())
+            .is_some_and(|handle| !matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
+    }
+
+    /// 切换当前窗口置顶，其他窗口的层级不变。
+    pub(in crate::app) fn toggle_always_on_top(&mut self) {
+        use winit::window::WindowLevel;
+
+        if let Some(window) = &self.window.handle {
+            self.window.always_on_top = !self.window.always_on_top;
+            window.set_window_level(if self.window.always_on_top {
+                WindowLevel::AlwaysOnTop
+            } else {
+                WindowLevel::Normal
+            });
         }
     }
 
@@ -1118,6 +1146,8 @@ pub struct WindowState {
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
+    /// 此窗口是否已请求置顶。
+    always_on_top: bool,
     /// 系统窗口四角的圆角半径（系统逻辑像素，不含界面缩放；顺序为左上、右上、右下、左下）。
     ///
     /// 由 `App::sync_window_corners` 更新；没有圆角或无法读取时为 0。
@@ -1147,6 +1177,7 @@ impl Default for WindowState {
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
+            always_on_top: false,
             corner_radii: [0.0; 4],
             #[cfg(windows)]
             corners_supported: false,

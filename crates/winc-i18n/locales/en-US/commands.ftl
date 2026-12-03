@@ -229,6 +229,7 @@ cmd-zoom-in = Zoom In
 cmd-zoom-out = Zoom Out
 cmd-reset-zoom = Reset Zoom
 cmd-toggle-full-screen = Toggle Full Screen
+cmd-toggle-always-on-top = Toggle Always on Top
 cmd-theme-auto = Theme: Match System
 cmd-theme-light = Theme: Light
 cmd-theme-dark = Theme: Dark

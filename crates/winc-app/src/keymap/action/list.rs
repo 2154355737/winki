@@ -229,6 +229,7 @@ pub const ACTIONS: &[Action] = {
         ZoomOut,
         ResetZoom,
         ToggleFullScreen,
+        ToggleAlwaysOnTop,
         ThemeAuto,
         ThemeLight,
         ThemeDark,

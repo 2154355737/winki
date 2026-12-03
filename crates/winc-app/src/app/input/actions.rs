@@ -506,6 +506,7 @@ impl App {
             ZoomOut => self.step_zoom(Some(false)),
             ResetZoom => self.step_zoom(None),
             ToggleFullScreen => self.toggle_fullscreen(),
+            ToggleAlwaysOnTop => self.toggle_always_on_top(),
             ThemeAuto => self.set_theme_choice(ThemeChoice::Auto),
             ThemeLight => self.set_theme_choice(ThemeChoice::Light),
             ThemeDark => self.set_theme_choice(ThemeChoice::Dark),
@@ -788,6 +789,7 @@ impl App {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,
+            Action::ToggleAlwaysOnTop => return self.can_toggle_always_on_top(),
             // 焦点不在文件树或没有选中项时不可用：快捷键不被占用，交给其他控件处理。
             Action::CopyAsPrompt => {
                 return self.focus == Focus::Tree

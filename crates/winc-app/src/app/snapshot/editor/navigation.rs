@@ -383,6 +383,7 @@ fn command_palette_runs_commands_and_remembers_them() {
                     | ShowPreviewOnly
                     | DiffCopyToLeft
                     | DiffCopyToRight
+                    | crate::keymap::Action::ToggleAlwaysOnTop
             )
     };
     let always = (palette().iter())
