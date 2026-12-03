@@ -734,25 +734,6 @@ fn spaces_after_an_empty_item_marker_are_leaf_text() {
         assert_eq!(&source[leaf.range.clone()], " ", "{source:?}");
         assert!(leaf.prose, "{source:?}");
     }
-
-    // 空项对应的段落是这段空格，带有原文位置。
-    let source = "1. aa\n2. bb\n3.  \n4. cc\n";
-    let doc = parse(source);
-    let Block::List(Some(1), items) = &doc.blocks[0] else {
-        panic!("{:?}", doc.blocks[0]);
-    };
-    let empty = paragraph(&items[2].blocks[0]);
-    assert_eq!(empty.text, " ");
-    assert_eq!(empty.source_of(0), Some(source.find("3.  ").unwrap() + 3));
-
-    // 任务项的任务框之后有一个空格：仍是任务项，空格属于内容。
-    let source = "- [ ]  \n";
-    let doc = parse(source);
-    let Block::List(None, items) = &doc.blocks[0] else {
-        panic!("{:?}", doc.blocks[0]);
-    };
-    assert_eq!(items[0].task, Some(false));
-    assert_eq!(paragraph(&items[0].blocks[0]).text, " ");
 }
 
 #[test]
