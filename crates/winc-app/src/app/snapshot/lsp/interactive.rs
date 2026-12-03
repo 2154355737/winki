@@ -24,9 +24,21 @@ pub(super) fn attach(mut app: App, key: ServerKey) -> App {
 }
 
 /// 返回解析补全候选时在后台等待 0.5 秒再应答、不阻塞其他请求的服务器脚本。
+///
+/// 后台的应答可能与主循环的应答同时写出，各条消息加锁整条写出，消息头与正文不会交错。
 pub(super) fn slow_resolve() -> String {
+    let send = r#"send() {
+    printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
+}"#;
+    let locked = r#"send() {
+    until mkdir "$trace.lock" 2>/dev/null; do sleep 0.01; done
+    printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
+    rmdir "$trace.lock"
+}"#;
+    assert!(SERVER.contains(send), "服务器脚本的 send 已改动");
     let reply = r#""// imported\n"}]}'"#;
     SERVER
+        .replace(send, locked)
         .replace(
             "\"completionItem/resolve\"'*)\n            reply",
             "\"completionItem/resolve\"'*)\n            sleep 0.5 && reply",
