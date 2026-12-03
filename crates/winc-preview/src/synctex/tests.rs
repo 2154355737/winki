@@ -98,3 +98,90 @@ fn gzip_files_are_read() {
     );
     assert_eq!(Synctex::read(&[0x1f, 0x8b, 9], Path::new("/p")), None);
 }
+
+fn gzip_pack(raw: &[u8]) -> Vec<u8> {
+    let deflated = miniz_oxide::deflate::compress_to_vec(raw, 6);
+    let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+    gz.extend_from_slice(&deflated);
+    gz.extend_from_slice(&[0; 8]);
+    gz
+}
+
+#[test]
+fn non_utf8_paths_in_synctex_are_decoded_and_normalized() {
+    // 中文 Windows 下 TeX Live 以本地代码页（GBK）写出含 `/./` 的路径。
+    let dir = Path::new("/p/桌面/综述文章/tex");
+    let text = SAMPLE
+        .replace("./main.tex", "/p/桌面/综述文章/tex/./main.tex")
+        .replace(
+            "./chapters/intro.tex",
+            "/p/桌面/综述文章/tex/./chapters/第一章.tex",
+        );
+    let (gbk, _, errors) = encoding_rs::GBK.encode(&text);
+    assert!(!errors);
+    assert!(std::str::from_utf8(&gbk).is_err());
+
+    // 即使不依赖系统语言提示（如英文系统），也能由工作目录精确还原编码并消去中间的 `/./`。
+    let s = Synctex::read_in(&gzip_pack(&gbk), dir, Some("us")).unwrap();
+    let main = dir.join("main.tex");
+    let chapter = dir.join("chapters/第一章.tex");
+    assert_eq!(s.forward(&main, 12).map(|f| f.0), Some(0));
+    assert_eq!(s.forward(&chapter, 8).map(|f| f.0), Some(1));
+    assert_eq!(s.inverse(0, 10.0, 41.0), Some((normalize(&main), 12)));
+    assert_eq!(s.inverse(0, 28.0, 60.0), Some((normalize(&chapter), 3)));
+
+    // 其他常见本地代码页（繁体 Big5、日文 Shift_JIS、西欧 Windows-1252）同样由工作目录区分，
+    // 例如 `\xC9tude` 在 GB18030 中也是合法双字节「蓗」，不会误判。
+    for (folder, encoding) in [
+        ("/p/桌面/論文/tex", encoding_rs::BIG5),
+        ("/p/研究/論文/tex", encoding_rs::SHIFT_JIS),
+        ("/p/Étude/tex", encoding_rs::WINDOWS_1252),
+    ] {
+        let dir = Path::new(folder);
+        let src = SAMPLE.replace("./main.tex", &format!("{folder}/./main.tex"));
+        let (encoded, _, errors) = encoding.encode(&src);
+        assert!(!errors);
+        let parsed = Synctex::read_in(&encoded, dir, None).unwrap();
+        assert_eq!(
+            parsed.forward(&dir.join("main.tex"), 12).map(|f| f.0),
+            Some(0),
+            "{folder}"
+        );
+    }
+}
+
+#[test]
+fn ambiguous_gbk_bytes_valid_as_utf8_still_match_directory() {
+    // 「小」的 GBK 编码 `D0 A1` 恰好也是合法的 UTF-8（西里尔字母 `С`）。
+    let dir = Path::new("/p/小");
+    let src = SAMPLE.replace("./main.tex", "/p/小/./main.tex");
+    let (gbk, _, errors) = encoding_rs::GBK.encode(&src);
+    assert!(!errors);
+    assert!(std::str::from_utf8(&gbk).is_ok());
+
+    let from_gbk = Synctex::read_in(&gbk, dir, None).unwrap();
+    assert_eq!(
+        from_gbk.forward(&dir.join("main.tex"), 12).map(|f| f.0),
+        Some(0)
+    );
+    // 真正的 UTF-8 路径同样正常解析。
+    let from_utf8 = Synctex::read_in(src.as_bytes(), dir, None).unwrap();
+    assert_eq!(
+        from_utf8.forward(&dir.join("main.tex"), 12).map(|f| f.0),
+        Some(0)
+    );
+}
+
+#[test]
+fn relative_non_utf8_subfiles_under_ascii_dir_use_region_detection() {
+    // 工作目录是纯 ASCII，只有子文件名含非 UTF-8 字节时，按系统地区猜测编码。
+    let dir = Path::new("/p");
+    let src = SAMPLE.replace("./chapters/intro.tex", "./chapters/第一章.tex");
+    let (gbk, _, errors) = encoding_rs::GBK.encode(&src);
+    assert!(!errors);
+
+    let s = Synctex::read_in(&gbk, dir, Some("cn")).unwrap();
+    let chapter = dir.join("chapters/第一章.tex");
+    assert_eq!(s.forward(&chapter, 3).map(|f| f.0), Some(0));
+    assert_eq!(s.inverse(1, 0.0, 0.0), Some((normalize(&chapter), 8)));
+}
