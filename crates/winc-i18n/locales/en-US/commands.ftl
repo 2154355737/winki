@@ -376,6 +376,7 @@ cmd-cli-usage =
                             Compare two files side by side; repeatable (e.g. git difftool: winc -w -d "$LOCAL" "$REMOTE")
       -m, --merge current incoming base result
                             Three-way merge, resolving conflicts in the result file (e.g. git mergetool: winc -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED")
+        -a, --add          Add folders to the most recently active local project window
       -w, --wait            Exit after all of the files’ tabs are closed (e.g. git config core.editor "winc -w")
       -n, --new-instance    Start a separate process instead of handing off to the running Winc
       -h, --help            Show this help
@@ -386,6 +387,9 @@ cmd-cli-bad-ssh = Can’t open “{ $link }”: expected ssh://[user@]host[:port
 cmd-cli-ssh-mixed = ssh:// arguments must all name the same host and can’t be mixed with local paths
 cmd-cli-ssh-one-off = --wait and - can’t be used with ssh:// arguments
 cmd-cli-ssh-folders = Only one ssh:// argument can be a folder; the others must be files in it
+cmd-cli-add-needs-folder = --add requires at least one local folder
+cmd-cli-add-conflicting-option = --add cannot be combined with --wait, --diff, --merge, or standard input
+cmd-cli-add-not-folder = “{ $path }” is not an existing local folder without a line or column
 cmd-cli-wait-needs-file = --wait requires a file
 cmd-cli-diff-needs-files = --diff requires two files
 cmd-cli-diff-not-file = “{ $path }” doesn’t exist or isn’t a file; --diff compares existing files only

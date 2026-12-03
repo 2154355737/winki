@@ -376,6 +376,7 @@ cmd-cli-usage =
                             并排比较两个文件，可多次给出（例如 git difftool：winc -w -d "$LOCAL" "$REMOTE"）
       -m, --merge 当前 对方 共同祖先 结果
                             三路合并，在结果文件中解决冲突（例如 git mergetool：winc -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"）
+        -a, --add          将目录添加到最近使用的本机项目窗口
       -w, --wait            文件的标签页全部关闭后再退出（例如 git config core.editor "winc -w"）
       -n, --new-instance    不复用正在运行的 Winc，启动新进程（例如在 Winc 的终端中运行开发版本）
       -h, --help            显示帮助
@@ -386,6 +387,9 @@ cmd-cli-bad-ssh = 无法打开「{ $link }」：应为 ssh://[用户@]主机[:�
 cmd-cli-ssh-mixed = ssh:// 参数必须指向同一台主机，且不能与本机路径一起使用
 cmd-cli-ssh-one-off = --wait 和 - 不能用于 ssh:// 参数
 cmd-cli-ssh-folders = ssh:// 参数中只能有一个目录，其余应为其中的文件
+cmd-cli-add-needs-folder = --add 需要至少一个本机目录
+cmd-cli-add-conflicting-option = --add 不能与 --wait、--diff、--merge 或标准输入一起使用
+cmd-cli-add-not-folder = “{ $path }”必须是已存在且没有指定行列的本机目录
 cmd-cli-wait-needs-file = --wait 需要指定文件
 cmd-cli-diff-needs-files = --diff 需要指定两个文件
 cmd-cli-diff-not-file = 「{ $path }」不存在或不是文件，--diff 只能比较已有的文件

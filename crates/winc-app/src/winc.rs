@@ -470,7 +470,7 @@ impl Winc {
             return;
         };
         let listener = Listener::bind_app(move |launch, answer| {
-            let event = UserEvent::Launched(launch, answer);
+            let event = UserEvent::Launched(Box::new(launch), answer);
             let _ = proxy.send_event(Envelope {
                 to: Recipient::Active,
                 event,
@@ -918,6 +918,10 @@ impl Winc {
             let _ = answer.send(false);
             return;
         }
+        if !launch.folders.is_empty() {
+            self.add_folders(event_loop, &launch.folders, launch.token);
+            return;
+        }
         // 不带目标再次启动：macOS 上切到当前窗口，与点击程序坞图标相同；其他系统上新建窗口。
         let empty = launch.targets.is_empty() && launch.diffs.is_empty();
         if empty && !cfg!(target_os = "macos") {
@@ -932,8 +936,44 @@ impl Winc {
             diffs,
             merges,
             token,
+            ..
         } = launch;
         self.open_targets(event_loop, &targets, (&diffs, &merges), token);
+    }
+
+    /// 把 `--add` 的目录加到最近使用的本机项目窗口；没有时用第一个目录打开项目。
+    fn add_folders(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        folders: &[PathBuf],
+        mut token: Option<String>,
+    ) {
+        let mut folders = folders.iter().filter(|path| {
+            path.is_absolute() && !winc_backend::is_remote(path) && winc_backend::fs::is_dir(path)
+        });
+        let key = if let Some(key) = self.local_window_matching(|app| app.editor.root().is_some()) {
+            Some(key)
+        } else {
+            let Some(root) = folders.next() else { return };
+            if let Some(key) = self.blank_window() {
+                if let Some(app) = self.by_key(key) {
+                    app.open_folder_now(root);
+                }
+                Some(key)
+            } else {
+                self.new_window(event_loop, Some(root.clone()), token.take(), true)
+            }
+        };
+        if let Some(key) = key {
+            self.activate(key);
+            if let Some(app) = self.by_key(key) {
+                app.set_activation(token);
+                for folder in folders {
+                    app.add_folder(folder);
+                }
+                app.raise();
+            }
+        }
     }
 
     /// 系统交来了要打开的 `targets`（拖到程序坞的图标上、文件管理器里的「打开方式」、`winc://`
@@ -1067,11 +1107,16 @@ impl Winc {
     /// 本机的窗口（不是 [`App::is_remote_window`]），当前窗口优先，其次是最近成为当前窗口的；
     /// 没有时返回 `None`。
     fn local_window(&self) -> Option<WindowKey> {
+        self.local_window_matching(|_| true)
+    }
+
+    /// 在符合 `matches` 的本机窗口中查找最近使用的窗口。
+    fn local_window_matching(&self, matches: impl Fn(&App) -> bool) -> Option<WindowKey> {
         let active = self.active_key();
         let local = self
             .windows
             .iter()
-            .filter(|slot| !slot.app.is_remote_window());
+            .filter(|slot| !slot.app.is_remote_window() && matches(&slot.app));
         let recent = local.max_by_key(|slot| (Some(slot.key) == active, slot.active_at));
         recent.map(|slot| slot.key)
     }
@@ -1234,7 +1279,7 @@ impl ApplicationHandler<Envelope> for Winc {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, envelope: Envelope) {
         match envelope.event {
-            UserEvent::Launched(launch, answer) => self.launched(event_loop, launch, answer),
+            UserEvent::Launched(launch, answer) => self.launched(event_loop, *launch, answer),
             UserEvent::Opened(targets) => self.opened(event_loop, &targets),
             UserEvent::UpdateFound(version) => {
                 *self.shared.update.borrow_mut() = version;
