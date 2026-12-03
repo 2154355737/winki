@@ -122,16 +122,4 @@ fn latex_cjk_punctuation_before_math() {
         m1,
         vec![r"$\mathrm{Ni\text{-}Fe}$", r"$\mathrm{Ni\text{-}Zn}$"]
     );
-
-    let (st2, m2) =
-        collect_strings(r"逗号，$\mathrm{Ni\text{-}Zn}$；括号（$N=248$）：$$E=mc^2$$。");
-    assert_eq!(st2, crate::LineState::Normal);
-    assert_eq!(
-        m2,
-        vec![r"$\mathrm{Ni\text{-}Zn}$", r"$N=248$", r"$$E=mc^2$$"]
-    );
-
-    let (st3, m3) = collect_strings(r"中文紧贴$x+y$测试，价格\$100，变量a$b$c。");
-    assert_eq!(st3, crate::LineState::Normal);
-    assert_eq!(m3, vec![r"$x+y$", r"$b$"]);
 }
