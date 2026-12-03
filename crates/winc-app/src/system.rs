@@ -13,6 +13,10 @@ use std::path::Path;
 use std::process::Command;
 
 pub(crate) mod info;
+#[cfg(windows)]
+mod registry;
+#[cfg(windows)]
+pub(crate) use registry::git_for_windows_installs;
 
 /// 返回「显示文件所在位置」按钮上的文字（按当前界面语言）。
 ///
