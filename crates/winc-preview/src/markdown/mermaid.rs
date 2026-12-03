@@ -704,8 +704,8 @@ fn arrow_head(rest: &mut &str) -> Head {
 /// 查找内联文字连线（`-- 文字 -->`、`== 文字 ==>`、`-. 文字 .->`）的收尾线身，返回
 /// （文字结束字节偏移，收尾线身的字节长度）。
 ///
-/// 收尾线身须与开头 `open` 同类（`--` 配 `--`，`==` 配 `==`，`-.` 配 `.` 后接 `-`），使文字中的
-/// 单个 `-`、`=` 或小数点不会被误判为收尾；成对双引号内的字符整段跳过。
+/// 收尾线身须与开头 `open` 同类（`--` 配 `--`，`==` 配 `==`，`-.` 配 `.` 后接 `-`，点前可以再有
+/// 一个 `-`），使文字中的单个 `-`、`=` 或小数点不会被误判为收尾；成对双引号内的字符整段跳过。
 fn closing(s: &str, open: &str) -> Option<(usize, usize)> {
     let bytes = s.as_bytes();
     let mut i = 0;
@@ -729,7 +729,9 @@ fn closing(s: &str, open: &str) -> Option<(usize, usize)> {
                     let dashes = s[i + dots..]
                         .find(|c: char| c != '-')
                         .unwrap_or(s.len() - i - dots);
-                    dots + dashes
+                    let leading = usize::from(i > 0 && bytes[i - 1] == b'-');
+                    i -= leading;
+                    leading + dots + dashes
                 } else {
                     0
                 }

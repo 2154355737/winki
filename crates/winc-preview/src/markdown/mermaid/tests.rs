@@ -49,7 +49,8 @@ fn flowchart_nodes_shapes_and_edges() {
 fn flowchart_inline_edge_labels_without_spaces() {
     let f = flow(
         "flowchart LR\n  A--step-1-->B==k=1==>C-.v1.0.->D\n  D <-.往返.-> E\n  \
-         E --\"a --> b\"--> F -.\"x .-> y\".-> G\n",
+         E --\"a --> b\"--> F -.\"x .-> y\".-> G\n  \
+         G -. 退回 -.-> A\n",
     );
     let summary: Vec<(&str, &str, Line, Head, Head, &str)> = f
         .edges
@@ -74,6 +75,7 @@ fn flowchart_inline_edge_labels_without_spaces() {
             ("D", "E", Line::Dotted, Head::Arrow, Head::Arrow, "往返"),
             ("E", "F", Line::Solid, Head::None, Head::Arrow, "a --> b"),
             ("F", "G", Line::Dotted, Head::None, Head::Arrow, "x .-> y"),
+            ("G", "A", Line::Dotted, Head::None, Head::Arrow, "退回"),
         ]
     );
 }
