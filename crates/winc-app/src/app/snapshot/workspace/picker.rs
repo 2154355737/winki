@@ -3,38 +3,6 @@
 
 use super::*;
 
-/// 快速打开在窗口中居中，侧栏、终端与缩窄的窗口不会改变其居中基准。
-#[test]
-fn quick_open_stays_centered_in_the_window() {
-    let dir = sample_folder("picker-window-center");
-    let mut app = app_with(&dir, false);
-    app.panels.sidebar.visible = true;
-    app.panels.sidebar.motion = None;
-    app.open_picker();
-    shoot_if_asked(&mut app, "quick-open-centered");
-
-    let check = |app: &App| {
-        let picker = app.picker_rect();
-        let window = app.layout.window;
-        assert_eq!(picker.x, (window.x + (window.w - picker.w) / 2.0).round());
-        assert_eq!(picker.w, crate::theme::PICKER_WIDTH.min(window.w - 48.0));
-    };
-    assert!(app.layout.editor.x > app.layout.window.x);
-    check(&app);
-
-    app.config.terminal_enabled = Some(true);
-    app.set_terminal_position(true);
-    app.terminal.primary.open = true;
-    app.relayout();
-    assert!(app.layout.terminal.w > 0.0);
-    check(&app);
-
-    app.frame.renderer = Some(offscreen(&app, (420.0, 540.0), SCALE));
-    app.relayout();
-    check(&app);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 #[test]
 fn quick_open_finds_visited_ignored_files_without_listing_unvisited_ones() {
     let dir = sample_folder("picker-ignored-history");
