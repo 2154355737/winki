@@ -150,7 +150,7 @@ pub(super) const WINC_DAY_TOKENS: Tokens = Tokens {
         hex(0x0A59CA),
         hex(0x574504),
         hex(0x7E2166),
-        hex(0x2B66D2),
+        hex(0x0A59CA),
     ],
     ansi: [
         hex(0x24272E),
@@ -203,7 +203,7 @@ pub(super) const WINC_PAPER_TOKENS: Tokens = Tokens {
         hex(0x0954C0),
         hex(0x524000),
         hex(0x781E5F),
-        hex(0x2A62C8),
+        hex(0x0954C0),
     ],
     ansi: [
         hex(0x2A2824),

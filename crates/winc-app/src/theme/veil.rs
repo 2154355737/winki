@@ -143,7 +143,7 @@ pub(super) const VEIL_SNOW_TOKENS: Tokens = Tokens {
         hex(0x14408A),
         hex(0x574000),
         hex(0x792441),
-        hex(0x194DA8),
+        hex(0x14408A),
     ],
     ansi: [
         hex(0x14171C),
@@ -194,7 +194,7 @@ pub(super) const VEIL_LINEN_TOKENS: Tokens = Tokens {
         hex(0x5C3E00),
         hex(0x1F437B),
         hex(0x7B2435),
-        hex(0x7C4307),
+        hex(0x5C3E00),
     ],
     ansi: [
         hex(0x1C1814),

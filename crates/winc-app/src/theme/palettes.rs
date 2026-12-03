@@ -92,7 +92,7 @@ pub(super) const LIGHT_TOKENS: Tokens = Tokens {
         hex(0x00627A),
         hex(0x736207),
         hex(0x871094),
-        hex(0x3574F0),
+        hex(0x0033B3),
     ],
     ansi: [
         hex(0x000000),
@@ -327,7 +327,7 @@ pub(super) const VERMILION_TOKENS: Tokens = Tokens {
         hex(0x7547C9),
         hex(0x116329),
         hex(0x0550AE),
-        hex(0x0969DA),
+        hex(0x0A3069),
     ],
     ansi: [
         hex(0x24292F),
@@ -435,7 +435,7 @@ pub(super) const MIST_TOKENS: Tokens = Tokens {
         hex(0x2F5BBB),
         hex(0x016693),
         hex(0xA73D33),
-        hex(0x4078F2),
+        hex(0x2F5BBB),
     ],
     ansi: [
         hex(0x383A42),
