@@ -402,10 +402,12 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             draw_reset(app, frame, row.setting, (end, top), clip);
             let bottom = Rect::new(x, bottom.y, room, bottom.h);
             match row.setting {
-                // 正在编辑命令时，原有的状态和警告不再显示，改为提示如何确认；命令无法使用时
-                // 改为原因。
-                Setting::FormatCommand(_) | Setting::FixCommand(_) | Setting::LspCommand(_)
-                    if editing =>
+                // 编辑时用确认提示或错误原因代替设置说明。
+                Setting::FormatCommand(_)
+                | Setting::FixCommand(_)
+                | Setting::LspCommand(_)
+                | Setting::Proxy
+                    if editing || (row.setting == Setting::Proxy && error.is_some()) =>
                 {
                     let (hint, color) = match &error {
                         Some(error) => (error.as_str(), p.error),
@@ -476,6 +478,14 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         SettingControl::Command => {
             let (text, dim) = match app.settings.tool_row(row.setting) {
                 Some(r) => (r.tool.clone(), r.unset),
+                None if row.setting == Setting::Proxy => {
+                    let label = match app.proxy_mode() {
+                        Some(true) => t!("settings-proxy-system"),
+                        Some(false) => t!("settings-proxy-environment"),
+                        None => t!("settings-proxy-address"),
+                    };
+                    (label.to_owned(), false)
+                }
                 None if row.setting == Setting::TerminalShell => match app.configured_shell() {
                     Some(shell) => (shell.name, false),
                     None => (t!("settings-terminal-shell-default").to_owned(), false),
@@ -864,6 +874,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         }
         Setting::LspCommand(_) => (None, t!("settings-lsp-command-placeholder")),
         Setting::TerminalShell => (None, t!("settings-terminal-shell-placeholder")),
+        Setting::Proxy => (None, t!("settings-proxy-placeholder")),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),
         Setting::EditorRulers => (

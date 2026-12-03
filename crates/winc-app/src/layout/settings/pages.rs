@@ -121,7 +121,7 @@ impl SettingsPage {
                     group(t!("settings-group-saving"), saving),
                     group(
                         t!("settings-group-network"),
-                        vec![S::CheckUpdates, S::SystemProxy],
+                        vec![S::CheckUpdates, S::Proxy],
                     ),
                 ];
                 // 只在 Windows 上列出；各文件类型的登记由安装程序写在当前用户之下时才能改。
@@ -467,7 +467,7 @@ impl Setting {
             S::AutoSave | S::HotExit | S::ConfirmClose | S::QuitOnLastWindowClose => {
                 SettingsPage::General
             }
-            S::CheckUpdates | S::SystemProxy => SettingsPage::General,
+            S::CheckUpdates | S::Proxy => SettingsPage::General,
             S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
                 SettingsPage::Appearance
             }

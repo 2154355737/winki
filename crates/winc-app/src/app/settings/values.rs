@@ -137,8 +137,31 @@ impl App {
         }
     }
 
+    /// 返回代理菜单的当前项，`None` 表示自定义地址。
+    pub(crate) fn proxy_mode(&self) -> Option<bool> {
+        match self.config.network_proxy.as_deref() {
+            None | Some("") => Some(self.config.system_proxy != Some(false)),
+            Some(_) => None,
+        }
+    }
+
+    /// 设置自定义地址及其留空时是否跟随系统，并让后续的联网命令使用新配置。
+    pub(in crate::app) fn set_proxy(&mut self, address: Option<String>, system: Option<bool>) {
+        if self.config.network_proxy != address || self.config.system_proxy != system {
+            self.config.network_proxy = address;
+            self.config.system_proxy = system;
+            winc_editor::proxy::configure(&self.config);
+            self.save_config();
+        }
+        self.settings.error = None;
+        self.request_redraw();
+    }
+
     /// `setting` 是否写在配置文件里；没有对应配置项的为否。
     pub(crate) fn setting_is_set(&self, setting: Setting) -> bool {
+        if setting == Setting::Proxy {
+            return self.config.network_proxy.is_some() || self.config.system_proxy.is_some();
+        }
         setting.key().is_some_and(|key| self.config.is_set(key))
     }
 
@@ -166,6 +189,12 @@ impl App {
         };
         let mut changed = Vec::new();
         for setting in Setting::all(&self.settings.listed, modules) {
+            if setting == Setting::Proxy {
+                if self.proxy_mode() != Some(true) {
+                    changed.push(setting);
+                }
+                continue;
+            }
             let Some(key) = setting.key().filter(|key| self.config.is_set(key)) else {
                 continue;
             };
@@ -190,6 +219,11 @@ impl App {
 
     /// 把 `setting` 恢复为默认：去掉配置文件中的这一项，效果与在设置页中改回默认相同。
     pub(in crate::app) fn settings_reset(&mut self, setting: Setting) {
+        if setting == Setting::Proxy {
+            self.settings_cancel_field();
+            self.set_proxy(None, None);
+            return;
+        }
         if let Setting::VimKey(c) = setting {
             self.settings_leave_field();
             self.reset_vim_key(c);

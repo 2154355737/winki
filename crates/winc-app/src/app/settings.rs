@@ -890,7 +890,7 @@ impl App {
         }
     }
 
-    /// 开始编辑字体名或格式化命令：输入框中是当前的设置并全选，直接键入即替换。
+    /// 开始编辑文本设置，输入框中是当前的设置并全选，直接键入即替换。
     pub(super) fn settings_start_editing(&mut self, setting: Setting) {
         if matches!(&self.settings.editing, Some((s, _)) if *s == setting) {
             self.focus = Focus::Setting;
@@ -905,6 +905,7 @@ impl App {
                 self.config.lsp_commands.get(id).cloned()
             }
             None if setting == Setting::TerminalShell => self.config.terminal_shell.clone(),
+            None if setting == Setting::Proxy => self.config.network_proxy.clone(),
             None if setting == Setting::GitPath => self.config.git_path.clone(),
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
@@ -1018,7 +1019,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 提交正在编辑的字体名或命令。
+    /// 提交正在编辑的文本设置。
     pub(super) fn settings_commit_field(&mut self) {
         let Some((setting, field)) = self.settings.editing.as_ref() else {
             return;
@@ -1035,6 +1036,22 @@ impl App {
                 self.settings.error = None;
                 self.focus = Focus::Settings;
                 self.set_terminal_shell(value);
+            }
+            None if setting == Setting::Proxy => {
+                if value
+                    .as_deref()
+                    .is_some_and(|address| Config::proxy_address(address).is_none())
+                {
+                    self.settings.error = Some((setting, t!("settings-proxy-invalid").to_owned()));
+                    self.request_redraw();
+                    return;
+                }
+                let changed = value.as_deref().unwrap_or("")
+                    != self.settings.editing_original.as_deref().unwrap_or("");
+                self.settings_cancel_field();
+                if changed {
+                    self.set_proxy(value, self.config.system_proxy);
+                }
             }
             None if setting == Setting::GitPath => {
                 self.settings.editing = None;

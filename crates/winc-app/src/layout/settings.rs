@@ -194,8 +194,8 @@ pub enum Setting {
     LatexPath,
     /// 定时检查更新。
     CheckUpdates,
-    /// 联网的命令跟随系统的代理设置（`network.systemProxy`）。
-    SystemProxy,
+    /// 联网命令的代理方式和地址（`network.systemProxy`、`network.proxy`）。
+    Proxy,
     /// 「关于」页的版本号，只读。
     Version,
     /// 「关于」页的更新状态和「检查更新」按钮。
@@ -480,7 +480,7 @@ impl Setting {
             S::MarkdownSelectionToolbar => "markdown.selectionToolbar",
             S::LatexPath => "latex.path",
             S::CheckUpdates => "update.autoCheck",
-            S::SystemProxy => "network.systemProxy",
+            S::Proxy => "network.proxy",
             S::FormatOnSave => "format.onSave",
             S::LspAutoStart => "lsp.autoStart",
             S::FixOnSave => "format.fixOnSave",
@@ -672,7 +672,7 @@ impl Setting {
             Setting::GitConfirmPush => t!("settings-git-confirm-push"),
             Setting::GitRememberCredentials => t!("settings-git-remember-credentials"),
             Setting::GitTrustAllRepositories => t!("settings-git-trust-all"),
-            Setting::SystemProxy => t!("settings-system-proxy"),
+            Setting::Proxy => t!("settings-proxy"),
             Setting::GitInlineBlame => t!("settings-git-inline-blame"),
             Setting::GitCommitHistory => t!("settings-git-commit-history"),
             Setting::GitLineCounts => t!("settings-git-line-counts"),
@@ -815,7 +815,8 @@ impl Setting {
             Setting::GitConfirmPush => Some(t!("settings-git-confirm-push-desc")),
             Setting::GitRememberCredentials => Some(t!("settings-git-remember-credentials-desc")),
             Setting::GitTrustAllRepositories => Some(t!("settings-git-trust-all-desc")),
-            Setting::SystemProxy => Some(t!("settings-system-proxy-desc")),
+            Setting::Proxy if cfg!(target_os = "linux") => Some(t!("settings-proxy-linux-desc")),
+            Setting::Proxy => Some(t!("settings-proxy-desc")),
             Setting::GitInlineBlame => Some(t!("settings-git-inline-blame-desc")),
             Setting::GitCommitHistory => Some(t!("settings-git-commit-history-desc")),
             Setting::GitLineCounts => Some(t!("settings-git-line-counts-desc")),

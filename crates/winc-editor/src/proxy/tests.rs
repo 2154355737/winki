@@ -93,25 +93,87 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
 }
 
 #[test]
-fn a_proxy_already_in_the_environment_is_left_alone() {
+fn custom_proxy_overrides_inherited_variables_and_rejects_invalid_addresses() {
+    let inherited = |_: &str| Some(OsString::from("http://u:p@corp:8080"));
+    let system = Settings {
+        follow: true,
+        custom: None,
+    };
     let mut command = Command::new("git");
     command.env("HTTPS_PROXY", "http://mine:1");
-    apply(&mut command);
-    let vars: Vec<_> = command.get_envs().collect();
-    assert_eq!(vars.len(), 1, "{vars:?}");
+    system.apply(&mut command, |_| None);
+    assert_eq!(command.get_envs().count(), 1);
 
-    // 本进程继承来的也算，带着认证的代理不被系统的覆盖。
     let mut command = Command::new("curl");
-    let inherited = |var: &str| (var == "HTTPS_PROXY").then(|| "http://u:p@corp:8080".into());
-    apply_with(&mut command, inherited);
+    system.apply(&mut command, inherited);
+    assert_eq!(command.get_envs().count(), 0);
+    let environment = Settings {
+        follow: false,
+        custom: None,
+    };
+    environment.apply(&mut command, |_| None);
     assert_eq!(command.get_envs().count(), 0);
 
-    // 关掉跟随以后什么都不设。
-    follow_system_proxy(false);
-    let mut command = Command::new("git");
-    apply(&mut command);
-    assert_eq!(command.get_envs().count(), 0);
-    follow_system_proxy(true);
+    let (config, problems) = Config::parse(r#"{"network":{"proxy":"user:pass@[::1]:8080"}}"#);
+    assert!(problems.is_empty());
+    let custom = Settings::from_config(&config);
+    for program in ["curl", "wget", "git"] {
+        let mut command = Command::new(program);
+        command.env("HTTPS_PROXY", "http://mine:1");
+        let proxies = |name: &str| PROXY_VARS.contains(&name).then(|| inherited(name).unwrap());
+        custom.apply(&mut command, proxies);
+        for name in PROXY_VARS {
+            assert_eq!(
+                variable(&command, name, &proxies).as_deref(),
+                Some(OsStr::new("http://user:pass@[::1]:8080"))
+            );
+        }
+        assert!(configured_with(&command, proxies));
+        assert_eq!(
+            variable(&command, "no_proxy", &proxies).as_deref(),
+            Some(OsStr::new("localhost,127.0.0.1,::1"))
+        );
+    }
+
+    for scheme in ["http", "https", "socks4", "socks4a", "socks5", "socks5h"] {
+        let address = format!("{scheme}://proxy.example:8080");
+        assert_eq!(
+            Config::proxy_address(&address).as_deref(),
+            Some(address.as_str())
+        );
+    }
+
+    let mut command = Command::new("wget");
+    let bypass = |name: &str| (name == "NO_PROXY").then(|| "internal.example".into());
+    custom.apply(&mut command, bypass);
+    assert_eq!(
+        variable(&command, "no_proxy", &bypass).as_deref(),
+        Some(OsStr::new("internal.example"))
+    );
+
+    for address in [
+        "proxy",
+        "http://:8080",
+        "gopher://proxy:80",
+        "http://proxy:65536",
+        "http://proxy:80/path",
+        "http://proxy:80?query",
+        "https://user:secret@",
+        "http://[bad]:80",
+        "http://proxy:80 ",
+        "http://pro\nxy:80",
+    ] {
+        let config = Config {
+            network_proxy: Some(address.into()),
+            ..Config::default()
+        };
+        let (config, problems) = Config::parse(&config.to_json());
+        assert_eq!(problems.len(), 1);
+        assert!(!problems[0].contains("user:secret"));
+        let mut command = Command::new("curl");
+        Settings::from_config(&config).apply(&mut command, inherited);
+        assert_eq!(command.get_envs().count(), 0);
+    }
 }
 
 #[test]

@@ -556,6 +556,11 @@ impl App {
                 return self.open_context_menu(target, (row.control.right(), y));
             }
             Setting::TerminalShell => (MenuTarget::DefaultShell, row.control),
+            Setting::Proxy => {
+                self.settings.selected = setting;
+                let (_, y) = menu_below(row.control);
+                return self.open_context_menu(MenuTarget::Proxy, (row.control.right(), y));
+            }
             _ if setting.is_text_field() => return self.settings_start_editing(setting),
             Setting::Updates => return self.settings_check_updates(),
             Setting::ExportSettings => return self.pick(Pick::ExportSettings),

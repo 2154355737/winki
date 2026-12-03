@@ -94,7 +94,6 @@ impl Setting {
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials
             | Setting::GitTrustAllRepositories
-            | Setting::SystemProxy
             | Setting::GitInlineBlame
             | Setting::GitCommitHistory
             | Setting::GitLineCounts
@@ -119,6 +118,7 @@ impl Setting {
             | Setting::FixCommand(_)
             | Setting::LspCommand(_)
             | Setting::TerminalShell
+            | Setting::Proxy
             | Setting::GitPath
             | Setting::LatexPath
             | Setting::EditorRulers
@@ -191,8 +191,7 @@ pub enum SettingControl {
     ThemeList,
     /// 开关。
     Switch,
-    /// 格式化工具、默认 shell：点击后弹出菜单的值；选择「自定义命令…」时换成比字体名输入框
-    /// 更宽的输入框。
+    /// 默认 shell、代理及工具命令的菜单，选择自定义项后显示输入框。
     Command,
     /// 组下方的文字按钮（「添加语言…」）。
     Action,
@@ -234,12 +233,15 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
         SettingControl::Choice if setting == Setting::Language => {
             (segmented_width(), SETTINGS_CONTROL_H)
         }
-        // 格式化命令带参数，编辑时换成更宽的输入框；其余命令编辑时宽度不变。
+        // 需要填写参数或地址的命令项在编辑时换成较宽的输入框。
         SettingControl::Command
             if editing
                 && matches!(
                     setting,
-                    Setting::FormatCommand(_) | Setting::FixCommand(_) | Setting::LspCommand(_)
+                    Setting::FormatCommand(_)
+                        | Setting::FixCommand(_)
+                        | Setting::LspCommand(_)
+                        | Setting::Proxy
                 ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)

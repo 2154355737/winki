@@ -375,6 +375,18 @@ impl App {
                     self.set_vim_clipboard(choice);
                 }
             }
+            MenuTarget::Proxy => match command {
+                MenuCommand::ProxyMode(Some(follow)) => {
+                    let system = if follow {
+                        self.config.system_proxy.filter(|&on| on)
+                    } else {
+                        Some(false)
+                    };
+                    self.set_proxy(None, system);
+                }
+                MenuCommand::ProxyMode(None) => self.settings_start_editing(Setting::Proxy),
+                _ => {}
+            },
             MenuTarget::DefaultShell => match command {
                 MenuCommand::DefaultShell(None) => self.set_terminal_shell(None),
                 MenuCommand::DefaultShell(Some(i)) => {

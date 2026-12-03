@@ -37,6 +37,7 @@ config-right-click-invalid = { $name } must be menu or copyOrPaste; ignored
 config-smooth-caret-invalid = { $name } must be off, snappy, or gliding; ignored
 config-open-worktree-invalid = { $name } must be ask, newWindow, or currentWindow; ignored
 config-pull-invalid = { $name } must be config, merge, or rebase; ignored
+config-proxy-invalid = Invalid proxy address for `{ $name }`
 config-ai-protocol-invalid = { $name } must be chatCompletions, responses, messages, or interactions; ignored
 config-log-placement-invalid = { $name } must be panel or editor; ignored
 config-auto-save-invalid = { $name } must be off, onFocusChange, or afterDelay; ignored
