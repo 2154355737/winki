@@ -3,8 +3,9 @@
 use super::*;
 
 const SAVED_FILE: TabFileActions = TabFileActions {
-    has_document_path: true,
-    in_workspace: Some(true),
+    opened: true,
+    copy: true,
+    relative: true,
     reveal: true,
 };
 

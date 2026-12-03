@@ -1,7 +1,6 @@
-//! 标签和 Git 变更在系统文件管理器中的目标。
+//! 标签所代表的文件，以及它能否在系统文件管理器中显示。
 
 use super::*;
-use crate::keymap::Action;
 
 impl App {
     /// 文件命令所指的路径。两个文件比较时取右侧，合并差异取当前文件段。
@@ -66,47 +65,6 @@ impl App {
                     error = e.to_string()
                 ),
             );
-        }
-    }
-
-    /// 定位当前标签，或在通用定位命令中使用焦点所在列表的目标。
-    pub(in crate::app) fn reveal_action_path(
-        &self,
-        action: Action,
-    ) -> Result<PathBuf, &'static str> {
-        match (action, self.focus) {
-            (Action::RevealInFinder, Focus::Tree | Focus::Results) => {
-                self.shortcut_target().ok_or(t!("cmd-no-selected-file"))
-            }
-            (Action::RevealInFinder, Focus::CommitList) => {
-                let paths = self.selected_commit_paths();
-                let [path] = paths.as_slice() else {
-                    return Err(t!("cmd-reveal-select-one-file"));
-                };
-                self.local_entry_type(path)
-                    .map(|_| path.clone())
-                    .ok_or(t!("cmd-no-local-file-to-reveal"))
-            }
-            _ => {
-                if let Some(path) = self
-                    .editor
-                    .active()
-                    .and_then(|doc| self.document_reveal_path(doc.id))
-                {
-                    return Ok(path.to_path_buf());
-                }
-                if self.combined_active()
-                    && self.combined_tab().and_then(|tab| tab.current).is_none()
-                {
-                    Err(t!("git-combined-select-file"))
-                } else if self.diff_active() || self.combined_active() {
-                    Err(t!("cmd-no-local-file-to-reveal"))
-                } else if action == Action::RevealActiveFile {
-                    Err(t!("cmd-no-file-for-tab"))
-                } else {
-                    Err(t!("cmd-no-selected-file"))
-                }
-            }
         }
     }
 }

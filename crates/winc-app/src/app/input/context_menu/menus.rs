@@ -262,12 +262,16 @@ pub fn tree_selection_menu(files: usize, remote: bool) -> Vec<MenuEntry> {
     menu
 }
 
-/// 标签本身和它所代表的文件可以执行哪些路径操作。
+/// 标签栏菜单中与文件有关的各项是否可用。
 #[derive(Clone, Copy, Default)]
 pub struct TabFileActions {
-    pub has_document_path: bool,
-    /// 可复制的路径是否位于工作区内。没有可复制的路径时为 `None`。
-    pub in_workspace: Option<bool>,
+    /// 标签就是磁盘上的文件：可以用默认应用打开、在文件树中显示。
+    pub opened: bool,
+    /// 有可复制的路径：文件本身，或差异所比较的文件。
+    pub copy: bool,
+    /// 可复制的路径在打开的目录里。
+    pub relative: bool,
+    /// 系统文件管理器能显示它。
     pub reveal: bool,
 }
 
@@ -301,16 +305,13 @@ pub fn tab_menu(
         Item(MoveToSplitDown, count > 1),
         Item(MoveToNewWindow, movable),
         Separator,
-        Item(CopyPath, file.in_workspace.is_some()),
-        Item(CopyRelativePath, file.in_workspace == Some(true)),
-        Item(CopyFileName, file.in_workspace.is_some()),
+        Item(CopyPath, file.copy),
+        Item(CopyRelativePath, file.relative),
+        Item(CopyFileName, file.copy),
         Separator,
-        Item(OpenWithDefaultApp, file.has_document_path),
+        Item(OpenWithDefaultApp, file.opened),
         Item(Reveal, file.reveal),
-        Item(
-            RevealInTree,
-            file.has_document_path && file.in_workspace == Some(true),
-        ),
+        Item(RevealInTree, file.opened && file.relative),
     ]
 }
 

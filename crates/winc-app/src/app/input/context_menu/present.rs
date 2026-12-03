@@ -792,15 +792,16 @@ impl App {
                 };
                 let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
                     .all(crate::app::workspace::tab_windows::movable);
+                // 差异标签没有自己的路径，复制和定位的是它所比较的文件。
+                let file = self.document_file_target(*id);
                 let mut menu = tab_menu(
                     span,
                     targets.len(),
                     docs.len(),
                     TabFileActions {
-                        has_document_path: path.is_some(),
-                        in_workspace: self
-                            .document_file_target(*id)
-                            .map(|p| self.relative_path(p).is_some()),
+                        opened: path.is_some(),
+                        copy: file.is_some(),
+                        relative: file.is_some_and(|p| self.relative_path(p).is_some()),
                         reveal: self.document_reveal_path(*id).is_some(),
                     },
                     docs.iter().any(|d| !d.is_dirty()),
@@ -898,6 +899,7 @@ impl App {
                 commit_selection_menu(any_exists)
             }
             MenuTarget::CommitFile(path) => {
+                // 更改列表中有未跟踪的目录，目录也可以在文件管理器中显示。
                 let mut menu = commit_file_menu(
                     self.may_exist(path),
                     self.relative_path(path).is_some(),

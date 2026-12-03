@@ -708,6 +708,8 @@ impl App {
         true
     }
 
+    /// 复制路径、相对路径或文件名：文件树、搜索结果和更改列表有焦点时取其中选中的各项，
+    /// 否则（以及「复制当前文件路径」）取当前标签所代表的文件。
     fn copy_path_action(&mut self, action: Action) {
         let active_only = action == Action::CopyActivePath;
         let from_editor =
@@ -732,6 +734,45 @@ impl App {
             [] => self.flash(winc_i18n::t!("cmd-no-selected-file")),
             paths if action == Action::CopyFileName => self.copy_file_names(paths),
             paths => self.copy_paths(paths, action == Action::CopyRelativePath),
+        }
+    }
+
+    /// 「在文件管理器中显示」所指的文件：文件树、搜索结果和更改列表有焦点时取其中选中的一项，
+    /// 否则取当前标签所代表的文件；没有时返回提示文字。
+    fn reveal_action_path(&self, action: Action) -> Result<PathBuf, &'static str> {
+        match (action, self.focus) {
+            (Action::RevealInFinder, Focus::Tree | Focus::Results) => self
+                .shortcut_target()
+                .ok_or(winc_i18n::t!("cmd-no-selected-file")),
+            (Action::RevealInFinder, Focus::CommitList) => {
+                let paths = self.selected_commit_paths();
+                let [path] = paths.as_slice() else {
+                    return Err(winc_i18n::t!("cmd-reveal-select-one-file"));
+                };
+                self.local_entry_type(path)
+                    .map(|_| path.clone())
+                    .ok_or(winc_i18n::t!("cmd-no-local-file-to-reveal"))
+            }
+            _ => {
+                if let Some(path) = self
+                    .editor
+                    .active()
+                    .and_then(|doc| self.document_reveal_path(doc.id))
+                {
+                    return Ok(path.to_path_buf());
+                }
+                if self.combined_active()
+                    && self.combined_tab().and_then(|tab| tab.current).is_none()
+                {
+                    Err(winc_i18n::t!("git-combined-select-file"))
+                } else if self.diff_active() || self.combined_active() {
+                    Err(winc_i18n::t!("cmd-no-local-file-to-reveal"))
+                } else if action == Action::RevealActiveFile {
+                    Err(winc_i18n::t!("cmd-no-file-for-tab"))
+                } else {
+                    Err(winc_i18n::t!("cmd-no-selected-file"))
+                }
+            }
         }
     }
 
