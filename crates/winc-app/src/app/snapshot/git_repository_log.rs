@@ -134,3 +134,48 @@ fn repository_log_uses_the_selected_tree_root() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 标题栏把点击交给应用，日志可以反复从编辑区移回面板。
+#[test]
+fn the_log_return_button_moves_the_tab_to_the_panel() {
+    use crate::app::git::panel::PanelHit;
+    use winc_config::LogPlacement;
+
+    let mut app = blank_app(false);
+    app.window.controls = true;
+    app.config.git_log_placement = Some(LogPlacement::Panel);
+    app.git.panel.docked = true;
+    let (id, _) = app.open_log_document("Git Log");
+
+    for _ in 0..2 {
+        app.press_git_panel(PanelHit::ToEditor);
+        paint(&mut app);
+        assert_eq!(app.editor.active().unwrap().id, id);
+        let button = app.layout.terminal_return;
+        assert!(button.w > 0.0);
+        let (x, y) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        assert!(app.caption_controls().iter().any(|r| r.contains(x, y)));
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::HTCLIENT;
+
+            let zoom = app.zoom();
+            let window = app.layout.window;
+            assert_eq!(
+                app.window_hit_test().hit(
+                    x * zoom,
+                    y * zoom,
+                    window.w * zoom,
+                    window.h * zoom,
+                    false,
+                ),
+                HTCLIENT,
+            );
+        }
+
+        click(&mut app, (x, y));
+        assert!(app.git_panel_shown());
+        assert_eq!(app.log_doc().unwrap().id, id);
+        assert!(app.editor.document(id).is_none());
+    }
+}
