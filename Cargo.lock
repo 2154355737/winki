@@ -3470,7 +3470,6 @@ dependencies = [
  "png",
  "pulldown-cmark",
  "roxmltree",
- "sys-locale",
  "winc-backend",
  "winc-i18n",
  "windows",

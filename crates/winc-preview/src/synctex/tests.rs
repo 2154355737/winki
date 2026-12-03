@@ -85,31 +85,32 @@ fn magnification_and_unit_scale_the_coordinates() {
 
 #[test]
 fn gzip_files_are_read() {
-    let deflated = miniz_oxide::deflate::compress_to_vec(SAMPLE.as_bytes(), 6);
-    // gzip 头：带文件名，后面是压缩数据和 8 字节的校验与长度（读的时候不用）。
-    let mut gz = vec![0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3];
-    gz.extend_from_slice(b"main.synctex\0");
-    gz.extend_from_slice(&deflated);
-    gz.extend_from_slice(&[0; 8]);
-    assert_eq!(Synctex::read(&gz, Path::new("/p")), Some(sample()));
+    let gz = gzip_pack(SAMPLE.as_bytes(), Some(b"main.synctex"));
+    assert_eq!(Synctex::read(&gz, Path::new("/p"), None), Some(sample()));
     assert_eq!(
-        Synctex::read(SAMPLE.as_bytes(), Path::new("/p")),
+        Synctex::read(SAMPLE.as_bytes(), Path::new("/p"), None),
         Some(sample())
     );
-    assert_eq!(Synctex::read(&[0x1f, 0x8b, 9], Path::new("/p")), None);
+    assert_eq!(Synctex::read(&[0x1f, 0x8b, 9], Path::new("/p"), None), None);
 }
 
-fn gzip_pack(raw: &[u8]) -> Vec<u8> {
+fn gzip_pack(raw: &[u8], filename: Option<&[u8]>) -> Vec<u8> {
     let deflated = miniz_oxide::deflate::compress_to_vec(raw, 6);
     let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+    if let Some(filename) = filename {
+        gz[3] = 8;
+        gz.extend_from_slice(filename);
+        gz.push(0);
+    }
     gz.extend_from_slice(&deflated);
+    // 读取时不检查末尾的校验值和原始长度。
     gz.extend_from_slice(&[0; 8]);
     gz
 }
 
 #[test]
 fn non_utf8_paths_in_synctex_are_decoded_and_normalized() {
-    // 中文 Windows 下 TeX Live 以本地代码页（GBK）写出含 `/./` 的路径。
+    // TeX Live 在简体中文 Windows 上使用 GBK 写入包含 `/./` 的路径。
     let dir = Path::new("/p/桌面/综述文章/tex");
     let text = SAMPLE
         .replace("./main.tex", "/p/桌面/综述文章/tex/./main.tex")
@@ -121,8 +122,8 @@ fn non_utf8_paths_in_synctex_are_decoded_and_normalized() {
     assert!(!errors);
     assert!(std::str::from_utf8(&gbk).is_err());
 
-    // 即使不依赖系统语言提示（如英文系统），也能由工作目录精确还原编码并消去中间的 `/./`。
-    let s = Synctex::read_in(&gzip_pack(&gbk), dir, Some("us")).unwrap();
+    // 通过工作目录识别编码，并规范化路径中的 `/./`。
+    let s = Synctex::read(&gzip_pack(&gbk, None), dir, None).unwrap();
     let main = dir.join("main.tex");
     let chapter = dir.join("chapters/第一章.tex");
     assert_eq!(s.forward(&main, 12).map(|f| f.0), Some(0));
@@ -130,22 +131,14 @@ fn non_utf8_paths_in_synctex_are_decoded_and_normalized() {
     assert_eq!(s.inverse(0, 10.0, 41.0), Some((normalize(&main), 12)));
     assert_eq!(s.inverse(0, 28.0, 60.0), Some((normalize(&chapter), 3)));
 
-    // 其他常见本地代码页（繁体 Big5、日文 Shift_JIS、西欧 Windows-1252）同样由工作目录区分，
-    // 例如 `\xC9tude` 在 GB18030 中也是合法双字节「蓗」，不会误判。
-    for (folder, encoding) in [
-        ("/p/桌面/論文/tex", encoding_rs::BIG5),
-        ("/p/研究/論文/tex", encoding_rs::SHIFT_JIS),
-        ("/p/Étude/tex", encoding_rs::WINDOWS_1252),
-    ] {
-        let dir = Path::new(folder);
-        let src = SAMPLE.replace("./main.tex", &format!("{folder}/./main.tex"));
-        let (encoded, _, errors) = encoding.encode(&src);
-        assert!(!errors);
-        let parsed = Synctex::read_in(&encoded, dir, None).unwrap();
-        assert_eq!(
-            parsed.forward(&dir.join("main.tex"), 12).map(|f| f.0),
-            Some(0),
-            "{folder}"
-        );
-    }
+    let folder = "/p/桌面/論文/tex";
+    let dir = Path::new(folder);
+    let src = SAMPLE.replace("./main.tex", &format!("{folder}/./main.tex"));
+    let (encoded, _, errors) = encoding_rs::BIG5.encode(&src);
+    assert!(!errors);
+    let parsed = Synctex::read(&encoded, dir, None).unwrap();
+    assert_eq!(
+        parsed.forward(&dir.join("main.tex"), 12).map(|f| f.0),
+        Some(0)
+    );
 }

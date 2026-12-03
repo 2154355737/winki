@@ -21,7 +21,6 @@ pulldown-cmark.workspace = true
 zeno.workspace = true
 encoding_rs.workspace = true
 chardetng.workspace = true
-sys-locale.workspace = true
 winc-backend.workspace = true
 winc-i18n.workspace = true
 

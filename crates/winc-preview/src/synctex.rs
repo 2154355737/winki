@@ -29,13 +29,9 @@ pub struct Synctex {
 }
 
 impl Synctex {
-    /// 读 `bytes`（gzip 或文本），相对路径按工作目录 `dir` 解析。
-    pub fn read(bytes: &[u8], dir: &Path) -> Option<Synctex> {
-        Self::read_in(bytes, dir, system_region().as_deref())
-    }
-
-    /// 与 [`Self::read`] 相同，但猜测非 UTF-8 路径编码时参考地区 `region`（如 `cn`、`tw`、`jp`）。
-    fn read_in(bytes: &[u8], dir: &Path, region: Option<&str>) -> Option<Synctex> {
+    /// 读取 gzip 或纯文本格式的 `bytes`，并按工作目录 `dir` 解析相对路径。
+    /// 推断非 UTF-8 路径的编码时，参考可选的地区代码 `region`（如 `cn`、`tw`、`jp`）。
+    pub fn read(bytes: &[u8], dir: &Path, region: Option<&str>) -> Option<Synctex> {
         let raw = if bytes.starts_with(&[0x1f, 0x8b]) {
             let body = gzip_body(bytes)?;
             miniz_oxide::inflate::decompress_to_vec_with_limit(body, MAX_TEXT).ok()?
@@ -193,7 +189,7 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// 常见系统本地编码（Windows 代码页与传统多字节编码）。
+/// 常见 Windows ANSI 代码页对应的编码。
 ///
 /// TeX Live 在非 UTF-8 的 Windows 系统上按当前代码页（如简体中文 `CP936`/`GBK`、繁体中文 `Big5`、
 /// 日文 `Shift_JIS`、西欧 `Windows-1252`）把路径写入 `.synctex.gz` 的 `Input:` 行。
@@ -201,20 +197,12 @@ const LEGACY_ENCODINGS: &[&encoding_rs::Encoding] = &[
     encoding_rs::GB18030,
     encoding_rs::BIG5,
     encoding_rs::SHIFT_JIS,
-    encoding_rs::EUC_JP,
     encoding_rs::EUC_KR,
     encoding_rs::WINDOWS_1252,
     encoding_rs::WINDOWS_1250,
     encoding_rs::WINDOWS_1251,
-    encoding_rs::KOI8_R,
     encoding_rs::WINDOWS_1253,
     encoding_rs::WINDOWS_1254,
-    encoding_rs::WINDOWS_1255,
-    encoding_rs::WINDOWS_1256,
-    encoding_rs::WINDOWS_1257,
-    encoding_rs::WINDOWS_1258,
-    encoding_rs::WINDOWS_874,
-    encoding_rs::MACINTOSH,
 ];
 
 /// 解码含非 UTF-8 字节的 `.synctex` 内容：优先与工作目录 `dir` 比对，否则对 `Input:` 行猜测编码。
@@ -299,31 +287,6 @@ fn guess_encoding(inputs: &[&[u8]], region: Option<&str>) -> &'static encoding_r
         encoding_rs::GB18030
     } else {
         guess
-    }
-}
-
-/// 由系统首选语言推算地区码（顶级域名写法，如 `cn`、`tw`、`jp`），供 `chardetng` 区分短文本。
-fn system_region() -> Option<String> {
-    sys_locale::get_locales().find_map(|tag| region_of(&tag))
-}
-
-fn region_of(language: &str) -> Option<String> {
-    let language = language.split(['.', '@']).next()?;
-    let parts: Vec<&str> = language.split(['-', '_']).collect();
-    if let Some(region) = parts
-        .iter()
-        .skip(1)
-        .find(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic()))
-    {
-        return Some(region.to_ascii_lowercase());
-    }
-    let script = parts.get(1).map(|s| s.to_ascii_lowercase());
-    match (parts[0].to_ascii_lowercase().as_str(), script.as_deref()) {
-        ("zh", Some("hant")) => Some("tw".into()),
-        ("zh", _) => Some("cn".into()),
-        ("ja", _) => Some("jp".into()),
-        ("ko", _) => Some("kr".into()),
-        _ => None,
     }
 }
 
