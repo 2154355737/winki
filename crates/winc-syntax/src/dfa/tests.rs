@@ -99,3 +99,39 @@ fn unterminated_structures_carry_to_the_next_line() {
     assert_eq!(state, crate::LineState::Normal);
     assert_eq!(tokens[0].end, 12, "{tokens:?}");
 }
+
+#[test]
+fn latex_cjk_punctuation_before_math() {
+    let latex = lang::by_id("latex").unwrap();
+    let collect_strings = |line: &str| -> (crate::LineState, Vec<String>) {
+        let chars: Vec<char> = line.chars().collect();
+        let mut tokens = Vec::new();
+        let state = highlight_line(latex, &chars, latex.start_state(), &mut tokens);
+        let strs = tokens
+            .into_iter()
+            .filter(|t| t.kind == crate::TokenKind::String)
+            .map(|t| chars[t.start..t.end].iter().collect::<String>())
+            .collect();
+        (state, strs)
+    };
+
+    let (st1, m1) =
+        collect_strings(r"可充电 $\mathrm{Ni\text{-}Fe}$、$\mathrm{Ni\text{-}Zn}$、仿生");
+    assert_eq!(st1, crate::LineState::Normal);
+    assert_eq!(
+        m1,
+        vec![r"$\mathrm{Ni\text{-}Fe}$", r"$\mathrm{Ni\text{-}Zn}$"]
+    );
+
+    let (st2, m2) =
+        collect_strings(r"逗号，$\mathrm{Ni\text{-}Zn}$；括号（$N=248$）：$$E=mc^2$$。");
+    assert_eq!(st2, crate::LineState::Normal);
+    assert_eq!(
+        m2,
+        vec![r"$\mathrm{Ni\text{-}Zn}$", r"$N=248$", r"$$E=mc^2$$"]
+    );
+
+    let (st3, m3) = collect_strings(r"中文紧贴$x+y$测试，价格\$100，变量a$b$c。");
+    assert_eq!(st3, crate::LineState::Normal);
+    assert_eq!(m3, vec![r"$x+y$", r"$b$"]);
+}
