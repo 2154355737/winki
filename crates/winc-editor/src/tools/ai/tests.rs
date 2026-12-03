@@ -9,6 +9,7 @@ fn endpoint(protocol: AiProtocol) -> Endpoint {
         model: "m".into(),
         api_key: Some("k".into()),
         timeout: 30,
+        verify_certificate: true,
     }
 }
 
@@ -30,6 +31,20 @@ fn the_endpoint_falls_back_to_the_official_address_and_needs_a_model() {
     assert_eq!(endpoint.timeout, Config::AI_TIMEOUT);
     config.ai_timeout = Some(90);
     assert_eq!(Endpoint::from_config(&config).unwrap().timeout, 90);
+}
+
+#[test]
+fn the_certificate_check_is_skipped_only_when_turned_off() {
+    let (config, problems) = Config::parse(r#"{"ai":{"model":"m","verifyCertificate":false}}"#);
+    assert!(problems.is_empty());
+    let mut endpoint = Endpoint::from_config(&config).unwrap();
+    let insecure = curl_config(&endpoint, "S", "U");
+    assert!(insecure.lines().any(|line| line == "insecure"));
+    assert!(!insecure.contains("proxy-insecure"));
+    assert!(!insecure.contains("location"));
+
+    endpoint.verify_certificate = true;
+    assert!(!curl_config(&endpoint, "S", "U").contains("insecure"));
 }
 
 #[test]
@@ -182,6 +197,7 @@ fn a_request_is_sent_with_curl() {
         model: "m".into(),
         api_key: Some("sk-secret".into()),
         timeout: 30,
+        verify_certificate: true,
     };
     let mut curl = Command::new("curl");
     curl.args(["--noproxy", "*"]);

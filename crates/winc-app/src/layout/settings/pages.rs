@@ -382,6 +382,7 @@ impl SettingsPage {
                     S::AiProtocol,
                     S::AiModel,
                     S::AiTimeout,
+                    S::AiVerifyCertificate,
                 ],
             )],
             SettingsPage::Remote => vec![group(
@@ -558,9 +559,12 @@ impl Setting {
             S::GitCommitHistory | S::GitLineCounts => SettingsPage::Git,
             S::GitRememberCredentials | S::GitTrustAllRepositories => SettingsPage::Git,
             S::GitGenerateCommitMessage => SettingsPage::Git,
-            S::AiBaseUrl | S::AiApiKey | S::AiProtocol | S::AiModel | S::AiTimeout => {
-                SettingsPage::Ai
-            }
+            S::AiBaseUrl
+            | S::AiApiKey
+            | S::AiProtocol
+            | S::AiModel
+            | S::AiTimeout
+            | S::AiVerifyCertificate => SettingsPage::Ai,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule => {

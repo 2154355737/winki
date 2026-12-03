@@ -7,6 +7,7 @@ use std::fmt::Write;
 
 use winc_editor::ai::{self, AiError, Endpoint};
 use winc_editor::git::{FilePatch, Head, PatchLimits, PendingPatch};
+use winc_editor::http::SendError;
 use winc_editor::shell::Cancel;
 
 use super::compose::PendingScope;
@@ -113,9 +114,12 @@ impl App {
         generating.running = Some((id, cancel.clone()));
         let sender = self.git.commit.results.0.clone();
         self.run_git_job(move |git, root| {
-            let result = git.and_then(|git| {
-                let changes = changes(git, root, &scopes, &cancel)?;
-                let subjects = git.recent_subjects(root, RECENT_SUBJECTS, &cancel)?;
+            let failed = |message| (message, false);
+            let result = git.map_err(failed).and_then(|git| {
+                let changes = changes(git, root, &scopes, &cancel).map_err(failed)?;
+                let subjects = git
+                    .recent_subjects(root, RECENT_SUBJECTS, &cancel)
+                    .map_err(failed)?;
                 let input = prompt(branch.as_deref(), &subjects, &changes);
                 let curl = crate::web::curl();
                 let reply = ai::complete(&endpoint, &instructions(), &input, curl, &cancel);
@@ -128,7 +132,7 @@ impl App {
 
     /// 处理第 `id` 次生成的结果：成功时替换提交信息（可以撤销），失败时提示原因。已取消或已切换
     /// 仓库时丢弃。
-    pub(super) fn generated(&mut self, id: u64, result: Result<String, String>) {
+    pub(super) fn generated(&mut self, id: u64, result: Result<String, (String, bool)>) {
         let generating = &mut self.git.commit.generating;
         if generating.running.as_ref().map(|(running, _)| *running) != Some(id) {
             return;
@@ -141,7 +145,15 @@ impl App {
                 self.git.commit.message.set_caret(message.len(), false);
                 self.reset_blink();
             }
-            Err(e) => self.notify(NoticeKind::Error, t!("git-generate-failed", error = e)),
+            Err((error, certificate)) => {
+                let message = t!("git-generate-failed", error = error);
+                if certificate {
+                    let action = NoticeAction::ShowSetting(Setting::AiVerifyCertificate);
+                    self.notify_with(NoticeKind::Error, message, action);
+                } else {
+                    self.notify(NoticeKind::Error, message);
+                }
+            }
         }
         self.request_redraw();
     }
@@ -311,14 +323,19 @@ fn message_from(reply: &str) -> String {
     lines.join("\n")
 }
 
-/// 返回调用模型失败的原因，用于提示。
-fn describe(error: AiError) -> String {
-    match error {
+/// 返回调用模型失败的原因，以及是否需要在提示中提供证书设置入口。
+fn describe(error: AiError) -> (String, bool) {
+    let certificate = matches!(
+        &error,
+        AiError::Send(SendError::Curl { code: Some(60), .. })
+    );
+    let message = match error {
         AiError::Send(e) => crate::app::editor::http::send_error(&e),
         AiError::Status(status, Some(message)) => format!("HTTP {status}: {message}"),
         AiError::Status(status, None) => format!("HTTP {status}"),
         AiError::Empty => t!("git-generate-empty").to_owned(),
-    }
+    };
+    (message, certificate)
 }
 
 #[cfg(test)]

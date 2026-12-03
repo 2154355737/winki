@@ -87,6 +87,7 @@ impl Setting {
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates
+            | Setting::AiVerifyCertificate
             | Setting::FormatOnSave
             | Setting::FixOnSave
             | Setting::LspAutoStart

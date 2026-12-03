@@ -333,6 +333,8 @@ pub enum Setting {
     AiModel,
     /// 等待模型响应的最长时间（`ai.timeout`，秒）。
     AiTimeout,
+    /// 验证模型服务的证书（`ai.verifyCertificate`）。
+    AiVerifyCertificate,
     /// 终端模块的开关。
     TerminalModule,
     /// 远程模块的开关。
@@ -521,6 +523,7 @@ impl Setting {
             S::AiProtocol => "ai.protocol",
             S::AiModel => "ai.model",
             S::AiTimeout => "ai.timeout",
+            S::AiVerifyCertificate => "ai.verifyCertificate",
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
             S::LspModule => "lsp.enabled",
@@ -691,6 +694,7 @@ impl Setting {
             Setting::AiProtocol => t!("settings-ai-protocol"),
             Setting::AiModel => t!("settings-ai-model"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
+            Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
             Setting::LatexPath => t!("settings-latex-path"),
             Setting::TerminalModule => t!("settings-terminal-module"),
             Setting::RemoteModule => t!("settings-remote-module"),
@@ -837,6 +841,7 @@ impl Setting {
             Setting::AiProtocol => Some(t!("settings-ai-protocol-desc")),
             Setting::AiModel => Some(t!("settings-ai-model-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
+            Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
             Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),

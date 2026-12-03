@@ -385,6 +385,8 @@ pub struct Config {
     /// 等待模型响应的最长时间（秒），默认 [`Config::AI_TIMEOUT`]，可用范围见
     /// [`Config::AI_TIMEOUT_RANGE`]。
     pub ai_timeout: Option<u64>,
+    /// 是否验证模型服务的证书，默认验证。
+    pub ai_verify_certificate: Option<bool>,
     /// 文件树、快速打开、全局搜索和目录监视排除的条目（`files.exclude`），按 `.gitignore`
     /// 的写法；为 `None` 时使用默认的名单（`winc_search::DEFAULT_EXCLUDE`）。项目配置中的规则
     /// 追加在用户配置之后。

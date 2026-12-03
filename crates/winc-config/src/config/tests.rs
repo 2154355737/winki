@@ -588,6 +588,7 @@ fn round_trips_through_json() {
         ai_model: Some("qwen3".to_string()),
         ai_api_key: Some("sk-test".to_string()),
         ai_timeout: Some(120),
+        ai_verify_certificate: Some(false),
         files_exclude: Some(vec![".git".to_string(), "!.github".to_string()]),
         format_on_save: Some(false),
         format_on_save_exclude: vec!["markdown".to_string(), "yaml".to_string()],

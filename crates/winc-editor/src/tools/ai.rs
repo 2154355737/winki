@@ -36,6 +36,8 @@ pub struct Endpoint {
     pub api_key: Option<String>,
     /// 一次请求最长的等待时间（秒），同时作为 `curl` 的 `--max-time`。
     pub timeout: u64,
+    /// 是否验证模型服务的证书。
+    pub verify_certificate: bool,
 }
 
 impl Endpoint {
@@ -55,6 +57,7 @@ impl Endpoint {
             model: config.ai_model.as_deref()?.trim().to_owned(),
             api_key: (config.ai_api_key.as_deref()).map(|key| key.trim().to_owned()),
             timeout: config.ai_timeout.unwrap_or(Config::AI_TIMEOUT),
+            verify_certificate: config.ai_verify_certificate != Some(false),
         })
     }
 }
@@ -86,14 +89,7 @@ pub fn complete(
     mut curl: Command,
     cancel: &Cancel,
 ) -> Result<String, AiError> {
-    let (path, body) = request(endpoint, system, input);
-    let mut config = String::new();
-    option(&mut config, "url", &format!("{}{path}", endpoint.base_url));
-    option(&mut config, "header", "Content-Type: application/json");
-    for (name, value) in headers(endpoint) {
-        option(&mut config, "header", &format!("{name}: {value}"));
-    }
-    option(&mut config, "data-binary", &body.compact());
+    let config = curl_config(endpoint, system, input);
 
     curl.args(["--silent", "--show-error", "--include"])
         .args(["--max-time", &endpoint.timeout.to_string()])
@@ -131,6 +127,22 @@ pub fn complete(
         return Err(AiError::Empty);
     }
     Ok(text)
+}
+
+/// 构造经标准输入传给 `curl` 的请求选项。
+fn curl_config(endpoint: &Endpoint, system: &str, input: &str) -> String {
+    let (path, body) = request(endpoint, system, input);
+    let mut config = String::new();
+    if !endpoint.verify_certificate {
+        config.push_str("insecure\n");
+    }
+    option(&mut config, "url", &format!("{}{path}", endpoint.base_url));
+    option(&mut config, "header", "Content-Type: application/json");
+    for (name, value) in headers(endpoint) {
+        option(&mut config, "header", &format!("{name}: {value}"));
+    }
+    option(&mut config, "data-binary", &body.compact());
+    config
 }
 
 /// 返回请求的路径（接在接口地址之后）和正文。
