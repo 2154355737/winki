@@ -41,6 +41,22 @@ fn symbols_from_the_common_packages() {
 }
 
 #[test]
+fn paired_vertical_bar_delimiters() {
+    let Node::Row(nodes) = parse(
+        "\\lvert AB\\rvert=\\sqrt{1+k^2}\\,\\lvert x_1-x_2\\rvert + \\lVert u\\rVert + \\left\\lVert \\frac{u}{\\lvert c\\rvert}\\right\\rVert",
+    ) else {
+        panic!();
+    };
+    assert_eq!(nodes[0], sym("|", Class::Open, Font::Roman));
+    assert_eq!(nodes[3], sym("|", Class::Close, Font::Roman));
+    assert_eq!(nodes[7], sym("|", Class::Open, Font::Roman));
+    assert_eq!(nodes[11], sym("|", Class::Close, Font::Roman));
+    assert_eq!(nodes[13], sym("‖", Class::Open, Font::Roman));
+    assert_eq!(nodes[15], sym("‖", Class::Close, Font::Roman));
+    assert!(matches!(&nodes[17], Node::Fenced(l, _, r) if l == "‖" && r == "‖"));
+}
+
+#[test]
 fn fractions_roots_fences_and_ops() {
     let Node::Row(nodes) =
         parse("\\frac{a}{b} \\sqrt[3]{x} \\left( y \\right] \\sum_{i=1}^n \\int \\lim \\foo")
