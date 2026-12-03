@@ -4,7 +4,7 @@
 //! 文件的排法和详情一栏相同（[`log_file_rows`]），收起的目录各记各的。侧栏的提交视图始终是
 //! 工作区的改动。
 
-use super::details::{RowsKey, RowsShape, log_file_rows};
+use super::details::{RowsKey, RowsShape, dirs_open, log_file_rows, tree_dirs};
 use super::*;
 use crate::app::diff::DIFF_FILES_MIN;
 
@@ -124,6 +124,25 @@ impl App {
         self.git.log.files.folds.toggle(&id, dir);
         let after = self.log_files_rows();
         self.git.log.panel_fold = self.file_fold(row, before, after);
+        self.request_redraw();
+    }
+
+    /// 收起文件栏里当前文件组的全部目录；已经全部收起时全部展开。不播放收起、展开的动画。
+    pub(in crate::app) fn fold_all_log_files(&mut self) {
+        let Some(open) = dirs_open(&self.log_files_rows()) else {
+            return;
+        };
+        let Some(tree) = &self.git.log.tree else {
+            return;
+        };
+        let source = &tree.source;
+        let id = source.id();
+        let dirs = match open {
+            true => tree_dirs(Some(&source.root), &source.files, self.diff_files_shape()),
+            false => HashSet::new(),
+        };
+        self.git.log.files.folds.set_all(&id, dirs);
+        self.git.log.panel_fold = None;
         self.request_redraw();
     }
 
