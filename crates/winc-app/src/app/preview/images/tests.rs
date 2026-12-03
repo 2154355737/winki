@@ -60,7 +60,7 @@ impl App {
                 Ok(rendered) => {
                     self.accept_rendered(rendered);
                 }
-                Err(error) => panic!("等待图片绘制失败：{error}"),
+                Err(_) => panic!("图片一直没画好"),
             }
             crate::app::snapshot::paint(self);
         }

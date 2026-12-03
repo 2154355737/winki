@@ -215,8 +215,11 @@ fn blit(frame: &mut Frame<'_>, rect: Rect, size: (u32, u32), pixels: &Pixels, cl
 
 /// 绘制位图；`shown` 是这一帧的位置，`goal` 是缩放过渡结束后的位置。
 ///
-/// 实际像素大小逐像素绘制，高倍放大保留像素方块。缩到一半以下按面积平均，其余大小按
-/// 双线性插值，只缓存可见区域及其四周。显示比例按物理像素计算，检查像素的倍数按逻辑像素计算。
+/// 与原图大小相同，或一个原像素占至少 [`PIXEL_ZOOM`] 个逻辑像素（检查单个像素）时，直接取
+/// 最近的像素绘制，不另存位图。缩小时使用按面积平均缩小后的整张缓存，大小不超过保留的像素；
+/// 每个缩放倍数缩小一次，耗时很短，直接在当前线程进行。其余放大的大小按双线性插值，只在后台
+/// 绘制可见部分及四周 [`OVERSCAN`]，与 SVG 相同：完成之前、以及平移超出已绘制的范围时，把已有
+/// 的位图缩放到这一帧的位置，其余位置取最近的像素绘制原图。
 fn draw_raster(
     app: &mut App,
     frame: &mut Frame<'_>,
@@ -225,24 +228,26 @@ fn draw_raster(
     (shown, goal): (&Placed, &Placed),
 ) {
     let size = goal.size;
-    let original = (pixels.width, pixels.height);
-    let pixel_zoom = PIXEL_ZOOM * goal.scale;
-    if size == original
-        || (size.0 as f32 >= pixels.width as f32 * pixel_zoom
-            && size.1 as f32 >= pixels.height as f32 * pixel_zoom)
-    {
+    let (width, height) = (pixels.width, pixels.height);
+    // 大小是否不小于保留的像素：放大，或与原图相同。
+    let enlarged = |size: (u32, u32)| size.0 >= width && size.1 >= height;
+    let zoom = PIXEL_ZOOM * goal.scale;
+    let inspected = size.0 as f32 >= width as f32 * zoom && size.1 as f32 >= height as f32 * zoom;
+    if size == (width, height) || inspected {
         app.preview.picture_cache = None;
         return blit(frame, shown.whole(), shown.size, pixels, shown.clip);
     }
-    let Some(seen) = goal.seen() else { return };
-    let cached = app
-        .preview
-        .picture_cache
-        .as_ref()
-        .filter(|c| c.doc == id && Arc::ptr_eq(&c.picture, picture))
-        .and_then(|c| c.sharp.as_ref());
-    if !cached.is_some_and(|r| r.covers(size, seen)) {
-        if size.0 <= pixels.width / 2 || size.1 <= pixels.height / 2 {
+    let Some(seen) = goal.seen() else {
+        return;
+    };
+    let same = (app.preview.picture_cache.as_ref())
+        .filter(|c| c.doc == id && Arc::ptr_eq(&c.picture, picture));
+    let sharp = same.and_then(|c| c.sharp.as_ref());
+    if !sharp.is_some_and(|r| r.covers(size, seen)) {
+        if enlarged(size) {
+            let over = (OVERSCAN * goal.scale).round() as u32;
+            app.render_picture(id, picture, size, padded_region(seen, size, over), false);
+        } else {
             app.preview.picture_cache = Some(PictureCache {
                 doc: id,
                 picture: Arc::clone(picture),
@@ -253,34 +258,33 @@ fn draw_raster(
                 }),
                 base: None,
             });
-        } else {
-            let over = (OVERSCAN * goal.scale).round() as u32;
-            app.render_picture(id, picture, size, padded_region(seen, size, over), false);
         }
     }
-    // 整图缓存可以随缩放过渡一起缩放；局部缓存只有覆盖当前画面时才能单独绘制。
-    if let Some(sharp) = app
-        .preview
-        .picture_cache
-        .as_ref()
+    // 这一帧不小于保留的像素时，不再拉伸缩小后的位图，原图更清晰。
+    let sharp = (app.preview.picture_cache.as_ref())
         .filter(|c| c.doc == id && Arc::ptr_eq(&c.picture, picture))
         .and_then(|c| c.sharp.as_ref())
-    {
-        if (sharp.pixels.width, sharp.pixels.height) == sharp.size {
-            return blit(frame, shown.whole(), shown.size, &sharp.pixels, shown.clip);
-        }
-        if shown.size == size && sharp.covers(size, seen) {
-            let at = shown.part(sharp);
-            return frame.pixels(
-                (at.x, at.y),
-                sharp.pixels.width,
-                sharp.pixels.height,
-                &sharp.pixels.rgba,
-                shown.clip,
-            );
-        }
+        .filter(|r| r.size == shown.size || enlarged(r.size) || !enlarged(shown.size))
+        .map(|r| (r, shown.part(r)));
+    // 原图只画在插值后的位图之外：半透明的内容叠画两次会变深。
+    let visible = shown.whole().intersect(shown.clip);
+    for strip in outside(visible, sharp.as_ref().map(|(_, at)| *at)) {
+        blit(frame, shown.whole(), shown.size, pixels, strip);
     }
-    blit(frame, shown.whole(), shown.size, pixels, shown.clip);
+    if let Some((raster, at)) = sharp {
+        draw_part(frame, shown, raster, at);
+    }
+}
+
+/// 把缓存的位图 `raster` 画到它在这一帧的位置 `at`：按这一帧的大小绘制的逐像素绘制，缩放
+/// 过渡中沿用的旧位图取最近的像素缩放。
+fn draw_part(frame: &mut Frame<'_>, shown: &Placed, raster: &Raster, at: Rect) {
+    let px = &raster.pixels;
+    if raster.size == shown.size {
+        frame.pixels((at.x, at.y), px.width, px.height, &px.rgba, shown.clip);
+    } else {
+        frame.pixels_scaled(at, px.width, px.height, &px.rgba, shown.clip);
+    }
 }
 
 /// 把可见范围向四周扩展 `over` 个物理像素，返回图片范围内的 (x, y, 宽, 高)。
@@ -369,12 +373,7 @@ fn draw_vector(
         }
     }
     if let Some((raster, at)) = sharp {
-        let px = &raster.pixels;
-        if raster.size == shown.size {
-            frame.pixels((at.x, at.y), px.width, px.height, &px.rgba, shown.clip);
-        } else {
-            frame.pixels_scaled(at, px.width, px.height, &px.rgba, shown.clip);
-        }
+        draw_part(frame, shown, raster, at);
     }
 }
 

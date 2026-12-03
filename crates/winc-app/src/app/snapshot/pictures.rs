@@ -48,6 +48,8 @@ fn placed(app: &App) -> (Rect, Rect) {
     (app.preview.picture_view.rect(picture, area).unwrap(), area)
 }
 
+/// 透明 PNG 的弧形边缘：按屏幕缩放放大时逐渐变透明，没有台阶；与原图大小相同、以及放大到
+/// 检查单个像素时保持原样。
 #[test]
 fn a_png_edge_blends_at_display_scale() {
     let dir = sample_folder("picture-transparent-edge");
@@ -68,17 +70,10 @@ fn a_png_edge_blends_at_display_scale() {
     )
     .unwrap();
     let mut app = app_with(&path, false);
-    // 圆心所在行的右边缘在原图第 68 列。屏幕缩放时边缘逐渐变透明，原大小和检查单个像素时保持原样。
+    // 圆心所在行的右边缘在原图第 68 列。
     for (scale, zoom_in) in [(1.0, false), (1.25, false), (2.0, false), (2.0, true)] {
         app.frame.renderer = Some(offscreen(&app, SIZE, scale));
-        if scale == 1.25 {
-            // 首帧直接从原图取样，后台完成后再画平滑的预览；可分别留图比较。
-            shoot_if_asked(&mut app, "png-edge-nearest");
-        }
         app.wait_for_images();
-        if scale == 1.25 {
-            shoot_if_asked(&mut app, "png-edge-filtered");
-        }
         if zoom_in {
             let (rect, _) = placed(&app);
             app.on_mouse_move(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
