@@ -129,6 +129,13 @@ impl App {
         });
     }
 
+    /// 取消文档 `id` 还在进行的后台读取：标签关闭后不再需要结果，远端的大文件不再继续复制。
+    pub(in crate::app) fn cancel_load(&mut self, id: DocumentId) {
+        if let Some(progress) = self.disk.loads.progress.remove(&id) {
+            progress.cancel();
+        }
+    }
+
     /// 收取后台读取完成的文件（见 [`Loads`]）并换入标签；结果属于当前标签时执行记录的动作。
     pub(in crate::app) fn poll_loads(&mut self) {
         while let Ok((id, ticket, loaded)) = self.disk.loads.results.1.try_recv() {
@@ -151,6 +158,7 @@ impl App {
             let Some(index) = self.editor.finish_load(loaded) else {
                 continue;
             };
+            self.wake_hex(index);
             // 先回到上次的位置，为它记录的跳转（`run_when_loaded`）在后，以跳转为准。
             self.restore_text_place(index);
             self.lsp_opened(id);
