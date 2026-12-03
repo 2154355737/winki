@@ -40,10 +40,10 @@ impl Builder<'_> {
                 continue;
             }
             if rest.starts_with('<')
-                && let Some(end) = rest.find('>')
+                && let Some(end) = tag_end(rest, 1)
             {
-                self.tag(&rest[1..end], block);
-                rest = &rest[end + 1..];
+                self.tag(&rest[1..end - 1], block);
+                rest = &rest[end..];
                 continue;
             }
             // 文字到下一个 `<` 为止（行内 HTML 的文字不在这里，由 pulldown-cmark 当普通文字给出）。
@@ -304,25 +304,25 @@ impl Builder<'_> {
         if !name.eq_ignore_ascii_case("<pre") || !(after == '>' || after.is_whitespace()) {
             return None;
         }
-        let open = rest.find('>')?;
-        let close = rest
+        let open = tag_end(rest, 1)?;
+        let close = rest[open..]
             .to_ascii_lowercase()
             .find("</pre>")
-            .unwrap_or(rest.len());
-        let body = &rest[open + 1..close.max(open + 1)];
-        let mut lang = attribute(&rest[1..open], "class");
+            .map_or(rest.len(), |at| open + at);
+        let body = &rest[open..close];
+        let mut lang = attribute(&rest[1..open - 1], "class");
         let mut code = String::new();
         let mut s = body;
         while let Some(i) = s.find('<') {
             code.push_str(&s[..i]);
-            let Some(end) = s[i..].find('>') else {
+            let Some(end) = tag_end(s, i + 1) else {
                 s = "";
                 break;
             };
             if lang.is_none() {
-                lang = attribute(&s[i + 1..i + end], "class");
+                lang = attribute(&s[i + 1..end - 1], "class");
             }
-            s = &s[i + end + 1..];
+            s = &s[end..];
         }
         code.push_str(s);
         let code = decode_entities(&code);
@@ -394,6 +394,20 @@ impl Builder<'_> {
 
 fn is_heading(name: &str) -> bool {
     matches!(name.as_bytes(), [b'h', b'1'..=b'6'])
+}
+
+/// 返回从 `from` 起引号之外第一个 `>` 之后的位置。
+pub(super) fn tag_end(text: &str, from: usize) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in text[from..].char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, '>') => return Some(from + i + 1),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// 取 HTML 标签 `tag`（尖括号里的内容）中属性 `key` 的值；引号可有可无。

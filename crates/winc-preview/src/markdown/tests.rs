@@ -429,7 +429,7 @@ fn footnotes_link_both_ways() {
 #[test]
 fn html_tables_lists_and_pre_become_blocks() {
     let doc = parse(
-        "<table>\n<tr><th>名字</th><th align=\"right\">数量</th></tr>\n<tr><td>苹果</td><td>3</td></tr>\n<tr><td>梨\n<td><b>5</b></td>\n</table>\n\n<ul>\n<li>一</li>\n<li>二\n<ol start=\"3\"><li>三</li></ol>\n</li>\n</ul>\n\n<blockquote>引用</blockquote>\n<hr>\n<pre lang=\"x\"><code class=\"language-rust\">fn a() {\n    1 &lt; 2\n}\n</code></pre>\n\n尾\n",
+        "<table>\n<tr><th>名字</th><th align=\"right\">数量</th></tr>\n<tr><td>苹果</td><td>3</td></tr>\n<tr><td>梨\n<td><b>5</b></td>\n</table>\n\n<ul>\n<li>一</li>\n<li>二\n<ol start=\"3\"><li>三</li></ol>\n</li>\n</ul>\n\n<blockquote>引用</blockquote>\n<hr>\n<pre title='x > y'><code class=\"language-rust\" title='a > b'>fn a() {\n    1 &lt; 2\n}\n</code></pre>\n\n尾\n",
     );
     let Block::Table(aligns, rows, true) = &doc.blocks[0] else {
         panic!("{:?}", doc.blocks[0]);
@@ -478,6 +478,26 @@ fn html_images_keep_percent_widths() {
     assert!(styles.contains(&("下", Style::UNDERLINE)));
     assert!(styles.contains(&("亮", Style::MARK)));
     assert!(styles.contains(&("小", Style::SMALL)));
+}
+
+#[test]
+fn markdown_html_keeps_greater_than_inside_quoted_attributes() {
+    let doc = parse(concat!(
+        "Before <img src=inline.png alt=\"a > b's\"> after.\n\n",
+        "<div>\n<img alt='中 > \"文\"' src=block.png /> Tail.\n</div>\n",
+    ));
+    assert_eq!(doc.blocks.len(), 2);
+    let inline = paragraph(&doc.blocks[0]);
+    assert_eq!(inline.text, format!("Before {IMAGE_MARK} after."));
+    assert_eq!(inline.images.len(), 1);
+    assert_eq!(inline.images[0].alt, "a > b's");
+    assert_eq!(inline.images[0].url, "inline.png");
+
+    let block = paragraph(&doc.blocks[1]);
+    assert_eq!(block.text.trim(), format!("{IMAGE_MARK} Tail."));
+    assert_eq!(block.images.len(), 1);
+    assert_eq!(block.images[0].alt, "中 > \"文\"");
+    assert_eq!(block.images[0].url, "block.png");
 }
 
 /// 第 `block` 个顶层块的行内文字 `inline` 中，`shown` 第一次出现处在原文中的字节偏移。
