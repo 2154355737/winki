@@ -110,6 +110,12 @@ pub enum MenuCommand {
     RemoveFolder,
     /// 给窗口中的这组目录起名。
     RenameGroup,
+    /// 为最近目录设置别名。
+    RenameRecent,
+    /// 打开右键点击的最近条目。
+    OpenRecentEntry(bool),
+    /// 移除右键点击的最近条目。
+    RemoveRecentEntry,
     /// 把窗口中的目录另存为项目文件。
     SaveProjectAs,
     /// 选择项目文件并打开。
@@ -693,6 +699,10 @@ impl MenuCommand {
             MenuCommand::AddFolder => t!("cmd-add-folder"),
             MenuCommand::RemoveFolder => t!("menu-remove-folder"),
             MenuCommand::RenameGroup => t!("menu-rename-group"),
+            MenuCommand::RenameRecent => t!("menu-recent-rename"),
+            MenuCommand::OpenRecentEntry(false) => t!("common-open"),
+            MenuCommand::OpenRecentEntry(true) => t!("menu-open-in-new-window"),
+            MenuCommand::RemoveRecentEntry => t!("menu-remove-from-recent"),
             MenuCommand::SaveProjectAs => t!("cmd-save-project-as"),
             MenuCommand::OpenProject => t!("cmd-open-project"),
             MenuCommand::SaveProject => t!("menu-save-project"),
@@ -1216,6 +1226,8 @@ pub enum MenuTarget {
     DiffGutter(DocumentId),
     /// 侧栏顶部的项目名。
     Project,
+    /// 最近目录或文件的一行。
+    Recent(PathBuf, bool),
     /// 设置的格式化页中格式化工具（修复工具）一组下面的「添加语言…」。
     AddLanguage(Task),
     /// 设置的格式化页中的「排除的语言」。

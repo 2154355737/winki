@@ -207,6 +207,24 @@ impl App {
                     self.run_action(action);
                 }
             }
+            MenuTarget::Recent(path, folder) => match command {
+                MenuCommand::OpenRecentEntry(new_window) => {
+                    self.close_picker();
+                    if folder {
+                        self.open_recent_folder(&path, new_window);
+                    } else {
+                        self.open_recent_file(&path, new_window);
+                    }
+                }
+                MenuCommand::RenameRecent => {
+                    self.close_picker();
+                    self.ask_rename_recent(path);
+                }
+                MenuCommand::RemoveRecentEntry => self.remove_recent(path, folder),
+                MenuCommand::Reveal => self.reveal_in_file_manager(&path),
+                MenuCommand::CopyPath => self.copy_path(&path, false),
+                _ => {}
+            },
             MenuTarget::Project => match command {
                 MenuCommand::RemoveRecentFolder(i) => {
                     if let Some(path) = menu.recent.get(i) {

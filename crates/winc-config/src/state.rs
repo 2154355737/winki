@@ -1047,7 +1047,7 @@ impl State {
         if self.last.as_deref() == Some(folder) {
             self.last = None;
         }
-        self.forget_folder_details(folder);
+        self.forget_folder_details(folder, false);
         self.assign_badges();
     }
 

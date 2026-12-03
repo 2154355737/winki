@@ -12,11 +12,19 @@ use crate::app::input::palette::{matched, needle, rate};
 /// 缩写为 `~`）。
 pub(crate) fn folder_label(folder: &Path) -> (String, String) {
     let name = winc_editor::display_name(folder).into_owned();
-    let parent = folder
-        .parent()
-        .map(|p| winc_editor::display_path(p, None))
-        .unwrap_or_default();
+    let parent = match folder.parent() {
+        Some(parent) if recent_host(folder).is_some() && recent_host(parent).is_none() => {
+            winc_editor::display_path(folder, None)
+        }
+        Some(parent) => winc_editor::display_path(parent, None),
+        None => String::new(),
+    };
     (name, parent)
+}
+
+/// 返回虚拟路径中保存的主机名称。
+pub(crate) fn recent_host(path: &Path) -> Option<String> {
+    winc_backend::locate(path).map(|location| location.target.as_str().to_owned())
 }
 
 /// 最近目录在列表中淡色显示的上级目录。
@@ -31,24 +39,34 @@ pub(crate) struct Parent {
 
 /// 返回 `folders` 各目录在列表中显示的上级目录，顺序与 `folders` 相同。
 pub(crate) fn parents(folders: &[PathBuf]) -> Vec<Parent> {
-    let names: Vec<_> = folders
-        .iter()
-        .map(|f| winc_editor::display_name(f))
-        .collect();
-    let texts: Vec<String> = (folders.iter())
-        .map(|f| {
-            f.parent()
-                .map(|p| winc_editor::display_path(p, None))
-                .unwrap_or_default()
-        })
-        .collect();
+    recent_parents(folders, |path| winc_editor::display_name(path).into_owned())
+}
+
+/// 返回最近列表中各行的副标题，区分显示名称相同的条目。
+fn recent_parents(folders: &[PathBuf], title: impl Fn(&Path) -> String) -> Vec<Parent> {
+    let names: Vec<_> = folders.iter().map(|path| title(path)).collect();
+    let mut texts: Vec<_> = folders.iter().map(|path| folder_label(path).1).collect();
+    for i in 0..folders.len() {
+        if (0..folders.len()).any(|j| i != j && names[i] == names[j] && texts[i] == texts[j]) {
+            let parent = texts[i].clone();
+            for j in 0..folders.len() {
+                if names[i] == names[j] && texts[j] == parent {
+                    texts[j] = winc_editor::display_path(&folders[j], None);
+                }
+            }
+        }
+    }
     (0..folders.len())
         .map(|i| {
             let others: Vec<&str> = (0..folders.len())
                 .filter(|&j| j != i && names[j] == names[i])
                 .map(|j| texts[j].as_str())
                 .collect();
-            let keep = (!others.is_empty()).then(|| distinct_start(&texts[i], &others));
+            let keep = if recent_host(&folders[i]).is_some() {
+                Some(0)
+            } else {
+                (!others.is_empty()).then(|| distinct_start(&texts[i], &others))
+            };
             Parent {
                 text: texts[i].clone(),
                 keep,
@@ -110,14 +128,20 @@ pub enum RecentChange {
     Folder(PathBuf),
     /// 移除一个文件，参数为操作时间。
     File(PathBuf, u64),
+    /// 修改指定目录的别名。
+    Alias(PathBuf, String),
 }
 
 impl RecentChange {
-    fn apply(&self, state: &mut State) {
+    fn apply(&self, state: &mut State, open: &[PathBuf]) {
         match self {
-            Self::Clear(time) => state.clear_recent(*time),
-            Self::Folder(path) => state.remove_recent_folder(path),
+            Self::Clear(time) => state.clear_recent(open, *time),
+            Self::Folder(path) => state.remove_recent_folder(path, open.contains(path)),
             Self::File(path, time) => state.remove_recent_file(path, *time),
+            Self::Alias(path, name) if open.contains(path) || state.recent.contains(path) => {
+                state.set_recent_alias(path, name);
+            }
+            Self::Alias(..) => {}
         }
     }
 }
@@ -159,24 +183,34 @@ impl App {
         self.change_recent(change);
     }
 
-    fn change_recent(&mut self, change: RecentChange) {
+    pub(super) fn change_recent(&mut self, change: RecentChange) {
+        let open = self
+            .link
+            .shared
+            .open_session_paths()
+            .into_iter()
+            .chain(self.session_key())
+            .collect::<Vec<_>>();
         let local = change.clone();
-        self.update_state(move |state| local.apply(state));
+        let paths = open.clone();
+        self.update_state(move |state| local.apply(state, &paths));
         self.refresh_recent_view();
         self.link
             .shared
-            .request(crate::winc::Request::Recent(self.link.key, change));
+            .request(crate::winc::Request::Recent(self.link.key, change, open));
     }
 
     /// 采用另一个窗口刚刚执行的修改。
-    pub(crate) fn receive_recent_change(&mut self, change: &RecentChange) {
-        change.apply(&mut self.state);
+    pub(crate) fn receive_recent_change(&mut self, change: &RecentChange, open: &[PathBuf]) {
+        change.apply(&mut self.state, open);
         self.refresh_recent_view();
         self.reload_state();
     }
 
     /// 最近列表发生变化后，使上一帧的点击区域失效并刷新选择面板。
     pub(super) fn refresh_recent_view(&mut self) {
+        self.sync_recent_group_name();
+        self.update_window_title();
         self.set_hover(Hover::None);
         self.hits.start.clear();
         self.hits.picker_parts.clear();
@@ -185,6 +219,11 @@ impl App {
             self.relayout();
         }
         self.request_redraw();
+    }
+
+    /// 返回最近目录的副标题。
+    pub(crate) fn recent_folder_parents(&self) -> Vec<Parent> {
+        recent_parents(&self.state.recent, |path| self.recent_title(path))
     }
 
     /// 记下文件的打开时间，稍后随现场一并写入。
@@ -342,7 +381,9 @@ impl App {
                     Recent::File(_) => title.clone(),
                 };
                 folder_rank(&needle, &title, &parent)
-                    .or_else(|| folder_rank(&needle, &own, &parent))
+                    .into_iter()
+                    .chain(folder_rank(&needle, &own, &parent))
+                    .min()
                     .map(|rank| (rank, i))
             })
             .collect();

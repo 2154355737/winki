@@ -381,6 +381,7 @@ impl App {
                 }
             });
         }
+        self.link.shared.set_session_project(self.link.key, None);
         self.editor.workspace = None;
         self.disk.restoring = None;
         // 标签都关了，没有要备份的：放开这个目录的备份锁（见 `release_folder_lock`）。
@@ -435,6 +436,11 @@ impl App {
         let Some(root) = self.session_key() else {
             return;
         };
+
+        self.link.shared.set_session_project(
+            self.link.key,
+            self.editor.workspace.as_ref().and_then(|ws| ws.project()),
+        );
 
         // 退出时会再记录一次；此处先设置 `last`，使进程异常中止后下次启动仍能回到该目录，
         // 并找回未保存的内容。还没有现场的目录先记一个空现场：`last` 只认有现场的目录。
@@ -537,7 +543,6 @@ impl App {
         let run = self.run.selected.clone();
         let mut folders = self.extra_folders();
         let workspace = self.editor.workspace.as_ref();
-        let mut name = workspace.and_then(|workspace| workspace.alias().map(str::to_owned));
         let mut project = workspace.and_then(|ws| ws.project().map(Path::to_path_buf));
         // 单独打开着一组中的打开的目录：这一组保持原样。
         if self.disk.solo
@@ -545,7 +550,6 @@ impl App {
             && let Some(session) = self.state.session_for(&folder)
         {
             folders = session.folders.clone();
-            name = session.name.clone();
             project = session.project.clone();
         }
         let sidebar_hidden = !self.panels.sidebar.visible;
@@ -570,7 +574,18 @@ impl App {
             let repositories = (state.session_for(&folder)).map(|s| s.repositories.clone());
             let repositories = repositories.unwrap_or_default();
             // 选择的 Python 解释器在选择时已写入（`App::choose_python`），同样沿用。
-            let python = state.session_for(&folder).and_then(|s| s.python.clone());
+            let previous = state.session_for(&folder);
+            let python = previous.and_then(|s| s.python.clone());
+            let name = if project.is_some() {
+                project
+                    .as_deref()
+                    .and_then(Path::file_stem)
+                    .map(|stem| stem.to_string_lossy().into_owned())
+            } else if !folders.is_empty() {
+                previous.and_then(|s| s.name.clone())
+            } else {
+                None
+            };
             state.set_session(Session {
                 folder,
                 tabs,
@@ -671,7 +686,10 @@ impl App {
         if request != self.store.state_requests {
             return;
         }
-        let recent_changed = state.recent_display_changed(&self.state);
+        let alias_changed = self
+            .session_path()
+            .is_some_and(|path| state.recent_alias(path) != self.state.recent_alias(path));
+        let recent_changed = alias_changed || state.recent_display_changed(&self.state);
         let system_changed = system_recents_changed(&self.state, &state);
         self.state = state;
         if system_changed {

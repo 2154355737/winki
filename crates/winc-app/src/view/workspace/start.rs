@@ -193,7 +193,7 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     app.hits.start.push((control, action));
     y = section_title(app, frame, t!("workspace-start-section-recent"), x, y, w);
 
-    let parents = crate::app::parents(&app.state.recent);
+    let parents = app.recent_folder_parents();
     let file_parents = crate::app::parents(&app.state.recent_files);
     for (entry, index) in rows {
         let row = Rect::new(x, y, w, ROW);
@@ -215,7 +215,9 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         let cy = icon_center_y(app, row, app.fonts.ui);
         let (name, tag) = match entry {
             Recent::Folder(folder) => {
-                if app.recent_group(folder).is_some() {
+                if crate::app::recent_host(folder).is_some() {
+                    icons::server(frame, (row.x + 18.0, cy), p.text_muted, editor);
+                } else if app.recent_group(folder).is_some() {
                     icons::folders(frame, (row.x + 11.0, cy - 6.0), p.folder, editor);
                 } else {
                     icons::folder(frame, (row.x + 11.0, cy - 6.0), false, p.folder, editor);
@@ -238,7 +240,9 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         );
         // 项目文件名称后加淡色标注，样式同侧栏的「未保存」。
         let tag_w = tag.map_or(0.0, |tag| 6.0 + frame.measure(Font::ui(app.fonts.ui), tag));
-        let room = (close.x - 8.0 - tag_w - (row.x + 36.0)).max(0.0);
+        let width = close.x - 8.0 - (row.x + 36.0);
+        let parent_w = recent_parent_space(frame, parent, app.fonts.ui_small, width);
+        let room = (width - tag_w - parent_w).max(0.0);
         let name = ellipsize(frame, &name, app.fonts.ui, room);
         let mut end = ui_text(frame, app, row.x + 36.0, row, &name, p.text, editor);
         if let Some(tag) = tag {
@@ -304,6 +308,35 @@ fn recent_rows(state: &winc_config::State, limit: usize) -> Vec<(Recent<'_>, usi
     }
     rows.truncate(limit);
     rows
+}
+
+/// 返回最近列表悬停行的位置和完整路径。
+pub(super) fn recent_tooltip(app: &App) -> Option<(Rect, String)> {
+    match app.pointer.hover {
+        Hover::Start(
+            action @ (crate::app::StartAction::Recent(_) | crate::app::StartAction::RecentFile(_)),
+        ) => {
+            let path = match action {
+                crate::app::StartAction::Recent(i) => app.state.recent.get(i)?,
+                crate::app::StartAction::RecentFile(i) => app.state.recent_files.get(i)?,
+                _ => return None,
+            };
+            let rect = app.hits.start.iter().find(|(_, hit)| *hit == action)?.0;
+            Some((rect, winc_editor::display_path(path, None)))
+        }
+        Hover::PickerRow(row) if app.overlays.picker.folders => {
+            let index = *app.overlays.picker.hits.get(row)?;
+            let path = match app.recent_entry(index)? {
+                crate::app::Recent::Folder(path) | crate::app::Recent::File(path) => path,
+            };
+            let parts = crate::app::workspace::picker::picker_parts(app, app.layout.picker);
+            let rect = parts
+                .row(row, crate::layout::drawn_scroll(app.overlays.picker.scroll))
+                .intersect(parts.list);
+            Some((rect, winc_editor::display_path(path, None)))
+        }
+        _ => None,
+    }
 }
 
 /// 返回启动动画进度为 `intro` 时第 `index` 项内容的不透明度和纵向位移（逻辑像素）：淡入途中

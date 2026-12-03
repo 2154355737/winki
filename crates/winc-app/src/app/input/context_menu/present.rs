@@ -59,6 +59,14 @@ pub(super) fn submenu_lead(items: &[MenuEntry]) -> Option<MenuCommand> {
 }
 
 impl App {
+    pub(super) fn submenu_label(&self, title: &str, items: &[MenuEntry]) -> MenuLabel {
+        if let Some(MenuCommand::OpenGroup(index)) = submenu_lead(items) {
+            self.recent_label(index)
+        } else {
+            MenuLabel::plain(title)
+        }
+    }
+
     /// 处理右键点击（macOS 上也包括 `⌃` 单击）：点在标签上弹出标签菜单，点在文件树里弹出
     /// 文件树菜单，点在编辑区里弹出编辑区菜单。
     ///
@@ -78,6 +86,13 @@ impl App {
             && self.theme_file(dark, index).is_some()
         {
             self.open_context_menu(MenuTarget::ThemeFile(dark, index), (x, y));
+            return;
+        }
+        if !self.settings.open
+            && self.overlays.form_dialog.is_none()
+            && let Some(target) = self.recent_context_target(x, y)
+        {
+            self.open_context_menu(target, (x, y));
             return;
         }
         if self.settings.open
@@ -192,6 +207,38 @@ impl App {
         };
 
         self.open_context_menu(target, (x, y));
+    }
+
+    /// 返回右键点击的最近列表条目。
+    fn recent_context_target(&self, x: f32, y: f32) -> Option<MenuTarget> {
+        let entry = if self.overlays.picker.open {
+            if !self.overlays.picker.folders {
+                return None;
+            }
+            let parts = crate::app::workspace::picker::picker_parts(self, self.layout.picker);
+            if !parts.list.contains(x, y) {
+                return None;
+            }
+            let row = parts.row_at(y, crate::layout::drawn_scroll(self.overlays.picker.scroll))?;
+            self.recent_entry(*self.overlays.picker.hits.get(row)?)?
+        } else {
+            if self.blocks_context_menu(x, y) {
+                return None;
+            }
+            match hit(&self.hits.start, x, y)? {
+                StartAction::Recent(i) | StartAction::Forget(i) => {
+                    Recent::Folder(self.state.recent.get(i)?)
+                }
+                StartAction::RecentFile(i) | StartAction::ForgetFile(i) => {
+                    Recent::File(self.state.recent_files.get(i)?)
+                }
+                _ => return None,
+            }
+        };
+        Some(match entry {
+            Recent::Folder(path) => MenuTarget::Recent(path.to_path_buf(), true),
+            Recent::File(path) => MenuTarget::Recent(path.to_path_buf(), false),
+        })
     }
 
     /// 右键点在搜索面板的一个结果行上（含写全名时伸出侧栏的一段）：选中这一行，焦点给结果
@@ -480,6 +527,24 @@ impl App {
                 ));
                 self.add_folder_entries(&mut menu);
                 menu
+            }
+            MenuTarget::Recent(path, folder) => {
+                use MenuCommand::*;
+                let mut entries = vec![
+                    MenuEntry::Item(OpenRecentEntry(false), true),
+                    MenuEntry::Item(OpenRecentEntry(true), true),
+                    MenuEntry::Separator,
+                ];
+                if *folder {
+                    entries.push(MenuEntry::Item(RenameRecent, true));
+                }
+                if crate::app::recent_host(path).is_none() {
+                    entries.push(MenuEntry::Item(Reveal, true));
+                }
+                entries.push(MenuEntry::Item(CopyPath, true));
+                entries.push(MenuEntry::Separator);
+                entries.push(MenuEntry::Item(RemoveRecentEntry, true));
+                entries
             }
             MenuTarget::Tree(Some(_))
                 if self
@@ -1255,7 +1320,7 @@ impl App {
                     })
                 }
                 MenuEntry::Submenu(title, items) => Some(Prepared {
-                    label: MenuLabel::plain(title),
+                    label: self.submenu_label(title, items),
                     key: Default::default(),
                     icon: submenu_lead(items).and_then(|c| self.menu_icon(c)),
                     icon_size: submenu_lead(items).map_or(MENU_ICON, |c| self.menu_icon_size(c)),

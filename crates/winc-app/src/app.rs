@@ -98,7 +98,7 @@ pub use workspace::picker::{
     PlacesGhost,
 };
 pub use workspace::recent::RecentChange;
-pub(crate) use workspace::recent::{Parent, Recent, parents};
+pub(crate) use workspace::recent::{Parent, Recent, parents, recent_host};
 pub use workspace::session::StartAction;
 pub use workspace::tab_drag::{TabDrag, TabSlide};
 pub use workspace::tool_fold::ToolFold;
@@ -1132,7 +1132,9 @@ impl App {
         }
         let dismissed =
             self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
-        self.overlays.tooltip.since = (hover.has_tooltip() && !dismissed).then(Instant::now);
+        let recent_row = matches!(hover, Hover::PickerRow(_)) && self.overlays.picker.folders;
+        self.overlays.tooltip.since =
+            ((hover.has_tooltip() || recent_row) && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
         self.request_redraw();

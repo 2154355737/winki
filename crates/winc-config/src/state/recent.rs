@@ -1,4 +1,4 @@
-//! 最近列表的排序和移除。
+//! 最近列表的排序、移除和别名。
 
 use super::{BTreeMap, Json, MAX_RECENT, MAX_RECENT_FILES, Path, PathBuf, State};
 
@@ -8,20 +8,24 @@ pub struct RecentDetails {
     folder_times: BTreeMap<PathBuf, u64>,
     file_times: BTreeMap<PathBuf, u64>,
     system_files: Option<Vec<PathBuf>>,
+    aliases: BTreeMap<PathBuf, String>,
     cleared: u64,
     removed_files: BTreeMap<PathBuf, u64>,
 }
 
+/// 别名允许的最大字符数。
+const ALIAS_LENGTH: usize = 128;
+
 impl State {
     /// 移除最近目录，保留现场和下次启动所需的记录。
-    pub fn remove_recent_folder(&mut self, folder: &Path) {
+    pub fn remove_recent_folder(&mut self, folder: &Path, open: bool) {
         self.recent.retain(|path| path != folder);
-        self.forget_folder_details(folder);
+        self.forget_folder_details(folder, open);
         self.assign_badges();
     }
 
-    /// 清空最近列表，保留现场和下次启动所需的记录。
-    pub fn clear_recent(&mut self, time: u64) {
+    /// 清空最近列表，保留现场、下次启动所需的记录和打开项目的别名。
+    pub fn clear_recent(&mut self, open: &[PathBuf], time: u64) {
         self.recent.clear();
         self.recent_files.clear();
         self.recent_details.system_files = None;
@@ -31,6 +35,15 @@ impl State {
         self.recent_details
             .removed_files
             .retain(|_, removed| *removed > time);
+        let keep = |path: &PathBuf| {
+            open.contains(path) || self.last.as_ref() == Some(path) || self.others.contains(path)
+        };
+        self.recent_details.aliases.retain(|path, _| keep(path));
+        for session in &mut self.sessions {
+            if session.project.is_none() && !keep(&session.folder) {
+                session.name = None;
+            }
+        }
         self.assign_badges();
     }
 
@@ -120,16 +133,78 @@ impl State {
             .unwrap_or(&self.recent_files)
     }
 
+    /// 返回目录、项目或远端目录的别名，兼容现场中原有的组名。
+    pub fn recent_alias(&self, folder: &Path) -> Option<&str> {
+        self.recent_details
+            .aliases
+            .get(folder)
+            .map(String::as_str)
+            .or_else(|| {
+                let session = self.session_for(folder)?;
+                (session.project.is_none() && !session.folders.is_empty())
+                    .then_some(session.name.as_deref())
+                    .flatten()
+            })
+    }
+
+    /// 保存显示用的别名，空白时清除。
+    pub fn set_recent_alias(&mut self, folder: &Path, name: &str) {
+        let name: String = name.trim().chars().take(ALIAS_LENGTH).collect();
+        if let Some(session) = self
+            .sessions
+            .iter_mut()
+            .find(|session| session.folder == folder)
+            && session.project.is_none()
+            && !session.folders.is_empty()
+        {
+            session.name = (!name.is_empty()).then_some(name);
+            self.recent_details.aliases.remove(folder);
+            return;
+        }
+        if name.is_empty() {
+            self.recent_details.aliases.remove(folder);
+        } else {
+            let aliases = &mut self.recent_details.aliases;
+            if aliases.len() < MAX_RECENT + super::MAX_SESSIONS || aliases.contains_key(folder) {
+                aliases.insert(folder.to_path_buf(), name);
+            }
+        }
+    }
+
     /// 最近列表的显示内容是否变化。
     pub fn recent_display_changed(&self, previous: &Self) -> bool {
         self.recent != previous.recent
             || self.recent_files != previous.recent_files
             || self.recent_details.folder_times != previous.recent_details.folder_times
             || self.recent_details.file_times != previous.recent_details.file_times
+            || self.recent_details.aliases != previous.recent_details.aliases
+            || self.recent.iter().any(|path| {
+                let current = self
+                    .session_for(path)
+                    .map(|s| (s.folders.len(), s.name.as_deref()));
+                let earlier = previous
+                    .session_for(path)
+                    .map(|s| (s.folders.len(), s.name.as_deref()));
+                current != earlier
+            })
     }
 
-    pub(super) fn forget_folder_details(&mut self, folder: &Path) {
+    pub(super) fn forget_folder_details(&mut self, folder: &Path, open: bool) {
         self.recent_details.folder_times.remove(folder);
+        if !open
+            && self.last.as_deref() != Some(folder)
+            && !self.others.iter().any(|path| path == folder)
+        {
+            self.recent_details.aliases.remove(folder);
+            if let Some(session) = self
+                .sessions
+                .iter_mut()
+                .find(|session| session.folder == folder)
+                && session.project.is_none()
+            {
+                session.name = None;
+            }
+        }
     }
 
     pub(super) fn forget_file_details(&mut self, file: &Path) {
@@ -146,9 +221,19 @@ impl State {
         self.recent_details
             .file_times
             .retain(|path, _| self.recent_files.contains(path));
+        self.recent_details.aliases.retain(|path, _| {
+            self.recent.contains(path)
+                || self.sessions.iter().any(|session| session.folder == *path)
+        });
     }
 
     pub(super) fn rename_recent_details(&mut self, from: &Path, to: &Path) {
+        if let Some(name) = self.recent_details.aliases.remove(from) {
+            self.recent_details
+                .aliases
+                .entry(to.to_path_buf())
+                .or_insert(name);
+        }
         if let Some(time) = self.recent_details.folder_times.remove(from) {
             self.recent_details
                 .folder_times
@@ -186,6 +271,16 @@ impl State {
                 }
                 files
             });
+        if let Some(aliases) = root.get("recentAliases").and_then(Json::as_object) {
+            for (path, name) in aliases {
+                let path = PathBuf::from(path);
+                if let Some(name) = name.as_str().filter(|name| !name.trim().is_empty())
+                    && (self.recent.contains(&path) || self.session_for(&path).is_some())
+                {
+                    self.set_recent_alias(&path, name);
+                }
+            }
+        }
         self.prune_recent_details();
     }
 
@@ -222,6 +317,17 @@ impl State {
         if !details.removed_files.is_empty() {
             fields.push(("recentRemovedFiles", times(&details.removed_files)));
         }
+        if !details.aliases.is_empty() {
+            fields.push((
+                "recentAliases",
+                Json::object(details.aliases.iter().map(|(path, name)| {
+                    (
+                        path.to_string_lossy().into_owned(),
+                        Json::String(name.clone()),
+                    )
+                })),
+            ));
+        }
     }
 }
 
@@ -251,6 +357,7 @@ mod tests {
         let mut state = State::parse(&old);
         state.remember_recent_folder(folder, 10);
         state.merge_recent_files(&[(file.to_path_buf(), 12)], false);
+        state.set_recent_alias(folder, &"项".repeat(ALIAS_LENGTH + 10));
         state.rename_folder(folder, renamed);
         let text = state.to_json();
         let mut state = State::parse(&text);
@@ -259,16 +366,25 @@ mod tests {
         assert_eq!(state.recent_opened(file, false), Some(12));
         assert_eq!(state.recent_files, [file, external]);
         assert_eq!(state.system_recent_files(), [external]);
+        assert_eq!(
+            state.recent_alias(renamed).unwrap().chars().count(),
+            ALIAS_LENGTH
+        );
 
         state.set_session(Session {
             folder: renamed.to_path_buf(),
             ..Session::default()
         });
         state.last = Some(renamed.to_path_buf());
-        state.clear_recent(13);
+        state.clear_recent(&[renamed.to_path_buf()], 13);
         let mut state = State::parse(&state.to_json());
         state.merge_recent_files(&[(file.to_path_buf(), 12)], false);
         assert!(state.recent_files.is_empty() && state.system_recent_files().is_empty());
         assert!(state.last_session().is_some());
+        assert!(state.recent_alias(renamed).is_some());
+        state.last = None;
+        state.remove_recent_folder(renamed, false);
+        assert!(state.recent_alias(renamed).is_none());
+        assert!(!state.to_json().contains("recentAliases"));
     }
 }
