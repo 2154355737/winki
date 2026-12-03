@@ -236,7 +236,27 @@ fn lsp_session_sends_document_notifications_and_navigates_diagnostics() {
     assert_eq!(card.entries[0].message, "Unexpected token");
     assert_eq!(card.entries[0].severity, Some(winc_lsp::Severity::Error));
 
-    app.run_lsp_command(MenuCommand::LspProblems, id);
+    app.open_context_menu(MenuTarget::Lsp(id), (500.0, 500.0));
+    paint(&mut app);
+    let problem_menu_title = app.menu_label(MenuCommand::LspProblems).title;
+    let popup = app.popup().unwrap().levels[0].clone();
+    let index = popup
+        .rows
+        .iter()
+        .position(|row| {
+            matches!(
+                row,
+                crate::app::PopupRow::Item { label, .. }
+                    if label.title == problem_menu_title
+            )
+        })
+        .unwrap();
+    let row = popup.row_rects[index];
+    click(&mut app, (row.x + row.w / 2.0, row.y + row.h / 2.0));
+    assert!(matches!(
+        app.overlays.context_menu.as_ref().map(|menu| &menu.target),
+        Some(MenuTarget::LspProblems)
+    ));
     assert_eq!(
         menu_commands(&app),
         [

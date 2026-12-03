@@ -503,8 +503,12 @@ impl App {
         if let Some(command) = command {
             self.run_menu_command(command);
         }
-        self.overlays.context_menu = None;
-        self.overlays.menu_button = None;
+        if self.overlays.context_menu.as_ref().is_some_and(|menu| menu.popup.is_none()) {
+            self.overlays.context_menu = None;
+        }
+        if self.overlays.context_menu.is_none() {
+            self.overlays.menu_button = None;
+        }
         // 同 `dismiss_popup`：按鼠标下方的部件恢复悬停和指针。
         self.refresh_pointer_hover();
         self.update_cursor_icon();
