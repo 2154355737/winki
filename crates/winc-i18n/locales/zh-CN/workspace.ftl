@@ -415,6 +415,7 @@ workspace-open-default-app-failed = 无法用默认应用打开：{ $error }
 workspace-reveal-failed = 无法{ $action }：{ $error }
 workspace-add-folder-none = 请先打开目录
 workspace-add-folder-overlaps = 该目录已在项目中，或包含项目中的目录
+workspace-exclude-invalid = 排除的文件中有无效的规则：{ $patterns }
 workspace-add-folder-failed = 无法添加「{ $name }」：{ $error }
 workspace-add-folder-skipped = 以下目录已不可用，未恢复：{ $names }
 workspace-project-saved = 已保存项目「{ $name }」

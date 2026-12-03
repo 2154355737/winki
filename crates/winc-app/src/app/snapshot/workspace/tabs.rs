@@ -402,7 +402,7 @@ fn image_bytes_16() -> Vec<u8> {
 }
 
 #[test]
-fn close_tab_key_closes_the_window_once_no_tab_is_left_without_quitting() {
+fn close_tab_key_closes_the_window_once_no_tab_is_left() {
     use crate::app::snapshot::editor::navigation::press;
     use crate::keymap::KeyCode::Char;
 
@@ -424,10 +424,12 @@ fn close_tab_key_closes_the_window_once_no_tab_is_left_without_quitting() {
     app.run_action(crate::keymap::Action::CloseTab);
     assert!(!app.window.hidden && !app.closing.quit_requested);
 
-    // 没有标签时再按一次：macOS 上关闭窗口，应用不退出（留在程序坞中）；其他系统上什么也不做。
+    // 没有标签时再按一次：关闭窗口（#850）。macOS 上应用不退出（留在程序坞中）；其他系统上关的是
+    // 最后一个窗口，应用退出。
     close(&mut app);
-    assert_eq!(app.window.hidden, cfg!(target_os = "macos"));
-    assert!(!app.closing.quit_requested);
+    let macos = cfg!(target_os = "macos");
+    assert_eq!(app.window.hidden, macos);
+    assert_eq!(app.closing.quit_requested, !macos);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -903,4 +905,33 @@ fn emptied_drafts_close_without_a_save_prompt() {
         assert!(app.closing.prompt.is_none(), "{action:?}");
         assert!(app.editor.documents.is_empty() || app.closing.quit_requested);
     }
+}
+
+/// 双击标签区的空白处新建未命名文件（#894）；双击标签区以外的顶栏（侧栏上方）不新建。
+#[test]
+fn double_clicking_the_empty_tab_area_opens_an_untitled_file() {
+    let dir = sample_folder("tabs-double-click-new");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    paint(&mut app);
+    let double_click = |app: &mut App, (x, y): (f32, f32)| {
+        for _ in 0..2 {
+            app.on_mouse_move(x, y);
+            app.on_mouse_down(MouseButton::Left);
+            app.on_mouse_up(MouseButton::Left);
+        }
+    };
+    let tabs = app.layout.tabs;
+    let blank = (tabs.right() - 8.0, tabs.y + tabs.h / 2.0);
+    assert!(blank.0 > app.tabs.new_tab.right() && app.tab_at(blank.0, blank.1).is_none());
+    double_click(&mut app, blank);
+    assert_eq!(app.editor.documents.len(), 2);
+    assert!(app.editor.active().unwrap().path.is_none());
+
+    let sidebar = app.layout.tree;
+    double_click(
+        &mut app,
+        (sidebar.x + sidebar.w / 2.0, tabs.y + tabs.h / 2.0),
+    );
+    assert_eq!(app.editor.documents.len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
 }

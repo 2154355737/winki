@@ -442,7 +442,8 @@ fn walking_layer_by_layer_follows_the_same_ignore_rules_as_the_walker() {
     let table = collect(&root, MAX_FILES, &cancel);
     let mut walked: Vec<String> = walker(&root)
         .filter_entry(|e| {
-            e.depth() == 0 || !HIDDEN.contains(&e.file_name().to_string_lossy().as_ref())
+            let dir = e.file_type().is_some_and(|t| t.is_dir());
+            e.depth() == 0 || !winc_search::excluded(e.path(), dir)
         })
         .build()
         .flatten()
