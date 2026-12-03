@@ -1,4 +1,4 @@
-//! 最近打开的项目（`⌃R`）：在快速打开的卡片里先列出最近列表中的目录，再列出最近从窗口外打开的
+//! 最近打开的项目（`⌃R`）：在快速打开的卡片里先列出最近列表中的目录，再列出最近打开的
 //! 文件，按名字或上级目录筛选。
 //!
 //! 目录回车在此窗口打开（窗口里开着别的目录时按 `editor.openFolderInNewWindow` 决定），文件在
@@ -104,22 +104,30 @@ pub(crate) enum Recent<'a> {
 /// 修改最近列表的操作，供各窗口同步。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecentChange {
-    /// 清空列表。
-    Clear,
+    /// 清空列表，参数为操作时间。
+    Clear(u64),
     /// 移除一个目录。
     Folder(PathBuf),
-    /// 移除一个文件。
-    File(PathBuf),
+    /// 移除一个文件，参数为操作时间。
+    File(PathBuf, u64),
 }
 
 impl RecentChange {
     fn apply(&self, state: &mut State) {
         match self {
-            Self::Clear => state.clear_recent(),
+            Self::Clear(time) => state.clear_recent(*time),
             Self::Folder(path) => state.remove_recent_folder(path),
-            Self::File(path) => state.forget_file(path),
+            Self::File(path, time) => state.remove_recent_file(path, *time),
         }
     }
+}
+
+/// 返回当前时间，使用可写入状态文件的微秒数。
+pub(super) fn recent_time() -> u64 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_micros() as u64
 }
 
 impl App {
@@ -138,7 +146,7 @@ impl App {
 
     /// 清空最近列表。
     pub(in crate::app) fn clear_recent(&mut self) {
-        self.change_recent(RecentChange::Clear);
+        self.change_recent(RecentChange::Clear(recent_time()));
     }
 
     /// 从最近列表中移除指定路径。
@@ -146,7 +154,7 @@ impl App {
         let change = if folder {
             RecentChange::Folder(path)
         } else {
-            RecentChange::File(path)
+            RecentChange::File(path, recent_time())
         };
         self.change_recent(change);
     }
@@ -177,6 +185,80 @@ impl App {
             self.relayout();
         }
         self.request_redraw();
+    }
+
+    /// 记下文件的打开时间，稍后随现场一并写入。
+    pub(in crate::app) fn queue_recent_file(&mut self, index: usize) {
+        let doc = &self.editor.documents[index];
+        if self.preview_index() == Some(index) || doc.diff.is_some() || doc.terminal {
+            return;
+        }
+        let Some(path) = &doc.path else {
+            return;
+        };
+        let pending = &mut self.history.pending_recent;
+        pending.retain(|(file, _)| file != path);
+        pending.push((path.clone(), recent_time()));
+        if pending.len() > winc_config::MAX_RECENT_FILES {
+            pending.remove(0);
+        }
+    }
+
+    /// 取出待写入的文件，排除临时文件和应用自己的数据。
+    pub(super) fn take_recent_files(&mut self) -> Vec<(PathBuf, u64)> {
+        let mut files = std::mem::take(&mut self.history.pending_recent);
+        if files.is_empty() {
+            return files;
+        }
+        let excluded = self.recent_file_exclusions();
+        files.retain(|(path, _)| {
+            winc_backend::locate(path).is_some() || {
+                !excluded.iter().any(|root| path.starts_with(root))
+                    && winc_backend::fs::is_file(path)
+            }
+        });
+        files
+    }
+
+    /// 不记入最近列表的本机目录。
+    pub(super) fn recent_file_exclusions(&self) -> Vec<PathBuf> {
+        use std::sync::OnceLock;
+
+        static TEMP: OnceLock<Vec<PathBuf>> = OnceLock::new();
+        let mut roots = TEMP
+            .get_or_init(|| {
+                let temp = std::env::temp_dir();
+                let real = winc_config::files::canonicalize(&temp).ok();
+                let mut roots = vec![temp];
+                roots.extend(real);
+                #[cfg(unix)]
+                roots.extend([PathBuf::from("/tmp"), PathBuf::from("/var/tmp")]);
+                #[cfg(target_os = "macos")]
+                roots.extend([
+                    PathBuf::from("/private/tmp"),
+                    PathBuf::from("/private/var/tmp"),
+                ]);
+                roots
+            })
+            .clone();
+        for path in [
+            self.store
+                .config_path
+                .clone()
+                .or_else(winc_config::config_path),
+            self.store
+                .state_path
+                .clone()
+                .or_else(winc_config::state_path),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            roots.extend(path.parent().map(Path::to_path_buf));
+        }
+        roots.extend(winc_config::files::cache_dir());
+        roots.extend(self.backup.root.iter().cloned());
+        roots
     }
 
     /// 面板中第 `index` 项（`Picker::hits` 的元素）：最近目录之后继续是最近文件。
@@ -304,7 +386,7 @@ impl App {
     }
 
     /// 打开最近的文件 `file`：`new_window` 时在新窗口打开；已不存在时从最近列表中移除并提示。
-    fn open_recent_file(&mut self, file: &Path, new_window: bool) {
+    pub(in crate::app) fn open_recent_file(&mut self, file: &Path, new_window: bool) {
         if !self.may_exist(file) {
             let gone = file.to_path_buf();
             self.remove_recent(gone, false);
@@ -316,10 +398,19 @@ impl App {
             return;
         }
         if new_window {
-            self.open_in_new_window(file);
+            self.link
+                .shared
+                .request(crate::winc::Request::NewWindowFile(file.to_path_buf()));
         } else {
             self.open_path(file);
-            self.note_opened_file(file);
+            if self
+                .state
+                .system_recent_files()
+                .iter()
+                .any(|path| path == file)
+            {
+                self.note_opened_file(file);
+            }
         }
     }
 

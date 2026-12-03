@@ -21,6 +21,10 @@ pub enum StartAction {
     Remote,
     /// 打开最近列表中的目录，参数为列表下标（从 0 起）。
     Recent(usize),
+    /// 打开最近列表中的文件，参数为文件列表下标。
+    RecentFile(usize),
+    /// 从最近列表中移除文件，参数为文件列表下标。
+    ForgetFile(usize),
     /// 询问是否清空最近列表。
     ClearRecent,
     /// 从最近列表中移除一项（悬停时右端的 ✕），参数为列表下标（从 0 起）。
@@ -369,7 +373,9 @@ impl App {
     pub(in crate::app) fn close_folder_now(&mut self) {
         // `last` 是别的 winc 进程写的（指向别的目录）时不动，该进程异常中止后仍需用它恢复。
         if let Some(root) = self.session_key() {
+            let files = self.take_recent_files();
             self.update_state(move |state| {
+                state.merge_recent_files(&files, false);
                 if state.last.as_deref() == Some(root.as_path()) {
                     state.last = None;
                 }
@@ -432,8 +438,9 @@ impl App {
 
         // 退出时会再记录一次；此处先设置 `last`，使进程异常中止后下次启动仍能回到该目录，
         // 并找回未保存的内容。还没有现场的目录先记一个空现场：`last` 只认有现场的目录。
+        let time = super::recent::recent_time();
         self.update_state(move |state| {
-            state.remember(&root);
+            state.remember_recent_folder(&root, time);
             if state.session_for(&root).is_none() {
                 state.set_session(Session {
                     folder: root.clone(),
@@ -484,9 +491,19 @@ impl App {
             return;
         }
         let places = self.places_now();
+        if let Some(index) = self.preview_tab.and_then(|id| self.editor.index_of(id))
+            && self.editor.documents[index].history.has_changes()
+        {
+            self.queue_recent_file(index);
+            self.preview_tab = None;
+        }
+        let files = self.take_recent_files();
         let Some(folder) = self.session_key() else {
-            if !places.is_empty() {
-                self.update_state(move |state| places::record(state, &places));
+            if !places.is_empty() || !files.is_empty() {
+                self.update_state(move |state| {
+                    places::record(state, &places);
+                    state.merge_recent_files(&files, false);
+                });
             }
             return;
         };
@@ -547,6 +564,7 @@ impl App {
         let window = self.window_frame_now().or(earlier);
         self.update_state(move |state| {
             places::record(state, &places);
+            state.merge_recent_files(&files, false);
             // 仓库列表的调整在做出时已写入（`App::change_repository_edits`），可能来自其他窗口：
             // 沿用状态文件中的记录。
             let repositories = (state.session_for(&folder)).map(|s| s.repositories.clone());
@@ -675,7 +693,10 @@ impl App {
             local.cloned().collect()
         };
         #[cfg(any(target_os = "macos", windows))]
-        let (folders, files) = (local(&self.state.recent), local(&self.state.recent_files));
+        let (folders, files) = (
+            local(&self.state.recent),
+            local(self.state.system_recent_files()),
+        );
         #[cfg(target_os = "macos")]
         if self.store.state_path.is_some() {
             let exists = |path: &Path| winc_backend::fs::exists(path);
@@ -783,6 +804,16 @@ impl App {
                 };
                 self.open_recent_folder(&folder, false);
             }
+            StartAction::RecentFile(index) => {
+                if let Some(file) = self.state.recent_files.get(index).cloned() {
+                    self.open_recent_file(&file, self.pointer.modifiers.alt_key());
+                }
+            }
+            StartAction::ForgetFile(index) => {
+                if let Some(file) = self.state.recent_files.get(index).cloned() {
+                    self.remove_recent(file, false);
+                }
+            }
             StartAction::ClearRecent => self.ask_clear_recent(),
             StartAction::Forget(index) => {
                 if let Some(folder) = self.state.recent.get(index).cloned() {
@@ -798,7 +829,7 @@ impl App {
 
 /// 系统列表所用的目录或文件顺序是否改变。
 fn system_recents_changed(previous: &State, next: &State) -> bool {
-    previous.recent != next.recent || previous.recent_files != next.recent_files
+    previous.recent != next.recent || previous.system_recent_files() != next.system_recent_files()
 }
 
 /// 状态文件没能写入时在标准错误输出原因。

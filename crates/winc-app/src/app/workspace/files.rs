@@ -172,7 +172,11 @@ impl App {
         if self.is_folder(&path) || !self.may_be_file(&path) {
             return;
         }
-        self.update_state(move |state| state.remember_file(&path));
+        self.history
+            .pending_recent
+            .retain(|(file, _)| file != &path);
+        let time = super::recent::recent_time();
+        self.update_state(move |state| state.remember_external_file(&path, time));
     }
 
     /// 在预览标签中打开文件 `path`。
@@ -206,6 +210,7 @@ impl App {
     pub(in crate::app) fn keep_tab(&mut self, index: usize) {
         if self.preview_index() == Some(index) {
             self.preview_tab = None;
+            self.queue_recent_file(index);
             self.request_redraw();
         }
     }
@@ -291,8 +296,12 @@ impl App {
         }
 
         let replace = self.preview_index();
-        if replace.is_none() {
-            self.preview_tab = None;
+        if replace.is_none()
+            && let Some(id) = self.preview_tab.take()
+            && let Some(index) = self.editor.index_of(id)
+            && self.editor.documents[index].history.has_changes()
+        {
+            self.queue_recent_file(index);
         }
         let startup = self.startup_file_index();
         self.auto_save_active();
@@ -322,6 +331,9 @@ impl App {
         self.make_room_for_editor();
         self.focus = Focus::Editor;
         self.note_recent_file();
+        if let Some(active) = self.editor.active {
+            self.queue_recent_file(active);
+        }
         self.relayout();
         self.auto_reveal_active();
         self.announce_readonly();
@@ -362,6 +374,10 @@ impl App {
             }
         };
         self.history.files.iter_mut().for_each(relocate);
+        self.history
+            .pending_recent
+            .iter_mut()
+            .for_each(|(path, _)| relocate(path));
         self.history
             .closed
             .iter_mut()

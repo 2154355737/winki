@@ -74,6 +74,7 @@ fn sample() -> State {
         lsp_approved: vec!["[\"file:///a/%E9%A1%B9%E7%9B%AE\",\"file:///bin/ls\"]".to_owned()],
         lsp_ignored: vec![PathBuf::from("/a/项目")],
         recent: vec![PathBuf::from("/a/项目"), PathBuf::from("/b")],
+        recent_details: Default::default(),
         recent_files: vec![
             PathBuf::from("/a/项目/main.rs"),
             PathBuf::from("/c/笔记.md"),

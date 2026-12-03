@@ -61,6 +61,8 @@ pub struct State {
     pub recent: Vec<PathBuf>,
     /// 最近打开的文件，最新的在前，不重复；所有窗口共用。
     pub recent_files: Vec<PathBuf>,
+    /// 最近列表的附加状态。
+    pub recent_details: recent::RecentDetails,
     /// 各文件上次的位置，最近用到的在前，每个文件一条，最多 [`MAX_PLACES`] 条；所有窗口共用，
     /// 与文件是否在打开的目录里无关。
     pub places: Vec<(PathBuf, FilePlace)>,
@@ -740,6 +742,7 @@ impl State {
                 state.places.push((path, FilePlace { text: None, view }));
             }
         }
+        state.read_recent_details(root);
         // 旧文件和手工修改过的文件里，颜色可能缺失、重复或越界；读入后统一理顺。
         state.assign_badges();
         Some(state)
@@ -815,6 +818,7 @@ impl State {
             let files = self.recent_files.iter().map(path).collect();
             fields.push(("recentFiles", Json::Array(files)));
         }
+        self.write_recent_details(&mut fields);
         if !self.places.is_empty() {
             fields.push(("places", write_file_places(&self.places)));
         }
@@ -1015,6 +1019,7 @@ impl State {
         self.recent.retain(|p| p != folder);
         self.recent.insert(0, folder.to_path_buf());
         self.recent.truncate(MAX_RECENT);
+        self.prune_recent_details();
         self.assign_badges();
     }
 
@@ -1028,6 +1033,7 @@ impl State {
     /// 从最近列表中移除文件 `file`（文件已不存在）。
     pub fn forget_file(&mut self, file: &Path) {
         self.recent_files.retain(|p| p != file);
+        self.forget_file_details(file);
     }
 
     /// 从最近列表中移除已经不存在的目录 `folder`。
@@ -1041,6 +1047,7 @@ impl State {
         if self.last.as_deref() == Some(folder) {
             self.last = None;
         }
+        self.forget_folder_details(folder);
         self.assign_badges();
     }
 
