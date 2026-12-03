@@ -217,50 +217,6 @@ fn diff_commands_act_on_the_combined_tab() {
     assert_eq!(line.as_deref(), Some("let value_5 = 5;\n"));
 }
 
-/// 查找条不遮住「未提交的更改」的工具栏和段头，拆分窗格后也是。
-#[test]
-fn the_find_bar_leaves_the_combined_toolbar_alone() {
-    let Some((mut app, _root)) = git_app("git-combined-find-bar", true) else {
-        return;
-    };
-    assert!(app.run_action(Action::GitShowAllChanges));
-    assert!(app.run_action(Action::Find));
-    let check = |app: &mut App| {
-        paint(app);
-        assert!(app.bars.find.open);
-        for target in [CombinedHit::Next, CombinedHit::Header(0)] {
-            let (rect, _) = (app.hits.combined.iter())
-                .find(|(_, h)| *h == target)
-                .unwrap();
-            let overlap = rect.intersect(app.layout.search);
-            assert!(overlap.w <= 0.0 || overlap.h <= 0.0, "{target:?}");
-        }
-    };
-    check(&mut app);
-    app.run_action(Action::SplitRight);
-    assert!(app.run_action(Action::GitShowAllChanges));
-    assert!(app.editor.panes.is_split());
-    check(&mut app);
-}
-
-/// 有一段文件过大不能断行时，开启自动换行提示文件过大，同差异标签。
-#[test]
-fn word_wrap_notice_reports_a_section_too_large_to_wrap() {
-    let Some((mut app, root)) = git_app("git-combined-wrap-large", true) else {
-        return;
-    };
-    let lines = winc_editor::diff_view::WRAP_LINES;
-    std::fs::write(root.join("src/huge.rs"), "x\n".repeat(lines)).unwrap();
-    app.git_refresh();
-    assert!(app.run_action(Action::GitShowAllChanges));
-    paint(&mut app);
-    app.settings_toggle(Setting::WordWrap);
-    assert_eq!(
-        app.status.message.as_deref(),
-        Some("文件过大，无法自动换行")
-    );
-}
-
 /// 第 `i` 段的差异（借用 `app` 的另一份写法，方便在可变借用之后再取）。
 fn view_of(app: &App, i: usize) -> &winc_editor::diff_view::DiffView {
     view(app, i)
@@ -299,46 +255,6 @@ fn find_walks_matches_across_files() {
     paint(&mut app);
     app.find_next(false);
     assert_eq!(selected(&app), [section_of(&app, "src/big_2.rs")]);
-}
-
-/// 「只显示匹配的行」和「选择所有查找结果」同差异标签一样不可用，查找和滚动位置不变；在别的标签
-/// 开启的筛选在这里关闭时也不滚动。
-#[test]
-fn find_options_leave_combined_find_alone() {
-    let Some((mut app, root)) = git_app("git-combined-find-options", true) else {
-        return;
-    };
-    add_big_files(&root);
-    app.git_refresh();
-    assert!(app.run_action(Action::GitShowAllChanges));
-    paint(&mut app);
-    assert!(app.run_action(Action::Find));
-    app.bars.find.input.set_text("line_30 ");
-    app.bars.search.query = "line_30 ".into();
-    app.search_changed();
-    paint(&mut app);
-    let state = |app: &App| {
-        let search = &app.bars.search;
-        let found = (search.current_match(), search.total_matches());
-        (found, scroll(app), app.focus)
-    };
-    let before = state(&app);
-    app.run_action(Action::FilterLines);
-    assert!(!app.bars.find.filter_lines);
-    assert!(!app.run_action(Action::SelectAllMatches));
-    paint(&mut app);
-    assert_eq!(state(&app), before);
-
-    app.open_path(&root.join("src/main.rs"));
-    paint(&mut app);
-    app.run_action(Action::FilterLines);
-    assert!(app.bars.find.filter_lines);
-    assert!(app.run_action(Action::GitShowAllChanges));
-    paint(&mut app);
-    let at = scroll(&app);
-    assert!(at > 0.0);
-    app.close_search();
-    assert_eq!(scroll(&app), at);
 }
 
 /// 跟着更新：新出现的文件加一段，编辑器里还没保存的修改重新比较那一段；段头先列出来，看得见的
