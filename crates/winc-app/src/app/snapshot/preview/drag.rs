@@ -63,22 +63,11 @@ fn hover_block(app: &mut App, block: usize) -> (f32, f32) {
     hover_element(app, Element::Block(block))
 }
 
-/// 只点一下把手不改动文档，也不选中文字。
+/// 只点一下把手：按住期间不建立拖动会话，也不显示插入按钮或高亮；松开后不改动文档，
+/// 也不选中文字。
 #[test]
 fn clicking_the_handle_alone_does_not_edit_or_select() {
     let (mut app, dir) = drag_doc("md-block-click", "甲\n\n乙\n\n丙\n");
-    let (hx, hy) = hover_block(&mut app, 0);
-    super::click(&mut app, (hx, hy));
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
-    assert!(app.editor.active().unwrap().selection.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 单击把手：按下到绘制之间没有拖动，不建立拖动会话，也不出现浮动卡片。
-#[test]
-fn clicking_the_handle_does_not_show_the_drag_card() {
-    let (mut app, dir) = drag_doc("md-block-press-click", "甲\n\n乙\n\n丙\n");
     let revision = app.editor.active().unwrap().revision;
     hover_block(&mut app, 0);
     app.on_mouse_down(MouseButton::Left);
@@ -86,6 +75,7 @@ fn clicking_the_handle_does_not_show_the_drag_card() {
     assert!(app.preview.markdown.drag.press.is_some());
     assert!(app.preview.markdown.drag.session.is_none());
     assert!(app.preview.markdown.drag.drop_card.is_none());
+    assert!(app.preview.markdown.drag.gutter.is_none());
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert!(app.preview.markdown.drag.press.is_none());
@@ -93,6 +83,108 @@ fn clicking_the_handle_does_not_show_the_drag_card() {
     assert_eq!(app.pointer.drag, Drag::None);
     assert_eq!(app.editor.active().unwrap().revision, revision);
     assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
+    assert!(app.editor.active().unwrap().selection.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按住把手、未达到阈值时取消：按住状态、会话和指针拖动都清掉，不改动原文。
+#[test]
+fn canceling_a_press_before_the_threshold_clears_it() {
+    let (mut app, dir) = drag_doc("md-block-press-cancel", "甲\n\n乙\n\n丙\n");
+    let revision = app.editor.active().unwrap().revision;
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(hx + 1.0, hy + 1.0);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    assert!(app.preview.markdown.drag.session.is_none());
+    app.cancel_markdown_block_drag();
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(app.editor.active().unwrap().revision, revision);
+    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按住把手期间切换标签页：预览重新开始，按住状态随之清掉。
+#[test]
+fn switching_tabs_while_pressed_cancels_the_press() {
+    let (mut app, dir) = drag_doc("md-block-press-switch", "甲\n\n乙\n\n丙\n");
+    let other = dir.join("OTHER.md");
+    std::fs::write(&other, "丁\n").unwrap();
+    app.open_path(&other);
+    app.run_action(crate::keymap::Action::PreviousTab);
+    app.set_preview_mode(PreviewMode::Preview);
+    settle(&mut app);
+    hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    assert!(app.preview.markdown.drag.session.is_none());
+    app.run_action(crate::keymap::Action::NextTab);
+    app.advance_images();
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按住把手期间文档被修改：越过阈值时核对按下时的文档版本，放弃本次拖动。
+#[test]
+fn editing_while_pressed_cancels_the_press() {
+    let (mut app, dir) = drag_doc("md-block-press-edit", "甲\n\n乙\n");
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    app.editor.active_mut().unwrap().selection = winc_core::Selection::point(0);
+    app.run(winc_editor::Command::Insert("丁".into()));
+    app.on_mouse_move(hx, hy + 5.0);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(doc_text(&app), "丁甲\n\n乙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 没有形成拖动就调用 finish：只清掉按住状态，不改动原文。
+#[test]
+fn finishing_without_a_session_clears_the_press() {
+    let (mut app, dir) = drag_doc("md-block-press-finish", "甲\n\n乙\n\n丙\n");
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(hx + 1.0, hy + 1.0);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    assert!(!app.finish_markdown_block_drag());
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按住把手期间关闭「拖动排序」设置：按住状态、会话和指针拖动都清掉。
+#[test]
+fn turning_off_markdown_drag_while_pressed_cancels_the_press() {
+    let (mut app, dir) = drag_doc("md-block-press-setting", "甲\n\n乙\n\n丙\n");
+    hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    app.settings_toggle(crate::layout::Setting::MarkdownDrag);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -115,21 +207,51 @@ fn a_tiny_pointer_wobble_does_not_start_a_drag() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 列表项在两个空行前移动：展示用的解析结果把空行算作空段落，核对结构时必须也用带空行的
-/// 解析结果，否则后面的两个列表会被误判为合并成一块。
+/// 按住把手期间滚动预览：越过阈值时按当前布局重新计算几何，抓取偏移被限制在单元内，
+/// 不留下越界的会话状态。
 #[test]
-fn a_list_item_moves_across_blank_lines_before_another_list() {
+fn scrolling_while_pressed_keeps_the_grab_offset_in_range() {
+    let text: String = (0..40).map(|i| format!("第 {i} 段\n\n")).collect();
+    let (mut app, dir) = drag_doc("md-block-press-scroll", &text);
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    let before = app.preview.markdown.scroll();
+    app.on_wheel_event(
+        MouseScrollDelta::LineDelta(0.0, -5.0),
+        winit::event::TouchPhase::Moved,
+    );
+    assert!(app.preview.markdown.scroll() > before, "滚轮应滚动预览");
+    app.on_mouse_move(hx, hy + 5.0);
+    let drag = app
+        .preview
+        .markdown
+        .drag
+        .session
+        .as_ref()
+        .expect("滚动后越过阈值仍应开始拖动");
+    assert!((0.0..=drag.height.max(1.0)).contains(&drag.grab_y));
+    app.cancel_markdown_block_drag();
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 从第二个列表拖动第一项到末尾：完整事件路径也要通过带空行的结构核对，而不是只在单元
+/// 测试里验证改写结果。
+#[test]
+fn dragging_an_item_across_blank_lines_moves_it() {
     let text = "1. a\n2. b\n3. c\n4. d\n\n\n- a\n- c\n- d\n\n\n- [ ] dd \n- [ ] dd \n";
     let (mut app, dir) = drag_doc("md-list-item-blank-lines", text);
-    let (hx, _) = hover_element(&mut app, Element::Item { block: 0, item: 0 });
+    let (hx, _) = hover_element(&mut app, Element::Item { block: 2, item: 0 });
     app.on_mouse_down(MouseButton::Left);
-    let (_, last_y) = element_handle(&app, Element::Item { block: 0, item: 3 });
+    let (_, last_y) = element_handle(&app, Element::Item { block: 2, item: 2 });
     app.on_mouse_move(hx, last_y + 16.0);
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert_eq!(
         doc_text(&app),
-        "1. b\n2. c\n3. d\n4. a\n\n\n- a\n- c\n- d\n\n\n- [ ] dd \n- [ ] dd \n"
+        "1. a\n2. b\n3. c\n4. d\n\n\n- c\n- d\n- a\n\n\n- [ ] dd \n- [ ] dd \n"
     );
     assert_eq!(app.status.message, None);
     let _ = std::fs::remove_dir_all(&dir);
