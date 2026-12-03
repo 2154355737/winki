@@ -122,7 +122,14 @@ impl App {
                     .map_err(failed)?;
                 let input = prompt(branch.as_deref(), &subjects, &changes);
                 let curl = crate::web::curl();
-                let reply = ai::complete(&endpoint, &instructions(), &input, curl, &cancel);
+                let reply = ai::complete(
+                    &endpoint,
+                    &instructions(),
+                    &input,
+                    winc_version::VERSION,
+                    curl,
+                    &cancel,
+                );
                 reply.map_err(describe)
             });
             let _ = sender.send(Outcome::Generated(id, result.map(|r| message_from(&r))));

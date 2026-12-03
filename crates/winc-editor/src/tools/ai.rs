@@ -3,6 +3,7 @@
 //! 支持 Chat Completions、Responses、Messages、Interactions 四种协议，不使用流式响应。网址、
 //! 请求头和正文以 `curl` 配置的形式从标准输入传入，密钥和正文不出现在进程的命令行参数中。
 
+use std::hash::{BuildHasher, RandomState};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -76,8 +77,8 @@ pub enum AiError {
 /// 以 `system` 为指示、`input` 为用户消息请求一次回答，返回生成的文本，去掉首尾空白和推理
 /// 模型写在正文开头的 `<think>` 段。
 ///
-/// `curl` 是已设好代理等选项的命令。会等待网络，应在后台线程调用；最长等待
-/// [`Endpoint::timeout`] 秒，可经 `cancel` 取消。
+/// `version` 是客户端版本，`curl` 是已设好代理等选项的命令。会等待网络，应在后台线程调用，
+/// 最长等待 [`Endpoint::timeout`] 秒，可经 `cancel` 取消。
 ///
 /// # Errors
 ///
@@ -86,10 +87,11 @@ pub fn complete(
     endpoint: &Endpoint,
     system: &str,
     input: &str,
+    version: &str,
     mut curl: Command,
     cancel: &Cancel,
 ) -> Result<String, AiError> {
-    let config = curl_config(endpoint, system, input);
+    let config = curl_config(endpoint, system, input, version);
 
     curl.args(["--silent", "--show-error", "--include"])
         .args(["--max-time", &endpoint.timeout.to_string()])
@@ -130,7 +132,7 @@ pub fn complete(
 }
 
 /// 构造经标准输入传给 `curl` 的请求选项。
-fn curl_config(endpoint: &Endpoint, system: &str, input: &str) -> String {
+fn curl_config(endpoint: &Endpoint, system: &str, input: &str, version: &str) -> String {
     let (path, body) = request(endpoint, system, input);
     let mut config = String::new();
     if !endpoint.verify_certificate {
@@ -141,8 +143,49 @@ fn curl_config(endpoint: &Endpoint, system: &str, input: &str) -> String {
     for (name, value) in headers(endpoint) {
         option(&mut config, "header", &format!("{name}: {value}"));
     }
+    if is_opencode(&endpoint.base_url) {
+        let random = RandomState::new();
+        let first = random.hash_one(0_u8);
+        let second = random.hash_one(1_u8);
+        option(
+            &mut config,
+            "header",
+            &format!("x-opencode-session: {first:016x}{second:016x}"),
+        );
+        option(
+            &mut config,
+            "header",
+            &format!("User-Agent: Winc/{version}"),
+        );
+    }
     option(&mut config, "data-binary", &body.compact());
     config
+}
+
+/// 从接口地址的主机名判断是否使用 `OpenCode`。
+fn is_opencode(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let (host, port) = host_port.split_once(':').unwrap_or((host_port, ""));
+    if !port.is_empty()
+        && (!port.bytes().all(|b| b.is_ascii_digit()) || port.parse::<u16>().is_err())
+    {
+        return false;
+    }
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+    {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
+    host == "opencode.ai" || host.ends_with(".opencode.ai")
 }
 
 /// 返回请求的路径（接在接口地址之后）和正文。

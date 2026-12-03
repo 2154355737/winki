@@ -34,17 +34,49 @@ fn the_endpoint_falls_back_to_the_official_address_and_needs_a_model() {
 }
 
 #[test]
-fn the_certificate_check_is_skipped_only_when_turned_off() {
+fn tls_and_opencode_options_are_scoped_to_the_request() {
     let (config, problems) = Config::parse(r#"{"ai":{"model":"m","verifyCertificate":false}}"#);
     assert!(problems.is_empty());
     let mut endpoint = Endpoint::from_config(&config).unwrap();
-    let insecure = curl_config(&endpoint, "S", "U");
+    let options = |endpoint: &Endpoint| curl_config(endpoint, "S", "U", "1.2.3");
+    let insecure = options(&endpoint);
     assert!(insecure.lines().any(|line| line == "insecure"));
     assert!(!insecure.contains("proxy-insecure"));
     assert!(!insecure.contains("location"));
 
     endpoint.verify_certificate = true;
-    assert!(!curl_config(&endpoint, "S", "U").contains("insecure"));
+    for url in [
+        "https://notopencode.ai/v1",
+        "https://opencode.ai@notopencode.ai/v1",
+        "https://example.com/path/opencode.ai",
+        "https://opencode.ai.example.com/v1",
+    ] {
+        endpoint.base_url = url.into();
+        let config = options(&endpoint);
+        assert!(!config.contains("insecure"));
+        assert!(!config.contains("x-opencode-session"));
+        assert!(!config.contains("User-Agent"));
+    }
+
+    for url in [
+        "https://opencode.ai/v1",
+        "https://user:pass@Go.OpenCode.AI:8443/v1",
+    ] {
+        endpoint.base_url = url.into();
+        let config = options(&endpoint);
+        assert!(config.contains("User-Agent: Winc/1.2.3"));
+        assert!(!config.contains("insecure"));
+        let session = config
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("header = \"x-opencode-session: ")
+                    .and_then(|value| value.strip_suffix('"'))
+            })
+            .unwrap();
+        assert_eq!(session.len(), 32);
+        assert!(session.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert!(!options(&endpoint).contains(session));
+    }
 }
 
 #[test]
@@ -202,7 +234,7 @@ fn a_request_is_sent_with_curl() {
     let mut curl = Command::new("curl");
     curl.args(["--noproxy", "*"]);
     let input = "diff \"a\\b\"\n+提交";
-    let text = complete(&endpoint, "S", input, curl, &Cancel::default()).unwrap();
+    let text = complete(&endpoint, "S", input, "1.2.3", curl, &Cancel::default()).unwrap();
     assert_eq!(text, "feat: 加入 \"AI\"");
 
     let (head, body) = server.join().unwrap();
@@ -244,7 +276,7 @@ fn an_error_reply_gives_the_status_and_message() {
     };
     let mut curl = Command::new("curl");
     curl.args(["--noproxy", "*"]);
-    let error = complete(&endpoint, "S", "U", curl, &Cancel::default()).unwrap_err();
+    let error = complete(&endpoint, "S", "U", "1.2.3", curl, &Cancel::default()).unwrap_err();
     assert!(
         matches!(error, AiError::Status(401, Some(ref m)) if m == "Incorrect API key"),
         "{error:?}"
@@ -261,7 +293,15 @@ fn a_cancelled_request_is_not_sent() {
     let cancel = Cancel::default();
     cancel.cancel();
     let curl = Command::new("curl");
-    let error = complete(&endpoint(AiProtocol::Messages), "S", "U", curl, &cancel).unwrap_err();
+    let error = complete(
+        &endpoint(AiProtocol::Messages),
+        "S",
+        "U",
+        "1.2.3",
+        curl,
+        &cancel,
+    )
+    .unwrap_err();
     assert!(
         matches!(error, AiError::Send(SendError::Cancelled)),
         "{error:?}"
