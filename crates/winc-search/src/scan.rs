@@ -10,7 +10,7 @@ use memchr::{memchr_iter, memchr2_iter};
 use crate::file::{BINARY_SNIFF, LARGE_FILE, LINE_CAP, OPEN_LIMIT, looks_binary, visible_len};
 use crate::lines::{LineMatch, collect, for_each_line, joined_matches, joined_text};
 use crate::matcher::Matcher;
-use crate::text::{Encoding, UTF8_BOM, decode, decode_file, unicode_escapes_view, utf16_text};
+use crate::text::{Encoding, UTF8_BOM, decode, file_encoding, unicode_escapes_view, utf16_text};
 
 /// 读文件时每块的大小（字节，256 KiB；测试中为 7 字节）。
 ///
@@ -121,32 +121,18 @@ pub fn search_file(
     };
     drop(file);
     let result = match streamed {
-        // 自动识别按整个文件判断 UTF-8；达到匹配上限时可能只搜过部分内容。
+        // 大文件按 UTF-8 搜过一遍。有非法字节，或在非 ASCII 内容中途达到匹配上限（其后可能
+        // 有非法字节）时，按打开时的规则识别整个文件的编码；需要解码的从头逐块解码再搜一遍，
+        // 不写临时文件。合法的 UTF-8 不再读第二遍。
         _ if large
-            && (wide || (streamed.is_some() && search.saw_non_ascii))
-            && !cancel.load(Relaxed) =>
+            && !cancel.load(Relaxed)
+            && (wide
+                || streamed.is_some()
+                    && (search.lossy || search.saw_non_ascii && search.matches.len() >= limit)) =>
         {
-            let check = || {
-                if cancel.load(Relaxed) {
-                    Err(std::io::Error::other("search cancelled"))
-                } else {
-                    Ok(())
-                }
-            };
-            let decoded = decode_file(&opened.into_handle(), size, None, check).ok()?;
-            if let Some(mut copy) = decoded.copy {
-                let mut left = copy.metadata().ok()?.len();
-                buffer.clear();
-                read_chunk(&mut copy, buffer, &mut left, CHUNK.max(BINARY_SNIFF)).ok()?;
-                search.matches.clear();
-                search.lossy = false;
-                search.index = 0;
-                search.run(buffer, &mut copy, left, true, cancel)?;
-            }
-            Some((
-                search.matches,
-                search.lossy || decoded.encoding == Encoding::Lossy,
-            ))
+            let first = (!wide).then_some((search.matches, search.lossy));
+            let handle = opened.into_handle();
+            search_decoded(matcher, buffer, &handle, size, limit, cancel, first)
         }
         Some(()) => Some((search.matches, search.lossy)),
         // 不是 UTF-8：整个读入内存并识别编码，从头重新搜索（文件不超过 `LARGE_FILE`）。
@@ -171,6 +157,46 @@ pub fn search_file(
         *buffer = Vec::new();
     }
     result
+}
+
+/// 按识别出的编码把大文件逐块解码后重新搜索；`first` 是按 UTF-8 搜过一遍的结果（UTF-16 的文件
+/// 没有），文件可直接按 UTF-8 读取时沿用它。
+fn search_decoded(
+    matcher: &Matcher,
+    buffer: &mut Vec<u8>,
+    file: &winc_backend::fs::Handle,
+    size: u64,
+    limit: usize,
+    cancel: &AtomicBool,
+    first: Option<(Vec<LineMatch>, bool)>,
+) -> Option<(Vec<LineMatch>, bool)> {
+    let check = || match cancel.load(Relaxed) {
+        true => Err(std::io::Error::other("search cancelled")),
+        false => Ok(()),
+    };
+    let found = file_encoding(file, size, None, &check).ok()?;
+    let Some(mut reader) = found.reader(file, size, &check) else {
+        return first.map(|(matches, lossy)| (matches, lossy || found.encoding == Encoding::Lossy));
+    };
+    let mut search = Stream {
+        matcher,
+        limit,
+        matches: Vec::new(),
+        lossy: false,
+        saw_non_ascii: false,
+        index: 0,
+    };
+    buffer.clear();
+    let mut left = u64::MAX;
+    read_chunk(&mut reader, buffer, &mut left, CHUNK.max(BINARY_SNIFF)).ok()?;
+    search.run(buffer, &mut reader, left, true, cancel)?;
+    // 自动识别出的旧式编码有无法解码的字节时，打开后按有损 UTF-8 显示，与第一遍相同。
+    match first {
+        Some((matches, _)) if reader.damaged() && matches!(found.encoding, Encoding::Legacy(_)) => {
+            Some((matches, true))
+        }
+        _ => Some((search.matches, search.lossy || reader.damaged())),
+    }
 }
 
 /// 按块读取并搜索一个文件的状态。

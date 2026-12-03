@@ -158,7 +158,8 @@ fn streaming_detection_matches_whole_file_at_character_boundaries() {
         file.write_all(&bytes).unwrap();
         let expected = decode(&bytes);
         let handle = file.try_clone().unwrap().into();
-        let result = decode_file(&handle, bytes.len() as u64, None, || Ok(())).unwrap();
+        let dir = std::env::temp_dir();
+        let result = decode_file(&handle, bytes.len() as u64, None, &dir, &|| Ok(())).unwrap();
         assert_eq!(result.encoding, expected.encoding);
         let text = match result.copy {
             Some(mut copy) => {

@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 
 mod large;
-pub use large::{DecodedFile, decode_file};
+pub use large::{DecodedFile, Decoding, FileEncoding, decode_file, file_encoding};
 
 /// 文件的编码。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

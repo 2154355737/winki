@@ -112,7 +112,7 @@ impl SaveJob {
                         .and_then(|opened| read_large(&self.target, opened, Some(*encoding), None))
                         .inspect_err(|e| {
                             eprintln!(
-                                "Could not reindex saved file {}: {e}",
+                                "winc: 无法为保存后的文件 {} 重建索引（{e}）",
                                 self.target.display()
                             )
                         })

@@ -1,4 +1,4 @@
-//! 跨越大文件界限时的字符编码，以及追加和替换后的重新读取。
+//! 跨越大文件界限时的字符编码，以及文件变化后的重新读取。
 
 use super::*;
 
@@ -72,24 +72,6 @@ fn large_encodings_open_search_edit_and_round_trip() {
 }
 
 #[test]
-fn appended_bad_bytes_do_not_switch_a_large_utf8_log_to_a_legacy_encoding() {
-    let dir = scratch("large-utf8-damage");
-    let path = dir.join("log.txt");
-    let mut bytes = large_sample(Encoding::Utf8, "ASCII log entry\n");
-    fs::write(&path, &bytes).unwrap();
-    let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
-    bytes.extend_from_slice(b"caf\xe9\n");
-    fs::write(&path, &bytes).unwrap();
-    doc.sync_with_disk().unwrap();
-    assert!(doc.readonly && doc.encoding == Encoding::Lossy);
-    assert_eq!(
-        doc.text().line_content(doc.text().line_count() - 2).slice(),
-        "caf�"
-    );
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn stateful_encoding_keeps_its_shift_state_across_output_chunks() {
     let dir = scratch("large-iso-2022-jp");
     let path = dir.join("jp.txt");
@@ -133,7 +115,7 @@ fn explicit_encoding_survives_growth_damage_and_replacement() {
 }
 
 #[test]
-fn detected_encoding_tracks_appends_and_redetects_replacements() {
+fn a_detected_encoding_is_kept_when_the_file_grows_past_the_large_limit() {
     let dir = scratch("large-redetect");
     let path = dir.join("auto.txt");
     let original = "Ceci est un texte français avec des accents : é, è, à, ç.\n";
@@ -142,21 +124,14 @@ fn detected_encoding_tracks_appends_and_redetects_replacements() {
     fs::write(&path, &bytes).unwrap();
     let mut doc = Document::open(DocumentId(1), path.clone()).unwrap();
     assert_eq!(doc.encoding, latin);
-    // 后续的字节强烈偏向 Shift JIS，但前面确实是原文，继续按 Windows-1252 读。
+    // 后续的字节强烈偏向 Shift JIS，重读时仍按上次识别出的 Windows-1252 读，与普通文件相同。
     let jp = Encoding::Legacy(encoding_rs::SHIFT_JIS);
     let row = "これは日本語の文章です。エンコーディングを推測します。\n";
-    let replacement = large_sample(jp, row);
-    bytes.extend_from_slice(&replacement);
+    bytes.extend_from_slice(&large_sample(jp, row));
     fs::write(&path, &bytes).unwrap();
     doc.sync_with_disk().unwrap();
     assert!(doc.is_large());
     assert_eq!((doc.encoding, doc.chosen_encoding()), (latin, None));
     assert_eq!(doc.text().line_content(0).slice(), original.trim_end());
-    let mut changed = replacement;
-    changed.resize(bytes.len() + 1, b' ');
-    fs::write(&path, changed).unwrap();
-    doc.sync_with_disk().unwrap();
-    assert_eq!((doc.encoding, doc.chosen_encoding()), (jp, None));
-    assert_eq!(doc.text().line_content(0).slice(), row.trim_end());
     fs::remove_dir_all(dir).unwrap();
 }

@@ -48,11 +48,10 @@ impl Reread {
             revision,
             append,
         } = self;
-        let outcome = append
-            .and_then(|a| a.read(&path, encoding, chosen.is_none()))
-            .unwrap_or_else(|| {
-                Outcome::Loaded(load_chosen(&path, chosen, allow_binary, encoding, None))
-            });
+        let outcome = match append.and_then(|a| a.read(&path)) {
+            Some(appended) => Outcome::Appended(appended),
+            None => Outcome::Loaded(load_chosen(&path, chosen, allow_binary, encoding, None)),
+        };
         DiskRead {
             path,
             revision,
@@ -588,7 +587,7 @@ impl Document {
             encoding: self.encoding,
             chosen: self.chosen,
             revision: self.revision,
-            append: self.append_source(metadata.len > self.disk_len),
+            append: self.append_source(),
         })
     }
 
@@ -649,7 +648,7 @@ impl Document {
             return Err(t!("editor-file-no-path").to_owned());
         };
         if self.is_large() && !charset::large_reopen_encoding(encoding) {
-            return Err(t!("editor-large-encodings").to_owned());
+            return Err(t!("editor-large-no-unicode-escapes").to_owned());
         }
         Ok(EncodingReread {
             path: path.clone(),
@@ -702,7 +701,8 @@ impl Document {
 
     /// 能否改用 `encoding` 保存。
     ///
-    /// 大文件支持按字符编码分块写出。
+    /// 文档只读或该编码不支持写入时不能；大文件还不能用 Unicode 转义（见
+    /// [`charset::large_reopen_encoding`]）。
     pub fn can_save_with(&self, encoding: Encoding) -> bool {
         !self.readonly
             && encoding.writable()
@@ -985,7 +985,7 @@ fn load_as(
     }
     if opened.metadata.len > LARGE_FILE {
         if !charset::large_reopen_encoding(encoding) {
-            return Err(io::Error::other(t!("editor-large-encodings")).into());
+            return Err(io::Error::other(t!("editor-large-no-unicode-escapes")).into());
         }
         if let Some(progress) = progress {
             progress.begin(opened.metadata.len);
@@ -1029,7 +1029,8 @@ fn load_as(
     })
 }
 
-/// 选过编码时按它读取；否则根据新的文件内容识别字符编码。
+/// 按用户选的编码 `chosen` 读文件；没有选时同 [`load_auto`]，沿用文档当前的编码 `encoding`。
+/// 已读的字节计入 `progress`。
 fn load_chosen(
     path: &Path,
     chosen: Option<Encoding>,
@@ -1039,15 +1040,7 @@ fn load_chosen(
 ) -> Result<Loaded, OpenError> {
     match chosen {
         Some(chosen) => load_as(path, chosen, progress),
-        // Unicode 转义是文档的显示方式；其他自动识别结果只在确认追加时沿用。
-        None => {
-            let view = if matches!(encoding, Encoding::UnicodeEscapes { .. }) {
-                encoding
-            } else {
-                Encoding::Utf8
-            };
-            load_auto(path, allow_binary, view, progress)
-        }
+        None => load_auto(path, allow_binary, encoding, progress),
     }
 }
 
@@ -1281,8 +1274,13 @@ fn load_with(
         return Err(OpenError::Binary(size));
     }
 
+    // 与下面的普通文件相同：重读时沿用上次识别出的旧式编码，不再重新识别。
     if large {
-        let chosen = binary.then_some(Encoding::Binary);
+        let chosen = match prefer {
+            _ if binary => Some(Encoding::Binary),
+            Encoding::Legacy(_) => Some(prefer),
+            _ => None,
+        };
         return load_large(path, opened, chosen, progress);
     }
 

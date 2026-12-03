@@ -5,7 +5,8 @@ pub use winc_search::text::*;
 
 use winc_i18n::t;
 
-/// 大文件的「通过编码重新打开」支持的编码。
+/// 大文件能用来重新打开和保存的编码：按字符编码分块解码、写出。Unicode 转义要把整篇文本
+/// 读入内存转换，大文件不支持。
 pub fn large_reopen_encoding(encoding: Encoding) -> bool {
     matches!(
         encoding,

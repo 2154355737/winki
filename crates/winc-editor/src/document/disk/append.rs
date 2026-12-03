@@ -12,8 +12,6 @@ pub(super) enum Append {
     Rope { rope: Rope, disk_len: u64, bom: u64 },
     /// 大文件：在副本上把行索引向后扩展。
     Large(Box<LargeText>),
-    /// 自动识别的文本变长：用上次的编码读取，再与打开时的内容比较，区分追加和替换。
-    Encoded(Content),
 }
 
 impl std::fmt::Debug for Append {
@@ -21,7 +19,6 @@ impl std::fmt::Debug for Append {
         f.write_str(match self {
             Append::Rope { .. } => "Append::Rope",
             Append::Large(_) => "Append::Large",
-            Append::Encoded(_) => "Append::Encoded",
         })
     }
 }
@@ -49,61 +46,26 @@ impl Append {
     ///
     /// 不是只在末尾追加（原内容对不上、文件变短），或追加部分不是完整的 UTF-8 文字时返回
     /// `None`，由调用方整个重读。
-    pub(super) fn read(self, path: &Path, encoding: Encoding, automatic: bool) -> Option<Outcome> {
+    pub(super) fn read(self, path: &Path) -> Option<Appended> {
         match self {
-            Append::Encoded(previous) => {
-                Some(Outcome::Loaded(read_encoded(path, previous, encoding)))
-            }
             Append::Rope {
                 rope,
                 disk_len,
                 bom,
-            } => match read_rope(path, &rope, disk_len, bom) {
-                Some(appended) => Some(Outcome::Appended(appended)),
-                None if automatic && disk_len > 0 => Some(Outcome::Loaded(read_encoded(
-                    path,
-                    Content::Rope(rope),
-                    encoding,
-                ))),
-                None => None,
-            },
+            } => read_rope(path, rope, disk_len, bom),
             Append::Large(mut text) => {
-                match text.grow_utf8()? {
-                    crate::document::large::Growth::Damaged => {
-                        return Some(Outcome::Loaded(load_as(path, encoding, None)));
-                    }
-                    crate::document::large::Growth::Appended(_) if text.has_overlong_lines() => {
-                        return None;
-                    }
-                    crate::document::large::Growth::Appended(_) => {}
+                if text.grow().is_none() || text.has_overlong_lines() {
+                    return None;
                 }
                 let metadata = winc_backend::fs::metadata(path).ok();
-                Some(Outcome::Appended(Appended::Large {
+                Some(Appended::Large {
                     text,
                     len: metadata.map_or(0, |m| m.len),
                     mtime: metadata.and_then(|m| m.modified),
-                }))
+                })
             }
         }
     }
-}
-
-/// 文件变长也可能是整份替换。按先前的编码读取，只有此前显示的全部内容仍是前缀时才沿用。
-/// 分块比较，不受行长限制，也不需要把整份大文件读入内存。
-fn read_encoded(path: &Path, previous: Content, encoding: Encoding) -> Result<Loaded, OpenError> {
-    let candidate = load_as(path, encoding, None)?;
-    let len = previous.end_pos();
-    const CHARS: usize = 64 << 10;
-    if candidate.text.end_pos() >= len
-        && (0..len).step_by(CHARS).all(|from| {
-            let to = len.min(from + CHARS);
-            previous.substring(from, to) == candidate.text.substring(from, to)
-        })
-    {
-        return Ok(candidate);
-    }
-    drop(candidate);
-    load(path, false)
 }
 
 /// 读 `path` 中 `disk_len` 之后追加的文字，接到 `rope` 末尾。
@@ -113,7 +75,7 @@ fn read_encoded(path: &Path, previous: Content, encoding: Encoding) -> Result<Lo
 ///
 /// - 原内容对不上，或追加部分含非法的 UTF-8 序列、像二进制内容；
 /// - 追加量超过 `MAX_APPEND`，或新文件超过 [`LARGE_FILE`]。
-fn read_rope(path: &Path, rope: &Rope, disk_len: u64, bom: u64) -> Option<Appended> {
+fn read_rope(path: &Path, mut rope: Rope, disk_len: u64, bom: u64) -> Option<Appended> {
     /// 原内容较大时，开头和末尾各比对的字节数（字节，4 KiB）。
     const TAIL: u64 = 4 << 10;
     /// 一次追加的最大字节数（字节，16 MiB）。
@@ -180,7 +142,6 @@ fn read_rope(path: &Path, rope: &Rope, disk_len: u64, bom: u64) -> Option<Append
     if added.is_empty() || looks_binary(added.as_bytes()) {
         return None;
     }
-    let mut rope = rope.clone();
     rope.insert(rope.len_chars(), &added);
     Some(Appended::Rope {
         rope,
@@ -191,22 +152,7 @@ fn read_rope(path: &Path, rope: &Rope, disk_len: u64, bom: u64) -> Option<Append
 
 impl Document {
     /// 能只读追加部分时返回所需的内容副本：编码是 UTF-8，大文件还要能复制文件句柄。
-    pub(super) fn append_source(&self, grew: bool) -> Option<Append> {
-        if !grew {
-            return None;
-        }
-        if self.chosen.is_none()
-            && matches!(
-                self.encoding,
-                Encoding::Legacy(_) | Encoding::Utf16Le | Encoding::Utf16Be
-            )
-        {
-            let previous = match &self.text {
-                Content::Rope(rope) => Content::Rope(rope.clone()),
-                Content::Large(large) => Content::Large(Box::new(large.try_clone().ok()?)),
-            };
-            return Some(Append::Encoded(previous));
-        }
+    pub(super) fn append_source(&self) -> Option<Append> {
         if !matches!(self.encoding, Encoding::Utf8 | Encoding::Utf8Bom) {
             return None;
         }

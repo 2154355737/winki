@@ -85,12 +85,6 @@ struct Loc {
     offset: u64,
 }
 
-/// 已通过原文件大小和旧末尾的检查后，追加内容的 UTF-8 解码结果。
-pub(super) enum Growth {
-    Appended(u64),
-    Damaged,
-}
-
 /// 本机转码前的原文件版本。UTF-8 副本用于读文本，保存前仍核对原文件。
 struct EncodedOriginal {
     file: Handle,
@@ -208,13 +202,14 @@ impl LargeText {
         progress: Option<&ReadProgress>,
     ) -> io::Result<(Self, Encoding)> {
         let source = &self.original;
-        let decoded_file = encoding::decode_file(&source.file, source.size, chosen, || {
-            if progress.is_some_and(ReadProgress::is_cancelled) {
-                Err(crate::document::progress::cancelled())
-            } else {
-                Ok(())
-            }
-        })?;
+        let check = || match progress.is_some_and(ReadProgress::is_cancelled) {
+            true => Err(crate::document::progress::cancelled()),
+            false => Ok(()),
+        };
+        // 副本与原文件一样大小，放在缓存目录：系统的临时目录可能在内存中。
+        let dir = winc_config::files::cache_dir()
+            .map_or_else(std::env::temp_dir, |dir| dir.join("decoded"));
+        let decoded_file = encoding::decode_file(&source.file, source.size, chosen, &dir, &check)?;
         let Some(copy) = decoded_file.copy else {
             return Ok((self, decoded_file.encoding));
         };
@@ -283,13 +278,6 @@ impl LargeText {
     /// 片段，或新增缓冲非空）；文件没有变长；原有末尾的内容变了；新增部分不是合法 UTF-8。
     /// 末尾尚未写完的多字节字符留到下一次再接入。
     pub fn grow(&mut self) -> Option<u64> {
-        match self.grow_utf8()? {
-            Growth::Appended(chars) => Some(chars),
-            Growth::Damaged => None,
-        }
-    }
-
-    pub(super) fn grow_utf8(&mut self) -> Option<Growth> {
         let only_original = match self.pieces.as_slice() {
             // 没有片段：只有原文件本身为空时才视为未修改，否则说明内容已被全部删除。
             [] => self.original.len == 0,
@@ -323,14 +311,8 @@ impl LargeText {
             .read_full(size - tail_len as u64, &mut tail[..tail_len])
             .ok()?;
         let new_len = size - o.base - (n - complete_prefix(&tail[..n])) as u64;
-        // 末尾不能按 UTF-8 解码时，先核对旧范围仍是 UTF-8，避免原地重写后使用旧编码。
-        let damaged_append = || {
-            let old =
-                encoding::decode_file(&o.file, o.size, Some(Encoding::Utf8Bom), || Ok(())).ok()?;
-            (old.encoding == Encoding::Utf8Bom).then_some(Growth::Damaged)
-        };
         if new_len <= o.len {
-            return damaged_append();
+            return None;
         }
 
         // 从最后一行的行首开始扫描，使最后一行的长度和检查点都能与原索引衔接。
@@ -341,11 +323,8 @@ impl LargeText {
             char: line_char,
         };
         let mut segment = scan_segment(&o.file, o.base, line_byte, new_len, None).ok()?;
-        if segment.end < new_len {
+        if !segment.utf8 || segment.end < new_len {
             return None;
-        }
-        if !segment.utf8 {
-            return damaged_append();
         }
 
         let added_chars = line_char + segment.chars - o.chars;
@@ -398,7 +377,7 @@ impl LargeText {
             orig_line: 0,
         }];
         self.rebuild();
-        Some(Growth::Appended(added_chars))
+        Some(added_chars)
     }
 
     /// 返回 `from` 到 `to`（字符偏移）之间的字节数，用于复制之前判断是否超过上限。
