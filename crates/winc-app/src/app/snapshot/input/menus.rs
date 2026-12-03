@@ -280,6 +280,84 @@ fn delete_from_the_tree_closes_clean_tabs_and_keeps_dirty_ones() {
 }
 
 #[test]
+fn background_diff_tab_menu_uses_its_own_file() {
+    let dir = search_folder("ctx-diff-copy-path");
+    let mut app = app_with(&dir, false);
+    let target = dir.join("src/main.rs");
+    app.compare_files(&dir.join("short.rs"), &target);
+    paint(&mut app);
+    let diff = app.editor.active().unwrap().id;
+    app.open_path(&dir.join("Cargo.toml"));
+    let active = app.editor.active().unwrap().id;
+    assert_ne!(active, diff);
+
+    app.open_context_menu(MenuTarget::Tab(diff), (20.0, 20.0));
+    let commands = menu_commands(&app);
+    for cmd in [
+        MenuCommand::CopyPath,
+        MenuCommand::CopyRelativePath,
+        MenuCommand::CopyFileName,
+        MenuCommand::Reveal,
+    ] {
+        assert!(commands.contains(&(cmd, true)), "{cmd:?}");
+    }
+    for cmd in [MenuCommand::OpenWithDefaultApp, MenuCommand::RevealInTree] {
+        assert!(commands.contains(&(cmd, false)), "{cmd:?}");
+    }
+    app.run_menu_command(MenuCommand::CopyPath);
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(target.as_path())
+    );
+    app.open_context_menu(MenuTarget::Tab(diff), (20.0, 20.0));
+    app.run_menu_command(MenuCommand::CopyRelativePath);
+    assert_eq!(
+        app.clipboard.copied.as_deref().map(Path::new),
+        Some(Path::new("src/main.rs"))
+    );
+
+    // 文件被删除后仍能复制比较目标的名称，文件管理器无法再定位它。
+    std::fs::remove_file(&target).unwrap();
+    app.open_context_menu(MenuTarget::Tab(diff), (20.0, 20.0));
+    let commands = menu_commands(&app);
+    assert!(commands.contains(&(MenuCommand::CopyFileName, true)));
+    assert!(commands.contains(&(MenuCommand::Reveal, false)));
+    app.run_menu_command(MenuCommand::CopyFileName);
+    assert_eq!(app.clipboard.copied.as_deref(), Some("main.rs"));
+    assert_eq!(app.editor.active().unwrap().id, active);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn git_file_menus_reveal_only_existing_ssh_mount_entries() {
+    let dir = sample_folder("git-menus-mounted-files");
+    let mut app = app_with(&dir, false);
+    let host = winc_backend::Target::new("build").unwrap();
+    let path = winc_backend::virtual_path(&host, b"/repo/short.rs");
+    app.config
+        .remote_local_folders
+        .insert("build:/repo".into(), dir.to_string_lossy().into_owned());
+
+    for exists in [true, false] {
+        if !exists {
+            std::fs::remove_file(dir.join("short.rs")).unwrap();
+        }
+        for target in [
+            MenuTarget::CommitFile(path.clone()),
+            MenuTarget::LogFile(0, path.clone()),
+        ] {
+            app.open_context_menu(target, (20.0, 20.0));
+            let commands = menu_commands(&app);
+            assert!(commands.contains(&(MenuCommand::Reveal, exists)));
+            assert!(commands.contains(&(MenuCommand::GitOpenFile, true)));
+            assert!(commands.contains(&(MenuCommand::CopyFileName, true)));
+            app.dismiss_popup();
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn tab_context_menu_closes_others_right_and_saved() {
     let dir = search_folder("ctx-tabs");
     let mut app = app_with(&dir, false);

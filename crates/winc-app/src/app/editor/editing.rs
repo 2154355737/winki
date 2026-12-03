@@ -262,15 +262,19 @@ impl App {
 
     /// 在缩略图上按下，开始拖动滑块。
     ///
-    /// 点在滑块外时，把按下位置对应的显示行移到编辑区中央，再以跳转后的位置为拖动起点。
+    /// 点在滑块外时把缩略图上点到的显示行居中，再从新的滚动位置开始拖动；点在文档末尾之后的
+    /// 空白处时不滚动，也不开始拖动。
     pub(in crate::app) fn press_minimap(&mut self, y: f32) {
         let (first, slider) = self.minimap_place();
         if y < slider.y || y >= slider.bottom() {
-            let offset =
-                f64::from(y - self.layout.minimap.y) / f64::from(self.layout.minimap_row_height);
-            let row_center = first as f64 + offset.floor() + 0.5;
-            self.set_minimap_scroll(row_center - self.visible_lines() as f64 / 2.0);
+            let offset = ((y - self.layout.minimap.y) / self.layout.minimap_row_height) as usize;
+            let row = first + offset;
+            if row >= self.row_count() {
+                return;
+            }
+            self.set_minimap_scroll(row as f64 + 0.5 - self.visible_lines() as f64 / 2.0);
         }
+        self.scroll.glide = None;
         let scroll = self.editor.active().map_or(0.0, |doc| doc.scroll_line);
         self.pointer.drag = Drag::Minimap { from: y, scroll };
     }

@@ -1,17 +1,15 @@
-//! 缩略图的测试：行缓存复用、字体更新和滑块拖动。
+//! 缩略图的测试：各窗格的行位图跨帧复用、字体更新后重绘，点击定位和滑块拖动。
 
 use super::*;
 
 #[test]
 fn split_minimaps_reuse_rows_when_either_pane_scrolls() {
     let dir = sample_folder("minimap-split");
-    let large = dir.join("large.txt");
+    let left = dir.join("left.txt");
     let small = dir.join("small.rs");
-    let mut text = "left pane\n".repeat(2000);
-    text.push_str(&" ".repeat(winc_editor::LARGE_FILE as usize));
-    std::fs::write(&large, text).unwrap();
+    std::fs::write(&left, "left pane\n".repeat(2000)).unwrap();
     std::fs::write(&small, "fn right() {}\n".repeat(2000)).unwrap();
-    let mut app = app_with(&large, false);
+    let mut app = app_with(&left, false);
     app.config.word_wrap = Some(false);
     app.settings_toggle(Setting::Minimap);
     app.run_action(crate::keymap::Action::SplitDown);
@@ -98,50 +96,62 @@ fn minimap_reuses_rows_after_editing_one_line() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 点在滑块外时，把点击之前缩略图上指针下的那一行居中；指针不动时不再跳动，之后从新的滚动
+/// 位置接着拖动。按在滑块上只开始拖动，按在文档末尾之后的空白处不滚动。
 #[test]
-fn clicking_the_minimap_centers_the_row_shown_under_the_pointer() {
+fn minimap_click_reveals_the_row_that_was_under_the_pointer() {
     let dir = sample_folder("minimap-press");
     let scroll = |app: &App| app.editor.active().unwrap().scroll_line;
-    for (name, lines, starts) in [
-        ("long.rs", 5_000, &[0.0, 2_500.0][..]),
-        ("short.rs", 150, &[0.0][..]),
-    ] {
+    // 远长于缩略图（缩略图只显示滚动位置附近的一段）和短于缩略图的文档。
+    for (name, lines, start) in [("long.rs", 20_000, 4200.0), ("short.rs", 150, 0.0)] {
         let text: String = (0..lines)
             .map(|i| format!("let row_{i} = {i};\n"))
             .collect();
         let file = dir.join(name);
         std::fs::write(&file, text).unwrap();
         let mut app = app_with(&file, true);
+        // 非整数的缩放比例下，行高对齐到整物理像素，不再是 `MINIMAP_ROW`。
         app.frame.renderer = Some(offscreen(&app, SIZE, 1.25));
         app.settings_toggle(Setting::Minimap);
-        for &start in starts {
-            app.set_active_scroll(start);
-            paint(&mut app);
-            let map = app.layout.minimap;
-            let (first, slider, _) = app.minimap_view();
-            let x = map.x + 8.0;
-            let y = map.y + 100.25 * app.layout.minimap_row_height;
-            assert!(map.contains(x, y) && !slider.contains(x, y));
-            let clicked_row = first as f64 + 100.5;
+        app.editor.active_mut().unwrap().scroll_line = start;
+        paint(&mut app);
+        let (map, row) = (app.layout.minimap, app.layout.minimap_row_height);
+        let x = map.x + 8.0;
 
-            app.on_mouse_move(x, y);
+        let (first, slider, _) = app.minimap_view();
+        // 滑块下方第 20 行。
+        let offset = ((slider.bottom() - map.y) / row) as usize + 20;
+        let y = map.y + (offset as f32 + 0.5) * row;
+        assert!(y < map.bottom(), "{name}");
+        let centered = (first + offset) as f64 + 0.5 - app.visible_lines() as f64 / 2.0;
+        app.on_mouse_move(x, y);
+        app.on_mouse_down(MouseButton::Left);
+        let pressed = scroll(&app);
+        assert_eq!(
+            pressed,
+            centered.clamp(0.0, app.max_scroll_line()),
+            "{name}"
+        );
+        app.on_mouse_move(x, y);
+        assert_eq!(scroll(&app), pressed, "{name}");
+        app.on_mouse_move(x, y - row);
+        assert!(scroll(&app) < pressed, "{name}");
+        app.on_mouse_up(MouseButton::Left);
+
+        let before = scroll(&app);
+        let (_, slider, _) = app.minimap_view();
+        app.on_mouse_move(x, slider.y + slider.h / 2.0);
+        app.on_mouse_down(MouseButton::Left);
+        assert_eq!(scroll(&app), before, "{name}");
+        app.on_mouse_up(MouseButton::Left);
+
+        if name == "short.rs" {
+            let blank = map.y + (app.row_count() as f32 + 0.5) * row;
+            assert!(blank < map.bottom());
+            app.on_mouse_move(x, blank);
             app.on_mouse_down(MouseButton::Left);
-            let pressed = scroll(&app);
-            let viewport_center = pressed + app.visible_lines() as f64 / 2.0;
-            assert!(
-                (viewport_center - clicked_row).abs() < 0.001,
-                "{name} 从 {start} 开始，点中 {clicked_row}，实际居中 {viewport_center}"
-            );
-
-            app.on_mouse_move(x, y);
-            assert_eq!(scroll(&app), pressed);
-            app.on_mouse_move(x, y + 10.0);
-            assert!(scroll(&app) > pressed);
-            app.on_mouse_move(x, y);
             app.on_mouse_up(MouseButton::Left);
-            paint(&mut app);
-            assert_eq!(scroll(&app), pressed);
+            assert_eq!(scroll(&app), before);
         }
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
