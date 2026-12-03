@@ -118,8 +118,22 @@ impl App {
         self.open_file_picker(false);
     }
 
+    /// 返回打开面板时要预填的查询：焦点在编辑区、且当前文档有选区时取选区的文字。
+    ///
+    /// 长度与单行的限制沿用查找条的预填（见 [`App::search_seed`]）；没有选区时返回 `None`，
+    /// 面板照旧列出最近打开的文件。「打开最近的文件」不预填。
+    fn picker_seed(&self) -> Option<String> {
+        if self.focus != Focus::Editor {
+            return None;
+        }
+        if self.editor.active()?.selection.is_empty() {
+            return None;
+        }
+        self.search_seed()
+    }
+
     /// 打开列出文件的面板：`recent` 为真时只列出本窗口最近打开的文件（「打开最近的文件」），
-    /// 否则列出整个目录的文件。
+    /// 否则列出整个目录的文件。后者在编辑区有选区时用选区文字预填查询（见 [`Self::picker_seed`]）。
     pub(in crate::app) fn open_file_picker(&mut self, recent: bool) {
         if self.editor.root().is_none() {
             self.flash(winc_i18n::t!("workspace-open-folder-first"));
@@ -145,7 +159,11 @@ impl App {
             index.refresh();
         }
         self.overlays.picker.doc = self.editor.active().map(|d| d.id);
-        self.overlays.picker.input.set_text("");
+        let seed = if recent { None } else { self.picker_seed() };
+        self.overlays
+            .picker
+            .input
+            .set_text(seed.as_deref().unwrap_or_default());
         self.overlays.picker.selected = 0;
         self.overlays.picker.scroll = 0.0;
         self.focus = Focus::Picker;
