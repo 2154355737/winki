@@ -1011,7 +1011,7 @@ impl Setting {
     }
 }
 
-/// 设置页滚动条的轨道：贴着滚动区域 `area`（正文或快捷键列表）的右边，宽 4，上下各让出 4。
+/// 设置浮层的滚动条轨道：贴着滚动区域 `area` 的右边，宽 4，上下各让出 4。
 pub fn settings_track(area: Rect) -> Rect {
     Rect::new(area.right() - 7.0, area.y + 4.0, 4.0, area.h - 8.0)
 }
@@ -1104,6 +1104,8 @@ pub struct SettingsView<'a> {
     pub lsp: f32,
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
     pub editing: Option<Setting>,
+    /// 分类列表的滚动量（像素）。
+    pub nav_scroll: f32,
     /// 正文的滚动量（像素）。
     pub scroll: f32,
     /// 卡片相对窗口中央的偏移（逻辑像素），见 [`settings_card`]。
@@ -1179,6 +1181,12 @@ pub struct SettingsLayout {
     pub nav: Rect,
     /// 分类栏顶部的搜索框。
     pub search: Rect,
+    /// 分类列表可滚动的区域，搜索框固定在上方。
+    pub nav_body: Rect,
+    /// 分类列表限制到有效范围内的滚动量。
+    pub nav_scroll: f32,
+    /// 分类列表的最大滚动量。
+    pub nav_max_scroll: f32,
     /// 分类栏中的每一项及其位置。
     pub pages: Vec<(SettingsPage, Rect)>,
     /// 正在显示的页。
@@ -1239,6 +1247,7 @@ impl SettingsLayout {
             remote,
             lsp,
             editing,
+            nav_scroll,
             scroll,
             offset,
         } = view;
@@ -1254,8 +1263,15 @@ impl SettingsLayout {
             (nav.w - 16.0).max(0.0),
             SETTINGS_CONTROL_H,
         );
+        let nav_top = (search.bottom() + 4.0).min(nav.bottom());
+        let nav_body = Rect::new(
+            nav.x,
+            nav_top,
+            nav.w,
+            (nav.bottom() - nav_top - 4.0).max(0.0),
+        );
         let mut y = search.bottom() + 8.0;
-        let pages = SettingsPage::ALL
+        let mut pages: Vec<_> = SettingsPage::ALL
             .into_iter()
             .filter_map(|page| {
                 let share = match page {
@@ -1271,6 +1287,19 @@ impl SettingsLayout {
                 (share > 0.0).then_some((page, row))
             })
             .collect();
+        let nav_max_scroll = pages.last().map_or(0.0, |(_, row)| {
+            (row.bottom() + 4.0 - nav_body.bottom()).max(0.0)
+        });
+        let nav_scroll = nav_scroll.clamp(0.0, nav_max_scroll);
+        let scrollbar_inset = if nav_max_scroll > 0.0 {
+            SCROLLBAR_HIT - 8.0
+        } else {
+            0.0
+        };
+        for (_, row) in &mut pages {
+            row.y -= super::drawn_scroll(nav_scroll);
+            row.w = (row.w - scrollbar_inset).max(0.0);
+        }
 
         let right = Rect::new(nav.right(), card.y, (card.w - nav.w).max(0.0), card.h);
         let header = Rect::new(right.x, right.y, right.w, SETTINGS_HEADER.min(right.h));
@@ -1372,6 +1401,9 @@ impl SettingsLayout {
             card,
             nav,
             search,
+            nav_body,
+            nav_scroll,
+            nav_max_scroll,
             pages,
             page,
             searching,
@@ -1411,7 +1443,9 @@ impl SettingsLayout {
             return Some(SettingsPart::SearchField);
         }
 
-        if let Some(&(page, _)) = self.pages.iter().find(|(_, r)| r.contains(x, y)) {
+        if self.nav_body.contains(x, y)
+            && let Some(&(page, _)) = self.pages.iter().find(|(_, r)| r.contains(x, y))
+        {
             return Some(SettingsPart::Page(page));
         }
 

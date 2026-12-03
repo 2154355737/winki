@@ -60,6 +60,8 @@ pub struct SettingsState {
     ///
     /// 离开输入框后，输入退回原值，原因仍留在该行，换页、再次编辑或关闭浮层时清除。
     pub error: Option<(Setting, String)>,
+    /// 分类列表的纵向滚动位置（逻辑像素）。
+    pub nav_scroll: f32,
     /// 当前页内容的纵向滚动位置（逻辑像素），换页时回到顶部。
     pub scroll: f32,
     /// 鼠标悬停的部件。
@@ -226,6 +228,7 @@ impl App {
             .clock(super::animation::DIALOG_IN)
             .map(|clock| (true, clock));
         self.settings.cache = None;
+        self.settings.nav_scroll = 0.0;
         self.settings.scroll = 0.0;
         self.settings.selected = Setting::default();
         self.settings.logo_played = false;
@@ -466,6 +469,7 @@ impl App {
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
             lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
+            nav_scroll: self.settings.nav_scroll,
             scroll: self.settings.scroll,
             offset: self.settings.offset,
         };

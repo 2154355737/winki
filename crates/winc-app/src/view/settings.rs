@@ -14,8 +14,9 @@ use crate::app::DialogCache;
 use crate::app::Focus;
 use crate::icons::Direction;
 use crate::layout::{
-    ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage, SettingsPart,
-    StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb, theme_tile,
+    ProductParts, Scrollbar, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage,
+    SettingsPart, StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb,
+    theme_tile,
 };
 use winc_config::ThemeChoice;
 use winc_i18n::t;
@@ -117,7 +118,15 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
     frame.rect_corners(layout.nav, [r, 0.0, 0.0, r], p.group_bg, layout.card);
 
     let search_caret = draw_search(app, frame, layout);
-    draw_nav(app, frame, layout);
+    frame.within(layout.nav_body, |frame| draw_nav(app, frame, layout));
+    if let Some(thumb) = settings_thumb(layout.nav_body, layout.nav_scroll, layout.nav_max_scroll) {
+        let color = if app.pointer.hover == Hover::Scrollbar(Scrollbar::SettingsNav) {
+            app.palette.scrollbar_active
+        } else {
+            app.palette.scrollbar
+        };
+        frame.rounded(thumb, 2.0, color);
+    }
     draw_header(app, frame, layout);
 
     // 滚动内容被限制在标题下方的区域内：滚到上方的行不会压在标题上，滚到下方的行不会绘制到
