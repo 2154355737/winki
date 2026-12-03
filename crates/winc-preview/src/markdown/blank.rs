@@ -38,8 +38,9 @@ impl Markdown {
                 leaf_covered[lines_index.line_of(leaf.range.start)] = true;
             }
         }
-        // 顶层列表内相邻两项之间出现连续两个及以上空行时，拆分为多个独立列表；空行随之由
-        // 顶层空段落逻辑生成，下方有序列表按自身起始编号显示。
+        // 顶层列表相邻两项之间有多余的空行（连续两个及以上）时，排版上分成几段，多余的空行由
+        // 下面块之间空行的处理显示成顶层的空段落：在那里键入的文字不属于上一项，显示在行首。
+        // 按 CommonMark 这仍是一个列表，下面一段有序列表的序号接着上一段。
         self.split_lists_on_blank_lines(&lines_index, &leaf_covered);
         let mut covered = vec![false; lines_index.len()];
         for range in self.ranges.iter().filter(|r| r.end > r.start) {
@@ -146,7 +147,8 @@ impl Markdown {
         self
     }
 
-    /// 将顶层列表中被连续两个及以上空行分隔的项拆分为多个独立列表块。
+    /// 把顶层列表在多余空行处分成几个列表块（见 [`Self::with_blank_lines_inner`]）；有序列表
+    /// 下面各段的起始序号接着上一段。
     fn split_lists_on_blank_lines(&mut self, lines_index: &SourceLines<'_>, leaf_covered: &[bool]) {
         let has_split = self.blocks.iter().zip(&self.ranges).any(|(b, r)| {
             matches!(b, Block::List(_, items) if items.len() >= 2) && r.end > r.start
@@ -191,7 +193,7 @@ impl Markdown {
                     continue;
                 };
                 let item_line = lines_index.line_of((range.start + first_rel).min(source.len()));
-                let Some((marker_line, marker)) =
+                let Some(marker_line) =
                     find_item_marker_line(lines_index, prev_line, item_line, ordered)
                 else {
                     prev_line = item_line;
@@ -209,7 +211,7 @@ impl Markdown {
                         item_index,
                         gap_start,
                         marker_line,
-                        start_number: ordered.then(|| marker.start_number.unwrap_or(1)),
+                        start_number: start.map(|first| first + item_index as u64),
                     });
                 }
                 prev_line = marker_line;
@@ -261,7 +263,7 @@ impl Markdown {
     }
 }
 
-/// 原文按行建立的起点索引，供空行扫描与列表拆分共用。
+/// 原文按行建立的起点索引，供空行的扫描和列表的分段共用。
 struct SourceLines<'a> {
     source: &'a str,
     starts: Vec<usize>,
@@ -312,55 +314,39 @@ struct ListSplit {
     gap_start: usize,
     /// 新列表首项记号所在的行号。
     marker_line: usize,
-    /// 新列表的起始编号（无序列表为 `None`）。
+    /// 新列表的起始序号：接着上一段（无序列表为 `None`）。
     start_number: Option<u64>,
 }
 
-/// 顶层列表项首行解析出的缩进与起始编号。
-struct ParsedMarker {
-    indent: usize,
-    start_number: Option<u64>,
-}
-
-/// 从列表项首个内容行 `item_line` 向上找到该顶层列表项的记号所在行（允许 0 至 3 空格缩进，
-/// 并在空记号行下紧跟嵌套项时继续向上退回外层记号行）。
+/// 从列表项的第一个内容行 `item_line` 向上找到这一项记号所在的行，不越过上一项所在的
+/// `prev_line`。记号可以缩进 0 到 3 个空格；空记号行下面紧跟子列表时（`-` 换行后 `  - 子项`），
+/// 退回外层记号所在的行。
 fn find_item_marker_line(
     lines_index: &SourceLines<'_>,
     prev_line: usize,
     item_line: usize,
     ordered: bool,
-) -> Option<(usize, ParsedMarker)> {
-    let parse_marker = |l: usize| {
-        super::enter::top_level_list_marker(lines_index.text(l), ordered).map(
-            |(indent, start_number)| ParsedMarker {
-                indent,
-                start_number,
-            },
-        )
-    };
+) -> Option<usize> {
+    let indent_at = |l: usize| super::enter::top_level_list_marker(lines_index.text(l), ordered);
     let mut marker_line = item_line;
-    let mut found = parse_marker(marker_line);
-    while marker_line > prev_line && found.is_none() {
+    let mut indent = indent_at(marker_line);
+    while marker_line > prev_line && indent.is_none() {
         marker_line -= 1;
-        found = parse_marker(marker_line);
+        indent = indent_at(marker_line);
     }
-    let mut marker = (marker_line > prev_line).then_some(found).flatten()?;
-    while marker.indent > 0 && marker_line > prev_line + 1 {
+    let mut indent = indent.filter(|_| marker_line > prev_line)?;
+    while indent > 0 && marker_line > prev_line + 1 {
         let mut above = marker_line - 1;
-        // 允许空记号行与嵌套子列表之间隔着单个空行（例如 `-\n\n  - sub`）。
+        // 空记号行与子列表之间可以隔一个空行（`-`、空行、`  - 子项`）。
         if lines_index.is_blank(above) && above > prev_line + 1 {
             above -= 1;
         }
-        let Some(outer) = parse_marker(above) else {
-            break;
-        };
-        if outer.indent >= marker.indent {
-            break;
+        match indent_at(above) {
+            Some(outer) if outer < indent => (marker_line, indent) = (above, outer),
+            _ => break,
         }
-        marker_line = above;
-        marker = outer;
     }
-    Some((marker_line, marker))
+    Some(marker_line)
 }
 
 /// 将已经按原顶层块起点换算过的列表项内所有相对原文位置整体前移 `delta` 字节。

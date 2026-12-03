@@ -298,22 +298,14 @@ impl App {
             .rev()
             .map(|l| line_text(rope, l))
             .collect();
-        let current = line_text(rope, line);
-        let anchors = enter::renumber_from(&current, above.iter().map(String::as_str));
+        let anchors =
+            enter::renumber_from(&line_text(rope, line), above.iter().map(String::as_str));
         let mut numbers = Vec::new();
         for up in anchors {
             let at = line - up;
             let below = (at + 1..rope.len_lines()).map(|l| line_text(rope, l));
             for (i, range, number) in enter::renumber(&line_text(rope, at), below) {
                 numbers.push((at + 1 + i, range, number));
-            }
-        }
-        // 若改动落在列表项末尾（例如删去后续空行合并两个有序列表），上方锚点在 `line` 处因
-        // 序号已正确而提前停止；若 `line` 本身未被改动，再从 `line` 起向后重排。
-        if !numbers.iter().any(|&(l, _, _)| l == line) {
-            let below = (line + 1..rope.len_lines()).map(|l| line_text(rope, l));
-            for (i, range, number) in enter::renumber(&current, below) {
-                numbers.push((line + 1 + i, range, number));
             }
         }
         if numbers.is_empty() {

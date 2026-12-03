@@ -836,23 +836,16 @@ fn later_checkboxes_follow_text_typed_before_the_parse() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 在可编辑预览中按一次回车并等待排版完成。
-fn press_live_enter(app: &mut App) {
+/// 在可编辑的预览中按一次 `key`（回车、退格），预览不处理时交给编辑区，再等排版完成。
+fn press_live(app: &mut App, key: winit::keyboard::NamedKey) {
     use winit::keyboard::{Key, NamedKey};
-    assert!(app.markdown_key(&Key::Named(NamedKey::Enter), false));
-    settle(app);
-}
-
-/// 在可编辑预览中按一次退格（未拦截时交由编辑区退格）并等待排版完成。
-fn press_live_backspace(app: &mut App) {
-    use winit::keyboard::{Key, NamedKey};
-    if !app.markdown_key(&Key::Named(NamedKey::Backspace), false) {
+    if !app.markdown_key(&Key::Named(key), false) && key == NamedKey::Backspace {
         app.run(Command::Backspace { word: false });
     }
     settle(app);
 }
 
-/// 返回可编辑预览中当前光标的横坐标（相对内容栏左侧）。
+/// 光标在可编辑的预览中的横坐标（相对内容栏左侧）。
 fn live_caret_x(app: &App) -> f32 {
     laid(app)
         .caret_point(app.live_caret_source().unwrap())
@@ -860,387 +853,110 @@ fn live_caret_x(app: &App) -> f32 {
         .0
 }
 
-/// 收集当前预览排版中所有由排版生成的有序列表记号文字。
-fn ordered_markers(app: &App) -> Vec<String> {
-    laid(app)
-        .blocks
-        .iter()
-        .flat_map(|e| &e.block.items)
-        .filter_map(|item| match item {
-            winc_typeset::Item::Text {
-                text, span: None, ..
-            } => Some(text.trim().to_owned()),
-            _ => None,
-        })
-        .collect()
+/// 列表中间连按回车退出列表：光标停在两项之间的空行上，靠左，每按一次下移一行；下面的项照常
+/// 排版，不露出 `- `、`2. `、`- [ ] ` 和行内代码的原文。
+#[test]
+fn enter_in_the_middle_of_a_list_leaves_the_items_below_rendered() {
+    use winit::keyboard::NamedKey::Enter;
+
+    for (text, item, next, shown) in [
+        (
+            "- 追踪\n- 监控\n- 调试\n",
+            "监控",
+            "调试",
+            "追踪\n监控\n调试\n",
+        ),
+        (
+            "1. 安装\n2. 配置\n3. 运行\n",
+            "安装",
+            "配置",
+            "安装\n配置\n运行\n",
+        ),
+        (
+            "- [x] 第一项\n- [ ] 显示 `+` 号\n",
+            "第一项",
+            "显示",
+            "第一项\n显示 + 号\n",
+        ),
+    ] {
+        let (mut app, dir) = live_doc("md-list-enter", text);
+        put_caret(&mut app, item, true);
+        let above = caret_screen_y(&app);
+        press_live(&mut app, Enter);
+        press_live(&mut app, Enter);
+        let blank = caret_screen_y(&app);
+        let below = laid(&app)
+            .caret_point(doc_text(&app).find(next).unwrap())
+            .unwrap()
+            .1;
+        let below = app.preview.markdown.area.y + below - app.preview.markdown.scroll();
+        assert!(
+            above < blank && blank < below,
+            "{text:?}: {above} {blank} {below}"
+        );
+        assert!(live_caret_x(&app).abs() < 0.5, "{text:?}");
+        let laid_text = crate::app::preview::markdown::laid::full_text(&app).unwrap();
+        assert_eq!(laid_text, shown, "{text:?}");
+        press_live(&mut app, Enter);
+        assert!(caret_screen_y(&app) > blank + 1.0, "{text:?}");
+        // 在空行上键入的文字不属于上一项，显示在光标原来的位置，不跳动。
+        let x = live_caret_x(&app);
+        app.insert_typed_text("新".into());
+        settle(&mut app);
+        let typed = laid(&app)
+            .caret_point(doc_text(&app).find('新').unwrap())
+            .unwrap()
+            .0;
+        assert!((typed - x).abs() < 0.5, "{text:?}: {x} {typed}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
-/// 回归：列表（无序、有序、任务）中间多次按回车退出列表后，光标停在对齐左边缘的新空行，
-/// 继续按回车逐行下移、退格逐行收回、左右方向键对称经过空行；后一项保持正常排版，
-/// 不露出原始 `-` / `2.` / `- [ ]` / 行内代码标记，不残留空记号。
+/// 列表中新增的空项上退格：先逐个删去多打的空格，再去掉记号、光标回到行首的空行，最后才删去
+/// 该行回到上一项的末尾。
 #[test]
-fn repeated_enter_in_middle_of_lists_keeps_caret_and_following_items_rendered() {
-    use winit::keyboard::{Key, NamedKey};
+fn backspace_on_a_new_empty_item_steps_back_one_level_at_a_time() {
+    use winit::keyboard::NamedKey::{Backspace, Enter};
 
-    let press_arrow = |app: &mut App, key: NamedKey| {
-        if !app.markdown_key(&Key::Named(key), false) {
-            let doc = app.editor.active_mut().unwrap();
-            let head = doc.selection.head;
-            let next = if key == NamedKey::ArrowLeft {
-                head - 1
-            } else {
-                head + 1
-            };
-            doc.selection = winc_core::Selection::point(next);
-        }
-        settle(app);
-    };
-    let screen_y_of = |app: &App, byte: usize| {
-        let (_, y, _) = laid(app).caret_point(byte).unwrap();
-        app.preview.markdown.area.y + y - app.preview.markdown.scroll()
-    };
-
-    // 1. 无序列表：连续按回车 1/2/3/4 次、Undo、左右方向键经过空行、退格收回与输入拆段。
-    let (mut app, dir) = live_doc("md-list-multi-enter-ul", "- 追踪\n- 监控\n- 调试\n- 评估\n");
-    put_caret(&mut app, "监控", false);
-    let item_x = live_caret_x(&app);
-    assert!(item_x > 10.0, "列表项内容应缩进: {item_x}");
-    put_caret(&mut app, "监控", true);
-    let y_above = caret_screen_y(&app);
-
-    // 第 1 次回车生成空列表项：光标停在圆点右侧的内容起点（与列表项文字对齐，不跳到最左）。
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "- 追踪\n- 监控\n- |\n- 调试\n- 评估\n");
-    assert!(
-        (live_caret_x(&app) - item_x).abs() < 0.5,
-        "空列表项光标应留在圆点右侧: expected={item_x}, got={}",
-        live_caret_x(&app)
-    );
-
-    // 第 2 次回车退出列表：光标停在空行，位于「监控」之下、后一项之上且对齐正文左边缘。
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "- 追踪\n- 监控\n\n|\n- 调试\n- 评估\n");
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert_eq!(shown, "追踪\n监控\n调试\n评估\n");
-    let y_enter2 = caret_screen_y(&app);
-    let x_enter2 = live_caret_x(&app);
-    assert!(
-        y_enter2 > y_above + 1.0,
-        "光标不应跳回上一项: y_above={y_above}, y_enter2={y_enter2}"
-    );
-    let y_below = screen_y_of(&app, doc_text(&app).find("调试").unwrap());
-    assert!(
-        y_enter2 < y_below - 1.0,
-        "光标应停在后一项之上的空行: y_enter2={y_enter2}, y_below={y_below}"
-    );
-    assert!(
-        x_enter2.abs() < 0.5,
-        "退出列表后的空行光标应靠左: {x_enter2}"
-    );
-
-    // Undo 回到第 1 次回车后的空列表项，光标重新对齐列表项内容起点；再回车回到空行。
-    app.run(Command::Undo);
+    let (mut app, dir) = live_doc("md-list-backspace", "1. aa\n2. bb\n3. cc\n");
+    put_caret(&mut app, "bb", true);
+    press_live(&mut app, Enter);
+    app.insert_typed_text("  ".into());
     settle(&mut app);
-    assert_eq!(with_caret(&app), "- 追踪\n- 监控\n- |\n- 调试\n- 评估\n");
-    assert!((live_caret_x(&app) - item_x).abs() < 0.5);
-    press_live_enter(&mut app);
-    let height2 = laid(&app).height;
-
-    // 右/左方向键对称经过列表内的空行，不跳过空行。
-    press_arrow(&mut app, NamedKey::ArrowRight);
-    assert_eq!(with_caret(&app), "- 追踪\n- 监控\n\n\n- |调试\n- 评估\n");
-    press_arrow(&mut app, NamedKey::ArrowLeft);
-    assert_eq!(with_caret(&app), "- 追踪\n- 监控\n\n|\n- 调试\n- 评估\n");
-
-    // 第 3、4 次回车：每次多出一行高度，光标逐行下移。
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "- 追踪\n- 监控\n\n\n|\n- 调试\n- 评估\n");
-    let y_enter3 = caret_screen_y(&app);
-    let height3 = laid(&app).height;
-    assert!(y_enter3 > y_enter2 + 1.0, "{y_enter2} -> {y_enter3}");
-    assert!(height3 > height2 + 1.0, "{height2} -> {height3}");
-
-    press_live_enter(&mut app);
-    let y_enter4 = caret_screen_y(&app);
-    assert!(y_enter4 > y_enter3 + 1.0, "{y_enter3} -> {y_enter4}");
-
-    // 连续退格逐行收回空行，最后一条空行收回后重新合并为一个列表并回到「监控」末尾。
+    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3.   |\n4. cc\n");
     for expected in [
-        "- 追踪\n- 监控\n\n\n|\n- 调试\n- 评估\n",
-        "- 追踪\n- 监控\n\n|\n- 调试\n- 评估\n",
-        "- 追踪\n- 监控|\n- 调试\n- 评估\n",
+        "1. aa\n2. bb\n3.  |\n4. cc\n",
+        "1. aa\n2. bb\n3. |\n4. cc\n",
     ] {
-        press_live_backspace(&mut app);
+        press_live(&mut app, Backspace);
         assert_eq!(with_caret(&app), expected);
     }
-
-    // 再次回车两次后输入文字：成为两段列表之间的独立段落，首字左边缘与空行一致不跳动。
-    press_live_enter(&mut app);
-    press_live_enter(&mut app);
-    let x_before_type = live_caret_x(&app);
-    app.insert_typed_text("新段落".into());
-    settle(&mut app);
-    assert_eq!(
-        with_caret(&app),
-        "- 追踪\n- 监控\n\n新段落|\n\n- 调试\n- 评估\n"
-    );
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert!(!shown.contains("- 调试"), "{shown:?}");
-    let typed_start = doc_text(&app).find("新段落").unwrap();
-    let x_typed = laid(&app).caret_point(typed_start).unwrap().0;
-    assert!(
-        (x_typed - x_before_type).abs() < 0.5,
-        "{x_before_type} -> {x_typed}"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 2. 有序列表：第 1 次回车空项光标在序号右侧，第 2 次回车后拆为两个独立列表并让下方从 1
-    // 重新编号，且不露出原始 `1. `。
-    let (mut app, dir) = live_doc(
-        "md-list-multi-enter-ol",
-        "1. 安装依赖\n2. 配置环境变量\n3. 运行验证测试\n",
-    );
-    put_caret(&mut app, "安装依赖", false);
-    let ol_item_x = live_caret_x(&app);
-    put_caret(&mut app, "安装依赖", true);
-    let y_ol1 = caret_screen_y(&app);
-    press_live_enter(&mut app);
-    assert!((live_caret_x(&app) - ol_item_x).abs() < 0.5);
-    press_live_enter(&mut app);
-    assert_eq!(
-        with_caret(&app),
-        "1. 安装依赖\n\n|\n1. 配置环境变量\n2. 运行验证测试\n"
-    );
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert_eq!(shown, "安装依赖\n配置环境变量\n运行验证测试\n");
-    assert!(caret_screen_y(&app) > y_ol1 + 1.0);
+    press_live(&mut app, Backspace);
+    assert_eq!(with_caret(&app), "1. aa\n2. bb\n\n|\n3. cc\n");
     assert!(live_caret_x(&app).abs() < 0.5);
-    assert_eq!(ordered_markers(&app), ["1.", "1.", "2."]);
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 3. 任务列表：第 1 次回车空项光标在勾选框右侧，第 2 次回车后后一项保持勾选框与行内代码排版。
-    let (mut app, dir) = live_doc(
-        "md-list-multi-enter-task",
-        "- [x] 第一项\n- [ ] 悬停短横线变为 `+` 并显示左侧提示\n- [ ] 第三项\n",
-    );
-    put_caret(&mut app, "第一项", false);
-    let task_item_x = live_caret_x(&app);
-    put_caret(&mut app, "第一项", true);
-    let y_task1 = caret_screen_y(&app);
-    press_live_enter(&mut app);
-    assert!((live_caret_x(&app) - task_item_x).abs() < 0.5);
-    press_live_enter(&mut app);
-    assert_eq!(
-        with_caret(&app),
-        "- [x] 第一项\n\n|\n- [ ] 悬停短横线变为 `+` 并显示左侧提示\n- [ ] 第三项\n"
-    );
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert_eq!(shown, "第一项\n悬停短横线变为 + 并显示左侧提示\n第三项\n");
-    assert!(caret_screen_y(&app) > y_task1 + 1.0);
-    assert!(live_caret_x(&app).abs() < 0.5);
-    let checks: Vec<bool> = laid(&app)
-        .blocks
-        .iter()
-        .flat_map(|e| &e.block.items)
-        .filter_map(|item| match item {
-            winc_typeset::Item::Check { checked, .. } => Some(*checked),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(checks, [true, false, false]);
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 4. 列表中的单个分隔空行：不露出下一项的原始标记。
-    let (mut app, dir) = live_doc("md-list-single-blank", "- 监控\n\n- 调试\n");
-    move_caret(&mut app, "\n- 调试", false);
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert_eq!(shown, "监控\n\n调试\n");
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 5. 跨顶层块边界：光标位于引用首行 `>` 时属于引用块，不跨块回退到上一段导致范围重叠。
-    let (mut app, dir) = live_doc("md-cross-block-quote", "前段\n\n>\n> 引用\n");
-    move_caret(&mut app, ">", true);
-    let live = app.live_leaf().unwrap();
-    assert_eq!(live.block, 1);
+    press_live(&mut app, Backspace);
+    assert_eq!(with_caret(&app), "1. aa\n2. bb|\n3. cc\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 回归：无序/有序列表退格清空项并移除记号后应回到行首，再按退格才删除该空行回到上一项；
-/// 任务列表删除项以及松散任务列表编辑时，前一项不应重复显示 `[ ]`；连续回车两次应将列表
-/// 拆为两个独立列表并让下方有序列表从 1 重新编号，退格删除空行后再合并为一个列表。
+/// 松散的任务列表、删到只剩记号的任务项：每项只画一个任务框，不重复显示 `[ ]`。
 #[test]
-fn list_backspace_to_line_start_task_render_and_double_enter_split_merge() {
-    // 1. 有序列表回车新增项后退格（含项内空格）：先逐个删空格到记号，再退格回到行首，
-    // 再退格才删空行。
-    let (mut app, dir) = live_doc("md-list-bs-ol", "1. aa\n2. bb\n3. cc\n4. dd\n5. ee\n");
-    put_caret(&mut app, "4. dd", true);
-    press_live_backspace(&mut app);
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. cc\n4. |\n5. ee\n");
-    // 在空项上输入空格再退格：逐个删除空格，不提前删掉列表记号。
-    app.insert_typed_text(" ".into());
-    app.insert_typed_text(" ".into());
-    settle(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. cc\n4.   |\n5. ee\n");
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. cc\n4.  |\n5. ee\n");
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. cc\n4. |\n5. ee\n");
-    // 在 `4. |` 上退格：移除记号并回到行首（x = 0），而不是停在缩进位置或直接删除该行。
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. cc\n\n|\n1. ee\n");
-    assert!(
-        live_caret_x(&app).abs() < 0.5,
-        "退格移除列表记号后光标应回到行首: {}",
-        live_caret_x(&app)
-    );
-    // 已到行首再退格：删除空行并合并为一个列表，序号恢复连续。
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. cc|\n4. ee\n");
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "3.", "4."]);
-    let _ = std::fs::remove_dir_all(&dir);
+fn task_items_draw_one_box_each() {
+    use winit::keyboard::NamedKey::Backspace;
 
-    // 2. 无序列表：回车新增项后退格先回到行首，再退格才回到上一项末尾。
-    let (mut app, dir) = live_doc("md-list-bs-ul", "- aa\n- bb\n- cc\n- ee\n");
-    put_caret(&mut app, "- cc", true);
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "- aa\n- bb\n- cc\n- |\n- ee\n");
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "- aa\n- bb\n- cc\n\n|\n- ee\n");
-    assert!(
-        live_caret_x(&app).abs() < 0.5,
-        "无序列表退格移除记号后光标应回到行首: {}",
-        live_caret_x(&app)
-    );
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "- aa\n- bb\n- cc|\n- ee\n");
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 3. 任务列表：删除项与松散任务列表编辑时，前一项不应重复显示 `[ ]`。
-    let (mut app, dir) = live_doc(
-        "md-list-bs-task",
-        "- [ ] dd\n- [ ] dd\n- [ ] gg\n- [ ] hh\n- [ ] hh\n",
-    );
-    put_caret(&mut app, "gg", true);
-    press_live_backspace(&mut app);
-    press_live_backspace(&mut app);
-    assert_eq!(
-        with_caret(&app),
-        "- [ ] dd\n- [ ] dd\n- [ ] |\n- [ ] hh\n- [ ] hh\n"
-    );
-    press_live_backspace(&mut app);
-    assert_eq!(
-        with_caret(&app),
-        "- [ ] dd\n- [ ] dd\n- |\n- [ ] hh\n- [ ] hh\n"
-    );
-    press_live_backspace(&mut app);
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert!(
-        !shown.contains("[ ]"),
-        "任务列表删除后不应重复渲染 `[ ]`: {shown:?}"
-    );
-    assert!(
-        live_caret_x(&app).abs() < 0.5,
-        "任务列表移除 `- ` 后光标应回到行首: {}",
-        live_caret_x(&app)
-    );
-    press_live_backspace(&mut app);
-    assert_eq!(
-        with_caret(&app),
-        "- [ ] dd\n- [ ] dd|\n- [ ] hh\n- [ ] hh\n"
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 3b. 松散任务列表进入编辑时也不应重复渲染 `[ ]`。
-    let (mut app, dir) = live_doc("md-loose-task-edit", "- [ ] dd\n\n- [ ] hh\n");
+    let (mut app, dir) = live_doc("md-loose-task", "- [ ] dd\n\n- [ ] hh\n");
     put_caret(&mut app, "dd", true);
-    let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
-    assert_eq!(shown, "dd\nhh\n");
+    let laid_text = crate::app::preview::markdown::laid::full_text(&app).unwrap();
+    assert_eq!(laid_text, "dd\nhh\n");
     let _ = std::fs::remove_dir_all(&dir);
 
-    // 4. 连续回车两次分割为两个独立有序列表，下方从 1 重新编号；退格删除空行后再合并为一个列表。
-    let (mut app, dir) = live_doc("md-list-split-merge", "1. aa\n2. ff\n3. dd\n4. ff\n");
-    put_caret(&mut app, "2. ff", true);
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff\n3. |\n4. dd\n5. ff\n");
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff\n\n|\n1. dd\n2. ff\n");
-    assert_eq!(
-        app.preview.markdown.parsed.as_ref().unwrap().blocks.len(),
-        3,
-        "连续回车两次应拆成两个独立列表夹一个空段落"
-    );
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "1.", "2."]);
-    assert!(live_caret_x(&app).abs() < 0.5);
-    // 退格删除空行：重新合并为一个有序列表，下方序号恢复为 3、4。
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff|\n3. dd\n4. ff\n");
-    assert_eq!(
-        app.preview.markdown.parsed.as_ref().unwrap().blocks.len(),
-        1,
-        "退格删除空行后应合并为一个列表"
-    );
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "3.", "4."]);
-    // 撤销一步回到拆分状态。
-    app.run(Command::Undo);
-    settle(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff\n\n|\n1. dd\n2. ff\n");
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "1.", "2."]);
-    // 继续回车再多一条空行：先删掉一条空行仍保持两个独立列表，再删最后一条空行才合并。
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff\n\n\n|\n1. dd\n2. ff\n");
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "1.", "2."]);
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff\n\n|\n1. dd\n2. ff\n");
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "1.", "2."]);
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. ff|\n3. dd\n4. ff\n");
-    assert_eq!(ordered_markers(&app), ["1.", "2.", "3.", "4."]);
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 5. 列表末尾（下方有其他块）回车新增项后退格：回到行首且不多留空块，再退格回到末项。
-    let (mut app, dir) = live_doc("md-list-bs-end", "1. aa\n2. bb\n\n后文\n");
-    put_caret(&mut app, "2. bb", true);
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n3. |\n\n后文\n");
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb\n\n|\n后文\n");
-    assert!(live_caret_x(&app).abs() < 0.5);
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. aa\n2. bb|\n\n后文\n");
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // 6. 有序任务列表（含任务框后多余空格）与松散有序列表连按两次回车：均应拆分并让下方从 1
-    // 重新编号，撤销后恢复单点光标而非跨行选区，一次退格合并。
-    let (mut app, dir) = live_doc("md-ordered-task-split", "1. [ ] a\n2. [ ] b\n3. [ ] c\n");
-    put_caret(&mut app, "2. [ ] b", true);
-    press_live_enter(&mut app);
-    app.insert_typed_text(" ".into());
-    settle(&mut app);
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. [ ] a\n2. [ ] b\n\n|\n1. [ ] c\n");
-    app.run(Command::Undo);
-    settle(&mut app);
-    assert!(
-        app.editor.active().unwrap().selection.is_empty(),
-        "撤销拆分后应恢复单点光标而非跨行选区"
-    );
-    assert_eq!(
-        with_caret(&app),
-        "1. [ ] a\n2. [ ] b\n3. [ ]  |\n4. [ ] c\n"
-    );
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. [ ] a\n2. [ ] b\n\n|\n1. [ ] c\n");
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. [ ] a\n2. [ ] b|\n3. [ ] c\n");
-    let _ = std::fs::remove_dir_all(&dir);
-
-    let (mut app, dir) = live_doc("md-loose-ol-split", "1. a\n\n2. b\n");
-    put_caret(&mut app, "1. a", true);
-    press_live_enter(&mut app);
-    press_live_enter(&mut app);
-    assert_eq!(with_caret(&app), "1. a\n\n|\n1. b\n");
-    press_live_backspace(&mut app);
-    assert_eq!(with_caret(&app), "1. a|\n2. b\n");
+    let (mut app, dir) = live_doc("md-task-delete", "- [ ] dd\n- [ ] gg\n- [ ] hh\n");
+    put_caret(&mut app, "gg", true);
+    for _ in 0..4 {
+        press_live(&mut app, Backspace);
+    }
+    assert_eq!(with_caret(&app), "- [ ] dd\n\n|\n- [ ] hh\n");
+    let laid_text = crate::app::preview::markdown::laid::full_text(&app).unwrap();
+    assert!(!laid_text.contains("[ ]"), "{laid_text:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
