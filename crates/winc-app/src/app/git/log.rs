@@ -1299,7 +1299,7 @@ impl App {
             }
             let commit = view.commits.get(view.selected?)?;
             // 和详情里的文件同一个对照版本（按路径筛选时是真正的父提交）。
-            let details = view.details.as_ref()?;
+            let details = view.details.as_ref().filter(|d| d.oid == commit.oid)?;
             Some(LogDiffSource {
                 root: root.clone(),
                 old: details.base.clone(),
