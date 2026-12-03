@@ -234,8 +234,9 @@ impl App {
     /// 返回缩略图最上方显示的行和滑块的位置。
     fn minimap_place(&self) -> (usize, Rect) {
         let area = self.layout.minimap;
+        let row_height = self.layout.minimap_row_height;
         let scroll = self.editor.active().map_or(0.0, |doc| doc.scroll_line);
-        let shown = (area.h / MINIMAP_ROW).ceil() as usize;
+        let shown = self.layout.minimap_visible_rows();
         let first = crate::layout::minimap_first_row(
             self.row_count(),
             shown,
@@ -244,9 +245,9 @@ impl App {
         );
         let slider = Rect::new(
             area.x,
-            area.y + (scroll - first as f64) as f32 * MINIMAP_ROW,
+            area.y + (scroll - first as f64) as f32 * row_height,
             area.w,
-            self.visible_lines() as f32 * MINIMAP_ROW,
+            self.visible_lines() as f32 * row_height,
         );
         (first, slider)
     }
@@ -280,10 +281,11 @@ impl App {
     /// 滑块的可移动距离等于滚动到底时滑块的位置，因此滑块与指针同步移动。
     pub(in crate::app) fn drag_minimap(&mut self, y: f32, from: f32, scroll: f64) {
         let total = self.row_count();
-        let shown = (self.layout.minimap.h / MINIMAP_ROW).ceil() as usize;
+        let row_height = self.layout.minimap_row_height;
+        let shown = self.layout.minimap_visible_rows();
         let max = self.max_scroll_line();
         let first = crate::layout::minimap_first_row(total, shown, max, max);
-        let room = (max - first as f64) as f32 * MINIMAP_ROW;
+        let room = (max - first as f64) as f32 * row_height;
         if room > 0.0 {
             self.set_minimap_scroll(scroll + f64::from((y - from) / room) * max);
         }
