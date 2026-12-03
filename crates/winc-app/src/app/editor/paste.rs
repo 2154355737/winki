@@ -33,6 +33,7 @@ impl PasteTarget {
         }
     }
 
+    /// `doc` 是否仍是同一个文档，内容和选区都没有变。
     fn matches(&self, doc: &Document) -> bool {
         self.id == doc.id
             && self.path == doc.path
@@ -202,39 +203,33 @@ impl App {
         if !self.can_paste_into_document() {
             return;
         }
+        let dir = match self.markdown_dir() {
+            Some(Some(dir)) => dir,
+            Some(None) => {
+                self.insert_snippet(paste::markdown_links(None, None, &files));
+                return;
+            }
+            None => {
+                // 远端的文件写成那台主机上的路径，不写虚拟路径。
+                let paths: Vec<_> = files
+                    .iter()
+                    .map(|p| winc_backend::native_lossy(p))
+                    .collect();
+                self.run(Command::Paste(paths.join("\n")));
+                return;
+            }
+        };
         let Some(doc) = self.editor.active() else {
             return;
         };
-        if doc.highlighter.language().id != "markdown" {
-            // 远端的文件写成那台主机上的路径，不写虚拟路径。
-            let paths: Vec<_> = files
-                .iter()
-                .map(|p| winc_backend::native_lossy(p))
-                .collect();
-            self.run(Command::Paste(paths.join("\n")));
-            return;
-        }
-
-        let Some((path, dir)) = doc
-            .path
-            .as_deref()
-            .and_then(|path| path.parent().map(|dir| (path, dir)))
-        else {
-            self.insert_snippet(paste::markdown_links(None, None, &files));
+        let Some(path) = &doc.path else {
             return;
         };
         let target = PasteTarget::new(doc);
         let root = self.editor.root().map(Path::to_path_buf);
         let folder = paste::image_folder(path, self.config.markdown_image_folder.as_deref());
-        let dir = dir.to_path_buf();
-        // 复制和计算相对链接都会解析真实路径，源、目标、项目目录中任一路径在远端都须在后台处理。
-        let at = [&dir, &folder]
-            .into_iter()
-            .chain(root.iter())
-            .chain(&files)
-            .find(|path| winc_backend::is_remote(path))
-            .unwrap_or(&folder)
-            .clone();
+        // 复制和计算相对链接都会解析真实路径：源、目标、项目目录中任一路径在远端都在后台处理。
+        let at = work_place(&folder, [&dir].into_iter().chain(&root).chain(&files));
         self.file_work(
             &at,
             move || {
@@ -305,12 +300,7 @@ impl App {
         let folder = paste::image_folder(path, self.config.markdown_image_folder.as_deref());
         let setting = self.config.markdown_image_name.as_deref();
         let name = paste::image_name(path, setting, local_stamp);
-        let at = [&dir, &folder]
-            .into_iter()
-            .chain(root.iter())
-            .find(|path| winc_backend::is_remote(path))
-            .unwrap_or(&folder)
-            .clone();
+        let at = work_place(&folder, [&dir].into_iter().chain(&root));
         self.file_work(
             &at,
             move || {
@@ -334,14 +324,14 @@ impl App {
         );
     }
 
-    /// 后台读写文件时编辑位置可能已经变化，不能用旧的粘贴命令替换新选区。
+    /// 文件写好后插入链接 `snippet`。远端的文件在后台读写，其间文档或选区变了时不插入（旧的
+    /// 粘贴会替换掉新的选区），只提示文件已保存；文档变得不能编辑时由
+    /// [`Self::can_paste_into_document`] 提示原因。
     fn finish_markdown_paste(&mut self, target: &PasteTarget, snippet: Snippet) {
-        if self.editor.active().is_some_and(|doc| target.matches(doc))
-            && self.can_paste_into_document()
-        {
-            self.insert_snippet(snippet);
-        } else {
+        if !self.editor.active().is_some_and(|doc| target.matches(doc)) {
             self.notify(NoticeKind::Warning, t!("editor-paste-link-skipped"));
+        } else if self.can_paste_into_document() {
+            self.insert_snippet(snippet);
         }
     }
 
@@ -460,6 +450,13 @@ impl App {
     }
 }
 
+/// 返回文件操作在哪里执行：`paths` 中有远端路径时取它，在后台处理；否则取 `folder`（见
+/// [`App::file_work`]）。
+fn work_place<'a>(folder: &'a Path, mut paths: impl Iterator<Item = &'a PathBuf>) -> PathBuf {
+    let remote = paths.find(|path| winc_backend::is_remote(path));
+    remote.map_or(folder, PathBuf::as_path).to_path_buf()
+}
+
 /// 返回当前本地时间，格式为 `20261119-153012`，用于图片名中的 `${date}`。
 fn local_stamp() -> String {
     let (y, mo, d, h, mi, sec) = crate::system::local_time();
@@ -470,6 +467,7 @@ fn local_stamp() -> String {
 mod tests {
     use super::*;
 
+    /// 后台写完文件时选区已经变了：不插入链接，选区保持原样，提示未插入。
     #[test]
     fn pending_markdown_paste_does_not_use_a_changed_selection() {
         let mut editor = Editor::default();

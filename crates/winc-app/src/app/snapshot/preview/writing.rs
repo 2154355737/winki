@@ -196,7 +196,6 @@ fn pasting_images_into_remote_markdown_saves_files_and_inserts_links() {
     app.open_path(&virtual_path(&target, &host_path::wire(&doc)));
     let png = winc_editor::paste::encode_png(1, 1, &[4, 124, 255, 255]).unwrap();
     app.paste_image(png.clone());
-    shoot_if_asked(&mut app, "remote-markdown-image-paste");
     assert_eq!(marked(&app), "![[image]](image.png)");
     assert_eq!(std::fs::read(dir.join("image.png")).unwrap(), png);
 
