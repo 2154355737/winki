@@ -230,11 +230,14 @@ fn images_open_as_previews_decoded_in_the_background() {
     assert!(doc.readonly);
     app.run_action(crate::keymap::Action::Find);
     assert!(!app.bars.find.open);
-    // 小图按原大小显示，占 8 个逻辑像素；显示大小不小于解码后的像素，直接绘制，不另存位图。
+    // 小图按原大小显示，占 8 个逻辑像素；屏幕按 2 倍缩放，放大后按双线性插值缓存。
     let (picture, area) = app.shown_picture().unwrap();
     let rect = app.preview.picture_view.rect(picture, area).unwrap();
     assert_eq!((rect.w, rect.h), (8.0, 8.0));
-    assert!(app.preview.picture_cache.is_none());
+    assert_eq!(
+        app.preview.picture_cache.as_ref().unwrap().width(),
+        (8.0 * SCALE) as u32
+    );
 
     // 其他程序替换了图片文件：重新解码。
     std::fs::write(&path, image_bytes_16()).unwrap();
