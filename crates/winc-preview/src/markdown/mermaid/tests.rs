@@ -46,6 +46,69 @@ fn flowchart_nodes_shapes_and_edges() {
 }
 
 #[test]
+fn flowchart_inline_edge_labels_without_spaces() {
+    let f = flow(
+        "flowchart LR\n  A[开始] --> B[录入]\n  B --> C[制定对策]\n  C --> D[领导审核]\n  \
+         D --> E[措施审核]\n  E --> F[确认]\n  F --> G[结束]\n  C -.驳回.-> B\n  D -.驳回.-> C\n  \
+         E -.驳回.-> C\n  F -.驳回.-> C\n",
+    );
+    let ids: Vec<&str> = f.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, ["A", "B", "C", "D", "E", "F", "G"]);
+    let dotted: Vec<(&str, &str, &str)> = f
+        .edges
+        .iter()
+        .filter(|e| e.line == Line::Dotted)
+        .map(|e| {
+            assert_eq!(e.head, Head::Arrow);
+            (
+                f.nodes[e.from].id.as_str(),
+                f.nodes[e.to].id.as_str(),
+                e.label.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dotted,
+        [
+            ("C", "B", "驳回"),
+            ("D", "C", "驳回"),
+            ("E", "C", "驳回"),
+            ("F", "C", "驳回"),
+        ]
+    );
+
+    let f = flow(
+        "flowchart LR\n  A--step-1-->B==k=1==>C-.v1.0.->D\n  D <-.往返.-> E\n  \
+         E --\"a --> b\"--> F -.\"x .-> y\".-> G\n",
+    );
+    let summary: Vec<(&str, &str, Line, Head, Head, &str)> = f
+        .edges
+        .iter()
+        .map(|e| {
+            (
+                f.nodes[e.from].id.as_str(),
+                f.nodes[e.to].id.as_str(),
+                e.line,
+                e.tail,
+                e.head,
+                e.label.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("A", "B", Line::Solid, Head::None, Head::Arrow, "step-1"),
+            ("B", "C", Line::Thick, Head::None, Head::Arrow, "k=1"),
+            ("C", "D", Line::Dotted, Head::None, Head::Arrow, "v1.0"),
+            ("D", "E", Line::Dotted, Head::Arrow, Head::Arrow, "往返"),
+            ("E", "F", Line::Solid, Head::None, Head::Arrow, "a --> b"),
+            ("F", "G", Line::Dotted, Head::None, Head::Arrow, "x .-> y"),
+        ]
+    );
+}
+
+#[test]
 fn state_diagrams_become_flows() {
     let f = flow(
         "stateDiagram-v2\n  [*] --> 空闲\n  空闲 --> 运行 : 开始\n  运行 --> [*]\n  state 判断 <<choice>>\n",
