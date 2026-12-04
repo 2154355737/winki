@@ -745,6 +745,7 @@ pub(super) const VSCODE: &[PresetRow] = &[
         &[],
     ),
     row(RevealInFinder, NotEditor, &["alt+cmd+r"], &["shift+alt+r"]),
+    // 与侧栏开关同键：没有选区时让给侧栏开关。
     row(MarkdownBold, Markdown, &["cmd+b"], &["ctrl+b"]),
     row(MarkdownItalic, Markdown, &["cmd+i"], &["ctrl+i"]),
     row(CopyActivePath, Global, &["cmd+k p"], &["ctrl+k p"]),

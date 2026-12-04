@@ -189,20 +189,26 @@ pub enum PreviewKind {
     Table,
     /// LaTeX：预览只读。
     Latex,
+    /// Mermaid：整个文件按一张图排版，预览只读。
+    Mermaid,
 }
 
 impl PreviewKind {
     /// 全部种类。
-    pub const ALL: [PreviewKind; 4] = [
+    pub const ALL: [PreviewKind; 5] = [
         PreviewKind::Svg,
         PreviewKind::Markdown,
         PreviewKind::Table,
         PreviewKind::Latex,
+        PreviewKind::Mermaid,
     ];
 
-    /// 是否按 Markdown 预览排版（Markdown，以及转换成 Markdown 的 LaTeX）。
+    /// 是否按 Markdown 预览排版（Markdown，以及转换成 Markdown 的 LaTeX、Mermaid）。
     pub fn typeset(self) -> bool {
-        matches!(self, PreviewKind::Markdown | PreviewKind::Latex)
+        matches!(
+            self,
+            PreviewKind::Markdown | PreviewKind::Latex | PreviewKind::Mermaid
+        )
     }
 
     /// 返回语言 `language` 的文本可以预览成哪一种；不能预览的语言返回 `None`。
@@ -212,6 +218,7 @@ impl PreviewKind {
             "markdown" => Some(PreviewKind::Markdown),
             "csv" | "tsv" => Some(PreviewKind::Table),
             "latex" => Some(PreviewKind::Latex),
+            "mermaid" => Some(PreviewKind::Mermaid),
             _ => None,
         }
     }

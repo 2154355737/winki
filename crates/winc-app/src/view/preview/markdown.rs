@@ -115,6 +115,10 @@ fn draw_broken_links(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
 /// 排版结果和光标位置写回 `app.preview.markdown`，可点击范围记入 `app.hits`；
 /// 需要读取的图片记进请求，下一帧再画。
 pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
+    // 终端最大化后编辑区零宽、零高：不按 1 像素宽重排全文，也不接收鼠标。
+    if area.w <= 0.0 || area.h <= 0.0 {
+        return;
+    }
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     frame.surface(area, p.editor_bg);

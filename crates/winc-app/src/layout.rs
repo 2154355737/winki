@@ -208,10 +208,10 @@ impl Layout {
         };
 
         let picker = if picker_rows > 0 {
-            // 面板宽度以编辑区为基准，左右合计留出 48 像素（与查找条相同）；窄窗口下随编辑区收窄。
-            let w = PICKER_WIDTH.min(editor.w - 48.0).max(0.0);
+            // 面板在窗口中居中，不随侧栏、终端移动；左右合计至少留出 48 像素，窄窗口下随之收窄。
+            let w = PICKER_WIDTH.min(window.w - 48.0).max(0.0);
             let h = BAR_HEIGHT + picker_rows as f32 * PICKER_ROW + 2.0 * PICKER_PAD;
-            let x = (editor.x + (editor.w - w) / 2.0).round();
+            let x = (window.x + (window.w - w) / 2.0).round();
             Rect::new(x, editor.y + 8.0, w, h)
         } else {
             Rect::default()
