@@ -640,7 +640,18 @@ fn draw_context(
             marks,
         };
         let row_code = Rect::new(code.x, row.y, code.w, row.h);
-        let shown = |col| col + 3 * text.chars().take(col).filter(|&c| c == '\t').count();
+        let mut tabs = text
+            .chars()
+            .enumerate()
+            .filter_map(|(col, ch)| (ch == '\t').then_some(col))
+            .peekable();
+        let mut extra = 0;
+        let mut shown = |col| {
+            while tabs.next_if(|&tab| tab < col).is_some() {
+                extra += 3;
+            }
+            col + extra
+        };
         let spans: Vec<_> = tokens[skip + k]
             .iter()
             .map(|token| Token {
