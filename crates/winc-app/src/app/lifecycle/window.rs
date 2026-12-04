@@ -438,6 +438,8 @@ impl App {
         self.place_outline_column();
         self.place_window_controls();
         self.place_panes();
+        // 编辑区宽度已定：合并提交的审阅按它决定显示三栏还是两栏差异，之后的排布按结果进行。
+        self.fit_merge_review();
         // 查找条放在差异标题栏下面，「未提交的更改」（含换进某一段期间）放在工具栏和段头下面，
         // 不遮住按钮。拆分时窗格会重新放置查找条，因此在窗格之后下移。
         let doc = self.editor.active().map(|d| d.id);
