@@ -69,6 +69,12 @@ impl App {
     /// 处理顺序：取消文件树拖动、关闭「⋯」菜单、设置浮层（模态）、键位表中的快捷键，
     /// 最后按焦点分发。
     pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
+        self.key_pressed(event);
+        self.settle_tree();
+    }
+
+    /// [`Self::on_key`] 中按键本身的处理。
+    fn key_pressed(&mut self, event: &KeyEvent) {
         self.track_tap(event);
         if event.state != ElementState::Pressed {
             return;
@@ -209,6 +215,7 @@ impl App {
             | Focus::SettingsSearch
             | Focus::Dialog => {}
             Focus::Tree => self.on_key_tree(&event.logical_key),
+            Focus::TreeFilter => self.on_key_tree_filter(event, &base, cmd),
             Focus::GlobalQuery
             | Focus::GlobalReplace
             | Focus::GlobalInclude
@@ -1371,6 +1378,11 @@ impl App {
             }
             Key::Named(NamedKey::Escape) if ws.multi_selected() => {
                 ws.select(Some(selected));
+                self.end_tree_visual();
+            }
+            Key::Named(NamedKey::Escape) if self.panels.tree.filter.is_some() => {
+                self.close_tree_filter();
+                return;
             }
             Key::Named(NamedKey::Escape) => {
                 if self.editor.active.is_some() {

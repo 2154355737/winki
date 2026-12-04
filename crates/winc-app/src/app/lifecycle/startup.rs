@@ -336,6 +336,11 @@ impl App {
             crate::macos::on_menu_command(move |tag| {
                 let _ = menu.send_event(UserEvent::MenuCommand(tag));
             });
+            // 菜单栏的命令菜单在应用层处理完事件后建立（见 `App::sync_command_menus`）。
+            let commands = proxy.clone();
+            crate::macos::on_command_menus(move |tag| {
+                let _ = commands.send_event(UserEvent::CommandMenu(tag));
+            });
             let folder = proxy.clone();
             crate::macos::on_folder_menu(status::breadcrumb::macos_folder_items, move |path| {
                 let _ = folder.send_event(UserEvent::FolderItem(path));

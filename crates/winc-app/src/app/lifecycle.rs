@@ -13,6 +13,8 @@ pub(super) mod alert;
 pub(super) mod appearance;
 pub(super) mod backup;
 pub(super) mod closing;
+#[cfg(target_os = "macos")]
+pub(super) mod command_menus;
 pub(super) mod corners;
 pub(super) mod events;
 #[cfg(target_os = "macos")]

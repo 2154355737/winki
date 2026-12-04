@@ -896,6 +896,8 @@ impl App {
         }
 
         match command {
+            MenuCommand::CompareWithActive => self.compare_with_active(id),
+            MenuCommand::CompareWithTab(i) => self.compare_with_tab(i, id),
             MenuCommand::FileHistory => {
                 if let Some(path) = path {
                     self.git_file_history(&path);

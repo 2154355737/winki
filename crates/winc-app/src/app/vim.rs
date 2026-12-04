@@ -82,6 +82,8 @@ pub(crate) struct VimState {
     side_scrolled: f64,
     /// 列表中已输入的前缀键：`g` 或 `Ctrl-W`。
     list_prefix: Option<char>,
+    /// 文件树是否在可视选择中（`v`）。
+    tree_visual: bool,
 }
 
 /// 光标的形状。
@@ -412,6 +414,9 @@ impl App {
     /// `None`。
     pub(crate) fn vim_status(&self) -> Option<String> {
         let state = self.vim.as_ref()?;
+        if self.focus == Focus::Tree && state.tree_visual {
+            return Some(t!("workspace-status-vim-visual").to_owned());
+        }
         if !self.vim_applies() {
             return None;
         }
