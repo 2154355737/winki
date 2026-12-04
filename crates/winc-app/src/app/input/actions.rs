@@ -878,7 +878,9 @@ impl App {
                     return false;
                 }
             }
-            Action::LatexFocusMode if !self.latex_writing() => return false,
+            Action::LatexFocusMode if !self.writes_source(winc_editor::PreviewKind::Latex) => {
+                return false;
+            }
             action if action.markdown_only() && !self.markdown_keys() => return false,
             Action::EditRunConfigurations if self.editor.root().is_none() => return false,
             // 只在 `.http` 请求文件中可用；其余文件中同一个键执行其他命令。

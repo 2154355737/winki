@@ -15,10 +15,12 @@ use crate::app::animation::{Clock, LATEX_STATUS_MOTION};
 use crate::app::input::context_menu::{MenuLabel, MenuTarget};
 use crate::app::{App, UserEvent};
 
+mod focus;
+
+pub(crate) use focus::paragraph_lines;
+
 /// 找主文件时向上看的目录层数。
 const ROOT_SEARCH_DEPTH: usize = 3;
-/// 专注模式查找当前 LaTeX 段落边界时，各方向最多回看的行数。
-const PARAGRAPH_LOOK: usize = 500;
 /// 找主文件时读的 `.tex` 文件最大字节数。
 const MAX_CANDIDATE_BYTES: usize = 1 << 20;
 /// 错误列表的菜单最多列出的项数。
@@ -150,21 +152,6 @@ struct Built {
 }
 
 impl App {
-    /// 当前标签是否在编辑 LaTeX 源代码：可以修改的 LaTeX 文件，显示着源代码（纯源码或分栏）。
-    pub(crate) fn latex_writing(&self) -> bool {
-        self.editor.active().is_some_and(|d| {
-            d.preview_kind() == Some(PreviewKind::Latex)
-                && d.edits_text()
-                && d.readonly_reason().is_none()
-                && d.preview_mode() != PreviewMode::Preview
-        })
-    }
-
-    /// 是否淡化 LaTeX 光标所在段落以外的文字（专注模式，`latex.focusMode`）。
-    pub(crate) fn latex_focus(&self) -> bool {
-        self.config.latex_focus == Some(true) && self.latex_writing()
-    }
-
     /// 返回当前标签里能编译成 PDF 的 LaTeX 文档和它的路径。
     fn latex_doc(&self) -> Option<(DocumentId, PathBuf)> {
         let doc = self.editor.active()?;
@@ -883,183 +870,4 @@ fn problem_place(problem: &Problem) -> String {
         (None, Some(line)) => line.to_string(),
         (None, None) => String::new(),
     }
-}
-
-/// 光标 `at`（字符位置）所在的 LaTeX 专注范围（首行、末行，含两端）。
-///
-/// 普通正文仍按空行切分整段，同时识别 LaTeX 环境边界与结构行：
-/// - `\begin{...}`、`\end{...}`、`\label`、`\includegraphics`、表格横线与纯注释行各自独立成行高亮；
-/// - `\item`、章节标题（`\section` 等）与 `\caption` 独立起段，不与上一条或环境头合并；
-/// - 以 `\\`（或 `\\[...]`）结尾的表格/多行公式行在该行处结束，实现逐行高亮。
-pub(crate) fn paragraph_lines(rope: &ropey::Rope, at: usize) -> (usize, usize) {
-    let line = rope.char_to_line(at.min(rope.len_chars()));
-    let text_of = |l: usize| -> String {
-        let s = rope.line(l).to_string();
-        s.trim_end_matches(['\r', '\n']).to_owned()
-    };
-    let cur = text_of(line);
-    if is_blank(&cur) || is_standalone_line(&cur) {
-        return (line, line);
-    }
-
-    let lines = rope.len_lines();
-    let min_l = line.saturating_sub(PARAGRAPH_LOOK);
-    let max_l = (lines - 1).min(line + PARAGRAPH_LOOK);
-
-    // 向上回溯：若当前行本身起新段（如 `\item`、`\section`），直接停在当前行；
-    // 否则遇到空行、独立边界行或以 `\\` 结尾的上一行就停止，遇到起段行则包含它后停止。
-    let mut first = line;
-    if !starts_block(&cur) {
-        let mut l = line;
-        while l > min_l {
-            let prev = text_of(l - 1);
-            if is_blank(&prev) || is_standalone_line(&prev) || ends_with_row_break(&prev) {
-                break;
-            }
-            first = l - 1;
-            if starts_block(&prev) {
-                break;
-            }
-            l -= 1;
-        }
-    }
-
-    // 向下延伸：若当前行本身以 `\\` 结尾，直接停在当前行；
-    // 否则遇到空行、独立边界行或下一段起段行就停止，遇到以 `\\` 结尾的行则包含它后停止。
-    let mut last = line;
-    if !ends_with_row_break(&cur) {
-        let mut l = line;
-        while l < max_l {
-            let next = text_of(l + 1);
-            if is_blank(&next) || is_standalone_line(&next) || starts_block(&next) {
-                break;
-            }
-            last = l + 1;
-            if ends_with_row_break(&next) {
-                break;
-            }
-            l += 1;
-        }
-    }
-
-    (first, last)
-}
-
-fn is_blank(line: &str) -> bool {
-    line.trim().is_empty()
-}
-
-/// 提取行首的 LaTeX 控制序列名（如 `\begin{enumerate}` 返回 `Some("begin")`，`\section*{...}` 返回 `Some("section")`）。
-fn leading_command(line: &str) -> Option<&str> {
-    let rest = line.trim_start().strip_prefix('\\')?;
-    let end = rest.bytes().take_while(|b| b.is_ascii_alphabetic()).count();
-    (end > 0).then_some(&rest[..end])
-}
-
-/// 独立成行高亮、且阻断上下段落合并的 LaTeX 边界/指令行。
-fn is_standalone_line(line: &str) -> bool {
-    let trimmed = line.trim();
-    if trimmed.starts_with('%') {
-        return true;
-    }
-    matches!(
-        leading_command(trimmed),
-        Some(
-            "begin"
-                | "end"
-                | "label"
-                | "centering"
-                | "raggedright"
-                | "raggedleft"
-                | "includegraphics"
-                | "toprule"
-                | "midrule"
-                | "bottomrule"
-                | "hline"
-                | "cline"
-                | "cmidrule"
-                | "vspace"
-                | "hspace"
-                | "smallskip"
-                | "medskip"
-                | "bigskip"
-                | "hrule"
-                | "newpage"
-                | "clearpage"
-                | "pagebreak"
-                | "maketitle"
-                | "tableofcontents"
-                | "documentclass"
-                | "usepackage"
-                | "input"
-                | "include"
-                | "bibliography"
-                | "bibliographystyle"
-                | "journal"
-                | "biboptions"
-                | "setmainfont"
-                | "setsansfont"
-                | "setCJKmainfont"
-                | "setCJKsansfont"
-                | "linespread"
-                | "newcolumntype"
-                | "captionsetup"
-        )
-    )
-}
-
-/// 作为独立小段/条目开头的 LaTeX 命令（可向下合并普通续行，但不向上吞并前一条）。
-fn starts_block(line: &str) -> bool {
-    matches!(
-        leading_command(line),
-        Some(
-            "item"
-                | "part"
-                | "chapter"
-                | "section"
-                | "subsection"
-                | "subsubsection"
-                | "paragraph"
-                | "subparagraph"
-                | "caption"
-                | "title"
-                | "author"
-                | "cortext"
-                | "affiliation"
-                | "bibitem"
-        )
-    )
-}
-
-/// 去掉行尾未转义的 `%` 注释后，检查是否以 LaTeX 显式换行 `\\`（含 `\\*`、`\\[...]`）结尾。
-fn ends_with_row_break(line: &str) -> bool {
-    let bytes = line.as_bytes();
-    let mut comment_at = bytes.len();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'%' {
-            comment_at = i;
-            break;
-        }
-        i += 1;
-    }
-    let mut code = line[..comment_at].trim_end();
-    if let Some(before_bracket) = code.strip_suffix(']')
-        && let Some(open) = before_bracket.rfind('[')
-    {
-        code = before_bracket[..open].trim_end();
-    }
-    if let Some(before_star) = code.strip_suffix('*') {
-        code = before_star.trim_end();
-    }
-    if !code.ends_with("\\\\") {
-        return false;
-    }
-    // 确认末尾连续反斜杠个数为偶数（排除 `\\\` 这种转义边界）。
-    let slashes = code.bytes().rev().take_while(|&b| b == b'\\').count();
-    slashes % 2 == 0
 }

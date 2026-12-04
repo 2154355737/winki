@@ -210,7 +210,6 @@ settings-markdown-line-numbers = 行号
 settings-markdown-drag = 块把手
 settings-markdown-shortcuts = 写作快捷键
 settings-markdown-focus = 专注模式
-settings-latex-focus = 专注模式
 settings-markdown-typewriter = 打字机模式
 settings-markdown-selection-toolbar = 选中文字工具栏
 settings-text-width-standard = 标准

@@ -210,7 +210,6 @@ settings-markdown-line-numbers = Line Numbers
 settings-markdown-drag = Block Handles
 settings-markdown-shortcuts = Writing Shortcuts
 settings-markdown-focus = Focus Mode
-settings-latex-focus = Focus Mode
 settings-markdown-typewriter = Typewriter Mode
 settings-markdown-selection-toolbar = Selection Toolbar
 settings-text-width-standard = Standard
