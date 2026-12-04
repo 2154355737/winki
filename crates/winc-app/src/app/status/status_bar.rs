@@ -136,7 +136,9 @@ impl App {
             target,
             (rect.x - MENU_TITLE_INSET, rect.y),
         );
-        self.align_popup(rect.x, None);
+        // 窗口内的菜单附在状态栏上方，不遮挡状态栏。
+        let bar = self.layout.status;
+        self.align_popup(rect.x, Some((bar.y, bar.bottom())));
     }
 
     /// 执行状态栏菜单中选中的 `command`；`id` 不再是当前文档时忽略。

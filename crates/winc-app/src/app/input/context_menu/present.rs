@@ -1164,7 +1164,9 @@ impl App {
             MenuTarget::CommitFile(_) | MenuTarget::Repository(_) => Context::Changes,
             _ => Context::Other,
         };
-        // 状态栏的菜单行为类似弹出式按钮：当前选中的项显示在被点击的位置上。
+        // 状态栏的菜单行为类似弹出式按钮：系统菜单把当前选中的项显示在被点击的位置上（可以超出
+        // 窗口）；窗口内的菜单附在状态栏上方（见 `App::open_status_menu`）。
+        #[cfg(target_os = "macos")]
         let at_checked = matches!(target, MenuTarget::Indent(_) | MenuTarget::LineEnding(_));
         // 拆分按钮的菜单：`at` 是菜单的右上角，菜单往左展开。
         let right_aligned = matches!(
@@ -1278,7 +1280,7 @@ impl App {
         if !cfg!(target_os = "macos") || self.window.handle.is_none() {
             let rows = self.popup_rows(&entries, context, &mut 0);
             if let Some(menu) = &mut self.overlays.context_menu {
-                let mut popup = PopupMenu::new(rows, at, (at_checked, right_aligned));
+                let mut popup = PopupMenu::new(rows, at, right_aligned);
                 popup.min_width = min_width;
                 menu.popup = Some(popup);
             }

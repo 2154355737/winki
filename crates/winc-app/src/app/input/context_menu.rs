@@ -34,8 +34,7 @@ mod tests;
 pub(crate) use menu_icon::MenuIcon;
 pub use menus::*;
 pub(crate) use popup::{
-    CHECK_COLUMN, ICON_COLUMN, POPUP_PAD, POPUP_TEXT_X, PopupLevel, PopupMenu, PopupRow,
-    folder_level,
+    CHECK_COLUMN, ICON_COLUMN, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
 };
 
 /// 菜单项上显示的文字：标题、标题下方的一行小字，以及悬停提示。
