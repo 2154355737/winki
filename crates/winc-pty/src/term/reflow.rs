@@ -69,7 +69,8 @@ pub(super) fn reflow(
 
     for (index, source) in sources.enumerate() {
         if keep_history && index == history_len {
-            // ConPTY 的视口从这里开始。即便逻辑行跨过分界，之前的文字也要留在回滚缓冲。
+            // 屏幕从这里开始：伪终端只重画屏幕，分界之前的文字留在回滚缓冲，跨过分界的逻辑行
+            // 从这里断开。
             flush(
                 &mut group,
                 &mut group_cursor,

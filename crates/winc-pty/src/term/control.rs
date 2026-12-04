@@ -134,7 +134,8 @@ impl Emulator {
             }
             self.alternate.cursor = self.primary.cursor;
         } else {
-            // ConPTY 在退出备用屏时才调整主屏，保留备用屏尺寸往返前的历史与网格。
+            // 回滚缓冲留在原处改尺寸时，备用屏期间不动主屏（伪终端重画的是备用屏）：退出时再按
+            // 当时的尺寸调整，期间来回改尺寸不影响主屏和回滚缓冲。其他情况下主屏早已调整好。
             if self.resize_primary(self.cols, self.rows, true) {
                 self.damage.reset = true;
             }

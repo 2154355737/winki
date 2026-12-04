@@ -189,9 +189,10 @@ impl Terminal {
         self.resize_with_policy(size, false);
     }
 
-    /// ConPTY 只重画活动视口，不能把回滚缓冲中的行拉进待重画的范围。
-    #[cfg(any(windows, test))]
-    pub fn resize_conpty(&mut self, size: Size) {
+    /// 同 [`Terminal::resize`]，但回滚缓冲中的行留在原处，不拉回屏幕：伪终端改完尺寸后自己按新
+    /// 尺寸重画整个屏幕时（Windows 系统的 ConPTY），拉回屏幕的行会被盖掉。跨过回滚缓冲与屏幕
+    /// 分界的逻辑行从分界处断开，两边各自按新宽度折行。
+    pub fn resize_keeping_history(&mut self, size: Size) {
         self.resize_with_policy(size, true);
     }
 

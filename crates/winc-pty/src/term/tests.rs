@@ -470,10 +470,10 @@ fn conpty_repaint_cannot_overwrite_scrollback_after_resize() {
         let mut t = term(10, 3);
         feed(&mut t, "1\r\n2\r\n3\r\n4\r\n$ ");
 
-        t.resize_conpty(size(cols, 6));
+        t.resize_keeping_history(size(cols, 6));
         assert_eq!(history_text(&t), ["1", "2"]);
         feed(&mut t, "\x1b[H3\x1b[K\r\n4\x1b[K\r\n$ \x1b[K");
-        t.resize_conpty(size(10, 3));
+        t.resize_keeping_history(size(10, 3));
 
         assert_eq!(history_text(&t), ["1", "2"]);
         assert_eq!(t.screen_text(), "3\n4\n$");
@@ -490,7 +490,7 @@ fn resizing_conpty_keeps_the_scrolled_part_of_a_wrapped_line() {
         (4, &["abc ", " "][..], "FGHI\nJKLM"),
         (10, &["abc  "][..], "FGHIJKLM"),
     ] {
-        t.resize_conpty(size(cols, 6));
+        t.resize_keeping_history(size(cols, 6));
         let (_, lines) = t.history(0, u64::MAX);
         assert_eq!(
             lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
@@ -505,8 +505,8 @@ fn resizing_conpty_keeps_the_scrolled_part_of_a_wrapped_line() {
 fn conpty_preserves_the_primary_screen_during_temporary_alternate_resizes() {
     let mut t = term(10, 5);
     feed(&mut t, "old\r\n1\r\n2\r\n3\r\n4\r\n$ \x1b[?1049h");
-    t.resize_conpty(size(8, 2));
-    t.resize_conpty(size(10, 5));
+    t.resize_keeping_history(size(8, 2));
+    t.resize_keeping_history(size(10, 5));
     feed(&mut t, "\x1b[?1049lX");
 
     assert_eq!(history_text(&t), ["old"]);
