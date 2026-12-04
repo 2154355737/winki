@@ -185,32 +185,10 @@ impl App {
         self.relayout();
     }
 
-    /// 分支、标签搜索输入框里的文字变了：只重排分支面板，不改提交列表的筛选。
+    /// 分支、标签搜索输入框里的文字变了：分支面板回到顶部显示新的结果，不改提交列表的筛选。
     pub(in crate::app) fn log_branch_search_changed(&mut self) {
+        self.git.log.branches_scroll = 0.0;
         self.request_redraw();
-    }
-
-    /// 分支、标签搜索输入框里的按键：`Esc` 有文字时清空、没有时回到列表，回车、`↓` 回到
-    /// 列表，其余交给输入框。
-    pub(in crate::app) fn on_key_log_branch_search(
-        &mut self,
-        event: &winit::event::KeyEvent,
-        base: &str,
-        cmd: bool,
-    ) {
-        match &event.logical_key {
-            Key::Named(NamedKey::Escape) if !self.git.log.branch_filter.text().is_empty() => {
-                self.edit_field(|f| {
-                    f.set_text("");
-                    true
-                });
-            }
-            Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::ArrowDown) => {
-                self.focus = self.log_focus();
-                self.request_redraw();
-            }
-            _ => self.on_key_field(event, base, cmd),
-        }
     }
 
     /// 提交详情栏露出的比例：收起时为 0，展开时为 1，开合动画途中在两者之间。

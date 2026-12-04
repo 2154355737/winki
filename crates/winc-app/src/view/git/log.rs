@@ -35,6 +35,7 @@ use crate::app::git::log::{
     details_top, display_time, is_relative_time, list_time, log_author_width, short, since_label,
 };
 use crate::app::{StatusEntry, StatusRow};
+use crate::field::TextField;
 use crate::icons::Direction;
 use crate::keymap::{self, Action};
 use crate::layout::editor_content_height;
@@ -225,69 +226,74 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
 }
 
 /// 绘制列表标题栏的提交筛选输入框，返回其位置（窗口坐标，逻辑像素）。
-///
-/// 与侧栏的搜索框共用 `field_box`：无焦点时没有边框、只铺一层淡底色，有焦点时加强调色外环。
 fn draw_search(app: &mut App, frame: &mut Frame<'_>, parts: &LogParts) -> Rect {
-    let p = &*app.palette;
-    let search = parts.search();
-    let focused = app.focus == Focus::LogFilter;
-    field_box(app, frame, search, p.editor_bg, focused, false);
-    icons::magnifier(
-        frame,
-        (search.x + 14.0, search.y + search.h / 2.0),
-        p.text_dim,
-        search,
-    );
-    let area = Rect::new(search.x + 26.0, search.y, search.w - 32.0, search.h);
     let placeholder = match keymap::shortcut(Action::Find) {
         Some(key) => t!("git-log-filter-placeholder-key", key = key),
         None => t!("git-log-filter-placeholder").to_owned(),
     };
+    let search = parts.search();
     let mut field = std::mem::take(&mut app.git.log.filter);
-    let caret = draw_bar_field(app, frame, area, &mut field, &placeholder, focused);
+    draw_header_field(
+        app,
+        frame,
+        search,
+        &mut field,
+        Focus::LogFilter,
+        &placeholder,
+    );
     app.git.log.filter = field;
-    if focused {
-        app.ime.cursor = caret;
+    search
+}
+
+/// 绘制左侧标题栏的分支、标签搜索输入框，返回其位置；分支面板关闭时宽度为 0，不绘制。
+fn draw_branch_search(app: &mut App, frame: &mut Frame<'_>, parts: &LogParts) -> Rect {
+    let search = parts.branch_search();
+    if search.w > 0.0 {
+        let placeholder = t!("git-log-branch-search-placeholder");
+        let mut field = std::mem::take(&mut app.git.log.branch_filter);
+        draw_header_field(
+            app,
+            frame,
+            search,
+            &mut field,
+            Focus::LogBranchSearch,
+            placeholder,
+        );
+        app.git.log.branch_filter = field;
     }
     search
 }
 
-/// 绘制左侧标题栏的分支、标签搜索输入框，返回其位置；面板关闭时宽度为 0，不绘制。
+/// 在标题栏的 `rect` 中绘制带放大镜的输入框 `field`，焦点为 `focus` 时记下输入法的光标位置。
 ///
-/// 外观与提交筛选输入框相同，使用独立的输入框和焦点，占位文字不附带查找快捷键。
-fn draw_branch_search(app: &mut App, frame: &mut Frame<'_>, parts: &LogParts) -> Rect {
-    let search = parts.branch_search();
-    if search.w <= 0.0 {
-        return search;
-    }
+/// 与侧栏的搜索框共用 `field_box`：无焦点时没有边框、只铺一层淡底色，有焦点时加强调色外环。
+fn draw_header_field(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    field: &mut TextField,
+    focus: Focus,
+    placeholder: &str,
+) {
     let p = &*app.palette;
-    let focused = app.focus == Focus::LogBranchSearch;
-    field_box(app, frame, search, p.editor_bg, focused, false);
+    let focused = app.focus == focus;
+    field_box(app, frame, rect, p.editor_bg, focused, false);
     icons::magnifier(
         frame,
-        (search.x + 14.0, search.y + search.h / 2.0),
+        (rect.x + 14.0, rect.y + rect.h / 2.0),
         p.text_dim,
-        search,
+        rect,
     );
-    let area = Rect::new(
-        search.x + 26.0,
-        search.y,
-        (search.w - 32.0).max(0.0),
-        search.h,
-    );
-    let placeholder = t!("git-log-branch-search-placeholder");
-    let mut field = std::mem::take(&mut app.git.log.branch_filter);
-    let caret = draw_bar_field(app, frame, area, &mut field, placeholder, focused);
-    app.git.log.branch_filter = field;
+    let area = Rect::new(rect.x + 26.0, rect.y, (rect.w - 32.0).max(0.0), rect.h);
+    let caret = draw_bar_field(app, frame, area, field, placeholder, focused);
     if focused {
         app.ime.cursor = caret;
     }
-    search
 }
 
 /// 绘制标题栏：列表标题栏里筛选输入框右侧是「分支」「作者」「日期」「路径」几个下拉框（已筛
 /// 选时铺淡强调色），文件历史另有一个显示文件名的标签，已筛选时最后是「清除筛选」；右端是提交
-/// 数、「⋯」和详情栏开关。详情并排显示时刷新在右侧标题栏，否则也在列表标题栏右端。
+/// 数、「⋯」和刷新。详情栏开关在详情并排显示时位于右侧标题栏，否则在列表标题栏最右边。
 fn draw_header(
     app: &App,
     frame: &mut Frame<'_>,

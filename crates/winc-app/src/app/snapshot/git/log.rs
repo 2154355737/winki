@@ -942,33 +942,16 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
             })
             .collect()
     };
-    let before = names(&app);
-    assert!(before.iter().any(|n| n == "main"));
-    let query = app
-        .editor
-        .active()
-        .unwrap()
-        .log
-        .as_deref()
-        .unwrap()
-        .query
-        .clone();
-    let commits = app
-        .editor
-        .active()
-        .unwrap()
-        .log
-        .as_deref()
-        .unwrap()
-        .commits
-        .len();
+    assert!(names(&app).iter().any(|n| n == "main"));
+    let view = app.log_view().unwrap();
+    let (query, commits) = (view.query.clone(), view.commits.len());
 
     // 分支搜索只过滤左侧的树，不改提交列表。
     app.press_log(LogTarget::BranchSearch);
     assert_eq!(app.focus, Focus::LogBranchSearch);
     app.edit_field(|f| f.insert("no-such-ref"));
     assert!(names(&app).is_empty());
-    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    let view = app.log_view().unwrap();
     assert_eq!(view.query, query);
     assert_eq!(view.commits.len(), commits);
 
@@ -977,8 +960,7 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
     app.git.log.filter.set_text("登录");
     paint(&mut app);
     app.press_log(LogTarget::ClearFilters);
-    let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert!(view.query.text.is_empty());
+    assert!(app.log_view().unwrap().query.text.is_empty());
     assert_eq!(app.git.log.branch_filter.text(), "no-such-ref");
     assert!(names(&app).is_empty());
 
@@ -993,13 +975,7 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
         f.set_text("main");
         true
     });
-    let found = names(&app);
-    assert!(
-        found
-            .iter()
-            .all(|n| n.to_ascii_lowercase().contains("main"))
-    );
-    assert!(!found.is_empty());
+    assert_eq!(names(&app), ["main", "origin/main"]);
 
     let _ = std::fs::remove_dir_all(&root);
 }
