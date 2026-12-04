@@ -12,6 +12,8 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(all(unix, not(target_os = "macos")))]
+mod browser;
 pub(crate) mod info;
 #[cfg(windows)]
 mod registry;
@@ -56,19 +58,35 @@ pub fn open_with_default_app(path: &Path) -> io::Result<()> {
 
 /// 用默认浏览器打开本地网页 `path`。
 ///
-/// macOS 上交给系统中负责打开 `https` 链接的应用，因为 `.html` 文件的默认应用可能是编辑器；
-/// 其他平台上 `.html` 的默认应用通常是浏览器，因此按默认应用打开。
+/// 优先交给负责打开 `https` 链接的应用。没有找到浏览器时尝试使用文件的默认应用。
+/// Linux 上的桌面启动工具失败时也尝试使用文件的默认应用。
+/// 查询关联或启动应用可能阻塞，由界面调用方在后台线程执行。
 ///
 /// # Errors
 ///
-/// 无法启动系统的打开命令时返回 `io::Error`。
+/// 路径指向远端主机、无法启动应用或已识别出备用应用是本程序时返回 `io::Error`。
 pub fn open_in_browser(path: &Path) -> io::Result<()> {
     // 交给本机的程序，只接受本机路径：远端主机上的文件无法由本机的程序打开。
     winc_backend::ensure_local(path)?;
-    #[cfg(target_os = "macos")]
-    if let Some(browser) = crate::macos::default_browser() {
-        return spawn(Command::new("open").arg("-a").arg(browser).arg(path));
+    if cfg!(test) {
+        return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(browser) = objc2::rc::autoreleasepool(|_| crate::macos::default_browser()) {
+            return spawn(Command::new("open").arg("-a").arg(browser).arg(path));
+        }
+        open_with_default_app(path)
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::open_in_browser(path)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        browser::open(path)
+    }
+    #[cfg(not(any(unix, windows)))]
     open_with_default_app(path)
 }
 
