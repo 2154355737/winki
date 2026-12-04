@@ -10,7 +10,12 @@ impl App {
         match command {
             MenuCommand::OpenRecent(i) | MenuCommand::RemoveRecentFolder(i) => self.recent_label(i),
             MenuCommand::GroupFolder(i, j) => self.group_folder_label(i, j),
-            MenuCommand::ShowTab(i) => self.tab_list_label(i),
+            MenuCommand::ShowTab(i) | MenuCommand::CompareWithTab(i) => self.tab_list_label(i),
+            MenuCommand::CompareWithActive => {
+                let name = self.editor.active().map(|doc| doc.name().into_owned());
+                let name = name.unwrap_or_default();
+                MenuLabel::plain(&t!("menu-compare-with-tab", name = name))
+            }
             MenuCommand::LspProblem(i) => self.lsp_problem_label(i),
             MenuCommand::LspProblemFile(i) => self.lsp_problem_file(i),
             MenuCommand::LspProblemsHidden => self.lsp_problems_hidden_label(),
