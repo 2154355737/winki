@@ -423,6 +423,9 @@ impl App {
         if let Some(motion) = &mut self.motion.caret_motion {
             motion.settle();
         }
+        if let Some(motion) = &mut self.motion.preview_caret_motion {
+            motion.settle();
+        }
         self.finish_diff_fold(false);
         self.finish_combined_fold(false);
         settle(&mut self.scroll.glide, |g| g.clock);
@@ -565,6 +568,7 @@ impl App {
             || self.motion.diff_fold.is_some()
             || self.git.combined.as_ref().is_some_and(|t| t.folding())
             || self.motion.caret_motion.is_some_and(|m| m.moving())
+            || self.motion.preview_caret_motion.is_some_and(|m| m.moving())
             || self.scroll.glide.is_some()
             || self.scroll.wheel.glide.is_some()
             || !self.scroll.pane_glides.is_empty()
@@ -769,6 +773,11 @@ pub(crate) struct Motions {
     pub(crate) diff_fold: Option<diff::DiffFoldMotion>,
     /// 主光标从上一位置滑到新位置的动画。
     pub(crate) caret_motion: Option<caret::CaretMotion>,
+    /// Markdown 预览的可编辑光标从上一位置滑到新位置的动画。
+    ///
+    /// 与 `caret_motion` 分开：预览使用原文字节偏移，编辑区使用字符偏移，分栏时两者可能同时
+    /// 绘制，不能共用一份状态。
+    pub(crate) preview_caret_motion: Option<caret::CaretMotion>,
 }
 
 #[cfg(test)]

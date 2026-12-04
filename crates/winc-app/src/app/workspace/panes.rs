@@ -453,8 +453,9 @@ impl App {
                 } else {
                     Hover::None
                 };
-                app.advance_previews();
+                // 后台窗格不碰前台窗格的 Markdown 预览光标动画；解析和排版仍照常推进。
                 app.panes.drawing_background = true;
+                app.advance_previews();
                 draw(app, false);
                 app.panes.drawing_background = false;
             });

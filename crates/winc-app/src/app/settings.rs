@@ -1441,6 +1441,7 @@ impl App {
     pub(in crate::app) fn set_smooth_caret(&mut self, style: winc_config::SmoothCaret) {
         self.config.smooth_caret_movement = Some(style);
         self.motion.caret_motion = None;
+        self.motion.preview_caret_motion = None;
         self.save_config();
         self.request_redraw();
     }
