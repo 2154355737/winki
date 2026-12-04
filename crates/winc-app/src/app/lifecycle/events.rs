@@ -551,6 +551,7 @@ impl App {
             UserEvent::RemoteStage => self.remote_stage_changed(),
             UserEvent::RemoteHealth => self.request_redraw(),
             UserEvent::RemoteClosed(target) => self.remote_closed(&target),
+            UserEvent::PortForwarded(done) => self.port_forwarded(*done),
             UserEvent::RemoteShells => {
                 self.relayout();
                 self.request_redraw();

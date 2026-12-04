@@ -20,7 +20,7 @@ use super::wire::{self, Frame, Reader, Writer, kind};
 use crate::host_path::{self, Wire};
 
 mod relay;
-mod tree;
+pub(super) mod tree;
 
 use relay::Relay;
 pub use relay::answer_from_server;

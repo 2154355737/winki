@@ -48,6 +48,9 @@ terminal-folded-lines-unit = { $count ->
     }
 terminal-selection-copied = Selection copied
 terminal-link-open-failed = Couldn’t open link: { $error }
+terminal-port-forwarded = Port { $remote } on { $host } is forwarded to local port { $local }
+terminal-port-forward-failed = Couldn’t forward port { $remote } on { $host }: { $error }
+terminal-port-not-listening = Nothing is listening on port { $remote } on { $host }
 terminal-notification = { $title }: { $body }
 
 ## Find

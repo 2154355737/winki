@@ -9,6 +9,7 @@
 
 mod deploy;
 mod files;
+mod forward;
 mod host;
 mod server;
 #[cfg(test)]
@@ -27,6 +28,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use deploy::{Abort, ConnectError, Deploy, Program, Stage};
+pub use forward::{forward_port, stop_port_forwards};
 pub use host::{Host, Shell, host};
 #[cfg(feature = "test-support")]
 pub use server::{Builtin, register_builtin};
@@ -1131,8 +1133,10 @@ pub(crate) fn unavailable(what: Unavailable) -> io::Error {
 /// 进程中已建立的连接，按连接目标登记。
 static CONNECTIONS: Mutex<Option<HashMap<Target, Arc<Connection>>>> = Mutex::new(None);
 
-/// 登记到 `target` 的连接，此后该目标的虚拟路径经它访问；已有的连接被替换并断开。
+/// 登记到 `target` 的连接，此后该目标的虚拟路径经它访问；已有的连接被替换并断开，经它的
+/// 端口转发随之停止。
 pub fn register(target: Target, connection: Connection) {
+    forward::stop_forwards(Some(&target));
     let mut connections = CONNECTIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let replaced = connections
         .get_or_insert_with(HashMap::new)
@@ -1143,11 +1147,12 @@ pub fn register(target: Target, connection: Connection) {
     }
 }
 
-/// 断开到 `target` 的连接；没有连接时没有效果。
+/// 断开到 `target` 的连接并停止它的端口转发；没有连接时没有效果。
 ///
 /// 不等待断开完成。正在进行的请求随后以 [`io::ErrorKind::BrokenPipe`] 结束，远端仍在运行的
 /// 命令被强制结束。
 pub fn disconnect(target: &Target) {
+    forward::stop_forwards(Some(target));
     let mut connections = CONNECTIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let removed = connections.as_mut().and_then(|all| all.remove(target));
     drop(connections);
@@ -1158,6 +1163,7 @@ pub fn disconnect(target: &Target) {
 
 /// 断开全部连接；其余同 [`disconnect`]。
 pub fn disconnect_all() {
+    forward::stop_forwards(None);
     let mut connections = CONNECTIONS.lock().unwrap_or_else(PoisonError::into_inner);
     let removed = connections.take();
     drop(connections);
@@ -1445,6 +1451,13 @@ pub fn ssh_command(target: &Target, server: &str, options: Ssh) -> Command {
 /// 返回连接 `target` 的 `ssh` 命令，其后追加的参数是在远端运行的命令；参数的含义见
 /// [`ssh_command`]。选项都写在主机之前：主机之后的参数属于远端的命令。
 fn ssh(target: &Target, options: Ssh) -> Command {
+    let mut command = ssh_options(target, options);
+    command.arg(&*target.host()).arg("--");
+    command
+}
+
+/// 返回连接 `target` 的 `ssh` 命令中主机之前的部分，见 [`ssh`]。
+fn ssh_options(target: &Target, options: Ssh) -> Command {
     let mut command = Command::new("ssh");
     hide_console(&mut command);
     command.args(["-T", "-o", "RemoteCommand=none"]);
@@ -1473,7 +1486,6 @@ fn ssh(target: &Target, options: Ssh) -> Command {
     if let Some(port) = target.port() {
         command.arg("-p").arg(port.to_string());
     }
-    command.arg(&*target.host()).arg("--");
     command
 }
 
