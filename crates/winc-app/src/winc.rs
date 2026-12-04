@@ -210,6 +210,8 @@ pub struct Shared {
     pub(crate) lsp: Rc<RefCell<crate::app::lsp::Hub>>,
     /// 各窗口打开的目录；每处理完一个事件刷新一次。
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
+    /// 各窗口加入工作区的附加目录；与 `roots` 一同刷新。
+    extra: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 各窗口打开的项目文件；每处理完一个事件刷新一次。
     projects: RefCell<Vec<PathBuf>>,
     /// 各窗口已打开文档的路径（各窗口文档记录的写法，见 `Editor::document_path`）；每处理完
@@ -257,7 +259,7 @@ pub struct Shared {
 
 /// 返回 `path` 解开符号链接后的路径。路径不存在时（例如 `winc 新目录/新文件.txt`）解开最近
 /// 一个存在的上级目录，再拼上其余部分；都无法解开时原样返回。
-fn real_path(path: &Path) -> PathBuf {
+pub(crate) fn real_path(path: &Path) -> PathBuf {
     let real = |path: &Path| winc_config::files::canonicalize(path).ok();
     let found = path
         .ancestors()
@@ -307,12 +309,13 @@ impl Shared {
         roots.flatten().chain(projects).collect()
     }
 
-    /// 开着包含 `path` 的目录的窗口；有几个时（嵌套的目录）取最里面的一个。
+    /// 开着包含 `path` 的目录（打开的目录或加入工作区的附加目录）的窗口；有几个时（嵌套的
+    /// 目录）取最里面的一个。
     pub fn window_containing(&self, path: &Path) -> Option<WindowKey> {
-        let roots = self.roots.borrow();
+        let (roots, extra) = (self.roots.borrow(), self.extra.borrow());
         // 写法不同时按真实路径比较。
         let real = real_path(path);
-        let inside = roots.iter().filter(|(_, root)| {
+        let inside = roots.iter().chain(extra.iter()).filter(|(_, root)| {
             path.starts_with(root)
                 || winc_config::files::canonicalize(root).is_ok_and(|r| real.starts_with(r))
         });
@@ -850,6 +853,23 @@ impl Winc {
         if !same {
             let fresh = roots().map(|(key, root)| (key, root.to_path_buf()));
             *self.shared.roots.borrow_mut() = fresh.collect();
+        }
+        let extra = || {
+            self.windows.iter().flat_map(|slot| {
+                let workspace = slot.app.editor.workspace.as_ref();
+                let folders = workspace.map_or(&[][..], |w| w.extra_folders());
+                folders.iter().map(move |folder| (slot.key, folder))
+            })
+        };
+        let same = {
+            let known = self.shared.extra.borrow();
+            known.len() == extra().count()
+                && (known.iter().zip(extra()))
+                    .all(|((k, f), (key, folder))| *k == key && f == folder)
+        };
+        if !same {
+            let fresh = extra().map(|(key, folder)| (key, folder.clone()));
+            *self.shared.extra.borrow_mut() = fresh.collect();
         }
         let projects = || {
             (self.windows.iter()).filter_map(|slot| slot.app.editor.workspace.as_ref()?.project())

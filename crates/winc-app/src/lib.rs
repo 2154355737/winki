@@ -200,15 +200,29 @@ pub fn run() {
         std::process::exit(1);
     }
     // 没有命令行目标时恢复上次的现场；没有现场则显示开始页。上次打开的是项目时，窗口建好后按
-    // 项目文件打开（见 `App::open_folder_now`）。
-    let standalone = standalone_at_launch(&state, &config, &args, &editor, &opened);
-    let restore = args.targets.is_empty() && !args.one_off() && standalone.is_none();
-    let last_project =
-        (state.last.clone()).filter(|last| restore && app::workspace::project::is_project(last));
+    // 项目文件打开（见 `App::open_folder_now`）。只给出文件、文件在上次退出时开着的某个目录里
+    // 时同样恢复，恢复的是那个目录（见 `launch_home`），文件开在其中；不在其中时恢复上次没有
+    // 打开目录的窗口中的标签（见 `standalone_at_launch`）。
+    let home = launch_home(&state, &args);
+    let standalone = (home.is_none())
+        .then(|| standalone_at_launch(&state, &config, &args, &editor, &opened))
+        .flatten();
+    let restore =
+        (args.targets.is_empty() || home.is_some()) && !args.one_off() && standalone.is_none();
+    let last = home.as_deref().or(state.last.as_deref());
+    let last_project = last
+        .filter(|last| restore && app::workspace::project::is_project(last))
+        .map(Path::to_path_buf);
     let session = (restore && last_project.is_none())
-        .then(|| state.last_session())
+        .then(|| state.session_for(last?))
         .flatten()
         .filter(|session| open_session_folder(&mut editor, session));
+    if session.is_none()
+        && last_project.is_none()
+        && let Some(home) = &home
+    {
+        let _ = editor.open_folder(home);
+    }
     let restored_folder = session.is_some();
     let restored_standalone = standalone.is_some();
     // 从命令行打开的目录没有现场，只恢复其未保存的内容；临时打开时不恢复任何内容。
@@ -594,6 +608,46 @@ pub(crate) fn standalone_at_launch<'a>(
         return None;
     }
     Some(standalone)
+}
+
+/// 只给出本机的文件时，上次退出时开着、包含第一个文件的目录或项目文件（`State::last` 和
+/// `State::others` 中的一项，连同加入其中的附加目录）；有几个时取最里面的。没有时返回 `None`。
+///
+/// 启动时打开它而不是单独打开文件，与已在运行时把文件交给开着所在目录的窗口一致。
+pub(crate) fn launch_home(state: &State, args: &cli::Args) -> Option<PathBuf> {
+    use app::workspace::project::{is_project, project_folders};
+    let file = |path: &Path| {
+        !winc_backend::is_remote(path) && !winc_backend::fs::is_dir(path) && !is_project(path)
+    };
+    let first = args.targets.first()?;
+    if args.one_off() || args.add || !args.targets.iter().all(|t| file(&t.path)) {
+        return None;
+    }
+    let real = winc::real_path(&first.path);
+    let folders = |home: &Path| -> Vec<PathBuf> {
+        if is_project(home) {
+            let project = project_folders(home).ok();
+            project.map_or_else(Vec::new, |p| [p.root].into_iter().chain(p.extra).collect())
+        } else {
+            let extra = state.session_for(home).map(|s| s.folders.clone());
+            [home.to_path_buf()]
+                .into_iter()
+                .chain(extra.into_iter().flatten())
+                .collect()
+        }
+    };
+    let depth = |home: &Path| {
+        let inside = folders(home).into_iter().filter(|folder| {
+            first.path.starts_with(folder)
+                || winc_config::files::canonicalize(folder).is_ok_and(|f| real.starts_with(f))
+        });
+        inside.map(|folder| folder.components().count()).max()
+    };
+    let homes = state.last.iter().chain(&state.others);
+    let deepest = homes
+        .filter_map(|home| Some((depth(home)?, home)))
+        .max_by_key(|(d, _)| *d);
+    deepest.map(|(_, home)| home.clone())
 }
 
 /// 打开上次退出时的项目目录，返回是否打开成功。

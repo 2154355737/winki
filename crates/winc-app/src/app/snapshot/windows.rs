@@ -378,6 +378,9 @@ fn a_window_opened_through_a_link_is_found_by_the_real_path() {
 fn files_go_to_the_innermost_window_that_contains_them() {
     let (mut winc, a, b, dir) = two_windows("windows-containing");
     winc.app(b).open_path(&dir);
+    // 加入工作区的附加目录同样算作该窗口的目录（#863）。
+    let extra = search_folder("windows-containing-extra");
+    winc.app(b).add_folder(&extra);
     winc.settle_for_test();
     let shared = std::rc::Rc::clone(&winc.app(a).link.shared);
     let src = winc_config::files::canonicalize(dir.join("src")).unwrap();
@@ -390,8 +393,45 @@ fn files_go_to_the_innermost_window_that_contains_them() {
         shared.window_containing(&src.with_file_name("a.txt")),
         Some(b)
     );
+    assert_eq!(shared.window_containing(&extra.join("a.txt")), Some(b));
     assert_eq!(shared.window_containing(Path::new("/elsewhere/x")), None);
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&extra);
+}
+
+/// 回归 #863：只给出文件启动时，文件在上次退出时开着的目录（连同其附加目录）里就打开那个目录，
+/// 有几个时取最里面的；给出目录或文件不在其中时照常打开。
+#[test]
+fn a_file_at_launch_opens_the_project_that_was_open_around_it() {
+    let (outer, extra) = (
+        search_folder("launch-home"),
+        search_folder("launch-home-extra"),
+    );
+    let inner = outer.join("src");
+    let mut state = State::default();
+    state.last = Some(outer.clone());
+    state.others = vec![inner.clone()];
+    state.set_session(Session {
+        folder: outer.clone(),
+        folders: vec![extra.clone()],
+        ..Session::default()
+    });
+    let home = |path: PathBuf| {
+        let targets = vec![crate::cli::Target::path(path)];
+        crate::launch_home(
+            &state,
+            &crate::cli::Args {
+                targets,
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(home(inner.join("main.rs")), Some(inner.clone()));
+    assert_eq!(home(extra.join("a.txt")), Some(outer.clone()));
+    assert_eq!(home(PathBuf::from("/elsewhere/x.txt")), None);
+    assert_eq!(home(inner), None);
+    let _ = std::fs::remove_dir_all(&outer);
+    let _ = std::fs::remove_dir_all(&extra);
 }
 
 #[test]
