@@ -4,16 +4,11 @@
 
 use super::popover::{edge_above, edge_below, rule_y, text_box};
 use super::*;
-use crate::app::{
-    CHECK_COLUMN, Focus, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupLevel, PopupMenu, PopupRow,
-};
+use crate::app::{CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupLevel, PopupMenu, PopupRow};
 use crate::icons::Direction;
-use winc_i18n::t;
 
 /// 一行的高度（逻辑像素）。
 pub(super) const ROW: f32 = 24.0;
-/// 项目名菜单顶部搜索框所在行的高度（逻辑像素）：比普通行略高，以便输入框四周留白。
-const SEARCH_ROW: f32 = 30.0;
 /// 标题下面还有一行小字时，一行的高度（逻辑像素）。
 const ROW_TALL: f32 = 40.0;
 /// 分隔线那一行的高度（逻辑像素）。
@@ -152,7 +147,7 @@ fn can_check(row: &PopupRow) -> bool {
         } => *checked || *checkable,
         PopupRow::Submenu { checked, rows, .. } => *checked || rows.iter().any(can_check),
         PopupRow::Entry { .. } => true,
-        PopupRow::Separator | PopupRow::Query(_) | PopupRow::Search => false,
+        PopupRow::Separator | PopupRow::Query(_) => false,
     }
 }
 
@@ -187,9 +182,6 @@ fn measure(app: &App, frame: &mut Frame<'_>, rows: &[PopupRow], lead: f32) -> (f
                 frame.measure(Font::ui(size), name) + arrow
             }
             PopupRow::Query(query) => frame.measure(Font::ui(size), query),
-            PopupRow::Search => {
-                frame.measure(Font::ui(size), t!("workspace-recent-search-placeholder"))
-            }
         };
         w = w.max(lead + text + RIGHT_PAD);
     }
@@ -213,7 +205,6 @@ fn icon_column(rows: &[PopupRow]) -> f32 {
 fn row_height(row: &PopupRow) -> f32 {
     match row {
         PopupRow::Separator => SEPARATOR,
-        PopupRow::Search => SEARCH_ROW,
         PopupRow::Item { label, .. } if label.subtitle.is_some() => ROW_TALL,
         _ => ROW,
     }
@@ -266,27 +257,16 @@ fn separator_y(app: &App, frame: &Frame<'_>, level: &PopupLevel, i: usize, rect:
 
 /// 绘制一级菜单：卡片、各行的悬停底色、勾、文字、快捷键和子菜单箭头；`(check, icons)` 为文字
 /// 左侧打勾一列和图标一列的宽度。
-fn draw_level(
-    app: &mut App,
-    frame: &mut Frame<'_>,
-    level: &PopupLevel,
-    (check, icons): (f32, f32),
-) {
+fn draw_level(app: &App, frame: &mut Frame<'_>, level: &PopupLevel, (check, icons): (f32, f32)) {
+    let p = &*app.palette;
     let card = level.rect;
-    let popup_bg = app.palette.popup_bg;
-    draw_card(frame, &app.palette, card, RADIUS_POPUP, popup_bg);
+    draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
     let clip = card.inset(0.0, POPUP_PAD);
     for (i, (row, rect)) in level.rows.iter().zip(&level.row_rects).enumerate() {
         if rect.bottom() < clip.y || rect.y > clip.bottom() {
             continue;
         }
-        if matches!(row, PopupRow::Search) {
-            draw_recent_search(app, frame, *rect, clip);
-            continue;
-        }
-        let p = &*app.palette;
         let (title, subtitle, icon, checked, enabled, key, submenu) = match row {
-            PopupRow::Search => unreachable!("搜索行已在循环开头绘制"),
             PopupRow::Separator => {
                 let y = separator_y(app, frame, level, i, *rect);
                 let width = rect.w - 2.0 * SEPARATOR_INSET;
@@ -388,28 +368,5 @@ fn draw_level(
             let subtitle = ellipsize(frame, subtitle, app.fonts.ui_small, room.max(0.0));
             ui_text_small(frame, app, text_x, line, &subtitle, dim, clip);
         }
-    }
-}
-
-/// 绘制项目名菜单顶部的最近列表搜索框：样式与侧栏、日志标题栏的搜索框相同。
-fn draw_recent_search(app: &mut App, frame: &mut Frame<'_>, rect: Rect, clip: Rect) {
-    let p = &*app.palette;
-    let box_rect = rect.inset(ROW_INSET, 3.0);
-    let focused = app.focus == Focus::ProjectRecent;
-    field_box(app, frame, box_rect, p.popup_bg, focused, false);
-    let cy = box_rect.y + box_rect.h / 2.0;
-    icons::magnifier(frame, (box_rect.x + 12.0, cy), p.text_dim, clip);
-    let area = Rect::new(
-        box_rect.x + 24.0,
-        box_rect.y,
-        (box_rect.w - 32.0).max(0.0),
-        box_rect.h,
-    );
-    let placeholder = t!("workspace-recent-search-placeholder");
-    let mut field = std::mem::take(&mut app.project_recent);
-    let caret = draw_bar_field(app, frame, area, &mut field, placeholder, focused);
-    app.project_recent = field;
-    if focused {
-        app.ime.cursor = caret;
     }
 }

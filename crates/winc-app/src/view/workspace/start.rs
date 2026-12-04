@@ -8,7 +8,7 @@ use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
 use super::*;
-use crate::app::{Focus, Recent, StartAction};
+use crate::app::{Recent, StartAction};
 
 /// 内容列的宽度（逻辑像素）。
 const WIDTH: f32 = 420.0;
@@ -127,23 +127,21 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     let title_h = 56.0;
     let actions = actions(app);
     let actions_h = SECTION_TITLE + actions.len() as f32 * ROW;
-    // 最近一段的高度按未筛选时能显示的行数预留（至多 [`MAX_SHOWN`] 条，且不超过编辑区
-    // 剩余高度），不随查询命中条数增减，以免整页重新垂直居中时标题、「开始」、搜索框和清空
-    // 按钮跳动。有查询时仍在完整列表（目录和文件）中筛选，至多画出预留的行数。
     let available = (editor.h - 16.0 - title_h - GAP - actions_h - GAP - SECTION_TITLE) / ROW;
-    let limit = (available as usize).min(MAX_SHOWN);
-    let query = app.start_recent.text().to_owned();
-    let reserved = app.start_recent_rows("", limit).len();
-    // 只保留种类和下标，避免 `Recent` 对 `app.state` 的借用跨过后面的可变绘制。
-    let rows: Vec<(bool, usize)> = app
-        .start_recent_rows(&query, reserved)
-        .into_iter()
-        .map(|(entry, index)| (matches!(entry, Recent::File(_)), index))
-        .collect();
-    let recent_h = if reserved == 0 {
-        0.0
+    let fits = available as usize;
+    let mut limit = fits.min(MAX_SHOWN);
+    // 列不全时末尾加一行「更多…」，打开「打开最近的项目」面板查找其余各项；它占用一行时少列
+    // 一项最近记录。
+    let more = limit > 0 && app.state.recent.len() + app.state.recent_files.len() > limit;
+    if more && limit == fits {
+        limit -= 1;
+    }
+    let rows = recent_rows(&app.state, limit);
+    let recent = rows.len() + usize::from(more);
+    let recent_h = if recent > 0 {
+        GAP + SECTION_TITLE + recent as f32 * ROW
     } else {
-        GAP + SECTION_TITLE + reserved as f32 * ROW
+        0.0
     };
     let total = title_h + GAP + actions_h + recent_h;
     let w = WIDTH.min(editor.w - 48.0).max(0.0);
@@ -179,7 +177,7 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         y += ROW;
     }
 
-    if reserved == 0 {
+    if recent == 0 {
         return;
     }
 
@@ -188,9 +186,6 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     let clear_w = frame.measure(Font::ui(app.fonts.ui_small), clear) + 16.0;
     let control = Rect::new(x + w - clear_w - 4.0, y, clear_w, SECTION_TITLE);
     let action = StartAction::ClearRecent;
-    // 搜索框画在「最近」和「清空」之间，互不重叠，以免挡住清空按钮。
-    y = recent_section_header(app, frame, x, y, w, control.x);
-    let p = &*app.palette;
     let hovered = app.pointer.hover == Hover::Start(action);
     draw_button(frame, p, control, editor, hovered, false);
     ui_text_small(
@@ -203,29 +198,11 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         editor,
     );
     app.hits.start.push((control, action));
-
-    if rows.is_empty() {
-        let row = Rect::new(x + 10.0, y, (w - 10.0).max(0.0), ROW);
-        ui_text(
-            frame,
-            app,
-            row.x,
-            row,
-            t!("workspace-recent-search-no-match"),
-            p.text_dim,
-            editor,
-        );
-        return;
-    }
+    y = section_title(app, frame, t!("workspace-start-section-recent"), x, y, w);
 
     let parents = app.recent_folder_parents();
     let file_parents = crate::app::parents(&app.state.recent_files);
-    for (is_file, index) in rows {
-        let entry = if is_file {
-            Recent::File(&app.state.recent_files[index])
-        } else {
-            Recent::Folder(&app.state.recent[index])
-        };
+    for (entry, index) in rows {
         let row = Rect::new(x, y, w, ROW);
         let (open, forget, parent) = match entry {
             Recent::Folder(_) => (
@@ -304,6 +281,55 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         app.hits.start.push((row, open));
         y += ROW;
     }
+
+    if more {
+        let row = Rect::new(x, y, w, ROW);
+        let action = StartAction::MoreRecent;
+        draw_row_bg(app, frame, row, action);
+        // 放大镜同其他查找入口：面板中可按名称查找全部最近记录。
+        let cy = icon_center_y(app, row, app.fonts.ui);
+        icons::search(frame, (row.x + 18.0, cy), 1.0, p.text_muted, editor);
+        let label = t!("workspace-recent-more");
+        ui_text(frame, app, row.x + 36.0, row, label, p.text_muted, editor);
+        if let Some(key) = keymap::shortcut(Action::OpenRecent) {
+            draw_keycap(app, frame, row.inset(6.0, 0.0), &key, editor);
+        }
+        app.hits.start.push((row, action));
+    }
+}
+
+/// 按打开时间选择最近的行。两类均有记录且能显示两行时，各保留至少一行。
+/// 未记录时间的条目排在末尾，目录在文件之前。
+fn recent_rows(state: &winc_config::State, limit: usize) -> Vec<(Recent<'_>, usize)> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let folders = state.recent.iter().map(|p| Recent::Folder(p)).enumerate();
+    let files = state
+        .recent_files
+        .iter()
+        .map(|p| Recent::File(p))
+        .enumerate();
+    let mut rows: Vec<_> = folders.chain(files).map(|(i, entry)| (entry, i)).collect();
+    rows.sort_by_key(|(entry, _)| {
+        let time = match entry {
+            Recent::Folder(path) => state.recent_opened(path, true),
+            Recent::File(path) => state.recent_opened(path, false),
+        };
+        std::cmp::Reverse(time)
+    });
+    if limit >= 2 && rows.len() > limit {
+        let folder = matches!(rows[0].0, Recent::Folder(_));
+        let same_kind =
+            |(entry, _): &(Recent<'_>, usize)| matches!(entry, Recent::Folder(_)) == folder;
+        if rows[..limit].iter().all(same_kind)
+            && let Some(other) = rows[limit..].iter().find(|row| !same_kind(row)).copied()
+        {
+            rows[limit - 1] = other;
+        }
+    }
+    rows.truncate(limit);
+    rows
 }
 
 /// 返回最近列表悬停行的位置和完整路径。
@@ -723,66 +749,6 @@ fn draw_switch(
         .push((track.inset(-6.0, -6.0), StartAction::Module(module)));
 }
 
-/// 开始页「最近」一段的标题行高度中，搜索框的高度（逻辑像素）。
-const RECENT_SEARCH_H: f32 = 24.0;
-
-/// 绘制「最近」一段的标题和右侧搜索框，返回列表起始位置的 y 坐标。
-fn recent_section_header(
-    app: &mut App,
-    frame: &mut Frame<'_>,
-    x: f32,
-    y: f32,
-    w: f32,
-    right: f32,
-) -> f32 {
-    let p = &*app.palette;
-    let editor = app.layout.editor;
-    let title = t!("workspace-start-section-recent");
-    let title_rect = Rect::new(x + 10.0, y, w, SECTION_TITLE);
-    let title_w = frame.measure(Font::ui(app.fonts.ui_small), title);
-    ui_text_small(
-        frame,
-        app,
-        title_rect.x,
-        title_rect,
-        title,
-        p.text_dim,
-        editor,
-    );
-
-    let search_x = title_rect.x + title_w + 12.0;
-    let search_w = (right - 8.0 - search_x).max(0.0);
-    let search = Rect::new(
-        search_x,
-        y + (SECTION_TITLE - RECENT_SEARCH_H) / 2.0,
-        search_w,
-        RECENT_SEARCH_H,
-    );
-    let focused = app.focus == Focus::StartRecent;
-    field_box(app, frame, search, p.editor_bg, focused, false);
-    icons::magnifier(
-        frame,
-        (search.x + 12.0, search.y + search.h / 2.0),
-        p.text_dim,
-        search,
-    );
-    let area = Rect::new(
-        search.x + 24.0,
-        search.y,
-        (search.w - 32.0).max(0.0),
-        search.h,
-    );
-    let placeholder = t!("workspace-recent-search-placeholder");
-    let mut field = std::mem::take(&mut app.start_recent);
-    let caret = draw_bar_field(app, frame, area, &mut field, placeholder, focused);
-    app.start_recent = field;
-    if focused {
-        app.ime.cursor = caret;
-    }
-    app.hits.start.push((search, StartAction::RecentSearch));
-    y + SECTION_TITLE
-}
-
 /// 绘制一段的小标题，返回其下方内容起始位置的 y 坐标。
 fn section_title(app: &App, frame: &mut Frame<'_>, text: &str, x: f32, y: f32, w: f32) -> f32 {
     let rect = Rect::new(x + 10.0, y, w, SECTION_TITLE);
@@ -836,6 +802,7 @@ fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect)
         | StartAction::RecentFile(_)
         | StartAction::ForgetFile(_)
         | StartAction::ClearRecent
+        | StartAction::MoreRecent
         | StartAction::Language
         | StartAction::Appearance(_)
         | StartAction::Theme
@@ -844,7 +811,6 @@ fn action_icon(app: &App, frame: &mut Frame<'_>, action: StartAction, row: Rect)
         | StartAction::SetupBack
         | StartAction::SetupKeymap(_)
         | StartAction::FinishSetup
-        | StartAction::Command(_)
-        | StartAction::RecentSearch => {}
+        | StartAction::Command(_) => {}
     }
 }

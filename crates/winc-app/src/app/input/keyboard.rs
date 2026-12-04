@@ -225,8 +225,6 @@ impl App {
             Focus::TerminalFind | Focus::TerminalRename if cmd && base == "v" => self.paste(),
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
-            Focus::StartRecent => self.on_key_start_recent(event, &base, cmd),
-            Focus::ProjectRecent => {}
         }
     }
 

@@ -11,7 +11,6 @@ use std::sync::{Arc, PoisonError};
 
 use winit::event::{KeyEvent, MouseButton};
 use winit::keyboard::{Key, NamedKey};
-use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use winc_i18n::t;
 
@@ -52,15 +51,13 @@ pub(crate) enum PopupRow {
     },
     /// 筛选时第一行写出键入的文字，前面是搜索图标；不能选中。
     Query(String),
-    /// 项目名菜单顶部的最近列表搜索框；不能选中。
-    Search,
 }
 
 impl PopupRow {
     /// 是否可以悬停和选中；分隔线和不可用的命令返回 `false`。
     pub(crate) fn selectable(&self) -> bool {
         match self {
-            PopupRow::Separator | PopupRow::Query(_) | PopupRow::Search => false,
+            PopupRow::Separator | PopupRow::Query(_) => false,
             PopupRow::Item { enabled, .. } => *enabled,
             PopupRow::Submenu { .. } | PopupRow::Entry { .. } => true,
         }
@@ -124,9 +121,6 @@ pub(crate) struct PopupMenu {
     pub query: String,
     /// 开始筛选前第一级的全部行；没有筛选时为 `None`。
     all: Option<Vec<PopupRow>>,
-    /// 项目名菜单中最近项在 `all`（或未筛选时的第一级各行）里的结束位置：此下标起是动作项
-    /// （含它们前面的分隔线）。有此值时顶部显示搜索框，筛选只作用于这之前的最近项。
-    pub recent_until: Option<usize>,
 }
 
 impl PopupMenu {
@@ -148,7 +142,6 @@ impl PopupMenu {
             current: None,
             query: String::new(),
             all: None,
-            recent_until: None,
         }
     }
 
@@ -193,72 +186,6 @@ impl PopupMenu {
             filtered(all, &query)
         };
         self.query = query;
-        let level = &mut self.levels[0];
-        level.rows = rows;
-        level.scroll = 0.0;
-        level.hover = level.rows.iter().position(PopupRow::selectable);
-    }
-
-    /// 是否为带最近列表搜索框的项目名菜单。
-    pub(crate) fn recent_searchable(&self) -> bool {
-        self.recent_until.is_some()
-    }
-
-    /// 为项目名菜单加上顶部搜索框：`until` 是第一级中动作项（或其前分隔线）的下标。
-    /// 没有最近项时不添加。加上之后按空查询列出，至多 [`winc_config::RECENT_IN_MENU`] 条。
-    pub(crate) fn enable_recent_search(&mut self, until: usize) {
-        if until == 0 {
-            return;
-        }
-        let mut all = vec![PopupRow::Search];
-        all.extend(self.levels[0].rows.iter().cloned());
-        self.recent_until = Some(until + 1);
-        self.all = Some(all);
-        self.apply_recent_filter("", &[]);
-    }
-
-    /// 按 `query` 筛选最近项：`hits` 与未筛选的各行（含顶部搜索行）对齐，为真的最近项保留；
-    /// 动作项始终保留。查询为空时最多列出 [`winc_config::RECENT_IN_MENU`] 条；没有命中时在
-    /// 搜索框下显示一行不可选的说明。
-    pub(crate) fn apply_recent_filter(&mut self, query: &str, hits: &[bool]) {
-        let Some(until) = self.recent_until else {
-            return;
-        };
-        if self.all.is_none() {
-            self.all = Some(self.levels[0].rows.clone());
-        }
-        let all = self.all.as_deref().unwrap_or(&self.levels[0].rows);
-        let until = until.min(all.len());
-        let mut rows = Vec::new();
-        let start = usize::from(matches!(all.first(), Some(PopupRow::Search)));
-        if start == 1 {
-            rows.push(PopupRow::Search);
-        }
-        let recents: Vec<PopupRow> = all[start..until]
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| {
-                query.trim().is_empty() || hits.get(start + *i).copied().unwrap_or(false)
-            })
-            .map(|(_, row)| row.clone())
-            .collect();
-        if query.trim().is_empty() {
-            rows.extend(recents.into_iter().take(winc_config::RECENT_IN_MENU));
-        } else if recents.is_empty() {
-            rows.push(PopupRow::Item {
-                label: MenuLabel::plain(t!("workspace-recent-search-no-match")),
-                icon: None,
-                key: String::new(),
-                enabled: false,
-                checked: false,
-                checkable: false,
-                tag: 0,
-            });
-        } else {
-            rows.extend(recents);
-        }
-        rows.extend(all[until..].iter().cloned());
-        self.query = query.to_owned();
         let level = &mut self.levels[0];
         level.rows = rows;
         level.scroll = 0.0;
@@ -535,7 +462,7 @@ impl App {
         self.overlays.context_menu.as_ref()?.popup.as_ref()
     }
 
-    pub(in crate::app) fn popup_mut(&mut self) -> Option<&mut PopupMenu> {
+    fn popup_mut(&mut self) -> Option<&mut PopupMenu> {
         self.overlays.context_menu.as_mut()?.popup.as_mut()
     }
 
@@ -557,10 +484,6 @@ impl App {
         if self.popup().is_some() {
             self.overlays.context_menu = None;
             self.overlays.menu_button = None;
-            if self.focus == Focus::ProjectRecent {
-                self.focus = Focus::Editor;
-            }
-            self.project_recent = crate::field::TextField::default();
             self.refresh_pointer_hover();
             self.update_cursor_icon();
             self.request_redraw();
@@ -584,10 +507,6 @@ impl App {
             }
         }
         // 同 `dismiss_popup`：按鼠标下方的部件恢复悬停和指针。
-        if self.focus == Focus::ProjectRecent {
-            self.focus = Focus::Editor;
-        }
-        self.project_recent = crate::field::TextField::default();
         self.refresh_pointer_hover();
         self.update_cursor_icon();
         self.request_redraw();
@@ -621,22 +540,6 @@ impl App {
     /// 交给下面；右键点在菜单外面时先关掉菜单，再把事件交给下面，在新的位置弹出那里的菜单。
     pub(in crate::app) fn popup_mouse_down(&mut self, button: MouseButton) -> bool {
         let (x, y) = self.pointer.mouse;
-        if self.popup().is_none() {
-            return false;
-        }
-        let on_search = self.popup().is_some_and(|popup| {
-            popup.hit(x, y).is_some_and(|(level, row)| {
-                row.is_some_and(|row| {
-                    matches!(popup.levels[level].rows.get(row), Some(PopupRow::Search))
-                })
-            })
-        });
-        if on_search {
-            self.focus = Focus::ProjectRecent;
-            self.click_field(x, y);
-            self.request_redraw();
-            return true;
-        }
         let Some(popup) = self.popup_mut() else {
             return false;
         };
@@ -646,7 +549,6 @@ impl App {
         }
         let outcome = match popup.hit(x, y) {
             Some((level, Some(row))) => match &popup.levels[level].rows[row] {
-                PopupRow::Search => Outcome::Redraw,
                 PopupRow::Item {
                     enabled: true, tag, ..
                 } => Outcome::Choose(*tag),
@@ -701,49 +603,7 @@ impl App {
     /// 再关掉菜单。只有命令的菜单中键入文字筛选（见 [`PopupMenu::query`]）：筛选时空格是文字，
     /// `⌫` 删去最后一个字，`Esc` 先清空筛选。
     pub(in crate::app) fn popup_key(&mut self, event: &KeyEvent) -> bool {
-        if self.popup().is_some_and(PopupMenu::recent_searchable)
-            && self.on_key_project_recent(event)
-        {
-            return true;
-        }
         self.popup_logical_key(&event.logical_key)
-    }
-
-    /// 处理项目名菜单搜索框的按键：方向键和回车仍用于选择最近项，文字输入交给搜索框。
-    /// 已处理时返回 `true`；方向键、回车、清空后的 `Esc` 返回 `false`，继续按菜单处理。
-    fn on_key_project_recent(&mut self, event: &KeyEvent) -> bool {
-        let mods = self.pointer.modifiers;
-        let cmd = mods.control_key() || mods.super_key();
-        let base = match event.key_without_modifiers() {
-            Key::Character(s) => s.to_lowercase(),
-            _ => String::new(),
-        };
-        match &event.logical_key {
-            Key::Named(
-                NamedKey::ArrowUp
-                | NamedKey::ArrowDown
-                | NamedKey::ArrowLeft
-                | NamedKey::ArrowRight
-                | NamedKey::Enter,
-            ) => false,
-            Key::Named(NamedKey::Escape) if self.project_recent.text().is_empty() => false,
-            Key::Named(NamedKey::Escape) => {
-                self.edit_field(|field| {
-                    field.set_text("");
-                    true
-                });
-                true
-            }
-            Key::Named(NamedKey::Space) if self.project_recent.text().is_empty() && !cmd => {
-                // 搜索框为空时，空格仍用于选中当前行。
-                false
-            }
-            _ => {
-                self.focus = Focus::ProjectRecent;
-                self.on_key_field(event, &base, cmd);
-                true
-            }
-        }
     }
 
     /// 同 [`App::popup_key`]，给的是按键的逻辑键。

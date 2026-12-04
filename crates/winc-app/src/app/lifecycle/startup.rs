@@ -221,8 +221,6 @@ impl App {
             pending_chord: None,
             taps: Default::default(),
             setup: Default::default(),
-            start_recent: crate::field::TextField::default(),
-            project_recent: crate::field::TextField::default(),
             settings: SettingsState::default(),
             format: FormatState::new(formatter()),
             http: Default::default(),

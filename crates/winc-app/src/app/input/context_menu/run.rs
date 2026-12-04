@@ -241,6 +241,7 @@ impl App {
                     }
                 }
                 MenuCommand::NewWindow => self.new_window(None),
+                MenuCommand::MoreRecent => self.open_recent_folders(),
                 MenuCommand::OpenFolder => self.choose_folder_to_open(),
                 MenuCommand::AddFolder => self.ask_add_folder(),
                 MenuCommand::RenameGroup => self.ask_rename_group(),

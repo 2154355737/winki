@@ -1234,10 +1234,13 @@ impl App {
             }
             _ => Default::default(),
         };
-        let project_menu = matches!(target, MenuTarget::Project);
-        // 项目名菜单在有查询时要筛选完整最近列表（至多 50 条），快照与菜单项下标对齐。
-        let recent = if project_menu {
-            self.state.recent.clone()
+        let recent = if target == MenuTarget::Project {
+            self.state
+                .recent
+                .iter()
+                .take(winc_config::RECENT_IN_MENU)
+                .cloned()
+                .collect()
         } else {
             Vec::new()
         };
@@ -1253,16 +1256,12 @@ impl App {
 
         // 没有系统菜单（macOS 以外的平台，以及没有窗口的测试中）：在窗口里画出来，由应用自己
         // 处理悬停、点击和按键，打开期间菜单按钮保持按下的样子。
-        // 项目名菜单需要搜索框，系统菜单无法容纳输入，因此各平台都在窗口里绘制。
-        if !cfg!(target_os = "macos") || self.window.handle.is_none() || project_menu {
+        if !cfg!(target_os = "macos") || self.window.handle.is_none() {
             let rows = self.popup_rows(&entries, context, &mut 0);
             if let Some(menu) = &mut self.overlays.context_menu {
                 let mut popup = PopupMenu::new(rows, at, (at_checked, right_aligned));
                 popup.min_width = min_width;
                 menu.popup = Some(popup);
-            }
-            if project_menu {
-                self.prepare_project_recent_search();
             }
             self.update_cursor_icon();
             self.request_redraw();

@@ -465,10 +465,6 @@ impl App {
             {
                 self.open_recent_in_new_window(i);
             }
-            Target::Start(crate::app::StartAction::RecentSearch) => {
-                self.focus = Focus::StartRecent;
-                self.click_field(x, y);
-            }
             Target::Start(action) => self.run_start_action(action),
             Target::Sticky(row) => self.click_sticky(row, x),
             Target::Folded(line) => self.click_folded(line),

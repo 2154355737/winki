@@ -428,18 +428,7 @@ fn switching_folders_keeps_each_folders_tabs() {
         icons,
         [Some(folder_icon), None, None, None, None, None, None, None]
     );
-    // 顶部是最近列表的搜索框，目录项是其后第一个带图标的命令。
-    let row = popup
-        .rows
-        .iter()
-        .zip(&popup.row_rects)
-        .find_map(|(row, rect)| match row {
-            crate::app::PopupRow::Item {
-                icon: Some(icon), ..
-            } if *icon == folder_icon => Some(*rect),
-            _ => None,
-        })
-        .expect("最近目录那一行");
+    let row = popup.row_rects[0];
     let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
     let scale = image.width as f32 / app.layout.window.w;
     let (x0, x1) = ((row.x + 24.0) * scale, (row.x + 46.0) * scale);

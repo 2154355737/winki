@@ -447,17 +447,6 @@ impl App {
         });
         let terminal_find =
             (self.terminal.find.as_ref()).map(|f| (Focus::TerminalFind, true, &f.field));
-        let start_recent = [(
-            Focus::StartRecent,
-            self.editor.root().is_none()
-                && (!self.state.recent.is_empty() || !self.state.recent_files.is_empty()),
-            &self.start_recent,
-        )];
-        let project_recent = [(
-            Focus::ProjectRecent,
-            self.popup().is_some_and(|popup| popup.recent_searchable()),
-            &self.project_recent,
-        )];
         let shown = self.panel_shown();
         let g = &self.panels.global;
         let panel = [
@@ -477,8 +466,6 @@ impl App {
             .chain(prompt)
             .chain(rename)
             .chain(terminal_find)
-            .chain(start_recent)
-            .chain(project_recent)
             .chain(panel)
             .find(|(_, shown, f)| *shown && f.view.area.contains(x, y))
             .map(|(focus, ..)| focus)
