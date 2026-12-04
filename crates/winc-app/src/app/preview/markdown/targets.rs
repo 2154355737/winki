@@ -181,12 +181,20 @@ pub(crate) fn local_target(doc: &Path, url: &str) -> Option<PathBuf> {
     if winc_backend::is_remote(doc) {
         return winc_backend::resolve(doc.parent()?, &path);
     }
-    let path = Path::new(&path);
+    let path = match path.strip_prefix('/') {
+        Some(drive) if cfg!(windows) && drive_path(&path) => Path::new(drive),
+        _ => Path::new(&path),
+    };
     Some(if path.is_absolute() {
         path.to_path_buf()
     } else {
         doc.parent()?.join(path)
     })
+}
+
+/// `path` 是否为 `/C:/…` 形式的盘符路径：文件 URI 中的 Windows 路径这样写。
+fn drive_path(path: &str) -> bool {
+    matches!(path.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// 还原网址里 `%xx` 形式的转义；不是合法 UTF-8 时原样返回。
