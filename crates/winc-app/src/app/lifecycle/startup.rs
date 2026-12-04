@@ -141,7 +141,6 @@ impl App {
                 fold_motion: None,
                 diff_fold: None,
                 caret_motion: None,
-                preview_caret_motion: None,
             },
             release_notes: Default::default(),
             wallpaper: Default::default(),

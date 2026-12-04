@@ -645,9 +645,6 @@ impl App {
     pub(crate) fn advance_markdown(&mut self) {
         let shown = shown_area(self).is_some();
         let Some(doc) = self.editor.active().filter(|_| shown) else {
-            if !self.panes.drawing_background {
-                self.preview_caret_hidden();
-            }
             if self.preview.markdown.doc.is_some() {
                 self.preview.markdown.reset(None);
                 self.keep_markdown_drag_current();
@@ -656,9 +653,6 @@ impl App {
         };
         let (id, revision) = (doc.id, doc.revision);
         if self.preview.markdown.doc != Some(id) {
-            if !self.panes.drawing_background {
-                self.preview_caret_hidden();
-            }
             self.preview.markdown.reset(Some(id));
             self.keep_markdown_drag_current();
         }
@@ -1315,7 +1309,8 @@ impl App {
     /// 排版时为 `None`。切换为只看预览时，记录在排版完成后对齐一次（见
     /// [`App::align_markdown_once`]）；光标所在的块在预览上开始编辑后才显示原文。
     pub(in crate::app) fn leave_markdown_mode(&mut self, mode: PreviewMode) -> Option<f32> {
-        self.preview_caret_hidden();
+        // 编辑区与预览的光标位置不能互相比较：换了显示方式时直接出现在新位置，不滑过去。
+        self.caret_hidden();
         let doc = self.editor.active()?;
         let old = doc.preview_mode();
         self.preview.markdown.followed = None;

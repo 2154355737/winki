@@ -767,42 +767,35 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     // 与源代码的光标相同，只在编辑区持有焦点时绘制；焦点在终端、查找条等处时不显示，
     // 也不占用输入法候选窗的位置。
     if let Some((source, (x, y, h), shape)) = live_point.filter(|_| app.focus == Focus::Editor) {
-        // 光标的目标矩形（窗口坐标）；输入法候选框对齐目标，不随滑动中的位置移动。
         let target = Rect::new(left + x, area.y - scroll + y, 2.0, h);
-        // Vim 模式的普通、可视模式（不在组字时）按模式绘制块状或横线光标。
         let preedit = app.preedit_at(Focus::Editor);
+        // Vim 模式的普通、可视模式（不在组字时）按模式绘制块状或横线光标。
         let modal = app.vim_caret().filter(|_| preedit.is_empty());
-        let shaped = modal.is_some();
         let origin = (left, area.y - scroll);
         let drawn =
             modal.and_then(|(pos, modal)| vim_caret::draw(app, frame, origin, pos, modal, area));
-        let (doc, ready) = app.editor.active().map_or((None, false), |doc| {
-            (
-                Some(doc.id),
-                doc.selection.is_empty() && doc.extra_selections().is_empty(),
-            )
-        });
-        // 组字、选区、Vim 形状的光标、块过渡或拖动期间直接画在目标处，不播放动画。
-        let foreground = !app.panes.drawing_background;
-        let animate = foreground
-            && drawn.is_none()
-            && !shaped
-            && app.smooth_caret() != winc_config::SmoothCaret::Off
-            && app.animations_on()
-            && preedit.is_empty()
-            && selection.is_none()
-            && ready
-            && app.preview.markdown.motion.is_none()
-            && app.preview.markdown.drag.session.is_none()
-            && app.preview.markdown.drag.press.is_none();
-        let bar = match (animate, doc) {
-            (true, Some(doc)) => {
-                let follow = app.markdown_caret_scrolls();
-                app.advance_preview_caret(CaretTarget::new(doc, source, target, follow))
-            }
-            _ => {
-                if foreground {
-                    app.preview_caret_hidden();
+        // 播放移动动画的条件同编辑区的光标；块过渡、按住或拖动块期间也直接画在目标处。前台以外
+        // 的窗格没有光标，动画状态属于前台的文档。
+        let sliding = (app.editor.active())
+            .filter(|doc| {
+                modal.is_none()
+                    && !app.panes.drawing_background
+                    && app.smooth_caret() != winc_config::SmoothCaret::Off
+                    && app.animations_on()
+                    && preedit.is_empty()
+                    && selection.is_none()
+                    && doc.selection.is_empty()
+                    && doc.extra_selections().is_empty()
+                    && app.preview.markdown.motion.is_none()
+                    && app.preview.markdown.drag.session.is_none()
+                    && app.preview.markdown.drag.press.is_none()
+            })
+            .map(|doc| CaretTarget::new(doc.id, source, target, app.markdown_caret_scrolls()));
+        let bar = match sliding {
+            Some(caret) => app.advance_caret(caret),
+            None => {
+                if !app.panes.drawing_background {
+                    app.caret_hidden();
                 }
                 target
             }
@@ -811,9 +804,10 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
             Some(rect) => rect,
             None => draw_live_caret(app, frame, (bar.x, bar.y, bar.h), shape, area),
         };
-        app.ime.cursor = Some(if animate { target } else { caret });
+        // 输入法候选窗对齐目标，不随滑动中的位置移动。
+        app.ime.cursor = Some(if sliding.is_some() { target } else { caret });
     } else if !app.panes.drawing_background {
-        app.preview_caret_hidden();
+        app.caret_hidden();
     }
     let missing: Vec<_> = wanted.iter().map(|(path, _)| path.clone()).collect();
     for (path, size) in wanted {

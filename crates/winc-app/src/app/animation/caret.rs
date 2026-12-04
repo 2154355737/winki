@@ -31,14 +31,17 @@ const URGENCY_DECAY: f32 = 0.8;
 /// 小于一个像素的差别看不出来；目标每帧重新计算，不能因此把动画当成被滚动打断。
 const SAME_SPOT: f32 = 0.1;
 
-/// 主光标所在的文档和字符偏移；它改变时开始一次新的移动。
+/// 主光标所在的文档和位置；它改变时开始一次新的移动。
+///
+/// 位置在编辑区是字符偏移，在 Markdown 预览中是原文的字节偏移。两者不会同时绘制，切换显示
+/// 方式时清除动画状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CaretKey {
     doc: DocumentId,
     pos: usize,
 }
 
-/// 光标在屏幕上的位置，以及它所在的文档和字符偏移。
+/// 光标在屏幕上的位置，以及它所在的文档和位置（见 [`CaretKey`]）。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CaretTarget {
     key: CaretKey,
@@ -49,7 +52,7 @@ pub(crate) struct CaretTarget {
 }
 
 impl CaretTarget {
-    /// 返回文档 `doc` 中字符偏移 `pos` 处的光标矩形 `rect`。
+    /// 返回文档 `doc` 中位置 `pos`（见 [`CaretKey`]）处的光标矩形 `rect`。
     pub(crate) fn new(doc: DocumentId, pos: usize, rect: Rect, follow_scroll: bool) -> Self {
         Self {
             key: CaretKey { doc, pos },
@@ -62,7 +65,7 @@ impl CaretTarget {
 /// 主光标的移动动画。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CaretMotion {
-    /// 光标所在的文档和字符偏移。
+    /// 光标所在的文档和位置。
     key: CaretKey,
     /// 动画起点和当前目标（逻辑像素）。
     from: Rect,
@@ -92,7 +95,7 @@ impl CaretMotion {
     }
 
     /// 是否正在移动。
-    pub(crate) fn moving(&self) -> bool {
+    pub(super) fn moving(&self) -> bool {
         self.moving && !self.clock.done()
     }
 
@@ -164,21 +167,6 @@ impl CaretMotion {
             self.from = self.to;
         }
     }
-
-    /// 把动画拨到已用 `elapsed` 的时刻，测试中不随实际时间变化。
-    #[cfg(test)]
-    pub(in crate::app) fn seek(&mut self, elapsed: Duration) {
-        self.clock = Clock::frozen(elapsed, self.clock.duration());
-        if self.run.is_some() {
-            self.run = Some(Clock::frozen(elapsed, CARET_MOVE));
-        }
-    }
-
-    /// 返回动画的起点和目标矩形，供测试检查连续移动的位置。
-    #[cfg(test)]
-    pub(in crate::app) fn span(&self) -> (Rect, Rect) {
-        (self.from, self.to)
-    }
 }
 
 /// 返回时间曲线在 `progress`（0 到 1）处的进度。
@@ -204,26 +192,6 @@ fn same_spot(a: Rect, b: Rect) -> bool {
     (a.x - b.x).abs() <= SAME_SPOT && (a.y - b.y).abs() <= SAME_SPOT
 }
 
-/// 按本帧的目标推进 `slot` 中的移动动画，返回本帧要绘制的矩形。
-///
-/// 样式为 `Off` 时清除状态，直接画在目标处；没有状态时从目标处开始，不播放动画。编辑区和
-/// Markdown 预览的光标共用这段逻辑，两者只有各自的动画状态。
-fn advance_caret_motion(
-    slot: &mut Option<CaretMotion>,
-    target: CaretTarget,
-    style: SmoothCaret,
-) -> Rect {
-    if style == SmoothCaret::Off {
-        *slot = None;
-        return target.rect;
-    }
-    let Some(motion) = slot else {
-        *slot = Some(CaretMotion::at(target));
-        return target.rect;
-    };
-    motion.advance(target, style)
-}
-
 impl App {
     /// 返回光标移动的动画方式；`editor.smoothCaretMovement` 没写时不播放动画。
     pub(crate) fn smooth_caret(&self) -> SmoothCaret {
@@ -237,25 +205,19 @@ impl App {
     /// 光标不在屏幕上（状态已被清除）时直接跳到目标。
     pub(crate) fn advance_caret(&mut self, target: CaretTarget) -> Rect {
         let style = self.smooth_caret();
-        advance_caret_motion(&mut self.motion.caret_motion, target, style)
-    }
-
-    /// 按本帧的预览光标目标推进移动动画，返回本帧要绘制的矩形。
-    ///
-    /// 状态与编辑区的光标分开：预览的位置是原文字节偏移，编辑区是字符偏移，分栏时两者可能同时
-    /// 绘制。条件与曲线同编辑区，见 `view::preview::markdown`。
-    pub(crate) fn advance_preview_caret(&mut self, target: CaretTarget) -> Rect {
-        let style = self.smooth_caret();
-        advance_caret_motion(&mut self.motion.preview_caret_motion, target, style)
+        if style == SmoothCaret::Off {
+            self.motion.caret_motion = None;
+            return target.rect;
+        }
+        let Some(motion) = &mut self.motion.caret_motion else {
+            self.motion.caret_motion = Some(CaretMotion::at(target));
+            return target.rect;
+        };
+        motion.advance(target, style)
     }
 
     /// 本帧没有画出主光标：清除移动动画，下一次移动直接出现在新位置。
     pub(crate) fn caret_hidden(&mut self) {
         self.motion.caret_motion = None;
-    }
-
-    /// 本帧没有画出预览的可编辑光标：清除预览光标的移动动画，下一次出现在新位置。
-    pub(crate) fn preview_caret_hidden(&mut self) {
-        self.motion.preview_caret_motion = None;
     }
 }
