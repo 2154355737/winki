@@ -441,20 +441,23 @@ impl App {
 
     /// 返回设置浮层当前帧的几何布局，绘制、悬停和点击共用同一份。
     ///
-    /// 说明文字用渲染器量宽度后折行；绘制期间渲染器不在 `App` 中，绘制时改用
-    /// [`Self::settings_layout_with`]，以同一份字形缓存量出相同的结果。
+    /// 绘制期间通过 [`Self::settings_layout_with`] 用同一份字形缓存测量文本。
     pub(crate) fn settings_layout(&self) -> SettingsLayout {
-        let size = self.fonts.ui_small;
         let renderer = self.frame.renderer.as_ref();
-        self.settings_layout_with(&mut |text: &str| {
+        self.settings_layout_with(&mut |text, label| {
+            let size = if label {
+                self.fonts.ui
+            } else {
+                self.fonts.ui_small
+            };
             renderer.map_or(0.0, |r| r.font_system().measure(Font::ui(size), text))
         })
     }
 
-    /// 同 [`Self::settings_layout`]，说明文字（界面小字号）的宽度由 `measure` 给出。
+    /// 同 [`Self::settings_layout`]，`measure` 按界面正文字号测量按钮标签，按小字号测量说明。
     pub(crate) fn settings_layout_with(
         &self,
-        measure: &mut dyn FnMut(&str) -> f32,
+        measure: &mut dyn FnMut(&str, bool) -> f32,
     ) -> SettingsLayout {
         let view = SettingsView {
             page: self.settings.selected.page(),

@@ -14,16 +14,23 @@ use crate::app::DialogCache;
 use crate::app::Focus;
 use crate::icons::Direction;
 use crate::layout::{
-    ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage, SettingsPart,
-    StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb, theme_tile,
+    ActionButton, ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage,
+    SettingsPart, StepperParts, THEME_CHOICES, settings_thumb, theme_segment, theme_thumb,
+    theme_tile,
 };
 use winc_config::ThemeChoice;
 use winc_i18n::t;
 
-/// 返回设置浮层的布局：绘制期间渲染器不在 `App` 中，说明文字改用 `frame` 量宽度。
+/// 返回设置浮层的布局，绘制期间用 `frame` 测量文本。
 fn layout(app: &App, frame: &mut Frame<'_>) -> SettingsLayout {
-    let size = app.fonts.ui_small;
-    app.settings_layout_with(&mut |text: &str| frame.measure(Font::ui(size), text))
+    app.settings_layout_with(&mut |text, label| {
+        let size = if label {
+            app.fonts.ui
+        } else {
+            app.fonts.ui_small
+        };
+        frame.measure(Font::ui(size), text)
+    })
 }
 
 /// 绘制设置浮层：遮罩、卡片、分类栏、标题和当前页的内容。
@@ -355,32 +362,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         );
     }
     if action {
-        if matches!(
-            row.setting,
-            Setting::SaveTheme | Setting::ReplaceTheme | Setting::CancelTheme
-        ) {
-            let label = if row.setting == Setting::SaveTheme
-                && app.settings.listed.theme_import == Some(true)
-            {
-                t!("theme-import-copy")
-            } else {
-                row.setting.label()
-            };
-            ui_text(
-                frame,
-                app,
-                row.row.x + SETTINGS_INSET,
-                row.row,
-                label,
-                p.accent,
-                clip,
-            );
-            return None;
-        }
-        let icon = (row.row.x + 14.0, icon_center_y(app, row.row, app.fonts.ui));
-        icons::plus(frame, icon, 9.0, p.accent, clip);
-        let text = row.setting.label();
-        ui_text(frame, app, row.row.x + 26.0, row.row, text, p.accent, clip);
+        draw_action(app, frame, row, clip.intersect(row.row));
         return None;
     }
 
@@ -562,6 +544,23 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             None
         }
     }
+}
+
+/// 绘制组下方的文字按钮，放不下的标签从末尾截断。
+fn draw_action(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
+    let button = ActionButton::new(row.setting, &app.settings.listed);
+    let rect = row.row;
+    let size = app.fonts.ui;
+    let color = app.palette.accent;
+    if let Some(icon_x) = button.icon_x {
+        let center = (rect.x + icon_x, icon_center_y(app, rect, size));
+        icons::plus(frame, center, ActionButton::ICON_SIZE, color, clip);
+    }
+
+    let x = rect.x + button.text_inset();
+    let room = rect.right() - SETTINGS_INSET - x;
+    let label = truncate_end(frame, button.label, size, room);
+    ui_text(frame, app, x, rect, &label, color, clip);
 }
 
 /// 使用导入后实际采用的配色绘制代码、行号和选区。预览不修改窗口或编辑器的主题。

@@ -54,6 +54,43 @@ pub enum SettingControl {
     Button,
 }
 
+/// 组下方文字按钮的标签和图标位置。
+pub(crate) struct ActionButton {
+    pub(crate) label: &'static str,
+    pub(crate) icon_x: Option<f32>,
+}
+
+impl ActionButton {
+    pub(crate) const ICON_SIZE: f32 = 9.0;
+
+    pub(crate) fn new(setting: Setting, listed: &Listed) -> Self {
+        let label = if setting == Setting::SaveTheme && listed.theme_import == Some(true) {
+            t!("theme-import-copy")
+        } else {
+            setting.label()
+        };
+        let icon_x = (!matches!(
+            setting,
+            Setting::SaveTheme | Setting::ReplaceTheme | Setting::CancelTheme
+        ))
+        .then_some(SETTINGS_INSET);
+        Self { label, icon_x }
+    }
+
+    /// 返回标签左边到按钮左边的距离。
+    pub(crate) fn text_inset(&self) -> f32 {
+        self.icon_x
+            .map_or(SETTINGS_INSET, |x| x + Self::ICON_SIZE / 2.0 + 7.5)
+    }
+
+    /// 按标签宽度和内边距计算按钮宽度，上限为组的宽度。
+    pub(super) fn width(&self, text_w: f32, group_w: f32) -> f32 {
+        (self.text_inset() + text_w.ceil() + SETTINGS_INSET)
+            .max(SETTINGS_LINK_MIN_W)
+            .min(group_w)
+    }
+}
+
 /// 返回字体输入框 `control` 右端下拉按钮的位置。
 pub(crate) fn font_menu_button(control: Rect) -> Rect {
     const WIDTH: f32 = 26.0;
