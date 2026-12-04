@@ -107,6 +107,8 @@ workspace-start-keymap-import = Import from an editor on this computer
 workspace-start-keymap-default = Default
 workspace-start-section-start = Start
 workspace-start-section-recent = Recent
+workspace-recent-search-placeholder = Folder, project or file
+workspace-recent-search-no-match = No matching folders, projects or files
 
 ## Global search
 

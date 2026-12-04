@@ -39,6 +39,8 @@ impl App {
             }),
             Focus::TerminalFind => self.terminal.find.as_mut().map(|f| &mut f.field),
             Focus::TerminalRename => self.terminal.rename.as_mut().map(|(_, field)| field),
+            Focus::StartRecent => Some(&mut self.start_recent),
+            Focus::ProjectRecent => Some(&mut self.project_recent),
             Focus::Editor
             | Focus::GitPanel
             | Focus::Tree
@@ -93,6 +95,7 @@ impl App {
                     self.settings.scroll = 0.0;
                     self.settings.keys_recorded = false;
                 }
+                Focus::ProjectRecent => self.apply_project_recent_filter(),
                 _ => {}
             }
         }

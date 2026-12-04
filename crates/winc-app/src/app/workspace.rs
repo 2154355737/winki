@@ -27,6 +27,7 @@ pub(crate) mod picker;
 pub(super) mod places;
 pub(crate) mod project;
 pub(super) mod recent;
+mod recent_search;
 pub(crate) mod search_dialog;
 pub(super) mod session;
 pub(super) mod tab_drag;

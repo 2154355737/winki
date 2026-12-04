@@ -498,6 +498,10 @@ pub enum Focus {
     GitPanel,
     /// 功能对话框（新建工作树）里的输入框。
     Dialog,
+    /// 开始页「最近」列表的搜索框。
+    StartRecent,
+    /// 项目名菜单中最近列表的搜索框。
+    ProjectRecent,
 }
 
 impl Focus {
@@ -890,6 +894,10 @@ pub struct App {
     pub(crate) taps: input::tap::Taps,
     /// 「首次设置」中快捷键一页的状态。
     pub(crate) setup: setup::SetupKeys,
+    /// 开始页「最近」列表的搜索框。
+    pub start_recent: TextField,
+    /// 项目名菜单中最近列表的搜索框。
+    pub project_recent: TextField,
 
     /// 设置浮层：当前页、分类和各输入框。
     pub settings: SettingsState,

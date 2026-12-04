@@ -29,6 +29,8 @@ pub enum StartAction {
     ClearRecent,
     /// 从最近列表中移除一项（悬停时右端的 ✕），参数为列表下标（从 0 起）。
     Forget(usize),
+    /// 开始页「最近」列表标题行中的搜索框。
+    RecentSearch,
     /// 「首次设置」：弹出「语言」菜单。
     Language,
     /// 「首次设置」：改用外观（跟随系统、浅色或深色）。
@@ -823,6 +825,7 @@ impl App {
                     self.remove_recent(folder, true);
                 }
             }
+            StartAction::RecentSearch => self.focus = Focus::StartRecent,
         }
 
         self.set_hover(Hover::None);

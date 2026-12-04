@@ -98,6 +98,8 @@ workspace-start-keymap-import = 从本机的编辑器导入
 workspace-start-keymap-default = 默认
 workspace-start-section-start = 开始
 workspace-start-section-recent = 最近
+workspace-recent-search-placeholder = 目录、项目或文件
+workspace-recent-search-no-match = 无匹配的目录、项目或文件
 
 ## 全局搜索
 
