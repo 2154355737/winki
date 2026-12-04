@@ -122,12 +122,13 @@ pub(crate) fn each(
         {
             jsx.operator(&source.as_bytes()[span.clone()]);
         }
-        if kind == L::Plain
-            && types
-            && span.end > first
-            && !jsx.as_ref().is_some_and(jsx::Jsx::in_text)
-        {
-            return capitalized(source, span, &mut emit);
+        if kind == L::Plain {
+            if jsx.as_ref().is_some_and(jsx::Jsx::in_text) {
+                return emit(span, None, NO_BRACKETS);
+            }
+            if types && span.end > first {
+                return capitalized(source, span, &mut emit);
+            }
         }
         emit(span, tint, if tint.is_some() { NO_BRACKETS } else { 0 })
     });

@@ -138,6 +138,17 @@ fn brackets_in_comments_and_strings_are_ignored() {
 }
 
 #[test]
+fn jsx_text_cannot_steal_the_closing_parenthesis() {
+    assert_eq!(
+        summary(&parse("const x = (<div>(</div>);", "javascript")),
+        [
+            (0, 10, '(', 0, Some((0, 23))),
+            (0, 23, ')', 0, Some((0, 10)))
+        ],
+    );
+}
+
+#[test]
 fn regex_literals_do_not_change_following_pairs() {
     let code = "x.replace(/[(]/, ''); x.split(/[^]*[{]/); x.test(/()/);\nnext({});\n";
     let plain = "x.replace(/abc/, ''); x.split(/abcdefg/); x.test(/ab/);\nnext({});\n";

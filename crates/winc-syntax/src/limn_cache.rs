@@ -122,7 +122,7 @@ impl Rows {
                 }
                 let start = span.start.max(line.bytes.start);
                 let end = span.end.min(line.bytes.end);
-                if start < end && (kind.is_some() || flags & limn_tokens::REGEX != 0) {
+                if start < end && (kind.is_some() || flags != 0) {
                     let width = if ascii {
                         col += start - cursor;
                         end - start
