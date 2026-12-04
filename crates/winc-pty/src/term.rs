@@ -185,9 +185,22 @@ impl Terminal {
     ///
     /// 主屏按新宽度重排，备用屏只截断或补齐。
     pub fn resize(&mut self, size: Size) {
+        self.resize_with_policy(size, false);
+    }
+
+    /// ConPTY 只重画活动视口，不能把回滚缓冲中的行拉进待重画的范围。
+    #[cfg(any(windows, test))]
+    pub fn resize_conpty(&mut self, size: Size) {
+        self.resize_with_policy(size, true);
+    }
+
+    fn resize_with_policy(&mut self, size: Size, keep_history: bool) {
         self.emu.pixels = (size.width, size.height);
-        self.emu
-            .resize(usize::from(size.cols).max(1), usize::from(size.rows).max(1));
+        self.emu.resize(
+            usize::from(size.cols).max(1),
+            usize::from(size.rows).max(1),
+            keep_history,
+        );
     }
 
     /// 清空屏幕和回滚缓冲，光标所在行（一般是提示符）保留并移到第一行（⌘K）。

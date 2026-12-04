@@ -86,6 +86,9 @@ struct Tab {
     eof: bool,
     /// 读到了、这一轮的工作量用完时还没交给终端仿真的输出，下一轮先处理。
     unfed: Vec<u8>,
+    /// 当前一轮读完旧尺寸的输出之后再调整窗口。
+    #[cfg(windows)]
+    pending_resize: Option<Size>,
     /// 开始等待同步输出结束的时刻；不在同步中时为 `None`。
     sync_since: Option<Instant>,
     /// 上次查到的前台进程（进程号、名字），用于发现前台程序的变化；名字用于发现同一进程的 `exec`。
@@ -246,6 +249,14 @@ impl Helper {
                 read_output(tab, &mut self.buf);
                 if tab.eof {
                     ended.push(id);
+                }
+            }
+            if tab.unfed.is_empty()
+                && let Some(size) = tab.pending_resize.take()
+            {
+                tab.term.resize_conpty(size);
+                if let Some(pty) = &tab.pty {
+                    pty.resize(size);
                 }
             }
             if !tab.input.is_empty() {
@@ -424,9 +435,16 @@ impl Helper {
             }
             ToHelper::Resize { tab, size } => {
                 if let Some(tab) = self.tabs.get_mut(&tab) {
-                    tab.term.resize(size);
-                    if let Some(pty) = &tab.pty {
-                        pty.resize(size);
+                    #[cfg(windows)]
+                    {
+                        tab.pending_resize = Some(size);
+                    }
+                    #[cfg(unix)]
+                    {
+                        tab.term.resize(size);
+                        if let Some(pty) = &tab.pty {
+                            pty.resize(size);
+                        }
                     }
                 }
             }
@@ -601,6 +619,8 @@ impl Helper {
                         pasting: None,
                         eof: false,
                         unfed: Vec::new(),
+                        #[cfg(windows)]
+                        pending_resize: None,
                         sync_since: None,
                         process: None,
                         process_checked: None,
@@ -907,6 +927,10 @@ fn read_output(tab: &mut Tab, buf: &mut [u8]) {
             tab.unfed = pending[fed..].to_vec();
             return;
         }
+        #[cfg(windows)]
+        if tab.pending_resize.is_some() {
+            return;
+        }
     }
     let Some(pty) = &tab.pty else { return };
     while total < READ_BUDGET {
@@ -929,6 +953,10 @@ fn read_output(tab: &mut Tab, buf: &mut [u8]) {
 
 /// 把待写的输入尽量写进伪终端，写不进去的部分留在缓冲里。
 fn write_input(tab: &mut Tab) {
+    #[cfg(windows)]
+    if tab.pending_resize.is_some() {
+        return;
+    }
     let Some(pty) = &tab.pty else { return };
     while !tab.input.is_empty() {
         match pty.write(tab.input.bytes()) {

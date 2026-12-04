@@ -134,6 +134,10 @@ impl Emulator {
             }
             self.alternate.cursor = self.primary.cursor;
         } else {
+            // ConPTY 在退出备用屏时才调整主屏，保留备用屏尺寸往返前的历史与网格。
+            if self.resize_primary(self.cols, self.rows, true) {
+                self.damage.reset = true;
+            }
             self.alt = false;
             if save {
                 self.restore_cursor();
@@ -143,79 +147,13 @@ impl Emulator {
     }
 
     /// 修改尺寸：主屏按新宽度重排，备用屏只截断或补齐，光标跟随所在的字符移动。
-    pub(super) fn resize(&mut self, cols: usize, rows: usize) {
+    pub(super) fn resize(&mut self, cols: usize, rows: usize, keep_history: bool) {
         if cols == self.cols && rows == self.rows {
             return;
         }
-        // 尺寸变化后屏幕和回滚缓冲之间可能移动过行，上一次移入的内容不能再用于比较。
-        self.last_kept = None;
         let old_cols = self.cols;
-        let prompt = (cols != old_cols)
-            .then(|| self.redrawing_prompt())
-            .flatten();
-
-        // 重排主屏的行。
-        let primary = &mut self.primary;
-        let cursor = primary.cursor;
-        let last_content = primary
-            .rows
-            .iter()
-            .rposition(|r| r.content_len() > 0 || r.wrapped);
-        // 主屏上的隐藏光标停在内容下方时，空行不参与重排。重排后在内容下方恢复光标。
-        let parked =
-            last_content.filter(|&last| !self.alt && !self.cursor_visible && last < cursor.row);
-        let pending_wrap = parked.is_none() && cursor.pending_wrap;
-        // 等待折行时，以最后一个字符之后的一格作为重排位置。
-        let at = parked.map_or(
-            (cursor.row, cursor.col + usize::from(pending_wrap)),
-            |last| (last, primary.rows[last].content_len().saturating_sub(1)),
-        );
-        let used = last_content.map_or(0, |i| i + 1).max(at.0 + 1);
-        let mut screen = std::mem::take(&mut primary.rows);
-        screen.truncate(used);
-        let (screen, moved) = if cols == old_cols {
-            reflow::resize_rows(&mut self.history, screen, at, self.cleared, cols, rows)
-        } else {
-            let (first, last) = self.history.range();
-            let history = self.history.take_all();
-            let result = reflow::reflow(
-                history,
-                screen,
-                at,
-                pending_wrap,
-                (self.cleared.clamp(first, last) - first) as usize,
-                old_cols,
-                cols,
-                rows,
-                prompt,
-            );
-            // 重排后行号从原来的起点继续排列。
-            self.cleared = first + result.cleared as u64;
-            self.history.extend(result.history);
-            (result.rows, result.cursor)
-        };
-        self.primary.rows = screen;
-        self.blocks.dirty = true;
-        let below = parked.map_or(0, |last| cursor.row - last);
-        let new = Pos {
-            row: (moved.0 + below).min(rows - 1),
-            col: parked.map_or(moved.1, |_| cursor.col).min(cols - 1),
-            pending_wrap: pending_wrap && moved.1 >= cols,
-        };
-        self.primary.cursor = new;
-        // 保存的光标（DECSC 与进入备用屏时保存的）随内容移动：与当前光标位置相同的直接取新
-        // 位置，否则按光标移动的行数平移，切回主屏时提示符仍落在原来的内容上。
-        if let Some(saved) = &mut self.primary.saved {
-            saved.pos = if saved.pos == cursor {
-                new
-            } else {
-                let row = (saved.pos.row + moved.0).saturating_sub(at.0);
-                Pos {
-                    row: row.min(rows - 1),
-                    col: saved.pos.col.min(cols - 1),
-                    pending_wrap: false,
-                }
-            };
+        if !self.alt || !keep_history {
+            self.resize_primary(cols, rows, keep_history);
         }
 
         // 备用屏不重排：程序收到 SIGWINCH 后自行重画。
@@ -246,6 +184,93 @@ impl Emulator {
             self.damage.reset = true;
         }
         self.damage.all();
+    }
+
+    /// 主屏与回滚缓冲一起重排，返回行号是否因列宽变化而重编。
+    fn resize_primary(&mut self, cols: usize, rows: usize, keep_history: bool) -> bool {
+        if self.primary.rows.len() == rows && self.primary.rows[0].cells.len() == cols {
+            return false;
+        }
+        // 尺寸变化后屏幕和回滚缓冲之间可能移动过行，上一次移入的内容不能再用于比较。
+        self.last_kept = None;
+        let old_cols = self.primary.rows[0].cells.len();
+        let prompt = (cols != old_cols)
+            .then(|| self.redrawing_prompt())
+            .flatten();
+
+        // 重排主屏的行。
+        let primary = &mut self.primary;
+        let cursor = primary.cursor;
+        let last_content = primary
+            .rows
+            .iter()
+            .rposition(|r| r.content_len() > 0 || r.wrapped);
+        // 主屏上的隐藏光标停在内容下方时，空行不参与重排。重排后在内容下方恢复光标。
+        let parked =
+            last_content.filter(|&last| !self.alt && !self.cursor_visible && last < cursor.row);
+        let pending_wrap = parked.is_none() && cursor.pending_wrap;
+        // 等待折行时，以最后一个字符之后的一格作为重排位置。
+        let at = parked.map_or(
+            (cursor.row, cursor.col + usize::from(pending_wrap)),
+            |last| (last, primary.rows[last].content_len().saturating_sub(1)),
+        );
+        let used = last_content.map_or(0, |i| i + 1).max(at.0 + 1);
+        let mut screen = std::mem::take(&mut primary.rows);
+        screen.truncate(used);
+        let (screen, moved) = if cols == old_cols {
+            reflow::resize_rows(
+                &mut self.history,
+                screen,
+                at,
+                self.cleared,
+                cols,
+                rows,
+                keep_history,
+            )
+        } else {
+            let (first, last) = self.history.range();
+            let history = self.history.take_all();
+            let result = reflow::reflow(
+                history,
+                screen,
+                at,
+                pending_wrap,
+                (self.cleared.clamp(first, last) - first) as usize,
+                old_cols,
+                cols,
+                rows,
+                prompt,
+                keep_history,
+            );
+            // 重排后行号从原来的起点继续排列。
+            self.cleared = first + result.cleared as u64;
+            self.history.extend(result.history);
+            (result.rows, result.cursor)
+        };
+        self.primary.rows = screen;
+        self.blocks.dirty = true;
+        let below = parked.map_or(0, |last| cursor.row - last);
+        let new = Pos {
+            row: (moved.0 + below).min(rows - 1),
+            col: parked.map_or(moved.1, |_| cursor.col).min(cols - 1),
+            pending_wrap: pending_wrap && moved.1 >= cols,
+        };
+        self.primary.cursor = new;
+        // 保存的光标（DECSC 与进入备用屏时保存的）随内容移动：与当前光标位置相同的直接取新
+        // 位置，否则按光标移动的行数平移，切回主屏时提示符仍落在原来的内容上。
+        if let Some(saved) = &mut self.primary.saved {
+            saved.pos = if saved.pos == cursor {
+                new
+            } else {
+                let row = (saved.pos.row + moved.0).saturating_sub(at.0);
+                Pos {
+                    row: row.min(rows - 1),
+                    col: saved.pos.col.min(cols - 1),
+                    pending_wrap: false,
+                }
+            };
+        }
+        cols != old_cols
     }
 
     /// 复位全部状态，回滚缓冲保留（RIS）。
