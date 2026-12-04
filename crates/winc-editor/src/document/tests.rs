@@ -88,6 +88,30 @@ fn indentation_and_line_endings_chosen_in_the_status_bar() {
 }
 
 #[test]
+fn opening_a_file_detects_the_shebang_when_the_name_is_unknown() {
+    let dir = scratch("shebang-open");
+    for (name, line, language) in [
+        ("build", "#!/bin/bash", "shell"),
+        ("tool", "#!/usr/bin/env bash", "shell"),
+        ("example.py", "#!/bin/bash", "python"),
+        ("notes", "No interpreter", "text"),
+    ] {
+        let path = dir.join(name);
+        fs::write(&path, format!("{line}\n")).unwrap();
+        let direct = Document::open(DocumentId(1), path.clone()).unwrap();
+        let opened = Document::read_any(&path);
+        let from_background = Document::from_opened(DocumentId(2), path, opened);
+        assert_eq!(
+            from_background.highlighter.language().id,
+            language,
+            "{name}"
+        );
+        assert_eq!(direct.highlighter.language().id, language, "{name}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn save_round_trip_preserves_bytes() {
     let dir = scratch("save");
     let path = dir.join("a.py");
