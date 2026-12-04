@@ -87,6 +87,58 @@ fn the_bundled_console_host_runs_when_it_is_present() {
     assert_eq!(c.until_exit_showing(|t| t.contains("found")), 0);
 }
 
+/// 系统的 ConPTY 改完尺寸后按新尺寸重画整个视口：来回改尺寸，回滚缓冲中的输出不被盖掉。
+#[test]
+fn the_system_console_keeps_the_scrollback_across_resizes() {
+    if skip_under_wine() {
+        return;
+    }
+    let mut c = Client::start_with(&[("WINC_SYSTEM_CONPTY", "1")]);
+    spawn_with_full_env(&mut c, "powershell.exe", &["-NoLogo", "-NoProfile"]);
+    c.until_text("PS ");
+    c.send(ToHelper::Input {
+        tab: 1,
+        bytes: b"1..20 | % { 'item-{0:d2}' -f $_ }\r".to_vec(),
+        rest: 0,
+    });
+    c.until_text("item-20");
+    let tall = winc_pty::protocol::Size {
+        cols: 30,
+        rows: 30,
+        width: 240,
+        height: 480,
+    };
+    for size in [tall, SIZE] {
+        c.send(ToHelper::Resize { tab: 1, size });
+        // 等系统的 ConPTY 重画完。
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    // 历史行的回答之前的帧都已用上；问两次，等重画产生的帧都到齐。
+    let mut history = Vec::new();
+    for id in 0..2 {
+        c.send(ToHelper::History {
+            tab: 1,
+            id,
+            start: 0,
+            end: u64::MAX,
+        });
+        if let FromHelper::History { lines, .. } =
+            c.until(|_, m| matches!(m, FromHelper::History { .. }))
+        {
+            history = lines;
+        }
+    }
+    let text: Vec<&str> = history
+        .iter()
+        .chain(&c.screen)
+        .map(|l| l.trimmed())
+        .collect();
+    for i in 1..=20 {
+        let item = format!("item-{i:02}");
+        assert!(text.contains(&item.as_str()), "{item} 不见了：{text:?}");
+    }
+}
+
 /// 停止结束程序，退出仍然报告。
 #[test]
 fn stop_ends_the_program() {

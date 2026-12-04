@@ -177,7 +177,8 @@ impl Marks {
 ///
 /// 宽字符的后半格和组合字符都不单独出现在 `text` 中：宽字符占两格，组合字符跟在前一个字符之后
 /// 且不占格（宽度见 [`crate::term::width::char_width`]）。非软换行的行去掉行尾默认样式的空格，
-/// 软换行的行保留全部格子，重排时逐格拼回。
+/// 软换行的行保留全部格子，重排时逐格拼回；回滚缓冲留在原处改尺寸时（见
+/// [`crate::Terminal::resize_keeping_history`]），在屏幕分界处断开的那一行只保留到最后一个字。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Line {
     /// 这一行的文字。
