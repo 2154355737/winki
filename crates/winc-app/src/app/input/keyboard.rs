@@ -90,28 +90,13 @@ impl App {
         } else {
             m.control_key()
         };
-        let base = match event.key_without_modifiers() {
-            Key::Character(s) => s.to_lowercase(),
-            _ => String::new(),
-        };
+        let base = self.key_base(event);
         let stroke = self.stroke_of(
             &event.logical_key,
             &base,
             event.physical_key,
             event.location,
         );
-        // 输入框和对话框直接处理的快捷键也使用键位表解析出的字符。
-        let base = if let Some(Stroke {
-            key: keymap::KeyCode::Char(c),
-            ..
-        }) = stroke
-            && !base.is_ascii()
-            && c.is_ascii()
-        {
-            c.to_string()
-        } else {
-            base
-        };
         if !self.keeps_selection_toolbar(&event.logical_key, stroke) {
             self.preview.markdown.toolbar = None;
         }
@@ -250,10 +235,7 @@ impl App {
     /// 先于其他按键处理交给语言提示卡片的按键 `event`，返回是否已处理，见
     /// [`Self::lsp_card_stroke`]。
     fn lsp_tip_key(&mut self, event: &KeyEvent) -> bool {
-        let base = match event.key_without_modifiers() {
-            Key::Character(s) => s.to_lowercase(),
-            _ => String::new(),
-        };
+        let base = self.key_base(event);
         let stroke = self.stroke_of(
             &event.logical_key,
             &base,
@@ -311,6 +293,13 @@ impl App {
             focus if focus.in_panel() => Context::Panel,
             _ => Context::Other,
         }
+    }
+
+    /// 按键 `event` 不含修饰键时输入的字符，快捷键和输入框里的组合键（Ctrl+V 等）按它识别；
+    /// 非拉丁字母的键盘上按住修饰键时换成美式键盘上的字符，见 [`keymap::base_of`]。
+    pub(in crate::app) fn key_base(&self, event: &KeyEvent) -> String {
+        let plain = event.key_without_modifiers();
+        keymap::base_of(&plain, event.physical_key, self.pointer.modifiers)
     }
 
     /// 将一次按键转换为 [`Stroke`]，参数含义见 [`Stroke::from_event`]。
