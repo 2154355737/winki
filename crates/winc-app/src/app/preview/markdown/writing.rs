@@ -10,6 +10,20 @@ use super::*;
 use crate::app::preview::{PARAGRAPH_LOOK, line_text};
 
 impl App {
+    /// 源代码专注模式的行范围：只使用与当前文档及其版本对应的解析结果。
+    pub(crate) fn markdown_focus_lines(
+        &self,
+        doc: &winc_editor::Document,
+    ) -> Option<(usize, usize)> {
+        let rope = doc.text().rope()?;
+        let md = &self.preview.markdown;
+        let parsed = md
+            .parsed
+            .as_deref()
+            .filter(|_| md.doc == Some(doc.id) && md.checked == Some(doc.revision));
+        Some(paragraph_lines(rope, doc.selection.head, parsed))
+    }
+
     /// 当前标签是否在编辑 Markdown：可以修改的 Markdown 文件，显示着源代码，或者是可编辑的预览。
     pub(crate) fn markdown_writing(&self) -> bool {
         self.markdown_live() || self.writes_source(PreviewKind::Markdown)
@@ -249,10 +263,22 @@ impl App {
     }
 }
 
-/// 光标 `at`（字符位置）所在的段落：前后到空行为止的首行和末行，各方向最多看
-/// [`PARAGRAPH_LOOK`] 行。
-pub(crate) fn paragraph_lines(rope: &ropey::Rope, at: usize) -> (usize, usize) {
-    let line = rope.char_to_line(at.min(rope.len_chars()));
+/// 光标 `at`（字符位置）所在的段落：表格只取当前源代码行，其他内容前后到空行为止，各方向
+/// 最多看 [`PARAGRAPH_LOOK`] 行。`parsed` 必须与当前文本对应。
+fn paragraph_lines(rope: &ropey::Rope, at: usize, parsed: Option<&Markdown>) -> (usize, usize) {
+    let at = at.min(rope.len_chars());
+    let line = rope.char_to_line(at);
+    if let Some(parsed) = parsed {
+        let start = rope.line_to_byte(line);
+        let end = start + rope.line(line).len_bytes();
+        let i = parsed.leaves.partition_point(|leaf| leaf.range.start < end);
+        if let Some(leaf) = i.checked_sub(1).map(|i| &parsed.leaves[i])
+            && leaf.table
+            && leaf.range.end > start
+        {
+            return (line, line);
+        }
+    }
     let blank = |l: usize| line_text(rope, l).trim().is_empty();
     if blank(line) {
         return (line, line);
