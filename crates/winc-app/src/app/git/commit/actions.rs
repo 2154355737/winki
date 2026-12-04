@@ -938,7 +938,9 @@ impl App {
                 Outcome::OtherStaged(result) => self.other_staging_finished(result),
                 Outcome::TodoChecked(count, root) => self.todo_checked(count, &root),
                 Outcome::Generated(id, result) => self.generated(id, result),
-                Outcome::Reformatted(count, failed, root) => self.reformatted(count, failed, &root),
+                Outcome::Reformatted(count, failed, tasks, root) => {
+                    self.reformatted(count, failed, &tasks, &root);
+                }
                 Outcome::IndexText(root, path, version, text) => {
                     self.index_text_arrived(&root, path, version, text);
                 }

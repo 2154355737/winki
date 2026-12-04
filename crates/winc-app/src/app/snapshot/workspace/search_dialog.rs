@@ -1,5 +1,5 @@
 //! 在文件中查找的对话框和底部面板「搜索」标签的测试：搜索、选择、打开、移动和改变大小、
-//! 按设置打开、放进底部面板、文件掩码和范围、预览的缓存。
+//! 按设置打开、放进底部面板、文件掩码和范围、预览的缓存、结果列表的滚动条。
 
 use super::*;
 use crate::keymap::Context;
@@ -393,6 +393,33 @@ fn the_wheel_scrolls_settings_over_the_search_dialog() {
     app.on_mouse_move(at.0, at.1);
     app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -1.0), TouchPhase::Moved);
     assert_eq!(app.search_dialog.scroll, 0.0, "滚到了下面的对话框");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 结果超出列表时拖动滚动条的滑块滚动结果，选中项不变，对话框不关闭。
+#[test]
+fn the_search_results_scrollbar_scrolls_without_choosing() {
+    let dir = search_folder("search-dialog-scrollbar");
+    std::fs::write(dir.join("src/many.rs"), "let needle = 1;\n".repeat(200)).unwrap();
+    let mut app = app_with(&dir.join("src/main.rs"), false);
+    paint(&mut app);
+    app.open_search_dialog();
+    app.search_dialog.query.set_text("needle");
+    app.search_dialog_changed(true);
+    app.search_dialog.engine.wait();
+    app.poll_search_dialog(Instant::now());
+    paint(&mut app);
+
+    let (list, _, content) = app.search_results_extent().unwrap();
+    let thumb = scrollbar_thumb(list, 0.0, content).expect("结果多于一屏");
+    let x = thumb.x + thumb.w / 2.0;
+    app.on_mouse_move(x, thumb.y + 2.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(x, thumb.y + 2.0 + list.h / 4.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert!(app.search_dialog.open);
+    assert!(app.search_dialog.scroll > 0.0);
+    assert_eq!(app.search_dialog.selected, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

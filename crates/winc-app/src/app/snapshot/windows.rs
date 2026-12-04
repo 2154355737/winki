@@ -441,6 +441,78 @@ fn other_windows_are_remembered_at_quit_and_reopened_at_launch() {
 }
 
 #[test]
+fn standalone_tabs_reopen_in_order_and_keep_the_requested_file_active() {
+    let dir = search_folder("windows-restore-standalone");
+    let state_path = dir.join("state.json");
+    let a = dir.join("a.txt");
+    let b = dir.join("src/main.rs");
+    let new = dir.join("new.txt");
+    std::fs::write(&a, "a").unwrap();
+    std::fs::write(&new, "new").unwrap();
+    let mut app = blank_app(false);
+    app.open_path(&a);
+    app.open_path(&b);
+    assert!(app.editor.root().is_none());
+    app.activate_tab(0);
+    let template = crate::winc::Template {
+        config_path: None,
+        state_path: Some(state_path.clone()),
+        backup_root: None,
+        themes: Arc::new(Themes::built_in()),
+    };
+    let mut winc = Winc::new(None, Some(template));
+    let window = winc.add_detached(app);
+    winc.set_active(window);
+    winc.remember_windows_for_test();
+    let state = State::load_from(&state_path);
+    assert!(state.last.is_none() && state.sessions.is_empty());
+
+    let launch = |args: &crate::cli::Args, config: &Config| {
+        let mut editor = Editor::default();
+        let opened = crate::open_targets(&mut editor, args);
+        assert!(opened.problems.is_empty());
+        let session = crate::standalone_at_launch(&state, config, args, &editor, &opened);
+        crate::app::restore_at_launch(&mut editor, session, None);
+        editor
+    };
+    let config = Config::default();
+    let args = crate::cli::Args::default();
+    let editor = launch(&args, &config);
+    assert_eq!(editor.active().unwrap().name(), "a.txt");
+
+    let mut args = crate::cli::Args {
+        targets: vec![crate::cli::Target::path(new)],
+        ..Default::default()
+    };
+    let editor = launch(&args, &config);
+    let names: Vec<_> = editor.documents.iter().map(|doc| doc.name()).collect();
+    assert_eq!(names, ["a.txt", "main.rs", "new.txt"]);
+    assert_eq!(editor.active().unwrap().name(), "new.txt");
+    assert!(editor.root().is_none());
+
+    args.targets[0] = crate::cli::Target::path(a);
+    let editor = launch(&args, &config);
+    // 打开的文件已在恢复的标签中：留在原来的位置，成为当前标签。
+    let names: Vec<_> = editor.documents.iter().map(|doc| doc.name()).collect();
+    assert_eq!(names, ["a.txt", "main.rs"]);
+    assert_eq!(editor.active().unwrap().name(), "a.txt");
+
+    args.wait = true;
+    assert_eq!(launch(&args, &config).documents.len(), 1);
+    args.wait = false;
+    let disabled = Config {
+        restore_folder: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(launch(&args, &disabled).documents.len(), 1);
+
+    args.targets[0] = crate::cli::Target::path(dir.clone());
+    let editor = launch(&args, &config);
+    assert!(editor.root().is_some() && editor.documents.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn each_folder_reopens_at_the_window_frame_it_was_closed_with() {
     let first = search_folder("windows-frame-a");
     let second = search_folder("windows-frame-b");

@@ -1,5 +1,6 @@
 //! [`State`] 的测试：多进程读改写、容错读入、徽章颜色、现场与工具选择的记录。
 
+use super::terminal::read_terminal_groups;
 use super::*;
 
 #[test]
@@ -197,6 +198,11 @@ fn sample() -> State {
             },
         ],
         last: Some(PathBuf::from("/a/项目")),
+        standalone: Some(Session {
+            tabs: vec![Tab::File(PathBuf::from("/c/笔记.md"))],
+            active: Some(0),
+            ..Session::default()
+        }),
         others: vec![PathBuf::from("/b")],
         commit_tree: true,
         commit_sort: "status".into(),
@@ -210,6 +216,7 @@ fn sample() -> State {
         commit_messages: vec!["修复登录\n\n说明".into(), "first".into()],
         commit_check_todo: true,
         commit_reformat: true,
+        commit_fix: true,
         sign_off_repos: vec![PathBuf::from("/a/项目")],
         pdf_thumbnails_hidden: true,
         markdown_toc_pinned: true,

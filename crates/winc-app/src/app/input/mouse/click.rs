@@ -79,10 +79,12 @@ impl App {
             && button == MouseButton::Left
             && self.pointer.modifiers.control_key();
         if self.picker_chooses_form_base() {
-            if button == MouseButton::Left && !control_click {
-                self.click_picker(x, y);
-            } else if !self.layout.picker.contains(x, y) {
-                self.close_picker();
+            let left = button == MouseButton::Left && !control_click;
+            match self.target_at(x, y) {
+                Target::Scrollbar(bar, grab) if left => self.grab_scrollbar(bar, grab),
+                _ if left => _ = self.click_picker(x, y),
+                _ if !self.layout.picker.contains(x, y) => self.close_picker(),
+                _ => {}
             }
             return;
         }
@@ -170,7 +172,7 @@ impl App {
             use crate::app::terminal::HeaderHit;
             match hit {
                 HeaderHit::Tab(index) | HeaderHit::Close(index) => {
-                    self.close_terminal_tab(index);
+                    self.close_terminal_tab_shown(index);
                     return;
                 }
                 // 列表里拆分出的一个终端：只关掉它。
@@ -287,6 +289,9 @@ impl App {
             Target::Conflict(action) => self.resolve_conflict(action),
             Target::Picker => {
                 self.click_picker(x, y);
+            }
+            Target::Scrollbar(bar @ (Scrollbar::Picker | Scrollbar::SearchResults), grab) => {
+                self.grab_scrollbar(bar, grab);
             }
             Target::SearchDialog(part) => self.press_search_dialog(part, x, y),
             Target::SearchDock(part) => self.press_docked_search(part, x, y),
@@ -527,7 +532,9 @@ impl App {
             }
             Target::TerminalHeader(hit) => {
                 use crate::app::terminal::HeaderHit;
-                if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New) {
+                if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New)
+                    && self.search_tab_group(self.terminal.group_at)
+                {
                     self.search_dialog.in_panel = false;
                 }
                 self.focus = Focus::Terminal;
@@ -544,7 +551,7 @@ impl App {
                         let at = self.terminal.strip.along((x, y));
                         self.press_terminal_tab(i, at);
                     }
-                    HeaderHit::Close(i) => self.close_terminal_tab(i),
+                    HeaderHit::Close(i) => self.close_terminal_tab_shown(i),
                     // 双击列表里拆分出的终端：换到前台并重命名它。
                     HeaderHit::Pane(i, at) if self.click_count(x, y) == 2 => {
                         self.select_terminal_pane(i, at);
@@ -582,20 +589,23 @@ impl App {
             Target::PaneDivider(index) => {
                 self.pointer.drag = Drag::PaneDivider { index };
             }
-            // 双击分隔线恢复为左右各占一半，单击按住开始拖动。
+            // 双击分隔线恢复为两边各占一半，单击按住开始拖动。
             Target::SplitDivider if self.click_count(x, y) >= 2 => {
                 self.preview.split_share = None;
                 self.relayout();
                 self.request_redraw();
             }
             Target::SplitDivider => {
+                let position = self.split_position();
+                let (l, vertical) = (&self.layout, position.vertical());
+                let first = if position.preview_first() {
+                    l.split
+                } else {
+                    l.editor
+                };
                 self.pointer.drag = Drag::SplitDivider {
-                    start_x: x,
-                    start_left: if self.layout.split.x < self.layout.editor.x {
-                        self.layout.split.w
-                    } else {
-                        self.layout.editor.w
-                    },
+                    start: if vertical { y } else { x },
+                    first: if vertical { first.h } else { first.w },
                 };
             }
             Target::OutlineDivider => {

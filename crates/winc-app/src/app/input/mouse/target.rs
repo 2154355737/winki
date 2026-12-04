@@ -401,6 +401,9 @@ impl App {
 
     pub(super) fn target_at(&self, x: f32, y: f32) -> Target {
         if self.picker_chooses_form_base() {
+            if let Some(target) = self.list_scrollbar_at(Scrollbar::Picker, x, y) {
+                return target;
+            }
             return if self.layout.picker.contains(x, y) {
                 Target::Picker
             } else {
@@ -493,13 +496,14 @@ impl App {
                 .find(|(rect, _)| rect.contains(x, y))
                 .map_or(Target::Blocked, |&(_, action)| Target::Conflict(action));
         }
-        // 快速打开面板位于编辑区和侧栏之上。
+        // 快速打开面板位于编辑区和侧栏之上；结果列表的滚动条位于行的右端，先于行判断。
         if self.overlays.picker.open && l.picker.contains(x, y) {
-            return Target::Picker;
+            return (self.list_scrollbar_at(Scrollbar::Picker, x, y)).unwrap_or(Target::Picker);
         }
         // 在文件中查找的对话框浮在编辑区和侧栏之上。
         if let Some(part) = self.search_dialog_part_at(x, y) {
-            return Target::SearchDialog(part);
+            return (self.list_scrollbar_at(Scrollbar::SearchResults, x, y))
+                .unwrap_or(Target::SearchDialog(part));
         }
         // Git 面板最大化时盖在侧栏、编辑区和终端上面：先于它们判断。
         if let Some(target) = self.git_panel_target(x, y) {
@@ -663,7 +667,8 @@ impl App {
             return Target::TitleBar;
         }
         if let Some(part) = self.docked_part_at(x, y) {
-            return Target::SearchDock(part);
+            return (self.list_scrollbar_at(Scrollbar::SearchResults, x, y))
+                .unwrap_or(Target::SearchDock(part));
         }
         if self.terminal_contains(x, y) {
             if self
@@ -809,6 +814,11 @@ impl App {
         Target::None
     }
 
+    /// 鼠标在结果列表 `bar` 的滚动条上时返回它，见 [`Self::list_scrollbar_grab`]。
+    fn list_scrollbar_at(&self, bar: Scrollbar, x: f32, y: f32) -> Option<Target> {
+        (self.list_scrollbar_grab(bar, x, y)).map(|grab| Target::Scrollbar(bar, grab))
+    }
+
     /// 返回鼠标所在的可点击滚动条，以及此时按下后抓住滑块的位置。
     ///
     /// 抓取位置为到滑块起点的距离（逻辑像素）；点在滑块之外时抓住滑块中点，滑块跳到鼠标处。
@@ -823,7 +833,6 @@ impl App {
                 len / 2.0
             }
         };
-
         // 搜索视图的结果列表与文件树占用侧栏中的同一区域，先判断结果列表。
         if self.panel_shown() {
             let results = self.panel_parts().results;
@@ -1269,6 +1278,12 @@ impl App {
             } else {
                 CursorIcon::RowResize
             }
+        } else if self.split_divider_active() {
+            if self.split_position().vertical() {
+                CursorIcon::RowResize
+            } else {
+                CursorIcon::ColResize
+            }
         } else if matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
@@ -1276,11 +1291,9 @@ impl App {
                 | Drag::LogBranches { .. }
                 | Drag::DiffFiles { .. }
                 | Drag::LogColumn { .. }
-                | Drag::SplitDivider { .. }
         ) || matches!(
             self.pointer.hover,
             Hover::Splitter
-                | Hover::SplitDivider
                 | Hover::Log(crate::app::git::log::LogTarget::Divider)
                 | Hover::Log(crate::app::git::log::LogTarget::BranchesEdge)
                 | Hover::Log(crate::app::git::log::LogTarget::AuthorEdge)

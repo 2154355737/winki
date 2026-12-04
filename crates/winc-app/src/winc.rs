@@ -1275,23 +1275,28 @@ impl Winc {
         Some(key)
     }
 
-    /// 退出时记下其他窗口开着的目录（`State::others`），下次启动时各开一个窗口；当前窗口的是
-    /// `State::last`，由它自己记。
+    /// 退出时记下其他窗口开着的目录（`State::others`），下次启动时各开一个窗口；当前窗口打开了
+    /// 目录时由它自己记入 `State::last`，没有打开目录时记下其中的标签（`State::standalone`）。
     ///
-    /// 设置里关掉了「启动时打开上次的目录」时不记。
+    /// 设置里关掉了「恢复上次的窗口」时不记。
     fn remember_windows(&mut self) {
         let Some(path) = self.template.as_ref().and_then(|t| t.state_path.clone()) else {
             return;
         };
         let active = self.active_key();
-        let reopen = (self.windows.iter())
-            .find(|slot| Some(slot.key) == active)
-            .is_none_or(|slot| slot.app.config.restore_folder != Some(false));
+        let current = self.windows.iter().find(|slot| Some(slot.key) == active);
+        let reopen = current.is_none_or(|slot| slot.app.config.restore_folder != Some(false));
+        let standalone = current
+            .filter(|_| reopen)
+            .and_then(|slot| slot.app.standalone_session());
         let others: Vec<PathBuf> = (self.windows.iter())
             .filter(|slot| reopen && Some(slot.key) != active)
             .filter_map(|slot| slot.app.session_key())
             .collect();
-        let (_, result) = State::update(&path, &State::default(), |state| state.others = others);
+        let (_, result) = State::update(&path, &State::default(), |state| {
+            state.others = others;
+            state.standalone = standalone;
+        });
         if let Err(e) = result {
             eprintln!("winc: 无法记下开着的窗口：{e}");
         }

@@ -86,7 +86,7 @@ pub struct Config {
     /// macOS 上关闭最后一个窗口时是否退出应用，默认为否（应用留在程序坞中）；其他平台上关闭
     /// 最后一个窗口总是退出。
     pub quit_on_last_window_close: Option<bool>,
-    /// 启动时打开上次退出时打开的目录和标签，默认为开。
+    /// 启动时打开上次退出时打开的目录和标签，没有打开目录时恢复当时的文件标签，默认为开。
     ///
     /// 关闭后每次启动都显示开始页；命令行指定了目录或文件时仍然打开。
     pub restore_folder: Option<bool>,
@@ -182,9 +182,9 @@ pub struct Config {
     pub markdown_remote_images: Option<bool>,
     /// Markdown 预览正文的最大宽度，默认为 [`TextWidth::Standard`]。
     pub markdown_text_width: Option<TextWidth>,
-    /// 分栏时预览的位置。配置中写作 `markdown.splitPreviewPosition`，取值为 `left` 或
-    /// `right`，默认为右侧。
-    pub split_preview_left: Option<bool>,
+    /// 分栏时预览的位置。配置中写作 `markdown.splitPreviewPosition`，取值为 `right`、
+    /// `left`、`bottom` 或 `top`，默认为右侧。
+    pub split_preview_position: Option<SplitPosition>,
     /// Markdown 预览正文的字体，写法同 [`Config::editor_font`]；未设置时与界面字体相同。
     pub markdown_font: Option<String>,
     /// Markdown 预览正文的字号（点）；未设置时随编辑区字号按比例变化。
@@ -814,6 +814,35 @@ pub enum TextWidth {
 impl TextWidth {
     /// 全部选项，顺序与设置中菜单的顺序一致。
     pub const ALL: [TextWidth; 3] = [TextWidth::Standard, TextWidth::Wide, TextWidth::Full];
+}
+
+/// 分栏时预览所在的位置：左右分栏时在右侧或左侧，上下分栏时在下方或上方。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SplitPosition {
+    /// 右侧。
+    #[default]
+    Right,
+    /// 左侧。
+    Left,
+    /// 下方。
+    Bottom,
+    /// 上方。
+    Top,
+}
+
+impl SplitPosition {
+    /// 全部选项，顺序与设置中菜单的顺序一致。
+    pub const ALL: [SplitPosition; 4] = [Self::Right, Self::Left, Self::Bottom, Self::Top];
+
+    /// 是否上下分栏。
+    pub fn vertical(self) -> bool {
+        matches!(self, Self::Bottom | Self::Top)
+    }
+
+    /// 预览是否在前（左侧或上方），源代码在后。
+    pub fn preview_first(self) -> bool {
+        matches!(self, Self::Left | Self::Top)
+    }
 }
 
 /// 背景图在窗口中的显示方式。
