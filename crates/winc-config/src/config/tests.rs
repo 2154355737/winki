@@ -472,6 +472,7 @@ fn round_trips_through_json() {
         hot_exit: Some(false),
         confirm_close: Some(true),
         quit_on_last_window_close: Some(true),
+        close_when_empty: Some(true),
         restore_folder: Some(false),
         new_file_on_startup: Some(true),
         default_language: Some("markdown".to_string()),

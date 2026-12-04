@@ -263,6 +263,8 @@ impl App {
                 fullscreen: false,
                 #[cfg(all(unix, not(target_os = "macos")))]
                 activation: None,
+                #[cfg(all(unix, not(target_os = "macos")))]
+                handoff: None,
             },
         };
         if app.config.vim_enabled == Some(true) {

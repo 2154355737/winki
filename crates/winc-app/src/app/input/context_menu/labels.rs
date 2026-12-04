@@ -140,6 +140,14 @@ impl App {
             }
             MenuCommand::ToolAuto | MenuCommand::ToolPreset(_) => self.tool_label(command),
             MenuCommand::LspServerChoice(i) => self.lsp_server_label(i),
+            MenuCommand::LogSquashCommits => {
+                let target = self.overlays.context_menu.as_ref().map(|m| &m.target);
+                let count = match target {
+                    Some(MenuTarget::LogCommits(oids)) => oids.len(),
+                    _ => 0,
+                };
+                MenuLabel::plain(&t!("menu-log-squash-count", count = count))
+            }
             MenuCommand::LogCheckout | MenuCommand::LogCherryPick | MenuCommand::LogNewWorktree => {
                 self.log_commit_label(command)
             }

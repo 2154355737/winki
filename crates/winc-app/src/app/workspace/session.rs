@@ -80,7 +80,9 @@ impl App {
         }
         let target = project.map_or(root.clone(), |project| project.file);
         let other = self.editor.root().is_some_and(|open| open != root);
-        if !other || self.focus_window_with(&root) {
+        // 开在另一个窗口里时由 `switch_folder` 切到该窗口。
+        let elsewhere = self.link.shared.window_with(&root, self.link.key).is_some();
+        if !other || elsewhere {
             self.switch_folder(&target);
             return;
         }
@@ -458,12 +460,47 @@ impl App {
     }
 
     /// 目录 `folder` 开在另一个窗口里时请应用层切到该窗口，返回是否存在已打开 `folder` 的窗口。
-    pub(in crate::app) fn focus_window_with(&self, folder: &Path) -> bool {
-        let key = self.link.shared.window_with(folder, self.link.key);
-        if let Some(key) = key {
-            self.link.shared.request(crate::winc::Request::Focus(key));
+    ///
+    /// Wayland 上应用不能自行切换窗口：凭本窗口（用户正在操作的窗口）申请的激活令牌切换，令牌
+    /// 发来后再请求（见 `App::activation_token_done`）。合成器不一定照办，可能只把该窗口标记为
+    /// 需要注意，因此同时在本窗口说明目录已开在另一个窗口中。
+    pub(in crate::app) fn focus_window_with(&mut self, folder: &Path) -> bool {
+        let Some(key) = self.link.shared.window_with(folder, self.link.key) else {
+            return false;
+        };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(window) = (self.window.handle.clone()).filter(|w| crate::wayland::is_wayland(w))
+        {
+            use winit::platform::startup_notify::WindowExtStartupNotify;
+            let name = winc_editor::display_name(folder);
+            self.flash(winc_i18n::t!(
+                "workspace-folder-open-elsewhere",
+                name = name
+            ));
+            if let Ok(serial) = window.request_activation_token() {
+                self.opening.handoff = Some((serial, key));
+                return true;
+            }
         }
-        key.is_some()
+        self.link
+            .shared
+            .request(crate::winc::Request::Focus(key, None));
+        true
+    }
+
+    /// 合成器发来了编号为 `serial` 的激活令牌 `token`：是为切换窗口申请的，就凭它切过去。
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(in crate::app) fn activation_token_done(
+        &mut self,
+        serial: winit::event_loop::AsyncRequestSerial,
+        token: winit::window::ActivationToken,
+    ) {
+        if let Some((_, key)) = self.opening.handoff.take_if(|(asked, _)| *asked == serial) {
+            let token = Some(token.into_raw());
+            self.link
+                .shared
+                .request(crate::winc::Request::Focus(key, token));
+        }
     }
 
     /// 退出前调用：记录当前目录的现场，以及下次启动时要打开的目录。
