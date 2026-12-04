@@ -340,12 +340,19 @@ impl Region {
                         dfa::RegionEnd::new(dfa::scan(index, &source, self.state))
                     });
                 let mut complete = true;
-                text.visit_short_lines(range.start, MAX_LINE_BYTES, |line, _, content| {
+                let scan_long = limn_cache::scan_long_lines(language);
+                let cap = if scan_long {
+                    limit.min(limn_cache::EXACT_LIMIT)
+                } else {
+                    MAX_LINE_BYTES
+                };
+                text.visit_short_lines(range.start, cap, |line, _, content| {
                     if line >= range.end {
                         return ControlFlow::Break(());
                     }
+                    let skipped = scan_long && content.is_none();
                     let content = content
-                        .filter(|line| limn_cache::short(line))
+                        .filter(|line| scan_long || limn_cache::short(line))
                         .unwrap_or_default();
                     let (offset, finish, continues) = if line == first && !self.span.before {
                         (self.span.start, self.span.end, self.span.after)
@@ -360,7 +367,12 @@ impl Region {
                         return ControlFlow::Break(());
                     };
                     let ending = continues && line + 1 < text.line_count();
-                    if !buffer.push(part, content[..offset].chars().count(), ending, limit) {
+                    if !buffer.push(
+                        (!skipped).then_some(part),
+                        content[..offset].chars().count(),
+                        ending,
+                        limit,
+                    ) {
                         complete = false;
                         return ControlFlow::Break(());
                     }

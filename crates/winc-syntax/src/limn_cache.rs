@@ -96,24 +96,43 @@ impl Rows {
 
     /// 从已读取的代码生成各行的着色范围。起始行之前的代码仅提供词法上下文。
     fn fill(&mut self, language: &Language, input: &Buffer) {
-        let first = self.end() - input.from;
-        if first >= input.lines.len() {
+        let (mut from, mut start) = (input.from, 0);
+        // 无法读取的行隔开近似分析段，避免把之前未闭合的注释带入后续代码。
+        for lines in input.lines.split_inclusive(|line| line.skipped) {
+            let last = &lines[lines.len() - 1];
+            let end = if last.skipped {
+                last.bytes.end
+            } else {
+                input.source.len()
+            };
+            self.fill_run(language, &input.source, start..end, from, lines);
+            from += lines.len();
+            start = end + usize::from(input.source.as_bytes().get(end) == Some(&b'\n'));
+        }
+    }
+
+    fn fill_run(
+        &mut self,
+        language: &Language,
+        input: &str,
+        range: Range<usize>,
+        from: usize,
+        lines: &[Row],
+    ) {
+        let first = self.end() - from;
+        if first >= lines.len() {
             return;
         }
-        let (mut row, mut cursor, mut col) = (
-            first,
-            input.lines[first].bytes.start,
-            input.lines[first].column,
-        );
+        let (mut row, mut cursor, mut col) = (first, lines[first].bytes.start, lines[first].column);
         self.starts.push(self.tokens.len() as u32);
-        let offset = input.from + first - self.from;
-        let ascii = input.source.is_ascii();
-        limn_tokens::each(language, &input.source, cursor, |span, kind, flags| {
-            while let Some(line) = input
-                .lines
-                .get(row)
-                .filter(|line| line.bytes.start <= span.end)
-            {
+        let offset = from + first - self.from;
+        let base = range.start;
+        let source = &input[range];
+        let ascii = source.is_ascii();
+        let first_byte = cursor - base;
+        limn_tokens::each(language, source, first_byte, |span, kind, flags| {
+            let span = span.start + base..span.end + base;
+            while let Some(line) = lines.get(row).filter(|line| line.bytes.start <= span.end) {
                 if span.start < line.bytes.start
                     && span.end > line.bytes.start
                     && (is_literal(kind) || flags & limn_tokens::REGEX != 0)
@@ -122,13 +141,13 @@ impl Rows {
                 }
                 let start = span.start.max(line.bytes.start);
                 let end = span.end.min(line.bytes.end);
-                if start < end && (kind.is_some() || flags != 0) {
+                if line.color && start < end && (kind.is_some() || flags != 0) {
                     let width = if ascii {
                         col += start - cursor;
                         end - start
                     } else {
-                        col += char_count(&input.source[cursor..start]);
-                        char_count(&input.source[start..end])
+                        col += char_count(&input[cursor..start]);
+                        char_count(&input[start..end])
                     };
                     self.tokens.push(Compact {
                         start: col as u16,
@@ -143,24 +162,24 @@ impl Rows {
                     return true;
                 }
                 row += 1;
-                if let Some(next) = input.lines.get(row) {
+                if let Some(next) = lines.get(row) {
                     cursor = next.bytes.start;
                     col = next.column;
                     self.starts.push(self.tokens.len() as u32);
                 }
             }
-            row < input.lines.len()
+            row < lines.len()
         });
-        self.starts.resize(
-            input.from + input.lines.len() - self.from,
-            self.tokens.len() as u32,
-        );
+        self.starts
+            .resize(from + lines.len() - self.from, self.tokens.len() as u32);
     }
 }
 
 struct Row {
     bytes: Range<usize>,
     column: usize,
+    color: bool,
+    skipped: bool,
 }
 
 /// 暂存本次分析的代码及其行边界。嵌入代码另存起始列，用于还原行内位置。
@@ -172,9 +191,15 @@ pub(crate) struct Buffer {
 }
 
 impl Buffer {
-    /// 记录一行的内容。超过单行上限时以空行保留边界。
-    pub(crate) fn push(&mut self, line: &str, column: usize, ending: bool, limit: usize) -> bool {
-        let line = if short(line) { line } else { "" };
+    /// 记录一行的内容。超长行只提供词法上下文，缺失的行隔开分析段。
+    pub(crate) fn push(
+        &mut self,
+        content: Option<&str>,
+        column: usize,
+        ending: bool,
+        limit: usize,
+    ) -> bool {
+        let line = content.unwrap_or_default();
         if self.source.len() + line.len() + usize::from(ending) > limit {
             return false;
         }
@@ -183,6 +208,8 @@ impl Buffer {
         self.lines.push(Row {
             bytes: start..self.source.len(),
             column,
+            color: short(line),
+            skipped: content.is_none(),
         });
         if ending {
             self.source.push('\n');
@@ -196,17 +223,27 @@ impl Buffer {
         self.lines.clear();
     }
 
-    /// 读取指定范围内的短行，遇到总字节上限时停止。
-    fn read(&mut self, text: &impl Lines, range: Range<usize>, limit: usize) -> bool {
-        text.visit_short_lines(range.start, MAX_LINE_BYTES, |line, _, content| {
-            if line >= range.end
-                || !self.push(
-                    content.unwrap_or_default(),
-                    0,
-                    line + 1 < text.line_count(),
-                    limit,
-                )
-            {
+    /// 在总字节上限内读取指定范围，保留跨行注释所需的超长行。
+    fn read(
+        &mut self,
+        text: &impl Lines,
+        language: &Language,
+        range: Range<usize>,
+        limit: usize,
+    ) -> bool {
+        let scan_long = scan_long_lines(language);
+        let cap = if scan_long {
+            limit.min(EXACT_LIMIT)
+        } else {
+            MAX_LINE_BYTES
+        };
+        text.visit_short_lines(range.start, cap, |line, _, content| {
+            let content = if scan_long {
+                content
+            } else {
+                Some(content.filter(|line| short(line)).unwrap_or_default())
+            };
+            if line >= range.end || !self.push(content, 0, line + 1 < text.line_count(), limit) {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -290,7 +327,7 @@ impl Cache {
             line,
             0..text.line_count(),
             |line| text.line_byte_end(line),
-            |buffer, range, limit| buffer.read(text, range, limit),
+            |buffer, range, limit| buffer.read(text, language, range, limit),
         );
     }
 
@@ -484,6 +521,10 @@ pub(crate) fn short(line: &str) -> bool {
         && (line.len() <= MAX_LINE_CHARS || line.chars().nth(MAX_LINE_CHARS).is_none())
 }
 
+pub(crate) fn scan_long_lines(language: &Language) -> bool {
+    !language.block_comments.is_empty() || language.long_brackets.is_some()
+}
+
 fn char_count(s: &str) -> usize {
     s.as_bytes().iter().filter(|&&b| b & 0xc0 != 0x80).count()
 }
@@ -520,7 +561,7 @@ pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Tok
     if language.limn.is_some() {
         BUFFER.with_borrow_mut(|buffer| {
             buffer.reset(0);
-            buffer.read(&text, 0..count, usize::MAX);
+            buffer.read(&text, language, 0..count, usize::MAX);
             let mut rows = Rows::default();
             rows.fill(language, buffer);
             let cache = Cache {

@@ -144,6 +144,26 @@ fn limn_large_window_reuses_nearby_lines() {
 }
 
 #[test]
+fn a_long_comment_line_does_not_color_following_code() {
+    for size in [
+        MAX_LINE_CHARS + 1,
+        MAX_LINE_BYTES + 1,
+        limn_cache::EXACT_LIMIT + 1,
+    ] {
+        let input = format!("/* comment\n{}*/\nconst x = 1;\n", "x".repeat(size));
+        let source = Rope::from_str(&input);
+        let mut highlighter = Highlighter::new(detect("a.js"));
+        let mut tokens = Vec::new();
+        highlighter.tokens(&source, 2, 0, &mut tokens);
+        assert_eq!(highlighter.known_quoted(2), Some(false), "{size}");
+        assert!(
+            tokens.iter().any(|t| t.kind == TokenKind::Keyword),
+            "{size}"
+        );
+    }
+}
+
+#[test]
 fn embedded_limn_region_carries_comments_across_lines() {
     let text = Rope::from_str("<style>.a { /* 注\r\n\t释 */ color: red; }</style><p>\n");
     let mut highlighter = Highlighter::new(detect("a.html"));
