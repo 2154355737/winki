@@ -11,6 +11,10 @@ use std::time::Duration;
 use winc_i18n::t;
 use winc_lsp::Server;
 
+mod place;
+
+pub use place::{LspPlace, lsp_local_path, lsp_native_path, lsp_path, lsp_uri};
+
 use super::process::{self, Cancel};
 use super::{Shell, is_executable, names_a_path};
 

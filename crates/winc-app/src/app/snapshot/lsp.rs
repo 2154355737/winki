@@ -13,6 +13,7 @@ use super::*;
 mod cards;
 mod diagnostics;
 mod interactive;
+mod remote;
 mod rename;
 mod settings;
 mod windows;

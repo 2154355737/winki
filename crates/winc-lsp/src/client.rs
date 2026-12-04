@@ -6,8 +6,6 @@ mod writer;
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
-use std::path::PathBuf;
-use std::process::Command;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 
+use crate::transport::{Launch, Setup};
 use crate::{
     Capabilities, Change, Completion, CompletionItem, CompletionTrigger, Diagnostics, Hover,
     Location, LogMessage, Position, Progress, RpcError,
@@ -160,18 +159,17 @@ pub struct Client {
 }
 
 impl Client {
-    /// 在后台准备并启动命令，以根目录为工作目录。每组待取事件只调用一次唤醒回调。
+    /// 在后台准备并启动服务器，按 `setup` 初始化。每组待取事件只调用一次唤醒回调。
     ///
-    /// 命令在后台准备，可在其中解析登录环境与查找程序。根目录必须为本机绝对路径。`options` 是
-    /// 初始化请求中 `initializationOptions` 的 JSON 原文，调用方保证其为合法的 JSON。
+    /// `launch` 在后台调用，可在其中解析登录环境与查找程序；给出本机命令时以项目根目录为工作
+    /// 目录启动，也可以给出调用方已启动的进程。
     ///
     /// # Errors
     ///
-    /// 创建后台线程失败时返回错误。命令准备或启动失败通过停止事件返回。
+    /// 创建后台线程失败时返回错误。准备或启动失败通过停止事件返回。
     pub fn start(
-        root: PathBuf,
-        options: Option<String>,
-        command: impl FnOnce() -> io::Result<Command> + Send + 'static,
+        setup: Setup,
+        launch: impl FnOnce() -> io::Result<Launch> + Send + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let (client, recv) = Self::channel(wake);
@@ -180,8 +178,7 @@ impl Client {
         std::thread::Builder::new()
             .name("winc-lsp-writer".into())
             .spawn(move || {
-                let options = options.as_deref();
-                let result = writer::process(root, options, command, send, &recv, &shared);
+                let result = writer::process(setup, launch, send, &recv, &shared);
                 shared.finish(result.err().map(|error| error.to_string()));
             })?;
         Ok(client)

@@ -2,9 +2,13 @@
 
 use std::io::{BufReader, PipeWriter, pipe};
 use std::path::Path;
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::mpsc::Receiver;
 
 use crate::json::Value;
+#[cfg(unix)]
+use crate::transport::{Launch, Setup};
 use crate::{PositionEncoding, Range, transport};
 
 use super::*;
@@ -48,14 +52,14 @@ impl Fake {
         let send = client.send.clone();
         let shared = Arc::clone(&client.shared);
         std::thread::spawn(move || {
-            let result = reader::run(client_in, &send, &shared, &root, FOLDER);
+            let result = reader::run(client_in, &send, &shared, Some(&root), FOLDER);
             let _ = send.send(Input::Closed(result));
         });
         let shared = Arc::clone(&client.shared);
         std::thread::spawn(move || {
             let result = writer::run(
                 client_out,
-                &writer::initialize("file:///work", FOLDER, None),
+                &writer::initialize("file:///work", FOLDER, None, true),
                 &input,
                 &shared,
             );
@@ -177,7 +181,7 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
         frames.as_slice(),
         &client.send,
         &client.shared,
-        Path::new("/work"),
+        Some(Path::new("/work")),
         FOLDER,
     )
     .unwrap();
@@ -191,7 +195,7 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
 #[test]
 fn initialize_declares_completion_documentation_and_highlights() {
     let options = r#"{"plugins":[{"name":"p","location":"/l"}]}"#;
-    let message = writer::initialize("file:///work", FOLDER, Some(options));
+    let message = writer::initialize("file:///work", FOLDER, Some(options), true);
     let init = params(&message).field("initializationOptions");
     assert_eq!(init.map(|value| value.0), Some(options));
     let text = params(&message)
@@ -302,7 +306,7 @@ fn reader_skips_an_invalid_message_and_keeps_reading() {
         frames.as_slice(),
         &client.send,
         &client.shared,
-        Path::new("/work"),
+        Some(Path::new("/work")),
         FOLDER,
     )
     .unwrap();
@@ -757,8 +761,7 @@ fn a_stalled_process_is_killed_even_when_stdin_is_blocked() {
     let root = std::env::current_dir().unwrap();
     let (wake, wakes) = mpsc::channel();
     let client = Client::start(
-        root,
-        None,
+        Setup::local(root, None).unwrap(),
         || {
             let mut command = Command::new("/bin/sh");
             command.args([
@@ -774,7 +777,7 @@ fn a_stalled_process_is_killed_even_when_stdin_is_blocked() {
             /bin/sleep 30
         "#,
             ]);
-            Ok(command)
+            Ok(Launch::Command(command))
         },
         move || {
             let _ = wake.send(());
@@ -814,8 +817,7 @@ fn idle_server_does_not_wake_watcher_periodically() {
     let root = std::env::current_dir().unwrap();
     let (wake, wakes) = mpsc::channel();
     let mut client = Client::start(
-        root,
-        None,
+        Setup::local(root, None).unwrap(),
         || {
             let mut command = Command::new("/bin/sh");
             command.args([
@@ -842,7 +844,7 @@ fn idle_server_does_not_wake_watcher_periodically() {
             done
         "#,
             ]);
-            Ok(command)
+            Ok(Launch::Command(command))
         },
         move || {
             let _ = wake.send(());
@@ -900,8 +902,7 @@ fn crashing_server_reports_exit_status_and_stderr() {
     let root = std::env::current_dir().unwrap();
     let (wake, wakes) = mpsc::channel();
     let client = Client::start(
-        root,
-        None,
+        Setup::local(root, None).unwrap(),
         || {
             let mut command = Command::new("/bin/sh");
             command.args([
@@ -919,7 +920,7 @@ fn crashing_server_reports_exit_status_and_stderr() {
             exit 7
         "#,
             ]);
-            Ok(command)
+            Ok(Launch::Command(command))
         },
         move || {
             let _ = wake.send(());

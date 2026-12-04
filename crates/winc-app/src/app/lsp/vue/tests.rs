@@ -49,11 +49,11 @@ fn language_server_package_is_found_in_npm_layouts() {
         None
     );
     assert_eq!(
-        plugin_options(&dir.join("none/vue-language-server")),
+        plugin_options(&dir, &dir.join("none/vue-language-server")),
         Err(t!("lsp-vue-plugin-missing").to_owned())
     );
 
-    let options = plugin_options(&program).unwrap();
+    let options = plugin_options(&dir, &program).unwrap();
     let options = winc_config::Json::parse(&options).unwrap();
     let plugin = &options.get("plugins").unwrap().as_array().unwrap()[0];
     let text = |field| plugin.get(field).and_then(winc_config::Json::as_str);

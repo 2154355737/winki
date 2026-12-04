@@ -5,6 +5,7 @@ mod inlays;
 
 use std::cell::OnceCell;
 use std::ops::Range;
+use std::path::Path;
 
 use ropey::Rope;
 use winc_core::text::Gaps;
@@ -164,11 +165,10 @@ impl Attached {
 }
 
 impl Document {
-    /// 此文档是否可以交给本机语言服务器。
+    /// 此文档是否可以交给语言服务器：有绝对路径（本机、WSL 发行版或远端主机上的文件）的可编辑
+    /// 文本。
     pub fn supports_lsp(&self) -> bool {
-        self.path
-            .as_deref()
-            .is_some_and(|path| path.is_absolute() && !winc_backend::is_remote(path))
+        self.path.as_deref().is_some_and(Path::is_absolute)
             && !self.readonly
             && !self.is_pending()
             && self.shows_text()

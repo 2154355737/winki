@@ -43,9 +43,7 @@ impl App {
 
     /// 说明当前文档不适合交给服务器的原因。
     fn lsp_unavailable(&self, doc: &Document) -> &'static str {
-        if doc.path.as_deref().is_some_and(winc_backend::is_remote) {
-            t!("lsp-local-only")
-        } else if doc.is_large() {
+        if doc.is_large() {
             t!("lsp-large-file")
         } else {
             t!("lsp-unavailable")
@@ -382,8 +380,7 @@ impl App {
                         });
                     }
                 } else {
-                    let Some(path) = winc_lsp::file_path(&diagnostics.uri)
-                        .filter(|path| !winc_backend::is_remote(path))
+                    let Some(path) = winc_editor::shell::lsp_path(&key.root, &diagnostics.uri)
                     else {
                         continue;
                     };

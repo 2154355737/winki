@@ -17,7 +17,6 @@ lsp-elsewhere-short = { $server } · 另一个窗口
 
 lsp-searching = 正在查找语言服务器…
 lsp-missing = 未找到语言服务器
-lsp-local-only = 语言服务器仅支持本机文件
 lsp-large-file = 语言服务器不支持大文件
 lsp-unavailable = 此文档无法使用语言服务器
 lsp-ready = { $server } · { $errors } 个错误、{ $warnings } 个警告

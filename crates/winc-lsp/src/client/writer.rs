@@ -5,11 +5,10 @@ mod interactive;
 use std::fmt::Write as _;
 use std::io::{BufWriter, Read, Write};
 use std::path::Path;
-use std::process::ExitStatus;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
-use crate::transport::{self, Process};
-use crate::{SyncKind, file_uri, json};
+use crate::transport::{self, Control, Exit, Launch, Process, Setup, Spawned};
+use crate::{SyncKind, json};
 
 use super::*;
 
@@ -36,47 +35,45 @@ const DRAIN_WAIT: Duration = Duration::from_millis(200);
 ///
 /// 准备或启动进程、创建线程、传输消息或关闭连接失败时返回错误。
 pub(super) fn process(
-    root: PathBuf,
-    options: Option<&str>,
-    command: impl FnOnce() -> io::Result<Command>,
+    setup: Setup,
+    launch: impl FnOnce() -> io::Result<Launch>,
     send: Sender<Input>,
     recv: &Receiver<Input>,
     shared: &Arc<Shared>,
 ) -> io::Result<()> {
-    let uri = file_uri(&root).ok_or_else(|| io::Error::other("Invalid language server root"))?;
+    let Setup {
+        root,
+        uri,
+        options,
+        watch: watching,
+    } = setup;
     let folder = folder(&root, &uri);
-    let initialize = initialize(&uri, &folder, options);
+    let initialize = initialize(&uri, &folder, options.as_deref(), watching);
     if lock(&shared.state).stopping {
         return Ok(());
     }
-    let mut command = command()?;
+    let launch = launch()?;
     if lock(&shared.state).stopping {
         return Ok(());
     }
-    let mut process = Process::spawn(command.current_dir(&root))?;
-    lock(&shared.state).pid = Some(process.0.id());
-    let stdin = process
-        .0
-        .stdin
-        .take()
-        .ok_or_else(|| io::Error::other("Missing server stdin"))?;
-    let stdout = process
-        .0
-        .stdout
-        .take()
-        .ok_or_else(|| io::Error::other("Missing server stdout"))?;
-    let stderr = process
-        .0
-        .stderr
-        .take()
-        .ok_or_else(|| io::Error::other("Missing server stderr"))?;
+    let Spawned {
+        stdin,
+        stdout,
+        stderr,
+        control: process,
+    } = match launch {
+        Launch::Command(mut command) => local(Process::spawn(command.current_dir(&root))?)?,
+        Launch::Spawned(spawned) => spawned,
+    };
+    lock(&shared.state).pid = process.id();
 
     let read_shared = Arc::clone(shared);
     let read_send = send.clone();
     let reader = std::thread::Builder::new()
         .name("winc-lsp-reader".into())
         .spawn(move || {
-            let result = reader::run(stdout, &read_send, &read_shared, &root, &folder);
+            let watch = watching.then_some(root.as_path());
+            let result = reader::run(stdout, &read_send, &read_shared, watch, &folder);
             let _ = read_send.send(Input::Closed(result));
         })?;
     let stderr_shared = Arc::clone(shared);
@@ -101,6 +98,24 @@ pub(super) fn process(
         let _ = reader.join();
     }
     watched.and(result)
+}
+
+/// 取出本机子进程的三个管道，与进程一起作为已启动的服务器。
+///
+/// # Errors
+///
+/// 进程缺少某个管道时返回错误。
+fn local(mut process: Process) -> io::Result<Spawned> {
+    let missing = |name: &str| io::Error::other(format!("Missing server {name}"));
+    let stdin = process.0.stdin.take().ok_or_else(|| missing("stdin"))?;
+    let stdout = process.0.stdout.take().ok_or_else(|| missing("stdout"))?;
+    let stderr = process.0.stderr.take().ok_or_else(|| missing("stderr"))?;
+    Ok(Spawned {
+        stdin: Box::new(stdin),
+        stdout: Box::new(stdout),
+        stderr: Box::new(stderr),
+        control: Box::new(process),
+    })
 }
 
 /// 阻塞读取服务器的标准错误，保留末尾不超过上限的字节，到达文件末尾后通知监控线程。
@@ -131,7 +146,7 @@ fn read_stderr(mut stderr: impl Read, shared: &Shared) {
 ///
 /// 写入线程结束、标准错误关闭、请求入队或发起关闭时通过条件变量唤醒。
 /// 握手到期或写入失败时终止并回收进程。
-fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Result<()> {
+fn watch(mut process: Box<dyn Control>, send: &Sender<Input>, shared: &Shared) -> io::Result<()> {
     let mut checked_stderr = false;
     loop {
         #[cfg(test)]
@@ -148,7 +163,7 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
 
         if deadline.is_some_and(|until| until <= now) {
             process.kill();
-            let _ = process.0.wait();
+            let _ = process.wait();
             return stop_watcher(
                 send,
                 io::Error::new(
@@ -162,7 +177,7 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
             if check_stderr {
                 checked_stderr = true;
             }
-            match process.0.try_wait() {
+            match process.try_wait() {
                 Ok(Some(status)) => {
                     // 服务器留下的进程可能仍持有输出管道，使读取线程等不到文件结束。
                     process.kill();
@@ -170,7 +185,7 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
                 }
                 Ok(None) if writer_done == Some(false) => {
                     process.kill();
-                    let _ = process.0.wait();
+                    let _ = process.wait();
                     return Ok(());
                 }
                 Ok(None) => {}
@@ -215,7 +230,7 @@ fn watch(mut process: Process, send: &Sender<Input>, shared: &Shared) -> io::Res
 
 /// 在子进程已退出时等待写入线程处理剩余消息，再按退出状态返回结果。
 fn finish_exited(
-    status: ExitStatus,
+    status: Exit,
     writer_done: Option<bool>,
     send: &Sender<Input>,
     shared: &Shared,
@@ -237,11 +252,12 @@ fn finish_exited(
             let _ = send.send(Input::Closed(Ok(())));
         }
     }
-    if status.success() {
+    if status.success {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "Language server exited with {status}"
+            "Language server exited with {}",
+            status.text
         )))
     }
 }
@@ -658,8 +674,8 @@ fn folder(root: &Path, uri: &str) -> String {
 }
 
 /// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能；`options` 是服务器的初始化
-/// 选项的 JSON 原文。
-pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>) -> String {
+/// 选项的 JSON 原文，`watch` 为是否由客户端监视文件。
+pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>, watch: bool) -> String {
     let mut out = format!(
         r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"processId":{},"rootUri":"#,
         std::process::id()
@@ -672,7 +688,11 @@ pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>) -> Stri
     out.push_str(concat!(
         r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
         r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"#,
-        r#""didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},"#,
+        r#""didChangeWatchedFiles":{"dynamicRegistration":"#,
+    ));
+    out.push_str(if watch { "true" } else { "false" });
+    out.push_str(concat!(
+        r#","relativePatternSupport":true},"#,
         r#""semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true}},"#,
         r#""window":{"workDoneProgress":true},"#,
         r#""textDocument":{"publishDiagnostics":{"versionSupport":true,"tagSupport":{"valueSet":[1,2]}},"#,

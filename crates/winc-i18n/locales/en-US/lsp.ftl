@@ -17,7 +17,6 @@ lsp-elsewhere-short = { $server } · Another window
 
 lsp-searching = Finding a language server…
 lsp-missing = Language server not found
-lsp-local-only = Language servers support only local files
 lsp-large-file = Language servers don’t support large files
 lsp-unavailable = Language servers can’t be used with this document
 lsp-ready = { $server } · { $errors ->

@@ -55,17 +55,16 @@ pub(super) fn hosts_plugin(key: &ServerKey) -> bool {
 ///
 /// 找不到 TypeScript 服务器或 Vue 插件时返回原因，按当前界面语言写出。
 pub(super) fn companion(shell: &Shell, root: &Path, vue: &Path) -> Result<ServerKey, String> {
-    let options = plugin_options(vue)?;
-    let command = (shell.lsp_command("typescript", root, None))
+    let options = plugin_options(root, vue)?;
+    let (program, args) = (shell.lsp_program("typescript", root, None))
         .map_err(|_| t!("lsp-vue-typescript-missing").to_owned())?;
-    let program = PathBuf::from(command.get_program());
     if preset("typescript", None, &program).is_none() {
         return Err(t!("lsp-vue-typescript-missing").to_owned());
     }
     Ok(ServerKey {
         root: root.to_path_buf(),
         program,
-        args: command.get_args().map(Into::into).collect(),
+        args: args.into_iter().map(Into::into).collect(),
         options: Some(options),
     })
 }
@@ -78,21 +77,23 @@ pub(super) fn with_plugin(shell: &Shell, mut key: ServerKey) -> ServerKey {
     if key.options.is_some() || !depends_on_vue(&key.root) {
         return key;
     }
-    let vue = shell.lsp_command("vue", &key.root, None).ok();
-    let options = vue.and_then(|command| plugin_options(Path::new(command.get_program())).ok());
+    let vue = shell.lsp_program("vue", &key.root, None).ok();
+    let options = vue.and_then(|(program, _)| plugin_options(&key.root, &program).ok());
     key.options = options;
     key
 }
 
 /// 返回加载 Vue 插件的初始化选项（JSON 原文）。插件随 `@vue/language-server` 安装，从 Vue 服务器
-/// 程序 `vue` 的位置找到该包。
+/// 程序 `vue`（根目录 `root` 所在主机上的路径）的位置找到该包；选项中的位置同样是那台主机上的。
 ///
 /// # Errors
 ///
 /// 找不到 `@vue/language-server` 包时返回原因。
-fn plugin_options(vue: &Path) -> Result<String, String> {
-    let package = language_server_package(vue).ok_or_else(|| t!("lsp-vue-plugin-missing"))?;
-    let location = winc_config::Json::String(package.to_string_lossy().into_owned()).compact();
+fn plugin_options(root: &Path, vue: &Path) -> Result<String, String> {
+    let program = winc_editor::shell::lsp_local_path(root, vue);
+    let package = language_server_package(&program).ok_or_else(|| t!("lsp-vue-plugin-missing"))?;
+    let location = winc_editor::shell::lsp_native_path(&package);
+    let location = winc_config::Json::String(location).compact();
     Ok(format!(
         r#"{{"plugins":[{{"name":"{PLUGIN}","location":{location},"languages":["vue"]}}]}}"#
     ))

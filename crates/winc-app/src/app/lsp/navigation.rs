@@ -250,7 +250,7 @@ impl App {
         !locations.is_empty()
             && locations.iter().all(|location| {
                 let range = location.selection;
-                winc_lsp::file_path(&location.uri).as_deref() == Some(path)
+                self.lsp_uri_path(&location.uri).as_deref() == Some(path)
                     && (range.start..=range.end).contains(&caret)
             })
     }
@@ -262,7 +262,7 @@ impl App {
         encoding: winc_lsp::PositionEncoding,
         name: &str,
     ) -> Option<Place> {
-        let path = winc_lsp::file_path(&location.uri)?;
+        let path = self.lsp_uri_path(&location.uri)?;
         let range = location.selection;
         let relative = winc_editor::display_path(&path, self.editor.root());
         // 待加载标签也有空的占位 Rope，预览和行号校验需要文件的实际内容。

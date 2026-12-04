@@ -203,6 +203,29 @@ pub fn root_markers(language: &str) -> &'static [&'static str] {
     }
 }
 
+/// 查找项目根目录时访问文件的方式：本机的文件直接访问，远端的文件经连接访问。
+#[derive(Debug, Clone, Copy)]
+pub struct RootFs {
+    /// 路径是否存在。
+    pub exists: fn(&Path) -> bool,
+    /// 读取文本文件的开头至多给定的字节数；无法读取时返回 `None`。
+    pub read: fn(&Path, u64) -> Option<String>,
+}
+
+impl RootFs {
+    /// 直接访问本机的文件。
+    pub const LOCAL: Self = Self {
+        exists: |path| path.exists(),
+        read: |path, limit| {
+            use std::io::Read as _;
+            let mut text = String::new();
+            let file = std::fs::File::open(path).ok()?;
+            file.take(limit).read_to_string(&mut text).ok()?;
+            Some(text)
+        },
+    };
+}
+
 /// 标记版本库根目录的文件或目录。
 ///
 /// Git 工作树与子模块中的 `.git` 是文件；`.hg` 与 `.jj` 是 Mercurial 和 Jujutsu 的版本库目录。
@@ -213,17 +236,19 @@ const REPOSITORY_MARKERS: &[&str] = &[".git", ".hg", ".jj"];
 ///
 /// 范围依次取包含该文件的打开的文件夹、最近的版本库根目录、主目录以下；没有标记时依次取前两者
 /// 和文件的目录。主目录及其上级目录只在作为打开的文件夹时成为根，否则返回 `None`。`homes` 是主目录
-/// 原样的和解析符号链接后的写法，为空时不限制。函数访问磁盘，调用方应在后台传入本机的绝对路径。
+/// 原样的和解析符号链接后的写法，为空时不限制。文件经 `fs` 访问，调用方应在后台线程调用。
 pub fn root_for(
     file: &Path,
     language: &str,
     folder: Option<&Path>,
     homes: &[PathBuf],
+    fs: RootFs,
 ) -> Option<PathBuf> {
     let dir = file.parent().filter(|dir| dir.is_absolute())?;
     let folder = folder.filter(|folder| dir.starts_with(folder));
     let in_home = |dir: &Path| homes.iter().any(|home| home.starts_with(dir));
-    let has = |dir: &Path, markers: &[&str]| markers.iter().any(|name| dir.join(name).exists());
+    let has =
+        |dir: &Path, markers: &[&str]| markers.iter().any(|name| (fs.exists)(&dir.join(name)));
     // 主目录中常有版本库或项目文件，但其中的内容不属于同一个项目，因此其中的标记不起作用。
     let below_home = || dir.ancestors().take_while(|dir| !in_home(dir));
     let repository = || below_home().find(|dir| has(dir, REPOSITORY_MARKERS));
@@ -238,7 +263,7 @@ pub fn root_for(
         }
     }
     let fallback = (!in_home(dir)).then_some(dir);
-    (choose_root(language, &marked))
+    (choose_root(language, &marked, fs))
         .or(bound)
         .or(fallback)
         .map(Path::to_path_buf)
@@ -250,19 +275,19 @@ pub fn root_for(
 ///   外层只是普通包的清单不算：其中嵌套的独立工作区仍各自成根。
 /// - Go：最近的 `go.work` 所在目录；没有时取最外层的 `go.mod`，同一服务器可加载其下各模块。
 /// - 其余语言取最外层：单体仓库的子项目共用顶层的配置与依赖。
-fn choose_root<'a>(language: &str, marked: &[&'a Path]) -> Option<&'a Path> {
+fn choose_root<'a>(language: &str, marked: &[&'a Path], fs: RootFs) -> Option<&'a Path> {
     match language {
         "rust" => {
             let package = marked.first()?;
             let workspace = marked.iter().find(|dir| {
-                cargo_workspace(dir).is_some_and(|excluded| {
+                cargo_workspace(dir, fs).is_some_and(|excluded| {
                     let inside = package.strip_prefix(dir).unwrap_or(Path::new(""));
                     !excluded.iter().any(|path| inside.starts_with(path))
                 })
             });
             workspace.or(Some(package)).copied()
         }
-        "go" => (marked.iter().find(|dir| dir.join("go.work").is_file()))
+        "go" => (marked.iter().find(|dir| (fs.exists)(&dir.join("go.work"))))
             .or(marked.last())
             .copied(),
         _ => marked.last().copied(),
@@ -274,11 +299,8 @@ fn choose_root<'a>(language: &str, marked: &[&'a Path]) -> Option<&'a Path> {
 ///
 /// 只读取前 1 MiB：清单通常只有几 KiB，上限防止误读到巨大的同名文件。按行识别表头和数组，
 /// 不支持跨行的字符串，也不识别写作 `workspace.exclude` 的点分键。
-fn cargo_workspace(dir: &Path) -> Option<Vec<PathBuf>> {
-    use std::io::Read as _;
-    let file = std::fs::File::open(dir.join("Cargo.toml")).ok()?;
-    let mut text = String::new();
-    file.take(1 << 20).read_to_string(&mut text).ok()?;
+fn cargo_workspace(dir: &Path, fs: RootFs) -> Option<Vec<PathBuf>> {
+    let text = (fs.read)(&dir.join("Cargo.toml"), 1 << 20)?;
     let mut workspace = false;
     let mut table = false;
     let mut exclude = None;
@@ -332,6 +354,32 @@ pub fn file_uri(path: &Path) -> Option<String> {
         encode_uri_path(&bytes, &mut uri);
     }
     Some(uri)
+}
+
+/// 将另一台主机上以 `/` 开头的绝对路径（原始字节）转为文件 URI，编码规则同 [`file_uri`]。
+///
+/// 用于在 WSL 发行版或经连接的远端主机上运行的服务器：路径是那台主机上的写法，Windows 主机的
+/// 路径写作 `/C:/…`。不以 `/` 开头时返回 `None`。
+pub fn path_uri(path: &[u8]) -> Option<String> {
+    if path.first() != Some(&b'/') {
+        return None;
+    }
+    let mut uri = String::from("file://");
+    let mut bytes = path.to_vec();
+    upper_drive(&mut bytes);
+    encode_uri_path(&bytes, &mut uri);
+    Some(uri)
+}
+
+/// 返回文件 URI 中解码后的路径（原始字节，以 `/` 开头），与 [`path_uri`] 互逆；不是没有主机名的
+/// 文件 URI 或无法解码时返回 `None`。
+pub fn uri_path(uri: &str) -> Option<Vec<u8>> {
+    let rest = uri.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') || path.contains(['#', '?']) {
+        return None;
+    }
+    percent_decode(path).filter(|bytes| !bytes.contains(&0))
 }
 
 /// 将服务器给出的文件 URI 改写为 [`file_uri`] 的写法，使同一文件的 URI 可以逐字节比较。

@@ -774,19 +774,27 @@ impl Hub {
 }
 
 /// 在后台启动 `key` 的进程，事件到达时以 `wake` 唤醒事件循环。
+///
+/// 服务器运行在根目录所在的主机上（见 [`winc_editor::shell::LspPlace`]），只在本机时由客户端
+/// 监视文件。
 fn spawn(key: &ServerKey, wake: u64, launch: &Launch) -> Result<Client, String> {
     let proxy = launch.proxy.clone();
     let shell = launch.shell.clone();
-    let program = key.program.clone();
-    let args = key.args.clone();
+    let (root, program) = (key.root.clone(), key.program.clone());
+    let args: Vec<String> = (key.args.iter())
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let place = winc_editor::shell::LspPlace::of(&root);
+    let uri = winc_editor::shell::lsp_uri(&root).ok_or_else(|| t!("lsp-unavailable").to_owned())?;
+    let setup = winc_lsp::Setup {
+        root: root.clone(),
+        uri,
+        options: key.options.clone(),
+        watch: place.watches(),
+    };
     Client::start(
-        key.root.clone(),
-        key.options.clone(),
-        move || {
-            let mut command = shell.command(&program);
-            command.args(args);
-            Ok(command)
-        },
+        setup,
+        move || shell.lsp_launch(&root, &program, &args),
         move || {
             if let Some(proxy) = &proxy {
                 let _ = proxy.send_event(UserEvent::Lsp(wake));

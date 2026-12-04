@@ -239,8 +239,13 @@ impl App {
         self.lsp.pending.insert(id, (path.clone(), language));
         let shell = self.format.formatter.shell().clone();
         let work = move || {
-            let homes = home_spellings(winc_editor::wsl::home_dir(&path));
-            let root = winc_lsp::root_for(&path, language, folder.as_deref(), &homes);
+            // 主目录按文件所在的主机取：远端的文件不受本机主目录的限制。
+            let home = match winc_backend::is_remote(&path) {
+                true => winc_editor::remote_env::home_dir(&path),
+                false => winc_editor::wsl::home_dir(&path),
+            };
+            let homes = home_spellings(home);
+            let root = winc_lsp::root_for(&path, language, folder.as_deref(), &homes, ROOT_FS);
             let commands: Vec<Option<&str>> = match &configured {
                 Some(list) => list.iter().map(|command| Some(command.as_str())).collect(),
                 None => vec![None],
@@ -249,12 +254,12 @@ impl App {
                 .map(|command| {
                     let root = root.clone().ok_or_else(|| t!("lsp-unavailable").to_owned());
                     let server = root.and_then(|root| {
-                        let resolved = (shell.lsp_command(language, &root, command))
+                        let (program, args) = (shell.lsp_program(language, &root, command))
                             .map_err(|error| error.to_string())?;
                         let key = ServerKey {
                             root,
-                            program: PathBuf::from(resolved.get_program()),
-                            args: resolved.get_args().map(OsString::from).collect(),
+                            program,
+                            args: args.into_iter().map(OsString::from).collect(),
                             options: None,
                         };
                         let preset = vue::preset(language, command, &key.program);
@@ -471,6 +476,16 @@ impl App {
             .map(|server| server.wake)
     }
 
+    /// 把服务器给出的文件 URI 换算为本程序的路径，按当前文档所在的主机（没有当前文档时按打开的
+    /// 目录）换算：跳转等请求都由当前文档发起。
+    pub(super) fn lsp_uri_path(&self, uri: &str) -> Option<PathBuf> {
+        let active = self.editor.active().and_then(|doc| doc.path.as_deref());
+        let reference = active
+            .or(self.editor.root())
+            .unwrap_or(std::path::Path::new("/"));
+        winc_editor::shell::lsp_path(reference, uri)
+    }
+
     /// 是否有服务器在运行或进行关闭握手。
     pub(crate) fn lsp_running(&self) -> bool {
         self.link.shared.lsp.borrow().running()
@@ -665,7 +680,7 @@ impl App {
                     continue;
                 }
                 let Some(path) = &doc.path else { continue };
-                let Some(uri) = winc_lsp::file_uri(path) else {
+                let Some(uri) = winc_editor::shell::lsp_uri(path) else {
                     continue;
                 };
                 if hub.owner(&key, &uri).is_some_and(|o| o != (owner, doc.id)) {
@@ -944,6 +959,18 @@ fn send_changes(client: &Client, doc: &mut Document, sent: &mut Sent) {
     }
     sent.revision = doc.revision;
 }
+
+/// 查找项目根目录时访问文件的方式：经 `winc_backend::fs`，本机、WSL 发行版和远端主机上的项目
+/// 都可以查找。
+const ROOT_FS: winc_lsp::RootFs = winc_lsp::RootFs {
+    exists: |path| winc_backend::fs::exists(path),
+    read: |path, limit| {
+        let small = winc_backend::fs::metadata(path).is_ok_and(|meta| meta.len <= limit);
+        small
+            .then(|| winc_backend::fs::read_to_string(path).ok())
+            .flatten()
+    },
+};
 
 /// 返回用户主目录 `home` 的各种写法：原样的，以及解析符号链接后不同于它的真实路径。
 ///
