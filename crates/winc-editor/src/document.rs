@@ -547,8 +547,10 @@ pub struct Document {
     pub reading: Option<Reading>,
     /// 文本每变化一次加 1，搜索结果等缓存据此判断是否失效。
     pub revision: u64,
-    /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
+    /// 接入语言服务器时的待同步改动、诊断与内联提示。未接入时为 `None`。
     pub(crate) lsp: Option<Box<lsp::Attached>>,
+    /// 内联提示每变化一次加 1：提示改变行宽而不改变文本，按版本号缓存的行宽据此一并失效。
+    inlay_epoch: u64,
     /// 滚动位置的首行（行，从 0 起，可以是小数，用于平滑滚动）。
     pub scroll_line: f64,
     /// 横向滚动的偏移（像素）。
@@ -680,6 +682,7 @@ impl Document {
             reading: None,
             revision: 0,
             lsp: None,
+            inlay_epoch: 0,
             scroll_line: 0.0,
             scroll_x: 0.0,
             extra: Default::default(),
@@ -737,8 +740,9 @@ impl Document {
     fn open_with(id: DocumentId, path: PathBuf, allow_binary: bool) -> Result<Self, OpenError> {
         let loaded = load(&path, allow_binary)?;
         let mut document = Document::empty(id);
-        document.set_path(path);
+        document.editorconfig = editorconfig::lookup(&path);
         document.set_content(loaded);
+        document.set_file_path(path);
         Ok(document)
     }
 
@@ -880,7 +884,7 @@ impl Document {
     }
 
     /// 把第 `line` 行的行内列 `col`（字符偏移，从 0 起）换算为显示列；
-    /// 按列对齐的 CSV 返回对齐后的位置。
+    /// 按列对齐的 CSV 返回对齐后的位置，有内联提示的行计入该列之前的提示宽度。
     ///
     /// # Panics
     ///
@@ -905,13 +909,15 @@ impl Document {
             return cells;
         }
         let content = self.text.line_content(line);
+        let gaps = self.inlay_gaps(line);
         match columns {
             Some(columns) => Aligned { columns, tab_width }.col_to_cell(content.slice(), col),
-            None => winc_core::text::col_to_cell(content.slice(), col, tab_width),
+            None => winc_core::text::col_to_cell_gapped(content.slice(), col, tab_width, gaps),
         }
     }
 
-    /// 把第 `line` 行的显示列 `cell` 换算为行内列；按列对齐的 CSV 按列起点查找，其余按 Tab 宽度。
+    /// 把第 `line` 行的显示列 `cell` 换算为行内列；按列对齐的 CSV 按列起点查找，其余按 Tab 宽度，
+    /// 落在内联提示上时取提示之后字符的列。
     ///
     /// # Panics
     ///
@@ -935,9 +941,10 @@ impl Document {
             return col;
         }
         let content = self.text.line_content(line);
+        let gaps = self.inlay_gaps(line);
         match columns {
             Some(columns) => Aligned { columns, tab_width }.cell_to_col(content.slice(), cell),
-            None => winc_core::text::cell_to_col(content.slice(), cell, tab_width),
+            None => winc_core::text::cell_to_col_gapped(content.slice(), cell, tab_width, gaps),
         }
     }
 
@@ -1276,7 +1283,7 @@ impl Document {
         // `#!` 行通常很短，只取开头 `SHEBANG_CHARS` 个字符，超长的首行无需整行复制。
         let first_line: String = self
             .text
-            .line_content(0)
+            .line_prefix(0, SHEBANG_CHARS * 4)
             .slice()
             .chars()
             .take(SHEBANG_CHARS)

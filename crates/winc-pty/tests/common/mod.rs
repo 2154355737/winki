@@ -72,7 +72,13 @@ impl Client {
     ///
     /// 辅助进程启动失败、或者第一条消息不是握手时 panic。
     pub fn start() -> Client {
+        Client::start_with(&[])
+    }
+
+    /// 同 [`Client::start`]，辅助进程的环境另外加上 `vars`。
+    pub fn start_with(vars: &[(&str, &str)]) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_winc-pty"))
+            .envs(vars.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -219,6 +225,8 @@ impl Client {
             size: SIZE,
             integration: None,
             banner: Vec::new(),
+            replay: Vec::new(),
+            record: None,
         });
     }
 
@@ -271,6 +279,8 @@ impl Client {
             },
             integration: Some(integration.as_os_str().as_bytes().to_vec()),
             banner: Vec::new(),
+            replay: Vec::new(),
+            record: None,
         });
     }
 

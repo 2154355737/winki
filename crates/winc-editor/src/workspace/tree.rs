@@ -67,10 +67,10 @@ impl Entry {
     }
 }
 
-/// 返回路径最后一段的显示名。
+/// 返回路径最后一段的显示名；远端的名字按远端的写法（见 [`crate::file_name`]），没有最后一段时
+/// 为空。
 pub fn segment_name(path: &Path) -> Cow<'_, str> {
-    path.file_name()
-        .map_or(Cow::Borrowed(""), |name| name.to_string_lossy())
+    crate::file_name(path).unwrap_or_default()
 }
 
 impl std::ops::Deref for Entry {
@@ -153,6 +153,8 @@ pub struct Workspace {
     missing: Missing,
     /// 按展开状态拍平后的可见行。
     rows: Vec<Entry>,
+    /// 按名字过滤文件树的文字（已转为小写）；为空时不过滤。见 [`Workspace::set_filter`]。
+    filter: String,
 }
 
 /// 尚未读取的目录：拍平时遇到的记入 `wanted`，交给后台读取后移入 `requested`，读好后移除。
@@ -260,6 +262,7 @@ impl Workspace {
                 ..Missing::default()
             },
             rows: Vec::new(),
+            filter: String::new(),
         };
         workspace.rebuild();
         Ok(workspace)
@@ -268,6 +271,23 @@ impl Workspace {
     /// 返回文件树当前可见的行（按显示顺序）。
     pub fn rows(&self) -> &[Entry] {
         &self.rows
+    }
+
+    /// 按名字过滤文件树：只留下名字中含有 `text`（不区分大小写）的行和它们的上级目录；`text`
+    /// 为空时不过滤。
+    ///
+    /// 只在已展开的部分中查找，收起的目录不读取内容；展开、收起目录后照常按同一文字过滤。
+    pub fn set_filter(&mut self, text: &str) {
+        let text = text.to_lowercase();
+        if self.filter != text {
+            self.filter = text;
+            self.rebuild();
+        }
+    }
+
+    /// 返回过滤文件树的文字（已转为小写）；没有过滤时为空。
+    pub fn filter(&self) -> &str {
+        &self.filter
     }
 
     /// 设置是否把连续的单子目录合并显示为一行。
@@ -784,7 +804,10 @@ impl Workspace {
             None,
             &mut rows,
         );
-        self.rows = rows;
+        self.rows = match self.filter.as_str() {
+            "" => rows,
+            text => filtered(rows, text),
+        };
         self.selected = selected.as_ref().and_then(|path| {
             self.rows.iter().rposition(|e| {
                 path.starts_with(&e.path) || e.chain().iter().any(|member| member == path)
@@ -801,6 +824,40 @@ impl Workspace {
             self.marked.retain(|p| visible.contains(p.as_path()));
         }
     }
+}
+
+/// 返回 `rows` 中名字含有 `text`（小写）的行和它们的上级目录，各行的 `parent`、`end` 改为过滤后
+/// 的下标。
+fn filtered(rows: Vec<Entry>, text: &str) -> Vec<Entry> {
+    let mut kept = vec![false; rows.len()];
+    for (i, row) in rows.iter().enumerate() {
+        if kept[i] || !row.label().to_lowercase().contains(text) {
+            continue;
+        }
+        let mut at = Some(i);
+        while let Some(index) = at.filter(|&index| !kept[index]) {
+            kept[index] = true;
+            at = rows[index].parent;
+        }
+    }
+    let mut moved = vec![0; rows.len()];
+    let mut out: Vec<Entry> = Vec::new();
+    for (i, mut row) in rows.into_iter().enumerate() {
+        if !kept[i] {
+            continue;
+        }
+        moved[i] = out.len();
+        // 上级目录总在前面且一并保留，已有新的下标。
+        row.parent = row.parent.map(|parent| moved[parent]);
+        row.end = out.len() + 1;
+        out.push(row);
+    }
+    for i in (0..out.len()).rev() {
+        if let Some(parent) = out[i].parent {
+            out[parent].end = out[parent].end.max(out[i].end);
+        }
+    }
+    out
 }
 
 /// 返回目录 `dir` 的内容；未缓存时先读取并写入 `cache`，无法读取的目录按空目录处理。
@@ -1224,8 +1281,13 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
     let mut children: Vec<DirEntry> = winc_backend::fs::read_dir(dir)?
         .filter_map(Result::ok)
         .filter_map(|entry| {
-            let name = entry.name.to_string_lossy().into_owned();
             let path = entry.path();
+            // 远端的名字在虚拟路径中经过转义（见 `winc_backend::join`）：显示、排序和排除规则都按
+            // 远端的写法。
+            let name = (crate::file_name(&path)).map_or_else(
+                || entry.name.to_string_lossy().into_owned(),
+                Cow::into_owned,
+            );
             // 只有符号链接需要再调用一次 `stat`，判断它指向的是否为目录。
             let symlink = entry.kind.is_symlink();
             let is_dir = if symlink {

@@ -723,15 +723,15 @@ enum Outcome {
     Staged(Result<(), String>, PathBuf),
     /// 提交前检查完了新增的内容：其中 TODO、FIXME 的处数，在哪个仓库里检查的。
     TodoChecked(usize, PathBuf),
-    /// 提交前的格式化做完了：改动了几个文件、几个没能格式化，在哪个仓库里进行的。
-    Reformatted(usize, usize, PathBuf),
+    /// 提交前的修复和格式化做完了：改动了几个文件、几个没能整理，做了哪几步，在哪个仓库里进行的。
+    Reformatted(usize, usize, Vec<winc_editor::format::Task>, PathBuf),
     /// 写入其他仓库暂存区的一步操作完成，或者失败的原因。
     OtherStaged(Result<(), String>),
     /// 读到了文件在暂存区中的内容：仓库、文件、发出读取时暂存区的版本、内容（不是文本时为
     /// `None`）。
     IndexText(PathBuf, PathBuf, u64, Option<String>),
-    /// 生成提交信息的结果：生成的编号，以及生成的信息或失败的原因。
-    Generated(u64, Result<String, String>),
+    /// 生成的编号和结果。失败时带有原因，以及是否提示证书设置。
+    Generated(u64, Result<String, (String, bool)>),
     /// 提交历史读取完成。
     History(history::HistoryOutcome),
     /// 准备好了储藏或提交里一个文件的差异：请求序号、标签的标题，或者失败的原因。

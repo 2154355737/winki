@@ -28,6 +28,10 @@ enum TreeAction {
     Delete,
     /// 在选中的目录中查找。
     FindInFolder,
+    /// 打开文件树的过滤框。
+    Filter,
+    /// 开始或结束可视选择：之后的移动扩展选区。
+    Visual,
 }
 
 impl TreeAction {
@@ -40,18 +44,24 @@ impl TreeAction {
             TreeAction::Rename => MenuCommand::Rename.label(),
             TreeAction::Delete => MenuCommand::Delete.label(),
             TreeAction::FindInFolder => MenuCommand::FindInFolder.label(),
+            TreeAction::Filter => t!("workspace-tree-filter"),
+            TreeAction::Visual => t!("workspace-tree-visual"),
         }
     }
 }
 
 /// 文件树中文件操作的按键，沿用 netrw 的约定：`%` 新建文件、`d` 新建目录、`R` 重命名、
-/// `D` 删除；`/` 在选中的目录中查找。
-const TREE_KEYS: [(char, TreeAction); 5] = [
+/// `D` 删除；`/` 在选中的目录中查找。`f` 按名称筛选，同 nvim-tree；`v` `V` 可视选择，之后的
+/// 文件操作作用于选中的各项。
+const TREE_KEYS: [(char, TreeAction); 8] = [
     ('%', TreeAction::NewFile),
     ('d', TreeAction::NewFolder),
     ('R', TreeAction::Rename),
     ('D', TreeAction::Delete),
     ('/', TreeAction::FindInFolder),
+    ('f', TreeAction::Filter),
+    ('v', TreeAction::Visual),
+    ('V', TreeAction::Visual),
 ];
 
 /// Vim 模式下按方向键移动的位置：列表与只读的视图。
@@ -174,8 +184,12 @@ impl App {
         };
         let key = Key::Named(named);
         // 换成的方向键不带原按键的修饰键（例如 `G` 带来的 `Shift` 不应扩选，
-        // `Ctrl-D` 带来的 `Ctrl` 不应算作组合键）。
-        self.pointer.modifiers = ModifiersState::empty();
+        // `Ctrl-D` 带来的 `Ctrl` 不应算作组合键）；文件树的可视选择中带 `Shift`，扩展选区。
+        let visual = listed == Listed::Tree && state.tree_visual;
+        self.pointer.modifiers = match visual {
+            true => ModifiersState::SHIFT,
+            false => ModifiersState::empty(),
+        };
         match listed {
             Listed::Tree => self.on_key_tree(&key),
             Listed::Results => self.results_key(&key),
@@ -205,13 +219,37 @@ impl App {
                 self.run_action(Action::RenameFile);
             }
             TreeAction::Delete => {
+                self.end_tree_visual();
                 self.run_action(Action::DeleteFile);
             }
             TreeAction::FindInFolder => {
                 self.run_action(Action::FindInFolder);
             }
+            TreeAction::Filter => self.open_tree_filter(),
+            TreeAction::Visual if self.end_tree_visual() => {}
+            TreeAction::Visual => {
+                // 从选中的行开始：它成为扩展选区的起点。
+                if let Some(ws) = &mut self.editor.workspace {
+                    ws.select(ws.selected.or((!ws.rows().is_empty()).then_some(0)));
+                }
+                if let Some(state) = &mut self.vim {
+                    state.tree_visual = true;
+                }
+            }
         }
         self.request_redraw();
+    }
+
+    /// 结束文件树的可视选择，选区收回到当前行；返回之前是否在可视选择中。
+    pub(in crate::app) fn end_tree_visual(&mut self) -> bool {
+        let Some(state) = self.vim.as_mut().filter(|state| state.tree_visual) else {
+            return false;
+        };
+        state.tree_visual = false;
+        if let Some(ws) = &mut self.editor.workspace {
+            ws.select(ws.selected);
+        }
+        true
     }
 
     /// 把焦点移到侧栏、编辑区或终端。

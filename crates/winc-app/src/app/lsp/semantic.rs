@@ -188,9 +188,11 @@ pub(crate) struct SemanticResult {
 impl App {
     /// 编辑时更新全文请求的计时，滚动时仅请求新的可见范围。
     pub(super) fn lsp_semantic_tick(&mut self, now: Instant) -> Option<Instant> {
-        let caps = self.lsp_caps()?;
-        let options = caps.interactive.semantic.as_ref()?;
-        let (full, supports_range, delta) = (options.full, options.range, options.delta);
+        // 语义标记只取第一个支持的服务器：各服务器的标记类型表不同，增量依赖同一服务器的结果。
+        let (key, (full, supports_range, delta)) = self.lsp_find(|key, caps| {
+            let options = caps.interactive.semantic.as_ref()?;
+            Some((key.clone(), (options.full, options.range, options.delta)))
+        })?;
         let doc = self.editor.active()?;
         let source = (doc.id, doc.revision);
         let first = doc.scroll_line.max(0.0).floor() as usize;
@@ -218,7 +220,8 @@ impl App {
         }
         if self.lsp.semantic.range_due.is_some_and(|due| now >= due) {
             self.lsp.semantic.range_due = None;
-            self.request_lsp(Feature::SemanticRange(visible.clone()), |doc, caps| {
+            let feature = Feature::SemanticRange(visible.clone());
+            self.request_lsp_to(source.0, key.clone(), feature, move |doc, caps| {
                 let rope = doc.text().rope()?;
                 let start = Position {
                     line: visible.start,
@@ -248,9 +251,9 @@ impl App {
                         .clone()
                 })
                 .flatten();
-            self.request_lsp(Feature::SemanticFull, |_, _| {
+            self.request_lsp_to(source.0, key, Feature::SemanticFull, move |_, _| {
                 Some(Request::Interactive(InteractiveRequest::SemanticFull(
-                    previous,
+                    previous.clone(),
                 )))
             });
         }

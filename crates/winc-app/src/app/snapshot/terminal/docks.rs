@@ -129,7 +129,16 @@ fn terminal_focus_maximise_and_collapse_belong_to_the_selected_dock() {
     click_at(&mut app, hide.x + hide.w / 2.0, hide.y + hide.h / 2.0);
     assert_eq!(app.focus, Focus::Editor);
     assert!(!app.terminal.other.open && app.terminal.primary.open);
-    assert!(app.run_action(Action::ToggleOtherTerminalPanel));
+    // 收起后从状态栏上该面板的开关展开。
+    paint(&mut app);
+    let item = crate::app::StatusItem::OtherTerminal;
+    let button = app.hits.status.iter().find(|(_, i)| *i == item).unwrap().0;
+    click_at(
+        &mut app,
+        button.x + button.w / 2.0,
+        button.y + button.h / 2.0,
+    );
+    assert!(app.terminal.other.open);
     assert_eq!(active_dock(&app), Dock::Other);
     assert_eq!(app.focus, Focus::Terminal);
     assert_eq!(app.terminal.tab().unwrap().id, 2);
@@ -324,4 +333,38 @@ fn hidden_terminal_docks_do_not_receive_frame_credit() {
         assert_ne!(credits[0], hidden_id);
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 回归：底部面板显示「搜索」标签时，另一侧面板中切换终端、最大化底部面板都不换掉该标签，焦点
+/// 留在结果列表；最大化后被盖住的编辑区新建按钮不接走面板标签栏的点击。
+#[test]
+fn the_search_tab_survives_the_other_dock_and_maximizing() {
+    let mut app = blank_app(false);
+    two_docks(&mut app);
+    app.dock_search_results();
+    paint(&mut app);
+    let hit = |app: &App, dock: Dock, target: HeaderHit| {
+        let group = app.terminal.dock_groups(dock).next().unwrap();
+        let hits = &app.hits.terminal_groups[group];
+        hits.iter().find(|(_, hit)| *hit == target).map(|(r, _)| *r)
+    };
+    let tab = hit(&app, Dock::Other, HeaderHit::Tab(0)).unwrap();
+    click_at(&mut app, tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
+    assert_eq!(active_dock(&app), Dock::Other);
+    assert!(app.search_dialog.in_panel);
+
+    app.show_docked_search();
+    app.run_action(Action::MaximizeTerminal);
+    app.terminal.primary.grow = None;
+    paint(&mut app);
+    assert!(app.docked_search_shown());
+    assert_eq!(app.focus, Focus::SearchDock);
+    let tab = hit(&app, Dock::Primary, HeaderHit::Tab(0)).unwrap();
+    click_at(&mut app, tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
+    paint(&mut app);
+    assert!(!app.docked_search_shown());
+    let search = hit(&app, Dock::Primary, HeaderHit::SearchTab).unwrap();
+    click_at(&mut app, search.x + 10.0, search.y + search.h / 2.0);
+    assert!(app.docked_search_shown());
+    assert_eq!(app.editor.tab_count(), 0);
 }

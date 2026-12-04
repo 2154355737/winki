@@ -402,6 +402,47 @@ fn rows_are_found_by_walking_down_the_tree() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// 按名字过滤：留下匹配的行和它们的上级目录，各行的上级与子孙范围随之调整，选中项跟着路径；
+/// 收起的目录不展开查找。清空后恢复原样。
+#[test]
+fn the_filter_keeps_matching_rows_and_their_folders() {
+    let root = crate::test_util::scratch("ws-filter");
+    fs::create_dir_all(root.join("src/deep")).unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir_all(root.join("closed")).unwrap();
+    for file in [
+        "src/deep/Main.rs",
+        "src/a.txt",
+        "docs/main.md",
+        "closed/main.rs",
+    ] {
+        fs::write(root.join(file), "").unwrap();
+    }
+    let mut ws = Workspace::open(&root).unwrap();
+    ws.set_compact(false);
+    let root = ws.root.clone();
+    ws.reveal(&root.join("src/deep/Main.rs"));
+    ws.reveal(&root.join("docs/main.md"));
+    let names =
+        |ws: &Workspace| -> Vec<String> { ws.rows().iter().map(|e| e.name.clone()).collect() };
+    ws.set_filter("MAIN");
+    assert_eq!(names(&ws), ["docs", "main.md", "src", "deep", "Main.rs"]);
+    let rows = ws.rows();
+    assert_eq!(
+        (rows[4].parent, rows[3].parent, rows[2].end),
+        (Some(3), Some(2), 5)
+    );
+    assert_eq!(ws.selected_entry().unwrap().path, root.join("docs/main.md"));
+    ws.set_filter("");
+    assert_eq!(
+        names(&ws),
+        [
+            "closed", "docs", "main.md", "src", "deep", "Main.rs", "a.txt"
+        ]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// 返回各行显示的名字和缩进层级。
 fn labels(ws: &Workspace) -> Vec<(String, usize)> {
     ws.rows()

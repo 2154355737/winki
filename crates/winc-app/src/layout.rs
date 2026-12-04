@@ -45,6 +45,8 @@ pub struct Layout {
     pub tree: Rect,
     /// 文件视图底部的大纲：标题行连同展开时的符号列表；不在文件视图时为空。
     pub outline: Rect,
+    /// 文件树上方的过滤框；关着时为空。
+    pub tree_filter: Rect,
     /// 侧栏和编辑区之间可拖动的分隔条。
     pub splitter: Rect,
     /// 侧栏开关按钮：固定在红绿灯右侧，侧栏展开、收起时都不动。
@@ -221,6 +223,7 @@ impl Layout {
             sidebar_header,
             tree,
             outline: Rect::default(),
+            tree_filter: Rect::default(),
             splitter,
             sidebar_button,
             top_bar,
@@ -509,6 +512,10 @@ pub enum Scrollbar {
     TreeHorizontal,
     /// 全局搜索结果列表的竖直滚动条。
     Panel,
+    /// 快速打开面板、位置浮窗等选择面板的结果列表的竖直滚动条。
+    Picker,
+    /// 「在文件中查找」对话框或底部「搜索」标签中结果列表的竖直滚动条。
+    SearchResults,
     /// 提交视图改动列表的竖直滚动条。
     Commit,
     /// 文件视图底部大纲符号列表的竖直滚动条。

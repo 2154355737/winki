@@ -58,6 +58,11 @@ impl App {
                 }
             }
             MenuTarget::LogCommit(oid) => self.run_log_commit_command(command, &oid, true),
+            MenuTarget::LogCommits(oids) => {
+                if command == MenuCommand::LogSquashCommits {
+                    self.start_squash_commits(oids);
+                }
+            }
             MenuTarget::HistoryCommit(oid) => self.run_log_commit_command(command, &oid, false),
             MenuTarget::LogFile(i, path) => self.run_log_file_command(command, i, path),
             MenuTarget::SearchResult(path, m) => self.run_search_result_command(command, path, m),
@@ -188,7 +193,7 @@ impl App {
                         self.move_terminal_to_other_dock();
                     }
                     MenuCommand::MoveTerminalToEditor => self.move_terminal_to_editor(),
-                    MenuCommand::CloseTerminal => self.close_terminal_tab(index),
+                    MenuCommand::CloseTerminal => self.close_terminal_tab_shown(index),
                     MenuCommand::CloseOtherTerminals => self.close_other_terminal_tabs(id),
                     _ => {}
                 }
@@ -207,10 +212,41 @@ impl App {
                     self.run_action(action);
                 }
             }
+            MenuTarget::Recent(path, folder) => match command {
+                MenuCommand::OpenRecentEntry(new_window) => {
+                    self.close_picker();
+                    if folder {
+                        self.open_recent_folder(&path, new_window);
+                    } else {
+                        self.open_recent_file(&path, new_window);
+                    }
+                }
+                MenuCommand::RenameRecent => {
+                    self.close_picker();
+                    self.ask_rename_recent(path);
+                }
+                MenuCommand::RemoveRecentEntry => self.remove_recent(path, folder),
+                MenuCommand::Reveal => self.reveal_in_file_manager(&path),
+                MenuCommand::CopyPath => self.copy_path(&path, false),
+                _ => {}
+            },
             MenuTarget::Project => match command {
-                MenuCommand::OpenRecent(i) => self.run_start_action(StartAction::Recent(i)),
-                MenuCommand::OpenRecentInNewWindow(i) => self.open_recent_in_new_window(i),
+                MenuCommand::RemoveRecentFolder(i) => {
+                    if let Some(path) = menu.recent.get(i) {
+                        self.remove_recent(path.clone(), true);
+                    }
+                }
+                MenuCommand::ClearRecent => self.ask_clear_recent(),
+                MenuCommand::OpenRecent(i) | MenuCommand::OpenRecentInNewWindow(i) => {
+                    if let Some(path) = menu.recent.get(i) {
+                        self.open_recent_folder(
+                            path,
+                            matches!(command, MenuCommand::OpenRecentInNewWindow(_)),
+                        );
+                    }
+                }
                 MenuCommand::NewWindow => self.new_window(None),
+                MenuCommand::MoreRecent => self.open_recent_folders(),
                 MenuCommand::OpenFolder => self.choose_folder_to_open(),
                 MenuCommand::AddFolder => self.ask_add_folder(),
                 MenuCommand::RenameGroup => self.ask_rename_group(),
@@ -375,6 +411,17 @@ impl App {
                     self.set_vim_clipboard(choice);
                 }
             }
+            MenuTarget::Proxy => match command {
+                MenuCommand::ProxyMode(ProxyMode::Custom) => {
+                    self.settings_start_editing(Setting::Proxy);
+                }
+                // 默认的方式不写入配置。
+                MenuCommand::ProxyMode(mode) => {
+                    let system = (mode != ProxyMode::DEFAULT).then_some(mode == ProxyMode::System);
+                    self.set_proxy(None, system);
+                }
+                _ => {}
+            },
             MenuTarget::DefaultShell => match command {
                 MenuCommand::DefaultShell(None) => self.set_terminal_shell(None),
                 MenuCommand::DefaultShell(Some(i)) => {
@@ -397,8 +444,13 @@ impl App {
                 self.request_redraw();
             }
             MenuTarget::SplitPreviewPosition => {
-                if let MenuCommand::SplitPreviewPosition(left) = command {
-                    self.set_split_preview_position(left);
+                if let MenuCommand::SplitPreviewPosition(position) = command {
+                    self.set_split_preview_position(position);
+                }
+            }
+            MenuTarget::OutlinePosition => {
+                if let MenuCommand::OutlinePosition(right) = command {
+                    self.set_outline_position(right);
                 }
             }
             MenuTarget::TextWidth => {
@@ -470,7 +522,7 @@ impl App {
             MenuTarget::Tool(task, id) => {
                 self.settings_choose_tool(tool_setting(task, id), command)
             }
-            MenuTarget::LspServer(id) => self.settings_choose_lsp(id, command),
+            MenuTarget::LspServer(id, slot) => self.settings_choose_lsp(id, slot, command),
             MenuTarget::AddLspLanguage => {
                 if let MenuCommand::Language(i) = command
                     && let Some(&language) = winc_syntax::languages().get(i)
@@ -850,6 +902,8 @@ impl App {
         }
 
         match command {
+            MenuCommand::CompareWithActive => self.compare_with_active(id),
+            MenuCommand::CompareWithTab(i) => self.compare_with_tab(i, id),
             MenuCommand::FileHistory => {
                 if let Some(path) = path {
                     self.git_file_history(&path);
@@ -1140,6 +1194,7 @@ impl App {
             error: None,
             rename: Some((path.to_path_buf(), expanded)),
             contents: None,
+            save: None,
         });
         self.focus = Focus::Prompt;
         self.ime.field_preedit.clear();

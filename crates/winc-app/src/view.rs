@@ -175,6 +175,9 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     // 拆分后最后画前台窗格：浮层和各区域记下的位置都是它的。
     app.draw_panes(|app, front| draw_pane(app, frame, front));
     draw_pane_dividers(app, frame);
+    if app.outline_on_right() {
+        workspace::outline::draw_outline(app, frame);
+    }
     // 窗格增减后，变化之前的画面在新布局上淡出。
     app.draw_pane_motion(frame);
     draw_tab_drop(app, frame);
@@ -338,6 +341,9 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
         if card.h > 0.0 && card.w > 0.0 {
             round_island(app, frame, card);
         }
+    }
+    if app.outline_on_right() && l.outline.h > 0.0 && l.outline.w > 0.0 {
+        round_island(app, frame, l.outline);
     }
     if l.git_panel.h > 0.0 {
         round_island(app, frame, l.git_panel);
@@ -592,6 +598,33 @@ fn field_box(
             frame.rounded(inner, RADIUS_ROW, p.editor_bg);
         }
         None => frame.rounded(rect, RADIUS_ROW, workspace::panel::over(base, p.hover)),
+    }
+}
+
+/// 在 `rect` 中绘制带放大镜的输入框 `field`（外框见 [`field_box`]，`base` 是它所在处的底色），
+/// 焦点为 `focus` 时记下输入法的光标位置。日志标签的筛选框和文件树的过滤框共用。
+fn draw_search_field(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    base: Color,
+    field: &mut TextField,
+    focus: crate::app::Focus,
+    placeholder: &str,
+) {
+    let p = &*app.palette;
+    let focused = app.focus == focus;
+    field_box(app, frame, rect, base, focused, false);
+    icons::magnifier(
+        frame,
+        (rect.x + 14.0, rect.y + rect.h / 2.0),
+        p.text_dim,
+        rect,
+    );
+    let area = Rect::new(rect.x + 26.0, rect.y, (rect.w - 32.0).max(0.0), rect.h);
+    let caret = draw_bar_field(app, frame, area, field, placeholder, focused);
+    if focused {
+        app.ime.cursor = caret;
     }
 }
 
@@ -1090,6 +1123,13 @@ pub(crate) fn ellipsize<'a>(
     max: f32,
 ) -> Cow<'a, str> {
     fit(frame, text, size, max, true)
+}
+
+/// 为需要区分的路径预留最多一半行宽。
+fn recent_parent_space(frame: &mut Frame<'_>, parent: &Parent, size: f32, width: f32) -> f32 {
+    parent.keep.map_or(0.0, |keep| {
+        (frame.measure(Font::ui(size), &parent.text[keep..]) + 16.0).min(width.max(0.0) / 2.0)
+    })
 }
 
 /// 把最近目录的上级目录 `parent` 截短到 `max`（逻辑像素）宽以内，字号为 `size`。

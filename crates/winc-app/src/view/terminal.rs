@@ -777,17 +777,22 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
         hits.push((reopen, HeaderHit::SearchDialog));
     }
 
-    // 拆分当前的终端：面板在下方时左右排，在右侧时上下排，图标画的是拆开以后的排法。
+    // 拆分当前的终端：面板在下方时左右排，在右侧时上下排，图标画的是拆开以后的排法。显示「搜索」
+    // 标签时没有可拆分的终端，按钮变淡、不响应，位置不变。
     if let Some(split) = split {
-        if app.pointer.hover == Hover::TerminalHeader(HeaderHit::Split) {
+        let on = !docked && app.pointer.hover == Hover::TerminalHeader(HeaderHit::Split);
+        if on {
             frame.rect_clipped(split, RADIUS_ROW, p.hover, header);
         }
+        let color = if docked { p.text_dim } else { p.text_muted };
         if app.terminal_group_right() {
-            icons::single_column(frame, center(split), p.text_muted, header);
+            icons::single_column(frame, center(split), color, header);
         } else {
-            icons::split(frame, center(split), p.text_muted, header);
+            icons::split(frame, center(split), color, header);
         }
-        hits.push((split, HeaderHit::Split));
+        if !docked {
+            hits.push((split, HeaderHit::Split));
+        }
     }
     if !actions {
         app.hits.terminal = hits;
@@ -910,7 +915,7 @@ fn run_buttons(app: &App, frame: &mut Frame<'_>, left: f32, end: f32, y: f32) ->
         };
         return (end - left - BUTTON >= title).then_some([button; 3]);
     };
-    let name = frame.measure(Font::ui(app.fonts.ui), &config.name);
+    let name = frame.measure(Font::ui(app.fonts.ui), &app.run.label(config));
     if vertical {
         let full = run_menu_space(name, end - left, 0.0)?;
         let stop_share = app.terminal.strip.stop_share(app.run_config_running());
@@ -969,7 +974,8 @@ fn draw_run_buttons(
     };
     let arrow = if menu.w > BUTTON {
         let room = menu.w - RUN_NAME_CHROME;
-        let name = ellipsize(frame, &config.name, app.fonts.ui, room);
+        let label = app.run.label(config);
+        let name = ellipsize(frame, &label, app.fonts.ui, room);
         ui_text(frame, app, menu.x + 8.0, menu, &name, color, menu);
         (menu.right() - 12.0, menu.y + menu.h / 2.0)
     } else {
