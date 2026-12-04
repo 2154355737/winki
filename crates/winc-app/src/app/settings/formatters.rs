@@ -25,8 +25,6 @@ pub struct ToolPlans {
     round: u64,
     /// 已算出的选择。
     plans: HashMap<PlanKey, Chosen>,
-    /// 上次刷新各行时读到的项目设置。
-    project: Config,
     /// 是否有一次计算正在后台进行；同时只进行一次。
     running: bool,
     /// 后台送回结果的通道。
@@ -39,7 +37,6 @@ impl Default for ToolPlans {
             dir: PathBuf::new(),
             round: 0,
             plans: HashMap::new(),
-            project: Config::default(),
             running: false,
             channel: mpsc::channel(),
         }
@@ -88,27 +85,10 @@ impl App {
         if self.settings.tool_plans.dir != dir {
             self.settings.tool_plans.restart(dir.clone());
         }
-        self.settings.tool_plans.project = self.project_format().unwrap_or_default();
+        let project = self.project_format().unwrap_or_default();
         if list_new {
-            self.list_new_languages();
+            self.list_new_languages(&project);
         }
-        self.rebuild_format_rows();
-        self.plan_tools();
-        self.probe_wsl_tools(&dir);
-    }
-
-    /// 界面语言变化时保留成功的选择，重新计算含有旧语言错误说明的结果。
-    pub(super) fn relocalize_format_rows(&mut self) {
-        let plans = &mut self.settings.tool_plans;
-        plans.round += 1;
-        plans.plans.retain(|_, chosen| chosen.plan.is_ok());
-        self.rebuild_format_rows();
-        self.plan_tools();
-    }
-
-    /// 用已读取的项目设置和工具选择重新生成各行文案。
-    fn rebuild_format_rows(&mut self) {
-        let project = &self.settings.tool_plans.project;
         let listed = &self.settings.listed;
         let rows = (listed.format.iter().map(|&id| (Task::Format, id)))
             .chain(listed.fix.iter().map(|&id| (Task::Fix, id)));
@@ -117,7 +97,7 @@ impl App {
         self.settings.tool_rows.retain(lsp);
         let rows: Vec<_> = rows
             .filter_map(|(task, id)| {
-                let command = task_commands(project, task).get(id).cloned();
+                let command = task_commands(&project, task).get(id).cloned();
                 let language = winc_syntax::find(id)?;
                 let auto = self.auto_plan(task, language);
                 let removable = command.is_none() && !matches!(auto, Some(Ok(_)));
@@ -127,13 +107,24 @@ impl App {
             })
             .collect();
         self.settings.tool_rows.extend(rows);
+        self.plan_tools(&project);
+        self.probe_wsl_tools(&dir);
+    }
+
+    /// 界面语言改变后重新生成各行。选不出工具的结果带有按旧语言写出的原因，丢弃后在后台重算；
+    /// 选出的工具不含界面文字，保留。
+    pub(super) fn relocalize_format_rows(&mut self) {
+        let plans = &mut self.settings.tool_plans;
+        plans.round += 1;
+        plans.plans.retain(|_, chosen| chosen.plan.is_ok());
+        self.refresh_format_rows(false);
     }
 
     /// 在后台计算格式化页缺少的工具选择：每种语言的自动选择，以及已列出的语言设置中写的命令。
     ///
     /// 选择工具要逐级检查项目中的文件，耗时与目录的层数和文件系统的延迟成正比，不能在界面线程上
     /// 进行。同时只进行一次计算，结束后（[`App::poll_tool_plans`]）再补算其间新缺少的。
-    fn plan_tools(&mut self) {
+    fn plan_tools(&mut self, project: &Config) {
         let plans = &self.settings.tool_plans;
         if plans.running {
             return;
@@ -148,7 +139,7 @@ impl App {
                 Task::Fix => &listed.fix,
             };
             let configured = ids.iter().filter_map(|&id| {
-                let command = (task_commands(&plans.project, task).get(id))
+                let command = (task_commands(project, task).get(id))
                     .or_else(|| task_commands(&self.config, task).get(id))?;
                 Some((task, id, Some(command.clone())))
             });
@@ -250,8 +241,7 @@ impl App {
     /// 项目中会用上工具的语言。第三类不看用户设置也会列出，且不能从列表中移除；是否会用上工具由
     /// [`App::auto_plan`] 判断，格式化看能否自动选中工具，修复看项目里有没有在用的迹象。其余语言
     /// 通过「添加语言…」加入。新语言追加在后面，已列出的不动。
-    fn list_new_languages(&mut self) {
-        let project = &self.settings.tool_plans.project;
+    fn list_new_languages(&mut self, project: &Config) {
         for task in [Task::Format, Task::Fix] {
             let found: Vec<&'static str> = winc_syntax::languages()
                 .iter()

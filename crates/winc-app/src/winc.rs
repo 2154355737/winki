@@ -410,8 +410,6 @@ pub struct Winc {
     proxy: Option<EventLoopProxy<Envelope>>,
     /// 所有窗口，以及本层为它们记下的东西。
     windows: Vec<Slot>,
-    /// 上次同步给各窗口的界面语言。
-    locale: winc_i18n::Locale,
     /// 最近一个获得焦点或按下鼠标的窗口；属于整个应用的事件交给它。
     active: Option<WindowKey>,
     /// 窗口成为当前窗口的次数，用作 [`Slot::active_at`] 的序号。
@@ -447,7 +445,6 @@ impl Winc {
         Winc {
             proxy,
             windows: Vec::new(),
-            locale: winc_i18n::locale(),
             active: None,
             activations: 0,
             next_key: 0,
@@ -594,13 +591,6 @@ impl Winc {
     fn settle(&mut self) -> (Vec<Request>, bool) {
         self.deliver_lsp();
         self.sync_config();
-        let locale = winc_i18n::locale();
-        if self.locale != locale {
-            self.locale = locale;
-            for slot in &mut self.windows {
-                slot.app.settings_locale_changed();
-            }
-        }
         self.drop_closed();
         for slot in &mut self.windows {
             slot.app.finish_waiting();

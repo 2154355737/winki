@@ -69,7 +69,8 @@ impl App {
         self.refresh_lsp_rows();
     }
 
-    /// 界面语言变化时重新检查含有错误说明的结果，保留已通过的检查。
+    /// 界面语言改变后重新生成各行。找不到程序或查询版本失败的结果带有按旧语言写出的原因，
+    /// 丢弃后重新检查；其余结果不含界面文字，保留。
     pub(in crate::app) fn relocalize_lsp_rows(&mut self) {
         let checks = &mut self.lsp.checks;
         checks.round += 1;

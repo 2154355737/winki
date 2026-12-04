@@ -54,36 +54,51 @@ pub enum SettingControl {
     Button,
 }
 
-/// 组下方文字按钮的标签和图标位置。
+/// 布局中要量宽度的文字，决定测量所用的字号。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsText {
+    /// 设置项名称下方的说明，用界面小字号。
+    Description,
+    /// 组下方文字按钮的标签，用界面正文字号。
+    Label,
+}
+
+/// 组下方的文字按钮（如「添加语言…」）：标签和标签前是否有加号。
 pub(crate) struct ActionButton {
+    /// 按钮上的文字。
     pub(crate) label: &'static str,
-    pub(crate) icon_x: Option<f32>,
+    /// 标签前是否画加号：主题的保存、替换、取消三个按钮没有。
+    pub(crate) plus: bool,
 }
 
 impl ActionButton {
-    pub(crate) const ICON_SIZE: f32 = 9.0;
+    /// 加号的边长（逻辑像素），中心距按钮左边 [`SETTINGS_INSET`]。
+    pub(crate) const PLUS: f32 = 9.0;
 
+    /// 返回设置项 `setting` 的按钮；导入主题时「保存」写作「保存副本」。
     pub(crate) fn new(setting: Setting, listed: &Listed) -> Self {
         let label = if setting == Setting::SaveTheme && listed.theme_import == Some(true) {
             t!("theme-import-copy")
         } else {
             setting.label()
         };
-        let icon_x = (!matches!(
+        let plus = !matches!(
             setting,
             Setting::SaveTheme | Setting::ReplaceTheme | Setting::CancelTheme
-        ))
-        .then_some(SETTINGS_INSET);
-        Self { label, icon_x }
+        );
+        Self { label, plus }
     }
 
-    /// 返回标签左边到按钮左边的距离。
+    /// 标签左端到按钮左边的距离（逻辑像素）：有加号时让出加号和 7.5 的间距。
     pub(crate) fn text_inset(&self) -> f32 {
-        self.icon_x
-            .map_or(SETTINGS_INSET, |x| x + Self::ICON_SIZE / 2.0 + 7.5)
+        if self.plus {
+            SETTINGS_INSET + Self::PLUS / 2.0 + 7.5
+        } else {
+            SETTINGS_INSET
+        }
     }
 
-    /// 按标签宽度和内边距计算按钮宽度，上限为组的宽度。
+    /// 宽度为 `text_w` 的标签所需的按钮宽度，不小于 [`SETTINGS_LINK_MIN_W`]，不超过组宽 `group_w`。
     pub(super) fn width(&self, text_w: f32, group_w: f32) -> f32 {
         (self.text_inset() + text_w.ceil() + SETTINGS_INSET)
             .max(SETTINGS_LINK_MIN_W)

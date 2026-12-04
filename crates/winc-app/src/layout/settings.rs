@@ -1231,12 +1231,13 @@ pub struct SettingRow {
 impl SettingsLayout {
     /// 计算设置浮层的几何。
     ///
-    /// `measure` 返回文本的逻辑像素宽度，第二个参数为 `true` 时测量按钮标签，否则测量说明。
+    /// `measure` 按文字的种类返回其宽度（逻辑像素）：说明放不下一行时折行，该行随之加高；
+    /// 文字按钮随标签加宽。
     pub fn compute(
         window: Rect,
         view: &SettingsView<'_>,
         themes: &Themes,
-        measure: &mut dyn FnMut(&str, bool) -> f32,
+        measure: &mut dyn FnMut(&str, SettingsText) -> f32,
     ) -> Self {
         let &SettingsView {
             page,
@@ -1331,7 +1332,9 @@ impl SettingsLayout {
                 }
                 let editing = editing == Some(setting);
                 let place = (Rect::new(x, y, group_w, 0.0), editing, described);
-                let h = row_height(setting, place, themes, &mut |text| measure(text, false));
+                let h = row_height(setting, place, themes, &mut |text| {
+                    measure(text, SettingsText::Description)
+                });
                 let row = Rect::new(x, y, group_w, h);
                 let control = control_rect(setting, row, editing);
                 rows.push(SettingRow {
@@ -1349,7 +1352,7 @@ impl SettingsLayout {
             for setting in below {
                 y += 8.0;
                 let action = ActionButton::new(setting, listed);
-                let w = action.width(measure(action.label, true), group_w);
+                let w = action.width(measure(action.label, SettingsText::Label), group_w);
                 let row = Rect::new(x, y, w, SETTINGS_LINK_H);
                 rows.push(SettingRow {
                     setting,

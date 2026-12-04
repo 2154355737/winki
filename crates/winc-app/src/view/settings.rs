@@ -21,16 +21,9 @@ use crate::layout::{
 use winc_config::ThemeChoice;
 use winc_i18n::t;
 
-/// 返回设置浮层的布局，绘制期间用 `frame` 测量文本。
+/// 返回设置浮层的布局：绘制期间渲染器不在 `App` 中，文字改用 `frame` 量宽度。
 fn layout(app: &App, frame: &mut Frame<'_>) -> SettingsLayout {
-    app.settings_layout_with(&mut |text, label| {
-        let size = if label {
-            app.fonts.ui
-        } else {
-            app.fonts.ui_small
-        };
-        frame.measure(Font::ui(size), text)
-    })
+    app.settings_layout_with(&mut |text, kind| frame.measure(app.settings_font(kind), text))
 }
 
 /// 绘制设置浮层：遮罩、卡片、分类栏、标题和当前页的内容。
@@ -552,9 +545,9 @@ fn draw_action(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
     let rect = row.row;
     let size = app.fonts.ui;
     let color = app.palette.accent;
-    if let Some(icon_x) = button.icon_x {
-        let center = (rect.x + icon_x, icon_center_y(app, rect, size));
-        icons::plus(frame, center, ActionButton::ICON_SIZE, color, clip);
+    if button.plus {
+        let center = (rect.x + SETTINGS_INSET, icon_center_y(app, rect, size));
+        icons::plus(frame, center, ActionButton::PLUS, color, clip);
     }
 
     let x = rect.x + button.text_inset();

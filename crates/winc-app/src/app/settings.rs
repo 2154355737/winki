@@ -8,7 +8,6 @@ mod card;
 mod formatters;
 mod import_theme;
 mod lists;
-mod locale;
 pub(super) mod shortcuts;
 mod stepper;
 mod switches;
@@ -30,7 +29,7 @@ use super::editor::format::{task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
 use crate::keymap::{self, Os, Stroke};
-use crate::layout::{KeyRows, KeysLayout, Listed, SettingsView, theme_tile};
+use crate::layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, theme_tile};
 
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
@@ -442,23 +441,28 @@ impl App {
 
     /// 返回设置浮层当前帧的几何布局，绘制、悬停和点击共用同一份。
     ///
-    /// 绘制期间通过 [`Self::settings_layout_with`] 用同一份字形缓存测量文本。
+    /// 说明和按钮标签用渲染器量宽度；绘制期间渲染器不在 `App` 中，绘制时改用
+    /// [`Self::settings_layout_with`]，以同一份字形缓存量出相同的结果。
     pub(crate) fn settings_layout(&self) -> SettingsLayout {
         let renderer = self.frame.renderer.as_ref();
-        self.settings_layout_with(&mut |text, label| {
-            let size = if label {
-                self.fonts.ui
-            } else {
-                self.fonts.ui_small
-            };
-            renderer.map_or(0.0, |r| r.font_system().measure(Font::ui(size), text))
+        self.settings_layout_with(&mut |text, kind| {
+            let font = self.settings_font(kind);
+            renderer.map_or(0.0, |r| r.font_system().measure(font, text))
         })
     }
 
-    /// 同 [`Self::settings_layout`]，`measure` 按界面正文字号测量按钮标签，按小字号测量说明。
+    /// 设置浮层中 `kind` 这类文字所用的字体。
+    pub(crate) fn settings_font(&self, kind: SettingsText) -> Font {
+        Font::ui(match kind {
+            SettingsText::Description => self.fonts.ui_small,
+            SettingsText::Label => self.fonts.ui,
+        })
+    }
+
+    /// 同 [`Self::settings_layout`]，文字的宽度由 `measure` 给出。
     pub(crate) fn settings_layout_with(
         &self,
-        measure: &mut dyn FnMut(&str, bool) -> f32,
+        measure: &mut dyn FnMut(&str, SettingsText) -> f32,
     ) -> SettingsLayout {
         let view = SettingsView {
             page: self.settings.selected.page(),
@@ -1244,10 +1248,14 @@ impl App {
     ///
     /// 界面语言对整个进程生效，各窗口在下一帧使用新语言的文案；菜单栏在下次启动时更新。
     pub(in crate::app) fn set_locale_choice(&mut self, choice: winc_i18n::LocaleChoice) {
+        let changed = self.config.language != Some(choice);
         self.config.language = Some(choice);
         if crate::set_locale(choice.resolve()) {
             // 汉字改按新的语言选字形，字体要重新加载；新字体总能加载，失败时留着原来的字体。
             let _ = self.apply_fonts();
+        }
+        if changed {
+            self.settings_locale_changed();
         }
         self.save_config();
         self.request_redraw();
