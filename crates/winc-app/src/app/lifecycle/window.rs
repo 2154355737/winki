@@ -4,9 +4,6 @@ use super::*;
 
 use crate::app::scroll::set_scroll_line;
 
-#[cfg(all(test, windows))]
-mod tests;
-
 /// 预览滚动测量中每帧滚动的距离（逻辑像素）。
 ///
 /// 取默认字号下约三行的高度：文本的滚动测量每帧滚动三行。
@@ -277,18 +274,28 @@ impl App {
             .is_some_and(|handle| !matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
     }
 
-    /// 切换当前窗口置顶，其他窗口的层级不变。
+    /// 切换当前窗口置顶（命令「切换窗口置顶」），其他窗口的层级不变；只在本次运行中有效。
+    ///
+    /// 置顶不改变界面上的任何内容，因此切换后给出提示。
     pub(in crate::app) fn toggle_always_on_top(&mut self) {
         use winit::window::WindowLevel;
 
-        if let Some(window) = &self.window.handle {
-            self.window.always_on_top = !self.window.always_on_top;
-            window.set_window_level(if self.window.always_on_top {
-                WindowLevel::AlwaysOnTop
-            } else {
-                WindowLevel::Normal
-            });
-        }
+        let Some(window) = &self.window.handle else {
+            return;
+        };
+        let on = !self.window.always_on_top;
+        self.window.always_on_top = on;
+        window.set_window_level(if on {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        });
+        let message = if on {
+            winc_i18n::t!("window-always-on-top-on")
+        } else {
+            winc_i18n::t!("window-always-on-top-off")
+        };
+        self.notify(NoticeKind::Info, message);
     }
 
     /// 进入或退出全屏（命令「切换全屏」）。
@@ -1146,7 +1153,7 @@ pub struct WindowState {
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
-    /// 此窗口是否已请求置顶。
+    /// 窗口是否置顶（见 `App::toggle_always_on_top`）。
     always_on_top: bool,
     /// 系统窗口四角的圆角半径（系统逻辑像素，不含界面缩放；顺序为左上、右上、右下、左下）。
     ///

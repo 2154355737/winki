@@ -362,10 +362,11 @@ fn command_palette_runs_commands_and_remembers_them() {
         use crate::keymap::Action::{
             DiffCopyToLeft, DiffCopyToRight, InstallShellCommand, MoveToSplitDown,
             MoveToSplitRight, NextPane, PreviousPane, SendHttpRequest, ShowPreviewOnly,
-            ShowPreviewSource, ShowPreviewSplit, ToggleExpandedPane, UninstallShellCommand,
-            Unsplit,
+            ShowPreviewSource, ShowPreviewSplit, ToggleAlwaysOnTop, ToggleExpandedPane,
+            UninstallShellCommand, Unsplit,
         };
-        // 窗格、HTTP 请求和复制改动的命令按当前标签和界面状态显示。
+        // 窗格、HTTP 请求和复制改动的命令按当前标签和界面状态显示；测试中没有系统窗口，不能
+        // 置顶。
         !a.markdown_only()
             && !matches!(
                 a,
@@ -383,7 +384,7 @@ fn command_palette_runs_commands_and_remembers_them() {
                     | ShowPreviewOnly
                     | DiffCopyToLeft
                     | DiffCopyToRight
-                    | crate::keymap::Action::ToggleAlwaysOnTop
+                    | ToggleAlwaysOnTop
             )
     };
     let always = (palette().iter())
