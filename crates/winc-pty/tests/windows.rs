@@ -50,6 +50,8 @@ fn spawn_with_full_env(c: &mut Client, program: &str, args: &[&str]) {
         size: SIZE,
         integration: None,
         banner: Vec::new(),
+        replay: Vec::new(),
+        record: None,
     });
 }
 
@@ -169,6 +171,8 @@ fn a_native_shell_receives_the_project_python_environment() {
         },
         integration: Some(root.join("shell").to_str().unwrap().as_bytes().to_vec()),
         banner: Vec::new(),
+        replay: Vec::new(),
+        record: None,
     });
     // 只取 PATH 中第一个 `python.exe`（cmd 内置的 `%~$PATH:i`）：`where` 逐个搜索 PATH 中的
     // 全部目录，在 PATH 很长的机器上耗时数秒，`exit` 可能晚于等待的时限。

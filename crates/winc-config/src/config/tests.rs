@@ -553,6 +553,7 @@ fn round_trips_through_json() {
         terminal_shell: Some("wsl.exe -d Ubuntu".to_owned()),
         terminal_shell_integration: Some(false),
         terminal_confirm_close: Some(false),
+        terminal_restore_output: Some(false),
         terminal_prompt: Some(false),
         terminal_copy_on_select: Some(true),
         terminal_right_click: Some(TerminalRightClick::CopyOrPaste),

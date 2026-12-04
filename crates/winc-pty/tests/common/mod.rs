@@ -219,6 +219,8 @@ impl Client {
             size: SIZE,
             integration: None,
             banner: Vec::new(),
+            replay: Vec::new(),
+            record: None,
         });
     }
 
@@ -271,6 +273,8 @@ impl Client {
             },
             integration: Some(integration.as_os_str().as_bytes().to_vec()),
             banner: Vec::new(),
+            replay: Vec::new(),
+            record: None,
         });
     }
 

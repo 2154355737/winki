@@ -81,6 +81,11 @@ pub(super) fn session_json(session: &Session) -> Json {
             let shells = t.shells.iter().map(|s| Json::String(s.clone()));
             fields.push(("shells", Json::Array(shells.collect())));
         }
+        // 都没保存输出时不写。
+        if t.outputs.iter().any(|o| !o.is_empty()) {
+            let outputs = t.outputs.iter().map(|o| Json::String(o.clone()));
+            fields.push(("outputs", Json::Array(outputs.collect())));
+        }
         if let Some(groups) = terminal_groups_json(&t.groups) {
             fields.push(("groups", groups));
         }
@@ -245,12 +250,21 @@ pub(super) fn read_session(
             let names = names.iter().map(|n| n.as_str().unwrap_or_default());
             names.map(str::to_owned).collect()
         });
+        // 只认由字母、数字和 `-` 组成的文件名：状态文件被改过时也不会指到目录外的文件。
+        let outputs = t.get("outputs").and_then(Json::as_array).map(|outputs| {
+            let plain = |o: &&str| o.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            let outputs = outputs
+                .iter()
+                .map(|o| o.as_str().filter(plain).unwrap_or_default());
+            outputs.map(str::to_owned).collect()
+        });
         let groups = read_terminal_groups(t, tabs.len());
         (!tabs.is_empty()).then(|| TerminalSession {
             active: number("active").map_or(0, |n| (n as usize).min(tabs.len() - 1)),
             tabs,
             names: names.unwrap_or_default(),
             shells: shells.unwrap_or_default(),
+            outputs: outputs.unwrap_or_default(),
             open: t.get("open").and_then(Json::as_bool).unwrap_or(false),
             height: number("height").unwrap_or(0.0) as f32,
             width: number("width").unwrap_or(0.0) as f32,
