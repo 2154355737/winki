@@ -529,6 +529,8 @@ pub enum MenuCommand {
     LogFixup,
     /// 日志里的提交：把要提交的更改压缩到它（`squash!`），两段说明都留下。
     LogSquashInto,
+    /// 日志里选中的一段提交：压缩成一个提交，说明在对话框里编辑。
+    LogSquashCommits,
     /// 日志里的提交：删除它，之后的提交重新应用（先确认）。
     LogDropCommit,
     /// 日志里 `HEAD` 指向的提交：撤销提交，更改留在暂存区（先确认）。
@@ -859,6 +861,7 @@ impl MenuCommand {
             MenuCommand::LogReword => t!("menu-log-reword"),
             MenuCommand::LogFixup => t!("menu-log-fixup"),
             MenuCommand::LogSquashInto => t!("menu-log-squash-into"),
+            MenuCommand::LogSquashCommits => t!("menu-log-squash-commits"),
             MenuCommand::LogDropCommit => t!("menu-log-drop-commit"),
             MenuCommand::LogUndoCommit => t!("menu-log-undo-commit"),
             MenuCommand::LogPushUpTo => t!("menu-log-push-up-to"),
@@ -1393,6 +1396,8 @@ pub enum MenuTarget {
     LogPath,
     /// 日志里的一个提交（完整的提交号）。
     LogCommit(String),
+    /// 日志里选中的一段提交（完整的提交号，新的在前）。
+    LogCommits(Vec<String>),
     /// 提交视图中提交历史里的一个提交（完整的提交号）。
     HistoryCommit(String),
     /// 日志详情（或比较）里改动的一个文件：文件列表里的下标和文件的路径。

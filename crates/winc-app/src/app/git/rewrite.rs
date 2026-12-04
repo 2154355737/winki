@@ -35,6 +35,8 @@ pub(in crate::app) enum Loaded {
     Drop(RebasePlan),
     /// 修正（`false`）或压缩（`true`）到此提交的范围：打开提交卡片。
     Into(RebasePlan, bool),
+    /// 压缩开头的这么多个提交的范围：打开编辑说明的对话框。
+    Squash(RebasePlan, usize),
     /// 推送到提交 `oid` 为止：打开推送对话框，列出会送出的提交。
     PushUpTo {
         /// 完整的提交号。
@@ -50,6 +52,25 @@ impl App {
         self.git_operate_then(t!("git-op-rebase-load").into(), move |git, root| {
             let plan = git.reword_plan(root, &oid)?;
             Ok((String::new(), Then::History(Box::new(Loaded::Reword(plan)))))
+        });
+    }
+
+    /// 读取压缩日志里选中的一段提交 `oids`（新的在前）要重新应用的范围，打开编辑说明的对话框；
+    /// 这些提交须是当前分支上连续的一段。
+    pub(in crate::app) fn start_squash_commits(&mut self, oids: Vec<String>) {
+        let Some(oldest) = oids.last().cloned() else {
+            return;
+        };
+        self.git_operate_then(t!("git-op-rebase-load").into(), move |git, root| {
+            let plan = git.rebase_plan(root, &oldest)?;
+            // 范围从最早的一个开始：选中的提交须正好是开头的那几个。
+            let count = oids.len();
+            let head = plan.commits.get(..count).unwrap_or_default();
+            if head.len() < count || !head.iter().all(|c| oids.contains(&c.oid)) {
+                return Err(t!("git-squash-not-consecutive").to_owned());
+            }
+            let loaded = Loaded::Squash(plan, count);
+            Ok((String::new(), Then::History(Box::new(loaded))))
         });
     }
 
@@ -89,6 +110,7 @@ impl App {
     pub(super) fn history_loaded(&mut self, loaded: Loaded) {
         match loaded {
             Loaded::Reword(plan) => self.open_reword_dialog(plan),
+            Loaded::Squash(plan, count) => self.open_squash_dialog(plan, count),
             Loaded::Drop(plan) if plan.base.is_none() && plan.commits.len() == 1 => {
                 self.notify(NoticeKind::Warning, t!("git-rebase-all-dropped"));
             }
