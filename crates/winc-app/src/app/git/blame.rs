@@ -24,7 +24,7 @@ use winc_i18n::t;
 
 use super::log::{display_at, local_text, short};
 use super::unusable;
-use crate::app::git::merge::{MergeTarget, PanesKind};
+use crate::app::git::merge::{MergePanes, MergeTarget, PanesKind};
 use crate::app::{App, Hover, NoticeKind, UserEvent};
 
 /// 逐行追溯一栏的宽度（逻辑像素）。
@@ -32,13 +32,11 @@ use crate::app::{App, Hover, NoticeKind, UserEvent};
 /// 取自调参：可容纳 7 位提交号以及常见长度的作者名和日期。
 pub(crate) const BLAME_W: f32 = 176.0;
 
-/// 三栏审阅里结果一栏的追溯一栏宽度（逻辑像素）。
+/// 三栏审阅里追溯一栏的宽度（逻辑像素），三栏相同。
 ///
-/// 结果一栏只有窗口的三分之一宽，用编辑区平时的 [`BLAME_W`] 会把正文挤没；这个宽度是稳定的
-/// 常数，不随布局变化，避免排布时读到上一帧的宽度。
-const REVIEW_BLAME_W: f32 = 120.0;
-/// 三栏审阅里两侧追溯一栏的最小宽度（逻辑像素）：还能写下色条和几个字。
-pub(crate) const COMPACT_BLAME_W: f32 = 72.0;
+/// 每栏只有编辑区的三分之一宽，用编辑区平时的 [`BLAME_W`] 会把正文挤没；取固定值，排布时
+/// 不依赖上一帧的栏宽。
+pub(crate) const REVIEW_BLAME_W: f32 = 120.0;
 
 /// 停止输入后重新运行 `git blame` 的等待时长。
 ///
@@ -164,23 +162,24 @@ impl BlameState {
 }
 
 impl App {
-    /// 文档 `id` 是审阅合并提交的三栏时返回它。
+    /// 文档 `id` 正以三栏审阅合并提交时返回三栏；放不下三栏、显示两栏差异时为 `None`。
     pub(in crate::app) fn review_panes(
         &self,
         id: DocumentId,
     ) -> Option<&crate::app::git::merge::MergePanes> {
-        (self.git.merge.panes.as_ref()).filter(|p| p.doc == id && p.kind == PanesKind::Review)
+        let shown = self.editor.document(id).is_some_and(|d| d.diff.is_none());
+        (self.git.merge.panes.as_ref())
+            .filter(|p| shown && p.doc == id && p.kind == PanesKind::Review)
     }
 
     /// 三栏中第 `part` 栏（左 0、结果 1、右 2）逐行追溯的键。
     ///
     /// 结果的追溯与普通文档共用 [`BlameKey::Doc`]，两侧与并排差异共用 [`BlameKey::Side`]：
     /// 只按来源和开关区分，缓存、翻译、重算都沿用原来的逻辑。
-    fn merge_blame_key(id: DocumentId, part: usize) -> BlameKey {
+    pub(in crate::app) fn merge_blame_key(id: DocumentId, part: usize) -> BlameKey {
         match part {
             1 => BlameKey::Doc(id),
-            0 => BlameKey::Side(id, 0),
-            _ => BlameKey::Side(id, 1),
+            _ => BlameKey::Side(id, part / 2),
         }
     }
 
@@ -235,9 +234,7 @@ impl App {
                 // 审阅三栏没有差异视图：两侧的开关记在三栏上，版本号取文档的（换文件时递增）。
                 if let Some(panes) = self.review_panes(id) {
                     let half = panes.sides.get(side)?;
-                    // 三栏里的顺序是左、结果、右：两侧占第 0、2 个开关。
-                    let part = if side == 0 { 0 } else { 2 };
-                    let on = *panes.blamed.get(part)?;
+                    let on = *panes.blamed.get(MergePanes::part_of(side))?;
                     let source = half.blame.as_ref().filter(|_| on)?;
                     return Some((&half.text, self.editor.document(id)?.revision, source));
                 }
@@ -283,8 +280,9 @@ impl App {
             self.toggle_diff_blame();
             return;
         }
+        // 三栏审阅：开关结果一栏，它说明每一行来自哪个父提交；两侧在各自的右键菜单中开关。
         if self.review_panes(id).is_some() {
-            self.toggle_review_blame();
+            self.toggle_merge_blame(1);
             return;
         }
         if self.git.blame.on.remove(&id) {
@@ -300,23 +298,6 @@ impl App {
         self.git.blame.on.insert(id);
         self.relayout();
         self.update_blame(id);
-        self.request_redraw();
-    }
-
-    /// 切换三栏审阅的逐行追溯：有任一栏关着时三栏全开，三栏都开着时全关。
-    pub(in crate::app) fn toggle_review_blame(&mut self) {
-        let Some(id) = self.editor.active().map(|d| d.id) else {
-            return;
-        };
-        let Some(panes) = self.git.merge.panes.as_mut().filter(|p| p.doc == id) else {
-            return;
-        };
-        let on = !panes.blamed.iter().all(|&blamed| blamed);
-        panes.blamed = [on; 3];
-        for part in 0..3 {
-            self.update_merge_blame(id, part, on);
-        }
-        self.relayout();
         self.request_redraw();
     }
 

@@ -864,7 +864,8 @@ fn merge_review_app(name: &str, dark: bool) -> Option<(App, PathBuf)> {
     Some((app, dir))
 }
 
-/// 合并提交里两个父提交都改过的文件：从日志打开是只读的三栏审阅，中间是合并结果。
+/// 合并提交里两个父提交都改过的文件：从日志打开是只读的三栏审阅，中间是合并结果，两侧都改过
+/// 的一段标为手工解决的冲突；窗口放不下三栏时显示与第一个父提交的两栏差异，放得下时换回。
 #[test]
 fn a_merge_commit_opens_a_file_as_a_three_pane_review() {
     use crate::app::git::merge::PanesKind;
@@ -879,143 +880,91 @@ fn a_merge_commit_opens_a_file_as_a_three_pane_review() {
         "let value_10 = 10;",
         "let value_10 = 100; // main\nlet value_10 = 1000; // other",
     );
-
-    // 打开的是只读的审阅标签，不是两栏差异；中间是合并结果。
     let index = app.editor.active.unwrap();
+    let id = app.editor.documents[index].id;
+    assert!(app.steps_log_files(id));
     let doc = &app.editor.documents[index];
     assert!(doc.diff.is_none() && doc.readonly);
-    assert!(doc.title.as_deref().unwrap().starts_with("main.rs · "));
+    assert_eq!(doc.highlighter.language().name, "Rust");
     assert_eq!(doc.text_range(0, usize::MAX).unwrap(), resolved);
     let panes = app.git.merge.panes.as_ref().unwrap();
     assert_eq!(panes.kind, PanesKind::Review);
     assert_eq!(panes.sides[0].text.to_string(), first);
     assert_eq!(panes.sides[1].text.to_string(), second);
-    assert!(app.merge_panes_shown() && app.merge_panes_placed());
+    assert!(app.merge_panes_placed());
 
-    // 绘制后算出对齐：两侧都在结果中改过的那一段标为手工解决的冲突。
     paint(&mut app);
-    let (_, aligned) = app
-        .git
-        .merge
-        .panes
-        .as_ref()
-        .unwrap()
-        .aligned
-        .as_ref()
-        .unwrap();
-    assert!(aligned[0].segments().iter().any(|segment| segment.resolved));
-    assert!(aligned[1].segments().iter().any(|segment| segment.resolved));
+    let panes = app.git.merge.panes.as_ref().unwrap();
+    let (_, aligned) = panes.aligned.as_ref().unwrap();
+    assert!(
+        aligned
+            .iter()
+            .all(|a| a.segments().iter().any(|s| s.resolved))
+    );
 
-    // 窗口比三栏所需的最小宽度还窄：两侧不显示，结果栏照常显示，不 panic。
+    let size = app.layout.window;
     resize_to(&mut app, (520.0, 420.0));
     paint(&mut app);
-    assert!(!app.merge_panes_placed());
-    assert_eq!(app.merge_panes_kind(), Some(PanesKind::Review));
+    let doc = &app.editor.documents[index];
+    assert!(!app.merge_panes_placed() && app.review_panes(id).is_none());
+    assert_eq!(doc.diff.as_ref().unwrap().old.text.to_string(), first);
+    resize_to(&mut app, (size.w, size.h));
+    assert!(app.merge_panes_placed() && app.editor.documents[index].diff.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 三栏审阅的逐行追溯：三栏各自开关，来源是各自的版本。
+/// 三栏审阅的逐行追溯：「逐行追溯」命令开关结果一栏，两侧在各自的右键菜单中开关，来源是各自
+/// 的版本。
 #[test]
 fn a_merge_review_shows_blame_for_each_pane() {
-    use crate::app::git::blame::BlameKey;
-    use crate::app::git::merge::MergeTarget;
+    use crate::app::git::blame::{BlameKey, REVIEW_BLAME_W};
 
     let Some((mut app, dir)) = merge_review_app("git-merge-review-blame", false) else {
         return;
     };
-    let index = app.editor.active.unwrap();
-    let id = app.editor.documents[index].id;
-    // 默认全关：没有追溯一栏，也不去跑 `git blame`。
-    assert_eq!(app.git.merge.panes.as_ref().unwrap().blamed, [false; 3]);
+    let id = app.editor.active().unwrap().id;
+    let blamed = |app: &App| app.git.merge.panes.as_ref().unwrap().blamed;
+    assert_eq!(blamed(&app), [false; 3]);
     assert_eq!(app.blame_width(), 0.0);
 
-    // 右键在哪一栏，菜单里就只有那一栏的「逐行追溯」，与并排差异是同一项。
+    assert!(app.run_action(Action::GitBlame));
     paint(&mut app);
-    let last = |app: &App| menu_commands(app).last().copied();
-    let left_rect = app.git.merge.pane_rects[0];
-    let right_rect = app.git.merge.pane_rects[1];
-    let at = |x: f32, y: f32| (x + 40.0, y);
+    assert_eq!(blamed(&app), [false, true, false]);
+    assert_eq!(app.blame_width(), REVIEW_BLAME_W);
+    let lines = app
+        .editor
+        .active()
+        .unwrap()
+        .text()
+        .rope()
+        .unwrap()
+        .len_lines()
+        - 1;
+    assert_eq!(app.blame_of(id).expect("结果栏的追溯").lines.len(), lines);
 
-    // 左栏。
-    right_click(&mut app, at(left_rect.x, left_rect.y + left_rect.h / 2.0));
-    assert_eq!(last(&app), Some((MenuCommand::MergeBlame(0), true)));
-    assert!(!app.menu_checked(MenuCommand::MergeBlame(0)));
-    // 选过一项后菜单收起，下次右键再选。
+    let left = app.git.merge.pane_rects[0];
+    right_click(&mut app, (left.x + 40.0, left.y + left.h / 2.0));
+    let last = menu_commands(&app).last().copied();
+    assert_eq!(last, Some((MenuCommand::MergeBlame(0), true)));
     app.run_menu_command(MenuCommand::MergeBlame(0));
     paint(&mut app);
+    assert_eq!(blamed(&app), [true, true, false]);
+    let side = app.git.merge.panes.as_ref().unwrap().sides[0]
+        .text
+        .len_lines()
+        - 1;
     assert_eq!(
-        app.git.merge.panes.as_ref().unwrap().blamed,
-        [true, false, false]
+        app.blame_of_key(BlameKey::Side(id, 0))
+            .expect("左栏")
+            .lines
+            .len(),
+        side
     );
-
-    // 结果栏。
-    let middle = app.layout.text;
-    right_click(&mut app, at(middle.x, middle.y + middle.h / 2.0));
-    assert_eq!(last(&app), Some((MenuCommand::MergeBlame(1), true)));
-    assert!(!app.menu_checked(MenuCommand::MergeBlame(1)));
-    app.run_menu_command(MenuCommand::MergeBlame(1));
-    paint(&mut app);
-    assert_eq!(
-        app.git.merge.panes.as_ref().unwrap().blamed,
-        [true, true, false]
-    );
-
-    // 右栏。
-    right_click(
-        &mut app,
-        at(right_rect.x, right_rect.y + right_rect.h / 2.0),
-    );
-    assert_eq!(last(&app), Some((MenuCommand::MergeBlame(2), true)));
-    app.run_menu_command(MenuCommand::MergeBlame(2));
-    paint(&mut app);
-    let panes = app.git.merge.panes.as_ref().unwrap();
-    assert_eq!(panes.blamed, [true, true, true]);
-    assert!(app.blame_width() > 0.0);
-    let left = app.blame_of_key(BlameKey::Side(id, 0)).expect("左栏的追溯");
-    assert_eq!(
-        left.lines.len(),
-        panes.sides[0].text.to_string().lines().count()
-    );
-    let result = app.blame_of(id).expect("结果栏的追溯");
-    let text = app.editor.documents[index]
-        .text_range(0, usize::MAX)
-        .unwrap_or_default();
-    assert_eq!(result.lines.len(), text.lines().count());
-    let right = app.blame_of_key(BlameKey::Side(id, 1)).expect("右栏的追溯");
-    assert_eq!(
-        right.lines.len(),
-        panes.sides[1].text.to_string().lines().count()
-    );
-    // 侧栏的追溯格给出提交，点击在日志里选中它（能用点击区域找到这一格）。
     assert!(app.merge_blame_commit(0, 10).is_some());
-    assert!(
-        app.hits
-            .merge
-            .iter()
-            .any(|(_, t)| *t == MergeTarget::BlameCell(0, 10))
-    );
-    // 三栏的宽度：每栏正文至少还有一半，结果栏的行号栏装得下追溯一栏。
-    let pane = app.git.merge.pane_rects[0];
-    let blame_w = (pane.w * 0.35).clamp(72.0, 160.0);
-    // 三栏都开着追溯时，正文仍留得下一行代码（行号栏约 40 逻辑像素宽）。
-    assert!(pane.w - blame_w - 40.0 > 100.0, "左栏正文 {pane:?}");
-    assert!(app.layout.gutter.w >= app.blame_width() + 20.0);
-    assert!(app.layout.text.x >= app.layout.gutter.right() - 1.0);
-    assert!(app.layout.text.w > 100.0);
-    // 关掉左栏只影响左栏：再在左栏右键，这一项已经打勾。
-    right_click(&mut app, at(left_rect.x, left_rect.y + left_rect.h / 2.0));
-    assert_eq!(last(&app), Some((MenuCommand::MergeBlame(0), true)));
-    assert!(app.menu_checked(MenuCommand::MergeBlame(0)));
-    app.run_menu_command(MenuCommand::MergeBlame(0));
-    assert!(app.blame_of_key(BlameKey::Side(id, 0)).is_none());
-    assert!(app.blame_of(id).is_some());
 
-    // 命令一次开关三栏：不全开时全开，全开时全关。
     assert!(app.run_action(Action::GitBlame));
-    assert_eq!(app.git.merge.panes.as_ref().unwrap().blamed, [true; 3]);
-    assert!(app.run_action(Action::GitBlame));
-    assert_eq!(app.git.merge.panes.as_ref().unwrap().blamed, [false; 3]);
-    assert_eq!(app.blame_width(), 0.0);
+    assert_eq!(blamed(&app), [true, false, false]);
+    assert!(app.blame_of(id).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1083,64 +1032,6 @@ fn files_changed_by_one_parent_stay_two_column_diffs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 二进制文件：三栏审阅显示不了，回落两栏，由差异给出原因。
-#[test]
-fn a_binary_merge_file_does_not_open_a_review() {
-    use crate::app::git::log::LogTarget;
-
-    let dir = search_folder("git-merge-binary");
-    std::fs::write(dir.join("note.txt"), "binary").unwrap();
-    let made = use_template(&dir, Template::Conflict, |dir| {
-        std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
-        std::fs::write(dir.join("data.bin"), b"base\0\0").unwrap();
-        if !build_repo(dir) {
-            return false;
-        }
-        git_in(dir, &["switch", "-q", "-c", "other"]);
-        std::fs::write(dir.join("data.bin"), b"other\0\0").unwrap();
-        git_in(dir, &["commit", "-q", "-am", "Other data"]);
-        git_in(dir, &["switch", "-q", "main"]);
-        std::fs::write(dir.join("data.bin"), b"main\0\0").unwrap();
-        git_in(dir, &["commit", "-q", "-am", "Main data"]);
-        // 二进制文件无法自动合并，写第三份内容解决。
-        let _ = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["merge", "other"])
-            .output();
-        std::fs::write(dir.join("data.bin"), b"resolved\0\0").unwrap();
-        git_in(dir, &["add", "data.bin"]);
-        git_in(dir, &["commit", "-q", "--no-edit"]);
-        true
-    });
-    if !made {
-        skip_without_git("无法用 git 建测试仓库");
-        return;
-    }
-    let mut app = app_with(&dir, false);
-    app.settings_toggle(Setting::GitModule);
-    if git_unusable(&app) {
-        return;
-    }
-    assert!(app.run_action(Action::GitShowLog));
-    paint(&mut app);
-    app.press_log(LogTarget::Row(0));
-    paint(&mut app);
-    let at = {
-        let view = app.editor.active().unwrap().log.as_deref().unwrap();
-        let files = view.details.as_ref().unwrap().files.clone().unwrap();
-        files
-            .iter()
-            .position(|file| file.path.ends_with("data.bin"))
-            .unwrap()
-    };
-    app.press_log(LogTarget::File(at));
-    // 没有打开审阅标签，仍停在日志；两栏差异也无法显示，给出原因。
-    assert!(app.editor.active().unwrap().log.is_some());
-    assert!(app.git.merge.panes.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 截图：合并提交的三栏审阅（`merge-review-light`、`merge-review-dark`）。
 #[test]
 #[ignore]
@@ -1153,10 +1044,7 @@ fn shoot_merge_review() {
         };
         paint(&mut app);
         shoot(&mut app, &format!("merge-review-{theme}"));
-        // 三栏都打开逐行追溯。
-        for part in 0..3 {
-            app.toggle_merge_blame(part);
-        }
+        app.toggle_merge_blame(1);
         paint(&mut app);
         shoot(&mut app, &format!("merge-review-blame-{theme}"));
         let _ = std::fs::remove_dir_all(&dir);

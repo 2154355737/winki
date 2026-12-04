@@ -36,6 +36,8 @@ pub(crate) const PANE_FOOTER: f32 = 44.0;
 pub(crate) const PANE_RIBBON: f32 = 40.0;
 /// 三栏合并中一侧的最小宽度（逻辑像素），约 30 列代码；窗口容纳不下三栏时不显示两侧。
 const PANE_MIN: f32 = 240.0;
+/// 三栏合并需要的编辑区宽度（逻辑像素）。
+const PANES_WIDTH: f32 = PANE_MIN * 3.0 + PANE_RIBBON * 2.0;
 
 /// 冲突解决界面中可点击的区域。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,8 +84,8 @@ pub(crate) struct MergeReview {
     pub from: PathBuf,
     /// 两个父提交的完整提交号。
     pub parents: [String; 2],
-    /// 合并结果、第一个父提交、第二个父提交的文字。
-    pub texts: [String; 3],
+    /// 第一个、第二个父提交中的文字；合并结果是标签的文字。
+    pub texts: [String; 2],
 }
 
 /// 审阅时结果一栏逐行追溯的来源。
@@ -109,6 +111,8 @@ pub(crate) struct MergePanes {
     pub blamed: [bool; 3],
     /// 审阅时结果一栏逐行追溯的来源；冲突的三栏为 `None`。
     pub review: Option<ReviewSource>,
+    /// 审阅时从标签上取下的两栏差异，三栏放不下时交还（见 [`App::fit_merge_review`]）。
+    fallback: Option<Box<DiffView>>,
     /// 两侧与文档的行对应关系，以及计算时的文档版本号。
     pub aligned: Option<(u64, [SideAlign; 2])>,
     /// 文档中的冲突是否已由三栏合并折叠；退出或窗口容纳不下三栏时展开。
@@ -118,6 +122,11 @@ pub(crate) struct MergePanes {
 }
 
 impl MergePanes {
+    /// 第 `side` 侧（第一个父提交 0、第二个 1）在三栏中的编号：左 0、右 2。
+    pub(crate) const fn part_of(side: usize) -> usize {
+        side * 2
+    }
+
     /// 接收文档版本 `revision` 的对齐；比已有的结果旧时丢弃，因为后台任务不保证按提交顺序完成。
     pub(in crate::app) fn accept_alignment(&mut self, revision: u64, aligned: [SideAlign; 2]) {
         if self.aligning == Some(revision) {
@@ -344,75 +353,94 @@ impl App {
             ],
             blamed: [false; 3],
             review: None,
+            fallback: None,
             aligned: None,
             folded: false,
             aligning: None,
         });
     }
 
-    /// 在日志打开的合并提交里审阅一个文件：中间是只读的合并结果，两侧是两个父提交。
+    /// 在日志打开的差异标签 `id` 上审阅合并提交里的一个文件：中间是只读的合并结果（即标签的
+    /// 文字），两侧是两个父提交。
     ///
-    /// `slot` 是复用的审阅标签（上一个是审阅时换掉它的内容），返回标签序号与文档标识。
-    pub(in crate::app) fn open_merge_review(
-        &mut self,
-        review: MergeReview,
-        slot: Option<DocumentId>,
-        title: &str,
-    ) -> (usize, DocumentId) {
+    /// 标签上原来的两栏差异（第一个父提交与结果）留作三栏放不下时的显示，见
+    /// [`Self::fit_merge_review`]。工作区文件的三栏合并开着时先退出，展开折叠的冲突。
+    pub(in crate::app) fn open_merge_review(&mut self, review: MergeReview, id: DocumentId) {
+        if self.merge_panes_kind() == Some(PanesKind::Conflict) {
+            self.unfold_merge_conflicts();
+        }
         let name = winc_editor::display_name(&review.path).into_owned();
         let language = winc_syntax::detect(&name);
-        let [result, first, second] = review.texts;
-        let parents = [
-            super::log::short(&review.parents[0]).to_owned(),
-            super::log::short(&review.parents[1]).to_owned(),
-        ];
-        let (index, id) =
-            self.editor
-                .show_text_in(slot, title, ropey::Rope::from_str(&result), &name);
+        // 差异标签的文字不着色（两栏各自着色）；三栏中间按文件的语言着色。
+        if let Some(doc) = self.editor.documents.iter_mut().find(|d| d.id == id) {
+            doc.set_language(&name);
+        }
         // 换了文件：上一份的逐行追溯不再适用。
-        self.git
-            .blame
-            .drop_key(crate::app::git::blame::BlameKey::Doc(id));
-        for side in 0..2 {
-            self.git
-                .blame
-                .drop_key(crate::app::git::blame::BlameKey::Side(id, side));
+        for part in 0..3 {
+            self.git.blame.drop_key(Self::merge_blame_key(id, part));
         }
         // 两侧的逐行追溯按各自父提交中的版本查，路径取父提交中的写法（改名前后可能不同）。
-        let blame = |rev: &str| BlameSource {
-            root: review.root.clone(),
-            path: review.from.clone(),
-            rev: Some(rev.to_owned()),
+        let side = |rev: &str, text: &str| {
+            let title = t!("git-merge-review-parent", commit = super::log::short(rev));
+            let blame = BlameSource {
+                root: review.root.clone(),
+                path: review.from.clone(),
+                rev: Some(rev.to_owned()),
+            };
+            DiffSide::new(title, text, None, language).with_blame(blame)
         };
-        let side = |oid: &str, rev: &str, text: &str| {
-            DiffSide::new(
-                t!("git-merge-review-parent", commit = oid),
-                text,
-                None,
-                language,
-            )
-            .with_blame(blame(rev))
-        };
+        let [first, second] = &review.texts;
+        let sides = [
+            side(&review.parents[0], first),
+            side(&review.parents[1], second),
+        ];
         self.git.merge.panes = Some(MergePanes {
             doc: id,
             kind: PanesKind::Review,
-            sides: [
-                side(&parents[0], &review.parents[0], &first),
-                side(&parents[1], &review.parents[1], &second),
-            ],
+            sides,
             blamed: [false; 3],
             review: Some(ReviewSource {
                 root: review.root,
                 path: review.path,
                 rev: review.oid,
             }),
+            fallback: None,
             aligned: None,
             folded: false,
             aligning: None,
         });
-        self.relayout();
-        self.clamp_scroll();
-        (index, id)
+    }
+
+    /// 按编辑区的宽度在三栏审阅与两栏差异之间切换：放得下三栏时从标签上取下两栏差异，放不下
+    /// 时交还，不会只剩下合并结果。
+    pub(in crate::app) fn fit_merge_review(&mut self) {
+        let fits = self.layout.editor.w >= PANES_WIDTH;
+        let active = self.editor.active().map(|d| d.id);
+        let Some(panes) = (self.git.merge.panes.as_mut())
+            .filter(|p| p.kind == PanesKind::Review && Some(p.doc) == active)
+        else {
+            return;
+        };
+        let Some(doc) = self.editor.documents.iter_mut().find(|d| d.id == panes.doc) else {
+            return;
+        };
+        if fits && panes.fallback.is_none() {
+            panes.fallback = doc.diff.take();
+        } else if !fits && doc.diff.is_none() {
+            doc.diff = panes.fallback.take();
+        }
+    }
+
+    /// 结束日志里的三栏审阅，把两栏差异交还给标签；标签换成别的文件之前调用。
+    pub(in crate::app) fn end_merge_review(&mut self) {
+        let Some(panes) = (self.git.merge.panes).take_if(|p| p.kind == PanesKind::Review) else {
+            return;
+        };
+        if let Some(view) = panes.fallback
+            && let Some(doc) = self.editor.documents.iter_mut().find(|d| d.id == panes.doc)
+        {
+            doc.diff.get_or_insert(view);
+        }
     }
 
     /// 返回两侧的标题；冲突标记中带有名字时包含该名字。
@@ -458,8 +486,7 @@ impl App {
         self.git.merge.pane_rects = [Rect::default(); 2];
         self.git.merge.ribbons = [Rect::default(); 2];
         self.git.merge.footer = Rect::default();
-        let needed = PANE_MIN * 3.0 + PANE_RIBBON * 2.0;
-        if !self.merge_panes_shown() || self.layout.editor.w < needed {
+        if !self.merge_panes_shown() || self.layout.editor.w < PANES_WIDTH {
             return;
         }
         // 审阅是只读的，没有「采用一侧」「标记为已解决」之类整个文件的操作，底部不留操作栏。

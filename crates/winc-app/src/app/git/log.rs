@@ -358,8 +358,6 @@ pub(crate) struct LogState {
     pub paths: Vec<String>,
     /// 打开文件差异的标签；依次查看多个文件时只占用一个标签。
     preview: Option<DocumentId>,
-    /// 审阅合并提交的标签；同一次审阅依次查看多个文件时只占用一个标签。
-    review: Option<DocumentId>,
     /// 当前预览对应的提交及文件列表，独立于日志中后来选中的提交。
     tree: Option<LogDiffTree>,
     /// 只接收最后一次打开文件的后台结果。
@@ -543,7 +541,6 @@ impl Default for LogState {
             authors_of: None,
             paths: Vec::new(),
             preview: None,
-            review: None,
             tree: None,
             diff_request: 0,
             file: None,
@@ -1194,9 +1191,9 @@ impl App {
         });
     }
 
-    /// 标签 `id` 是否为从仍打开着的日志打开的差异或审阅。
+    /// 标签 `id` 是否为从仍打开着的日志打开的差异。
     pub(in crate::app) fn steps_log_files(&self, id: DocumentId) -> bool {
-        (self.git.log.preview == Some(id) || self.git.log.review == Some(id))
+        self.git.log.preview == Some(id)
             && (self.git.log.tree.as_ref()).is_some_and(|tree| self.log_open_in(&tree.source.root))
     }
 

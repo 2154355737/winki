@@ -11,8 +11,8 @@ use crate::app::git::merge::MergeReview;
 pub(in crate::app) enum Prepared {
     /// 两个版本之间的并排差异。
     Diff(Box<DiffView>),
-    /// 合并提交里两个父提交都改过的文件：三栏审阅。
-    Review(Box<MergeReview>),
+    /// 合并提交里两个父提交都改过的文件：三栏审阅，以及放不下三栏时显示的两栏差异。
+    Review(Box<DiffView>, Box<MergeReview>),
 }
 
 /// 在后台准备日志里 `source` 打开的那个文件。
@@ -24,18 +24,18 @@ pub(in crate::app) fn prepare_log_file(
     source: &LogDiffSource,
     file: &CommitFile,
 ) -> Result<Prepared, String> {
-    if let Some(review) = merge_review(git, source, file) {
-        return Ok(Prepared::Review(Box::new(review)));
-    }
-    commit_diff(git, &source.root, source.old.as_deref(), &source.new, file)
-        .map(|view| Prepared::Diff(Box::new(view)))
+    let view = commit_diff(git, &source.root, source.old.as_deref(), &source.new, file)?;
+    Ok(match merge_review(git, source, file) {
+        Some(review) => Prepared::Review(Box::new(view), Box::new(review)),
+        None => Prepared::Diff(Box::new(view)),
+    })
 }
 
 /// 合并提交里 `file` 的审阅内容：结果是合并提交中的版本，两侧是两个父提交的版本。
 ///
 /// 不是恰有两个父提交的合并，或者结果与某一侧相同时返回 `None`：那样的文件只被一侧改过，两栏
-/// 差异已经说明问题（与 IDEA 的「merged with conflicts」判定一致）。读不到、二进制、超过
-/// [`LARGE_FILE`] 时同样返回 `None`，由两栏差异给出原因。
+/// 差异已经说明问题。读不到、二进制、超过 [`LARGE_FILE`] 时同样返回 `None`，由两栏差异给出
+/// 原因。
 fn merge_review(git: &Git, source: &LogDiffSource, file: &CommitFile) -> Option<MergeReview> {
     if !source.merge {
         return None;
@@ -69,7 +69,7 @@ fn merge_review(git: &Git, source: &LogDiffSource, file: &CommitFile) -> Option<
         path: file.path.clone(),
         from,
         parents: [first, second],
-        texts: [result, first_side, second_side],
+        texts: [first_side, second_side],
     })
 }
 

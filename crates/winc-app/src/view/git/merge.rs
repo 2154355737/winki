@@ -8,7 +8,6 @@
 use winc_editor::git::merge::{AlignSegment, Conflict, Pick};
 use winc_i18n::t;
 
-use crate::app::diff::DIFF_BLAME_W;
 use crate::app::git::merge::{MergePanes, MergeTarget, PANE_HEADER, PanesKind};
 use crate::theme::DiffShade;
 use crate::view::diff::draw_ribbon;
@@ -379,8 +378,7 @@ pub(in crate::view) fn draw_side_panes(app: &mut App, frame: &mut Frame<'_>) {
         });
         let doc = doc.id;
         for side in 0..2 {
-            // 三栏里的顺序是左、结果、右：两侧的追溯开关占第 0、2 项。
-            let part = if side == 0 { 0 } else { 2 };
+            let part = MergePanes::part_of(side);
             let blamed = panes.blamed[part];
             draw_side_pane(
                 app,
@@ -442,15 +440,14 @@ fn draw_side_pane(
     // 右栏的追溯一栏在行号栏左边）。没有打开追溯时宽为 0，下面的排法与原来相同。
     let blame = blamed
         .then(|| {
-            let key = crate::app::git::blame::BlameKey::Side(doc, if side == 0 { 0 } else { 1 });
+            let key = crate::app::git::blame::BlameKey::Side(doc, side);
             app.blame_of_key(key)
         })
         .flatten();
-    // 开着时留出追溯一栏；窗口窄时按这一侧宽度的比例收窄，给正文留出位置。
-    let blame_w = if blamed {
-        (rect.w * 0.35).clamp(crate::app::git::blame::COMPACT_BLAME_W, DIFF_BLAME_W)
-    } else {
-        0.0
+    // 开着时留出追溯一栏，宽度与结果一栏的相同。
+    let blame_w = match blamed {
+        true => crate::app::git::blame::REVIEW_BLAME_W,
+        false => 0.0,
     };
     let (blame_col, gutter, text) = if side == 0 {
         let blame_col = Rect::new(rect.right() - blame_w, body.y, blame_w, body.h);
