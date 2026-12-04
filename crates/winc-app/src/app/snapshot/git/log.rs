@@ -979,3 +979,140 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 日志左侧分支树在有上游的本地分支名右侧显示领先/落后计数；远程、无上游、已丢失上游的不标。
+#[test]
+fn the_log_branch_tree_shows_ahead_behind_beside_local_names() {
+    use crate::app::git::branch::picker::BranchRow;
+    use crate::app::git::log::LogTarget;
+    use std::process::Command;
+
+    let Some((mut app, root)) = git_app("git-log-branch-track", false) else {
+        return;
+    };
+    git_in(&root, &["add", "-A"]);
+    git_in(&root, &["commit", "-q", "-m", "base"]);
+    let rev = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let base = rev(&["rev-parse", "HEAD"]);
+
+    git_in(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/repo.git",
+        ],
+    );
+    git_in(&root, &["update-ref", "refs/remotes/origin/main", &base]);
+    git_in(&root, &["branch", "feature"]);
+    git_in(&root, &["branch", "local-only"]);
+    git_in(&root, &["branch", "vanished"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "main-ahead"],
+    );
+    git_in(&root, &["branch", "-q", "--set-upstream-to=origin/main"]);
+
+    // feature 分叉：本地多一次提交，远程跟踪分支另有一次提交，领先 1、落后 1。
+    git_in(&root, &["switch", "-q", "feature"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "feature-ahead"],
+    );
+    git_in(&root, &["switch", "-q", "--detach", &base]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "feature-remote"],
+    );
+    let remote_feat = rev(&["rev-parse", "HEAD"]);
+    git_in(
+        &root,
+        &["update-ref", "refs/remotes/origin/feature", &remote_feat],
+    );
+    git_in(&root, &["switch", "-q", "feature"]);
+    git_in(&root, &["branch", "-q", "--set-upstream-to=origin/feature"]);
+
+    git_in(
+        &root,
+        &["update-ref", "refs/remotes/origin/vanished", &base],
+    );
+    git_in(
+        &root,
+        &[
+            "branch",
+            "-q",
+            "--set-upstream-to=origin/vanished",
+            "vanished",
+        ],
+    );
+    git_in(&root, &["update-ref", "-d", "refs/remotes/origin/vanished"]);
+    git_in(&root, &["switch", "-q", "main"]);
+
+    app.git_refresh();
+    git_wait(&mut app, |app| {
+        app.git
+            .branches
+            .iter()
+            .any(|b| b.name == "main" && b.ahead == 1 && b.behind == 0)
+            && app
+                .git
+                .branches
+                .iter()
+                .any(|b| b.name == "feature" && b.ahead == 1 && b.behind == 1)
+    });
+
+    let track = |name: &str| {
+        let b = app.git.branches.iter().find(|b| b.name == name).unwrap();
+        (
+            b.current,
+            b.remote,
+            b.upstream.clone(),
+            b.gone,
+            b.ahead,
+            b.behind,
+        )
+    };
+    assert_eq!(
+        track("main"),
+        (true, false, Some("origin/main".into()), false, 1, 0)
+    );
+    assert_eq!(
+        track("feature"),
+        (false, false, Some("origin/feature".into()), false, 1, 1)
+    );
+    assert_eq!(track("local-only"), (false, false, None, false, 0, 0));
+    assert_eq!(track("vanished"), (false, false, None, true, 0, 0));
+    let origin_main = track("origin/main");
+    assert!(
+        origin_main.1 && origin_main.4 == 0 && origin_main.5 == 0,
+        "{origin_main:?}"
+    );
+
+    assert!(show_all_log(&mut app));
+    // 较窄的面板仍应能画完：计数跟在名字后，名字被截短。
+    app.git.log.branches_w = Some(140.0);
+    paint(&mut app);
+    assert!(app.log_branch_rows().iter().any(|row| matches!(
+        row,
+        BranchRow::Branch { index, .. }
+            if app.git.branches.get(*index).is_some_and(|b| b.current && b.ahead == 1)
+    )));
+    assert!(
+        app.hits
+            .log
+            .iter()
+            .any(|(_, t)| matches!(t, LogTarget::BranchRow(_)))
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
