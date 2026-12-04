@@ -172,7 +172,7 @@ impl App {
             use crate::app::terminal::HeaderHit;
             match hit {
                 HeaderHit::Tab(index) | HeaderHit::Close(index) => {
-                    self.close_terminal_tab(index);
+                    self.close_terminal_tab_shown(index);
                     return;
                 }
                 // 列表里拆分出的一个终端：只关掉它。
@@ -549,7 +549,7 @@ impl App {
                         let at = self.terminal.strip.along((x, y));
                         self.press_terminal_tab(i, at);
                     }
-                    HeaderHit::Close(i) => self.close_terminal_tab(i),
+                    HeaderHit::Close(i) => self.close_terminal_tab_shown(i),
                     // 双击列表里拆分出的终端：换到前台并重命名它。
                     HeaderHit::Pane(i, at) if self.click_count(x, y) == 2 => {
                         self.select_terminal_pane(i, at);

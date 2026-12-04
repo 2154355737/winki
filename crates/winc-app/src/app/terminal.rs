@@ -794,7 +794,21 @@ impl App {
         }
     }
 
-    /// 关掉一个标签和它拆分出的各个终端（标签上的 ×、标签的菜单）。
+    /// 关掉标签栏中的第 `index` 个标签（标签上的 ×、中键、标签的菜单）。
+    ///
+    /// 横向标签栏中拆分过的标签只关掉它正显示的终端（标签上写的是这个终端的名字），其余终端
+    /// 留在标签里；竖向列表中拆分出的终端各占一行，标签那一行关掉整个标签。
+    pub(in crate::app) fn close_terminal_tab_shown(&mut self, index: usize) {
+        let front = (self.terminal.tabs.get(index))
+            .filter(|tab| tab.pane_count() > 1 && self.terminal_tab_list().is_none())
+            .map(TermTab::pane_at);
+        match front {
+            Some(at) => self.close_terminal_pane_at(index, at),
+            None => self.close_terminal_tab(index),
+        }
+    }
+
+    /// 关掉一个标签和它拆分出的各个终端。
     ///
     /// 里面还有程序在运行时先确认（`terminal.confirmClose`）。
     pub(super) fn close_terminal_tab(&mut self, index: usize) {
