@@ -274,6 +274,8 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     } else {
         (f32::NAN, f32::NAN)
     };
+    // 代码块的运行按钮把命令送到终端：终端模块关着时不出。
+    let runnable = app.terminal_enabled();
     // 分栏时编辑区光标在预览上的位置。
     let mirrored = (area != app.layout.editor)
         .then(|| app.markdown_caret_source())
@@ -624,6 +626,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         rect,
                         text,
                         diagram,
+                        command,
                     } => {
                         let r = at(rect);
                         app.hits.markdown_codes.push(r);
@@ -645,6 +648,15 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                     .markdown_links
                                     .push((expand, EXPAND.to_owned(), None));
                                 app.hits.markdown_expand = Some(text.clone());
+                            }
+                            // shell 等命令的复制按钮左侧另有「在终端中运行」按钮。
+                            if *command && runnable {
+                                let run = Rect {
+                                    x: button.x - button.w - 4.0,
+                                    ..button
+                                };
+                                code_button(frame, p, run, area, icons::play);
+                                app.hits.markdown_links.push((run, RUN.to_owned(), None));
                             }
                         }
                     }
