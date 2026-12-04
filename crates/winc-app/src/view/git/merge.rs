@@ -619,8 +619,7 @@ fn draw_side_pane(
         } else {
             icons::line_replace_back(frame, c, hover, p.accent, clip);
         }
-        let rect = Rect::new(c.0 - 10.0, c.1 - 10.0, 20.0, 20.0).intersect(clip);
-        hits.push((rect, target));
+        hits.push((icons::line_button_rect(c).intersect(clip), target));
     }
 
     // 文字和行号之间的分隔线。
