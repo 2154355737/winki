@@ -17,7 +17,7 @@ fn strings(line: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut last = false;
     for (text, kind) in tokens {
-        let string = matches!(kind, TokenKind::String | TokenKind::Escape);
+        let string = kind == TokenKind::String;
         match out.last_mut() {
             Some(prev) if string && last => prev.push_str(&text),
             _ if string => out.push(text),
@@ -55,9 +55,13 @@ fn matlab_block_comments_span_lines() {
         lines.push(tokens);
         state = next;
     }
-    // 缩进的块注释正文不纳入比较。
-    assert_eq!(lines[0], [("%{".into(), TokenKind::Comment)]);
-    assert_eq!(lines[2], [("%}".into(), TokenKind::Comment)]);
+    for (line, delimiter) in [(0, "%{"), (2, "%}")] {
+        let [(text, TokenKind::Comment)] = lines[line].as_slice() else {
+            panic!("{:?}", lines[line]);
+        };
+        assert_eq!(text.trim_start(), delimiter);
+    }
+    assert_eq!(lines[1], [("x = 'a'".into(), TokenKind::Comment)]);
     assert_eq!(
         lines[3],
         [
@@ -69,13 +73,13 @@ fn matlab_block_comments_span_lines() {
     assert_eq!(lines[5], [("3".into(), TokenKind::Number)]);
 }
 
-/// 函数声明中输出变量之后的名字是函数名。
+/// 函数声明中的函数名着色。循环变量 `i` 和 `j` 保持普通文字。
 #[test]
 fn matlab_function_names_and_loop_variables() {
     let (tokens, _) = lex_matlab("function [a, b] = swap(x, y)", LineState::Normal);
     assert!(tokens.contains(&("swap".into(), TokenKind::Function)));
     let (tokens, _) = lex_matlab("for i = 1:n, x(i) = j; end", LineState::Normal);
     assert!(tokens.contains(&("for".into(), TokenKind::Keyword)));
-    assert!(tokens.contains(&("i".into(), TokenKind::Builtin)));
-    assert!(tokens.contains(&("j".into(), TokenKind::Builtin)));
+    // 普通名字不着色，不产生 token。
+    assert!(!tokens.iter().any(|(t, _)| t == "i" || t == "j"));
 }

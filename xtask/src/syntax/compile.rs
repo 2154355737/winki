@@ -536,6 +536,7 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
             "embed-info" => set_action(&mut out, action::EMBED_INFO)?,
             "value" => out.flags |= rule_flags::VALUE,
             "not-value" => out.flags |= rule_flags::NOT_VALUE,
+            "if-value" => out.when = Some(true),
             "if-not-value" => out.when = Some(false),
             "delim-line" => out.flags |= rule_flags::DELIM_LINE,
             "lead-space" => out.flags |= rule_flags::LEAD_SPACE,
