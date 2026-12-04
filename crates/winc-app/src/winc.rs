@@ -941,38 +941,54 @@ impl Winc {
         self.open_targets(event_loop, &targets, (&diffs, &merges), token);
     }
 
-    /// 把 `--add` 的目录加到最近使用的本机项目窗口；没有时用第一个目录打开项目。
+    /// 把 `--add` 的目录 `folders` 加到当前窗口（最近使用的本机窗口，见 [`Self::local_window`]）。
+    ///
+    /// 当前窗口开着目录时都加为附加目录；没有开目录时用第一个目录打开项目、其余加入其中，当前
+    /// 窗口不是空白窗口时为此新建窗口。远端窗口不接收本机目录。
     fn add_folders(
         &mut self,
         event_loop: &ActiveEventLoop,
         folders: &[PathBuf],
         mut token: Option<String>,
     ) {
+        // 新进程已检查过，这里只防住不合规的消息。
         let mut folders = folders.iter().filter(|path| {
             path.is_absolute() && !winc_backend::is_remote(path) && winc_backend::fs::is_dir(path)
         });
-        let key = if let Some(key) = self.local_window_matching(|app| app.editor.root().is_some()) {
-            Some(key)
-        } else {
-            let Some(root) = folders.next() else { return };
-            if let Some(key) = self.blank_window() {
-                if let Some(app) = self.by_key(key) {
-                    app.open_folder_now(root);
+        let current = self.local_window();
+        let app = |key| {
+            self.windows
+                .iter()
+                .find(|slot| slot.key == key)
+                .map(|slot| &slot.app)
+        };
+        let key = match current {
+            Some(key) if app(key).is_some_and(|app| app.editor.root().is_some()) => Some(key),
+            _ => {
+                let Some(root) = folders.next() else {
+                    return;
+                };
+                match current.filter(|&key| app(key).is_some_and(App::is_blank)) {
+                    Some(key) => {
+                        if let Some(app) = self.by_key(key) {
+                            app.open_folder_now(root);
+                        }
+                        Some(key)
+                    }
+                    None => self.new_window(event_loop, Some(root.clone()), token.take(), true),
                 }
-                Some(key)
-            } else {
-                self.new_window(event_loop, Some(root.clone()), token.take(), true)
             }
         };
-        if let Some(key) = key {
-            self.activate(key);
-            if let Some(app) = self.by_key(key) {
-                app.set_activation(token);
-                for folder in folders {
-                    app.add_folder(folder);
-                }
-                app.raise();
+        let Some(key) = key else {
+            return;
+        };
+        self.activate(key);
+        if let Some(app) = self.by_key(key) {
+            app.set_activation(token);
+            for folder in folders {
+                app.add_folder(folder);
             }
+            app.raise();
         }
     }
 
@@ -1107,16 +1123,11 @@ impl Winc {
     /// 本机的窗口（不是 [`App::is_remote_window`]），当前窗口优先，其次是最近成为当前窗口的；
     /// 没有时返回 `None`。
     fn local_window(&self) -> Option<WindowKey> {
-        self.local_window_matching(|_| true)
-    }
-
-    /// 在符合 `matches` 的本机窗口中查找最近使用的窗口。
-    fn local_window_matching(&self, matches: impl Fn(&App) -> bool) -> Option<WindowKey> {
         let active = self.active_key();
         let local = self
             .windows
             .iter()
-            .filter(|slot| !slot.app.is_remote_window() && matches(&slot.app));
+            .filter(|slot| !slot.app.is_remote_window());
         let recent = local.max_by_key(|slot| (Some(slot.key) == active, slot.active_at));
         recent.map(|slot| slot.key)
     }

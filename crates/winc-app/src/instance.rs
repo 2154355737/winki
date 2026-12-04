@@ -31,7 +31,7 @@ const HELLO_POS: &str = "winc-open 4\n";
 /// 新启动的 winc 交来的内容。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Launch {
-    /// 要打开的目录和文件。
+    /// 要打开的目录和文件；与 `folders`、`diffs` 都为空时把当前窗口切到前台。
     pub targets: Vec<Target>,
     /// 要加到本机项目窗口的目录（`--add`）。
     pub folders: Vec<PathBuf>,

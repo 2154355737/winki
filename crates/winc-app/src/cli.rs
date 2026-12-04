@@ -4,7 +4,8 @@
 //! 命令行上的 `文件:行[:列]` 跳到指定位置，行号和列号从 1 起。`ssh://主机/路径` 打开远端主机上
 //! 的目录和文件（见 [`remote_open`]）。`-w`、`--wait` 在给出的文件的标签
 //! 全部关闭后退出，供 `git` 等程序作为编辑器调用；`-d`、`--diff` 并排比较两个文件；`-` 读取标准
-//! 输入；`-n`、`--new-instance` 由当前进程新建实例；`-a`、`--add` 将本机目录加到项目窗口。
+//! 输入；`-n`、`--new-instance` 不转交正在运行的 winc，由当前进程新建实例；`-a`、`--add` 把
+//! 本机目录加到当前窗口的项目中。
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -55,7 +56,7 @@ pub struct Merge {
 pub struct Args {
     /// 要打开的目录和文件，顺序与命令行一致。
     pub targets: Vec<Target>,
-    /// `-a`、`--add`：把 `targets` 中的本机目录加到最近使用的本机项目窗口。
+    /// `-a`、`--add`：把 `targets` 中的本机目录加到当前窗口的项目中。
     pub add: bool,
     /// 要比较的文件，每对各开一个差异标签，顺序与命令行一致。
     pub diffs: Vec<Diff>,
