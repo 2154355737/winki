@@ -14,6 +14,15 @@ impl Setting {
                 | Setting::FilesExclude
                 | Setting::AiHeader(_)
         ) || self.is_ai_text()
+            || self.is_markdown_image()
+    }
+
+    /// 是否为粘贴的图片在 Markdown 文件旁保存的位置：目录或文件名。
+    pub fn is_markdown_image(self) -> bool {
+        matches!(
+            self,
+            Setting::MarkdownImageFolder | Setting::MarkdownImageName
+        )
     }
 
     /// 是否为「请求头」一组中填写的一行：某个请求头，或「添加请求头…」。
@@ -133,6 +142,8 @@ impl Setting {
             | Setting::Proxy
             | Setting::GitPath
             | Setting::LatexPath
+            | Setting::MarkdownImageFolder
+            | Setting::MarkdownImageName
             | Setting::EditorRulers
             | Setting::FilesExclude
             | Setting::AiBaseUrl

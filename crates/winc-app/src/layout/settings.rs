@@ -194,6 +194,10 @@ pub enum Setting {
     MarkdownTypewriter,
     /// 选中文字后显示格式工具栏（`markdown.selectionToolbar`）。
     MarkdownSelectionToolbar,
+    /// 粘贴的图片保存到的目录，相对于 Markdown 文件（`markdown.imageFolder`）。
+    MarkdownImageFolder,
+    /// 粘贴的图片的文件名（`markdown.imageName`）。
+    MarkdownImageName,
     /// 编译 LaTeX 的程序（`latex.path`）。
     LatexPath,
     /// 编辑 LaTeX 时淡化光标所在段落以外的文字（`latex.focusMode`）。
@@ -491,6 +495,8 @@ impl Setting {
             S::MarkdownFocus => "markdown.focusMode",
             S::MarkdownTypewriter => "markdown.typewriterMode",
             S::MarkdownSelectionToolbar => "markdown.selectionToolbar",
+            S::MarkdownImageFolder => "markdown.imageFolder",
+            S::MarkdownImageName => "markdown.imageName",
             S::LatexPath => "latex.path",
             S::LatexFocus => "latex.focusMode",
             S::CheckUpdates => "update.autoCheck",
@@ -646,6 +652,8 @@ impl Setting {
             Setting::MarkdownFocus | Setting::LatexFocus => t!("settings-markdown-focus"),
             Setting::MarkdownTypewriter => t!("settings-markdown-typewriter"),
             Setting::MarkdownSelectionToolbar => t!("settings-markdown-selection-toolbar"),
+            Setting::MarkdownImageFolder => t!("settings-markdown-image-folder"),
+            Setting::MarkdownImageName => t!("settings-markdown-image-name"),
             Setting::CheckUpdates => t!("settings-check-updates"),
             Setting::Version => t!("settings-version"),
             Setting::Website => t!("settings-website"),
@@ -817,6 +825,8 @@ impl Setting {
             Setting::MarkdownSelectionToolbar => {
                 Some(t!("settings-markdown-selection-toolbar-desc"))
             }
+            Setting::MarkdownImageFolder => Some(t!("settings-markdown-image-folder-desc")),
+            Setting::MarkdownImageName => Some(t!("settings-markdown-image-name-desc")),
             Setting::CheckUpdates => Some(t!("settings-check-updates-desc")),
             // 绘制时换成当前的更新状态（`UpdateState`）。
             Setting::Updates => Some(t!("settings-updates-off")),

@@ -299,6 +299,10 @@ impl SettingsPage {
                     ],
                 ),
                 group(
+                    t!("settings-group-images"),
+                    vec![S::MarkdownImageFolder, S::MarkdownImageName],
+                ),
+                group(
                     t!("settings-group-latex"),
                     vec![S::LatexPath, S::LatexFocus],
                 ),
@@ -544,6 +548,7 @@ impl Setting {
             | S::LatexPath
             | S::LatexFocus
             | S::SplitPreviewPosition => SettingsPage::Markdown,
+            S::MarkdownImageFolder | S::MarkdownImageName => SettingsPage::Markdown,
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
                 SettingsPage::Format
             }
