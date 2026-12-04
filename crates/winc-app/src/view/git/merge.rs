@@ -326,6 +326,27 @@ fn draw_folded_conflict(
     }
 }
 
+/// 返回三栏合并中悬停部件 `target` 的提示：上一处、下一处冲突带快捷键，追溯一栏的一格是
+/// 那一行的提交。
+pub(in crate::view) fn tooltip(app: &App, target: MergeTarget) -> Option<(Rect, String)> {
+    use crate::layout::with_key;
+    if let MergeTarget::BlameCell(part, line) = target {
+        return app.merge_blame_tip(part, line);
+    }
+    let rect = app.hits.merge.iter().find(|(_, t)| *t == target)?.0;
+    let label = match target {
+        MergeTarget::Previous => with_key(
+            t!("workspace-tip-previous-conflict"),
+            Some(Action::PreviousDifference),
+        ),
+        _ => with_key(
+            t!("workspace-tip-next-conflict"),
+            Some(Action::NextDifference),
+        ),
+    };
+    Some((rect, label))
+}
+
 /// 绘制三栏合并的两侧、连接带、标题行和底部操作栏。
 ///
 /// 两侧随结果一栏滚动，同一高度的行相互对应；结果一栏的一行对应该侧多行时，该侧滚动得更快。
