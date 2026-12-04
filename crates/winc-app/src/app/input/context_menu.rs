@@ -607,6 +607,8 @@ pub enum MenuCommand {
     CommitCheckTodo,
     /// 提交按钮的菜单：提交前格式化要提交的文件（开着时打勾）。
     CommitReformat,
+    /// 提交按钮的菜单：提交前修复要提交的文件中的问题（开着时打勾）。
+    CommitFix,
     /// 提交按钮的菜单：最近的第几条提交信息。
     CommitMessage(usize),
     /// 提交按钮的菜单：添加第几个共同作者。
@@ -892,6 +894,7 @@ impl MenuCommand {
             MenuCommand::CommitSignOff => t!("menu-commit-sign-off"),
             MenuCommand::CommitCheckTodo => t!("menu-commit-check-todo"),
             MenuCommand::CommitReformat => t!("menu-commit-reformat"),
+            MenuCommand::CommitFix => t!("cmd-fix"),
             MenuCommand::CommitMessage(_) | MenuCommand::CommitCoAuthor(_) => "",
             MenuCommand::CommitNoVerify => t!("menu-commit-no-verify"),
             MenuCommand::TreeRefresh => t!("workspace-tree-tool-refresh"),
