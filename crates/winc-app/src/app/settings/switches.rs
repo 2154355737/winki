@@ -83,6 +83,7 @@ impl App {
             Setting::TerminalCursorBlinking => self.terminal_cursor_blinks(),
             Setting::TerminalCopyOnSelect => self.config.terminal_copy_on_select == Some(true),
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close != Some(false),
+            Setting::TerminalRestoreOutput => self.config.terminal_restore_output != Some(false),
             Setting::TerminalPrompt => self.config.terminal_prompt != Some(false),
             Setting::TerminalApplicationPriority => {
                 self.config.terminal_application_priority == Some(true)
@@ -220,6 +221,7 @@ impl App {
             Setting::TerminalCursorBlinking => self.config.terminal_cursor_blinking = Some(on),
             Setting::TerminalCopyOnSelect => self.config.terminal_copy_on_select = Some(on),
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close = Some(on),
+            Setting::TerminalRestoreOutput => self.config.terminal_restore_output = Some(on),
             Setting::TerminalPrompt => self.config.terminal_prompt = Some(on),
             Setting::TerminalApplicationPriority => {
                 self.config.terminal_application_priority = Some(on)
@@ -302,6 +304,9 @@ impl App {
                 self.stop_terminal();
             }
             self.reload_run_configs();
+        }
+        if setting == Setting::TerminalRestoreOutput && !on {
+            self.stop_terminal_outputs();
         }
         self.save_config();
         self.request_redraw();

@@ -177,6 +177,18 @@ pub fn run() {
         std::process::exit(i32::from(failed));
     }
 
+    // 现场不再记着的终端输出在后台删掉；设置中关闭了保存时全部删掉。
+    if let Some(dir) = state_path
+        .as_deref()
+        .and_then(winc_config::terminal_outputs_dir)
+    {
+        let keep = (state.terminal_outputs())
+            .filter(|_| config.terminal_restore_output != Some(false))
+            .map(str::to_owned)
+            .collect();
+        app::terminal::output::prune_in_background(dir, keep);
+    }
+
     // 在打开文件、恢复现场和建立事件循环的同时读取主题目录。
     let themes_dir = winc_config::themes_dir();
     let theme_loader = {

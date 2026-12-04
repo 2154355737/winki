@@ -313,6 +313,7 @@ impl SettingsPage {
                     S::TerminalCopyOnSelect,
                     S::TerminalRightClick,
                     S::TerminalConfirmClose,
+                    S::TerminalRestoreOutput,
                     S::TerminalApplicationPriority,
                 ];
                 // 其他平台的 Alt 一律视为 Meta，不列出该项。
@@ -570,7 +571,9 @@ impl Setting {
             S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
                 SettingsPage::Terminal
             }
-            S::TerminalApplicationPriority | S::TerminalOptionAsMeta => SettingsPage::Terminal,
+            S::TerminalRestoreOutput | S::TerminalApplicationPriority | S::TerminalOptionAsMeta => {
+                SettingsPage::Terminal
+            }
             S::GitPath
             | S::GitOpenWorktree
             | S::GitLogPlacement
