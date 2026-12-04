@@ -53,15 +53,11 @@ const DIFF_MIN_WITH_FILES: f32 = 480.0;
 /// 文件栏最窄的宽度（逻辑像素）；再窄就不显示。
 pub(crate) const DIFF_FILES_MIN: f32 = 200.0;
 /// 左侧行号左边放置「»」的列宽（逻辑像素）。
-const DIFF_ARROWS: f32 = 22.0;
+const DIFF_ARROWS: f32 = 26.0;
 /// 右侧行号右边放置勾选框的列宽（逻辑像素），用于按块提交时勾选每处改动。
-const DIFF_CHECKS: f32 = 22.0;
-/// 并排时行号栏中行勾选框的宽度（逻辑像素）：容纳边长 11 的勾选框和两侧各 3 的留白。
-const DIFF_LINE_CHECK: f32 = 18.0;
+const DIFF_CHECKS: f32 = 26.0;
 /// 两侧行号之间连接改动的连接带宽度（逻辑像素）。
-const DIFF_RIBBON: f32 = 48.0;
-/// 连接带上的按钮中心到连接带边缘的距离（逻辑像素）：两个宽 20 的悬停底色之间留出 4 的间隙。
-const DIFF_RIBBON_BUTTON_INSET: f32 = 12.0;
+const DIFF_RIBBON: f32 = 24.0;
 /// 行号左右各留的空白（逻辑像素）。
 pub(crate) const DIFF_GUTTER_PAD: f32 = 10.0;
 /// 单栏时加减号列的宽度（字符宽度的倍数）：一个字符宽度加少量间距。
@@ -298,8 +294,10 @@ pub(crate) struct DiffPane {
     pub rect: Rect,
     /// 行号栏。
     pub gutter: Rect,
-    /// 行号右端的横坐标（逻辑像素），行号据此右对齐。
+    /// 行号右端的横坐标（逻辑像素），右对齐时据此定位。
     pub number_end: f32,
+    /// 行号是否左对齐（并排时的左侧行号左对齐，紧贴「»」按钮）。
+    pub number_left: bool,
     /// 逐行追溯一栏：并排时在行号与中间的连接带之间，单栏时两侧共用行号之后的一栏；没开时宽为 0。
     pub blame: Rect,
     /// 文字区。
@@ -326,9 +324,9 @@ pub(crate) struct DiffParts {
     pub ribbon: Rect,
     /// 并排时两侧文字区可分配的总宽度（逻辑像素）。
     split_free: f32,
-    /// 单栏时右侧行号右边放置改动勾选框的列；并排时宽度为 0，勾选框位于连接带上。
+    /// 右侧行号右边放置改动勾选框的列。
     pub checks: Rect,
-    /// 两侧放置行勾选框的列：并排时位于行号栏靠文字的一侧，单栏时均为加减号列。
+    /// 单栏时放置行勾选框的列（与加减号同列）；并排时宽度为 0。
     pub line_checks: [Rect; 2],
     /// 「»」按钮的中心横坐标（逻辑像素）。
     pub revert_x: f32,
@@ -1295,6 +1293,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
                     rect,
                     gutter: left_gutter,
                     number_end: left_gutter.right() - DIFF_GUTTER_PAD,
+                    number_left: false,
                     blame,
                     text,
                 },
@@ -1302,6 +1301,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
                     rect,
                     gutter: right_gutter,
                     number_end: right_gutter.right() - DIFF_GUTTER_PAD,
+                    number_left: false,
                     blame,
                     text,
                 },
@@ -1314,29 +1314,26 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
             include_x: checks.x + checks.w / 2.0,
         };
     }
-    // 可按行勾选的差异：行号栏靠文字一侧留出行勾选框的位置，勾选框宽于行号留白的部分计入栏宽。
-    let line_w = if view.repo_path.is_some() {
-        DIFF_LINE_CHECK
-    } else {
-        0.0
-    };
-    let extra = (line_w - DIFF_GUTTER_PAD).max(0.0);
-    let gutter_w = gutter_w + extra;
+    // 并排时外侧紧邻「»」或勾选框，行号外侧留少量间距，内侧保留 `DIFF_GUTTER_PAD`。
+    let gutter_w = (digits * cell + DIFF_GUTTER_PAD + 2.0).round();
     // 开启逐行追溯时，在该侧行号栏和连接带之间留出一栏。
     let blame_w = view.blamed.map(|on| if on { DIFF_BLAME_W } else { 0.0 });
-    let middle = 2.0 * gutter_w + DIFF_RIBBON + blame_w[LEFT] + blame_w[RIGHT];
+    let middle =
+        DIFF_ARROWS + 2.0 * gutter_w + DIFF_RIBBON + DIFF_CHECKS + blame_w[LEFT] + blame_w[RIGHT];
     let free = (editor.w - middle).max(0.0);
     let left_w = split::left_width(free, share);
 
     let left_text = column(editor.x, left_w);
-    let left_gutter = column(left_text.right(), gutter_w);
+    let arrows = column(left_text.right(), DIFF_ARROWS);
+    let left_gutter = column(arrows.right(), gutter_w);
     let left_blame = column(left_gutter.right(), blame_w[LEFT]);
     let ribbon = column(left_blame.right(), DIFF_RIBBON);
     let right_blame = column(ribbon.right(), blame_w[RIGHT]);
     let right_gutter = column(right_blame.right(), gutter_w);
+    let checks = column(right_gutter.right(), DIFF_CHECKS);
     let right_text = column(
-        right_gutter.right(),
-        (editor.right() - right_gutter.right()).max(0.0),
+        checks.right(),
+        (editor.right() - checks.right()).max(0.0),
     );
     DiffParts {
         banner,
@@ -1349,27 +1346,28 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
                 rect: column(editor.x, left_blame.right() - editor.x),
                 gutter: left_gutter,
                 number_end: left_gutter.right() - DIFF_GUTTER_PAD,
+                number_left: true,
                 blame: left_blame,
                 text: left_text,
             },
             DiffPane {
                 rect: column(right_blame.x, editor.right() - right_blame.x),
                 gutter: right_gutter,
-                number_end: right_gutter.right() - DIFF_GUTTER_PAD - extra,
+                number_end: right_gutter.right() - 2.0,
+                number_left: false,
                 blame: right_blame,
                 text: right_text,
             },
         ],
         ribbon,
         split_free: free,
-        checks: column(right_gutter.right(), 0.0),
+        checks,
         line_checks: [
-            column(left_gutter.x, line_w),
-            column(right_gutter.right() - line_w, line_w),
+            column(left_gutter.x, 0.0),
+            column(right_gutter.right(), 0.0),
         ],
-        // 改动级的两个按钮都位于中间的连接带上。
-        revert_x: ribbon.x + DIFF_RIBBON_BUTTON_INSET,
-        include_x: ribbon.right() - DIFF_RIBBON_BUTTON_INSET,
+        revert_x: arrows.right() - 10.0,
+        include_x: checks.x + 10.0,
     }
 }
 

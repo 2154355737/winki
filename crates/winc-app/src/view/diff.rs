@@ -726,7 +726,11 @@ fn draw_line_number(
 ) {
     number.clear();
     let _ = write!(number, "{}", line + 1);
-    let x = pane.number_end - number.chars().count() as f32 * app.metrics.cell;
+    let x = if pane.number_left {
+        pane.gutter.x + 2.0
+    } else {
+        pane.number_end - number.chars().count() as f32 * app.metrics.cell
+    };
     let p = &*app.palette;
     frame.text(
         Font::mono(app.fonts.code),
@@ -832,7 +836,12 @@ fn draw_body(
                     p.hover.alpha(p.hover.a * 0.6)
                 };
                 frame.rect_clipped(band, 0.0, fill, body);
-                let icon = (pane.number_end - app.metrics.cell / 2.0, y + lh / 2.0);
+                let icon_x = if pane.number_left {
+                    pane.gutter.x + 2.0 + app.metrics.cell / 2.0
+                } else {
+                    pane.number_end - app.metrics.cell / 2.0
+                };
+                let icon = (icon_x, y + lh / 2.0);
                 let color = if hovered { p.text_muted } else { p.text_dim };
                 icons::up_down(frame, icon, color, pane.gutter);
                 let label = t!("editor-diff-unchanged-lines", count = lines.len());
@@ -922,8 +931,8 @@ fn draw_body(
             hits.push((mark.intersect(body), target));
         }
 
-        // 行勾选框：只提交部分行的改动始终显示；其他改动在鼠标移到该格时显示。
-        if let (0, Some(inclusion)) = (part, hunk.and_then(|h| inclusions.get(h))) {
+        // 行勾选框（仅单栏）：只提交部分行的改动始终显示；其他改动在鼠标移到该格时显示。
+        if unified && let (0, Some(inclusion)) = (part, hunk.and_then(|h| inclusions.get(h))) {
             let cell = parts.line_checks[side];
             let rect = Rect::new(cell.x, y, cell.w, lh);
             let hovered = app.pointer.hover == Hover::Diff(DiffTarget::IncludeLine(side, line));
@@ -1242,6 +1251,22 @@ fn draw_body(
 
     // 带子：每段改动从左侧的改动行连接到右侧的改动行；一侧没有行时该侧绘制一道线。
     let ribbon = parts.ribbon;
+    // 并排时给行号栏的上下沿也画上与连接带相同的边线，使描边从左侧边线贯通到右侧边线。
+    let draw_gutter_edges =
+        |frame: &mut Frame<'_>, side: usize, (y0, y1): (f32, f32), edge: Color| {
+            let (x0, x1) = if side == LEFT {
+                (parts.panes[LEFT].text.right(), ribbon.x)
+            } else {
+                (ribbon.right(), parts.panes[RIGHT].text.x)
+            };
+            let w = (x1 - x0).max(0.0);
+            if w <= 0.0 || y1 <= y0 {
+                return;
+            }
+            for y in [y0, y1] {
+                frame.rect_clipped(Rect::new(x0, y - 0.5, w, 1.0), 0.0, edge, body);
+            }
+        };
     // 折叠的一段在两侧的位置不一定相同：用与折叠行相同的淡色底连接，表示两侧为同一段。
     if !unified {
         let fill = p.hover.alpha(p.hover.a * 0.6);
@@ -1257,6 +1282,8 @@ fn draw_body(
                 continue;
             }
             draw_ribbon(frame, ribbon, (l0, l0 + lh), (r0, r0 + lh), shade, body);
+            draw_gutter_edges(frame, LEFT, (l0, l0 + lh), shade.edge);
+            draw_gutter_edges(frame, RIGHT, (r0, r0 + lh), shade.edge);
         }
     }
     let hunks = if view.one_side_empty() {
@@ -1285,8 +1312,12 @@ fn draw_body(
         let end = l1.max(r1);
         if !unified && aligned {
             draw_ribbon(frame, ribbon, (l0, end), (r0, end), shade, body);
+            draw_gutter_edges(frame, LEFT, (l0, end), shade.edge);
+            draw_gutter_edges(frame, RIGHT, (r0, end), shade.edge);
         } else if !unified {
             draw_ribbon(frame, ribbon, (l0, l1), (r0, r1), shade, body);
+            draw_gutter_edges(frame, LEFT, (l0, l1), shade.edge);
+            draw_gutter_edges(frame, RIGHT, (r0, r1), shade.edge);
         }
         for (side, (y0, y1)) in [(LEFT, (l0, l1)), (RIGHT, (r0, r1))] {
             if !unified && aligned && y1 < end {
@@ -1316,15 +1347,13 @@ fn draw_body(
         for (h, rows) in view.hunk_rows[RIGHT].iter().enumerate() {
             let mid = if let Some(y) = hunk_y(view, h) {
                 y + lh / 2.0
-            } else if rows.is_empty() {
-                row_y(RIGHT, rows.start)
             } else {
                 row_y(RIGHT, rows.start) + lh / 2.0
             };
             if mid < body.y || mid > body.bottom() {
                 continue;
             }
-            let mid = mid.max(body.y + 10.0);
+            let mid = mid.max(body.y + 8.0);
             let c = (parts.include_x, mid);
             // 与左侧的「»」使用同一套线条图标（`icons::line_checkbox`），仅悬停时显示底色。
             let hovered = app.pointer.hover == Hover::Diff(DiffTarget::Include(h));
@@ -1348,7 +1377,7 @@ fn draw_body(
                     body,
                 ),
             }
-            let rect = Rect::new(c.0 - 10.0, c.1 - 10.0, 20.0, 20.0);
+            let rect = Rect::new(c.0 - 8.0, c.1 - 8.0, 16.0, 16.0);
             hits.push((rect.intersect(body), DiffTarget::Include(h)));
         }
     }

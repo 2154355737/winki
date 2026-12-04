@@ -11,8 +11,8 @@ fn line_button_hover(
     clip: Rect,
 ) {
     if let Some(hover) = hover {
-        let rect = Rect::new((cx - 10.0).round(), (cy - 10.0).round(), 20.0, 20.0);
-        frame.rect_clipped(rect, 4.0, hover, clip);
+        let rect = Rect::new((cx - 8.0).round(), (cy - 8.0).round(), 16.0, 16.0);
+        frame.rect_clipped(rect, 3.0, hover, clip);
     }
 }
 

@@ -28,15 +28,13 @@ pub(super) fn draw_arrows(
         for (h, rows) in view.hunk_rows[from].iter().enumerate() {
             let mid = if let Some(y) = hunk_y(view, h) {
                 y + lh / 2.0
-            } else if rows.is_empty() {
-                row_y(from, rows.start)
             } else {
                 row_y(from, rows.start) + lh / 2.0
             };
             if mid < body.y || mid > body.bottom() {
                 continue;
             }
-            let mid = mid.max(body.y + 10.0);
+            let mid = mid.max(body.y + 8.0);
             let x = if from == LEFT {
                 parts.revert_x
             } else {
@@ -54,7 +52,7 @@ pub(super) fn draw_arrows(
                 icons::line_replace_back
             };
             draw(frame, (x, mid), hover, p.accent, body);
-            let rect = Rect::new(x - 10.0, mid - 10.0, 20.0, 20.0);
+            let rect = Rect::new(x - 8.0, mid - 8.0, 16.0, 16.0);
             hits.push((rect.intersect(body), target));
         }
     }
