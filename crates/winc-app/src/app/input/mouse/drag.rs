@@ -240,7 +240,7 @@ impl App {
                 state.maximized = was;
                 state.grow = grow;
                 if snap && !was {
-                    self.focus_terminal_dock(dock);
+                    self.focus_maximized_dock(dock);
                 }
                 self.set_terminal_maximized(dock, snap);
                 self.relayout();

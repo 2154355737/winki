@@ -532,7 +532,9 @@ impl App {
             }
             Target::TerminalHeader(hit) => {
                 use crate::app::terminal::HeaderHit;
-                if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New) {
+                if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New)
+                    && self.search_tab_group(self.terminal.group_at)
+                {
                     self.search_dialog.in_panel = false;
                 }
                 self.focus = Focus::Terminal;
