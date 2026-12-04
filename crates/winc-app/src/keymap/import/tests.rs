@@ -69,7 +69,7 @@ fn idea_keymaps_follow_their_parents() {
         ["cmd+u", "shift+cmd+u"]
     );
 
-    // 当前方案是内置方案：只换方案；内置的其他编辑器方案不支持。
+    // 当前方案是内置方案：只换方案；没有对应方案的内置方案不支持。
     let default = scratch("idea-default");
     write(
         &default.join("options/keymap.xml"),
@@ -78,6 +78,15 @@ fn idea_keymaps_follow_their_parents() {
     let imported = idea::read(&default, Os::Mac).unwrap();
     assert_eq!(imported.preset, Preset::VsCode);
     assert!(imported.custom.is_empty());
+    // 改自 Eclipse 方案的也能导入（#1063）。
+    write(
+        &default.join("options/keymap.xml"),
+        r#"<component name="KeymapManager"><active_keymap name="Eclipse (Mac OS X)"/></component>"#,
+    );
+    assert_eq!(
+        idea::read(&default, Os::Mac).unwrap().preset,
+        Preset::Eclipse
+    );
     write(
         &default.join("options/keymap.xml"),
         r#"<component name="KeymapManager"><active_keymap name="Emacs"/></component>"#,

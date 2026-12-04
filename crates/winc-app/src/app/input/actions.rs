@@ -840,6 +840,13 @@ impl App {
             Action::GitRewordCommit if !self.log_focused() => return false,
             // 日志中的 F2 只编辑提交说明，不重命名符号。
             Action::LspRename if self.log_focused() => return false,
+            // 差异里没有语言服务器的问题：同一个键（Eclipse 方案的「下一处标注」）转到下一处改动。
+            Action::LspNextProblem | Action::LspPreviousProblem
+                if self.combined_active()
+                    || self.editor.active().is_some_and(|d| d.diff.is_some()) =>
+            {
+                return false;
+            }
             // 语言服务器作用于编辑区文档的命令在 Git 面板中不可用，同一个键交给面板处理。
             Action::LspNextProblem
             | Action::LspPreviousProblem
