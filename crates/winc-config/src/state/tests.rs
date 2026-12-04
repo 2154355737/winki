@@ -1,5 +1,6 @@
 //! [`State`] 的测试：多进程读改写、容错读入、徽章颜色、现场与工具选择的记录。
 
+use super::terminal::read_terminal_groups;
 use super::*;
 
 #[test]
