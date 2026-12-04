@@ -115,6 +115,7 @@ fn a_url_wrapped_over_several_rows_is_taken_whole() {
     assert_eq!(url_across(&rows, 2, 9), None);
 }
 
+/// Windows 的盘符路径连同盘符一起认，`\` 也是路径的分隔符。
 #[test]
 fn windows_paths_keep_the_drive_in_the_target_and_link_span() {
     for (text, path, line, col) in [
