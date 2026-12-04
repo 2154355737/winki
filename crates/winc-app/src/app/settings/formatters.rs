@@ -475,6 +475,7 @@ impl App {
             Setting::SaveTheme => return self.save_theme_import(false),
             Setting::ReplaceTheme => return self.save_theme_import(true),
             Setting::CancelTheme => return self.cancel_theme_import(),
+            Setting::AddAiHeader => return self.settings_start_editing(setting),
             Setting::AddLanguage => (
                 MenuTarget::AddLanguage(Task::Format),
                 row.row.inset(4.0, 4.0),
@@ -565,6 +566,11 @@ impl App {
                 return self.open_context_menu(target, (row.control.right(), y));
             }
             Setting::TerminalShell => (MenuTarget::DefaultShell, row.control),
+            Setting::Proxy => {
+                self.settings.selected = setting;
+                let (_, y) = menu_below(row.control);
+                return self.open_context_menu(MenuTarget::Proxy, (row.control.right(), y));
+            }
             _ if setting.is_text_field() => return self.settings_start_editing(setting),
             Setting::Updates => return self.settings_check_updates(),
             Setting::ExportSettings => return self.pick(Pick::ExportSettings),

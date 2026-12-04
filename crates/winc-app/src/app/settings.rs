@@ -6,6 +6,7 @@
 mod adopt;
 mod card;
 mod formatters;
+mod headers;
 mod import_theme;
 mod lists;
 pub(super) mod shortcuts;
@@ -18,6 +19,7 @@ mod values;
 pub(crate) use lists::{exclude_text, rulers_text};
 use stepper::step;
 pub(in crate::app) use transfer::{EXPORTED_SETTINGS, SETTINGS_EXTENSIONS};
+pub(crate) use values::ProxyMode;
 
 use winc_editor::format::{
     Auto, FormatError, PRESETS, Plan, Program, Task, knows_how_to_install, presets,
@@ -239,6 +241,7 @@ impl App {
         self.settings.hover = None;
         self.settings.listed = Listed::default();
         self.refresh_vim_key_rows();
+        self.refresh_ai_header_rows();
         // 每次打开设置重新检查项目中的文件和发行版中的工具，其间新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_wsl();
         self.settings.tool_plans.restart(self.format_dir());
@@ -898,7 +901,7 @@ impl App {
         }
     }
 
-    /// 开始编辑字体名或格式化命令：输入框中是当前的设置并全选，直接键入即替换。
+    /// 开始编辑文本设置，输入框中是当前的设置并全选，直接键入即替换。
     pub(super) fn settings_start_editing(&mut self, setting: Setting) {
         if matches!(&self.settings.editing, Some((s, _)) if *s == setting) {
             self.focus = Focus::Setting;
@@ -913,11 +916,13 @@ impl App {
                 self.config.lsp_commands.get(id).cloned()
             }
             None if setting == Setting::TerminalShell => self.config.terminal_shell.clone(),
+            None if setting == Setting::Proxy => self.config.network_proxy.clone(),
             None if setting == Setting::GitPath => self.config.git_path.clone(),
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
             None if setting.is_ai_text() => ai_text(&mut self.config, setting).clone(),
+            None if setting.is_ai_header() => self.ai_header_value(setting),
             None => self.font_setting(setting).clone(),
         };
         // 输入密钥时同样以圆点代替明文。
@@ -1026,7 +1031,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 提交正在编辑的字体名或命令。
+    /// 提交正在编辑的文本设置。
     pub(super) fn settings_commit_field(&mut self) {
         let Some((setting, field)) = self.settings.editing.as_ref() else {
             return;
@@ -1044,6 +1049,19 @@ impl App {
                 self.focus = Focus::Settings;
                 self.set_terminal_shell(value);
             }
+            // 地址无效时留在输入框中并说明原因，配置不变。
+            None if setting == Setting::Proxy => {
+                if value
+                    .as_deref()
+                    .is_some_and(|a| Config::proxy_address(a).is_none())
+                {
+                    self.settings.error = Some((setting, t!("settings-proxy-invalid").to_owned()));
+                    self.request_redraw();
+                    return;
+                }
+                self.settings_cancel_field();
+                self.set_proxy(value, self.config.system_proxy);
+            }
             None if setting == Setting::GitPath => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;
@@ -1060,6 +1078,7 @@ impl App {
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
+            None if setting.is_ai_header() => self.settings_commit_ai_header(setting, value),
             None if setting.is_ai_text() => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;

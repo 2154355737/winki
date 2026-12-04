@@ -127,7 +127,14 @@ impl App {
         if old.git_log_placement != self.config.git_log_placement {
             self.apply_log_placement(false);
         }
-        winc_editor::proxy::follow_system_proxy(self.config.system_proxy != Some(false));
+        if old.ai_headers != self.config.ai_headers {
+            self.refresh_ai_header_rows();
+        }
+        if old.system_proxy != self.config.system_proxy
+            || old.network_proxy != self.config.network_proxy
+        {
+            winc_editor::proxy::configure(&self.config);
+        }
         if images {
             self.preview.markdown.forget_images();
         }
