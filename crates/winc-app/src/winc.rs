@@ -96,8 +96,8 @@ pub enum Request {
     MoveToNewWindow(WindowKey, Handoff),
     /// 启动时为上次开着的目录新建窗口：用该目录记下的大小和位置，不相对当前窗口错开。
     RestoreWindow(PathBuf),
-    /// 把这个窗口切到前台（它开着要打开的目录）。
-    Focus(WindowKey),
+    /// 把窗口 `.0` 切到前台（它开着要打开的目录）；有激活令牌 `.1` 时凭它切换（Wayland）。
+    Focus(WindowKey, Option<String>),
     /// 窗口 `.0` 修改了最近列表（见 `App::change_recent`）：其他窗口做同样的修改。
     Recent(Option<WindowKey>, crate::app::RecentChange),
     /// 文件或目录从 `.0` 移到了 `.1`（在一个窗口剪切、到另一个窗口粘贴）：各窗口里打开的
@@ -518,7 +518,7 @@ impl Winc {
         for folder in folders {
             self.shared.request(Request::RestoreWindow(folder.clone()));
         }
-        self.shared.request(Request::Focus(first));
+        self.shared.request(Request::Focus(first, None));
     }
 
     /// 为下一个窗口取一个编号和发事件用的代理；建好 [`App`] 以后用 [`Winc::add`] 加进来。
@@ -644,7 +644,7 @@ impl Winc {
             }
             _ => true,
         });
-        requests.extend(dropped.map(Request::Focus));
+        requests.extend(dropped.map(|key| Request::Focus(key, None)));
         (requests, exit)
     }
 
@@ -937,8 +937,11 @@ impl Winc {
                     Request::RestoreWindow(folder) => {
                         self.new_window(event_loop, Some(folder), None, false);
                     }
-                    Request::Focus(key) => {
+                    Request::Focus(key, token) => {
                         if let Some(app) = self.by_key(key) {
+                            if token.is_some() {
+                                app.set_activation(token);
+                            }
                             app.raise();
                         }
                         self.activate(key);

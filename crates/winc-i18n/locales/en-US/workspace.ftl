@@ -510,6 +510,7 @@ workspace-open-default-app-failed = Couldn’t open with the default app: { $err
 workspace-reveal-failed = { $action } failed: { $error }
 workspace-add-folder-none = Open a folder first
 workspace-add-folder-overlaps = That folder is already in the project, or contains one of its folders
+workspace-folder-open-elsewhere = “{ $name }” is already open in another window
 workspace-exclude-invalid = Some excluded file patterns aren’t valid: { $patterns }
 workspace-add-folder-failed = Couldn’t add “{ $name }”: { $error }
 workspace-add-folder-skipped = These folders are no longer available and were not restored: { $names }
