@@ -448,6 +448,8 @@ pub enum UserEvent {
 pub enum Focus {
     Editor,
     Tree,
+    /// 文件树上方的过滤框。
+    TreeFilter,
     /// 查找条的查找输入。
     Search,
     /// 查找条第二行的替换输入。

@@ -427,6 +427,10 @@ impl App {
                 self.git.log.filter.select_all();
                 self.request_redraw();
             }
+            // 文件树中 `⌘F` 是文件树的过滤框。
+            Find if matches!(self.focus, Focus::Tree | Focus::TreeFilter) => {
+                self.open_tree_filter()
+            }
             Find => self.open_search(false),
             Replace => self.open_search(true),
             FindNext => self.find_again(false),

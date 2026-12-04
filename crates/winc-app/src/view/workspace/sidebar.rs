@@ -338,6 +338,17 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
     let p = &*palette;
     let tree = app.layout.tree;
 
+    // 过滤框画在文件树上方让出的一行里。
+    let filter = app.layout.tree_filter;
+    if filter.w > 0.0
+        && let Some(mut field) = app.panels.tree.filter.take()
+    {
+        let placeholder = t!("workspace-tree-filter-placeholder");
+        let (base, focus) = (p.sidebar_bg, Focus::TreeFilter);
+        crate::view::draw_search_field(app, frame, filter, base, &mut field, focus, placeholder);
+        app.panels.tree.filter = Some(field);
+    }
+
     let Some(ws) = app.editor.workspace.as_ref() else {
         // 顶部已经显示「未打开目录」，这里只提示打开方式，并与该文本左对齐。
         let row = Rect::new(tree.x, tree.y + 4.0, tree.w, TREE_ROW);
@@ -359,9 +370,11 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
     };
 
     let rows = ws.rows();
+    let filtered = !ws.filter().is_empty();
 
     // 目录为空时居中显示一句提示，说明新建文件的方式，与搜索、提交视图的空列表相同；
-    // 双击空白处即在根目录新建文件（见 `click_tree`）。正在输入新建的名称时不显示提示。
+    // 双击空白处即在根目录新建文件（见 `click_tree`）。正在输入新建的名称时不显示提示。过滤后
+    // 没有剩下的行时说明查找的范围。
     let creating = app
         .panels
         .name_input
@@ -369,7 +382,13 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
         .is_some_and(|e| e.rename.is_none());
     if rows.is_empty() && !creating {
         let span = (tree, sidebar_span(app));
-        let (title, hint) = (t!("workspace-tree-empty"), t!("workspace-tree-empty-hint"));
+        let (title, hint) = match filtered {
+            true => (
+                t!("workspace-tree-no-match"),
+                t!("workspace-tree-no-match-hint"),
+            ),
+            false => (t!("workspace-tree-empty"), t!("workspace-tree-empty-hint")),
+        };
         draw_empty_state(app, frame, span, title, Some(hint));
     }
 

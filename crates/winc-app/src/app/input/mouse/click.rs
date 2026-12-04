@@ -7,6 +7,12 @@ use crate::app::git::panel::PanelHit;
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        self.mouse_pressed(button);
+        self.settle_tree();
+    }
+
+    /// [`Self::on_mouse_down`] 中按下本身的处理。
+    fn mouse_pressed(&mut self, button: MouseButton) {
         // 同一个键上一次按下没有收到松开：它保持的布局和待切换的展开在命中测试之前结束。
         if button == MouseButton::Left {
             self.pointer.expand_tab = None;
