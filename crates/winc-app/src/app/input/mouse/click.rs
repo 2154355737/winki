@@ -79,10 +79,12 @@ impl App {
             && button == MouseButton::Left
             && self.pointer.modifiers.control_key();
         if self.picker_chooses_form_base() {
-            if button == MouseButton::Left && !control_click {
-                self.click_picker(x, y);
-            } else if !self.layout.picker.contains(x, y) {
-                self.close_picker();
+            let left = button == MouseButton::Left && !control_click;
+            match self.target_at(x, y) {
+                Target::Scrollbar(bar, grab) if left => self.grab_scrollbar(bar, grab),
+                _ if left => _ = self.click_picker(x, y),
+                _ if !self.layout.picker.contains(x, y) => self.close_picker(),
+                _ => {}
             }
             return;
         }
@@ -287,6 +289,9 @@ impl App {
             Target::Conflict(action) => self.resolve_conflict(action),
             Target::Picker => {
                 self.click_picker(x, y);
+            }
+            Target::Scrollbar(bar @ (Scrollbar::Picker | Scrollbar::SearchResults), grab) => {
+                self.grab_scrollbar(bar, grab);
             }
             Target::SearchDialog(part) => self.press_search_dialog(part, x, y),
             Target::SearchDock(part) => self.press_docked_search(part, x, y),

@@ -345,6 +345,16 @@ impl App {
         Some((x, y))
     }
 
+    /// 返回结果列表的区域、绘制用的滚动量和全部行的高度，供滚动条使用；面板关着时返回 `None`。
+    pub(crate) fn picker_list_extent(&self) -> Option<(Rect, f32, f32)> {
+        if !self.overlays.picker.open {
+            return None;
+        }
+        let list = picker_parts(self, self.picker_rect()).list;
+        let content = self.overlays.picker.hits.len() as f32 * PICKER_ROW;
+        Some((list, self.picker_drawn_scroll(), content))
+    }
+
     /// 返回面板布局完成后的位置；动画期间高度取动画终点的高度。
     ///
     /// 滚动范围按该位置计算，不随动画逐帧变化。

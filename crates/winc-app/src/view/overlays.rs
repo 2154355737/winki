@@ -309,8 +309,16 @@ fn draw_pick_row(app: &App, frame: &mut Frame<'_>, row: Rect, i: usize, clip: Re
 /// 按层级缩进名字（有查询时按匹配度重排、改为平铺并附上淡色的上级符号）。列出最近的目录（⌃R）时，
 /// 每条是「目录名 + 淡色的上级目录」。
 ///
-/// 文件索引尚未建好时，列表区显示「正在索引文件…」。
+/// 文件索引尚未建好时，列表区显示「正在索引文件…」。结果超出列表时右端有滚动条。
 pub(super) fn draw_picker(app: &mut App, frame: &mut Frame<'_>) {
+    draw_picker_card(app, frame);
+    if let Some((list, scroll, content)) = app.picker_list_extent() {
+        draw_scrollbar(app, frame, ScrollArea::Picker, 0, list, scroll, content);
+    }
+}
+
+/// 绘制选择面板的卡片和结果列表，见 [`draw_picker`]。
+fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
     if app.picker_is_git() {
         super::git::picker::draw(app, frame);
         return;
