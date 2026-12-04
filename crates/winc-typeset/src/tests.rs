@@ -310,6 +310,36 @@ fn emoji_sequences_are_laid_out_as_one_piece() {
     }
 }
 
+#[test]
+fn narrow_sequence_diagrams_use_a_bounded_number_of_strokes() {
+    let source = "```mermaid\nsequenceDiagram\n\
+        autonumber\n\
+        participant 前端\n\
+        participant Frontend\n\
+        participant API\n\
+        前端->>Frontend: json入参\n\
+        Frontend->>API: 原始入参\n\
+        API-->>Frontend: 返回，结果（新版）\n\
+        Frontend-->>前端: json数据\n\
+        ```\n";
+    for width in [10.0, 1.0, 160.0] {
+        let laid = lay(source, width);
+        let strokes: usize = laid[0]
+            .0
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Path { strokes, .. } => Some(strokes.len()),
+                _ => None,
+            })
+            .sum();
+        assert!(
+            (1..1_000).contains(&strokes),
+            "width {width}: {strokes} strokes"
+        );
+    }
+}
+
 /// 状态图中往返和并排的连线上的文字不重叠。
 #[test]
 fn edge_labels_do_not_overlap() {

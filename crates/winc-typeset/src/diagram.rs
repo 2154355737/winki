@@ -37,6 +37,8 @@ const EDGE_THICK: f32 = 2.5;
 
 /// 图中文字的字号与正文字号之比：正文 16 逻辑像素时为 14 逻辑像素。
 const TEXT_RATIO: f32 = 0.875;
+/// 按可用宽度缩放时的最小字号（逻辑像素）。
+const MIN_FIT_SIZE: f32 = 1.0;
 
 /// 高于上限（`Cx::tall`）的图字号缩小的下限，为默认字号的比例。
 const TALL_MIN_SCALE: f32 = 0.6;
@@ -196,8 +198,8 @@ impl Cx<'_, '_> {
         // 子图、连线避让处使图左侧留出的空白在放置时去掉。
         let mut bounds = (0.0, 0.0);
         let mut h = 0.0;
-        // 最多折窄 1 次、缩小字号 5 次：通常 1 至 2 次即可放下；5 次后仍然过宽时不再缩小，超出的
-        // 部分按原样绘制，避免字号缩小到无法辨认。
+        // 最多排 6 次。图中的固定边距不会随字号缩小；字号接近零时，虚线会产生大量极短的线段。
+        // 到达字号下限后，仍然超出的部分按原样绘制。
         for _ in 0..6 {
             items.clear();
             self.text.truncate(text_len);
@@ -216,7 +218,7 @@ impl Cx<'_, '_> {
                 wrap = NARROW_WRAP;
                 continue;
             }
-            let next = size * width / w * 0.98;
+            let next = (size * width / w * 0.98).max(MIN_FIT_SIZE);
             if next >= size {
                 break;
             }
