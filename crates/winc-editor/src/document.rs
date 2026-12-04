@@ -189,20 +189,26 @@ pub enum PreviewKind {
     Table,
     /// LaTeX：预览只读。
     Latex,
+    /// Mermaid：整个文件按一张图排版，预览只读。
+    Mermaid,
 }
 
 impl PreviewKind {
     /// 全部种类。
-    pub const ALL: [PreviewKind; 4] = [
+    pub const ALL: [PreviewKind; 5] = [
         PreviewKind::Svg,
         PreviewKind::Markdown,
         PreviewKind::Table,
         PreviewKind::Latex,
+        PreviewKind::Mermaid,
     ];
 
-    /// 是否按 Markdown 预览排版（Markdown，以及转换成 Markdown 的 LaTeX）。
+    /// 是否按 Markdown 预览排版（Markdown，以及转换成 Markdown 的 LaTeX、Mermaid）。
     pub fn typeset(self) -> bool {
-        matches!(self, PreviewKind::Markdown | PreviewKind::Latex)
+        matches!(
+            self,
+            PreviewKind::Markdown | PreviewKind::Latex | PreviewKind::Mermaid
+        )
     }
 
     /// 返回语言 `language` 的文本可以预览成哪一种；不能预览的语言返回 `None`。
@@ -212,6 +218,7 @@ impl PreviewKind {
             "markdown" => Some(PreviewKind::Markdown),
             "csv" | "tsv" => Some(PreviewKind::Table),
             "latex" => Some(PreviewKind::Latex),
+            "mermaid" => Some(PreviewKind::Mermaid),
             _ => None,
         }
     }
@@ -547,8 +554,10 @@ pub struct Document {
     pub reading: Option<Reading>,
     /// 文本每变化一次加 1，搜索结果等缓存据此判断是否失效。
     pub revision: u64,
-    /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
+    /// 接入语言服务器时的待同步改动、诊断与内联提示。未接入时为 `None`。
     pub(crate) lsp: Option<Box<lsp::Attached>>,
+    /// 内联提示每变化一次加 1：提示改变行宽而不改变文本，按版本号缓存的行宽据此一并失效。
+    inlay_epoch: u64,
     /// 滚动位置的首行（行，从 0 起，可以是小数，用于平滑滚动）。
     pub scroll_line: f64,
     /// 横向滚动的偏移（像素）。
@@ -680,6 +689,7 @@ impl Document {
             reading: None,
             revision: 0,
             lsp: None,
+            inlay_epoch: 0,
             scroll_line: 0.0,
             scroll_x: 0.0,
             extra: Default::default(),
@@ -881,7 +891,7 @@ impl Document {
     }
 
     /// 把第 `line` 行的行内列 `col`（字符偏移，从 0 起）换算为显示列；
-    /// 按列对齐的 CSV 返回对齐后的位置。
+    /// 按列对齐的 CSV 返回对齐后的位置，有内联提示的行计入该列之前的提示宽度。
     ///
     /// # Panics
     ///
@@ -906,13 +916,15 @@ impl Document {
             return cells;
         }
         let content = self.text.line_content(line);
+        let gaps = self.inlay_gaps(line);
         match columns {
             Some(columns) => Aligned { columns, tab_width }.col_to_cell(content.slice(), col),
-            None => winc_core::text::col_to_cell(content.slice(), col, tab_width),
+            None => winc_core::text::col_to_cell_gapped(content.slice(), col, tab_width, gaps),
         }
     }
 
-    /// 把第 `line` 行的显示列 `cell` 换算为行内列；按列对齐的 CSV 按列起点查找，其余按 Tab 宽度。
+    /// 把第 `line` 行的显示列 `cell` 换算为行内列；按列对齐的 CSV 按列起点查找，其余按 Tab 宽度，
+    /// 落在内联提示上时取提示之后字符的列。
     ///
     /// # Panics
     ///
@@ -936,9 +948,10 @@ impl Document {
             return col;
         }
         let content = self.text.line_content(line);
+        let gaps = self.inlay_gaps(line);
         match columns {
             Some(columns) => Aligned { columns, tab_width }.cell_to_col(content.slice(), cell),
-            None => winc_core::text::cell_to_col(content.slice(), cell, tab_width),
+            None => winc_core::text::cell_to_col_gapped(content.slice(), cell, tab_width, gaps),
         }
     }
 

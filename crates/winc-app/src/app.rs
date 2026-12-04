@@ -56,8 +56,7 @@ pub(crate) use git::commit::{
 };
 pub use hover::Hover;
 pub(crate) use input::context_menu::{
-    CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, POPUP_TEXT_X, PopupLevel, PopupMenu, PopupRow,
-    folder_level,
+    CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
 };
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
@@ -352,6 +351,8 @@ pub enum UserEvent {
     WatcherStarted,
     /// 到远端主机的连接意外中断。
     RemoteClosed(winc_backend::Target),
+    /// 后台把远端终端里网址的端口转发到了本机，或者没能转发。
+    PortForwarded(Box<remote::ports::Forwarded>),
     /// 一台远端主机的集成脚本和 shell 列表已经准备完；各窗口都收到。
     RemoteShells,
     /// 后台的文件操作（新建、改名、移动、删除）已完成。

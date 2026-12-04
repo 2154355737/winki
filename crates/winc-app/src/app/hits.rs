@@ -4,6 +4,28 @@
 
 use super::*;
 
+/// 内联提示中一部分文字的命中范围。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InlayHit {
+    /// 提示中一部分文字的命中范围；整条提示只有一部分时为整个小块。
+    pub(crate) rect: Rect,
+    /// 该部分所在的提示。
+    pub(crate) spot: InlaySpot,
+}
+
+/// 内联提示中的一部分：读取该提示所需的位置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct InlaySpot {
+    /// 提示所在的文档。
+    pub(crate) doc: DocumentId,
+    /// 提示所在的行（从 0 起）。
+    pub(crate) line: usize,
+    /// 提示在 `Document::inlays` 给出的该行提示中的序号（从 0 起）。
+    pub(crate) nth: usize,
+    /// 这一部分在提示的各部分中的序号（从 0 起）。
+    pub(crate) part: usize,
+}
+
 /// 诊断下划线或问题圆点的命中范围，以及读取该诊断所需的位置。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DiagnosticHit {
@@ -51,6 +73,8 @@ pub(crate) struct SearchPreview {
 pub struct Hits {
     /// 可见诊断的命中范围。提示内容在悬停时按位置从文档中读取。
     pub(crate) lsp_diagnostics: Vec<DiagnosticHit>,
+    /// 可见内联提示各部分的命中范围。
+    pub(crate) inlays: Vec<InlayHit>,
     /// 快速修复灯泡的点击区域。
     pub(crate) lsp_actions: Option<Rect>,
     /// 语言提示卡片（签名、悬停说明或诊断说明）的位置。
@@ -200,6 +224,7 @@ impl Hits {
     pub(crate) fn clear(&mut self) {
         let Hits {
             lsp_diagnostics,
+            inlays,
             lsp_actions,
             lsp_card,
             lsp_diagnostic_card,
@@ -264,6 +289,7 @@ impl Hits {
             http_runs,
         } = self;
         lsp_diagnostics.clear();
+        inlays.clear();
         *lsp_actions = None;
         *lsp_card = None;
         *lsp_diagnostic_card = None;

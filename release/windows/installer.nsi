@@ -169,6 +169,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} MARKDOWN markdown
   !insertmacro ${Action} MD markdown
   !insertmacro ${Action} MDOWN markdown
+  !insertmacro ${Action} MERMAID code
   !insertmacro ${Action} MJS javascript
   !insertmacro ${Action} MK script
   !insertmacro ${Action} MKD markdown
@@ -178,6 +179,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} MLL code
   !insertmacro ${Action} MLY code
   !insertmacro ${Action} MM code
+  !insertmacro ${Action} MMD code
   !insertmacro ${Action} MTS typescript
   !insertmacro ${Action} NDJSON json
   !insertmacro ${Action} NIX code

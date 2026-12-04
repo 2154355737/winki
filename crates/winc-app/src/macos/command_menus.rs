@@ -3,8 +3,9 @@
 //! 菜单项只显示快捷键，不接管按键：这些菜单的委托在 `menuHasKeyEquivalent:forEvent:target:
 //! action:` 中回答没有，按键照常送到窗口，由 Winc 的键位表处理。同一个键在编辑区、终端、文件树
 //! 中可能是不同的命令，自定、导入的键也随时会变，菜单接管按键就会执行错的命令。`⌃⌘空格`（表情
-//! 与符号）例外：它由系统处理，菜单照常接管。选中菜单项时以它的编号调用 [`on_command_menus`]
-//! 注册的回调。
+//! 与符号）例外：它由系统处理，菜单照常接管。系统的文字控件（保存、打开面板中的文件名等）正在
+//! 编辑时也例外：这些控件靠菜单把 `⌘X` `⌘C` `⌘V` 等送成标准的编辑动作，见 [`text_edit_action`]。
+//! 选中菜单项时以它的编号调用 [`on_command_menus`] 注册的回调。
 
 use objc2::Encode;
 use objc2::runtime::Bool;
@@ -75,7 +76,7 @@ pub fn on_command_menus(chosen: impl Fn(isize) + Send + Sync + 'static) {
 
     /// 实现 `- (BOOL)menuHasKeyEquivalent:(NSMenu *)menu forEvent:(NSEvent *)event
     /// target:(id *)target action:(SEL *)action`（`NSMenuDelegate`）：命令菜单不接管按键，
-    /// `⌃⌘空格` 打开系统的字符面板。
+    /// `⌃⌘空格` 打开系统的字符面板，系统的文字控件中的编辑键送成标准的编辑动作。
     extern "C-unwind" fn has_key_equivalent(
         _this: *mut AnyObject,
         _cmd: Sel,
@@ -84,14 +85,24 @@ pub fn on_command_menus(chosen: impl Fn(isize) + Send + Sync + 'static) {
         target: *mut *mut AnyObject,
         action: *mut Sel,
     ) -> Bool {
-        if target.is_null() || action.is_null() || !opens_palette(event) {
+        if target.is_null() || action.is_null() {
             return Bool::NO;
         }
-        // SAFETY: AppKit 传入的两个输出参数非空（已检查），写入的是共享的 `NSApplication` 和
-        // 它实现的动作。
+        let Some(key) = KeyPress::of(event) else {
+            return Bool::NO;
+        };
+        // SAFETY: AppKit 传入的两个输出参数非空（已检查）。字符面板的动作由共享的
+        // `NSApplication` 实现；编辑动作的目标为空，由 AppKit 沿响应链交给第一响应者。
         unsafe {
-            *target = msg_send![class!(NSApplication), sharedApplication];
-            *action = sel!(orderFrontCharacterPalette:);
+            if key.opens_palette() {
+                *target = msg_send![class!(NSApplication), sharedApplication];
+                *action = sel!(orderFrontCharacterPalette:);
+            } else if let Some(edit) = text_edit_action(&key) {
+                *target = std::ptr::null_mut();
+                *action = edit;
+            } else {
+                return Bool::NO;
+            }
         }
         Bool::YES
     }
@@ -120,27 +131,68 @@ pub fn on_command_menus(chosen: impl Fn(isize) + Send + Sync + 'static) {
     }
 }
 
-/// 按键 `event` 是否是 `⌃⌘空格`（不带其他修饰键）。
-fn opens_palette(event: *mut AnyObject) -> bool {
-    // 修饰键中与设备无关的部分。
-    const DEVICE_INDEPENDENT: usize = 0xffff_0000;
-    // SAFETY: `event` 是 AppKit 传入的 `NSEvent`，在回调期间有效；为空时不读取。
-    // `modifierFlags`、`charactersIgnoringModifiers` 是公开属性。
-    unsafe {
-        let Some(event) = event.as_ref() else {
-            return false;
-        };
-        let flags: usize = msg_send![event, modifierFlags];
-        let wanted = dialogs::MOD_CONTROL | dialogs::MOD_COMMAND;
-        // 大写锁定（`NSEventModifierFlagCapsLock`，第 16 位）开着时同样算作 `⌃⌘空格`。
-        let mask = DEVICE_INDEPENDENT & !(1 << 16);
-        let characters: *mut AnyObject = msg_send![event, charactersIgnoringModifiers];
-        let space = (characters.as_ref())
-            .and_then(|c| rust_string(c))
-            .as_deref()
-            == Some(" ");
-        flags & mask == wanted && space
+/// 一次按键：与设备无关的修饰键位（不含大写锁定）和不计修饰键的字符。
+struct KeyPress {
+    flags: usize,
+    characters: String,
+}
+
+impl KeyPress {
+    /// 读取 `AppKit` 传入的按键 `event`；为空或读不出字符时为 `None`。
+    fn of(event: *mut AnyObject) -> Option<KeyPress> {
+        // 修饰键中与设备无关的部分；大写锁定（`NSEventModifierFlagCapsLock`，第 16 位）不算。
+        const DEVICE_INDEPENDENT: usize = 0xffff_0000 & !(1 << 16);
+        // SAFETY: `event` 是 AppKit 传入的 `NSEvent`，在回调期间有效；为空时不读取。
+        // `modifierFlags`、`charactersIgnoringModifiers` 是公开属性。
+        unsafe {
+            let event = event.as_ref()?;
+            let flags: usize = msg_send![event, modifierFlags];
+            let characters: *mut AnyObject = msg_send![event, charactersIgnoringModifiers];
+            Some(KeyPress {
+                flags: flags & DEVICE_INDEPENDENT,
+                characters: rust_string(characters.as_ref()?)?,
+            })
+        }
     }
+
+    /// 是否是 `⌃⌘空格`（不带其他修饰键）。
+    fn opens_palette(&self) -> bool {
+        self.flags == dialogs::MOD_CONTROL | dialogs::MOD_COMMAND && self.characters == " "
+    }
+}
+
+/// 键盘窗口中正在编辑文字的是系统的文字控件（保存、打开面板中的文件名等）时，按键 `key` 对应
+/// 的标准编辑动作：`⌘X` `⌘C` `⌘V` `⌘A` `⌘Z` `⇧⌘Z`；否则为 `None`。
+///
+/// Winc 自己的窗口里第一响应者是 `winit` 的视图，不是 `NSText`，按键照常交给键位表。
+fn text_edit_action(key: &KeyPress) -> Option<Sel> {
+    let command = dialogs::MOD_COMMAND;
+    let action = match (key.flags, key.characters.to_lowercase().as_str()) {
+        (flags, "x") if flags == command => sel!(cut:),
+        (flags, "c") if flags == command => sel!(copy:),
+        (flags, "v") if flags == command => sel!(paste:),
+        (flags, "a") if flags == command => sel!(selectAll:),
+        (flags, "z") if flags == command => sel!(undo:),
+        (flags, "z") if flags == command | dialogs::MOD_SHIFT => sel!(redo:),
+        _ => return None,
+    };
+    // SAFETY: 在主线程（菜单回调中）读取 `NSApplication` 的键盘窗口和它的第一响应者，均为
+    // 公开属性；为空时不再读取。
+    let editing = unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let window: *mut AnyObject = app
+            .as_ref()
+            .map_or(std::ptr::null_mut(), |app| msg_send![app, keyWindow]);
+        let responder: *mut AnyObject = window.as_ref().map_or(std::ptr::null_mut(), |window| {
+            msg_send![window, firstResponder]
+        });
+        responder.as_ref().is_some_and(|responder| {
+            let text = class!(NSText);
+            let kind: Bool = msg_send![responder, isKindOfClass: text];
+            kind.as_bool()
+        })
+    };
+    editing.then_some(action)
 }
 
 /// 把菜单栏中的命令菜单换成 `menus`：普通菜单和「编辑」依次放在应用菜单之后，「帮助」放在最后

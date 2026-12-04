@@ -616,6 +616,9 @@ impl App {
     fn on_key_search(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let shift = self.pointer.modifiers.shift_key();
         let replacing = self.focus == Focus::Replace;
+        if self.vim_find_key(&event.logical_key, replacing) {
+            return;
+        }
 
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.close_search(),

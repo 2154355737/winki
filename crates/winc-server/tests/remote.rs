@@ -1422,3 +1422,33 @@ fn measure_other_requests_during_a_large_read() {
     );
     remote::disconnect(&target);
 }
+
+/// 保持输入打开的命令：写入的内容随到随达，标准错误随到随交，关闭输入后命令读到结尾并结束。
+#[test]
+fn an_open_stdin_streams_input_and_forwards_stderr() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::Mutex;
+
+    let target = connect("open-stdin");
+    let dir = scratch("open-stdin");
+    let far = through(&target, &dir);
+    let script = "while IFS= read -r line; do echo \"$line\"; echo \"err:$line\" >&2; done";
+    let mut running = remote::spawn(&far, &sh(script).keep_stdin()).unwrap();
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&errors);
+    running.forward_stderr(move |data| sink.lock().unwrap().extend_from_slice(data));
+    let mut input = running.input();
+    let mut lines = BufReader::new(running);
+    for word in ["one", "two"] {
+        writeln!(input, "{word}").unwrap();
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        assert_eq!(line, format!("{word}\n"));
+    }
+    input.close();
+    let mut rest = String::new();
+    assert_eq!(lines.read_line(&mut rest).unwrap(), 0);
+    assert_eq!(lines.get_ref().code(), Some(Some(0)));
+    assert_eq!(&*errors.lock().unwrap(), b"err:one\nerr:two\n");
+    remote::disconnect(&target);
+}

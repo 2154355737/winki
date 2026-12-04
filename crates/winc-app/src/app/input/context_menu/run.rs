@@ -522,7 +522,7 @@ impl App {
             MenuTarget::Tool(task, id) => {
                 self.settings_choose_tool(tool_setting(task, id), command)
             }
-            MenuTarget::LspServer(id) => self.settings_choose_lsp(id, command),
+            MenuTarget::LspServer(id, slot) => self.settings_choose_lsp(id, slot, command),
             MenuTarget::AddLspLanguage => {
                 if let MenuCommand::Language(i) = command
                     && let Some(&language) = winc_syntax::languages().get(i)

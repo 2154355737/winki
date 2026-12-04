@@ -333,9 +333,10 @@ fn saving_the_file_here_approves_its_commands() {
     clean(&dir);
 }
 
-/// VS Code 方案中 ⌃F5 在编辑区运行，⇧F5 停止；焦点在终端时按键交给其中的程序。
+/// VS Code 方案中 ⌃F5 运行，⇧F5 停止，焦点在终端里时同样如此；IDEA 方案在 macOS 上用 ⌃R 运行，
+/// 焦点在终端里时交给 shell（历史搜索）。
 #[test]
-fn ctrl_f5_runs_except_inside_the_terminal() {
+fn run_keys_on_function_keys_work_inside_the_terminal() {
     crate::app::snapshot::use_vscode_keys();
     use crate::keymap::KeyCode::F;
     let (mut app, dir, _log) = app_with_configs("run-keys");
@@ -349,10 +350,18 @@ fn ctrl_f5_runs_except_inside_the_terminal() {
 
     app.terminal_message(FromHelper::Exited { tab: id, code: 129 });
     app.focus = Focus::Terminal;
-    assert!(!press(&mut app, &["ctrl"], F(5)), "终端里的程序收到这个键");
+    assert!(press(&mut app, &["ctrl"], F(5)));
     app.relayout();
-    assert_eq!(app.terminal.tabs[0].id, id);
+    assert!(app.run_config_running(), "在终端里重新运行");
     clean(&dir);
+
+    let idea = crate::keymap::Preset::Idea.bindings(crate::keymap::Os::Mac);
+    let ctrl_r = crate::keymap::Stroke {
+        key: crate::keymap::KeyCode::Char('r'),
+        mods: crate::keymap::Mods::CTRL,
+    };
+    let found = crate::keymap::lookup(&idea, ctrl_r, None, crate::keymap::Context::Terminal);
+    assert_eq!(found, crate::keymap::Lookup::None);
 }
 
 /// 没有配置文件时可以直接运行识别到的命令；有文件后以文件为准，文件为空时不再列出。

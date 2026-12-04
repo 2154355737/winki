@@ -34,8 +34,7 @@ mod tests;
 pub(crate) use menu_icon::MenuIcon;
 pub use menus::*;
 pub(crate) use popup::{
-    CHECK_COLUMN, ICON_COLUMN, POPUP_PAD, POPUP_TEXT_X, PopupLevel, PopupMenu, PopupRow,
-    folder_level,
+    CHECK_COLUMN, ICON_COLUMN, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
 };
 
 /// 菜单项上显示的文字：标题、标题下方的一行小字，以及悬停提示。
@@ -205,6 +204,8 @@ pub enum MenuCommand {
     LspRestart,
     /// 显示服务器日志。
     LspLog,
+    /// 文档使用多个服务器时显示其中一个的日志，参数为服务器在文档中的顺序（从 0 起）。
+    LspLogOf(usize),
     /// 列出所有运行中服务器的诊断。
     LspProblems,
     /// 停用此项目的语言服务器：停止服务器并清除启用记录，再次打开时重新询问。
@@ -410,6 +411,8 @@ pub enum MenuCommand {
     LspServerChoice(usize),
     /// 设置中某种语言的语言服务器：删除配置的命令，恢复按内置顺序选取。
     LspDefault,
+    /// 设置中某种语言的语言服务器：添加一个与主服务器同时运行的服务器。
+    LspAddServer,
     IndentUsingSpaces,
     IndentUsingTabs,
     /// 缩进宽度：空格缩进时为空格数，制表符缩进时为一个 Tab 占的列数。
@@ -773,6 +776,7 @@ impl MenuCommand {
             MenuCommand::LspStop => t!("cmd-lsp-stop"),
             MenuCommand::LspRestart => t!("cmd-lsp-restart"),
             MenuCommand::LspLog => t!("lsp-log"),
+            MenuCommand::LspLogOf(_) => "",
             MenuCommand::LspProblems => t!("lsp-problems"),
             MenuCommand::LspRevoke => t!("lsp-revoke"),
             MenuCommand::LspSilence => t!("lsp-silence"),
@@ -1069,6 +1073,7 @@ impl MenuCommand {
             MenuCommand::ToolRemove => t!("format-tool-remove"),
             MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
             MenuCommand::LspDefault => t!("settings-reset"),
+            MenuCommand::LspAddServer => t!("settings-lsp-add-server"),
             MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
             MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
             MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]
@@ -1320,8 +1325,8 @@ pub enum MenuTarget {
     Font(Setting),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
     Tool(Task, &'static str),
-    /// 设置的语言服务器页中一种语言（语言 id）的服务器。
-    LspServer(&'static str),
+    /// 设置的语言服务器页中一种语言（语言 id）的第几个服务器（从 0 起，0 为主服务器）。
+    LspServer(&'static str, usize),
     /// 设置的语言服务器页中「服务器」一组下面的「添加语言…」。
     AddLspLanguage,
     /// 状态栏中一个文档的缩进。
