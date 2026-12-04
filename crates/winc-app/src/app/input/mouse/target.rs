@@ -346,6 +346,7 @@ impl App {
             Target::Blame(line) => Hover::Blame(line),
             Target::InlineBlame(line) => Hover::InlineBlame(line),
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
+            Target::Editor if let Some(hit) = self.inlay_hit(x, y) => Hover::Inlay(hit.spot),
             Target::Editor | Target::Gutter
                 if let Some(index) = self
                     .hits

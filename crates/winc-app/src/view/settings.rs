@@ -381,7 +381,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
                 // 编辑时用确认提示或错误原因代替设置说明。
                 Setting::FormatCommand(_)
                 | Setting::FixCommand(_)
-                | Setting::LspCommand(_)
+                | Setting::LspCommand(..)
                 | Setting::Proxy
                     if editing || (row.setting == Setting::Proxy && error.is_some()) =>
                 {
@@ -392,7 +392,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
                     let hint = ellipsize(frame, hint, app.fonts.ui_small, room);
                     ui_text_small(frame, app, x, bottom, &hint, color, clip);
                 }
-                Setting::FormatCommand(_) | Setting::FixCommand(_) | Setting::LspCommand(_) => {
+                Setting::FormatCommand(_) | Setting::FixCommand(_) | Setting::LspCommand(..) => {
                     draw_tool_detail(app, frame, row.setting, bottom)
                 }
                 // Git 模块开着但用不了：说明换成原因。
@@ -859,7 +859,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::FormatCommand(_) | Setting::FixCommand(_) => {
             (None, t!("settings-command-placeholder"))
         }
-        Setting::LspCommand(_) => (None, t!("settings-lsp-command-placeholder")),
+        Setting::LspCommand(..) => (None, t!("settings-lsp-command-placeholder")),
         Setting::TerminalShell => (None, t!("settings-terminal-shell-placeholder")),
         Setting::Proxy => (None, t!("settings-proxy-placeholder")),
         Setting::AiHeader(name) => (app.config.ai_headers.get(name).cloned(), ""),

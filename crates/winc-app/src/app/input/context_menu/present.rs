@@ -515,7 +515,7 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::RightClick(i), true))
                 .collect(),
             &MenuTarget::Font(setting) => font_menu(setting, self.font_value(setting).as_deref()),
-            &MenuTarget::LspServer(id) => self.lsp_server_menu(id),
+            &MenuTarget::LspServer(id, slot) => self.lsp_server_menu(id, slot),
             MenuTarget::AddLspLanguage => self.lsp_language_menu(),
             &MenuTarget::Tool(task, id) => {
                 let row = self.settings.tool_row(tool_setting(task, id));
@@ -1203,7 +1203,7 @@ impl App {
                 | MenuTarget::OptionAsMeta
                 | MenuTarget::RightClick
                 | MenuTarget::Font(_)
-                | MenuTarget::LspServer(_)
+                | MenuTarget::LspServer(..)
                 | MenuTarget::Tool(..)
         );
         // 设置中语言、字体等选项的菜单不窄于弹出它的控件。

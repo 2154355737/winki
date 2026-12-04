@@ -112,6 +112,7 @@ impl Setting {
             | Setting::FormatOnSave
             | Setting::FixOnSave
             | Setting::LspAutoStart
+            | Setting::LspInlayHints
             | Setting::GitModule
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials
@@ -139,7 +140,7 @@ impl Setting {
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
             Setting::FormatCommand(_)
             | Setting::FixCommand(_)
-            | Setting::LspCommand(_)
+            | Setting::LspCommand(..)
             | Setting::TerminalShell
             | Setting::Proxy
             | Setting::GitPath
@@ -324,7 +325,7 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
                     setting,
                     Setting::FormatCommand(_)
                         | Setting::FixCommand(_)
-                        | Setting::LspCommand(_)
+                        | Setting::LspCommand(..)
                         | Setting::Proxy
                 ) =>
         {

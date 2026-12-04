@@ -60,6 +60,7 @@ config-outline-position-invalid = { $name } 的值只能是 sidebar 或 right，
 config-language-invalid = { $name } 的值只能是 auto、zh-CN 或 en-US，已忽略
 config-not-integer = { $name } 应为整数（当前为 { $value }），已忽略
 config-not-string = { $name } 应为字符串，已忽略
+config-not-string-or-array = { $name } 应为字符串或字符串数组，已忽略
 config-terminal-position-invalid = { $name } 应为 "bottom" 或 "right"，已忽略
 config-title-bar-style-invalid = { $name } 应为 "custom" 或 "native"，已忽略
 config-option-as-meta-invalid = { $name } 应为 "left"、"right"、"both" 或 "none"，已忽略
