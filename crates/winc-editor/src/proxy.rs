@@ -136,9 +136,18 @@ fn parse_scutil(text: &str) -> SystemProxy {
     proxy
 }
 
+/// 去掉地址前的协议头：`ProxyServer` 里也可能写成 `http://127.0.0.1:7897`。
+///
+/// [`SystemProxy`] 的地址一律写 `主机:端口`，[`SystemProxy::vars`] 拼接协议时才不会重复。
+fn strip_scheme(address: &str) -> &str {
+    let host = address.split_once("://").map_or(address, |(_, host)| host);
+    host.trim_end_matches('/')
+}
+
 /// 解析 Windows 注册表「Internet Settings」一项的 `reg query` 输出。
 ///
-/// `ProxyServer` 写作 `主机:端口`（各种地址都用它），或者 `http=主机:端口;https=…;socks=…`。
+/// `ProxyServer` 写作 `主机:端口`（各种地址都用它），也可以带协议头写成 `http://主机:端口`，
+/// 或者 `http=主机:端口;https=…;socks=…`。
 fn parse_registry(text: &str) -> SystemProxy {
     let value = |name: &str| {
         text.lines().find_map(|line| {
@@ -154,15 +163,19 @@ fn parse_registry(text: &str) -> SystemProxy {
     if server.contains('=') {
         for part in server.split(';') {
             match part.split_once('=') {
-                Some(("http", host)) => proxy.http = Some(host.to_owned()),
-                Some(("https", host)) => proxy.https = Some(host.to_owned()),
-                Some(("socks", host)) => proxy.socks = Some(host.to_owned()),
+                Some(("http", host)) => proxy.http = Some(strip_scheme(host).to_owned()),
+                Some(("https", host)) => proxy.https = Some(strip_scheme(host).to_owned()),
+                Some(("socks", host)) => proxy.socks = Some(strip_scheme(host).to_owned()),
                 _ => {}
             }
         }
+    } else if let Some(("socks" | "socks5" | "socks5h", host)) = server.split_once("://") {
+        // 单项写法里也可能写着 SOCKS 代理，它只用于 `all_proxy`。
+        proxy.socks = Some(host.trim_end_matches('/').to_owned());
     } else {
-        proxy.http = Some(server.clone());
-        proxy.https = Some(server);
+        let host = strip_scheme(&server).to_owned();
+        proxy.http = Some(host.clone());
+        proxy.https = Some(host);
     }
     let bypass = value("ProxyOverride").unwrap_or_default();
     proxy.bypass = bypass.split(';').map(str::to_owned).collect();

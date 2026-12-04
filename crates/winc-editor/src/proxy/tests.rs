@@ -93,6 +93,33 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
 }
 
 #[test]
+fn a_scheme_in_the_registry_address_is_not_doubled() {
+    // NekoBox 等把 `ProxyServer` 写成 `http://127.0.0.1:7897`；地址原样拼上协议就成了
+    // `http://http://127.0.0.1:7897`，`curl` 会把 `http` 当成代理的主机名（退出码 5）。
+    let text = "
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    http://127.0.0.1:7897
+";
+    let vars = parse_registry(text).vars();
+    assert_eq!(vars[0], ("http_proxy", "http://127.0.0.1:7897".to_owned()));
+    assert_eq!(vars[1], ("https_proxy", "http://127.0.0.1:7897".to_owned()));
+
+    // 单项写法里带 SOCKS 协议头时只设 `all_proxy`。
+    let socks = text.replace("http://127.0.0.1:7897", "socks5://127.0.0.1:7892");
+    assert_eq!(
+        parse_registry(&socks).vars(),
+        vec![("all_proxy", "socks5h://127.0.0.1:7892".to_owned())]
+    );
+
+    // `http=…` 形式的地址同样可能带着协议头。
+    let each = text.replace("http://127.0.0.1:7897", "http=http://a:1;https=https://b:2");
+    let proxy = parse_registry(&each);
+    assert_eq!(proxy.http.as_deref(), Some("a:1"));
+    assert_eq!(proxy.https.as_deref(), Some("b:2"));
+}
+
+#[test]
 fn a_proxy_already_in_the_environment_is_left_alone() {
     let system = Settings {
         follow: true,
