@@ -151,6 +151,8 @@ pub enum Action {
     MarkdownImage,
     /// Markdown 中切换专注模式。
     MarkdownFocusMode,
+    /// LaTeX 中切换专注模式。
+    LatexFocusMode,
     /// Markdown 中切换打字机模式。
     MarkdownTypewriterMode,
     /// Markdown 中粘贴为纯文本。
@@ -665,6 +667,7 @@ impl Action {
             | MarkdownLink
             | MarkdownImage
             | MarkdownFocusMode
+            | LatexFocusMode
             | MarkdownTypewriterMode
             | MarkdownPastePlain => false,
             _ => self.group() == Group::Edit,

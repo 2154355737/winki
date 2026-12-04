@@ -371,6 +371,7 @@ settings-markdown-line-numbers-desc = Show source line numbers beside the previe
 settings-markdown-drag-desc = Show handles beside blocks and list items in the preview: drag to reorder, or insert a block above or below
 settings-markdown-shortcuts-desc = Use writing shortcuts in Markdown source too
 settings-markdown-focus-desc = Fade all but the current paragraph while editing Markdown
+settings-latex-focus-desc = Fade all but the current paragraph while editing LaTeX
 settings-markdown-typewriter-desc = Keep the current line centered while editing Markdown
 settings-markdown-selection-toolbar-desc = Show formatting buttons after selecting text
 settings-check-updates-desc = Check on launch and daily, and show new versions in the status bar

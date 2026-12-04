@@ -70,6 +70,7 @@ impl Action {
             | MarkdownLink
             | MarkdownImage
             | MarkdownFocusMode
+            | LatexFocusMode
             | MarkdownTypewriterMode
             | MarkdownPastePlain
             | DeleteLine

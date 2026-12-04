@@ -93,6 +93,7 @@ impl Setting {
             | Setting::MarkdownDrag
             | Setting::MarkdownShortcuts
             | Setting::MarkdownFocus
+            | Setting::LatexFocus
             | Setting::MarkdownTypewriter
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates

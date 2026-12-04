@@ -371,6 +371,7 @@ settings-markdown-line-numbers-desc = 在预览左侧显示原文行号
 settings-markdown-drag-desc = 在预览中块和列表项的左侧显示把手：拖动调整顺序，或在上方、下方插入新块
 settings-markdown-shortcuts-desc = 在源代码中也使用写作快捷键
 settings-markdown-focus-desc = 编辑 Markdown 时淡化当前段落以外的文字
+settings-latex-focus-desc = 编辑 LaTeX 时淡化当前段落以外的文字
 settings-markdown-typewriter-desc = 编辑 Markdown 时当前行保持在中间
 settings-markdown-selection-toolbar-desc = 选中文字后显示格式按钮
 settings-check-updates-desc = 启动时及每天检查一次，有新版本时在状态栏提示

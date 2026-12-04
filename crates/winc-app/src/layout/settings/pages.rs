@@ -297,7 +297,10 @@ impl SettingsPage {
                         S::MarkdownSelectionToolbar,
                     ],
                 ),
-                group(t!("settings-group-latex"), vec![S::LatexPath]),
+                group(
+                    t!("settings-group-latex"),
+                    vec![S::LatexPath, S::LatexFocus],
+                ),
             ],
             SettingsPage::Terminal => {
                 let mut behavior = vec![
@@ -535,9 +538,10 @@ impl Setting {
             S::RemoteImages | S::MarkdownShortcuts | S::MarkdownFocus | S::MarkdownTypewriter => {
                 SettingsPage::Markdown
             }
-            S::MarkdownSelectionToolbar | S::LatexPath | S::SplitPreviewPosition => {
-                SettingsPage::Markdown
-            }
+            S::MarkdownSelectionToolbar
+            | S::LatexPath
+            | S::LatexFocus
+            | S::SplitPreviewPosition => SettingsPage::Markdown,
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
                 SettingsPage::Format
             }

@@ -298,6 +298,7 @@ impl App {
             MarkdownLink => self.markdown_link(false),
             MarkdownImage => self.markdown_link(true),
             MarkdownFocusMode => self.settings_toggle(crate::layout::Setting::MarkdownFocus),
+            LatexFocusMode => self.settings_toggle(crate::layout::Setting::LatexFocus),
             MarkdownPastePlain => self.paste_plain(),
             MarkdownTypewriterMode => {
                 self.settings_toggle(crate::layout::Setting::MarkdownTypewriter);
@@ -879,6 +880,9 @@ impl App {
                 if !self.markdown_writing() {
                     return false;
                 }
+            }
+            Action::LatexFocusMode if !self.writes_source(winc_editor::PreviewKind::Latex) => {
+                return false;
             }
             action if action.markdown_only() && !self.markdown_keys() => return false,
             Action::EditRunConfigurations if self.editor.root().is_none() => return false,
