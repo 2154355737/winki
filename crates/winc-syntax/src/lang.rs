@@ -21,7 +21,8 @@ pub struct Language {
     pub file_names: &'static [&'static str],
     /// 按文件名开头识别的文件（例如 `Dockerfile.` 对应 `Dockerfile.dev`），区分大小写。
     ///
-    /// 优先于扩展名，但 Markdown 文档按扩展名识别。
+    /// 只在扩展名认不出时使用：`Dockerfile.dev` 的扩展名 `dev` 不对应任何语言，而
+    /// `Dockerfile.md` 是 Markdown 文档。
     pub name_prefixes: &'static [&'static str],
     /// 首行 `#!` 中的解释器名（例如 `python`、`bash`），用于识别没有扩展名的脚本。
     ///
@@ -344,8 +345,8 @@ fn extension(file_name: &str) -> Option<String> {
     (!stem.is_empty() && !extension.is_empty()).then(|| extension.to_ascii_lowercase())
 }
 
-/// 按文件名识别语言：先按内置规则依次匹配完整文件名、Markdown 扩展名、文件名开头和其他
-/// 扩展名（不区分大小写），认不出时按用户为扩展名指定的语言（见 [`set_extension_languages`]）。
+/// 按文件名识别语言：先按内置规则依次匹配完整文件名、扩展名（不区分大小写）和文件名开头，
+/// 认不出时按用户为扩展名指定的语言（见 [`set_extension_languages`]）。
 ///
 /// 都认不出时返回纯文本的规则。
 pub fn detect(file_name: &str) -> &'static Language {
@@ -366,23 +367,6 @@ fn builtin(file_name: &str) -> Option<&'static Language> {
         .iter()
         .find(|l| l.file_names.contains(&file_name))
     {
-        return Some(language);
-    }
-
-    if let Some(language) = languages()
-        .iter()
-        .find(|l| l.name_prefixes.iter().any(|p| file_name.starts_with(p)))
-    {
-        // `Dockerfile.md` 等以 Markdown 扩展名结尾的文档也可以预览。
-        let markdown = &generated::MARKDOWN;
-        if file_name.rsplit_once('.').is_some_and(|(_, suffix)| {
-            markdown
-                .extensions
-                .iter()
-                .any(|ext| suffix.eq_ignore_ascii_case(ext))
-        }) {
-            return Some(markdown);
-        }
         return Some(language);
     }
 
@@ -408,7 +392,10 @@ fn builtin(file_name: &str) -> Option<&'static Language> {
         }
     }
 
-    None
+    languages()
+        .iter()
+        .copied()
+        .find(|l| l.name_prefixes.iter().any(|p| file_name.starts_with(p)))
 }
 
 /// 按文件名识别语言，认不出时再按首行 `first_line` 的 `#!` 行识别解释器（见

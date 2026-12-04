@@ -351,19 +351,12 @@ fn every_markdown_extension_is_detected() {
     }
 }
 
+/// 认得出的扩展名优先于文件名开头，文件名开头只在扩展名认不出时使用。
 #[test]
-fn detects_markdown_documents_with_recognized_name_prefixes() {
-    for name in [
-        "Dockerfile.md",
-        "Containerfile.MD",
-        "Makefile.markdown",
-        "Jenkinsfile.mdown",
-        ".env.mkd",
-    ] {
-        assert_eq!(detect(name).id, "markdown", "{name}");
-    }
+fn known_extensions_take_precedence_over_name_prefixes() {
+    assert_eq!(detect("Dockerfile.md").id, "markdown");
+    assert_eq!(detect("Dockerfile.yml").id, "yaml");
     assert_eq!(detect("Dockerfile.dev").id, "dockerfile");
-    assert_eq!(detect("Containerfile.local").id, "dockerfile");
     assert_eq!(detect(".env.local").id, "dotenv");
 }
 
