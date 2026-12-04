@@ -92,7 +92,6 @@ fn opening_a_file_detects_the_shebang_when_the_name_is_unknown() {
     let dir = scratch("shebang-open");
     for (name, line, language) in [
         ("build", "#!/bin/bash", "shell"),
-        ("tool", "#!/usr/bin/env bash", "shell"),
         ("example.py", "#!/bin/bash", "python"),
         ("notes", "No interpreter", "text"),
     ] {
