@@ -8,6 +8,7 @@ mod card;
 mod formatters;
 mod import_theme;
 mod lists;
+mod locale;
 pub(super) mod shortcuts;
 mod stepper;
 mod switches;

@@ -69,6 +69,17 @@ impl App {
         self.refresh_lsp_rows();
     }
 
+    /// 界面语言变化时重新检查含有错误说明的结果，保留已通过的检查。
+    pub(in crate::app) fn relocalize_lsp_rows(&mut self) {
+        let checks = &mut self.lsp.checks;
+        checks.round += 1;
+        checks.pending.clear();
+        checks.done.retain(|_, check| {
+            check.program.is_ok() && !matches!(check.version, VersionCheck::Failed(_))
+        });
+        self.refresh_lsp_rows();
+    }
+
     /// 每帧绘制前调用：显示语言服务器页或搜索设置时，开始本次打开设置后的检查。
     pub(in crate::app) fn track_lsp_settings(&mut self) {
         let shown = self.settings.selected.page() == SettingsPage::LanguageServices
