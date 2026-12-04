@@ -585,6 +585,10 @@ impl App {
         } else {
             self.pointer.modifiers.control_key()
         };
+        // 内联提示：`⌘` 单击转到提示所指的位置，双击把提示写进代码。
+        if !l.gutter.contains(x, y) && self.click_lsp_inlay((x, y), jump, count) {
+            return;
+        }
         if jump && count == 1 && !l.gutter.contains(x, y) {
             self.select(pos, pos);
             // 链接先于名字：不在链接上时转到定义。

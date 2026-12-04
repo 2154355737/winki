@@ -433,10 +433,7 @@ impl Helper {
             }
             ToHelper::Resize { tab, size } => {
                 if let Some(tab) = self.tabs.get_mut(&tab) {
-                    tab.term.resize(size);
-                    if let Some(pty) = &tab.pty {
-                        pty.resize(size);
-                    }
+                    resize(tab, size, &mut self.buf);
                 }
             }
             ToHelper::Credit { tab } => {
@@ -963,27 +960,31 @@ fn feed(term: &mut Terminal, bytes: &[u8], total: &mut usize) -> usize {
     fed
 }
 
-/// 把伪终端里现有的输出交给终端仿真，一轮的工作量最多 [`READ_BUDGET`]；读到了还没处理的
-/// 留在 [`Tab::unfed`]，下一轮先处理。
+/// 把伪终端里现有的输出交给终端仿真，读到结尾时标记 [`Tab::eof`]。
 fn read_output(tab: &mut Tab, buf: &mut [u8]) {
+    if feed_output(tab, buf) {
+        // 没人读了，没写进去的输入也不用再写；不再放进 poll，避免反复报告挂断。
+        tab.eof = true;
+        tab.input.clear();
+    }
+}
+
+/// 把伪终端里现有的输出交给终端仿真，一轮的工作量最多 [`READ_BUDGET`]；读到了还没处理的
+/// 留在 [`Tab::unfed`]，下一轮先处理。返回是否读到了结尾。
+fn feed_output(tab: &mut Tab, buf: &mut [u8]) -> bool {
     let mut total = 0;
     if !tab.unfed.is_empty() {
         let pending = std::mem::take(&mut tab.unfed);
         let fed = feed(&mut tab.term, &pending, &mut total);
         if fed < pending.len() {
             tab.unfed = pending[fed..].to_vec();
-            return;
+            return false;
         }
     }
-    let Some(pty) = &tab.pty else { return };
+    let Some(pty) = &tab.pty else { return false };
     while total < READ_BUDGET {
         match pty.read(buf) {
-            Ok(0) => {
-                // 没人读了，没写进去的输入也不用再写；不再放进 poll，避免反复报告挂断。
-                tab.eof = true;
-                tab.input.clear();
-                break;
-            }
+            Ok(0) => return true,
             Ok(n) => {
                 let fed = feed(&mut tab.term, &buf[..n], &mut total);
                 tab.unfed.extend_from_slice(&buf[fed..n]);
@@ -991,6 +992,28 @@ fn read_output(tab: &mut Tab, buf: &mut [u8]) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(_) => break,
         }
+    }
+    false
+}
+
+/// 改尺寸：终端仿真和伪终端一起改。
+///
+/// Windows 系统的 ConPTY 改完尺寸后按新尺寸重画整个视口，终端仿真拉回屏幕的回滚行会被盖掉：
+/// 先把按旧尺寸输出、已经读到的内容交给终端仿真，再改尺寸，回滚缓冲中的行留在原处（见
+/// [`Terminal::resize_keeping_history`]）。读到结尾的情况留给下一轮的 [`read_output`] 报告。
+fn resize(tab: &mut Tab, size: Size, buf: &mut [u8]) {
+    #[cfg(windows)]
+    let repaints = tab.pty.as_ref().is_some_and(Pty::repaints_on_resize);
+    #[cfg(not(windows))]
+    let repaints = false;
+    if repaints {
+        feed_output(tab, buf);
+        tab.term.resize_keeping_history(size);
+    } else {
+        tab.term.resize(size);
+    }
+    if let Some(pty) = &tab.pty {
+        pty.resize(size);
     }
 }
 

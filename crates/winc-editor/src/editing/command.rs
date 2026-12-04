@@ -310,6 +310,7 @@ impl Document {
                 } else {
                     self.history.redo(&mut text)
                 };
+                drop(text);
                 self.restore(result);
             }
             command if command.is_edit() => {
@@ -359,6 +360,10 @@ impl Document {
                     tab_width,
                 },
             ),
+            // 内联提示的宽度因行而异，按各行自己的显示列换算。
+            None if self.lsp.as_ref().is_some_and(|lsp| !lsp.inlays.is_empty()) => {
+                self.inlay_vertical(delta, tab_width)
+            }
             None => movement::vertical(
                 &self.text,
                 self.selection.head,
@@ -370,6 +375,22 @@ impl Document {
         self.goal_cell = Some(goal);
         self.selection = self.selection.moved_to(pos, extend);
         self.skip_hidden(before);
+    }
+
+    /// 返回光标上下移动 `delta` 行后的（位置，目标显示列），显示列计入各行的内联提示；越过首尾
+    /// 的规则见 [`movement::vertical`]。
+    fn inlay_vertical(&self, delta: isize, tab_width: usize) -> (usize, usize) {
+        let (line, col) = self.text.pos_to_line_col(self.selection.head);
+        let goal = (self.goal_cell).unwrap_or_else(|| self.col_to_cell(line, col, tab_width));
+        let Some(target) = line.checked_add_signed(delta) else {
+            return (0, goal);
+        };
+        if target >= self.text.line_count() {
+            return (self.text.end_pos(), goal);
+        }
+        let col = self.cell_to_col(target, goal, tab_width);
+        let pos = self.text.line_col_to_pos(target, col);
+        (movement::snap_to_grapheme(&self.text, pos), goal)
     }
 
     /// 应用撤销或重做的结果：刷新受影响的缓存，把选区夹取到文档范围内，并恢复多光标。

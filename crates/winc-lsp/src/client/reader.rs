@@ -47,7 +47,8 @@ impl<'a> Message<'a> {
     }
 }
 
-/// 逐帧处理服务器的标准输出。应答经通道交给写入线程，通知和文档请求的结果交给应用。
+/// 逐帧处理服务器的标准输出。应答经通道交给写入线程，通知和文档请求的结果交给应用；`watch`
+/// 为客户端监视文件的起点，不监视时为 `None`，服务器登记的监视模式只作应答。
 ///
 /// # Errors
 ///
@@ -57,10 +58,11 @@ pub(super) fn run(
     stdout: impl Read,
     send: &Sender<Input>,
     shared: &Arc<Shared>,
-    root: &Path,
+    watch: Option<&Path>,
     folder: &str,
 ) -> io::Result<()> {
-    let mut files = files::FileWatch::new(root.to_path_buf(), send.clone(), Arc::clone(shared));
+    let mut files = watch
+        .map(|root| files::FileWatch::new(root.to_path_buf(), send.clone(), Arc::clone(shared)));
     let mut stdout = BufReader::new(stdout);
     let mut body = Vec::new();
     loop {
@@ -105,10 +107,18 @@ pub(super) fn run(
                     } else {
                         let reply = answer(id, &method, params, folder);
                         match method.as_ref() {
-                            "client/registerCapability" => files.register(params, reply),
-                            "client/unregisterCapability" => files.unregister(params, reply),
+                            "client/registerCapability" if let Some(files) = &mut files => {
+                                files.register(params, reply);
+                            }
+                            "client/unregisterCapability" if let Some(files) = &mut files => {
+                                files.unregister(params, reply);
+                            }
                             "workspace/semanticTokens/refresh" => {
                                 shared.push(Event::SemanticRefresh);
+                                let _ = send.send(Input::Reply(reply));
+                            }
+                            "workspace/inlayHint/refresh" => {
+                                shared.push(Event::InlayRefresh);
                                 let _ = send.send(Input::Reply(reply));
                             }
                             _ => {
@@ -125,6 +135,9 @@ pub(super) fn run(
                     "$/progress" => protocol::progress(params).map(Event::Progress),
                     "window/logMessage" => protocol::log(params, false).map(Event::Log),
                     "window/showMessage" => protocol::log(params, true).map(Event::Log),
+                    "tsserver/request" => {
+                        protocol::tsserver_request(params).map(Event::TsserverRequest)
+                    }
                     _ => None,
                 };
                 if let Some(event) = event {
@@ -244,6 +257,7 @@ fn answer(id: Value<'_>, method: &str, params: Value<'_>, folder: &str) -> Strin
         }
         "window/workDoneProgress/create"
         | "workspace/semanticTokens/refresh"
+        | "workspace/inlayHint/refresh"
         | "client/registerCapability"
         | "client/unregisterCapability" => {
             reply.push_str(r#""result":null}"#);

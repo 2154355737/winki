@@ -253,8 +253,20 @@ fn draw_content(
         let arrow = (x + icon + text_w + 7.0, cy);
         icons::chevron(frame, arrow, 5.5, Direction::Down, fade(p.text_dim), clip);
     }
-    // 文字中的图标记号换成错误、警告图标，颜色与行号栏的问题圆点相同。
     let mut x = x + icon;
+    if key == StatusKey::Branch {
+        // 分支名后面和上游差的提交数：落后蓝色、领先绿色，其余文字的颜色不变。
+        let (name, counts, rest) = branch_parts(text);
+        x = ui_text_small(frame, app, x, bar, name, fade(ink), clip);
+        if !counts.is_empty() {
+            x += frame.measure(Font::ui(app.fonts.ui_small), " ");
+        }
+        let paint = |side| fade(git::track::ink(p, side));
+        x = git::track::draw(frame, app, (x, bar), &counts, clip, paint);
+        ui_text_small(frame, app, x, bar, rest, fade(ink), clip);
+        return;
+    }
+    // 文字中的图标记号换成错误、警告图标，颜色与行号栏的问题圆点相同。
     let mut rest = text;
     while let Some(at) = rest.find([ERROR_MARK, WARNING_MARK]) {
         x = ui_text_small(frame, app, x, bar, &rest[..at], fade(ink), clip);
@@ -904,20 +916,41 @@ fn draw_command_line(app: &mut App, frame: &mut Frame<'_>) {
     app.hits.status = Vec::new();
 }
 
-/// 状态栏上的分支：分支名（分离头指针时是提交号），领先、落后时加上 ↑、↓ 和提交数。
+/// 状态栏上的分支：分支名（分离头指针时是提交号），和上游有差异时加上落后的 `↓N`、领先的
+/// `↑M`。
 fn branch_label(status: &winc_editor::git::Status) -> Option<String> {
     use winc_editor::git::Head;
     let mut label = match status.head.as_ref()? {
         Head::Branch(name) => name.clone(),
         Head::Detached(oid) => format!("({oid})"),
     };
-    if status.ahead > 0 {
-        label.push_str(&format!(" ↑{}", status.ahead));
-    }
-    if status.behind > 0 {
-        label.push_str(&format!(" ↓{}", status.behind));
+    for count in git::track::counts(status.ahead, status.behind) {
+        label.push(' ');
+        label.push_str(&count.text);
     }
     Some(label)
+}
+
+/// 把 [`branch_label`] 写出的文字（其后可以接着 ` · ` 和正在做的事）拆成分支名、提交数和其余
+/// 的文字。Git 的分支名里没有空格，名字之后以空格隔开的 `↓N`、`↑M` 就是提交数。
+fn branch_parts(text: &str) -> (&str, Vec<git::track::Count>, &str) {
+    let name = text.split(' ').next().unwrap_or_default();
+    let mut rest = &text[name.len()..];
+    let mut counts = Vec::new();
+    while let Some(word) = rest.strip_prefix(' ') {
+        let word = word.split(' ').next().unwrap_or_default();
+        let side = match word.chars().next() {
+            Some('↓') => git::track::Side::Behind,
+            Some('↑') => git::track::Side::Ahead,
+            _ => break,
+        };
+        counts.push(git::track::Count {
+            text: word.to_owned(),
+            side,
+        });
+        rest = &rest[1 + word.len()..];
+    }
+    (name, counts, rest)
 }
 
 /// 在 `right` 左边排一个墨迹宽 `ink` 的图标按钮，`right` 左移该宽度与 [`ICON_GAP`]（乘以
@@ -1020,3 +1053,6 @@ fn draw_git_panel_toggle(
         hits.push((pill, item));
     }
 }
+
+#[cfg(test)]
+mod tests;
