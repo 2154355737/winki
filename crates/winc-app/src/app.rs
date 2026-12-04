@@ -219,6 +219,9 @@ pub enum UserEvent {
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MenuCommand(isize),
+    /// 菜单栏的命令菜单中选中一项，参数是菜单项的编号（见 `App::run_command_menu`）。
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    CommandMenu(isize),
     /// 删除确认框中确认了删除，参数是要删除的各个路径，以及是否不经废纸篓直接删除。
     Delete(Vec<PathBuf>, bool),
     /// 已确认移到回收站的用户主题文件。等待确认时主题列表可能已经重新排序。

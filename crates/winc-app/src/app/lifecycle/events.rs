@@ -727,6 +727,10 @@ impl App {
                     self.run_menu_command(command);
                 }
             }
+            #[cfg(target_os = "macos")]
+            UserEvent::CommandMenu(tag) => self.run_command_menu(tag),
+            #[cfg(not(target_os = "macos"))]
+            UserEvent::CommandMenu(_) => {}
             UserEvent::Delete(paths, permanent) => self.delete_entries(&paths, permanent),
             UserEvent::DeleteTheme(path) => self.delete_theme(&path),
             UserEvent::Formatted => self.poll_formatting(),

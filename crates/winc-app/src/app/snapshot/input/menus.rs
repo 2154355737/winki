@@ -666,3 +666,36 @@ fn the_encoding_menu_offers_unicode_escapes_for_properties() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 菜单栏的命令菜单（#996）：快捷键取当前键位；关掉的模块的命令不列出；选中一项与按下它的
+/// 快捷键一样执行命令。
+#[cfg(target_os = "macos")]
+#[test]
+fn the_menu_bar_lists_commands_with_their_keys() {
+    crate::keymap::install(crate::keymap::Preset::Idea, &Default::default());
+    let mut app = blank_app(false);
+    let titles =
+        |app: &App| -> Vec<String> { app.command_menus().into_iter().map(|m| m.title).collect() };
+    assert_eq!(titles(&app), ["文件", "编辑", "查找", "视图", "帮助"]);
+    let item = |app: &App, menu: usize, title: &str| {
+        let menus = app.command_menus();
+        let mut items = menus[menu].items.iter().flatten();
+        items
+            .find(|i| i.title == title)
+            .map(|i| (i.tag, i.key.clone()))
+    };
+    let save = Action::Save.title();
+    assert_eq!(
+        item(&app, 0, save).unwrap().1,
+        Some(("s".to_owned(), crate::macos::MOD_COMMAND))
+    );
+    // 「视图」中的终端和 Git 日志随模块的开关出现。
+    let (terminal, log) = (Action::ToggleTerminal.title(), Action::GitShowLog.title());
+    assert!(item(&app, 3, terminal).is_none() && item(&app, 3, log).is_none());
+    app.config.terminal_enabled = Some(true);
+    assert!(item(&app, 3, terminal).is_some());
+
+    let (tag, _) = item(&app, 3, Action::ShowCommands.title()).unwrap();
+    app.run_command_menu(tag);
+    assert!(app.overlays.picker.open);
+}

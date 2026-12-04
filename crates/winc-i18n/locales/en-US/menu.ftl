@@ -3,6 +3,16 @@
 menu-edit = Edit
 menu-emoji-symbols = Emoji & Symbols
 menu-settings = Settings…
+menu-about = About { $name }
+menu-services = Services
+menu-hide = Hide { $name }
+menu-hide-others = Hide Others
+menu-show-all = Show All
+menu-quit = Quit { $name }
+menu-file = File
+menu-find = Find
+menu-view = View
+menu-help = Help
 menu-install-command = Install winc Command…
 menu-release-notes = Release Notes
 menu-check-updates = Check for Updates

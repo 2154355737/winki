@@ -606,6 +606,11 @@ impl Winc {
         }
         let exit = self.advance_quit();
         self.refresh_shared();
+        // 菜单栏的命令菜单随当前窗口的键位、语言和模块开关变化。
+        #[cfg(target_os = "macos")]
+        if let Some(app) = self.active_key().and_then(|key| self.by_key(key)) {
+            app.sync_command_menus();
+        }
         let mut requests = std::mem::take(&mut *self.shared.requests.borrow_mut());
         // 移动、拖动不用事件循环，在这里就告诉各窗口；发起移动的窗口已经更新过，再做一次没有
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。

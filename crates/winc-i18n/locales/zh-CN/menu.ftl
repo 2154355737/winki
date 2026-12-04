@@ -3,6 +3,16 @@
 menu-edit = 编辑
 menu-emoji-symbols = 表情与符号
 menu-settings = 设置…
+menu-about = 关于 { $name }
+menu-services = 服务
+menu-hide = 隐藏 { $name }
+menu-hide-others = 隐藏其他
+menu-show-all = 全部显示
+menu-quit = 退出 { $name }
+menu-file = 文件
+menu-find = 查找
+menu-view = 视图
+menu-help = 帮助
 menu-install-command = 安装 winc 命令…
 menu-release-notes = 更新日志
 menu-check-updates = 检查更新
