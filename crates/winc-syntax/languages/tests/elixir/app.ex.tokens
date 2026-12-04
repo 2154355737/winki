@@ -19,6 +19,7 @@
     |                                       ^^ string
   6 |   def ok?, do: :ok
     |   ^^^ keyword
+    |       ^^^ function
     |            ^^ keyword
     |                ^^^ builtin
   7 | end

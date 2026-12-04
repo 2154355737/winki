@@ -1268,8 +1268,15 @@ fn regex_after_condition_parens() {
         r#"if (ok) /a"b/.test(s); x = 1;"#,
         LineState::Normal,
     );
-    // 分隔符后面的内容暂不比较。
-    assert_eq!(tokens[0], ("if".into(), TokenKind::Keyword));
+    assert_eq!(
+        tokens,
+        [
+            ("if".into(), TokenKind::Keyword),
+            (r#"a"b"#.into(), TokenKind::String),
+            ("test".into(), TokenKind::Function),
+            ("1".into(), TokenKind::Number),
+        ],
+    );
     // 其他右括号之后仍然是除号。
     let (tokens, _) = lex("a.js", "x = f(a) / 2 / g(b)", LineState::Normal);
     assert!(!tokens.iter().any(|(_, k)| *k == TokenKind::String));

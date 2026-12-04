@@ -20,8 +20,8 @@
     | ^^ keyword
     |     ^^^^ type
     |          ^^^ function
+    |                               ^^ string
     |                                   ^^^^ function
-    |                              ????
   6 | let q = a < b && c > d, n = 1 << x;
     | ^^^ keyword
     |                             ^ number

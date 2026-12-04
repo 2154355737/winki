@@ -24,7 +24,9 @@
     |                    ^ function
     |                      ^^^ number
   7 |   #{$prop}-top: 1px;
+    |   ^^ keyword
     |     ^^^^^ variable
+    |          ^ keyword
     |           ^^^^ property
     |                 ^^^ number
   8 |   a:not(.b) { x: y }

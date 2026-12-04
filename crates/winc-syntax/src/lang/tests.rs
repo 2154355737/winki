@@ -145,21 +145,21 @@ fn related_languages_keep_separate_keywords() {
     assert!(has("a.c", "restrict") && !has("a.cpp", "restrict"));
     assert!(has("a.cpp", "static_cast") && has("a.cpp", "decltype"));
 
-    // Java 中 `object`、`val`、`is` 是合法的标识符。
+    // Java 仅在模式守卫中将 `when` 视为关键字。
     for word in ["fun", "val", "when", "is", "object"] {
-        assert_eq!(has("A.java", word), word == "when", "Java: {word}");
+        assert!(!has("A.java", word), "Java: {word}");
         assert!(has("a.kt", word), "Kotlin: {word}");
     }
-    for word in ["instanceof", "synchronized", "assert", "record"] {
+    for word in ["instanceof", "synchronized", "assert"] {
         assert!(has("A.java", word), "Java: {word}");
     }
     for word in ["implements", "throws", "static", "void"] {
         assert!(!has("a.kt", word), "Kotlin: {word}");
     }
-    for word in ["def", "trait", "match", "given"] {
+    for word in ["def", "trait", "match"] {
         assert!(has("a.scala", word), "Scala: {word}");
     }
-    for word in ["def", "in", "as", "trait"] {
+    for word in ["def", "in", "as"] {
         assert!(has("build.gradle", word), "Groovy: {word}");
     }
     // ArkTS 在 TypeScript 之上补充 `struct` 和 `constructor`，不影响 TypeScript 的词表。
@@ -167,6 +167,26 @@ fn related_languages_keep_separate_keywords() {
         assert!(
             has("Index.ets", word) && !has("a.ts", word),
             "ArkTS: {word}"
+        );
+    }
+}
+
+#[test]
+fn contextual_keywords_are_recognized_in_declarations() {
+    for (file, word, source) in [
+        ("A.java", "record", "record Point(int x) {}"),
+        ("A.java", "when", "case Integer i when i > 0 -> 1;"),
+        ("build.gradle", "trait", "trait Greeter {}"),
+        ("a.scala", "given", "given number: Int = 1"),
+    ] {
+        let start = source.find(word).unwrap();
+        assert!(
+            line_tokens(file, source).contains(&crate::Token {
+                start,
+                end: start + word.len(),
+                kind: crate::TokenKind::Keyword
+            }),
+            "{file}: {source}",
         );
     }
 }

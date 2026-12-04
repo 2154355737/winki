@@ -5,6 +5,6 @@
     | ^^ type
     |      ^^^^^ property
     |             ^^ keyword
-    |                 ^^^^^^ type
+    |                  ^^^^^ function
   3 | // x
     | ^^^^ comment
