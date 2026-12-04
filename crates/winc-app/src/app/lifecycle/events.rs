@@ -529,6 +529,7 @@ impl App {
         match event {
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
+            UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
@@ -621,6 +622,7 @@ impl App {
                 _ => {}
             },
             UserEvent::CloseConfirmed(ok) => self.close_confirmed(ok),
+            UserEvent::ClearRecent => self.clear_recent(),
             UserEvent::StateStored(request, state) => self.state_stored(request, *state),
             UserEvent::LatexRc(approved) => {
                 let (doc, dir, text) = *approved;

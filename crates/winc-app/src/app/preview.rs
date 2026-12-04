@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use winc_i18n::t;
 
-use crate::app::{App, NoticeKind};
+use crate::app::{App, NoticeKind, UserEvent};
 
 pub(crate) mod images;
 pub(crate) mod latex;
@@ -39,13 +39,27 @@ impl App {
 
     /// 用默认浏览器打开当前的网页文件。
     ///
-    /// 浏览器读的是磁盘上的文件：有未保存的修改时在状态栏提示。
+    /// 查询和启动浏览器在后台线程进行，没有事件循环时（测试中）在本线程进行。浏览器读的是
+    /// 磁盘上的文件：启动后有未保存的修改时在状态栏提示。
     pub(in crate::app) fn open_in_browser(&mut self) {
         let Some(path) = self.browser_page().map(Path::to_path_buf) else {
             return;
         };
         let dirty = self.editor.active().is_some_and(|d| d.is_dirty());
-        match crate::system::open_in_browser(&path) {
+        let Some(proxy) = self.link.proxy.clone() else {
+            let result = crate::system::open_in_browser(&path);
+            self.browser_opened(result, dirty);
+            return;
+        };
+        winc_editor::background::spawn_blocking(move || {
+            let result = crate::system::open_in_browser(&path);
+            let _ = proxy.send_event(UserEvent::BrowserOpened(result, dirty));
+        });
+    }
+
+    /// 在界面线程显示浏览器启动失败或网页有未保存修改的提示。
+    pub(in crate::app) fn browser_opened(&mut self, result: std::io::Result<()>, dirty: bool) {
+        match result {
             Ok(()) if dirty => self.flash(t!("preview-browser-unsaved")),
             Ok(()) => {}
             Err(e) => self.notify(
