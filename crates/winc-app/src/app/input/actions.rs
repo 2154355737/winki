@@ -419,8 +419,8 @@ impl App {
             CompareWithClipboard => self.compare_with_clipboard(),
             CompareWithSaved => self.compare_with_saved(),
 
-            // 日志里 `⌘F` 是筛选输入框。
-            Find if self.log_focused() => {
+            // 日志里 `⌘F` 是提交筛选输入框，不进入分支、标签搜索。
+            Find if self.log_find_target() => {
                 self.focus = Focus::LogFilter;
                 self.git.log.filter.select_all();
                 self.request_redraw();
