@@ -915,7 +915,7 @@ fn run_buttons(app: &App, frame: &mut Frame<'_>, left: f32, end: f32, y: f32) ->
         };
         return (end - left - BUTTON >= title).then_some([button; 3]);
     };
-    let name = frame.measure(Font::ui(app.fonts.ui), &config.name);
+    let name = frame.measure(Font::ui(app.fonts.ui), &app.run.label(config));
     if vertical {
         let full = run_menu_space(name, end - left, 0.0)?;
         let stop_share = app.terminal.strip.stop_share(app.run_config_running());
@@ -974,7 +974,8 @@ fn draw_run_buttons(
     };
     let arrow = if menu.w > BUTTON {
         let room = menu.w - RUN_NAME_CHROME;
-        let name = ellipsize(frame, &config.name, app.fonts.ui, room);
+        let label = app.run.label(config);
+        let name = ellipsize(frame, &label, app.fonts.ui, room);
         ui_text(frame, app, menu.x + 8.0, menu, &name, color, menu);
         (menu.right() - 12.0, menu.y + menu.h / 2.0)
     } else {

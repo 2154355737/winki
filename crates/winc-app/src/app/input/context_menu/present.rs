@@ -1029,13 +1029,19 @@ impl App {
                     .chain(rc.into_iter().filter(|_| self.latex_rc_skipped()))
                     .collect()
             }
-            MenuTarget::RunConfigs => (0..self.run.list.len())
-                .map(|i| MenuEntry::Item(MenuCommand::RunSelect(i), true))
-                .chain([
-                    MenuEntry::Separator,
-                    MenuEntry::Item(MenuCommand::RunEdit, true),
-                ])
-                .collect(),
+            MenuTarget::RunConfigs => {
+                // 各目录的配置之间以分隔线隔开。
+                let mut entries = Vec::new();
+                for (i, entry) in self.run.list.iter().enumerate() {
+                    if i > 0 && self.run.list[i - 1].folder != entry.folder {
+                        entries.push(MenuEntry::Separator);
+                    }
+                    entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
+                }
+                entries.push(MenuEntry::Separator);
+                entries.push(MenuEntry::Item(MenuCommand::RunEdit, true));
+                entries
+            }
             MenuTarget::NewTab => {
                 let mut entries = vec![
                     MenuEntry::Item(MenuCommand::NewUntitled, true),
