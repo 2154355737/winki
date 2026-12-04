@@ -571,7 +571,8 @@ fn set_encoding_region() {
     }
 }
 
-/// 普通启动或直接打开本机文件时取上次独立窗口的现场。
+/// 返回启动时要恢复的、上次没有打开目录的窗口中的标签（`State::standalone`）：不带参数启动或
+/// 打开本机文件时恢复；打开目录、项目、对比与合并、临时打开，或设置中关掉了恢复时返回 `None`。
 pub(crate) fn standalone_at_launch<'a>(
     state: &'a State,
     config: &Config,

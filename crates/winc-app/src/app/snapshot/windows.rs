@@ -492,8 +492,9 @@ fn standalone_tabs_reopen_in_order_and_keep_the_requested_file_active() {
 
     args.targets[0] = crate::cli::Target::path(a);
     let editor = launch(&args, &config);
+    // 打开的文件已在恢复的标签中：留在原来的位置，成为当前标签。
     let names: Vec<_> = editor.documents.iter().map(|doc| doc.name()).collect();
-    assert_eq!(names, ["main.rs", "a.txt"]);
+    assert_eq!(names, ["a.txt", "main.rs"]);
     assert_eq!(editor.active().unwrap().name(), "a.txt");
 
     args.wait = true;

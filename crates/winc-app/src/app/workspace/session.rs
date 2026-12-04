@@ -464,7 +464,7 @@ impl App {
 
     /// 退出前调用：记录当前目录的现场，以及下次启动时要打开的目录。
     ///
-    /// 没有打开目录（例如 macOS 上先关闭了窗口），或设置中关掉了「恢复上次的会话」时，
+    /// 没有打开目录（例如 macOS 上先关闭了窗口），或设置中关掉了「恢复上次的窗口」时，
     /// 下次启动显示开始页；只是 `last` 指向的目录正开在另一个窗口里时不清，那是它记下的。
     /// 目录的现场仍然记下，以后打开它时恢复标签和未保存的内容。
     pub(in crate::app) fn save_session(&mut self) {
@@ -483,35 +483,51 @@ impl App {
         self.remember_session();
     }
 
-    /// 退出时记下没有打开目录的窗口中的标签及其顺序。
+    /// 退出时记下没有打开目录的窗口中的标签，下次启动时恢复（见 `State::standalone`）；打开了
+    /// 目录或没有可记的标签时返回 `None`。
+    ///
+    /// 远端主机上的文件不记：启动时恢复它们要先连上主机。
     pub(crate) fn standalone_session(&self) -> Option<Session> {
         if self.session_key().is_some() {
             return None;
         }
-        let mut session = Session::default();
+        let tabs = self.session_tabs(false);
+        (!tabs.tabs.is_empty()).then(|| Session {
+            tabs: tabs.tabs,
+            active: tabs.active,
+            languages: tabs.languages,
+            encodings: tabs.encodings,
+            ..Session::default()
+        })
+    }
+
+    /// 返回记入现场的标签（见 [`Self::session_tab`]）、当前标签在其中的位置、各文档对应的
+    /// 位置，以及标签上手动选过的语言和编码；`remote` 为假时不含远端主机上的文件。
+    fn session_tabs(&self, remote: bool) -> SessionTabs {
+        let mut out = SessionTabs::default();
         for (i, doc) in self.editor.documents.iter().enumerate() {
             let Some(tab) = self.session_tab(doc) else {
                 continue;
             };
             if let winc_config::Tab::File(path) = &tab {
-                if winc_backend::is_remote(path) {
+                if !remote && winc_backend::is_remote(path) {
                     continue;
                 }
+                // 未命名文档的语言记在备份中。
                 if let Some(language) = doc.chosen_language() {
-                    session
-                        .languages
-                        .push((path.clone(), language.id.to_owned()));
+                    out.languages.push((path.clone(), language.id.to_owned()));
                 }
                 if let Some(key) = doc.chosen_encoding().and_then(winc_editor::Encoding::key) {
-                    session.encodings.push((path.clone(), key.to_owned()));
+                    out.encodings.push((path.clone(), key.to_owned()));
                 }
             }
             if self.editor.active == Some(i) {
-                session.active = Some(session.tabs.len());
+                out.active = Some(out.tabs.len());
             }
-            session.tabs.push(tab);
+            out.slots.push((doc.id, out.tabs.len()));
+            out.tabs.push(tab);
         }
-        (!session.tabs.is_empty()).then_some(session)
+        out
     }
 
     /// 记录当前目录的现场，以及各文件此刻的位置（见 `places`）；没有打开目录时只记后者。
@@ -541,29 +557,13 @@ impl App {
             return;
         };
 
-        let mut tabs = Vec::new();
-        let mut active = None;
-        let mut slots = Vec::new();
-        let mut languages = Vec::new();
-        let mut encodings = Vec::new();
-        for (i, doc) in self.editor.documents.iter().enumerate() {
-            let Some(tab) = self.session_tab(doc) else {
-                continue;
-            };
-            if self.editor.active == Some(i) {
-                active = Some(tabs.len());
-            }
-            // 未命名文档的语言记在备份中。
-            if let (winc_config::Tab::File(path), Some(language)) = (&tab, doc.chosen_language()) {
-                languages.push((path.clone(), language.id.to_owned()));
-            }
-            let encoding = doc.chosen_encoding().and_then(winc_editor::Encoding::key);
-            if let (winc_config::Tab::File(path), Some(key)) = (&tab, encoding) {
-                encodings.push((path.clone(), key.to_owned()));
-            }
-            slots.push((doc.id, tabs.len()));
-            tabs.push(tab);
-        }
+        let SessionTabs {
+            tabs,
+            active,
+            slots,
+            languages,
+            encodings,
+        } = self.session_tabs(true);
         let panes = self.session_panes(&slots);
 
         let terminal = self.terminal_session_with_tabs(&slots);
@@ -878,3 +878,14 @@ fn report_state_error(result: &std::io::Result<()>) {
 
 /// 后台读好的、恢复标签要用的内容：目录、它的现场和读到的备份。
 pub(in crate::app) type PreparedTabs = Arc<Mutex<Vec<(PathBuf, Option<Session>, Prepared)>>>;
+
+/// 记入现场的标签，见 [`App::session_tabs`]。
+#[derive(Default)]
+struct SessionTabs {
+    tabs: Vec<winc_config::Tab>,
+    active: Option<usize>,
+    /// 各文档对应 `tabs` 中的位置。
+    slots: Vec<(DocumentId, usize)>,
+    languages: Vec<(PathBuf, String)>,
+    encodings: Vec<(PathBuf, String)>,
+}
