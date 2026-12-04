@@ -299,7 +299,7 @@ pub(super) const IDEA: &[PresetRow] = &[
     row(ChangesRollback, Changes, &["alt+cmd+z"], &["ctrl+alt+z"]),
     row(
         MaximizeTerminal,
-        Terminal,
+        Everywhere,
         &["shift+cmd+'"],
         &["ctrl+shift+'"],
     ),

@@ -230,6 +230,9 @@ cmd-zoom-in = Zoom In
 cmd-zoom-out = Zoom Out
 cmd-reset-zoom = Reset Zoom
 cmd-toggle-full-screen = Toggle Full Screen
+cmd-toggle-always-on-top = Toggle Always on Top
+window-always-on-top-on = The window now stays on top
+window-always-on-top-off = The window no longer stays on top
 cmd-theme-auto = Theme: Match System
 cmd-theme-light = Theme: Light
 cmd-theme-dark = Theme: Dark
@@ -418,3 +421,5 @@ cmd-group-edit = Edit
 cmd-group-find = Find
 cmd-group-tree = File Tree
 cmd-group-view = View
+
+cmd-clear-recent = Clear Recent
