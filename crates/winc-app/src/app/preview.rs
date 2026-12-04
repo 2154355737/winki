@@ -39,13 +39,16 @@ impl App {
 
     /// 用默认浏览器打开当前的网页文件。
     ///
-    /// 浏览器读的是磁盘上的文件：有未保存的修改时在状态栏提示。
+    /// 查询和启动浏览器在后台线程进行，没有事件循环时（测试中）在本线程进行。浏览器读的是
+    /// 磁盘上的文件：启动后有未保存的修改时在状态栏提示。
     pub(in crate::app) fn open_in_browser(&mut self) {
         let Some(path) = self.browser_page().map(Path::to_path_buf) else {
             return;
         };
         let dirty = self.editor.active().is_some_and(|d| d.is_dirty());
         let Some(proxy) = self.link.proxy.clone() else {
+            let result = crate::system::open_in_browser(&path);
+            self.browser_opened(result, dirty);
             return;
         };
         winc_editor::background::spawn_blocking(move || {

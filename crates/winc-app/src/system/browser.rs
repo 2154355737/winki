@@ -5,6 +5,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// 用 `https` 链接的桌面条目打开本地网页 `path`；找不到或启动失败时退回文件的默认应用。
+///
+/// 会等待桌面工具查询与启动，应在后台线程调用。
+///
+/// # Errors
+///
+/// 无法启动应用，或者只能退回的默认应用正是本程序时返回 `io::Error`。
 pub(super) fn open(path: &Path) -> io::Result<()> {
     let path = std::path::absolute(path)?;
     let browser = mime_default("x-scheme-handler/https")
@@ -25,7 +32,7 @@ pub(super) fn open(path: &Path) -> io::Result<()> {
     )
     .and_then(|mime| mime_default(&mime));
     if fallback.as_deref().is_some_and(is_winc) {
-        return Err(io::ErrorKind::NotFound.into());
+        return Err(super::no_browser());
     }
     super::open_with_default_app(&path)
 }

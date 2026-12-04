@@ -1,8 +1,12 @@
 //! 通过 Windows 外壳登记的浏览器打开本地网页。
 
+// 查询外壳关联与启动应用只能调用系统接口；每个 `unsafe` 块都有 `// SAFETY:` 说明。
+#![allow(unsafe_code)]
+
 use std::io;
 use std::path::Path;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
+
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
@@ -14,6 +18,13 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+/// 用 `https` 链接关联的浏览器打开本地网页 `path`；没有关联时退回 `.html` 文件的默认应用。
+///
+/// 查询关联和外壳启动应用都可能阻塞，应在后台线程调用。
+///
+/// # Errors
+///
+/// 无法启动浏览器，或者只能退回的默认应用正是本程序时返回 `io::Error`。
 pub(crate) fn open_in_browser(path: &Path) -> io::Result<()> {
     if let Some(browser) = associated_string("https", ASSOCF_IS_PROTOCOL, ASSOCSTR_PROGID) {
         let path = std::path::absolute(path)?;
@@ -28,12 +39,11 @@ pub(crate) fn open_in_browser(path: &Path) -> io::Result<()> {
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.eq_ignore_ascii_case("winc.exe"))
     {
-        return Err(io::ErrorKind::NotFound.into());
+        return Err(crate::system::no_browser());
     }
     crate::system::open_with_default_app(path)
 }
 
-#[allow(unsafe_code)]
 fn associated_string(association: &str, flags: ASSOCF, kind: ASSOCSTR) -> Option<String> {
     let association: Vec<u16> = association.encode_utf16().chain([0]).collect();
     let flags = flags | ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE;
@@ -45,7 +55,7 @@ fn associated_string(association: &str, flags: ASSOCF, kind: ASSOCSTR) -> Option
             kind,
             association.as_ptr(),
             null(),
-            std::ptr::null_mut(),
+            null_mut(),
             &mut len,
         )
     } != S_FALSE
@@ -73,7 +83,6 @@ fn associated_string(association: &str, flags: ASSOCF, kind: ASSOCSTR) -> Option
         .filter(|text| !text.is_empty())
 }
 
-#[allow(unsafe_code)]
 fn open_with_class(url: &str, class: &str) -> io::Result<()> {
     let file: Vec<u16> = url.encode_utf16().chain([0]).collect();
     let class: Vec<u16> = class.encode_utf16().chain([0]).collect();
