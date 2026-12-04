@@ -129,13 +129,23 @@ impl Rows {
         let base = range.start;
         let source = &input[range];
         let ascii = source.is_ascii();
+        let mut block = matches!(language.id, "ruby" | "yaml").then(BlockLiteral::default);
         let first_byte = cursor - base;
-        limn_tokens::each(language, source, first_byte, |span, kind, flags| {
+        let scan_from = if block.is_some() { 0 } else { first_byte };
+        limn_tokens::each(language, source, scan_from, |span, kind, flags| {
+            let block_start = block
+                .as_mut()
+                .and_then(|block| block.first_payload(language.id, source, &span, kind))
+                .map(|start| start + base);
+            if span.end <= first_byte {
+                return true;
+            }
             let span = span.start + base..span.end + base;
             while let Some(line) = lines.get(row).filter(|line| line.bytes.start <= span.end) {
-                if span.start < line.bytes.start
-                    && span.end > line.bytes.start
-                    && (is_literal(kind) || flags & limn_tokens::REGEX != 0)
+                if block_start == Some(line.bytes.start)
+                    || (span.start < line.bytes.start
+                        && span.end > line.bytes.start
+                        && (is_literal(kind) || flags & limn_tokens::REGEX != 0))
                 {
                     self.starts[row - first + offset] |= QUOTED;
                 }
@@ -172,6 +182,71 @@ impl Rows {
         });
         self.starts
             .resize(from + lines.len() - self.from, self.tokens.len() as u32);
+    }
+}
+
+/// 根据定界符识别从首个词法范围开始才着色的多行字面量。
+#[derive(Default)]
+struct BlockLiteral {
+    body: Option<usize>,
+    indent: usize,
+}
+
+impl BlockLiteral {
+    fn first_payload(
+        &mut self,
+        language: &str,
+        source: &str,
+        span: &Range<usize>,
+        kind: Option<TokenKind>,
+    ) -> Option<usize> {
+        let ruby = language == "ruby";
+        let token = &source[span.clone()];
+        if let Some(body) = self.body {
+            if span.end <= body {
+                return None;
+            }
+            let start = span.start.max(body);
+            let content = &source[start..span.end];
+            let literal = kind == Some(TokenKind::String)
+                || (ruby && kind == Some(TokenKind::Keyword) && token.starts_with("#{"));
+            if literal {
+                self.body = None;
+                let line = source[body..start]
+                    .rfind('\n')
+                    .map_or(body, |at| body + at + 1);
+                let indent = &source[line..start];
+                return (indent.trim_matches([' ', '\t']).is_empty()
+                    && (ruby || indent.len() > self.indent))
+                    .then_some(line);
+            }
+            if content.trim_ascii().is_empty() || (!ruby && kind == Some(TokenKind::Comment)) {
+                return None;
+            }
+            self.body = None;
+        }
+
+        let before = &source[..span.start];
+        let opens = if ruby {
+            kind == Some(TokenKind::Keyword)
+                && !token.starts_with("#{")
+                && ["<<", "<<-", "<<~"]
+                    .iter()
+                    .any(|opener| before.ends_with(opener))
+        } else {
+            kind.is_none()
+                && matches!(token.as_bytes(), [b'|' | b'>', suffix @ ..] if suffix.len() <= 2
+                    && suffix.iter().all(|b| matches!(b, b'+' | b'-' | b'1'..=b'9')))
+        };
+        if opens {
+            self.body =
+                memchr::memchr(b'\n', &source.as_bytes()[span.end..]).map(|at| span.end + at + 1);
+            if !ruby {
+                let prefix = before.rsplit('\n').next().unwrap_or_default();
+                self.indent = prefix.bytes().take_while(|&byte| byte == b' ').count();
+            }
+        }
+        None
     }
 }
 

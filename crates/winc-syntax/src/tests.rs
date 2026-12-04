@@ -129,6 +129,29 @@ fn limn_cache_matches_fresh_scan_after_edits() {
 }
 
 #[test]
+fn first_block_literal_payload_starts_quoted() {
+    for (path, source, payload, next) in [
+        (
+            "a.rb",
+            "sql = <<~SQL.strip\n    SELECT 1\n  SQL\nx = 1\n",
+            1,
+            3,
+        ),
+        ("a.rb", "text = <<EOF\n#{value}\nEOF\nx = 1\n", 1, 3),
+        ("a.yaml", "run: |  # 脚本\n\n  echo one\nnext: 1\n", 2, 3),
+        ("a.yaml", "- >-\n  command\n- 1\n", 1, 2),
+        ("a.yaml", "- |2\n    command\n- 1\n", 1, 2),
+    ] {
+        let text = Rope::from_str(source);
+        let mut highlighter = Highlighter::new(detect(path));
+        assert!(highlighter.prepare(&text, next, 0));
+        assert_eq!(highlighter.known_quoted(0), Some(false), "{source}");
+        assert_eq!(highlighter.known_quoted(payload), Some(true), "{source}");
+        assert_eq!(highlighter.known_quoted(next), Some(false), "{source}");
+    }
+}
+
+#[test]
 fn limn_large_window_reuses_nearby_lines() {
     let mut input = "let value = 123;\n".repeat(40_000);
     input.push_str("/* 注释\r\n\t第二行\r\n*/\nlet number = 4;\n");
