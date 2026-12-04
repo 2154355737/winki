@@ -25,11 +25,12 @@ impl Binding {
     /// 焦点在终端里时是否执行这条绑定，不考虑终端专用的绑定占用同一个键（见 [`lookup_allowed`]）。
     ///
     /// 终端专用的绑定和在所有区域生效的绑定执行；全局绑定只在按键不交给终端里的程序、且命令作用
-    /// 于终端时执行。
+    /// 于终端时执行。鼠标的侧键不交给程序。
     pub fn runs_in_terminal(&self) -> bool {
+        let side = matches!(self.first.key, KeyCode::MouseBack | KeyCode::MouseForward);
         self.when.covers(Context::Terminal)
             && (self.when != When::Global
-                || (self.double_tap() || kept_from_terminal(self.first.mods))
+                || (self.double_tap() || side || kept_from_terminal(self.first.mods))
                     && self.action.reaches_terminal())
     }
 

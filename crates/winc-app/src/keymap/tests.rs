@@ -414,10 +414,11 @@ fn full_screen_is_on_ctrl_cmd_f_on_macos_and_f11_on_the_others() {
 #[test]
 fn vscode_key_labels_per_system() {
     let (cmd, ctrl, shift, alt) = (Mods::META, Mods::CTRL, Mods::SHIFT, Mods::ALT);
+    // 只看键盘上的键：后退、前进另有鼠标侧键（各方案共用）。
     let label = |os: Os, action: Action| {
         bindings(os)
             .iter()
-            .filter(|b| b.action == action)
+            .filter(|b| b.action == action && !b.first.key.is_mouse())
             .map(|b| b.label(os))
             .collect::<Vec<_>>()
     };
@@ -928,6 +929,26 @@ fn eclipse_keys_fall_back_to_idea_for_other_commands() {
     let found = lookup(&table, stroke, None, Context::Editor);
     let expected = vec![Action::LspNextProblem, Action::NextDifference];
     assert_eq!(found, Lookup::Run(expected));
+}
+
+/// 鼠标侧键在各方案中默认后退、前进，焦点在终端里同样执行；中键默认没有绑定（#1049）。
+#[test]
+fn side_mouse_buttons_go_back_and_forward_everywhere() {
+    let mouse = |key| Stroke {
+        key,
+        mods: Mods::NONE,
+    };
+    for preset in Preset::ALL {
+        let table = preset.bindings(Os::CURRENT);
+        for context in [Context::Editor, Context::Terminal, Context::Other] {
+            let back = lookup(&table, mouse(KeyCode::MouseBack), None, context);
+            assert_eq!(back, Lookup::Run(vec![Action::GoBack]), "{preset:?}");
+            let forward = lookup(&table, mouse(KeyCode::MouseForward), None, context);
+            assert_eq!(forward, Lookup::Run(vec![Action::GoForward]), "{preset:?}");
+            let middle = lookup(&table, mouse(KeyCode::MouseMiddle), None, context);
+            assert_eq!(middle, Lookup::None, "{preset:?}");
+        }
+    }
 }
 
 #[test]

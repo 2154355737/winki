@@ -194,6 +194,13 @@ fn parse_keymap(text: &str) -> Option<(String, Keymap)> {
                     shortcuts.push((first.into_owned(), second.map(|s| s.into_owned())));
                 }
             }
+            // 鼠标快捷键（如 `ctrl button2`）与按键同样写在一段里，见 [`key_code`]。
+            "mouse-shortcut" => {
+                let keystroke = attribute(attributes, "keystroke");
+                if let (Some((_, shortcuts)), Some(keystroke)) = (actions.last_mut(), keystroke) {
+                    shortcuts.push((keystroke.into_owned(), None));
+                }
+            }
             _ => {}
         }
     }
@@ -268,6 +275,10 @@ fn key_code(name: &str) -> Option<KeyCode> {
         "MULTIPLY" => KeyCode::Numpad('*'),
         "DIVIDE" => KeyCode::Numpad('/'),
         "DECIMAL" => KeyCode::Numpad('.'),
+        // 鼠标的中键和两个侧键；左键、右键和双击各有固定的用途，不导入。
+        "button2" => KeyCode::MouseMiddle,
+        "button4" => KeyCode::MouseBack,
+        "button5" => KeyCode::MouseForward,
         _ => return None,
     })
 }

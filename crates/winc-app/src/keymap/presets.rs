@@ -62,7 +62,8 @@ impl Preset {
             .filter(|b| !taken(b))
             .collect();
         out.extend(own);
-        out.sort_by_key(|b| b.when.breadth());
+        // 同一范围内鼠标键排在按键之后：「快捷键」页和菜单里先写按键。
+        out.sort_by_key(|b| (b.when.breadth(), b.first.key.is_mouse()));
         out
     }
 }
@@ -197,6 +198,9 @@ pub(super) const COMMON: &[PresetRow] = &[
     row(FoldOutput, Terminal, &["alt+cmd+["], &[]),
     row(UnfoldOutput, Terminal, &["alt+cmd+]"], &[]),
     row(RecordKeys, KeysPage, &["alt+cmd+k"], &["alt+k"]),
+    // 鼠标侧面的后退、前进键；与键盘上的键同一范围，在「快捷键」页中列在同一行。
+    row(GoBack, Global, &["mouse_back"], &["mouse_back"]),
+    row(GoForward, Global, &["mouse_forward"], &["mouse_forward"]),
     row(PreviewSelected, Tree, &["space"], &["space"]),
     row(ToggleCase, Panel, &["alt+cmd+c"], &["alt+c"]),
     row(ToggleWord, Panel, &["alt+cmd+w"], &["alt+w"]),

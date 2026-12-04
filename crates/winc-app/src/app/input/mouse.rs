@@ -6,6 +6,7 @@
 mod click;
 mod drag;
 mod regions;
+mod shortcut;
 mod target;
 mod text_drag;
 

@@ -114,11 +114,10 @@ impl App {
         }
         let l = self.layout;
 
-        // 鼠标侧面的两个键：后退、前进。
-        if matches!(button, MouseButton::Back | MouseButton::Forward) {
-            if !self.settings.open && self.overlays.form_dialog.is_none() {
-                self.navigate_history(button == MouseButton::Forward);
-            }
+        // 中键和侧面的两个键可以绑定命令（侧键默认是后退、前进）；侧键没有别的用途。
+        if self.mouse_shortcut(button, x, y)
+            || matches!(button, MouseButton::Back | MouseButton::Forward)
+        {
             return;
         }
 

@@ -542,6 +542,9 @@ keymap-import-read-failed = 无法读取「{ $path }」：{ $error }
 keymap-import-invalid = 「{ $path }」的格式不对
 keymap-import-unsupported = 不支持导入「{ $name }」键位方案
 keymap-import-missing = 找不到「{ $name }」键位方案
+keymap-mouse-middle = 鼠标中键
+keymap-mouse-back = 鼠标后退键
+keymap-mouse-forward = 鼠标前进键
 
 ## 字号与配置文件。
 

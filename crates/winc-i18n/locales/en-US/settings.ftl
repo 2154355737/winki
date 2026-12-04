@@ -542,6 +542,9 @@ keymap-import-read-failed = Couldn’t read “{ $path }”: { $error }
 keymap-import-invalid = “{ $path }” isn’t valid
 keymap-import-unsupported = The “{ $name }” keymap can’t be imported
 keymap-import-missing = Couldn’t find the “{ $name }” keymap
+keymap-mouse-middle = Middle Click
+keymap-mouse-back = Mouse Back
+keymap-mouse-forward = Mouse Forward
 
 ## Font size and the configuration file.
 
