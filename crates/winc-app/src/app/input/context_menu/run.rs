@@ -1185,6 +1185,7 @@ impl App {
             error: None,
             rename: Some((path.to_path_buf(), expanded)),
             contents: None,
+            save: None,
         });
         self.focus = Focus::Prompt;
         self.ime.field_preedit.clear();
