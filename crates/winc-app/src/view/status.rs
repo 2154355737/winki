@@ -470,6 +470,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
 
+    draw_other_terminal_toggle(app, frame, bar, &mut right, &mut status_hits);
     draw_git_panel_toggle(app, frame, bar, &mut right, &mut status_hits);
 
     // 远程模块开着时终端开关左边是连接远端主机的按钮：点击打开主机面板。打开的目录在远端
@@ -953,6 +954,39 @@ fn draw_missed_notices(
         super::overlays::draw_kind_icon(app, frame, kind, center, bar);
     });
     if missed.is_some() {
+        hits.push((pill, item));
+    }
+}
+
+/// 绘制状态栏上另一侧终端面板的开关：该面板中有终端时位于终端面板的开关左边，图标是该面板所在
+/// 一侧（右侧或下方）的面板，面板开着时亮，否则灰；出现、消失的方式与终端开关相同。`right` 是
+/// 左边剩下的右沿，画完后左移；位置记入 `hits`。
+fn draw_other_terminal_toggle(
+    app: &App,
+    frame: &mut Frame<'_>,
+    bar: Rect,
+    right: &mut f32,
+    hits: &mut Vec<(Rect, StatusItem)>,
+) {
+    use crate::app::terminal::Dock;
+    let p = &*app.palette;
+    let enabled = app.other_terminal_button();
+    let share = app.motion.module_fx.other_terminal.share(enabled);
+    if share <= 0.0 {
+        return;
+    }
+    let opacity = app.motion.module_fx.other_terminal.opacity(enabled);
+    let item = StatusItem::OtherTerminal;
+    let (pill, center) = icon_slot(bar, right, BOX_INK, share);
+    let hovered = enabled && app.pointer.hover == Hover::Status(item);
+    frame.with_opacity(opacity, |frame| {
+        draw_button(frame, p, pill, bar, hovered, false);
+    });
+    let lit = app.terminal.other.open || hovered;
+    let color = if lit { p.text } else { p.text_muted };
+    let side = app.dock_right(Dock::Other);
+    icons::panel(frame, center, side, color.alpha(opacity), bar);
+    if enabled {
         hits.push((pill, item));
     }
 }

@@ -129,7 +129,16 @@ fn terminal_focus_maximise_and_collapse_belong_to_the_selected_dock() {
     click_at(&mut app, hide.x + hide.w / 2.0, hide.y + hide.h / 2.0);
     assert_eq!(app.focus, Focus::Editor);
     assert!(!app.terminal.other.open && app.terminal.primary.open);
-    assert!(app.run_action(Action::ToggleOtherTerminalPanel));
+    // 收起后从状态栏上该面板的开关展开。
+    paint(&mut app);
+    let item = crate::app::StatusItem::OtherTerminal;
+    let button = app.hits.status.iter().find(|(_, i)| *i == item).unwrap().0;
+    click_at(
+        &mut app,
+        button.x + button.w / 2.0,
+        button.y + button.h / 2.0,
+    );
+    assert!(app.terminal.other.open);
     assert_eq!(active_dock(&app), Dock::Other);
     assert_eq!(app.focus, Focus::Terminal);
     assert_eq!(app.terminal.tab().unwrap().id, 2);

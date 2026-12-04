@@ -103,6 +103,12 @@ impl TerminalPanel {
 }
 
 impl App {
+    /// 状态栏是否有另一侧终端面板的开关：终端模块开着、该面板中有终端。面板收起后从这里展开，
+    /// 不必先打开默认面板。
+    pub(crate) fn other_terminal_button(&self) -> bool {
+        self.terminal_enabled() && self.terminal.dock_has_tabs(Dock::Other)
+    }
+
     /// 是否把默认面板放在编辑区右边（`terminal.position` 为 `"right"`）。
     pub(crate) fn terminal_right(&self) -> bool {
         self.config.terminal_right == Some(true)
