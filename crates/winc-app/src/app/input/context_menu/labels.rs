@@ -41,10 +41,11 @@ impl App {
                 }
             }
             MenuCommand::RunSelect(i) => {
-                let config = self.run.list.get(i);
+                let entry = self.run.list.get(i);
                 // 名字就是命令时不重复显示。
-                let subtitle = config.and_then(|c| {
-                    if self.config_running(c) {
+                let subtitle = entry.and_then(|e| {
+                    let c = &e.config;
+                    if self.config_running(e) {
                         Some(t!(
                             "terminal-run-menu-running",
                             command = c.command.as_str()
@@ -54,7 +55,7 @@ impl App {
                     }
                 });
                 MenuLabel {
-                    title: config.map(|c| c.name.clone()).unwrap_or_default(),
+                    title: entry.map(|e| self.run.label(e)).unwrap_or_default(),
                     subtitle,
                     tooltip: None,
                 }

@@ -3,11 +3,11 @@
 //!
 //! 范围和要推送的提交先在后台读出，读到以后再打开对话框或请用户确认。
 
-use winc_editor::git::{Outgoing, RebaseAction, RebasePlan, RebaseStep};
+use crate::app::git::PushPreview;
+use winc_editor::git::{RebaseAction, RebasePlan, RebaseStep};
 use winc_i18n::t;
 
 use super::branch::Then;
-use super::commit::{PUSH_PREVIEW, PushIntent};
 use super::form::FormKind;
 use super::log::{LogConfirmed, short};
 use crate::app::{App, NoticeKind};
@@ -37,14 +37,10 @@ pub(in crate::app) enum Loaded {
     Into(RebasePlan, bool),
     /// 推送到提交 `oid` 为止：打开推送对话框，列出会送出的提交。
     PushUpTo {
-        /// 推送还是发布。
-        intent: PushIntent,
         /// 完整的提交号。
         oid: String,
-        /// 会送出的提交的标题，最新的在前。
-        subjects: Vec<String>,
-        /// 会送出的提交数。
-        total: usize,
+        /// 推送还是发布、会送出的提交和实际推到的目标。
+        preview: PushPreview,
     },
 }
 
@@ -83,17 +79,8 @@ impl App {
         };
         self.git_operate_then(t!("git-op-rebase-load").into(), move |git, root| {
             git.on_branch(root, &oid)?;
-            let target = match intent {
-                PushIntent::Publish(_) => Outgoing::Publish,
-                _ => Outgoing::Upstream,
-            };
-            let (subjects, total) = git.outgoing(root, target, &oid, PUSH_PREVIEW)?;
-            let loaded = Loaded::PushUpTo {
-                intent,
-                oid,
-                subjects,
-                total,
-            };
+            let preview = PushPreview::read(git, root, intent, &oid)?;
+            let loaded = Loaded::PushUpTo { oid, preview };
             Ok((String::new(), Then::History(Box::new(loaded))))
         });
     }
@@ -119,27 +106,16 @@ impl App {
                     pushed: plan.pushed,
                 });
             }
-            Loaded::PushUpTo {
-                intent,
-                oid,
-                subjects,
-                total,
-            } => self.open_push_up_to(intent, oid, subjects, total),
+            Loaded::PushUpTo { oid, preview } => self.open_push_up_to(oid, preview),
         }
     }
 
-    /// 打开推送到提交 `oid` 为止的推送对话框；`subjects`、`total` 是会送出的提交。
-    fn open_push_up_to(
-        &mut self,
-        intent: PushIntent,
-        oid: String,
-        subjects: Vec<String>,
-        total: usize,
-    ) {
+    /// 打开推送到提交 `oid` 为止的推送对话框，列出 `preview` 中会送出的提交。
+    fn open_push_up_to(&mut self, oid: String, preview: PushPreview) {
         if self.overlays.form_dialog.is_some() {
             return;
         }
-        self.open_push_dialog(intent, subjects, total);
+        self.open_push_dialog(preview);
         if let Some(dialog) = &mut self.overlays.form_dialog
             && let FormKind::Transfer(form) = &mut dialog.kind
         {

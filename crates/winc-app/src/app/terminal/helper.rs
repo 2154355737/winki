@@ -703,8 +703,8 @@ impl App {
                 });
                 let mut tab = TermTab::new(id, size);
                 tab.slack = slack;
-                tab.name.clone_from(&start.config.name);
-                tab.run = Some(start.config);
+                tab.name = start.label;
+                tab.run = Some(start.entry);
                 t.place_tab(group, tab, None);
                 t.focus_sent = false;
                 replaced.extend(start.replaces.map(|old| (id, old)));

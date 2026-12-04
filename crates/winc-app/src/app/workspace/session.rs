@@ -342,7 +342,11 @@ impl App {
             self.note_recent_file();
         }
         self.switch_terminal(session.as_ref().and_then(|s| s.terminal.as_ref()));
-        self.switch_run_configs(session.as_ref().and_then(|s| s.run.clone()));
+        let run = session
+            .as_ref()
+            .map(|s| (s.run.clone(), s.run_folder.clone()));
+        let (run, folder) = run.unwrap_or_default();
+        self.switch_run_configs(run, folder);
 
         self.relayout();
         self.ensure_caret_visible();
@@ -567,7 +571,7 @@ impl App {
         let panes = self.session_panes(&slots);
 
         let terminal = self.terminal_session_with_tabs(&slots);
-        let run = self.run.selected.clone();
+        let (run, run_folder) = self.session_run();
         let mut folders = self.extra_folders();
         let workspace = self.editor.workspace.as_ref();
         let mut project = workspace.and_then(|ws| ws.project().map(Path::to_path_buf));
@@ -616,6 +620,7 @@ impl App {
                 folds,
                 terminal,
                 run,
+                run_folder,
                 python,
                 folders,
                 name,
