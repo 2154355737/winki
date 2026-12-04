@@ -58,6 +58,11 @@ impl App {
                 }
             }
             MenuTarget::LogCommit(oid) => self.run_log_commit_command(command, &oid, true),
+            MenuTarget::LogCommits(oids) => {
+                if command == MenuCommand::LogSquashCommits {
+                    self.start_squash_commits(oids);
+                }
+            }
             MenuTarget::HistoryCommit(oid) => self.run_log_commit_command(command, &oid, false),
             MenuTarget::LogFile(i, path) => self.run_log_file_command(command, i, path),
             MenuTarget::SearchResult(path, m) => self.run_search_result_command(command, path, m),
@@ -896,6 +901,8 @@ impl App {
         }
 
         match command {
+            MenuCommand::CompareWithActive => self.compare_with_active(id),
+            MenuCommand::CompareWithTab(i) => self.compare_with_tab(i, id),
             MenuCommand::FileHistory => {
                 if let Some(path) = path {
                     self.git_file_history(&path);

@@ -601,6 +601,33 @@ fn field_box(
     }
 }
 
+/// 在 `rect` 中绘制带放大镜的输入框 `field`（外框见 [`field_box`]，`base` 是它所在处的底色），
+/// 焦点为 `focus` 时记下输入法的光标位置。日志标签的筛选框和文件树的过滤框共用。
+fn draw_search_field(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    base: Color,
+    field: &mut TextField,
+    focus: crate::app::Focus,
+    placeholder: &str,
+) {
+    let p = &*app.palette;
+    let focused = app.focus == focus;
+    field_box(app, frame, rect, base, focused, false);
+    icons::magnifier(
+        frame,
+        (rect.x + 14.0, rect.y + rect.h / 2.0),
+        p.text_dim,
+        rect,
+    );
+    let area = Rect::new(rect.x + 26.0, rect.y, (rect.w - 32.0).max(0.0), rect.h);
+    let caret = draw_bar_field(app, frame, area, field, placeholder, focused);
+    if focused {
+        app.ime.cursor = caret;
+    }
+}
+
 /// 侧栏中空列表说明的居中范围（逻辑像素）：顶栏以下的整个侧栏。
 fn sidebar_span(app: &App) -> Rect {
     let s = app.layout.sidebar;

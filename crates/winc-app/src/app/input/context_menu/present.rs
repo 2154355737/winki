@@ -129,6 +129,8 @@ impl App {
                 MenuTarget::LogFile(i, path)
             } else if let Some(index) = self.log_branch_context_target(x, y) {
                 MenuTarget::BranchOps(index)
+            } else if let Some(oids) = self.log_range_context_target(x, y) {
+                MenuTarget::LogCommits(oids)
             } else if let Some(oid) = self.log_context_target(x, y) {
                 MenuTarget::LogCommit(oid)
             } else {
@@ -180,6 +182,8 @@ impl App {
             MenuTarget::LogFile(i, path)
         } else if let Some(index) = self.log_branch_context_target(x, y) {
             MenuTarget::BranchOps(index)
+        } else if let Some(oids) = self.log_range_context_target(x, y) {
+            MenuTarget::LogCommits(oids)
         } else if let Some(oid) = self.log_context_target(x, y) {
             MenuTarget::LogCommit(oid)
         } else if let Some(id) = self.diff_gutter_at(x, y) {
@@ -416,7 +420,7 @@ impl App {
     /// 目标文档已不存在时不弹出。
     pub(in crate::app) fn open_context_menu(&mut self, target: MenuTarget, at: (f32, f32)) {
         // 提交菜单里的操作都在日志所在的仓库里做：先换到这个仓库，菜单按它的分支列出。
-        if matches!(target, MenuTarget::LogCommit(_)) {
+        if matches!(target, MenuTarget::LogCommit(_) | MenuTarget::LogCommits(_)) {
             self.follow_log_root();
         }
         if let MenuTarget::Terminal(id, _) | MenuTarget::TerminalTab(id) = &target
@@ -880,6 +884,11 @@ impl App {
                     movable,
                 );
                 let doc = &docs[index];
+                // 与当前标签、其他标签比较：这个标签不能比较时都没有；右键的就是当前标签时前一项
+                // 不可用，其他标签列在子菜单中。
+                if crate::app::editor::compare::comparable(doc) {
+                    menu.extend(self.compare_tab_entries(*id));
+                }
                 if path.is_some_and(|path| self.can_run_script(path)) {
                     menu.extend([
                         MenuEntry::Separator,
@@ -1024,13 +1033,19 @@ impl App {
                     .chain(rc.into_iter().filter(|_| self.latex_rc_skipped()))
                     .collect()
             }
-            MenuTarget::RunConfigs => (0..self.run.list.len())
-                .map(|i| MenuEntry::Item(MenuCommand::RunSelect(i), true))
-                .chain([
-                    MenuEntry::Separator,
-                    MenuEntry::Item(MenuCommand::RunEdit, true),
-                ])
-                .collect(),
+            MenuTarget::RunConfigs => {
+                // 各目录的配置之间以分隔线隔开。
+                let mut entries = Vec::new();
+                for (i, entry) in self.run.list.iter().enumerate() {
+                    if i > 0 && self.run.list[i - 1].folder != entry.folder {
+                        entries.push(MenuEntry::Separator);
+                    }
+                    entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
+                }
+                entries.push(MenuEntry::Separator);
+                entries.push(MenuEntry::Item(MenuCommand::RunEdit, true));
+                entries
+            }
             MenuTarget::NewTab => {
                 let mut entries = vec![
                     MenuEntry::Item(MenuCommand::NewUntitled, true),
@@ -1062,6 +1077,10 @@ impl App {
                 self.relative_path(path).is_some(),
                 self.can_reveal_file(path),
             ),
+            MenuTarget::LogCommits(oids) => {
+                let enabled = self.log_commits_squashable(oids);
+                vec![MenuEntry::Item(MenuCommand::LogSquashCommits, enabled)]
+            }
             MenuTarget::LogCommit(oid) | MenuTarget::HistoryCommit(oid) => {
                 let in_log = matches!(target, MenuTarget::LogCommit(_));
                 let commit = self.log_commit(oid, in_log);
@@ -1138,7 +1157,8 @@ impl App {
             | MenuTarget::Diff(..)
             | MenuTarget::DiffGutter(..)
             | MenuTarget::Markdown(_)
-            | MenuTarget::LogCommit(_) => Context::Editor,
+            | MenuTarget::LogCommit(_)
+            | MenuTarget::LogCommits(_) => Context::Editor,
             MenuTarget::Terminal(..) | MenuTarget::TerminalTab(_) => Context::Terminal,
             MenuTarget::SearchResult(..) => Context::Panel,
             MenuTarget::CommitFile(_) | MenuTarget::Repository(_) => Context::Changes,

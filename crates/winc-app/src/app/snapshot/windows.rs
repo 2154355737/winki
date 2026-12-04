@@ -44,7 +44,7 @@ fn closing_one_of_two_windows_drops_it_and_the_last_one_stays_hidden() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 开了「关闭窗口后退出」：macOS 上关闭最后一个窗口也退出应用，与其他系统相同；还有
+/// 开了「随最后一个窗口退出」：macOS 上关闭最后一个窗口也退出应用，与其他系统相同；还有
 /// 别的窗口时仍只关闭当前窗口。
 #[test]
 fn the_last_window_quits_when_set_to() {
@@ -170,7 +170,7 @@ fn opening_a_folder_that_another_window_has_open_switches_to_that_window() {
     // 第一个窗口开着的是 `src`（打开文件时以它所在的目录为项目）。
     winc.app(b).switch_folder(&dir.join("src"));
     let (requests, _) = winc.settle_for_test();
-    assert_eq!(requests, [Request::Focus(a)]);
+    assert_eq!(requests, [Request::Focus(a, None)]);
     assert!(winc.app(b).editor.root().is_none(), "不在这里再开一份");
 
     // 提示框里选了切过去（移除开在另一个窗口里的工作树时）：同样只切过去；那个窗口已经关了时
@@ -178,7 +178,7 @@ fn opening_a_folder_that_another_window_has_open_switches_to_that_window() {
     let src = winc_config::files::canonicalize(dir.join("src")).unwrap();
     assert!(winc.app(b).focus_window_with(&src));
     let (requests, _) = winc.settle_for_test();
-    assert_eq!(requests, [Request::Focus(a)]);
+    assert_eq!(requests, [Request::Focus(a, None)]);
     assert!(!winc.app(b).focus_window_with(&dir));
     let (requests, _) = winc.settle_for_test();
     assert!(requests.is_empty());
@@ -378,6 +378,9 @@ fn a_window_opened_through_a_link_is_found_by_the_real_path() {
 fn files_go_to_the_innermost_window_that_contains_them() {
     let (mut winc, a, b, dir) = two_windows("windows-containing");
     winc.app(b).open_path(&dir);
+    // 加入工作区的附加目录同样算作该窗口的目录（#863）。
+    let extra = search_folder("windows-containing-extra");
+    winc.app(b).add_folder(&extra);
     winc.settle_for_test();
     let shared = std::rc::Rc::clone(&winc.app(a).link.shared);
     let src = winc_config::files::canonicalize(dir.join("src")).unwrap();
@@ -390,8 +393,45 @@ fn files_go_to_the_innermost_window_that_contains_them() {
         shared.window_containing(&src.with_file_name("a.txt")),
         Some(b)
     );
+    assert_eq!(shared.window_containing(&extra.join("a.txt")), Some(b));
     assert_eq!(shared.window_containing(Path::new("/elsewhere/x")), None);
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&extra);
+}
+
+/// 回归 #863：只给出文件启动时，文件在上次退出时开着的目录（连同其附加目录）里就打开那个目录，
+/// 有几个时取最里面的；给出目录或文件不在其中时照常打开。
+#[test]
+fn a_file_at_launch_opens_the_project_that_was_open_around_it() {
+    let (outer, extra) = (
+        search_folder("launch-home"),
+        search_folder("launch-home-extra"),
+    );
+    let inner = outer.join("src");
+    let mut state = State::default();
+    state.last = Some(outer.clone());
+    state.others = vec![inner.clone()];
+    state.set_session(Session {
+        folder: outer.clone(),
+        folders: vec![extra.clone()],
+        ..Session::default()
+    });
+    let home = |path: PathBuf| {
+        let targets = vec![crate::cli::Target::path(path)];
+        crate::launch_home(
+            &state,
+            &crate::cli::Args {
+                targets,
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(home(inner.join("main.rs")), Some(inner.clone()));
+    assert_eq!(home(extra.join("a.txt")), Some(outer.clone()));
+    assert_eq!(home(PathBuf::from("/elsewhere/x.txt")), None);
+    assert_eq!(home(inner), None);
+    let _ = std::fs::remove_dir_all(&outer);
+    let _ = std::fs::remove_dir_all(&extra);
 }
 
 #[test]
@@ -433,7 +473,10 @@ fn other_windows_are_remembered_at_quit_and_reopened_at_launch() {
     let (requests, _) = winc.settle_for_test();
     assert_eq!(
         requests,
-        [Request::RestoreWindow(others[0].clone()), Request::Focus(a)]
+        [
+            Request::RestoreWindow(others[0].clone()),
+            Request::Focus(a, None)
+        ]
     );
     let _ = std::fs::remove_dir_all(&first);
     let _ = std::fs::remove_dir_all(&second);
@@ -717,7 +760,7 @@ fn tree_items_dragged_onto_another_window_land_where_it_marks() {
 
     winc.app(a).on_mouse_up(MouseButton::Left);
     let (requests, _) = winc.settle_for_test();
-    assert_eq!(requests, [Request::Focus(b)]);
+    assert_eq!(requests, [Request::Focus(b, None)]);
     assert_eq!(winc.app(b).file_hover(), None);
     assert!(dir.join("a.txt").is_file());
     assert!(!file.exists());

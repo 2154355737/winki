@@ -223,6 +223,8 @@ pub struct Session {
     pub terminal: Option<TerminalSession>,
     /// 选中的运行配置的名字。
     pub run: Option<String>,
+    /// 选中的运行配置所属的附加目录；在打开的目录中时为 `None`。
+    pub run_folder: Option<PathBuf>,
     /// 用户为这组目录选择的 Python 解释器（可执行文件）；`None` 时按项目自动选择。
     pub python: Option<PathBuf>,
     /// 附加的目录，按添加的顺序。
@@ -251,7 +253,7 @@ pub struct Session {
 
 /// 现场里的终端面板：各标签的工作目录（按标签栏中的顺序）、正在看的标签、面板开着没有、大小。
 ///
-/// 只恢复标签和目录，里面的程序不恢复。
+/// 恢复标签、目录和最近的输出，里面的程序不恢复。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TerminalSession {
     /// 各标签的工作目录；空路径表示打开的目录。
@@ -261,6 +263,9 @@ pub struct TerminalSession {
     /// 各标签从菜单选的 shell 的启动命令，和 `tabs` 一一对应；空的是默认 shell，比 `tabs` 短时
     /// 后面的都是默认 shell。
     pub shells: Vec<String>,
+    /// 各标签最近输出的保存文件名（见 [`terminal_outputs_dir`]），和 `tabs` 一一对应；空的是没有
+    /// 保存，比 `tabs` 短时后面的都没有。
+    pub outputs: Vec<String>,
     /// 正在看的标签在 `tabs` 中的下标（从 0 起）。
     pub active: usize,
     /// 面板是否展开。
@@ -590,6 +595,14 @@ impl State {
     /// 返回上次退出时开着的目录的现场，启动时据此恢复；没有时返回 `None`。
     pub fn last_session(&self) -> Option<&Session> {
         self.session_for(self.last.as_deref()?)
+    }
+
+    /// 返回各现场中终端最近输出的保存文件名，不在其中的文件已经没有用处。
+    pub fn terminal_outputs(&self) -> impl Iterator<Item = &str> {
+        (self.sessions.iter().chain(&self.standalone))
+            .filter_map(|session| session.terminal.as_ref())
+            .flat_map(|terminal| terminal.outputs.iter().map(String::as_str))
+            .filter(|name| !name.is_empty())
     }
 
     /// 返回目录 `folder` 上次的现场；没有记录时返回 `None`。
@@ -1049,6 +1062,11 @@ fn preferred_color(folder: &Path) -> usize {
 pub fn state_path() -> Option<PathBuf> {
     let dir = crate::files::portable_dir().or_else(user_state_dir)?;
     Some(dir.join("state.json"))
+}
+
+/// 返回保存终端最近输出的目录：状态文件 `state` 旁的 `terminals`。
+pub fn terminal_outputs_dir(state: &Path) -> Option<PathBuf> {
+    Some(state.parent()?.join("terminals"))
 }
 
 /// 返回用户目录中存放状态文件的目录，不考虑便携版；无法确定用户目录时返回 `None`。

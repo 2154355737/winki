@@ -123,7 +123,8 @@ settings-auto-save-focus = On Focus Change
 settings-auto-save-delay = 1 Second After Typing
 settings-hot-exit = Hot Exit
 settings-confirm-close = Confirm Before Closing
-settings-quit-on-last-window-close = Quit on Last Window Close
+settings-quit-on-last-window-close = Quit with Last Window
+settings-close-when-empty = Close Empty Windows
 settings-restore-folder = Restore Last Window
 settings-new-file-on-startup = New File on Launch
 settings-default-language = Default Language
@@ -252,6 +253,7 @@ settings-terminal-right-click = Right Click
 settings-terminal-right-click-menu = Show Menu
 settings-terminal-right-click-copy-or-paste = Copy or Paste
 settings-terminal-confirm-close = Confirm Before Closing
+settings-terminal-restore-output = Restore Previous Output
 settings-proxy = Proxy
 settings-git-inline-blame = Current Line Blame
 settings-git-commit-history = Commit History
@@ -277,8 +279,9 @@ settings-key-matches-show = Show { $count }
 
 settings-auto-save-desc = Save changes when switching tabs, the terminal, or apps
 settings-hot-exit-desc = Quit without asking to save; restore unsaved changes on next launch
-settings-confirm-close-desc = Ask before closing a window or quitting
-settings-quit-on-last-window-close-desc = Quit after the last window closes instead of staying in the Dock
+settings-confirm-close-desc = Ask before closing a window or quitting Winc
+settings-quit-on-last-window-close-desc = Quit Winc when the last window closes instead of keeping it in the Dock
+settings-close-when-empty-desc = Close a window without a folder when its last tab is closed
 settings-restore-folder-desc = Reopen the last folder or files and their tabs on launch
 settings-new-file-on-startup-desc = Open a new file instead of the start page when nothing is restored
 settings-default-language-desc = The language of new untitled files
@@ -456,6 +459,7 @@ settings-terminal-cursor-blinking-desc = Programs that set their own cursor keep
 settings-terminal-copy-on-select-desc = Copy selected text to the clipboard automatically
 settings-terminal-right-click-desc = Copy or Paste copies the selection, or pastes if none; hold Alt (⌥) for the menu
 settings-terminal-confirm-close-desc = Ask before closing a tab that’s still running a program
+settings-terminal-restore-output-desc = Show each terminal’s recent output when a folder reopens; saved on this computer
 settings-terminal-shell-desc = Shell for new terminals; quote paths that contain spaces
 settings-terminal-prompt-desc = Replace the default prompt with the folder, Git branch and exit status
 settings-terminal-shell-integration-desc = { $platform ->
@@ -542,6 +546,9 @@ keymap-import-read-failed = Couldn’t read “{ $path }”: { $error }
 keymap-import-invalid = “{ $path }” isn’t valid
 keymap-import-unsupported = The “{ $name }” keymap can’t be imported
 keymap-import-missing = Couldn’t find the “{ $name }” keymap
+keymap-mouse-middle = Middle Click
+keymap-mouse-back = Mouse Back
+keymap-mouse-forward = Mouse Forward
 
 ## Font size and the configuration file.
 

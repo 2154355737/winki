@@ -219,6 +219,9 @@ pub enum UserEvent {
     /// 右键菜单中选中一项，参数是 `AppKit` 菜单项的编号（`tag`）。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MenuCommand(isize),
+    /// 菜单栏的命令菜单中选中一项，参数是菜单项的编号（见 `App::run_command_menu`）。
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    CommandMenu(isize),
     /// 删除确认框中确认了删除，参数是要删除的各个路径，以及是否不经废纸篓直接删除。
     Delete(Vec<PathBuf>, bool),
     /// 已确认移到回收站的用户主题文件。等待确认时主题列表可能已经重新排序。
@@ -242,7 +245,7 @@ pub enum UserEvent {
     /// 提示框中回答了是否允许运行项目自带的格式化工具。
     ToolChoice(Box<ToolAnswer>),
     /// 确认框中同意运行参数所指的运行配置。
-    RunApproved(Box<winc_config::RunConfig>),
+    RunApproved(Box<terminal::run::RunEntry>),
     /// 提示框中回答了是否信任 Git 仓库（第一个参数）指纹为第二个参数的配置。
     GitTrust(PathBuf, u64, bool),
     /// 已取得用户 shell 的环境，格式化工具在其 `PATH` 中查找。
@@ -448,6 +451,8 @@ pub enum UserEvent {
 pub enum Focus {
     Editor,
     Tree,
+    /// 文件树上方的过滤框。
+    TreeFilter,
     /// 查找条的查找输入。
     Search,
     /// 查找条第二行的替换输入。

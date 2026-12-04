@@ -129,6 +129,22 @@ pub enum KeyCode {
     Insert,
     /// 单按修饰键后松开，修饰键记在 [`Stroke::mods`] 中；连按两下构成组合键（如连按两下 Shift）。
     Tap,
+    /// 鼠标中键。
+    MouseMiddle,
+    /// 鼠标侧面的后退键。
+    MouseBack,
+    /// 鼠标侧面的前进键。
+    MouseForward,
+}
+
+impl KeyCode {
+    /// 是否是鼠标的键（见 [`Stroke::from_mouse`]）。
+    pub fn is_mouse(self) -> bool {
+        matches!(
+            self,
+            KeyCode::MouseMiddle | KeyCode::MouseBack | KeyCode::MouseForward
+        )
+    }
 }
 
 /// 返回物理键 `key` 在美式键盘上的字符（字母为小写）；不是字母、数字或标点键时返回 `None`。
@@ -209,6 +225,22 @@ pub struct Stroke {
 }
 
 impl Stroke {
+    /// 返回按住修饰键 `m` 按下鼠标键 `button` 对应的按键；只有中键和两个侧键可以绑定，其余返回
+    /// `None`：左键、右键的点击各有固定的用途。
+    pub fn from_mouse(button: winit::event::MouseButton, m: ModifiersState) -> Option<Stroke> {
+        use winit::event::MouseButton;
+        let key = match button {
+            MouseButton::Middle => KeyCode::MouseMiddle,
+            MouseButton::Back => KeyCode::MouseBack,
+            MouseButton::Forward => KeyCode::MouseForward,
+            _ => return None,
+        };
+        Some(Stroke {
+            key,
+            mods: Mods::from_winit(m),
+        })
+    }
+
     /// 将一次按键事件转换为 `Stroke`。
     ///
     /// `base` 是按下该键时输入的字符。单独按修饰键、`base` 含多个字符
@@ -294,6 +326,9 @@ impl Stroke {
             KeyCode::End => "End".into(),
             KeyCode::Insert => "Insert".into(),
             KeyCode::Tap => String::new(),
+            KeyCode::MouseMiddle => t!("keymap-mouse-middle").into(),
+            KeyCode::MouseBack => t!("keymap-mouse-back").into(),
+            KeyCode::MouseForward => t!("keymap-mouse-forward").into(),
         };
         let m = self.mods;
         if os == Os::Mac {
@@ -686,9 +721,11 @@ pub fn lookup_allowed(
 ///
 /// `action` 没有绑定时返回 `None`。
 pub fn shortcut(action: Action) -> Option<String> {
-    current()
-        .iter()
-        .find(|b| b.action == action)
+    // 键盘上的键优先：菜单和提示里写的是按键，鼠标键（如后退键）只在没有按键时写出。
+    let table = current();
+    let bound = |b: &&Binding| b.action == action;
+    let key = (table.iter().filter(bound)).find(|b| !b.first.key.is_mouse());
+    key.or_else(|| table.iter().find(bound))
         .map(|b| b.label(Os::CURRENT))
 }
 
