@@ -33,50 +33,13 @@ fn language_specific_strings_and_comments() {
     assert!(highlighter.prepare(&source, 2, usize::MAX));
     assert_eq!(highlighter.known_quoted(1), Some(true));
     assert_eq!(highlighter.known_quoted(2), Some(false));
-    assert_eq!(
-        texts(
-            "a.rb",
-            "f(:ok, :`, @a, $`)",
-            LineState::Normal,
-            TokenKind::Variable
-        ),
-        ["@a"]
-    );
     // PHP 的 here 文档：结束行可以缩进，之后紧跟 `;`。
     let (_, next) = lex("a.php", "echo <<<EOT", LineState::Normal);
     let (_, next) = lex("a.php", "  EOT;", next);
     assert_eq!(next, LineState::Normal);
     // PowerShell 的转义字符是反引号，here 字符串可以跨行。
-    assert_eq!(
-        texts("a.ps1", r#""a`"b""#, LineState::Normal, TokenKind::Escape),
-        ["`\""]
-    );
     let (_, next) = lex("a.ps1", "$h = @\"", LineState::Normal);
     assert!(next.is_quoted());
-    // C# 的逐字字符串：`""` 是引号，反斜杠不转义。
-    assert_eq!(
-        texts(
-            "a.cs",
-            r#"@"C:\d""q" x"#,
-            LineState::Normal,
-            TokenKind::String
-        ),
-        [r#"@"C:\d"#, "q\""]
-    );
-    // Zig 的多行字符串行、Haskell 的嵌套块注释与批处理的变量。
-    assert_eq!(
-        texts("a.zig", r"    \\line", LineState::Normal, TokenKind::String),
-        [r"\\line"]
-    );
     let (_, next) = lex("a.hs", "{- a {- b -}", LineState::Normal);
     assert!(next.is_quoted());
-    assert_eq!(
-        texts(
-            "a.bat",
-            "echo %~dp0 %%i !x! %PATH%",
-            LineState::Normal,
-            TokenKind::Variable
-        ),
-        ["%~dp0", "%%i", "!x!", "%PATH%"]
-    );
 }

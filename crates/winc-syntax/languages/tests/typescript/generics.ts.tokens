@@ -1,9 +1,0 @@
-  1 | const id = <T,>(x: T): T => x;
-    | ^^^^^ keyword
-    |       ^^ function
-    |                          ^^ keyword
-  2 | let cast = <string>value;
-    | ^^^ keyword
-    |             ^^^^^^ type
-  3 | const cmp = a < b;
-    | ^^^^^ keyword

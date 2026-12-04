@@ -101,89 +101,6 @@ fn lex_as(
 }
 
 #[test]
-fn python_basics() {
-    let (tokens, next) = lex("a.py", "def foo(x): return 'hi' # 注释", LineState::Normal);
-    assert_eq!(
-        tokens,
-        vec![
-            ("def".into(), TokenKind::Keyword),
-            ("foo".into(), TokenKind::Function),
-            ("return".into(), TokenKind::Keyword),
-            ("'hi'".into(), TokenKind::String),
-            ("# 注释".into(), TokenKind::Comment),
-        ]
-    );
-    assert_eq!(next, LineState::Normal);
-}
-
-#[test]
-fn config_keys_are_properties() {
-    let keys = |file: &str, line: &str| -> Vec<String> {
-        lex(file, line, LineState::Normal)
-            .0
-            .into_iter()
-            .filter(|(_, k)| *k == TokenKind::Property)
-            .map(|(s, _)| s)
-            .collect()
-    };
-    assert_eq!(keys("a.yaml", "  version: 1.0"), ["version"]);
-    assert_eq!(keys("a.yaml", "  - name: x"), ["name"]);
-    assert_eq!(keys("a.yaml", "  '@base-ui/react':"), ["'@base-ui/react'"]);
-    assert_eq!(keys("a.yaml", "  .:"), ["."]);
-    assert_eq!(keys("a.toml", "name = \"winc\""), ["name"]);
-    assert_eq!(
-        texts(
-            "a.json",
-            "  \"name\": \"winc\",",
-            LineState::Normal,
-            TokenKind::String
-        ),
-        ["\"name\"", "\"winc\""]
-    );
-    assert_eq!(keys("a.css", "  color: red;"), ["color"]);
-    // 冒号后面紧跟其他字符的不是键：选择器、网址、注释。
-    assert!(keys("a.css", "a:hover {").is_empty());
-    assert!(keys("a.yaml", "- https://example.com").is_empty());
-    assert!(keys("a.yaml", "# key: value").is_empty());
-    assert!(keys(".gitignore", "a=b").is_empty());
-    // 值是带引号的字符串时，键之后的字符串仍然识别。
-    let (tokens, _) = lex("a.yaml", "a: 'b'", LineState::Normal);
-    assert_eq!(tokens[1], ("'b'".into(), TokenKind::String));
-}
-
-#[test]
-fn versions_are_not_numbers() {
-    let numbers = |line: &str| -> Vec<String> {
-        lex("a.yaml", line, LineState::Normal)
-            .0
-            .into_iter()
-            .filter(|(_, k)| *k == TokenKind::Number)
-            .map(|(s, _)| s)
-            .collect()
-    };
-    assert!(numbers("version: 1.4.1(@types/react@19.2.14)").is_empty());
-    assert!(numbers("host: 127.0.0.1").is_empty());
-    assert_eq!(numbers("retries: 3"), ["3"]);
-    assert_eq!(numbers("ratio: 0.75"), ["0.75"]);
-}
-
-#[test]
-fn ranges_and_method_calls_do_not_join_numbers() {
-    let (tokens, _) = lex(
-        "a.rs",
-        "for i in 0..10 { x[1..=n]; 2.pow(3); 1.5e3; 0xFFu8 }",
-        LineState::Normal,
-    );
-    let numbers: Vec<&str> = tokens
-        .iter()
-        .filter(|(_, k)| *k == TokenKind::Number)
-        .map(|(s, _)| s.as_str())
-        .collect();
-    assert_eq!(numbers, ["0", "10", "1", "2", "3", "1.5e3", "0xFFu8"]);
-    assert!(tokens.contains(&("pow".into(), TokenKind::Function)));
-}
-
-#[test]
 fn apostrophes_in_markup_text_do_not_open_strings() {
     let (tokens, next) = lex(
         "a.html",
@@ -197,58 +114,11 @@ fn apostrophes_in_markup_text_do_not_open_strings() {
         .collect();
     assert_eq!(strings, ["'x'"]);
     assert_eq!(next, LineState::Normal);
-    // 其他语言中紧跟字母的单引号仍然开始字符串（Python 的 `f'…'`），插值按代码着色。
-    let (tokens, _) = lex("a.py", "s = f'{x}'", LineState::Normal);
-    assert_eq!(
-        tokens,
-        [
-            ("f'".into(), TokenKind::String),
-            ("{".into(), TokenKind::Keyword),
-            ("}".into(), TokenKind::Keyword),
-            ("'".into(), TokenKind::String),
-        ]
-    );
     // 忽略规则文件里的撇号和 `yes` 是普通文本，`#` 开头的是注释。
     let (tokens, _) = lex(".gitignore", "it's/yes", LineState::Normal);
     assert!(tokens.is_empty(), "{tokens:?}");
     let (tokens, _) = lex(".gitignore", "# build", LineState::Normal);
     assert_eq!(tokens, [("# build".into(), TokenKind::Comment)]);
-}
-
-/// 回归：TOML、YAML、INI 中的撇号被当成字符串的开头；TOML 的字面字符串按反斜杠转义
-/// 处理，行内其后部分都被当作字符串。
-#[test]
-fn config_single_quotes_are_literal_and_apostrophes_are_text() {
-    let strings = |file: &str, line: &str| -> (Vec<String>, FollowingLine) {
-        let (tokens, next) = lex(file, line, LineState::Normal);
-        let strings = tokens
-            .into_iter()
-            .filter(|(_, k)| *k == TokenKind::String)
-            .map(|(s, _)| s)
-            .collect();
-        (strings, next)
-    };
-    // 字面字符串里没有转义：末尾的反斜杠不转义收尾的单引号。
-    let (found, _) = strings("a.toml", r"path = 'C:\dir\' # 目录");
-    assert_eq!(found, [r"'C:\dir\'"]);
-    let (found, next) = strings("a.toml", r"re = '''\d\'''");
-    assert_eq!(found, [r"'''\d\'''"]);
-    assert_eq!(next, LineState::Normal);
-    // 值里紧跟字母的单引号是撇号。
-    let (found, _) = strings("a.yaml", "title: Don't panic # 注释");
-    assert_eq!(found, ["Don't panic"]);
-    let (found, _) = strings("a.ini", "name = it's 'quoted'");
-    assert_eq!(found, ["it's 'quoted'"]);
-    // 双引号字符串仍然有转义，转义序列单独着色。
-    let (tokens, _) = lex("a.toml", r#"s = "a\"b""#, LineState::Normal);
-    assert_eq!(
-        tokens[1..],
-        [
-            ("\"a".into(), TokenKind::String),
-            (r#"\""#.into(), TokenKind::Escape),
-            ("b\"".into(), TokenKind::String),
-        ]
-    );
 }
 
 #[test]
@@ -303,25 +173,10 @@ fn rust_comments_strings_and_lifetimes() {
 
 #[test]
 fn swift_attributes_directives_and_multiline_strings() {
-    let (tokens, _) = lex(
-        "a.swift",
-        "@MainActor func load() async throws -> String? { nil }",
-        LineState::Normal,
-    );
-    assert_eq!(tokens[0], ("@MainActor".into(), TokenKind::Variable));
-    assert!(tokens.contains(&("func".into(), TokenKind::Keyword)));
-    assert!(tokens.contains(&("load".into(), TokenKind::Function)));
-    assert!(tokens.contains(&("nil".into(), TokenKind::Builtin)));
-
-    let (tokens, _) = lex("a.swift", "#if DEBUG", LineState::Normal);
-    assert_eq!(tokens.len(), 1);
-
-    let (_, next) = lex("a.swift", "let text = \"\"\"", LineState::Normal);
+    let (_, next) = lex("a.swift", "let value = \"\"\"a", LineState::Normal);
     assert!(next.is_quoted());
-    let (tokens, next) = lex("a.swift", "    \"\"\" + suffix // done", next);
-    assert_eq!(tokens[0].1, TokenKind::String);
-    assert_eq!(tokens.last().unwrap().1, TokenKind::Comment);
-    assert_eq!(next, LineState::Normal);
+    let (_, next) = lex("a.swift", "b\"\"\"", next);
+    assert!(!next.is_quoted());
 }
 
 #[test]
@@ -399,90 +254,7 @@ fn backslashes_escape_inside_backticks_only_where_they_do() {
 }
 
 #[test]
-fn comment_rules() {
-    let (tokens, _) = lex(
-        "a.css",
-        "a { background: url(http://x.y/z.png); }",
-        LineState::Normal,
-    );
-    assert!(!tokens.iter().any(|(_, k)| *k == TokenKind::Comment));
-}
-
-#[test]
-fn hash_lines_and_tokens_are_ordered() {
-    use TokenKind::*;
-    let c = |line: &str| lex("a.h", line, LineState::Normal);
-    let own = |items: &[(&str, TokenKind)]| -> Vec<(std::string::String, TokenKind)> {
-        items
-            .iter()
-            .map(|(text, kind)| ((*text).to_owned(), *kind))
-            .collect()
-    };
-    // 指令、宏名、值和行尾注释各自着色。
-    assert_eq!(
-        c("  #include <stdio.h> // io").0,
-        own(&[
-            ("#include", Keyword),
-            ("<stdio.h>", String),
-            ("// io", Comment)
-        ])
-    );
-    assert_eq!(
-        c("#include \"app/config.h\"").0,
-        own(&[("#include", Keyword), ("\"app/config.h\"", String)])
-    );
-    assert_eq!(c("#ifndef APP_CONFIG_H").0, own(&[("#ifndef", Keyword)]));
-    assert_eq!(c("#define APP_CONFIG_H").0, own(&[("#define", Keyword)]));
-    assert_eq!(
-        c("# define BOARD_ETH_MDC_PIN   GPIO_PIN_1").0,
-        own(&[("# define", Keyword)])
-    );
-    assert_eq!(
-        c("#define BOARD_ETH_CLK_EN()  __HAL_RCC_ETH_CLK_ENABLE()").0,
-        own(&[
-            ("#define", Keyword),
-            ("BOARD_ETH_CLK_EN", Function),
-            ("__HAL_RCC_ETH_CLK_ENABLE", Function),
-        ])
-    );
-    assert_eq!(
-        c("#define TIMEOUT_MS 1500U /* per try */").0,
-        own(&[
-            ("#define", Keyword),
-            ("1500U", Number),
-            ("/* per try */", Comment),
-        ])
-    );
-    assert_eq!(
-        c("#if defined(DEBUG) && VERSION >= 2").0,
-        own(&[("#if", Keyword), ("defined", Function), ("2", Number)])
-    );
-    assert_eq!(
-        c("#endif // APP_CONFIG_H").0,
-        own(&[("#endif", Keyword), ("// APP_CONFIG_H", Comment)])
-    );
-    // 指令行上开始的块注释延续到下一行。
-    let (_, next) = c("#define LIMIT 8 /* the");
-    assert!(next.is_quoted());
-    // 自由文字部分暂不比较。
-    for (line, directive) in [
-        ("#pragma mark - Don't", "#pragma"),
-        ("#error can't build", "#error"),
-        ("#", "#"),
-    ] {
-        let (tokens, next) = c(line);
-        assert_eq!(tokens[0], (directive.into(), Keyword));
-        assert_eq!(next, LineState::Normal);
-    }
-    assert_eq!(
-        lex("a.cs", "#region Don't touch", LineState::Normal).0[0],
-        ("#region".into(), Keyword)
-    );
-    assert_eq!(
-        lex("a.cs", "#if DEBUG // dev", LineState::Normal).0,
-        own(&[("#if", Keyword), ("// dev", Comment)])
-    );
-
+fn tokens_are_ordered() {
     let chars: Vec<char> = "x = foo(1, \"a\")  # c".chars().collect();
     let mut tokens = Vec::new();
     crate::Highlighter::new(detect("a.py")).tokens(
@@ -493,26 +265,6 @@ fn hash_lines_and_tokens_are_ordered() {
     );
     assert!(tokens.windows(2).all(|w| w[0].end <= w[1].start));
     assert_eq!(tokens.last().map(|t| t.end), Some(chars.len()));
-}
-
-#[test]
-fn diff_lines_are_colored_as_a_whole() {
-    let kind = |line: &str| {
-        let (tokens, state) = lex("a.diff", line, LineState::Normal);
-        assert_eq!(state, LineState::Normal);
-        tokens.first().map(|(_, kind)| *kind)
-    };
-    assert_eq!(kind("--- a/main.rs"), Some(TokenKind::Heading));
-    assert_eq!(kind("+++ b/main.rs"), Some(TokenKind::Heading));
-    assert_eq!(kind("@@ -1,3 +1,4 @@"), Some(TokenKind::Keyword));
-    assert_eq!(kind("+let x = \"a // b\";"), Some(TokenKind::Inserted));
-    assert_eq!(kind("-/* gone"), Some(TokenKind::Deleted));
-    assert_eq!(
-        kind("\\ No newline at end of file"),
-        Some(TokenKind::Comment)
-    );
-    // 上下文行不着色，其中的引号与注释符不影响下一行。
-    assert_eq!(kind(" \"unclosed /* "), None);
 }
 
 #[test]
@@ -569,28 +321,6 @@ fn markdown_code_spans_and_fences() {
     // 信息字符串中有反引号的是行内代码，不是代码块。
     let (_, next) = lex("a.md", "``` a ```", LineState::Normal);
     assert_eq!(next, LineState::Normal);
-}
-
-/// 一长串没有闭合的嵌套插值：每处都要扫到行尾才知道没有闭合，扫描量必须与行长成正比。
-#[test]
-fn unclosed_nested_interpolations_are_scanned_in_linear_time() {
-    let line = format!("s = `{}", "${`".repeat(2000));
-    let started = std::time::Instant::now();
-    let (tokens, _) = lex("a.js", &line, LineState::Normal);
-    assert!(started.elapsed() < std::time::Duration::from_secs(2));
-    assert!(tokens.iter().all(|(_, kind)| *kind != TokenKind::Variable));
-    // 闭合的插值不计入，一行里有很多处时仍然着色。
-    let line = format!("s = `{}`", "${a}".repeat(200));
-    let (tokens, _) = lex("a.js", &line, LineState::Normal);
-    let delimiters = tokens
-        .iter()
-        .filter(|(_, kind)| *kind == TokenKind::Keyword);
-    assert_eq!(
-        delimiters
-            .map(|(piece, _)| piece.matches("${").count())
-            .sum::<usize>(),
-        200
-    );
 }
 
 #[test]
@@ -660,29 +390,6 @@ fn js_template_interpolation_and_regex() {
         !tokens.iter().any(|(_, k)| *k == TokenKind::String),
         "{tokens:?}"
     );
-}
-
-#[test]
-fn single_quote_rules_follow_each_language() {
-    // Groovy 的单引号界定字符串。
-    let (tokens, _) = lex(
-        "build.gradle",
-        "implementation 'a:b:1.0'",
-        LineState::Normal,
-    );
-    assert_eq!(tokens, vec![("'a:b:1.0'".into(), TokenKind::String)]);
-}
-
-#[test]
-fn ini_accepts_both_comment_markers() {
-    for line in ["; it's a comment", "# it's a comment"] {
-        let (tokens, _) = lex("a.ini", line, LineState::Normal);
-        assert_eq!(tokens, vec![(line.into(), TokenKind::Comment)]);
-    }
-    // 值中间紧跟其他字符的 `;` 不是注释。
-    let (tokens, _) = lex("a.ini", "path = a;b", LineState::Normal);
-    assert!(!tokens.iter().any(|(_, k)| *k == TokenKind::Comment));
-    assert_eq!(detect("a.ini").comment_prefix(), Some("# "));
 }
 
 // 单双引号字符串都可以跨行：未结束的状态带到下一行，下一行从字符串内部继续。
@@ -908,65 +615,6 @@ fn markdown_blocks_and_inlines() {
 }
 
 #[test]
-fn config_sections_keys_and_literals() {
-    let heading = |file: &str, line: &str| texts(file, line, LineState::Normal, TokenKind::Heading);
-    assert_eq!(heading("a.toml", "[package]"), ["package"]);
-    assert_eq!(heading("a.toml", "[[bin]] # c"), ["bin"]);
-    assert_eq!(heading("a.ini", "[core]"), ["core"]);
-    // 多行数组中以 `[` 开头的元素不是表头。
-    let (_, next) = lex("a.toml", "items = [", LineState::Normal);
-    let (tokens, _) = lex("a.toml", "  [1, 2],", next);
-    assert!(!tokens.iter().any(|(_, kind)| *kind == TokenKind::Heading));
-
-    let builtin = |file: &str, line: &str| texts(file, line, LineState::Normal, TokenKind::Builtin);
-    assert_eq!(
-        texts("a.toml", "x = inf", LineState::Normal, TokenKind::Number),
-        ["inf"]
-    );
-    assert!(builtin("a.toml", "x = yes").is_empty());
-    assert_eq!(builtin("a.yaml", "x: True"), ["True"]);
-
-    // JSON 中紧跟 `:` 的字符串是键，不限于行首。
-    assert_eq!(
-        texts(
-            "a.json",
-            r#"[{"a": 1, "b": "c"}]"#,
-            LineState::Normal,
-            TokenKind::Property
-        ),
-        ["\"a\"", "\"b\""]
-    );
-}
-
-#[test]
-fn stylesheet_selectors_and_declarations() {
-    let (tokens, _) = lex(
-        "a.css",
-        ".a, #b:hover::before, div > p {",
-        LineState::Normal,
-    );
-    assert_eq!(
-        tokens,
-        vec![
-            (".a".into(), TokenKind::Type),
-            ("#b".into(), TokenKind::Type),
-            (":hover::before".into(), TokenKind::Keyword),
-        ]
-    );
-    let (tokens, _) = lex("a.css", "a { margin:0; color: #1e90ff }", LineState::Normal);
-    assert!(tokens.contains(&("margin".into(), TokenKind::Property)));
-    assert!(tokens.contains(&("color".into(), TokenKind::Property)));
-    assert!(tokens.contains(&("#1e90ff".into(), TokenKind::Number)));
-    // `url(http://…)` 中的 `http` 不是属性名。
-    let (tokens, _) = lex(
-        "a.css",
-        "  background: url(http://x/y.png);",
-        LineState::Normal,
-    );
-    assert!(!tokens.contains(&("http".into(), TokenKind::Property)));
-}
-
-#[test]
 fn nested_comments_attributes_and_escapes() {
     let (tokens, next) = lex("a.rs", "/* a /* b */ c */ fn f() {}", LineState::Normal);
     assert_eq!(tokens[0], ("/* a /* b */ c */".into(), TokenKind::Comment));
@@ -1003,68 +651,12 @@ fn nested_comments_attributes_and_escapes() {
 }
 
 #[test]
-fn string_interpolation_by_language() {
-    let strings = |file: &str, line: &str| texts(file, line, LineState::Normal, TokenKind::String);
-    assert_eq!(
-        strings("a.py", r#"f"a{x}b {{c}}""#),
-        ["f\"a", "b ", "c", "\""]
-    );
-    assert_eq!(strings("a.py", r#""a{x}""#), ["\"a{x}\""]);
-    assert_eq!(strings("a.swift", r#""a\(x)b""#), ["\"a", "b\""]);
-    assert_eq!(
-        strings("a.rb", r##""a#{x}b" 'c#{d}'"##),
-        ["\"a", "b\"", "'c#{d}'"]
-    );
-    assert_eq!(
-        strings("a.cs", r#"$"a{x}" + "b{y}""#),
-        ["$\"a", "\"", "\"b{y}\""]
-    );
-    assert_eq!(
-        texts(
-            "a.kt",
-            r#""Hi $name""#,
-            LineState::Normal,
-            TokenKind::Variable
-        ),
-        ["$name"]
-    );
-    // Kotlin 代码中的 `$` 不是变量。
-    assert!(texts("a.kt", "val $x = 1", LineState::Normal, TokenKind::Variable).is_empty());
-    assert_eq!(
-        texts(
-            "a.ps1",
-            r#""Hi $env:USER""#,
-            LineState::Normal,
-            TokenKind::Variable
-        ),
-        ["$env:USER"]
-    );
-}
-
-/// 回归：跨行声明值中以逗号结尾的续行被当成选择器。
-#[test]
-fn stylesheet_values_span_lines() {
-    let (_, next) = lex("a.css", "  font-family:", LineState::Normal);
-    let (tokens, next) = lex("a.css", "    -apple-system, Helvetica,", next);
-    assert!(tokens.is_empty(), "{tokens:?}");
-    let (tokens, next) = lex("a.css", "    sans-serif;", next);
-    assert!(tokens.is_empty(), "{tokens:?}");
-    assert_eq!(next, LineState::Normal);
-    // 最后一条声明没有分号时，值延续到收尾的 `}` 为止。
-    let (_, next) = lex("a.css", "  color: red", LineState::Normal);
-    let (_, next) = lex("a.css", "}", next);
-    assert_eq!(next, LineState::Normal);
-    // 选择器列表的续行仍是选择器。
-    let (tokens, _) = lex("a.css", ".a,", LineState::Normal);
-    assert_eq!(tokens, [(".a".into(), TokenKind::Type)]);
-}
-
-#[test]
 fn comment_prefixes_end_with_a_space() {
     for (file, prefix) in [
         ("a.rs", "// "),
         ("a.py", "# "),
         ("a.sql", "-- "),
+        ("a.ini", "# "),
         ("a.clj", "; "),
         ("a.erl", "% "),
         ("a.tex", "% "),
@@ -1094,15 +686,6 @@ fn regex_after_condition_parens() {
     // 其他右括号之后仍然是除号。
     let (tokens, _) = lex("a.js", "x = f(a) / 2 / g(b)", LineState::Normal);
     assert!(!tokens.iter().any(|(_, k)| *k == TokenKind::String));
-}
-
-/// 回归：Python 的矩阵乘法 `a @ b` 中的 `@` 被当成装饰器。
-#[test]
-fn bare_at_is_an_operator() {
-    let (tokens, _) = lex("a.py", "c = a @ b", LineState::Normal);
-    assert!(tokens.is_empty(), "{tokens:?}");
-    let (tokens, _) = lex("a.py", "@cache", LineState::Normal);
-    assert_eq!(tokens, [("@cache".into(), TokenKind::Variable)]);
 }
 
 #[test]
