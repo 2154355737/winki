@@ -1453,6 +1453,7 @@ impl ApplicationHandler<Envelope> for Winc {
         // 各窗口退出时提交的现场先写完：进程结束前文件里是全的，下面的写入也排在它们之后。
         winc_config::state_writer::flush();
         self.remember_windows();
+        winc_backend::remote::stop_port_forwards();
     }
 }
 

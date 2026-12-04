@@ -310,7 +310,11 @@ impl App {
         };
         match link.target {
             Target::Url(url) => {
-                if let Err(e) = system::open_url(&url) {
+                // 远端终端里指向回环地址的网址：先把端口转发到本机，转发完再打开。
+                let remote = self.terminal_remote_target(link.tab);
+                if !remote.is_some_and(|target| self.open_remote_url(target, &url))
+                    && let Err(e) = system::open_url(&url)
+                {
                     self.notify(
                         NoticeKind::Error,
                         winc_i18n::t!("terminal-link-open-failed", error = e.to_string()),

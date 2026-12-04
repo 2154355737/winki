@@ -10,6 +10,7 @@
 pub(crate) mod mounts;
 pub(crate) mod passwords;
 pub(crate) mod picker;
+pub(crate) mod ports;
 mod programs;
 mod shell_setup;
 
