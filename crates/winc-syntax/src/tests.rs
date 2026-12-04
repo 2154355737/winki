@@ -4,6 +4,30 @@ use ropey::Rope;
 
 use super::*;
 
+mod snapshots;
+
+#[test]
+fn state_advances_within_budget_and_invalidates() {
+    let text = Rope::from_str("a = 1\n<!--doc\nstill doc\n-->\nb = 2\n");
+    let mut highlighter = Highlighter::new(detect("a.html"));
+
+    assert_eq!(highlighter.state_at(&text, 3, 1), None);
+    assert!(
+        highlighter
+            .state_at(&text, 3, 10)
+            .is_some_and(LineState::is_quoted)
+    );
+    assert_eq!(highlighter.state_at(&text, 4, 10), Some(LineState::Normal));
+
+    highlighter.invalidate_from(1);
+    assert!(highlighter.known_state(1).is_some());
+    assert_eq!(highlighter.known_state(2), None);
+    assert_eq!(
+        highlighter.state_at(&text, 99, 100),
+        Some(LineState::Normal)
+    );
+}
+
 #[test]
 fn capitalized_plain_identifiers_keep_their_type_color() {
     for (path, source, expected) in [
@@ -158,4 +182,84 @@ fn astro_frontmatter_states() {
         assert_eq!(language, Some("typescript"), "line {line}");
     }
     assert_eq!(highlighter.state_at(&text, 3, 10), Some(LineState::Normal));
+}
+
+#[test]
+fn state_near_uses_only_nearby_lines() {
+    let text = Rope::from_str("x = 1\n<!--doc\nstill doc\nmore\n-->\n");
+    let mut highlighter = Highlighter::new(detect("a.html"));
+
+    assert!(highlighter.state_near(&text, 3, 10).is_quoted());
+    assert_eq!(highlighter.known_state(0), Some(LineState::Normal));
+    assert_eq!(highlighter.known_state(1), Some(LineState::Normal));
+    // 已推算的一段继续使用：只多推算一行，结果与从更早处重新推算相同。
+    assert_eq!(highlighter.token_context(3).unwrap().from, 1);
+    assert!(highlighter.state_near(&text, 4, 1).is_quoted());
+    assert_eq!(highlighter.token_context(4).unwrap().from, 1);
+    assert_eq!(highlighter.known_state(5), None);
+    // 编辑后从修改所在行起失效，`near` 只保留到该行。
+    highlighter.invalidate_from(2);
+    assert!(highlighter.known_state(2).is_some());
+    assert_eq!(highlighter.known_state(3), None);
+
+    // 回看的行数不够，看不到文档字符串的开头，按普通内容处理。
+    let mut highlighter = Highlighter::new(detect("a.html"));
+    assert_eq!(highlighter.state_near(&text, 3, 1), LineState::Normal);
+}
+
+#[test]
+fn scan_sees_only_line_prefix() {
+    // 文档字符串开头恰好落在分析范围之内与之外。
+    let inside = format!("{}\"\"\"", "a".repeat(MAX_LINE_CHARS - 3));
+    let outside = format!("{}\"\"\"", "a".repeat(MAX_LINE_CHARS));
+    let cut = format!("\"\"\"{}\"\"\"", "a".repeat(MAX_LINE_CHARS));
+    for (line, quoted) in [(inside, true), (outside, false), (cut, false)] {
+        let text = Rope::from_str(&format!("{line}\nx\n"));
+        let mut highlighter = Highlighter::new(detect("a.py"));
+        assert!(highlighter.prepare(&text, 1, 10));
+        assert_eq!(highlighter.known_quoted(1), Some(quoted));
+    }
+}
+
+#[test]
+fn unterminated_structures_carry_to_the_next_line() {
+    let rust = crate::lang::by_id("rust").unwrap();
+    let text = ropey::Rope::from_str("let s = r##\"a\nb\"# still\"## + 1\nx");
+    let mut highlighter = crate::Highlighter::new(rust);
+    let mut tokens = Vec::new();
+    highlighter.tokens(&text, 1, usize::MAX, &mut tokens);
+    assert_eq!(highlighter.known_quoted(1), Some(true));
+    assert_eq!(tokens[0].end, 12, "{tokens:?}");
+    highlighter.tokens(&text, 2, usize::MAX, &mut tokens);
+    assert_eq!(highlighter.known_quoted(2), Some(false));
+}
+
+mod measure {
+    use ropey::Rope;
+
+    use super::*;
+
+    /// 测量依次读取 5 万行文件的高亮所需的时间。
+    ///
+    /// 运行方式为 `cargo test --release -p winc-syntax measure_cold_scan -- --ignored`。
+    #[test]
+    #[ignore]
+    fn measure_cold_scan() {
+        let text: String = (0..50_000)
+            .map(|i| format!("    let value_{i} = compute(value_{i}, \"text {i}\"); // note {i}\n"))
+            .collect();
+        let rope = Rope::from_str(&text);
+        let language = detect("a.rs");
+
+        for _ in 0..5 {
+            let mut highlighter = Highlighter::new(language);
+            let start = std::time::Instant::now();
+            let mut tokens = Vec::new();
+            for line in 0..50_000 {
+                highlighter.tokens(&rope, line, usize::MAX, &mut tokens);
+                std::hint::black_box(&tokens);
+            }
+            eprintln!("5 万行：{:?}", start.elapsed());
+        }
+    }
 }

@@ -18,5 +18,6 @@
     |  ^^^^^ tag
   7 |   button { color: red; }
     |            ^^^^^ property
+    |   ??????
   8 | </style>
     |   ^^^^^ tag

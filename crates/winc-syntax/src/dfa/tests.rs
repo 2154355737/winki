@@ -1,84 +1,8 @@
-//! 各语言的高亮快照：`languages/tests/<id>/` 中的每个输入文件对应一个 `.tokens` 快照。
-//!
-//! 设置环境变量 `WINC_SYNTAX_BLESS=1`（或运行 `cargo xtask syntax --bless`）重写快照。
-
-use std::fmt::Write;
-use std::path::Path;
+//! 内置词法表的加载测试。
 
 use super::index;
-use crate::{highlight_block, lang, lexer::highlight_line};
-
-/// 生成快照：每行原文之下，用 `^` 标出各 token 的范围与类别。
-fn snapshot(language: &'static crate::Language, text: &str) -> String {
-    let mut out = String::new();
-    for (n, (line, tokens)) in text
-        .lines()
-        .zip(highlight_block(language, text))
-        .enumerate()
-    {
-        let _ = writeln!(out, "{:>3} | {line}", n + 1);
-        for t in &tokens {
-            let kind = format!("{:?}", t.kind).to_lowercase();
-            let _ = writeln!(
-                out,
-                "    | {}{} {kind}",
-                " ".repeat(t.start),
-                "^".repeat(t.end - t.start)
-            );
-        }
-    }
-    out
-}
-
-#[test]
-fn languages_match_their_snapshots() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("languages/tests");
-    let bless = std::env::var_os("WINC_SYNTAX_BLESS").is_some();
-    let mut dirs: Vec<_> = std::fs::read_dir(&root)
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    dirs.sort();
-    let mut checked = 0;
-    for dir in dirs {
-        let id = dir.file_name().unwrap().to_string_lossy().into_owned();
-        let language = lang::by_id(&id).unwrap_or_else(|| panic!("no language `{id}`"));
-        assert!(
-            language.compiled.is_some() || language.limn.is_some(),
-            "`{id}` has no rules"
-        );
-        let mut files: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        files.sort();
-        for file in files
-            .iter()
-            .filter(|f| f.extension().is_none_or(|e| e != "tokens"))
-        {
-            let text = std::fs::read_to_string(file).unwrap();
-            let actual = snapshot(language, &text);
-            let expected_path = file.with_file_name(format!(
-                "{}.tokens",
-                file.file_name().unwrap().to_string_lossy()
-            ));
-            if bless {
-                std::fs::write(&expected_path, &actual).unwrap();
-            } else {
-                let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
-                assert!(
-                    expected == actual,
-                    "{} differs from its snapshot; run `cargo xtask syntax --bless`",
-                    file.display()
-                );
-            }
-            checked += 1;
-        }
-    }
-    assert!(checked > 0);
-}
+use crate::{Highlighter, LineState, TokenKind, lang};
+use ropey::Rope;
 
 #[test]
 fn every_compiled_language_loads() {
@@ -92,24 +16,26 @@ fn every_compiled_language_loads() {
 
 #[test]
 fn latex_cjk_punctuation_before_math() {
+    let line = r"可充电 $\mathrm{Ni\text{-}Fe}$、$\mathrm{Ni\text{-}Zn}$、仿生";
+    let text = Rope::from_str(&format!("{line}\n"));
     let latex = lang::by_id("latex").unwrap();
-    let collect_strings = |line: &str| -> (crate::LineState, Vec<String>) {
-        let chars: Vec<char> = line.chars().collect();
-        let mut tokens = Vec::new();
-        let state = highlight_line(latex, &chars, latex.start_state(), &mut tokens);
-        let strs = tokens
-            .into_iter()
-            .filter(|t| t.kind == crate::TokenKind::String)
-            .map(|t| chars[t.start..t.end].iter().collect::<String>())
-            .collect();
-        (state, strs)
-    };
-
-    let (st1, m1) =
-        collect_strings(r"可充电 $\mathrm{Ni\text{-}Fe}$、$\mathrm{Ni\text{-}Zn}$、仿生");
-    assert_eq!(st1, crate::LineState::Normal);
+    let mut highlighter = Highlighter::new(latex);
+    assert!(highlighter.prepare(&text, 1, usize::MAX));
+    let mut tokens = Vec::new();
+    highlighter.tokens(&text, 0, usize::MAX, &mut tokens);
+    let strings: Vec<String> = tokens
+        .into_iter()
+        .filter(|token| token.kind == TokenKind::String)
+        .map(|token| {
+            line.chars()
+                .skip(token.start)
+                .take(token.end - token.start)
+                .collect()
+        })
+        .collect();
+    assert_eq!(highlighter.known_state(1), Some(LineState::Normal));
     assert_eq!(
-        m1,
-        vec![r"$\mathrm{Ni\text{-}Fe}$", r"$\mathrm{Ni\text{-}Zn}$"]
+        strings,
+        [r"$\mathrm{Ni\text{-}Fe}$", r"$\mathrm{Ni\text{-}Zn}$"]
     );
 }

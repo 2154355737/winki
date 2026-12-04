@@ -1,0 +1,54 @@
+  1 | { pkgs ? import <nixpkgs> {} }:
+    |          ^^^^^^ keyword
+    |                 ^^^^^^^^^ string
+  2 | # comment
+    | ^^^^^^^^^ comment
+  3 | let
+    | ^^^ keyword
+  4 |   name = "world ${pkgs.lib.version}";
+    |          ^^^^^^^ string
+    |                 ^^ keyword
+    |                                   ^ keyword
+    |                                    ^ string
+    |   ????
+  5 |   esc = "\x41 \${name}";
+    |         ^ string
+    |          ^^ escape
+    |              ^ string
+    |               ^^ escape
+    |                 ^^^^^^^ string
+    |   ???
+    |            ??
+  6 |   num = 1.5e-3 + .5 + 42;
+    |         ^^^^^^ number
+    |                  ^^ number
+    |                       ^^ number
+    |   ???
+  7 |   foo-in = my-import or-else;
+    |   ??????
+  8 |   merged = pkgs/* c */ // import ./in/x;
+    |                ^^^^^^^ comment
+    |                           ^^^^^^ keyword
+    |                                  ^^^^^^ string
+    |   ??????
+  9 |   script = ''
+    |            ^^ string
+    |   ??????
+ 10 |     echo ''${var} ${name}
+    | ^^^^^^^^^ string
+    |          ^^^ escape
+    |             ^^^^^^ string
+    |                   ^^ keyword
+    |                         ^ keyword
+ 11 |   '';
+    | ^^^^ string
+ 12 |   services.nginx."a b".enable = name == "x";
+    |                  ^^^^^ string
+    |                                         ^^^ string
+    |   ????????
+    |            ?????
+    |                        ??????
+ 13 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
+    | ^^ keyword
+    |                                   ^^^^^^^^^ string
+    |                   ???????????

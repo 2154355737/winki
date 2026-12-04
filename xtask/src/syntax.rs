@@ -344,7 +344,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     );
     if bless {
         let status = Command::new(env!("CARGO"))
-            .args(["test", "-p", "winc-syntax", "--lib", "dfa::tests"])
+            .args([
+                "test",
+                "-p",
+                "winc-syntax",
+                "--lib",
+                "languages_match_their_snapshots",
+            ])
             .env("WINC_SYNTAX_BLESS", "1")
             .status()
             .map_err(|e| e.to_string())?;

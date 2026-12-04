@@ -1,0 +1,18 @@
+  1 | module Main where
+    | ^^^^^^ keyword
+    |        ^^^^ type
+    |             ^^^^^ keyword
+  2 | {- block {- nested -} comment -}
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment
+  3 | -- line comment
+    | ^^^^^^^^^^^^^^^ comment
+  4 | main :: IO ()
+    |         ^^ type
+  5 | main = putStrLn ("x" ++ show (foldl' (+) 0 [1, 2]))
+    |        ^^^^^^^^ function
+    |                  ^^^ string
+    |                         ^^^^ function
+    |                               ^^^^^^ function
+    |                                          ^ number
+    |                                             ^ number
+    |                                                ^ number

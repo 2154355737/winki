@@ -1,0 +1,28 @@
+  1 | #include "local.h"
+    | ^^^^^^^^ keyword
+    |          ^^^^^^^^^ string
+  2 | template <typename T> class Box { public: T value; };
+    | ^^^^^^^^ keyword
+    |           ^^^^^^^^ keyword
+    |                    ^ type
+    |                       ^^^^^ keyword
+    |                             ^^^ type
+    |                                   ^^^^^^ keyword
+  3 | auto s = R"delim(raw "string")delim" + u8R"(x)";
+    | ^^^^ keyword
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ string
+    |                                        ^^^^^^^^ string
+  4 | const char* m = R"(first
+    | ^^^^^ keyword
+    |       ^^^^ type
+    |                 ^^^^^^^^ string
+  5 | second)";
+    | ^^^^^^^^ string
+  6 | int f() { return std::max(1, 2); }
+    | ^^^ type
+    |     ^ function
+    |           ^^^^^^ keyword
+    |                  ^^^ type
+    |                       ^^^ function
+    |                           ^ number
+    |                              ^ number

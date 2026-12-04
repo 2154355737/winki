@@ -1,0 +1,10 @@
+  1 | @c: #fff;
+    | ^^ keyword
+    |     ^^^^ number
+  2 | .a { color: @c; .mixin(); }
+    | ^^ type
+    |      ^^^^^ property
+    |             ^^ keyword
+    |                 ^^^^^^ type
+  3 | // x
+    | ^^^^ comment

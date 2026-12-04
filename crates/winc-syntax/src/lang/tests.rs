@@ -5,10 +5,21 @@
 
 use super::*;
 
-/// 单独分析 `word` 时它的类别；不是一个完整的 token 时为 `None`。
+fn line_tokens(file: &str, source: &str) -> Vec<crate::Token> {
+    let mut tokens = Vec::new();
+    crate::Highlighter::new(detect(file)).tokens(
+        &ropey::Rope::from_str(source),
+        0,
+        usize::MAX,
+        &mut tokens,
+    );
+    tokens
+}
+
+/// 单独分析 `word` 时它的类别。范围未覆盖整个词时返回 `None`。
 fn kind(file: &str, word: &str) -> Option<crate::TokenKind> {
-    let rows = crate::highlight_block(detect(file), word);
-    match rows[0].as_slice() {
+    let tokens = line_tokens(file, word);
+    match tokens.as_slice() {
         [t] if t.start == 0 && t.end == word.chars().count() => Some(t.kind),
         _ => None,
     }
@@ -72,13 +83,31 @@ fn extension_languages_cover_only_unrecognized_extensions() {
 
 #[test]
 fn dockerfile_directives_are_keywords_only_for_dockerfile() {
-    assert!(has("Dockerfile", "FROM") && has("Dockerfile", "then"));
-    // Dockerfile 指令不属于 Shell 和 Makefile。
+    use crate::{Token, TokenKind};
+
+    assert!(has("Dockerfile", "FROM") && has("Dockerfile", "RUN"));
+    assert_eq!(
+        line_tokens("Dockerfile", "RUN then"),
+        [
+            Token {
+                start: 0,
+                end: 3,
+                kind: TokenKind::Keyword
+            },
+            Token {
+                start: 4,
+                end: 8,
+                kind: TokenKind::Keyword
+            },
+        ],
+    );
     for file in ["build.sh", "Makefile"] {
         assert!(!has(file, "FROM") && !has(file, "RUN"), "{file}");
     }
     assert!(has("build.sh", "then"));
+    assert!(line_tokens("Dockerfile", "then").is_empty());
     assert!(!has("Makefile", "then"));
+    assert!(line_tokens("Makefile", "\tthen").is_empty());
 }
 
 #[test]
@@ -107,14 +136,38 @@ fn saved_ids_including_plain_text_are_found_exactly() {
 
 #[test]
 fn related_languages_keep_separate_keywords() {
+    // C 中 `new`、`class`、`this` 是合法的标识符；Objective-C 沿用 C。
     for word in ["new", "class", "this", "template", "namespace"] {
+        assert!(!has("a.c", word), "C: {word}");
         assert!(!has("a.m", word), "Objective-C: {word}");
-        assert!(has("a.mm", word), "Objective-C++: {word}");
+        assert!(has("a.cpp", word), "C++: {word}");
     }
+    assert!(has("a.c", "restrict") && !has("a.cpp", "restrict"));
+    assert!(has("a.cpp", "static_cast") && has("a.cpp", "decltype"));
 
+    // Java 中 `object`、`val`、`is` 是合法的标识符。
+    for word in ["fun", "val", "when", "is", "object"] {
+        assert_eq!(has("A.java", word), word == "when", "Java: {word}");
+        assert!(has("a.kt", word), "Kotlin: {word}");
+    }
+    for word in ["instanceof", "synchronized", "assert", "record"] {
+        assert!(has("A.java", word), "Java: {word}");
+    }
+    for word in ["implements", "throws", "static", "void"] {
+        assert!(!has("a.kt", word), "Kotlin: {word}");
+    }
+    for word in ["def", "trait", "match", "given"] {
+        assert!(has("a.scala", word), "Scala: {word}");
+    }
+    for word in ["def", "in", "as", "trait"] {
+        assert!(has("build.gradle", word), "Groovy: {word}");
+    }
     // ArkTS 在 TypeScript 之上补充 `struct` 和 `constructor`，不影响 TypeScript 的词表。
     for word in ["struct", "constructor"] {
-        assert!(has("Index.ets", word), "ArkTS: {word}");
+        assert!(
+            has("Index.ets", word) && !has("a.ts", word),
+            "ArkTS: {word}"
+        );
     }
 }
 

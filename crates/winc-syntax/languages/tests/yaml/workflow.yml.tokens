@@ -1,0 +1,29 @@
+  1 | # comment
+    | ^^^^^^^^^ comment
+  2 | name: CI
+    | ^^^^ property
+    |       ^^ string
+  3 | on: [push]
+    | ^^ property
+    |      ^^^^ string
+  4 | jobs:
+    | ^^^^ property
+  5 |   build:
+    |   ^^^^^ property
+  6 |     steps:
+    |     ^^^^^ property
+  7 |       - run: |
+    |         ^^^ property
+  8 |           cargo build
+    |           ^^^^^^^^^^^ string
+  9 |           cargo test
+    | ^^^^^^^^^^^^^^^^^^^^ string
+ 10 |       - name: 'it''s quoted'
+    |         ^^^^ property
+    |               ^^^ string
+    |                  ^^ escape
+    |                    ^^^^^^^^^ string
+ 11 |         with: { key: value }
+    |         ^^^^ property
+    |                 ^^^ property
+    |                      ^^^^^ string

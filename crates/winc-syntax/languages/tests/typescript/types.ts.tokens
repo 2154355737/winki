@@ -1,0 +1,32 @@
+  1 | interface Point { x: number; y: number }
+    | ^^^^^^^^^ keyword
+    |           ^^^^^ type
+    |                      ^^^^^^ type
+    |                                 ^^^^^^ type
+  2 | type Maybe<T> = T | undefined;
+    | ^^^^ keyword
+    |      ^^^^^ type
+    |                     ^^^^^^^^^ builtin
+  3 | export abstract class Shape implements Drawable {
+    | ^^^^^^ keyword
+    |        ^^^^^^^^ keyword
+    |                 ^^^^^ keyword
+    |                       ^^^^^ type
+    |                             ^^^^^^^^^^ keyword
+    |                                        ^^^^^^^^ type
+  4 |   private readonly id: string = `shape-${counter++}`;
+    |   ^^^^^^^ keyword
+    |           ^^^^^^^^ keyword
+    |                        ^^^^^^ type
+    |                                 ^^^^^^^ string
+    |                                        ^^ keyword
+    |                                                   ^ keyword
+    |                                                    ^ string
+  5 |   area(): number { return 0 satisfies number; }
+    |   ^^^^ function
+    |           ^^^^^^ type
+    |                    ^^^^^^ keyword
+    |                           ^ number
+    |                             ^^^^^^^^^ keyword
+    |                                       ^^^^^^ type
+  6 | }

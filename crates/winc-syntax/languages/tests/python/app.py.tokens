@@ -1,0 +1,28 @@
+  1 | #!/usr/bin/env python3
+    | ^^^^^^^^^^^^^^^^^^^^^^ comment
+  2 | """Module docstring."""
+    | ^^^^^^^^^^^^^^^^^^^^^^^ string
+  3 | import os
+    | ^^^^^^ keyword
+  4 | 
+  5 | @dataclass
+    | ^^^^^^^^^^ variable
+  6 | class Point:
+    | ^^^^^ keyword
+    |       ^^^^^ type
+  7 |     x: float = 1.5e3
+    |        ^^^^^ type
+    |                ^^^^^ number
+  8 |     def show(self, name):
+    |     ^^^ keyword
+    |         ^^^^ function
+    |              ????
+  9 |         raw = r"C:\dir\" + rf"{name}\d" + f"{self.x:.2f} {{literal}}"
+    |               ???????????????????????????????????????????????????????
+ 10 |         return b'bytes\n' + 'single'  # comment
+    |         ^^^^^^ keyword
+    |                ^^^^^^^ string
+    |                       ^^ escape
+    |                         ^ string
+    |                             ^^^^^^^^ string
+    |                                       ^^^^^^^^^ comment

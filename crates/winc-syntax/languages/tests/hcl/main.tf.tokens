@@ -1,0 +1,22 @@
+  1 | resource "aws_instance" "web" {
+    | ^^^^^^^^ keyword
+    |          ^^^^^^^^^^^^^^ string
+    |                         ^^^^^ string
+  2 |   ami   = "ami-${var.region}"
+    |           ^^^^^ string
+    |                ^^ keyword
+    |                            ^ keyword
+    |                             ^ string
+    |   ???
+  3 |   count = 2
+    |           ^ number
+    |   ?????
+  4 |   # comment
+    |   ^^^^^^^^^ comment
+  5 |   tags = {
+    |   ????
+  6 |     Name = "web"
+    |            ^^^^^ string
+    |     ????
+  7 |   }
+  8 | }
