@@ -62,29 +62,41 @@ pub fn login_path(dir: &Path) -> Option<String> {
     path
 }
 
-/// 在 `dir` 所在的远端主机上按登录 shell 的 `PATH` 查找程序 `name`，返回它在那台主机上的
-/// 路径；找不到时返回 `None`。每次调用等一次远端应答，在后台线程上调用。
-pub fn find_program(dir: &Path, name: &str) -> Option<PathBuf> {
-    let at = winc_backend::locate(dir)?;
-    let root = winc_backend::virtual_path(&at.target, b"/");
-    // Windows 主机上没有 `sh`：由服务进程按 `PATH` 和 `PATHEXT` 查找。
-    if on_windows(&at.target) {
-        let found = ask(&root, &Exec::this_server().arg("which").arg(name))?;
-        let wire = found.lines().next()?.trim();
-        return winc_backend::host_path::windows_text(wire.as_bytes()).map(PathBuf::from);
+/// 在远端主机的 `PATH` 中查找程序，返回它在那台主机上的路径。
+///
+/// 外层 `None` 表示无法查询，内层 `None` 表示找不到程序。每次调用等一次远端应答，在后台线程上
+/// 调用。
+pub fn find_program(target: &Target, name: &str) -> Option<Option<PathBuf>> {
+    let root = winc_backend::virtual_path(target, b"/");
+    let windows = remote::host(target)?.is_windows();
+    let exec = if windows {
+        Exec::this_server().arg("which").arg(name)
+    } else {
+        let mut exec = Exec::new("sh")
+            .arg("-c")
+            .arg(r#"command -v -- "$1" || exit 3"#)
+            .arg("sh")
+            .arg(name);
+        if let Some(path) = login_path(&root) {
+            exec = exec.env("PATH", path);
+        }
+        exec
+    };
+    let deadline = Instant::now() + TIMEOUT;
+    let output = remote::exec(&root, &exec, &|| Instant::now() >= deadline).ok()?;
+    match output.code {
+        Some(1) if windows => return Some(None),
+        Some(3) if !windows => return Some(None),
+        Some(0) => {}
+        _ => return None,
     }
-    let mut exec = Exec::new("sh")
-        .arg("-c")
-        .arg(r#"command -v -- "$1""#)
-        .arg("sh")
-        .arg(name);
-    if let Some(path) = login_path(dir) {
-        exec = exec.env("PATH", path);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let path = stdout.lines().next()?.trim();
+    if windows {
+        return winc_backend::host_path::windows_text(path.as_bytes()).map(|p| Some(p.into()));
     }
-    let found = ask(&root, &exec)?;
     // 别名、函数和内建命令输出的不是路径。
-    let path = found.lines().next()?.trim();
-    path.starts_with('/').then(|| PathBuf::from(path))
+    Some(path.starts_with('/').then(|| PathBuf::from(path)))
 }
 
 /// 是否 `target` 是 Windows 主机。

@@ -79,7 +79,7 @@ pub struct SettingsState {
     pub tool_rows: Vec<(Setting, FormatRow)>,
     /// 格式化页各行所用的工具选择，在后台计算。
     pub tool_plans: formatters::ToolPlans,
-    /// 正在后台查询 WSL 发行版中装了哪些工具，查完后重新计算各行。
+    /// 正在后台查询工具所在的系统中装了哪些工具，查完后重新计算各行。
     pub probing: bool,
     /// 分类栏顶部的搜索框：按设置项的名称和说明搜索，不为空白时正文换成搜索结果。
     pub search: TextField,
@@ -239,8 +239,8 @@ impl App {
         self.settings.hover = None;
         self.settings.listed = Listed::default();
         self.refresh_vim_key_rows();
-        // 每次打开设置重新检查项目中的文件和发行版中的工具，其间新增的配置、新安装的工具随之列出。
-        self.format.formatter.forget_wsl();
+        // 每次打开设置重新检查项目中的文件及工具的安装情况。
+        self.format.formatter.forget_tools();
         self.settings.tool_plans.restart(self.format_dir());
         self.refresh_format_rows(true);
         self.reset_lsp_settings();

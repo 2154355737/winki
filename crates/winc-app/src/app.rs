@@ -244,6 +244,8 @@ pub enum UserEvent {
     GitTrust(PathBuf, u64, bool),
     /// 已取得用户 shell 的环境，格式化工具在其 `PATH` 中查找。
     FormatterReady,
+    /// 后台已查完一批 WSL 或远端格式化工具。
+    ToolsProbed,
     /// 后台查找定义有新进展。
     Definitions,
     /// 已打开目录中有文件被外部修改。

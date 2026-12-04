@@ -793,6 +793,6 @@ fn tools_found_in_a_wsl_distro_are_remembered_until_forgotten() {
     );
     assert!(formatter.wsl_asked("Ubuntu", "black").unwrap().is_some());
     // 重新打开设置时丢弃，新安装的工具得以发现。
-    formatter.forget_wsl();
+    formatter.forget_tools();
     assert_eq!(formatter.wsl_asked("Ubuntu", "ruff"), None);
 }

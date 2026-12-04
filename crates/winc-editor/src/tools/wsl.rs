@@ -338,18 +338,22 @@ pub fn from_distro(distro: &str, path: PathBuf) -> PathBuf {
     }
 }
 
-/// 在发行版 `distro` 中查找程序 `name` 的绝对路径；未找到或查询失败时返回 `None`。
-pub(crate) fn find_program(distro: &str, path: Option<&str>, name: &str) -> Option<PathBuf> {
+/// 在发行版的 `PATH` 中查找程序，无法查询时返回 `None`。
+pub(crate) fn find_program(
+    distro: &str,
+    path: Option<&str>,
+    name: &str,
+) -> Option<Option<PathBuf>> {
     let mut command = Command::new("wsl.exe");
     enter(&mut command, distro);
     enter_shell(&mut command, path);
-    command.args([r#"command -v "$0""#, name]);
+    command.args([r#"command -v -- "$0" || exit 3"#, name]);
     let output = process::run(&mut command, Vec::new(), QUERY_TIMEOUT, &Cancel::default()).ok()?;
-    output
-        .status
-        .success()
-        .then(|| linux_program(&output.stdout))
-        .flatten()
+    match output.status.code() {
+        Some(0) => Some(linux_program(&output.stdout)),
+        Some(3) => Some(None),
+        _ => None,
+    }
 }
 
 /// 返回发行版内的监视程序 `winc-watch` 的路径（在主程序旁边）；不存在时返回 `None`。
