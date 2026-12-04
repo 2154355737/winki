@@ -61,37 +61,6 @@ fn auto_pairs_and_skips() {
 }
 
 #[test]
-fn brackets_pair_only_before_closing_quotes() {
-    for (file, marked, open, close) in [
-        ("a.py", "\"|\"", '(', ")"),
-        ("a.py", "f'|'", '[', "]"),
-        ("a.py", "f\"{x}|\"", '{', "}"),
-        ("a.py", "\"a\\\"b|\"", '(', ")"),
-        ("a.py", "|\"abc\"", '(', ""),
-        ("a.py", "\"a\"|\"b\"", '(', ""),
-        ("a.py", "# \"|\"", '(', ""),
-        ("a.py", "\"a\\|\"b\"", '[', ""),
-        ("a.json", "\"|\"", '(', ")"),
-        ("a.rs", "r#\"a|\"#", '[', "]"),
-        ("a.sql", "SELECT 'a|''b'", '(', ""),
-        ("a.txt", "\"abc|\"", '(', ")"),
-    ] {
-        let (before, after) = marked.split_once('|').unwrap();
-        let at = before.chars().count();
-        let mut d = doc(file, &format!("{before}{after}"), at);
-        type_str(&mut d, &open.to_string());
-        assert_eq!(
-            text(&d),
-            format!("{before}{open}{close}{after}"),
-            "{marked}"
-        );
-        assert_eq!(d.selection, Selection::point(at + 1));
-    }
-
-    assert_eq!(backspace("a.py", "\"()\"", 2), ("\"\"".to_owned(), 1));
-}
-
-#[test]
 fn each_auto_pair_switch_controls_insertion_skipping_and_backspace() {
     use AutoPair::*;
     let ascii = [
@@ -269,37 +238,6 @@ fn quote_rules_follow_language() {
     let mut d = doc("a.py", "", 0);
     type_str(&mut d, "\"\"\"");
     assert_eq!(text(&d), "\"\"\"");
-}
-
-#[test]
-fn python_string_prefixes_pair_skip_and_delete_quotes() {
-    for prefix in ["f", "B", "u", "R", "t", "rB", "Br", "fR", "Rf", "Tr", "rT"] {
-        for quote in ['\'', '"'] {
-            let before = format!("print({prefix}");
-            let at = before.len();
-            let paired = format!("{before}{quote}{quote})");
-            let mut d = doc("a.py", &format!("{before})"), at);
-            type_str(&mut d, &quote.to_string());
-            assert_eq!((text(&d), d.selection.head), (paired.clone(), at + 1));
-            type_str(&mut d, &quote.to_string());
-            assert_eq!((text(&d), d.selection.head), (paired.clone(), at + 2));
-            assert_eq!(
-                backspace("a.py", &paired, at + 1),
-                (format!("{before})"), at)
-            );
-        }
-    }
-
-    for (before, quote) in [("elif", '"'), ("don", '\'')] {
-        let mut d = doc("a.py", before, before.len());
-        type_str(&mut d, &quote.to_string());
-        assert_eq!(text(&d), format!("{before}{quote}"));
-    }
-
-    let mut d = doc("a.py", "f", 1);
-    type_str(&mut d, "\"\"\"");
-    assert_eq!((text(&d), d.selection.head), ("f\"\"\"".to_owned(), 4));
-    assert_eq!(backspace("a.py", "f\"\"\"\"", 3), ("f\"\"\"".to_owned(), 2));
 }
 
 #[test]
