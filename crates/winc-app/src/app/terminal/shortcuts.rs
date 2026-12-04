@@ -1,7 +1,7 @@
 //! 终端按键的归属：管理键留给 Winc，命令历史增强只在明确的 shell 提示符中启用。
 
 use super::*;
-use crate::keymap::{self, Action, KeyCode, Lookup, Mods, Stroke};
+use crate::keymap::{self, Action, Binding, KeyCode, Lookup, Mods, Stroke};
 
 impl App {
     /// 聚焦显示顺序中从 0 开始的终端；越界时保留当前标签和焦点。
@@ -73,6 +73,9 @@ impl App {
             self.key_context(),
             |binding| {
                 let action = binding.action;
+                if action == Action::MarkdownBold {
+                    return !self.bold_yields(binding);
+                }
                 if !terminal {
                     return true;
                 }
@@ -115,6 +118,15 @@ impl App {
                     && (binding.second.is_none() || prompt)
             },
         )
+    }
+
+    /// 加粗与侧栏开关同键时（VS Code 方案），没有选区就让给侧栏开关。
+    fn bold_yields(&self, bold: &Binding) -> bool {
+        self.editor.active().is_some_and(|d| d.selection.is_empty())
+            && keymap::current().iter().any(|b| {
+                b.action == Action::ToggleSidebar
+                    && (b.first, b.second) == (bold.first, bold.second)
+            })
     }
 
     /// 当前标签是否有选区。

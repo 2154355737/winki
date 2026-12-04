@@ -785,15 +785,14 @@ impl App {
         self.search_dialog_changed(true);
     }
 
-    /// 返回对话框的位置：拖动或改过大小后用记下的位置，否则在编辑区中居中；都限制在窗口内。
+    /// 返回对话框的位置：拖动或改过大小后用记下的位置，否则在窗口中居中；都限制在窗口内。
     pub(crate) fn search_dialog_rect(&self) -> Rect {
         let window = self.layout.window;
-        let editor = self.layout.editor;
         let rect = self.search_dialog.frame.unwrap_or_else(|| {
             let (w, h) = DEFAULT_SIZE;
             let (w, h) = (w.min(window.w - 48.0), h.min(window.h - 96.0));
-            let x = editor.x + (editor.w - w) / 2.0;
-            let y = (editor.y + 24.0).min(window.bottom() - h - 24.0);
+            let x = window.x + (window.w - w) / 2.0;
+            let y = (self.layout.editor.y + 24.0).min(window.bottom() - h - 24.0);
             Rect::new(x, y, w, h)
         });
         clamp_dialog(rect, window)

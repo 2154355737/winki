@@ -489,7 +489,9 @@ fn preview_modes_are_read_per_kind() {
     assert_eq!(
         modes(r#"{"previewMode": "split"}"#),
         [
+            pair("latex", "split"),
             pair("markdown", "split"),
+            pair("mermaid", "split"),
             pair("svg", "split"),
             pair("table", "split")
         ]

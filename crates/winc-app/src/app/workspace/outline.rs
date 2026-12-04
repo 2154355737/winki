@@ -329,12 +329,8 @@ impl App {
         for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
             rect.w = (rect.w - shrink).max(0.0);
         }
-        // 查找条贴着编辑区右边；⌘P 面板在编辑区里居中，放不下时变窄。
+        // 查找条贴着编辑区右边。
         l.search.x -= shrink;
-        if l.picker.w > 0.0 {
-            l.picker.w = l.picker.w.min(l.editor.w - 48.0).max(0.0);
-            l.picker.x = (l.editor.x + (l.editor.w - l.picker.w) / 2.0).round();
-        }
         let top = l.top_bar.y;
         l.outline = Rect::new(
             l.editor.right() + shrink - w,
