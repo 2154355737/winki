@@ -46,6 +46,8 @@ pub enum Action {
     RemoteConnect,
     RemoteDisconnect,
     OpenRecent,
+    /// 清空最近列表。
+    ClearRecent,
     /// 列出本窗口在当前目录中最近打开过的文件。
     OpenRecentFile,
     Save,
@@ -563,6 +565,7 @@ impl Action {
             RemoteConnect => t!("cmd-remote-connect"),
             RemoteDisconnect => t!("cmd-remote-disconnect"),
             OpenRecent => t!("cmd-open-recent"),
+            ClearRecent => t!("cmd-clear-recent"),
             OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
@@ -944,6 +947,7 @@ impl Action {
             | ReloadFromDisk
             | Restart
             | OpenRecent
+            | ClearRecent
             | OpenRecentFile
             | CopyReference
             | CopyAbsoluteReference => Group::File,

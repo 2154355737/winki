@@ -443,6 +443,13 @@ impl App {
         self.place_window_controls();
         self.place_panes();
         self.place_editor_parts();
+        // 快速打开以整个窗口为基准，侧栏和终端的宽度不影响其位置。
+        if self.overlays.picker.open && self.picker_in_text_mode() {
+            let window = self.layout.window;
+            let width = PICKER_WIDTH.min(window.w - 48.0).max(0.0);
+            self.layout.picker.w = width;
+            self.layout.picker.x = (window.x + (window.w - width) / 2.0).round();
+        }
         // 依附于触发位置的浮层在终端、窗格都排好以后再放。
         self.place_places();
         self.place_git_picker();

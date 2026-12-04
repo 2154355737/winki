@@ -111,6 +111,15 @@ impl App {
         self.probe_wsl_tools(&dir);
     }
 
+    /// 界面语言改变后重新生成各行。选不出工具的结果带有按旧语言写出的原因，丢弃后在后台重算；
+    /// 选出的工具不含界面文字，保留。
+    pub(super) fn relocalize_format_rows(&mut self) {
+        let plans = &mut self.settings.tool_plans;
+        plans.round += 1;
+        plans.plans.retain(|_, chosen| chosen.plan.is_ok());
+        self.refresh_format_rows(false);
+    }
+
     /// 在后台计算格式化页缺少的工具选择：每种语言的自动选择，以及已列出的语言设置中写的命令。
     ///
     /// 选择工具要逐级检查项目中的文件，耗时与目录的层数和文件系统的延迟成正比，不能在界面线程上

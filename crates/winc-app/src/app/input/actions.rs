@@ -139,6 +139,7 @@ impl App {
             RemoteConnect => self.open_remote_picker(),
             RemoteDisconnect => self.remote_disconnect(),
             OpenRecent => self.open_recent_folders(),
+            ClearRecent => self.ask_clear_recent(),
             OpenRecentFile => self.open_recent_files(),
             Save => self.save_active(),
             SaveAs => {

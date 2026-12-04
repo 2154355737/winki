@@ -110,6 +110,12 @@ pub enum MenuCommand {
     RemoveFolder,
     /// 给窗口中的这组目录起名。
     RenameGroup,
+    /// 为最近目录设置别名。
+    RenameRecent,
+    /// 打开右键点击的最近条目。
+    OpenRecentEntry(bool),
+    /// 移除右键点击的最近条目。
+    RemoveRecentEntry,
     /// 把窗口中的目录另存为项目文件。
     SaveProjectAs,
     /// 选择项目文件并打开。
@@ -228,6 +234,10 @@ pub enum MenuCommand {
     RunEdit,
     /// 项目名菜单：最近列表中的目录，参数为列表下标（从 0 起）。
     OpenRecent(usize),
+    /// 移除菜单弹出时该位置显示的目录。
+    RemoveRecentFolder(usize),
+    /// 询问是否清空最近列表。
+    ClearRecent,
     /// 项目名菜单（按住 `⌥`）：在新窗口中打开最近列表中的目录。
     OpenRecentInNewWindow(usize),
     /// 项目菜单：新建窗口。
@@ -689,6 +699,10 @@ impl MenuCommand {
             MenuCommand::AddFolder => t!("cmd-add-folder"),
             MenuCommand::RemoveFolder => t!("menu-remove-folder"),
             MenuCommand::RenameGroup => t!("menu-rename-group"),
+            MenuCommand::RenameRecent => t!("menu-recent-rename"),
+            MenuCommand::OpenRecentEntry(false) => t!("common-open"),
+            MenuCommand::OpenRecentEntry(true) => t!("menu-open-in-new-window"),
+            MenuCommand::RemoveRecentEntry => t!("menu-remove-from-recent"),
             MenuCommand::SaveProjectAs => t!("cmd-save-project-as"),
             MenuCommand::OpenProject => t!("cmd-open-project"),
             MenuCommand::SaveProject => t!("menu-save-project"),
@@ -754,7 +768,9 @@ impl MenuCommand {
             MenuCommand::LspCodeActions => t!("cmd-lsp-code-actions"),
             MenuCommand::LspRename => t!("cmd-lsp-rename"),
             MenuCommand::LatexRunRc => t!("latex-rc-run"),
-            MenuCommand::OpenRecent(_)
+            MenuCommand::ClearRecent => t!("menu-clear-recent"),
+            MenuCommand::RemoveRecentFolder(_)
+            | MenuCommand::OpenRecent(_)
             | MenuCommand::ImportKeymap(_)
             | MenuCommand::ShowTab(_)
             | MenuCommand::LatexProblem(_)
@@ -1210,6 +1226,8 @@ pub enum MenuTarget {
     DiffGutter(DocumentId),
     /// 侧栏顶部的项目名。
     Project,
+    /// 最近目录或文件的一行。
+    Recent(PathBuf, bool),
     /// 设置的格式化页中格式化工具（修复工具）一组下面的「添加语言…」。
     AddLanguage(Task),
     /// 设置的格式化页中的「排除的语言」。
@@ -1427,6 +1445,8 @@ pub struct ContextMenu {
     pub target: MenuTarget,
     /// 菜单项。
     pub entries: Vec<MenuEntry>,
+    /// 项目菜单弹出时的最近目录。
+    pub recent: Vec<PathBuf>,
     /// 弹出菜单时的分支列表：菜单项中的分支下标按此列表解释。
     ///
     /// 菜单打开期间 Git 状态可能刷新，最新的列表与菜单项不再对应。只有分支、日志的分支筛选和

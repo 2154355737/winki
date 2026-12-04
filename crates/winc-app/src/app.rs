@@ -97,7 +97,8 @@ pub use workspace::picker::{
     PICKER_ICON_X, PICKER_MAX_ROWS, PICKER_PAD, PICKER_ROW, PICKER_TEXT_X, PLACES_FOOTER,
     PlacesGhost,
 };
-pub(crate) use workspace::recent::{Parent, Recent, parents};
+pub use workspace::recent::RecentChange;
+pub(crate) use workspace::recent::{Parent, Recent, parents, recent_host};
 pub use workspace::session::StartAction;
 pub use workspace::tab_drag::{TabDrag, TabSlide};
 pub use workspace::tool_fold::ToolFold;
@@ -155,6 +156,8 @@ pub enum UserEvent {
 
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
+    /// 后台启动浏览器的结果以及打开网页时是否有未保存的修改。
+    BrowserOpened(std::io::Result<()>, bool),
     /// 全局搜索产生了新结果，或已搜索完成。
     Searched,
     /// 快速打开的文件索引已建好。
@@ -396,6 +399,8 @@ pub enum UserEvent {
     /// 对拖入目录的询问的答复：目录、文件树上的目标目录、是否加为附加目录（否则按落点处理）、
     /// 是否记住这个选择。
     FolderDropped(PathBuf, Option<PathBuf>, bool, bool),
+    /// 确认清空最近列表。
+    ClearRecent,
     /// 后台已计算完一个文档的逐行追溯。
     GitBlame,
     /// 后台已编译完一个 LaTeX 文档。
@@ -1129,7 +1134,9 @@ impl App {
         }
         let dismissed =
             self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
-        self.overlays.tooltip.since = (hover.has_tooltip() && !dismissed).then(Instant::now);
+        let recent_row = matches!(hover, Hover::PickerRow(_)) && self.overlays.picker.folders;
+        self.overlays.tooltip.since =
+            ((hover.has_tooltip() || recent_row) && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
         self.request_redraw();

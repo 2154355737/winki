@@ -48,9 +48,10 @@ impl App {
         let diff_collapse = old.diff_collapse_unchanged != new.diff_collapse_unchanged;
         let staging_view = old.git_staging_area != new.git_staging_area;
         let combined_view = old.git_combined_diff != new.git_combined_diff;
+        let language = old.language != new.language;
         // 窗口字体同步。
-        let glyph_language = old.language != new.language
-            && crate::set_locale(new.language.unwrap_or_default().resolve());
+        let glyph_language =
+            language && crate::set_locale(new.language.unwrap_or_default().resolve());
         let git = old.git_enabled != new.git_enabled;
         let git_program = old.git_path != new.git_path;
         let scan_depth = old.repository_scan_depth != new.repository_scan_depth;
@@ -167,10 +168,27 @@ impl App {
             self.sync_title_bar();
         }
         self.vim_apply_config();
+        if language {
+            self.settings_locale_changed();
+        }
         if self.settings.open {
             self.refresh_changed_settings();
         }
         self.relayout();
         self.request_redraw();
+    }
+
+    /// 界面语言改变后更新设置浮层中预先写好的文字：格式化页和语言服务器页的各行、出错提示，
+    /// 以及含有旧文字的快照。
+    pub(in crate::app) fn settings_locale_changed(&mut self) {
+        if !self.settings.open {
+            return;
+        }
+        self.relocalize_format_rows();
+        self.relocalize_lsp_rows();
+        // 与换页时相同：输入框的出错提示在下次提交时重新写出，无法使用的字体立即按新语言说明。
+        self.settings.error = self.broken_font(self.settings.selected.page());
+        self.settings.cache = None;
+        self.settings.scroll_base = None;
     }
 }
