@@ -191,6 +191,9 @@ pub struct Config {
     /// Markdown 预览是否显示行号，默认为是：可编辑的预览在左侧写原文行号，其余预览在代码块中
     /// 写从 1 起的行号。
     pub markdown_line_numbers: Option<bool>,
+    /// Markdown 预览左侧是否显示标题目录（每个标题一条横线，鼠标停留时展开为标题列表），默认
+    /// 为是。
+    pub markdown_outline: Option<bool>,
     /// Markdown 预览是否允许拖动块和列表项调整顺序，默认为否。
     pub markdown_drag: Option<bool>,
     /// Markdown 文件的源代码是否也使用写作快捷键（标题、列表、链接等），默认为是；可编辑的
