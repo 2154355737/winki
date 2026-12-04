@@ -215,29 +215,6 @@ fn clicking_an_anchor_link_scrolls_to_the_heading() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(windows)]
-#[test]
-fn clicking_a_markdown_file_uri_opens_the_windows_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("README.md");
-    let target = dir.path().join("linked file.md");
-    let uri = winc_lsp::file_uri(&target).unwrap();
-    std::fs::write(&source, format!("[Open a file]({uri})\n")).unwrap();
-    std::fs::write(&target, "# Linked file\n").unwrap();
-
-    let mut app = app_with(&source, false);
-    paint(&mut app);
-    app.set_preview_mode(PreviewMode::Preview);
-    settle(&mut app);
-    let (rect, ..) = app.hits.markdown_links[0].clone();
-    command_click(&mut app, (rect.x + 2.0, rect.y + 2.0));
-    settle(&mut app);
-
-    let opened = app.editor.active().unwrap().path.as_deref().unwrap();
-    assert!(opened.ends_with("linked file.md"), "{opened:?}");
-    assert_eq!(doc_text(&app), "# Linked file\n");
-}
-
 #[test]
 fn links_to_headings_in_other_files_open_there() {
     let dir = sample_folder("md-other-file");

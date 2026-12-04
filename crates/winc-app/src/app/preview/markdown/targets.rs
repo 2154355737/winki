@@ -159,7 +159,6 @@ pub(super) fn load_downloaded(path: &Path) -> Result<Picture, String> {
 /// 取其中的路径：本地文件都在编辑区中打开，不交给系统，因为系统打开 `.app`、`.command`
 /// 时会运行这些文件。
 pub(crate) fn local_target(doc: &Path, url: &str) -> Option<PathBuf> {
-    let file_uri = url.starts_with("file://");
     let url = match url.strip_prefix("file://") {
         Some(rest) => &rest[rest.find('/')?..],
         None if url.is_empty()
@@ -182,20 +181,20 @@ pub(crate) fn local_target(doc: &Path, url: &str) -> Option<PathBuf> {
     if winc_backend::is_remote(doc) {
         return winc_backend::resolve(doc.parent()?, &path);
     }
-    // Windows 的文件 URI 在盘符前多一个斜杠，例如 file:///C:/docs/guide.md。
-    let path = if cfg!(windows)
-        && file_uri
-        && matches!(path.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
-    {
-        Path::new(&path[1..])
-    } else {
-        Path::new(&path)
+    let path = match path.strip_prefix('/') {
+        Some(drive) if cfg!(windows) && drive_path(&path) => Path::new(drive),
+        _ => Path::new(&path),
     };
     Some(if path.is_absolute() {
         path.to_path_buf()
     } else {
         doc.parent()?.join(path)
     })
+}
+
+/// `path` 是否为 `/C:/…` 形式的盘符路径：文件 URI 中的 Windows 路径这样写。
+fn drive_path(path: &str) -> bool {
+    matches!(path.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// 还原网址里 `%xx` 形式的转义；不是合法 UTF-8 时原样返回。
