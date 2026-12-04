@@ -1,0 +1,13 @@
+/dts-v1/;
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+    compatible = "example,board";
+    serial0: serial@1000 {
+        reg = <0x1000 0x100>;
+        gpio-controller;
+        reset-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+        vendor,options = /bits/ 8 <0x01 0x02>;
+        firmware = /incbin/("firmware.bin");
+    };
+};

@@ -1,0 +1,32 @@
+  1 | module counter(input logic clock, output logic [7:0] count);
+    | ^^^^^^ keyword
+    |        ^^^^^^^ type
+    |                ^^^^^ keyword
+    |                      ^^^^^ type
+    |                                   ^^^^^^ keyword
+    |                                          ^^^^^ type
+    |                                                 ^ number
+    |                                                   ^ number
+  2 |     initial count = 8'h00;
+    |     ^^^^^^^ keyword
+    |                     ^^^^^ number
+  3 |     initial begin
+    |     ^^^^^^^ keyword
+    |             ^^^^^ keyword
+  4 |         #1ns $display("counter enabled");
+    |          ^^^ number
+    |              ^^^^^^^^ function
+    |                       ^^^^^^^^^^^^^^^^^ string
+  5 |         #2.5ps $finish;
+    |          ^^^^^ number
+    |                ^^^^^^^ function
+  6 |     end
+    |     ^^^ keyword
+  7 |     always_ff @(posedge clock)
+    |     ^^^^^^^^^ keyword
+    |                 ^^^^^^^ keyword
+  8 |         count <= count + 1'b1; // Increment on the rising edge.
+    |                          ^^^^ number
+    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment
+  9 | endmodule
+    | ^^^^^^^^^ keyword

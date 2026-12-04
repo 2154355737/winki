@@ -173,6 +173,19 @@ pub(super) static DART: Language = Language {
     ..super::DEFAULT
 };
 
+/// `device-tree` 的元数据。
+pub(super) static DEVICE_TREE: Language = Language {
+    id: "device-tree",
+    name: "Device Tree",
+    extensions: &["dts", "dtsi"],
+    compiled: Some(4),
+    line_comments: &["//"],
+    block_comments: &[("/*", "*/")],
+    name_chars: &[',', '-', '+', '.', '#', '?'],
+    indent_after: &['{', '(', '['],
+    ..super::DEFAULT
+};
+
 /// `diff` 的元数据。
 pub(super) static DIFF: Language = Language {
     id: "diff",
@@ -210,7 +223,7 @@ pub(super) static DOTENV: Language = Language {
         "pdm.lock",
     ],
     name_prefixes: &[".env."],
-    compiled: Some(4),
+    compiled: Some(5),
     line_comments: &["#"],
     single_quote_string: true,
     indent_unit: "  ",
@@ -254,7 +267,7 @@ pub(super) static FISH: Language = Language {
     name: "Fish",
     extensions: &["fish"],
     interpreters: &["fish"],
-    compiled: Some(5),
+    compiled: Some(6),
     line_comments: &["#"],
     single_quote_string: true,
     backtick_string: true,
@@ -274,6 +287,20 @@ pub(super) static FSHARP: Language = Language {
     nested_comments: true,
     triple_quotes: true,
     name_chars: &['\''],
+    ..super::DEFAULT
+};
+
+/// `gdscript` 的元数据。
+pub(super) static GDSCRIPT: Language = Language {
+    id: "gdscript",
+    name: "GDScript",
+    extensions: &["gd"],
+    compiled: Some(7),
+    line_comments: &["#"],
+    single_quote_string: true,
+    triple_quotes: true,
+    indent_after: &[':', '{', '(', '['],
+    indent_unit: "\t",
     ..super::DEFAULT
 };
 
@@ -358,7 +385,7 @@ pub(super) static HTML: Language = Language {
     id: "html",
     name: "HTML",
     extensions: &["html", "htm", "xhtml"],
-    compiled: Some(6),
+    compiled: Some(8),
     block_comments: &[("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -373,7 +400,7 @@ pub(super) static HTTP: Language = Language {
     id: "http",
     name: "HTTP",
     extensions: &["http", "rest"],
-    compiled: Some(7),
+    compiled: Some(9),
     line_comments: &["#", "//"],
     indent_after: &['{', '['],
     indent_unit: "  ",
@@ -396,7 +423,7 @@ pub(super) static IGNORE: Language = Language {
         ".gitattributes",
         "CODEOWNERS",
     ],
-    compiled: Some(8),
+    compiled: Some(10),
     line_comments: &["#"],
     ..super::DEFAULT
 };
@@ -405,7 +432,9 @@ pub(super) static IGNORE: Language = Language {
 pub(super) static INI: Language = Language {
     id: "ini",
     name: "INI",
-    extensions: &["ini", "cfg", "conf", "desktop", "service", "inf"],
+    extensions: &[
+        "ini", "cfg", "conf", "desktop", "service", "inf", "tscn", "tres",
+    ],
     file_names: &[
         ".editorconfig",
         ".gitconfig",
@@ -414,6 +443,7 @@ pub(super) static INI: Language = Language {
         ".pylintrc",
         ".flake8",
         ".coveragerc",
+        "project.godot",
     ],
     limn: Some(limn::lang::ini),
     line_comments: &["#", ";"],
@@ -427,7 +457,7 @@ pub(super) static JAI: Language = Language {
     id: "jai",
     name: "Jai",
     extensions: &["jai"],
-    compiled: Some(9),
+    compiled: Some(11),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
     nested_comments: true,
@@ -506,7 +536,7 @@ pub(super) static JULIA: Language = Language {
     name: "Julia",
     extensions: &["jl"],
     interpreters: &["julia"],
-    compiled: Some(10),
+    compiled: Some(12),
     line_comments: &["#"],
     block_comments: &[("#=", "=#")],
     nested_comments: true,
@@ -537,7 +567,7 @@ pub(super) static LATEX: Language = Language {
     id: "latex",
     name: "LaTeX",
     extensions: &["tex", "ltx", "sty", "cls", "dtx"],
-    compiled: Some(11),
+    compiled: Some(13),
     line_comments: &["%"],
     surround: &['$'],
     indent_unit: "  ",
@@ -566,7 +596,7 @@ pub(super) static LIQUID: Language = Language {
     id: "liquid",
     name: "Liquid",
     extensions: &["liquid"],
-    compiled: Some(12),
+    compiled: Some(14),
     block_comments: &[("{% comment %}", "{% endcomment %}"), ("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -581,7 +611,7 @@ pub(super) static LOG: Language = Language {
     id: "log",
     name: "Log",
     extensions: &["log"],
-    compiled: Some(13),
+    compiled: Some(15),
     ..super::DEFAULT
 };
 
@@ -622,7 +652,7 @@ pub(super) static MARKDOWN: Language = Language {
     id: "markdown",
     name: "Markdown",
     extensions: &["md", "markdown", "mdown", "mkd", "mkdn"],
-    compiled: Some(14),
+    compiled: Some(16),
     block_comments: &[("<!--", "-->")],
     cjk_pairs: true,
     surround: &['*', '_', '~', '$'],
@@ -645,7 +675,7 @@ pub(super) static MERMAID: Language = Language {
     id: "mermaid",
     name: "Mermaid",
     extensions: &["mmd", "mermaid"],
-    compiled: Some(15),
+    compiled: Some(17),
     line_comments: &["%%"],
     ..super::DEFAULT
 };
@@ -669,7 +699,7 @@ pub(super) static NUNJUCKS: Language = Language {
     id: "nunjucks",
     name: "Nunjucks",
     extensions: &["njk", "nunjucks"],
-    compiled: Some(16),
+    compiled: Some(18),
     block_comments: &[("{#", "#}"), ("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -679,12 +709,28 @@ pub(super) static NUNJUCKS: Language = Language {
     ..super::DEFAULT
 };
 
+/// `nushell` 的元数据。
+pub(super) static NUSHELL: Language = Language {
+    id: "nushell",
+    name: "Nushell",
+    extensions: &["nu"],
+    interpreters: &["nu"],
+    compiled: Some(19),
+    line_comments: &["#"],
+    single_quote_string: true,
+    backtick_string: true,
+    name_chars: &['-'],
+    indent_after: &['{', '(', '['],
+    indent_unit: "  ",
+    ..super::DEFAULT
+};
+
 /// `objective-c` 的元数据。
 pub(super) static OBJECTIVE_C: Language = Language {
     id: "objective-c",
     name: "Objective-C",
     extensions: &["m"],
-    compiled: Some(17),
+    compiled: Some(20),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
     string_prefixes: &["L", "u", "u8"],
@@ -697,7 +743,7 @@ pub(super) static OBJECTIVE_CPP: Language = Language {
     id: "objective-cpp",
     name: "Objective-C++",
     extensions: &["mm"],
-    compiled: Some(18),
+    compiled: Some(21),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
     string_prefixes: &["L", "u", "u8", "R", "LR", "uR", "u8R"],
@@ -727,7 +773,7 @@ pub(super) static PERL: Language = Language {
     extensions: &["pl", "pm", "t", "psgi", "pod"],
     file_names: &["latexmkrc", ".latexmkrc", "LatexMk"],
     interpreters: &["perl"],
-    compiled: Some(19),
+    compiled: Some(22),
     line_comments: &["#"],
     block_comments: &[
         ("=pod", "=cut"),
@@ -750,7 +796,7 @@ pub(super) static PHP: Language = Language {
     name: "PHP",
     extensions: &["php", "phtml", "php3", "php4", "php5", "php8", "phps"],
     interpreters: &["php"],
-    compiled: Some(20),
+    compiled: Some(23),
     ignore_case: true,
     line_comments: &["//", "#"],
     block_comments: &[("/*", "*/")],
@@ -789,7 +835,7 @@ pub(super) static PROPERTIES: Language = Language {
         "uv.lock",
         "pdm.lock",
     ],
-    compiled: Some(21),
+    compiled: Some(24),
     line_comments: &["#", "!"],
     single_quote_string: true,
     indent_unit: "  ",
@@ -906,7 +952,7 @@ pub(super) static SASS: Language = Language {
     id: "sass",
     name: "Sass",
     extensions: &["sass"],
-    compiled: Some(22),
+    compiled: Some(25),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
     single_quote_string: true,
@@ -973,7 +1019,7 @@ pub(super) static SHELL: Language = Language {
         "APKBUILD",
     ],
     interpreters: &["sh", "bash", "zsh", "ksh", "dash", "ash", "mksh"],
-    compiled: Some(23),
+    compiled: Some(26),
     line_comments: &["#"],
     single_quote_string: true,
     backtick_string: true,
@@ -986,7 +1032,7 @@ pub(super) static SQL: Language = Language {
     id: "sql",
     name: "SQL",
     extensions: &["sql"],
-    compiled: Some(24),
+    compiled: Some(27),
     ignore_case: true,
     line_comments: &["--"],
     block_comments: &[("/*", "*/")],
@@ -1002,7 +1048,7 @@ pub(super) static SVELTE: Language = Language {
     id: "svelte",
     name: "Svelte",
     extensions: &["svelte"],
-    compiled: Some(25),
+    compiled: Some(28),
     block_comments: &[("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -1017,7 +1063,7 @@ pub(super) static SVG: Language = Language {
     id: "svg",
     name: "SVG",
     extensions: &["svg"],
-    compiled: Some(26),
+    compiled: Some(29),
     block_comments: &[("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -1069,7 +1115,7 @@ pub(super) static TSV: Language = Language {
     id: "tsv",
     name: "TSV",
     extensions: &["tsv", "tab"],
-    compiled: Some(27),
+    compiled: Some(30),
     ..super::DEFAULT
 };
 
@@ -1113,7 +1159,19 @@ pub(super) static TYPST: Language = Language {
     id: "typst",
     name: "Typst",
     extensions: &["typ"],
-    compiled: Some(28),
+    compiled: Some(31),
+    line_comments: &["//"],
+    block_comments: &[("/*", "*/")],
+    indent_after: &['{', '(', '['],
+    ..super::DEFAULT
+};
+
+/// `verilog` 的元数据。
+pub(super) static VERILOG: Language = Language {
+    id: "verilog",
+    name: "Verilog",
+    extensions: &["v", "vh", "sv", "svh"],
+    limn: Some(limn::lang::verilog),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
     indent_after: &['{', '(', '['],
@@ -1125,7 +1183,7 @@ pub(super) static VUE: Language = Language {
     id: "vue",
     name: "Vue",
     extensions: &["vue"],
-    compiled: Some(29),
+    compiled: Some(32),
     block_comments: &[("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -1140,7 +1198,7 @@ pub(super) static WXML: Language = Language {
     id: "wxml",
     name: "WXML",
     extensions: &["wxml"],
-    compiled: Some(30),
+    compiled: Some(33),
     block_comments: &[("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -1172,7 +1230,7 @@ pub(super) static WXSS: Language = Language {
     id: "wxss",
     name: "WXSS",
     extensions: &["wxss"],
-    compiled: Some(31),
+    compiled: Some(34),
     block_comments: &[("/*", "*/")],
     single_quote_string: true,
     names_in_strings: true,
@@ -1211,7 +1269,7 @@ pub(super) static XML: Language = Language {
         "atom",
         "kml",
     ],
-    compiled: Some(32),
+    compiled: Some(35),
     block_comments: &[("<!--", "-->")],
     names_in_strings: true,
     name_chars: &['-'],
@@ -1325,5 +1383,9 @@ pub(super) static LANGUAGES: &[&Language] = &[
     &COMMON_LISP,
     &TSX,
     &TYPST,
+    &DEVICE_TREE,
+    &GDSCRIPT,
     &MERMAID,
+    &NUSHELL,
+    &VERILOG,
 ];

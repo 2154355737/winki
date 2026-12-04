@@ -1,0 +1,26 @@
+language device-tree
+name Device Tree
+extensions dts dtsi
+comment line //
+comment block /* */
+indent-after "{(["
+name-chars ",-+.#?"
+
+mode code
+  /^\s*#[ \t]*(?:define|elif|else|endif|error|if|ifdef|ifndef|include|line|pragma|undef)\b.*/ decorator lead-space
+  /\/\/.*/ comment
+  /\/\*/ comment push block-comment
+  /\/(?:dts-v1|plugin|memreserve|delete-node|delete-property|omit-if-no-ref|include|bits|incbin)\// keyword
+  /&(?:[A-Za-z_][A-Za-z0-9_]*|\{\/[^}]*\})/ variable
+  /[A-Za-z_][A-Za-z0-9_]*/ decorator ahead /[ \t]*:/
+  /[A-Za-z0-9_,.+?-]+(?:@[A-Za-z0-9_,.+-]+)?|\// tag ahead /[ \t]*\{/
+  /[A-Za-z0-9_,.+#?-]+/ property ahead /[ \t]*[=;]/
+  /[A-Z][A-Z0-9_]+\b/ builtin
+  /"/ string push string
+  @code-numbers
+
+mode block-comment kind comment
+  /\*\// comment pop
+mode string kind string eol-pop
+  /\\./ escape
+  /"/ string pop

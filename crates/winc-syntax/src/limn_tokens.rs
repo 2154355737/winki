@@ -29,8 +29,9 @@ pub(crate) fn each(
         makefile::each(source, grammar, first, emit);
         return;
     }
+    let verilog = language.id == "verilog";
     let types = language.capitalized_types;
-    if regex_flags.is_empty() && !types {
+    if regex_flags.is_empty() && !(verilog || types) {
         each_span(source, grammar, first, |span, raw| {
             let kind = color(raw);
             emit(span, kind, if kind.is_some() { NO_BRACKETS } else { 0 })
@@ -39,7 +40,12 @@ pub(crate) fn each(
     }
     let mut in_regex = false;
     let mut flags_start = usize::MAX;
+    let mut through = 0;
     each_span(source, grammar, first, |mut span, kind| {
+        span.start = span.start.max(through);
+        if span.is_empty() {
+            return true;
+        }
         // 正则字面量不跨行，遇到换行即恢复为代码。
         if in_regex && memchr::memchr(b'\n', &source.as_bytes()[span.clone()]).is_some() {
             in_regex = false;
@@ -60,6 +66,10 @@ pub(crate) fn each(
                     return true;
                 }
             }
+        }
+        if verilog && kind == L::Number {
+            span.end = time_literal_end(source.as_bytes(), &span);
+            through = span.end;
         }
 
         if !regex_flags.is_empty() && kind == L::Punctuation {
@@ -157,6 +167,26 @@ fn capitalized(
         }
     }
     plain == span.end || emit(plain..span.end, None, 0)
+}
+
+/// 将紧跟十进制数的 `SystemVerilog` 时间单位并入数字范围。
+fn time_literal_end(source: &[u8], span: &Range<usize>) -> usize {
+    let rest = &source[span.end..];
+    let width = match rest {
+        [b'm' | b'u' | b'n' | b'p' | b'f', b's', ..] => 2,
+        [b's', ..] => 1,
+        _ => return span.end,
+    };
+    if rest
+        .get(width)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        || !source[span.clone()]
+            .iter()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'_'))
+    {
+        return span.end;
+    }
+    span.end + width
 }
 
 fn color(kind: L) -> Option<TokenKind> {

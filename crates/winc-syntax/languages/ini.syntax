@@ -1,7 +1,7 @@
 language ini
 name INI
-extensions ini cfg conf desktop service inf
-files .editorconfig .gitconfig .gitmodules .npmrc .pylintrc .flake8 .coveragerc
+extensions ini cfg conf desktop service inf tscn tres
+files .editorconfig .gitconfig .gitmodules .npmrc .pylintrc .flake8 .coveragerc project.godot
 comment line "#"
 comment line ";"
 indent-unit "  "
