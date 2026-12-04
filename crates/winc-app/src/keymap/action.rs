@@ -46,6 +46,8 @@ pub enum Action {
     RemoteConnect,
     RemoteDisconnect,
     OpenRecent,
+    /// 清空最近列表。
+    ClearRecent,
     /// 列出本窗口在当前目录中最近打开过的文件。
     OpenRecentFile,
     Save,
@@ -288,6 +290,8 @@ pub enum Action {
     ResetZoom,
     /// 进入或退出窗口全屏。
     ToggleFullScreen,
+    /// 切换当前窗口是否置顶。
+    ToggleAlwaysOnTop,
     ThemeAuto,
     ThemeLight,
     ThemeDark,
@@ -561,6 +565,7 @@ impl Action {
             RemoteConnect => t!("cmd-remote-connect"),
             RemoteDisconnect => t!("cmd-remote-disconnect"),
             OpenRecent => t!("cmd-open-recent"),
+            ClearRecent => t!("cmd-clear-recent"),
             OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
@@ -761,6 +766,7 @@ impl Action {
             ZoomOut => t!("cmd-zoom-out"),
             ResetZoom => t!("cmd-reset-zoom"),
             ToggleFullScreen => t!("cmd-toggle-full-screen"),
+            ToggleAlwaysOnTop => t!("cmd-toggle-always-on-top"),
             ThemeAuto => t!("cmd-theme-auto"),
             ThemeLight => t!("cmd-theme-light"),
             ThemeDark => t!("cmd-theme-dark"),
@@ -941,6 +947,7 @@ impl Action {
             | ReloadFromDisk
             | Restart
             | OpenRecent
+            | ClearRecent
             | OpenRecentFile
             | CopyReference
             | CopyAbsoluteReference => Group::File,
@@ -1078,6 +1085,7 @@ impl Action {
             | ZoomOut
             | ResetZoom
             | ToggleFullScreen
+            | ToggleAlwaysOnTop
             | ThemeAuto
             | ThemeLight
             | ThemeDark

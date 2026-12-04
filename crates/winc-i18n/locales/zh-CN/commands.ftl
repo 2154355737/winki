@@ -229,6 +229,9 @@ cmd-zoom-in = 放大界面
 cmd-zoom-out = 缩小界面
 cmd-reset-zoom = 还原界面缩放
 cmd-toggle-full-screen = 切换全屏
+cmd-toggle-always-on-top = 切换窗口置顶
+window-always-on-top-on = 窗口已置顶
+window-always-on-top-off = 已取消窗口置顶
 cmd-theme-auto = 主题：跟随系统
 cmd-theme-light = 主题：浅色
 cmd-theme-dark = 主题：深色
@@ -421,3 +424,5 @@ cmd-group-edit = 编辑
 cmd-group-find = 查找
 cmd-group-tree = 文件树
 cmd-group-view = 视图
+
+cmd-clear-recent = 清空最近列表

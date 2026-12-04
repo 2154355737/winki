@@ -98,6 +98,8 @@ pub enum Request {
     RestoreWindow(PathBuf),
     /// 把这个窗口切到前台（它开着要打开的目录）。
     Focus(WindowKey),
+    /// 窗口 `.0` 修改了最近列表（见 `App::change_recent`）：其他窗口做同样的修改。
+    Recent(Option<WindowKey>, crate::app::RecentChange),
     /// 文件或目录从 `.0` 移到了 `.1`（在一个窗口剪切、到另一个窗口粘贴）：各窗口里打开的
     /// 文件、最近的文件、文件树跟着更新。
     Moved(PathBuf, PathBuf),
@@ -208,6 +210,8 @@ pub struct Shared {
     pub(crate) lsp: Rc<RefCell<crate::app::lsp::Hub>>,
     /// 各窗口打开的目录；每处理完一个事件刷新一次。
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
+    /// 各窗口打开的项目文件；每处理完一个事件刷新一次。
+    projects: RefCell<Vec<PathBuf>>,
     /// 各窗口已打开文档的路径（各窗口文档记录的写法，见 `Editor::document_path`）；每处理完
     /// 一个事件刷新一次。
     documents: RefCell<Vec<(WindowKey, PathBuf)>>,
@@ -291,14 +295,16 @@ impl Shared {
         found.map(|(key, _)| *key)
     }
 
-    /// 各窗口开着的目录，连同它们规范化后的路径：[`Self::window_with`] 认作同一个目录的写法。
+    /// 各窗口开着的目录，连同它们规范化后的路径（[`Self::window_with`] 认作同一个目录的写法），
+    /// 以及打开的项目文件：现场以项目文件为键（见 `App::session_key`）。
     pub fn open_roots(&self) -> Vec<PathBuf> {
         let roots = self.roots.borrow();
         let real = |root: &PathBuf| winc_config::files::canonicalize(root).ok();
         let roots = roots
             .iter()
             .flat_map(|(_, root)| [Some(root.clone()), real(root)]);
-        roots.flatten().collect()
+        let projects = self.projects.borrow().clone();
+        roots.flatten().chain(projects).collect()
     }
 
     /// 开着包含 `path` 的目录的窗口；有几个时（嵌套的目录）取最里面的一个。
@@ -602,6 +608,14 @@ impl Winc {
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。
         let mut dropped = None;
         requests.retain(|request| match request {
+            Request::Recent(from, change) => {
+                for slot in &mut self.windows {
+                    if Some(slot.key) != *from {
+                        slot.app.receive_recent_change(change);
+                    }
+                }
+                false
+            }
             Request::Moved(from, to) => {
                 for slot in &mut self.windows {
                     slot.app.moved_elsewhere(from, to);
@@ -837,6 +851,13 @@ impl Winc {
             let fresh = roots().map(|(key, root)| (key, root.to_path_buf()));
             *self.shared.roots.borrow_mut() = fresh.collect();
         }
+        let projects = || {
+            (self.windows.iter()).filter_map(|slot| slot.app.editor.workspace.as_ref()?.project())
+        };
+        if !(self.shared.projects.borrow().iter()).eq(projects()) {
+            let fresh = projects().map(Path::to_path_buf);
+            *self.shared.projects.borrow_mut() = fresh.collect();
+        }
         // 逐项比较，没有变化时不分配内存；耗时与各窗口打开的文档数成正比。
         let documents = || {
             self.windows.iter().flat_map(|slot| {
@@ -898,7 +919,10 @@ impl Winc {
                         self.activate(key);
                     }
                     // 已在 `settle` 里处理。
-                    Request::Moved(..) | Request::DragOver(..) | Request::DropOn(..) => {}
+                    Request::Recent(..)
+                    | Request::Moved(..)
+                    | Request::DragOver(..)
+                    | Request::DropOn(..) => {}
                 }
             }
         }
