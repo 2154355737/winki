@@ -482,3 +482,24 @@ fn untyped_functions_are_macro_calls_in_c() {
         assert_eq!(!found.is_empty(), defined, "{file}: {text:?}");
     }
 }
+
+/// 返回类型单独写在上一行的 C 系函数定义：左花括号和形参可以在下一行，返回类型可以是任意类型名。
+/// 没有函数体的原型和非 C 系语言中都不算。
+#[test]
+fn c_functions_with_the_return_type_above() {
+    for (text, file, defined) in [
+        ("int\nadd(int a, int b)\n{\n", "main.c", true),
+        (
+            "static uart_err_t\nadd(uart_ctx_t *ctx,\n    void *buf)\n{\n",
+            "uart.c",
+            true,
+        ),
+        ("const char *\nadd(void)\n{\n", "widget.cpp", true),
+        ("int\nadd(int a, int b);\n", "math.h", false),
+        ("int\nadd(a, b)\n", "main.py", false),
+    ] {
+        let finder = Finder::new("add", false, false).unwrap();
+        let found = finder.in_text(&Rope::from_str(text), winc_syntax::detect(file));
+        assert_eq!(!found.is_empty(), defined, "{file}: {text:?}");
+    }
+}
