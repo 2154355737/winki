@@ -243,9 +243,13 @@ impl App {
         ) {
             self.relayout();
         }
-        // 关掉大纲时焦点在大纲上的，交给文件树。
+        // 关掉大纲时焦点在大纲上的，交给文件树（大纲在编辑区右侧时交给编辑区）。
         if setting == Setting::Outline && !on && self.focus == Focus::Outline {
-            self.focus = Focus::Tree;
+            self.focus = if self.outline_right_configured() {
+                Focus::Editor
+            } else {
+                Focus::Tree
+            };
         }
         if setting == Setting::DiffInline {
             self.apply_diff_layout();

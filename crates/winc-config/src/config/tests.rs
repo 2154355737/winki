@@ -487,6 +487,7 @@ fn round_trips_through_json() {
         minimap: Some(true),
         mark_unsaved_changes: Some(true),
         outline: Some(false),
+        outline_right: Some(true),
         render_whitespace: Some(RenderWhitespace::Trailing),
         bracket_pair_guides: Some(BracketGuides::Active),
         bracket_pair_guides_horizontal: Some(BracketGuides::All),

@@ -156,6 +156,7 @@ impl Setting {
             | Setting::BackgroundFit
             | Setting::TextWidth
             | Setting::SplitPreviewPosition
+            | Setting::OutlinePosition
             | Setting::DefaultLanguage
             | Setting::Zoom
             | Setting::RenderWhitespace

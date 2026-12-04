@@ -126,8 +126,10 @@ pub enum Setting {
     Minimap,
     /// 在行号栏标出未保存的修改（`editor.markUnsavedChanges`）。
     UnsavedChanges,
-    /// 文件视图底部的大纲。
+    /// 大纲：当前文件的符号列表。
     Outline,
+    /// 大纲的位置：侧栏文件视图的底部，或编辑区右侧（`editor.outlinePosition`）。
+    OutlinePosition,
     /// 显示行号。
     LineNumbers,
     /// 差异单栏显示。
@@ -451,6 +453,7 @@ impl Setting {
             S::UnsavedChanges => "editor.markUnsavedChanges",
             S::RenderLineEndings => "editor.renderLineEndings",
             S::Outline => "editor.outline",
+            S::OutlinePosition => "editor.outlinePosition",
             S::LineNumbers => "editor.lineNumbers",
             S::DiffInline => "editor.diffInline",
             S::DiffCollapse => "editor.diffCollapseUnchanged",
@@ -635,6 +638,7 @@ impl Setting {
             Setting::BackgroundFit => t!("settings-background-fit"),
             Setting::BackgroundOpacity => t!("settings-background-opacity"),
             Setting::Outline => t!("settings-outline"),
+            Setting::OutlinePosition => t!("settings-outline-position"),
             Setting::CompactFolders => t!("settings-compact-folders"),
             Setting::TreeSortOrder => t!("settings-tree-sort-order"),
             Setting::FilesExclude => t!("settings-files-exclude"),
@@ -781,6 +785,7 @@ impl Setting {
             Setting::AlignColumns => Some(t!("settings-align-columns-desc")),
             Setting::WholeLines => Some(t!("settings-whole-lines-desc")),
             Setting::Outline => Some(t!("settings-outline-desc")),
+            Setting::OutlinePosition => Some(t!("settings-outline-position-desc")),
             Setting::CompactFolders => Some(t!("settings-compact-folders-desc")),
             Setting::TreeSortOrder => Some(t!("settings-tree-sort-order-desc")),
             Setting::FilesExclude => Some(t!("settings-files-exclude-desc")),

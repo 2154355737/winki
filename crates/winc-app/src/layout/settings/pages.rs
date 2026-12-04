@@ -269,6 +269,7 @@ impl SettingsPage {
                         S::CompactFolders,
                         S::AutoReveal,
                         S::Outline,
+                        S::OutlinePosition,
                         S::FindInFiles,
                     ],
                 ),
@@ -533,6 +534,7 @@ impl Setting {
             | S::FilesExclude
             | S::CompactFolders
             | S::Outline
+            | S::OutlinePosition
             | S::FindInFiles => SettingsPage::Files,
             S::AutoReveal => SettingsPage::Files,
             S::MarkdownFont

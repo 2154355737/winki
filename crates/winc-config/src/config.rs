@@ -133,8 +133,11 @@ pub struct Config {
     pub cursor_style: Option<CursorStyle>,
     /// 编辑区和输入框的光标是否闪烁，默认为是；终端光标由 `terminal_cursor_blinking` 决定。
     pub cursor_blinking: Option<bool>,
-    /// 在侧栏文件视图的底部显示大纲（当前文件的函数、类型、标题），默认为是。
+    /// 显示大纲（当前文件的函数、类型、标题），默认为是。
     pub outline: Option<bool>,
+    /// 大纲放在编辑区右侧单独的一栏，而不是侧栏文件视图的底部，默认为否。配置中写作
+    /// `editor.outlinePosition`，取值为 `sidebar` 或 `right`。
+    pub outline_right: Option<bool>,
     /// 何时显示空格和制表符，默认为选中时。
     pub render_whitespace: Option<RenderWhitespace>,
     /// 在行尾标出该行的换行符（LF、CRLF 或 CR），默认为否。
