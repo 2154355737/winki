@@ -1,54 +1,47 @@
   1 | { pkgs ? import <nixpkgs> {} }:
-    |          ^^^^^^ keyword
-    |                 ^^^^^^^^^ string
+    |          ^^^^^^ builtin
   2 | # comment
     | ^^^^^^^^^ comment
   3 | let
     | ^^^ keyword
   4 |   name = "world ${pkgs.lib.version}";
-    |          ^^^^^^^ string
-    |                 ^^ keyword
-    |                                   ^ keyword
-    |                                    ^ string
-    |   ????
+    |   ^^^^ property
+    |          ^^^^^^^^^ string
+    |                                   ^^ string
   5 |   esc = "\x41 \${name}";
+    |   ^^^ property
     |         ^ string
     |          ^^ escape
-    |              ^ string
+    |            ^^^ string
     |               ^^ escape
     |                 ^^^^^^^ string
-    |   ???
-    |            ??
   6 |   num = 1.5e-3 + .5 + 42;
+    |   ^^^ property
     |         ^^^^^^ number
     |                  ^^ number
     |                       ^^ number
-    |   ???
   7 |   foo-in = my-import or-else;
-    |   ??????
+    |   ^^^^^^ property
   8 |   merged = pkgs/* c */ // import ./in/x;
+    |   ^^^^^^ property
     |                ^^^^^^^ comment
-    |                           ^^^^^^ keyword
-    |                                  ^^^^^^ string
-    |   ??????
+    |                           ^^^^^^ builtin
   9 |   script = ''
+    |   ^^^^^^ property
     |            ^^ string
-    |   ??????
  10 |     echo ''${var} ${name}
     | ^^^^^^^^^ string
     |          ^^^ escape
-    |             ^^^^^^ string
-    |                   ^^ keyword
-    |                         ^ keyword
+    |             ^^^^^^^^ string
+    |                         ^ string
  11 |   '';
     | ^^^^ string
  12 |   services.nginx."a b".enable = name == "x";
-    |                  ^^^^^ string
+    |   ^^^^^^^^ property
+    |            ^^^^^ property
+    |                  ^^^^^ property
+    |                        ^^^^^^ property
     |                                         ^^^ string
-    |   ????????
-    |            ?????
-    |                        ??????
  13 | in pkgs.mkShell { buildInputs = [ ./path/to ]; }
     | ^^ keyword
-    |                                   ^^^^^^^^^ string
-    |                   ???????????
+    |                   ^^^^^^^^^^^ property

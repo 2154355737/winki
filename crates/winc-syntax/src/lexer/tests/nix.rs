@@ -40,8 +40,7 @@ fn nix_indented_strings_keep_escapes_inside() {
         inside.clone(),
         TokenKind::Escape,
     );
-    // 反斜杠转义暂不比较。
-    assert_eq!(&escapes[..2], ["'''", "'''"]);
+    assert_eq!(escapes, ["'''", "'''", r"''\n", r"''\'"]);
     let (_, next) = lex("a.nix", r"'''a''' ''\n ''\'", inside.clone());
     assert_eq!(next, inside);
 }
@@ -50,19 +49,12 @@ fn nix_indented_strings_keep_escapes_inside() {
 /// 插值。HCL 的 `$${` 同样是字面的 `${`。
 #[test]
 fn doubled_dollars_do_not_interpolate() {
-    // Nix 的双美元符号暂不比较。
-    let _ = lex("a.nix", r#"a = "$${x}" + ''$${y}'';"#, LineState::Normal);
-    let (tokens, _) = lex("a.nix", "b = ''''$${x}'';", LineState::Normal);
+    let strings = |line: &str| texts("a.nix", line, LineState::Normal, TokenKind::String);
     assert_eq!(
-        tokens,
-        [
-            ("''".into(), TokenKind::String),
-            ("''$".into(), TokenKind::Escape),
-            ("${".into(), TokenKind::Keyword),
-            ("}".into(), TokenKind::Keyword),
-            ("''".into(), TokenKind::String),
-        ]
+        strings(r#"a = "$${x}" + ''$${y}'';"#),
+        ["\"$${x}\"", "''$${y}''"]
     );
+    assert_eq!(strings("b = ''''$${x}'';"), ["''", "${", "}''"]);
     let (tokens, _) = lex("main.tf", r#"a = "$${x} ${y}""#, LineState::Normal);
     assert!(tokens.contains(&("$${".into(), TokenKind::Escape)));
     assert!(tokens.contains(&("x} ".into(), TokenKind::String)));
@@ -79,6 +71,7 @@ fn nix_strings_span_lines_and_names_take_primes() {
         tokens,
         [
             ("line2\"".into(), TokenKind::String),
+            ("d".into(), TokenKind::Property),
             ("true".into(), TokenKind::Builtin),
         ]
     );
@@ -121,26 +114,24 @@ fn nix_interpolation_spans_lines_in_double_quoted_string() {
     assert_eq!(
         lines[0].0,
         vec![
-            ("\"".into(), TokenKind::String),
-            ("${".into(), TokenKind::Keyword),
-            ("}".into(), TokenKind::Keyword),
-            ("/bin/foo ".into(), TokenKind::String),
-            ("${".into(), TokenKind::Keyword),
+            ("ExecStart".into(), TokenKind::Property),
+            ("\"${".into(), TokenKind::String),
+            ("}/bin/foo ${".into(), TokenKind::String),
         ]
     );
     // 插值里是代码，不算在字符串中。
     assert!(!lines[0].1.is_quoted());
     assert_eq!(lines[1].0, vec![("\"--flag\"".into(), TokenKind::String)]);
     assert_eq!(lines[1].1, lines[0].1);
+    assert_eq!(lines[2].0, vec![("}\"".into(), TokenKind::String)]);
+    assert_eq!(lines[2].1, LineState::Normal);
     assert_eq!(
-        lines[2].0,
+        lines[3].0,
         vec![
-            ("}".into(), TokenKind::Keyword),
-            ("\"".into(), TokenKind::String)
+            ("x".into(), TokenKind::Property),
+            ("1".into(), TokenKind::Number)
         ]
     );
-    assert_eq!(lines[2].1, LineState::Normal);
-    assert_eq!(lines[3].0, vec![("1".into(), TokenKind::Number)]);
 }
 
 /// 回归：跨行的 `${…}` 里嵌套的缩进字符串曾被当成外层字符串的收尾，其中 shell 通配符的 `/*`
@@ -162,8 +153,7 @@ fn nix_indented_string_nested_in_multiline_interpolation() {
     assert_eq!(
         lines[1].0,
         vec![
-            ("  ".into(), TokenKind::String),
-            ("${".into(), TokenKind::Keyword),
+            ("  ${".into(), TokenKind::String),
             ("''".into(), TokenKind::String),
         ]
     );
@@ -180,22 +170,28 @@ fn nix_indented_string_nested_in_multiline_interpolation() {
     // 内层字符串收尾后回到插值，插值收尾后回到外层字符串。
     assert!(lines[3].1.is_quoted());
     assert_eq!(lines[4].1, LineState::Normal);
-    assert_eq!(lines[5].0, vec![("1".into(), TokenKind::Number)]);
+    assert_eq!(
+        lines[5].0,
+        vec![
+            ("x".into(), TokenKind::Property),
+            ("1".into(), TokenKind::Number)
+        ]
+    );
 }
 
 /// 跨行的插值里成对的花括号不收尾插值，字符串里的 `}` 不计数。
 #[test]
 fn nix_multiline_interpolation_counts_braces() {
     let lines = lex_lines("a.nix", &[r#"a = "${ {"#, r#"  x = "}";"#, r#"}.x } b";"#]);
-    assert_eq!(lines[1].0, vec![("\"}\"".into(), TokenKind::String)]);
-    assert!(!lines[1].1.is_quoted());
     assert_eq!(
-        lines[2].0,
+        lines[1].0,
         vec![
-            ("}".into(), TokenKind::Keyword),
-            (" b\"".into(), TokenKind::String)
+            ("x".into(), TokenKind::Property),
+            ("\"}\"".into(), TokenKind::String)
         ]
     );
+    assert!(!lines[1].1.is_quoted());
+    assert_eq!(lines[2].0, vec![("} b\"".into(), TokenKind::String)]);
     assert_eq!(lines[2].1, LineState::Normal);
 }
 
@@ -205,7 +201,13 @@ fn nix_multiline_interpolation_in_markdown_fence() {
     let lines = lex_lines("a.md", &["```nix", r#"a = "${f ["#, r#"]}";"#, "x = 1;"]);
     assert!(lines[1].1.is_quoted());
     assert_eq!(lines[2].1.embedded_language().map(|l| l.id), Some("nix"));
-    assert_eq!(lines[3].0, vec![("1".into(), TokenKind::Number)]);
+    assert_eq!(
+        lines[3].0,
+        vec![
+            ("x".into(), TokenKind::Property),
+            ("1".into(), TokenKind::Number)
+        ]
+    );
 }
 
 /// 跨行的插值里注释照常识别：注释中的括号不计数，引号和 `''` 不打开字符串。
@@ -247,7 +249,13 @@ fn nix_multiline_interpolation_reads_comments() {
     assert_eq!(lines[5].1, lines[1].1);
     assert!(lines[6].1.is_quoted());
     assert_eq!(lines[7].1, LineState::Normal);
-    assert_eq!(lines[8].0, vec![("1".into(), TokenKind::Number)]);
+    assert_eq!(
+        lines[8].0,
+        vec![
+            ("x".into(), TokenKind::Property),
+            ("1".into(), TokenKind::Number)
+        ]
+    );
 }
 
 /// 回归：名字中的 `'` 曾在词法分析时被拆开：末尾的 `''` 被当成缩进字符串的开头，`id' ''` 中的
@@ -269,13 +277,15 @@ fn nix_names_include_primes() {
     assert_eq!(
         lines[0].0,
         vec![
-            ("\"".into(), TokenKind::String),
-            ("${let".into(), TokenKind::Keyword),
+            ("s".into(), TokenKind::Property),
+            ("\"${".into(), TokenKind::String),
+            ("let".into(), TokenKind::Keyword),
+            ("x''".into(), TokenKind::Property),
             ("1".into(), TokenKind::Number),
             ("in".into(), TokenKind::Keyword),
+            ("toString".into(), TokenKind::Builtin),
             ("3".into(), TokenKind::Number),
-            ("}".into(), TokenKind::Keyword),
-            ("\"".into(), TokenKind::String),
+            ("}\"".into(), TokenKind::String),
         ]
     );
     assert_eq!(lines[0].1, LineState::Normal);
@@ -283,6 +293,7 @@ fn nix_names_include_primes() {
         lines[1].0,
         vec![
             ("let".into(), TokenKind::Keyword),
+            ("pkgs''".into(), TokenKind::Property),
             ("in".into(), TokenKind::Keyword),
         ]
     );
@@ -290,33 +301,60 @@ fn nix_names_include_primes() {
     assert_eq!(
         lines[2].0,
         vec![
+            ("a".into(), TokenKind::Property),
             ("''str''".into(), TokenKind::String),
+            ("b".into(), TokenKind::Property),
             ("1".into(), TokenKind::Number),
             ("''x''".into(), TokenKind::String),
         ]
     );
-    assert_eq!(lines[3].0, vec![("''".into(), TokenKind::String)]);
+    assert_eq!(
+        lines[3].0,
+        vec![
+            ("s".into(), TokenKind::Property),
+            ("''".into(), TokenKind::String)
+        ]
+    );
     assert!(lines[3].1.is_quoted());
     assert!(lines[4].1.is_quoted());
     assert_eq!(lines[5].1, LineState::Normal);
-    assert_eq!(lines[6].0, vec![("42".into(), TokenKind::Number)]);
+    assert_eq!(
+        lines[6].0,
+        vec![
+            ("n".into(), TokenKind::Property),
+            ("42".into(), TokenKind::Number)
+        ]
+    );
 }
 
 /// 回归：`\u{` 之后不是十六进制数时，转义曾一直找到之后的 `}`，把收尾的引号也算进去。
 #[test]
 fn nix_unicode_brace_escape_does_not_swallow_the_closing_quote() {
-    let (tokens, _) = lex("a.nix", r#"a = "\u{"; b = { x = 1; };"#, LineState::Normal);
-    // 从转义起的内容与后续行首状态暂不比较。
-    assert_eq!(tokens[0], ("\"".into(), TokenKind::String));
+    let (tokens, state) = lex("a.nix", r#"a = "\u{"; b = { x = 1; };"#, LineState::Normal);
+    assert_eq!(
+        tokens,
+        vec![
+            ("a".into(), TokenKind::Property),
+            ("\"".into(), TokenKind::String),
+            ("\\u".into(), TokenKind::Escape),
+            ("{\"".into(), TokenKind::String),
+            ("b".into(), TokenKind::Property),
+            ("x".into(), TokenKind::Property),
+            ("1".into(), TokenKind::Number),
+        ]
+    );
+    assert_eq!(state, LineState::Normal);
 }
 
 #[test]
 fn nix_path_ends_before_an_indented_string() {
     for path in ["./example", "dir/sub-dir/file.nix", "/tmp/test+1", "~/file"] {
-        let (_, state) = lex("a.nix", &format!("[ {path}''"), LineState::Normal);
-        let (_, state) = lex("a.nix", r#"  "$dir"/*)"#, state);
-        // 路径与紧接其后的字符串边界暂不比较。
-        let _ = lex("a.nix", "'' ]", state);
+        let (tokens, state) = lex("a.nix", &format!("[ {path}''"), LineState::Normal);
+        assert_eq!(tokens, [("''".into(), TokenKind::String)]);
+        assert!(state.is_quoted());
+        let (tokens, state) = lex("a.nix", r#"  "$dir"/*)"#, state);
+        assert_eq!(tokens, [(r#"  "$dir"/*)"#.into(), TokenKind::String)]);
+        assert_eq!(lex("a.nix", "'' ]", state).1, LineState::Normal);
     }
     assert_eq!(
         lex("a.nix", "attrs //more''", LineState::Normal).1,
@@ -362,9 +400,7 @@ fn nix_numbers_follow_the_nix_lexer() {
         LineState::Normal,
         TokenKind::Number,
     );
-    assert_eq!(&numbers[..2], ["1.5e-3", ".5"]);
-    assert!(numbers.iter().any(|n| n == "0.25E+2"));
-    assert!(numbers.iter().any(|n| n == "42"));
+    assert_eq!(numbers, ["1.5e-3", ".5", "1.", "0.25E+2", "42", "0", "1"]);
 }
 
 /// 双引号字符串中 `\` 加任意一个字符都是转义，Nix 没有十六进制、Unicode 和八进制转义。
@@ -376,29 +412,16 @@ fn nix_escapes_are_one_character() {
         LineState::Normal,
         TokenKind::Escape,
     );
-    // 非 Nix 转义的范围暂不比较。
-    assert!(escapes.iter().any(|escape| escape == r"\$"));
+    assert_eq!(escapes, [r"\x", r"\u", r"\1", r"\$"]);
 }
 
 /// `=` 左边的名字和不含插值的字符串是属性名，`=` 可以在行末；比较中的 `==`、带插值的键不算。
 #[test]
 fn nix_attribute_names_before_equals_are_properties() {
     let properties = |line: &str| texts("a.nix", line, LineState::Normal, TokenKind::Property);
-    // 赋值左边的裸属性名暂不比较。
-    let _ = properties("foo =");
-    assert_eq!(
-        texts(
-            "a.nix",
-            "a.\"b c\".d-e = 1;",
-            LineState::Normal,
-            TokenKind::String
-        ),
-        ["\"b c\""]
-    );
-    assert_eq!(
-        texts("a.nix", "{ or = 1; }", LineState::Normal, TokenKind::Number),
-        ["1"]
-    );
+    assert_eq!(properties("a.\"b c\".d-e = 1;"), ["a", "\"b c\"", "d-e"]);
+    assert_eq!(properties("foo ="), ["foo"]);
+    assert_eq!(properties("{ or = 1; }"), ["or"]);
     assert!(properties("if a == b then c else d").is_empty());
     let (tokens, _) = lex("a.nix", r#""${dyn}" = 1;"#, LineState::Normal);
     assert!(
