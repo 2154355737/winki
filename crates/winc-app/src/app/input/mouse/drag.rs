@@ -249,15 +249,18 @@ impl App {
             Drag::PaneDivider { index } => self.drag_pane_divider(index, (x, y)),
             Drag::TerminalSplit { index } => self.drag_terminal_split(index, (x, y)),
             Drag::TerminalGroupSplit { index } => self.drag_terminal_group_split(index, (x, y)),
-            Drag::SplitDivider {
-                start_x,
-                start_left,
-            } => {
-                // 比例按分栏前编辑区的总宽度计算，排版时再限制在两侧的最小宽度之间。
-                let total = self.layout.editor.w + self.layout.split.w + 1.0;
+            Drag::SplitDivider { start, first } => {
+                // 比例按分栏前编辑区的总宽度（上下分栏为总高度）计算，排版时再限制在两边的最小
+                // 尺寸之间。
+                let (l, vertical) = (&self.layout, self.split_position().vertical());
+                let (total, at) = if vertical {
+                    (l.editor.h + l.split.h + 1.0, y)
+                } else {
+                    (l.editor.w + l.split.w + 1.0, x)
+                };
                 if total > 0.0 {
-                    let left = start_left + (x - start_x);
-                    self.preview.split_share = Some((left / total).clamp(0.0, 1.0));
+                    let first = first + (at - start);
+                    self.preview.split_share = Some((first / total).clamp(0.0, 1.0));
                     self.relayout();
                     self.request_redraw();
                 }

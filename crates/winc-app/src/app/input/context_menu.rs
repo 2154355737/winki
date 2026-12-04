@@ -371,8 +371,8 @@ pub enum MenuCommand {
     BackgroundFit(usize),
     /// [`TextWidth::ALL`](winc_config::TextWidth::ALL) 中的序号（从 0 起）。
     TextWidth(usize),
-    /// 分栏时预览是否位于左侧。
-    SplitPreviewPosition(bool),
+    /// 分栏时预览所在的位置。
+    SplitPreviewPosition(winc_config::SplitPosition),
     /// 设置中「大纲位置」菜单的一项：`true` 为编辑区右侧，`false` 为侧栏。
     OutlinePosition(bool),
     /// 设置中终端「位置」菜单的一项：`true` 为右侧，`false` 为底部。
@@ -796,8 +796,8 @@ impl MenuCommand {
             MenuCommand::ProxyMode(ProxyMode::System) => t!("settings-proxy-system"),
             MenuCommand::ProxyMode(ProxyMode::Environment) => t!("settings-proxy-environment"),
             MenuCommand::ProxyMode(ProxyMode::Custom) => t!("settings-proxy-custom"),
-            MenuCommand::SplitPreviewPosition(left) => {
-                crate::layout::split_preview_position_label(left)
+            MenuCommand::SplitPreviewPosition(position) => {
+                crate::layout::split_preview_position_label(position)
             }
             MenuCommand::OutlinePosition(right) => crate::layout::outline_position_label(right),
             MenuCommand::TerminalPosition(false) => t!("settings-terminal-position-bottom"),

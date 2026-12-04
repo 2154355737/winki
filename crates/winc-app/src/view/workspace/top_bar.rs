@@ -548,6 +548,8 @@ fn draw_preview_button(app: &mut App, frame: &mut Frame<'_>) {
     let share = app.motion.module_fx.preview.share(present);
     let opacity = app.motion.module_fx.preview.opacity(present);
     let segments = crate::layout::preview_segments(group);
+    // 分栏按钮的图标随分栏的方向画成左右或上下两半。
+    let rows = app.split_position().vertical();
     let hover = app.pointer.hover;
     // 按下底色与图标一同淡入淡出，宽度变化途中不显示随按钮移动的底色。
     frame.with_opacity(opacity, |frame| {
@@ -560,7 +562,7 @@ fn draw_preview_button(app: &mut App, frame: &mut Frame<'_>) {
             let clip = button.intersect(app.layout.top_bar);
             match mode {
                 Source => icons::code_scaled(frame, center(button), k, color, clip),
-                Split => icons::split_scaled(frame, center(button), k, color, clip),
+                Split => icons::split_scaled(frame, center(button), k, rows, color, clip),
                 Preview => icons::eye(frame, center(button), k, color, clip),
             }
         }

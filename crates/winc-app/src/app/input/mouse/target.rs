@@ -1278,6 +1278,12 @@ impl App {
             } else {
                 CursorIcon::RowResize
             }
+        } else if self.split_divider_active() {
+            if self.split_position().vertical() {
+                CursorIcon::RowResize
+            } else {
+                CursorIcon::ColResize
+            }
         } else if matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
@@ -1285,11 +1291,9 @@ impl App {
                 | Drag::LogBranches { .. }
                 | Drag::DiffFiles { .. }
                 | Drag::LogColumn { .. }
-                | Drag::SplitDivider { .. }
         ) || matches!(
             self.pointer.hover,
             Hover::Splitter
-                | Hover::SplitDivider
                 | Hover::Log(crate::app::git::log::LogTarget::Divider)
                 | Hover::Log(crate::app::git::log::LogTarget::BranchesEdge)
                 | Hover::Log(crate::app::git::log::LogTarget::AuthorEdge)
