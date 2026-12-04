@@ -483,8 +483,8 @@ fn untyped_functions_are_macro_calls_in_c() {
     }
 }
 
-/// 返回类型单独写在上一行的 C 系函数定义：左花括号和形参可以在下一行，返回类型可以是任意类型名。
-/// 没有函数体的原型和非 C 系语言中都不算。
+/// 返回类型单独写在上一行的 C 系函数定义和原型：左花括号和形参可以在下一行，返回类型可以是
+/// 任意类型，行末可以带注释。非 C 系语言中不算。
 #[test]
 fn c_functions_with_the_return_type_above() {
     for (text, file, defined) in [
@@ -494,8 +494,9 @@ fn c_functions_with_the_return_type_above() {
             "uart.c",
             true,
         ),
-        ("const char *\nadd(void)\n{\n", "widget.cpp", true),
-        ("int\nadd(int a, int b);\n", "math.h", false),
+        ("const std::string &\nadd(void)\n{\n", "widget.cpp", true),
+        ("std::vector<int>\nadd(int n)\n{\n", "widget.cpp", true),
+        ("int /* 导出 */\nadd(int a, int b);\n", "math.h", true),
         ("int\nadd(a, b)\n", "main.py", false),
     ] {
         let finder = Finder::new("add", false, false).unwrap();
