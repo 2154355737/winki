@@ -56,8 +56,7 @@ pub(crate) use git::commit::{
 };
 pub use hover::Hover;
 pub(crate) use input::context_menu::{
-    CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, POPUP_TEXT_X, PopupLevel, PopupMenu, PopupRow,
-    folder_level,
+    CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
 };
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
@@ -245,7 +244,7 @@ pub enum UserEvent {
     /// 提示框中回答了是否允许运行项目自带的格式化工具。
     ToolChoice(Box<ToolAnswer>),
     /// 确认框中同意运行参数所指的运行配置。
-    RunApproved(Box<winc_config::RunConfig>),
+    RunApproved(Box<terminal::run::RunEntry>),
     /// 提示框中回答了是否信任 Git 仓库（第一个参数）指纹为第二个参数的配置。
     GitTrust(PathBuf, u64, bool),
     /// 已取得用户 shell 的环境，格式化工具在其 `PATH` 中查找。

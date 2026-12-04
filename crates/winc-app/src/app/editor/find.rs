@@ -162,8 +162,9 @@ impl App {
         self.bars.find.replace_input.remember();
     }
 
-    /// 关闭查找条，并把焦点还给编辑区。
+    /// 关闭查找条，并把焦点还给编辑区。Vim 等着的查找在下一次同步时放弃（见 `App::vim_sync`）。
     pub(in crate::app) fn close_search(&mut self) {
+        self.bars.find.vim = None;
         self.remember_search();
         self.stop_line_filter();
         self.bars.find.open = false;
@@ -803,4 +804,7 @@ pub struct FindBar {
     pub(crate) input: TextField,
     /// 查找条中的替换输入；内容变化后同步到 `search.replacement`。
     pub(crate) replace_input: TextField,
+    /// 查找条由 Vim 的 `/`、`?` 打开时的查找方向和打开时的大小写选项：回车时把查找内容交给
+    /// Vim 查找，`Esc` 时放弃（见 `App::vim_open_find`）。
+    pub(in crate::app) vim: Option<crate::app::vim::VimFind>,
 }

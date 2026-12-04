@@ -468,6 +468,27 @@ fn close_tab_key_closes_the_window_once_no_tab_is_left() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 打开「自动关闭空窗口」后，没有打开目录的窗口关掉最后一个标签即关闭；打开了目录的窗口仍回到
+/// 开始页。
+#[test]
+fn closing_the_last_tab_closes_a_window_without_a_folder_once_enabled() {
+    let dir = search_folder("close-when-empty");
+    let mut app = app_with(&dir.join("Cargo.toml"), false);
+    app.config.close_when_empty = Some(true);
+    app.run_action(crate::keymap::Action::CloseTab);
+    assert!(app.editor.documents.is_empty());
+    assert!(!app.window.hidden && !app.closing.quit_requested);
+
+    let mut app = blank_app(false);
+    app.settings_toggle(Setting::CloseWhenEmpty);
+    app.open_path(&dir.join("Cargo.toml"));
+    app.run_action(crate::keymap::Action::CloseTab);
+    let macos = cfg!(target_os = "macos");
+    assert_eq!(app.window.hidden, macos);
+    assert_eq!(app.closing.quit_requested, !macos);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 打开「双击关闭标签页」后，双击标签将其关闭；两次按下之间该位置换成了另一个标签、按着修饰键
 /// 双击时都不关闭。
 #[test]

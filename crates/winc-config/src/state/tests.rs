@@ -106,6 +106,7 @@ fn sample() -> State {
                     tabs: vec![PathBuf::from("/a/项目"), PathBuf::from("/a/项目/src")],
                     names: vec![String::new(), "服务".into()],
                     shells: vec![String::new(), "/bin/bash".into()],
+                    outputs: vec!["19a2f-3c-0".into(), String::new()],
                     active: 1,
                     open: true,
                     height: 320.0,
@@ -130,6 +131,7 @@ fn sample() -> State {
                     ],
                 }),
                 run: Some("后端".into()),
+                run_folder: Some(PathBuf::from("/tmp/extra")),
                 python: Some(PathBuf::from("/项目/.venv/bin/python")),
                 folders: vec![PathBuf::from("/tmp/extra"), PathBuf::from("/tmp/另一个")],
                 name: Some("后端组".into()),
@@ -180,6 +182,7 @@ fn sample() -> State {
                 folds: Vec::new(),
                 terminal: None,
                 run: None,
+                run_folder: None,
                 python: None,
                 folders: Vec::new(),
                 name: None,
@@ -367,6 +370,18 @@ fn mixed_terminal_order_and_terminal_only_panes_round_trip() {
         ..Session::default()
     });
     assert_eq!(State::parse(&state.to_json()), state);
+}
+
+/// 终端输出的保存文件名只认字母、数字和 `-`，各现场中保存的文件名都列出来。
+#[test]
+fn terminal_outputs_are_plain_names() {
+    let state = State::parse(
+        r#"{"session":{"folder":"/p","files":[],"terminal":{
+            "tabs":["/p","/p","/p"],"outputs":["../x","","19a2f-3c-0"]
+        }}}"#,
+    );
+    let outputs: Vec<_> = state.terminal_outputs().collect();
+    assert_eq!(outputs, ["19a2f-3c-0"]);
 }
 
 #[test]
@@ -760,6 +775,7 @@ fn sessions_are_kept_per_folder() {
         folds: Vec::new(),
         terminal: None,
         run: None,
+        run_folder: None,
         python: None,
         folders: Vec::new(),
         name: None,

@@ -869,6 +869,7 @@ impl App {
         let (oid, parent) = (commit.oid.clone(), commit.parents.first().cloned());
         self.git.log.file = None;
         view.selected = Some(row);
+        view.anchor = None;
         // 已选中的文字属于上一个提交的详情，因此清除。
         self.git.log.text_sel = None;
         let same = view.details.as_ref().is_some_and(|d| d.oid == oid);
@@ -975,11 +976,16 @@ impl App {
             LogTarget::Row(row) | LogTarget::Avatar(row) => {
                 self.cancel_log_seek();
                 self.focus = self.log_focus();
-                // `⌘` 点击另一个提交时，比较选中的提交与被点击的提交。
+                // `⌘` 点击另一个提交时，比较选中的提交与被点击的提交；`Shift` 点击时选中两者之间
+                // 的一段提交。
                 let selected = self.log_doc().and_then(|d| d.log.as_deref()?.selected);
                 match selected {
                     Some(at) if self.command_held() && at != row => {
                         self.compare_log_rows(at, row);
+                    }
+                    Some(_) if self.pointer.modifiers.shift_key() => {
+                        self.clear_log_compare();
+                        self.extend_log_selection(row);
                     }
                     _ => {
                         self.clear_log_compare();

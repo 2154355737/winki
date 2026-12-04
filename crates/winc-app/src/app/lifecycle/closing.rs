@@ -438,7 +438,14 @@ impl App {
     /// 在所有未保存的修改都已保存或放弃之后，执行 `request` 对应的关闭。
     fn finish_close(&mut self, request: CloseRequest) {
         match request {
-            CloseRequest::Tabs(ids) => self.remove_tabs(&ids),
+            CloseRequest::Tabs(ids) => {
+                self.remove_tabs(&ids);
+                // 没有打开目录的窗口关掉了最后一个标签：开了「自动关闭空窗口」时随之关闭。
+                let empty = self.editor.workspace.is_none() && self.editor.documents.is_empty();
+                if empty && self.config.close_when_empty == Some(true) {
+                    self.request_close_window();
+                }
+            }
             // 退出时不关闭标签：退出前还需要把标签记入现场。
             CloseRequest::Quit => {
                 self.quit_backups();

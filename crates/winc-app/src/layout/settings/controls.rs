@@ -65,6 +65,7 @@ impl Setting {
             | Setting::HotExit
             | Setting::ConfirmClose
             | Setting::QuitOnLastWindowClose
+            | Setting::CloseWhenEmpty
             | Setting::RestoreFolder
             | Setting::NewFileOnStartup
             | Setting::DetectLanguageOnPaste
@@ -132,6 +133,7 @@ impl Setting {
             | Setting::TerminalCursorBlinking
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
+            | Setting::TerminalRestoreOutput
             | Setting::TerminalPrompt
             | Setting::TerminalShellIntegration
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
