@@ -279,7 +279,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             .flatten()
             .and_then(|rope| {
                 if app.markdown_focus() {
-                    app.markdown_focus_lines(doc)
+                    Some(crate::app::preview::markdown::paragraph_lines(rope, at))
                 } else {
                     app.latex_focus()
                         .then(|| crate::app::preview::latex::paragraph_lines(rope, at))

@@ -49,6 +49,7 @@ pub(crate) mod toolbar;
 mod viewer;
 mod writing;
 pub(crate) use viewer::{DiagramLaid, DiagramTool, DiagramView, MAX_ZOOM, MIN_ZOOM};
+pub(crate) use writing::paragraph_lines;
 
 /// docx、EPUB 包中的图片：Markdown 中引用的地址和图片文件的内容。
 type Media = Vec<(String, Arc<[u8]>)>;
@@ -636,13 +637,13 @@ pub(crate) fn shown_area(app: &App) -> Option<cpui_render::Rect> {
 }
 
 impl App {
-    /// 当前标签显示 Markdown 预览或使用专注模式且解析结果落后于文字时，在后台解析最新的文字。
+    /// 当前标签显示 Markdown 预览且解析结果落后于文字时，在后台解析最新的文字。
     ///
-    /// 不再显示预览且专注模式关闭时释放解析结果，见 [`MarkdownPreview::reset`]。
+    /// 不再显示预览时释放预览占用的内存，见 [`MarkdownPreview::reset`]。
     ///
     /// 每次绘制前调用。
     pub(crate) fn advance_markdown(&mut self) {
-        let shown = shown_area(self).is_some() || self.markdown_focus();
+        let shown = shown_area(self).is_some();
         let Some(doc) = self.editor.active().filter(|_| shown) else {
             if self.preview.markdown.doc.is_some() {
                 self.preview.markdown.reset(None);
