@@ -422,33 +422,32 @@ impl Highlighter {
         budget: usize,
     ) -> (Option<Selection>, &'static Language) {
         let language = self.language();
-        let state = |line| self.peek_state(text, line, budget);
-        let (mut first, mut last) = winc_core::edit::selected_lines(text, sel);
-        let mut start = state(first);
-        if start == Some(LineState::Start)
-            && let Some(next) = state(first + 1).filter(|s| s.in_frontmatter())
-        {
-            first += 1;
-            start = Some(next);
+        let (first, last) = winc_core::edit::selected_lines(text, sel);
+        if limn_tokens::markup::embeds(language) {
+            if language.first_line
+                && let Some((start, end)) =
+                    limn_tokens::markup::frontmatter(text, first, last, budget)
+            {
+                let code = by_id("typescript").unwrap_or(language);
+                return (
+                    end.map(|end| {
+                        if start == first && end == last {
+                            sel
+                        } else {
+                            Selection::new(text.line_start(start), text.line_end(end))
+                        }
+                    }),
+                    code,
+                );
+            }
+            let code = limn_tokens::markup::language_at(language, text, first, budget);
+            return (Some(sel), code);
         }
-        let code = start
+        let code = self
+            .peek_state(text, first, budget)
             .and_then(LineState::embedded_language)
             .unwrap_or(language);
-        if start.is_some_and(LineState::in_frontmatter) {
-            let closes =
-                |line| is_fence(text, line) && state(line).is_some_and(LineState::in_frontmatter);
-            if let Some(close) = (first..=last).find(|&line| closes(line)) {
-                last = close.saturating_sub(1);
-            }
-        }
-        let target = if first > last || first >= text.line_count() {
-            None
-        } else if (first, last) == winc_core::edit::selected_lines(text, sel) {
-            Some(sel)
-        } else {
-            Some(Selection::new(text.line_start(first), text.line_end(last)))
-        };
-        (target, code)
+        (Some(sel), code)
     }
 
     /// 推算内置规则的行首状态而不写入缓存。超过 `budget` 行时返回 `None`。
@@ -528,12 +527,6 @@ pub fn scan(language: &Language, line: &str, state: LineState) -> LineState {
         return state;
     }
     lexer::scan_line(language, line, state)
-}
-
-/// 独占一行的三个连字符是 frontmatter 的分隔行。
-fn is_fence(text: &impl Lines, line: usize) -> bool {
-    let content = text.line_prefix(line, MAX_LINE_BYTES);
-    std::borrow::Cow::from(content.slice()).trim_ascii() == "---"
 }
 
 #[cfg(test)]

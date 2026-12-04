@@ -26,20 +26,25 @@ type Loaded = (Vec<Def>, HashMap<String, Vec<Item>>);
 /// 读取全部定义并处理继承，按 id 排序。
 pub fn load(dir: &Path) -> Result<Loaded, String> {
     let mut shared = HashMap::new();
+    let mut parents = HashMap::new();
     let mut defs = Vec::new();
     let shared_dir = dir.join("shared");
     for entry in read_dir(&shared_dir)? {
         let def = parse::parse(&entry)?;
-        shared.extend(def.fragments);
+        if def.id.is_empty() {
+            shared.extend(def.fragments);
+        } else {
+            parents.insert(def.id.clone(), def);
+        }
     }
     for entry in read_dir(dir)? {
         defs.push(parse::parse(&entry)?);
     }
     defs.sort_by(|a, b| a.id.cmp(&b.id));
-    let by_id: HashMap<String, Def> = defs.iter().map(|d| (d.id.clone(), d.clone())).collect();
+    parents.extend(defs.iter().map(|d| (d.id.clone(), d.clone())));
     let defs = defs
         .iter()
-        .map(|d| resolve(d, &by_id, 0))
+        .map(|d| resolve(d, &parents, 0))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((defs, shared))
 }

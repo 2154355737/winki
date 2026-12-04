@@ -8,6 +8,7 @@ use crate::{Language, TokenKind, limn_cache::clip_to_chars};
 
 mod jsx;
 mod makefile;
+pub(crate) mod markup;
 
 /// 正则字面量的内容及其定界符。
 pub(crate) const REGEX: u8 = 1;
@@ -22,7 +23,7 @@ pub(crate) fn each(
 ) {
     let grammar = language.limn.expect("缺少词法规则")();
     let regex_flags: &[u8] = match grammar.name() {
-        "js" | "jsx" | "ts" | "tsx" => b"dgimsuvy",
+        "js" | "jsx" | "ts" | "tsx" | "html" | "astro" | "vue" | "svelte" => b"dgimsuvy",
         "rb" => b"imxouesn",
         _ => b"",
     };
@@ -31,10 +32,16 @@ pub(crate) fn each(
         return;
     }
     let verilog = language.id == "verilog";
-    let types = language.capitalized_types;
+    let markup = matches!(language.id, "html" | "astro" | "vue" | "svelte" | "xml");
+    let types = language.capitalized_types || markup;
     if regex_flags.is_empty() && !(verilog || types) {
         each_span(source, grammar, first, |span, raw| {
             let kind = match raw {
+                L::String | L::Variable
+                    if language.id == "sql" && source[span.clone()].starts_with(['"', '`']) =>
+                {
+                    Some(TokenKind::Property)
+                }
                 L::Variable => variable(language, source, &span),
                 _ => color(raw),
             };
@@ -46,10 +53,15 @@ pub(crate) fn each(
     let mut flags_start = usize::MAX;
     let mut through = 0;
     let mut jsx = matches!(grammar.name(), "jsx" | "tsx").then(jsx::Jsx::default);
-    // 缓存续读前的标点仍用于确定当前 JSX 层级。
-    let scan_from = if jsx.is_some() { 0 } else { first };
+    let mut markup = markup.then(markup::State::default);
+    // 前置标点用于确定 JSX 层级和标记区域。
+    let first_span = if jsx.is_some() || markup.is_some() {
+        0
+    } else {
+        first
+    };
     let mut emit = |span: Range<usize>, kind, flags| span.end <= first || emit(span, kind, flags);
-    each_span(source, grammar, scan_from, |mut span, kind| {
+    each_span(source, grammar, first_span, |mut span, kind| {
         span.start = span.start.max(through);
         if span.is_empty() {
             return true;
@@ -67,6 +79,8 @@ pub(crate) fn each(
             } else {
                 variable(language, source, &span)
             }
+        } else if let Some(markup) = &mut markup {
+            markup.color(language, source, &span, kind)
         } else {
             color(kind)
         };
@@ -140,7 +154,9 @@ pub(crate) fn each(
             if kind == L::Plain && jsx.as_ref().is_some_and(jsx::Jsx::in_text) {
                 return emit(span, None, NO_BRACKETS);
             }
-            if types && span.end > first {
+            if (language.capitalized_types || markup.as_ref().is_some_and(markup::State::in_script))
+                && span.end > first
+            {
                 return capitalized(source, span, tint, &mut emit);
             }
         }
@@ -154,10 +170,15 @@ fn each_span(
     first: usize,
     mut emit: impl FnMut(Range<usize>, L) -> bool,
 ) {
-    limn::each_token_while(source, Some(grammar), None, |token| {
+    limn::each_token_while(source, Some(grammar), registry(grammar), |token| {
         let (start, end) = token.span();
         end <= first || clip_to_chars(source, start, end).is_none_or(|span| emit(span, token.kind))
     });
+}
+
+/// 按名称查找嵌入区域的词法规则。
+fn registry(grammar: &limn::Grammar) -> Option<&'static limn::Registry> {
+    matches!(grammar.name(), "html" | "astro" | "vue" | "svelte" | "php").then(limn::lang::all)
 }
 
 /// 按字节找出完整的类型标识符，保留其余文字原有的着色。
@@ -230,11 +251,17 @@ fn time_literal_end(source: &[u8], span: &Range<usize>) -> usize {
 fn variable(language: &Language, source: &str, span: &Range<usize>) -> Option<TokenKind> {
     let token = &source[span.clone()];
     let prefix = &source[..span.start];
+    if language.id == "julia" && token.starts_with('@') {
+        return Some(TokenKind::Decorator);
+    }
     (token.starts_with(['$', '@', '%', '&', '*'])
         || language.id == "rust" && prefix.ends_with("#[")
         || language.id == "batch" && token.starts_with('!')
-        || language.id == "dockerfile")
-        .then_some(TokenKind::Variable)
+        || matches!(
+            language.id,
+            "dockerfile" | "nix" | "php" | "shell" | "typst"
+        ))
+    .then_some(TokenKind::Variable)
 }
 
 fn color(kind: L) -> Option<TokenKind> {

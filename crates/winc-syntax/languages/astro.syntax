@@ -1,12 +1,12 @@
-# Astro 组件按 HTML 着色。文件首行的三个连字符开始 TypeScript 区域。
-# 下一处独占一行的三个连字符结束该区域。
 language astro
 name Astro
-extends html
 extensions astro
 first-line frontmatter
+comment block "<!--" "-->"
+name-chars "-"
+indent-after "{"
+tag-indent
+indent-unit "  "
+editor names-in-strings
 
-mode text
-
-mode frontmatter fallthrough eol-pop
-  /---[ \t]*$/                                 decorator embed typescript delim "" "---" delim-line
+limn astro

@@ -9,7 +9,7 @@ mod snapshots;
 #[test]
 fn state_advances_within_budget_and_invalidates() {
     let text = Rope::from_str("a = 1\n<!--doc\nstill doc\n-->\nb = 2\n");
-    let mut highlighter = Highlighter::new(detect("a.html"));
+    let mut highlighter = Highlighter::new(detect("a.liquid"));
 
     assert_eq!(highlighter.state_at(&text, 3, 1), None);
     assert!(
@@ -203,34 +203,31 @@ fn embedded_limn_region_carries_comments_across_lines() {
     );
     assert!(tokens.iter().any(|t| t.kind == TokenKind::Property));
     assert!(tokens.iter().any(|t| t.kind == TokenKind::Tag));
-    assert_eq!(
-        highlighter
-            .known_state(1)
-            .and_then(LineState::embedded_language)
-            .map(|l| l.id),
-        Some("css")
-    );
+    assert_eq!(highlighter.known_quoted(1), Some(true));
 }
 
-/// Astro 从文件第一行开始识别 frontmatter，关闭后的模板行恢复普通状态。
+/// 注释操作保留文件首行分隔符，并在模板中使用标记语言的注释。
 #[test]
-fn astro_frontmatter_states() {
+fn astro_frontmatter_comment_scope() {
     let text = Rope::from_str("---\nconst a = 1;\n---\n<p>{a}</p>\n");
-    let mut highlighter = Highlighter::new(detect("a.astro"));
-
-    assert_eq!(highlighter.known_state(0), Some(LineState::Start));
-    for line in [1, 2] {
-        let state = highlighter.state_at(&text, line, 10);
-        let language = state.and_then(|s| s.embedded_language()).map(|l| l.id);
-        assert_eq!(language, Some("typescript"), "line {line}");
-    }
-    assert_eq!(highlighter.state_at(&text, 3, 10), Some(LineState::Normal));
+    let highlighter = Highlighter::new(detect("a.astro"));
+    let whole = Selection::new(0, text.len_chars());
+    let (target, language) = highlighter.comment_scope(&text, whole, 10);
+    assert_eq!(language.id, "typescript");
+    assert_eq!(
+        target,
+        Some(Selection::new(text.line_start(1), text.line_end(1)))
+    );
+    let sel = Selection::point(text.line_start(3));
+    let (target, language) = highlighter.comment_scope(&text, sel, 10);
+    assert_eq!(target, Some(sel));
+    assert_eq!(language.id, "astro");
 }
 
 #[test]
 fn state_near_uses_only_nearby_lines() {
     let text = Rope::from_str("x = 1\n<!--doc\nstill doc\nmore\n-->\n");
-    let mut highlighter = Highlighter::new(detect("a.html"));
+    let mut highlighter = Highlighter::new(detect("a.liquid"));
 
     assert!(highlighter.state_near(&text, 3, 10).is_quoted());
     assert_eq!(highlighter.known_state(0), Some(LineState::Normal));
@@ -246,7 +243,7 @@ fn state_near_uses_only_nearby_lines() {
     assert_eq!(highlighter.known_state(3), None);
 
     // 回看的行数不够，看不到文档字符串的开头，按普通内容处理。
-    let mut highlighter = Highlighter::new(detect("a.html"));
+    let mut highlighter = Highlighter::new(detect("a.liquid"));
     assert_eq!(highlighter.state_near(&text, 3, 1), LineState::Normal);
 }
 

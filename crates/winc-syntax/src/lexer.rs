@@ -36,11 +36,6 @@ impl LineState {
     pub fn is_quoted(self) -> bool {
         crate::dfa::is_quoted(self)
     }
-
-    /// 是否在 Astro 文件开头的 frontmatter 中（包括结束的分隔行所在的行首）。
-    pub fn in_frontmatter(self) -> bool {
-        crate::dfa::in_frontmatter(self)
-    }
 }
 
 /// [`Token`] 的类别，决定高亮使用主题中的哪种颜色。

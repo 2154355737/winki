@@ -1,7 +1,7 @@
 # 微信小程序的 WXML：按 HTML 着色，`<wxs>` 的内容按 WXS 着色。
 language wxml
 name WXML
-extends html
+extends html-template
 extensions wxml
 
 mode text

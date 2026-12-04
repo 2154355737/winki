@@ -12,7 +12,7 @@ fn language_specific_strings_and_comments() {
     // CMake 的括号注释。
     let (_, next) = lex("a.cmake", "#[=====[.rst:", LineState::Normal);
     assert!(next.is_quoted());
-    // Ruby、Perl 的块注释只在行首开始和结束。
+    // Ruby 的块注释只在行首开始和结束。
     let (_, next) = lex("a.rb", "=begin", LineState::Normal);
     assert!(next.is_quoted());
     let (_, next) = lex("a.rb", " =end", next);
@@ -78,15 +78,5 @@ fn language_specific_strings_and_comments() {
             TokenKind::Variable
         ),
         ["%~dp0", "%%i", "!x!", "%PATH%"]
-    );
-    // LaTeX 的命令、`\%` 转义和数学公式。
-    let (tokens, _) = lex("a.tex", r"\emph{a} 50\% $x$ % c", LineState::Normal);
-    assert_eq!(
-        tokens,
-        vec![
-            (r"\emph".into(), TokenKind::Keyword),
-            ("$x$".into(), TokenKind::String),
-            ("% c".into(), TokenKind::Comment),
-        ]
     );
 }

@@ -800,25 +800,7 @@ pub(crate) fn is_quoted(state: LineState) -> bool {
         return false;
     };
     let stack = Stack::decode(0, state);
-    match stack.barrier() {
-        Some((_, id, true, _)) if frontmatter_delimiter(id) => false,
-        Some(_) => true,
-        None => is_literal(stack.top()),
-    }
-}
-
-fn frontmatter_delimiter(id: u16) -> bool {
-    &*delim(id) == b"---"
-}
-
-/// 判断 `state` 是否在 frontmatter（独占一行的三个连字符之间）中。
-pub(crate) fn in_frontmatter(state: LineState) -> bool {
-    let LineState::Compiled(_) = state else {
-        return false;
-    };
-    Stack::decode(0, state)
-        .barrier()
-        .is_some_and(|(_, id, line, _)| line && frontmatter_delimiter(id))
+    stack.barrier().is_some() || is_literal(stack.top())
 }
 
 /// 判断 `frame` 是否是字符串或注释中的模式。
@@ -1269,8 +1251,7 @@ fn act(index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
             });
             let frame = embedded_frame(target);
             stack.push(frame);
-            // 嵌入的语言同样有第一行（代码块中 Astro 的 frontmatter）；独占多行的嵌入代码从下一行
-            // 开始。
+            // 独占多行的嵌入代码从下一行开始。
             if let Frame::Mode { lang: l, .. } = frame
                 && let Some(mode) = self::lang(l).and_then(|l| l.first_line)
             {

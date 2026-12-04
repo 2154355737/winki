@@ -2,7 +2,7 @@
 # 着色，`|` 之后的名字是过滤器，按函数着色。`{% comment %}` 与 `{% endcomment %}` 之间是注释。
 language liquid
 name Liquid
-extends html
+extends html-template
 extensions liquid
 comment block "{% comment %}" "{% endcomment %}"
 comment block "<!--" "-->"

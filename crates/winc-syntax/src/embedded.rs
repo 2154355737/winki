@@ -160,13 +160,7 @@ impl Cache {
             let origin = self.origin(highlighter, text, index, line, state, span);
             if let Some(region) = self.regions.get_mut(&origin) {
                 region.prepare(language, text, index, origin, line, state);
-                let first = out.len();
                 region.rows.read(line, out, read);
-                if state.in_frontmatter() {
-                    // 前置元数据中的属性按普通标识符着色。
-                    out.extract_if(first.., |token| token.kind == crate::TokenKind::Property)
-                        .for_each(drop);
-                }
                 info.approximate |= region.rows.context(line).is_some_and(|from| from != 0);
             }
         }
@@ -373,8 +367,9 @@ impl Region {
                         return ControlFlow::Break(());
                     };
                     let ending = continues && line + 1 < text.line_count();
+                    let opener = line == first && part.is_empty() && ending && language.first_line;
                     if !buffer.push(
-                        (!skipped).then_some(part),
+                        (!skipped && !opener).then_some(part),
                         content[..offset].chars().count(),
                         ending,
                         limit,
