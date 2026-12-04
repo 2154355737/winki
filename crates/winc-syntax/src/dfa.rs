@@ -681,7 +681,13 @@ pub(crate) fn scan(index: u8, line: &str, state: LineState) -> LineState {
     if state == LineState::Normal && lang(index).is_some_and(|l| l.line_local) {
         return LineState::Normal;
     }
-    run(index, line, state, None)
+    run(index, line, state, None, None)
+}
+
+pub(crate) fn closes_quote(index: u8, line: &str, state: LineState, at: usize) -> bool {
+    let mut quote = QuoteProbe { at, closes: false };
+    run(index, line, state, None, Some(&mut quote));
+    quote.closes
 }
 
 /// 对一行做词法分析，`tokens` 按字符偏移存放本行的 token。
@@ -697,7 +703,7 @@ pub(crate) fn highlight(
     }
     RAW.with_borrow_mut(|raw| {
         raw.clear();
-        let next = run(index, line, state, Some(raw));
+        let next = run(index, line, state, Some(raw), None);
         // 嵌入的代码按各自语言的角色规则推断。
         for part in raw.chunk_by_mut(|a, b| a.lang == b.lang) {
             if let Some(lang) = lang(part[0].lang) {
@@ -767,12 +773,19 @@ fn is_literal(frame: Frame) -> bool {
     }
 }
 
+struct QuoteProbe {
+    at: usize,
+    closes: bool,
+}
+
 /// 分析一行时的状态。
 struct Scan<'a, 'o> {
     /// 这一行的字节。
     bytes: &'a [u8],
-    /// 接收 token 的缓冲；为 `None` 时只推算状态。
+    /// 接收 token 的缓冲。
     out: Option<&'o mut Vec<Raw>>,
+    /// 待判断的引号位置。
+    quote: Option<&'o mut QuoteProbe>,
     /// 本行内进入的模式各自第一个 token 的下标，退出时把其间的 token 记为一组。
     groups: Vec<usize>,
     /// 前一个有意义的 token 是否为值。
@@ -806,13 +819,20 @@ fn push_raw(
     }
 }
 
-/// 分析一行，`out` 为 `None` 时只推算状态。
-fn run(index: u8, line: &str, state: LineState, out: Option<&mut Vec<Raw>>) -> LineState {
+/// 分析一行，可同时接收 token 或判断引号。
+fn run<'o>(
+    index: u8,
+    line: &str,
+    state: LineState,
+    out: Option<&'o mut Vec<Raw>>,
+    quote: Option<&'o mut QuoteProbe>,
+) -> LineState {
     let bytes = line.as_bytes();
     let len = bytes.len();
     let mut scan = Scan {
         bytes,
         out,
+        quote,
         groups: Vec::new(),
         value: false,
         stack: Stack::decode(index, state),
@@ -928,6 +948,18 @@ impl Scan<'_, '_> {
             &mut self.stack,
             |s, e, k| push_raw(out, (s, e), (k, false), l),
         );
+        if mode.kind == format::STRING
+            && self.stack.len < depth
+            && let Some(quote) = &mut self.quote
+        {
+            let end = if mode.flags & mode_flags::DELIM_LINE != 0 {
+                let start = limit - self.bytes[pos..limit].trim_ascii_start().len();
+                start + d.len()
+            } else {
+                next
+            };
+            quote.closes |= quote.at + d.len() == end;
+        }
         group(
             &mut self.groups,
             self.out.as_deref_mut(),
@@ -992,9 +1024,26 @@ impl Scan<'_, '_> {
             self.update_value(rule, kind, bytes[end - 1]);
             let matched = &bytes[pos..end];
             pos = end;
+            // 完整匹配的字符串不进入独立模式，由 token 的末尾确定引号位置。
+            if let Some(quote) = &mut self.quote
+                && rule.action == action::NONE
+                && kind == format::STRING
+                && mode.kind != format::STRING
+                && quote.at + 1 == end
+                && start < quote.at
+            {
+                quote.closes |= bytes[start..quote.at].contains(&bytes[quote.at]);
+            }
             if rule.action != action::NONE {
                 let depth = self.stack.len;
                 act(lang, l, rule, (matched, start), &mut self.stack);
+                if start < end
+                    && mode.kind == format::STRING
+                    && self.stack.len < depth
+                    && let Some(quote) = &mut self.quote
+                {
+                    quote.closes |= start == quote.at;
+                }
                 group(
                     &mut self.groups,
                     self.out.as_deref_mut(),

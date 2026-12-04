@@ -10,7 +10,7 @@ use winc_core::edit::{self, EditKind, EditOptions, Transaction};
 use winc_core::text::Aligned;
 use winc_core::transform::{self, Case, JsonLayout};
 use winc_core::{Lines, Restored, Selection, movement};
-use winc_syntax::{Language, LineState};
+use winc_syntax::{Highlighter, Language, LineState};
 
 use crate::Document;
 use crate::editing::folding::Tracked;
@@ -515,6 +515,15 @@ impl Document {
         let sel = self.selection;
         let language = self.highlighter.language();
         let line_ending = self.line_ending.as_str();
+        if let Command::Insert(s) = command {
+            return Some(insert(
+                text,
+                sel,
+                &normalize_newlines(s, line_ending),
+                &self.highlighter,
+                auto_pairs,
+            ));
+        }
         let (comment_target, code) = self.comment_scope(sel);
         let options = EditOptions {
             tab_width,
@@ -528,13 +537,6 @@ impl Document {
         };
 
         match command {
-            Command::Insert(s) => Some(insert(
-                text,
-                sel,
-                &normalize_newlines(s, line_ending),
-                language,
-                auto_pairs,
-            )),
             Command::Paste(s) => Some(edit::paste(text, sel, &normalize_newlines(s, line_ending))),
             Command::InsertLinesAbove(s) => Some(edit::insert_lines_above(
                 text,
@@ -626,9 +628,10 @@ fn insert(
     text: &impl Lines,
     sel: Selection,
     s: &str,
-    language: &Language,
+    highlighter: &Highlighter,
     auto_pairs: AutoPairs,
 ) -> Transaction {
+    let language = highlighter.language();
     let typing = sel.is_empty() && s.chars().count() == 1;
     let kind = if typing {
         EditKind::Typing
@@ -680,7 +683,13 @@ fn insert(
     };
 
     match close {
-        Some(close) if wrapping || before_gap(next) => {
+        Some(close)
+            if wrapping
+                || before_gap(next)
+                || (auto_pair_group(c) == Some(AutoPair::Brackets)
+                    && matches!(next, Some('"' | '\'' | '`'))
+                    && highlighter.closes_quote(text, sel.head)) =>
+        {
             let inner = text.substring(sel.from(), sel.to());
             let mut transaction =
                 edit::replace_selection(text, sel, &format!("{c}{inner}{close}"), EditKind::Other);

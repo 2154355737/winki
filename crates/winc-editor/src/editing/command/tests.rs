@@ -61,6 +61,37 @@ fn auto_pairs_and_skips() {
 }
 
 #[test]
+fn brackets_pair_only_before_closing_quotes() {
+    for (file, marked, open, close) in [
+        ("a.py", "\"|\"", '(', ")"),
+        ("a.py", "f'|'", '[', "]"),
+        ("a.py", "f\"{x}|\"", '{', "}"),
+        ("a.py", "\"a\\\"b|\"", '(', ")"),
+        ("a.py", "|\"abc\"", '(', ""),
+        ("a.py", "\"a\"|\"b\"", '(', ""),
+        ("a.py", "# \"|\"", '(', ""),
+        ("a.py", "\"a\\|\"b\"", '[', ""),
+        ("a.json", "\"|\"", '(', ")"),
+        ("a.rs", "r#\"a|\"#", '[', "]"),
+        ("a.sql", "SELECT 'a|''b'", '(', ""),
+        ("a.txt", "\"abc|\"", '(', ")"),
+    ] {
+        let (before, after) = marked.split_once('|').unwrap();
+        let at = before.chars().count();
+        let mut d = doc(file, &format!("{before}{after}"), at);
+        type_str(&mut d, &open.to_string());
+        assert_eq!(
+            text(&d),
+            format!("{before}{open}{close}{after}"),
+            "{marked}"
+        );
+        assert_eq!(d.selection, Selection::point(at + 1));
+    }
+
+    assert_eq!(backspace("a.py", "\"()\"", 2), ("\"\"".to_owned(), 1));
+}
+
+#[test]
 fn each_auto_pair_switch_controls_insertion_skipping_and_backspace() {
     use AutoPair::*;
     let ascii = [
