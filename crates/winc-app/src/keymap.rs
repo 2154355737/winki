@@ -147,6 +147,36 @@ impl KeyCode {
     }
 }
 
+/// 返回按键不含修饰键时输入的字符 `plain`（小写），快捷键按它识别：按住 Ctrl、Alt 或 ⌘ 时
+/// 按物理键位 `physical` 换成美式键盘上的字符（见 [`latin`]），俄文、希腊文等键盘上 Ctrl+A
+/// 所在的键输入的是「ф」，按住修饰键时仍是 Ctrl+A。
+///
+/// Windows 上同时按住 Ctrl 和 Alt 时不换：`AltGr` 在那里报告为 Ctrl+Alt，是在输入键上的另一个
+/// 字符。`plain` 不是字符时返回空字符串。
+pub fn base_of(plain: &Key, physical: PhysicalKey, m: ModifiersState) -> String {
+    let Key::Character(text) = plain else {
+        return String::new();
+    };
+    let text = text.to_lowercase();
+    let altgr = cfg!(windows) && m.control_key() && m.alt_key();
+    let shortcut = (m.control_key() || m.alt_key() || m.super_key()) && !altgr;
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if shortcut => latin(c, physical).to_string(),
+        _ => text,
+    }
+}
+
+/// 返回按住修饰键时键上的字符：键面不是 ASCII 时（俄文、希腊文等键盘，⌃C 所在的键印的是
+/// 「С」）按物理键位 `key` 换成美式键盘上的字符，字母、数字与标点同理；键面已经是 ASCII 或
+/// 键位没有对应的字符时原样返回。
+pub fn latin(c: char, key: PhysicalKey) -> char {
+    if c.is_ascii() {
+        return c;
+    }
+    us_char(key).unwrap_or(c)
+}
+
 /// 返回物理键 `key` 在美式键盘上的字符（字母为小写）；不是字母、数字或标点键时返回 `None`。
 pub fn us_char(key: PhysicalKey) -> Option<char> {
     use winit::keyboard::KeyCode as K;
@@ -243,7 +273,7 @@ impl Stroke {
 
     /// 将一次按键事件转换为 `Stroke`。
     ///
-    /// `base` 是按下该键时输入的字符。单独按修饰键、`base` 含多个字符
+    /// `base` 是按下该键时输入的字符，已按 [`base_of`] 换算。单独按修饰键、`base` 含多个字符
     /// 或键无法识别时返回 `None`。
     ///
     /// 输入法接管的按键不携带字符，按住 Ctrl 时按物理键 `physical` 取字符，使快捷键仍然生效；

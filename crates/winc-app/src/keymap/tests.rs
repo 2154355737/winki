@@ -777,6 +777,41 @@ fn a_key_taken_by_the_input_method_still_matches_with_ctrl() {
     );
 }
 
+/// 非拉丁字母的键盘上，按住 Ctrl、Alt 或 ⌘ 时按键位取美式键盘上的字符，快捷键照常生效；
+/// 不按修饰键（打字）和 Windows 上按 Ctrl+Alt（`AltGr`）时不换，键面已是 ASCII 的不换。
+#[test]
+fn shortcuts_follow_key_positions_on_non_latin_layouts() {
+    use winit::keyboard::{Key, KeyCode as Code, ModifiersState as M, PhysicalKey};
+
+    let base =
+        |text: &str, code, m| base_of(&Key::Character(text.into()), PhysicalKey::Code(code), m);
+    for m in [M::CONTROL, M::CONTROL | M::SHIFT, M::ALT, M::SUPER] {
+        assert_eq!(base("ф", Code::KeyA, m), "a", "{m:?}");
+        assert_eq!(base("α", Code::KeyA, m), "a", "{m:?}");
+    }
+    assert_eq!(base("ф", Code::KeyA, M::empty()), "ф");
+    let altgr = if cfg!(windows) { "ф" } else { "a" };
+    assert_eq!(base("ф", Code::KeyA, M::CONTROL | M::ALT), altgr);
+    // 标点键同样按键位；键面已是 ASCII 的按键面（德文键盘上 Y 键输入的是 z），没有对应字符的
+    // 键原样保留。
+    assert_eq!(base("х", Code::BracketLeft, M::CONTROL), "[");
+    assert_eq!(base("z", Code::KeyY, M::CONTROL), "z");
+    assert_eq!(base("é", Code::F1, M::CONTROL), "é");
+
+    let stroke = Stroke::from_event(
+        &Key::Character("ф".into()),
+        &base("ф", Code::KeyA, M::CONTROL),
+        PhysicalKey::Code(Code::KeyA),
+        winit::keyboard::KeyLocation::Standard,
+        M::CONTROL,
+    )
+    .unwrap();
+    assert!(matches!(
+        lookup(&bindings(Os::Windows), stroke, None, Context::Editor),
+        Lookup::Run(actions) if actions.contains(&Action::SelectAll)
+    ));
+}
+
 #[test]
 fn diff_navigation_keys_reach_their_commands_from_key_events() {
     use winit::keyboard::{
