@@ -37,8 +37,9 @@ const EDGE_THICK: f32 = 2.5;
 
 /// 图中文字的字号与正文字号之比：正文 16 逻辑像素时为 14 逻辑像素。
 const TEXT_RATIO: f32 = 0.875;
-/// 按可用宽度缩放时的最小字号（逻辑像素）。
-const MIN_FIT_SIZE: f32 = 1.0;
+/// 宽于可用宽度的图字号缩小的下限，为默认字号的比例：正文 16 逻辑像素时约 7 逻辑像素，再小
+/// 难以辨认。
+const FIT_MIN_SCALE: f32 = 0.5;
 
 /// 高于上限（`Cx::tall`）的图字号缩小的下限，为默认字号的比例。
 const TALL_MIN_SCALE: f32 = 0.6;
@@ -192,14 +193,15 @@ impl Cx<'_, '_> {
         let (text_len, chars) = (self.text.len(), self.chars);
         let mut size = self.base * TEXT_RATIO;
         let mut wrap = 1.0;
+        let min_size = size * FIT_MIN_SCALE;
         let mut items = Vec::new();
         // 图宽于可用宽度时，先按 `NARROW_WRAP` 折窄文字重排，仍然过宽再按超出的比例缩小字号
         // 重排；折行不随字号严格按比例变化，一次缩小后可能仍然过宽。宽度按实际绘制范围计算，
         // 子图、连线避让处使图左侧留出的空白在放置时去掉。
         let mut bounds = (0.0, 0.0);
         let mut h = 0.0;
-        // 最多排 6 次。图中的固定边距不会随字号缩小；字号接近零时，虚线会产生大量极短的线段。
-        // 到达字号下限后，仍然超出的部分按原样绘制。
+        // 最多折窄 1 次、缩小字号 5 次，字号不小于 `FIT_MIN_SCALE`：图中的边距不随字号缩小，
+        // 可用宽度很窄时字号会一直缩小下去。缩到下限仍然过宽时，超出的部分按原样绘制。
         for _ in 0..6 {
             items.clear();
             self.text.truncate(text_len);
@@ -218,7 +220,7 @@ impl Cx<'_, '_> {
                 wrap = NARROW_WRAP;
                 continue;
             }
-            let next = (size * width / w * 0.98).max(MIN_FIT_SIZE);
+            let next = (size * width / w * 0.98).max(min_size);
             if next >= size {
                 break;
             }
