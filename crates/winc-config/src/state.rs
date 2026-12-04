@@ -68,7 +68,9 @@ pub struct State {
     pub places: Vec<(PathBuf, FilePlace)>,
     /// 每个目录上次的现场，最近的在前，每个目录一条，最多 [`MAX_SESSIONS`] 条。
     pub sessions: Vec<Session>,
-    /// 上次退出时开着的目录；退出时没有打开目录则为 `None`，下次启动显示开始页。
+    /// 上次退出时没有打开目录的当前窗口。此现场没有目录路径。
+    pub standalone: Option<Session>,
+    /// 上次退出时记下的目录；没有可恢复的目录时为 `None`。
     pub last: Option<PathBuf>,
     /// 上次退出时其他窗口开着的目录（`last` 是当前窗口的），下次启动时各开一个窗口；没有
     /// 打开目录的窗口不记录。
@@ -367,9 +369,8 @@ impl State {
             let name = value.as_object()?.get("untitled")?.as_str()?;
             (!name.is_empty()).then(|| Tab::Untitled(name.to_owned()))
         };
-        let session = |value: &Json| -> Option<Session> {
+        let read_session = |value: &Json, folder: PathBuf| -> Option<Session> {
             let s = value.as_object()?;
-            let folder = PathBuf::from(s.get("folder")?.as_str().filter(|f| !f.is_empty())?);
             let tabs: Vec<Tab> = s
                 .get("files")
                 .and_then(Json::as_array)
@@ -636,6 +637,14 @@ impl State {
             .filter_map(Json::as_str)
             .map(PathBuf::from)
             .collect();
+        let session = |value: &Json| {
+            let folder = value.get("folder")?.as_str().filter(|f| !f.is_empty())?;
+            read_session(value, PathBuf::from(folder))
+        };
+        state.standalone = root
+            .get("standalone")
+            .and_then(|value| read_session(value, PathBuf::new()))
+            .filter(|session| !session.tabs.is_empty());
         for s in root
             .get("sessions")
             .and_then(Json::as_array)
@@ -921,6 +930,9 @@ impl State {
 
         let sessions = self.sessions.iter().map(session::session_json);
         fields.push(("sessions", Json::Array(sessions.collect())));
+        if let Some(standalone) = &self.standalone {
+            fields.push(("standalone", session::session_json(standalone)));
+        }
 
         if !self.remote_keys.is_empty() {
             let keys = (self.remote_keys.iter())

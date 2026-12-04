@@ -197,6 +197,11 @@ fn sample() -> State {
             },
         ],
         last: Some(PathBuf::from("/a/项目")),
+        standalone: Some(Session {
+            tabs: vec![Tab::File(PathBuf::from("/c/笔记.md"))],
+            active: Some(0),
+            ..Session::default()
+        }),
         others: vec![PathBuf::from("/b")],
         commit_tree: true,
         commit_sort: "status".into(),

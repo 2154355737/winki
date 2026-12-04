@@ -201,7 +201,8 @@ pub fn run() {
     }
     // 没有命令行目标时恢复上次的现场；没有现场则显示开始页。上次打开的是项目时，窗口建好后按
     // 项目文件打开（见 `App::open_folder_now`）。
-    let restore = args.targets.is_empty() && !args.one_off();
+    let standalone = standalone_at_launch(&state, &config, &args, &editor, &opened);
+    let restore = args.targets.is_empty() && !args.one_off() && standalone.is_none();
     let last_project =
         (state.last.clone()).filter(|last| restore && app::workspace::project::is_project(last));
     let session = (restore && last_project.is_none())
@@ -209,11 +210,12 @@ pub fn run() {
         .flatten()
         .filter(|session| open_session_folder(&mut editor, session));
     let restored_folder = session.is_some();
+    let restored_standalone = standalone.is_some();
     // 从命令行打开的目录没有现场，只恢复其未保存的内容；临时打开时不恢复任何内容。
     let restored = if args.one_off() {
         Default::default()
     } else {
-        app::restore_at_launch(&mut editor, session, backup_root.as_deref())
+        app::restore_at_launch(&mut editor, standalone.or(session), backup_root.as_deref())
     };
     let silent = bench.silent();
     // 上次退出时其他窗口开着的目录：没有命令行目标时与恢复上次的现场一样全部打开，各占一个窗口。
@@ -354,7 +356,7 @@ pub fn run() {
         match cli::remote_open(&args.targets) {
             Some(open) => app.open_remote(open),
             None if args.targets.is_empty() => {
-                let reconnecting = app.restore_remote_folder();
+                let reconnecting = !restored_standalone && app.restore_remote_folder();
                 if !reconnecting && args.diffs.is_empty() {
                     app.start_with_new_file();
                 }
@@ -567,6 +569,30 @@ fn set_encoding_region() {
     if let Some(language) = language {
         winc_editor::encoding::set_region_from_language(&language);
     }
+}
+
+/// 普通启动或直接打开本机文件时取上次独立窗口的现场。
+pub(crate) fn standalone_at_launch<'a>(
+    state: &'a State,
+    config: &Config,
+    args: &cli::Args,
+    editor: &Editor,
+    opened: &Opened,
+) -> Option<&'a Session> {
+    let standalone = state.standalone.as_ref()?;
+    let opens_files = args.targets.is_empty() || !editor.documents.is_empty();
+    if config.restore_folder == Some(false)
+        || args.one_off()
+        || args.add
+        || !args.diffs.is_empty()
+        || !args.merges.is_empty()
+        || !opens_files
+        || editor.root().is_some()
+        || opened.project.is_some()
+    {
+        return None;
+    }
+    Some(standalone)
 }
 
 /// 打开上次退出时的项目目录，返回是否打开成功。

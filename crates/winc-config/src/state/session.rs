@@ -12,10 +12,10 @@ pub(super) fn session_json(session: &Session) -> Json {
         Tab::File(file) => path(file),
         Tab::Untitled(name) => Json::object(vec![("untitled", Json::String(name.clone()))]),
     };
-    let mut items = vec![
-        ("folder", path(&session.folder)),
-        ("files", Json::Array(session.tabs.iter().map(tab).collect())),
-    ];
+    let mut items = vec![("files", Json::Array(session.tabs.iter().map(tab).collect()))];
+    if !session.folder.as_os_str().is_empty() {
+        items.insert(0, ("folder", path(&session.folder)));
+    }
     if let Some(active) = session.active {
         items.push(("active", Json::Number(active as f64)));
     }

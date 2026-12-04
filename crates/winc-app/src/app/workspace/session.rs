@@ -462,7 +462,7 @@ impl App {
 
     /// 退出前调用：记录当前目录的现场，以及下次启动时要打开的目录。
     ///
-    /// 没有打开目录（例如 macOS 上先关闭了窗口），或设置中关掉了「启动时打开上次的目录」时，
+    /// 没有打开目录（例如 macOS 上先关闭了窗口），或设置中关掉了「恢复上次的会话」时，
     /// 下次启动显示开始页；只是 `last` 指向的目录正开在另一个窗口里时不清，那是它记下的。
     /// 目录的现场仍然记下，以后打开它时恢复标签和未保存的内容。
     pub(in crate::app) fn save_session(&mut self) {
@@ -479,6 +479,37 @@ impl App {
             }
         });
         self.remember_session();
+    }
+
+    /// 退出时记下没有打开目录的窗口中的标签及其顺序。
+    pub(crate) fn standalone_session(&self) -> Option<Session> {
+        if self.session_key().is_some() {
+            return None;
+        }
+        let mut session = Session::default();
+        for (i, doc) in self.editor.documents.iter().enumerate() {
+            let Some(tab) = self.session_tab(doc) else {
+                continue;
+            };
+            if let winc_config::Tab::File(path) = &tab {
+                if winc_backend::is_remote(path) {
+                    continue;
+                }
+                if let Some(language) = doc.chosen_language() {
+                    session
+                        .languages
+                        .push((path.clone(), language.id.to_owned()));
+                }
+                if let Some(key) = doc.chosen_encoding().and_then(winc_editor::Encoding::key) {
+                    session.encodings.push((path.clone(), key.to_owned()));
+                }
+            }
+            if self.editor.active == Some(i) {
+                session.active = Some(session.tabs.len());
+            }
+            session.tabs.push(tab);
+        }
+        (!session.tabs.is_empty()).then_some(session)
     }
 
     /// 记录当前目录的现场，以及各文件此刻的位置（见 `places`）；没有打开目录时只记后者。
