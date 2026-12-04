@@ -251,6 +251,9 @@ impl App {
 
 /// 光标 `at`（字符位置）所在的段落：前后到空行为止的首行和末行，各方向最多看
 /// [`PARAGRAPH_LOOK`] 行。
+///
+/// 表格的各行之间没有空行：光标在表格中时只取它所在的一行。段中有表头下面那一行（`|---|`）
+/// 即为表格，表头之前的行仍是段落；只看原文，不依赖解析结果，输入快于后台解析时也正确。
 pub(crate) fn paragraph_lines(rope: &ropey::Rope, at: usize) -> (usize, usize) {
     let line = rope.char_to_line(at.min(rope.len_chars()));
     let blank = |l: usize| line_text(rope, l).trim().is_empty();
@@ -265,7 +268,20 @@ pub(crate) fn paragraph_lines(rope: &ropey::Rope, at: usize) -> (usize, usize) {
     let last = (line + 1..lines.min(line + 1 + PARAGRAPH_LOOK))
         .find(|&l| blank(l))
         .map_or((lines - 1).min(line + PARAGRAPH_LOOK), |l| l - 1);
-    (first, last)
+    // 引用中的表格去掉行首的 `>` 再判断。
+    let delimiter = |l: usize| {
+        let text = line_text(rope, l);
+        let mut rest = text.trim_start();
+        while let Some(inner) = rest.strip_prefix('>') {
+            rest = inner.trim_start();
+        }
+        winc_preview::markdown::cells::is_delimiter(rest)
+    };
+    match (first + 1..=last).find(|&l| delimiter(l)) {
+        Some(d) if line + 1 >= d => (line, line),
+        Some(d) => (first, d - 2),
+        None => (first, last),
+    }
 }
 
 impl App {
