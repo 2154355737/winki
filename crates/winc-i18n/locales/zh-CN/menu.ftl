@@ -227,6 +227,7 @@ menu-commit-sort-name = 按名称排序
 menu-commit-sort-status = 按状态排序
 menu-commit-view = 显示与排序
 menu-commit-discard-all = 放弃所有更改…
+menu-commit-discard-checked = 放弃已勾选的更改…
 menu-commit-check-all = 全部勾选
 menu-commit-uncheck-all = 全部取消勾选
 menu-commit-commits = 提交

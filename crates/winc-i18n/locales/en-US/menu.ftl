@@ -237,6 +237,7 @@ menu-commit-sort-name = Sort by Name
 menu-commit-sort-status = Sort by Status
 menu-commit-view = View and Sort
 menu-commit-discard-all = Discard All Changes…
+menu-commit-discard-checked = Discard Checked Changes…
 menu-commit-check-all = Check All
 menu-commit-uncheck-all = Uncheck All
 menu-commit-commits = Commit

@@ -62,6 +62,32 @@ fn a_folder_rolls_back_the_files_under_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn discard_checked_changes_rolls_back_only_checked_files() {
+    let dir = search_folder("git-discard-checked");
+    if !make_repo(&dir) {
+        return;
+    }
+    winc_backend::fs::write(dir.join("src/config.rs"), "\n").unwrap();
+    let Some((mut app, root)) = open_git_app(&dir, false) else {
+        return;
+    };
+    app.run_action(Action::ShowCommit);
+    app.git.commit.set_staging(false);
+    app.trash = delete_for_test;
+    app.set_commit_checked(&[root.join("src/config.rs")], false);
+    app.set_commit_checked(&[root.join("src/new.rs")], true);
+
+    choose_in_branch_menu(&mut app, MenuCommand::CommitDiscardChecked);
+    git_wait(&mut app, |app| !app.git.commit.busy);
+
+    assert_eq!(
+        git_output(&root, &["status", "--porcelain"]),
+        " M src/config.rs"
+    );
+    delete_for_test(&root).unwrap();
+}
+
 /// 其他仓库的行：按钮作用于该仓库，当前仓库不变。选中其中的文件后按 `⌫` 回滚该文件，打开文件、
 /// 回滚整组同样不切换仓库。
 #[test]

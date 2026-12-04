@@ -9,8 +9,6 @@ impl App {
     /// 更改、远程仓库（见 [`branch_menu`]），提交、更改、分支、标签、工作树、仓库几个子菜单（更改一
     /// 项的内容随视图不同）；以树形显示（排成树时打勾）、显示暂存区、显示全部仓库（有多个仓库时
     /// 才有）、全部展开、全部折叠（已经是那样的灰显）；显示 Git 日志、显示 Git 输出。
-    ///
-    /// 子菜单里是命令面板中已有的命令，快捷键相同；刷新和回滚勾选的文件不在这里。
     pub(in crate::app) fn commit_more_menu(
         &self,
     ) -> Vec<crate::app::input::context_menu::MenuEntry> {
@@ -101,8 +99,8 @@ impl App {
         }
         let undo = MenuCommand::CommitUndo;
         commits.push(MenuEntry::Item(undo, self.commit_undoable().is_some()));
-        // 更改：暂存视图中是全部暂存、全部取消暂存，变更列表中是全部勾选、全部取消勾选；放弃
-        // 所有更改两种视图都有。
+        // 更改：暂存视图中是全部暂存、全部取消暂存，变更列表中是全部勾选、全部取消勾选，以及放弃
+        // 已勾选的更改。放弃所有更改两种视图都有。
         let changed = status.is_some_and(|s| !s.entries.is_empty());
         let tracked = status.is_some_and(|s| s.entries.iter().any(|e| !e.untracked()));
         let mut changes = if self.git.commit.staging() {
@@ -117,6 +115,11 @@ impl App {
             MenuEntry::Separator,
             MenuEntry::Item(MenuCommand::CommitDiscardAll, tracked && !busy),
         ]);
+        if !self.git.commit.staging() {
+            let enabled =
+                !busy && !self.git.commit.busy && self.checked_rollback_entries().next().is_some();
+            changes.push(MenuEntry::Item(MenuCommand::CommitDiscardChecked, enabled));
+        }
         let head = status.is_some_and(|s| s.oid.is_some());
         let tags = vec![MenuEntry::Item(MenuCommand::LogNewTag, head && !busy)];
         entries.extend([
@@ -266,6 +269,18 @@ impl App {
         self.request_redraw();
     }
 
+    /// 当前仓库中可回滚的已勾选文件。
+    fn checked_rollback_entries(&self) -> impl Iterator<Item = &Entry> {
+        self.git
+            .status
+            .iter()
+            .flat_map(|status| self.git.commit.picked_entries(status))
+            .filter(|entry| {
+                self.repo_of(&entry.path)
+                    .is_some_and(|(root, _)| self.git.root.as_ref() == Some(&root))
+            })
+    }
+
     /// 提交视图标题行「⋯」的菜单选了 `command`。
     pub(in crate::app) fn run_commit_more_command(&mut self, command: MenuCommand) {
         match command {
@@ -294,6 +309,20 @@ impl App {
                 let entries = self.git.status.iter().flat_map(|s| &s.entries);
                 let paths: Vec<PathBuf> = entries.map(|e| e.path.clone()).collect();
                 self.set_commit_checked(&paths, on);
+            }
+            MenuCommand::CommitDiscardChecked => {
+                if !self.git.commit.staging()
+                    && !self.git.commit.busy
+                    && self.git.branch.running.is_none()
+                {
+                    let paths: Vec<PathBuf> = self
+                        .checked_rollback_entries()
+                        .map(|entry| entry.path.clone())
+                        .collect();
+                    if !paths.is_empty() {
+                        self.confirm_commit_rollback(paths);
+                    }
+                }
             }
             MenuCommand::CommitDiscardAll => {
                 let entries = self.git.status.iter().flat_map(|s| &s.entries);
