@@ -673,7 +673,7 @@ pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>) -> Stri
         r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
         r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"#,
         r#""didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},"#,
-        r#""semanticTokens":{"refreshSupport":true}},"#,
+        r#""semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true}},"#,
         r#""window":{"workDoneProgress":true},"#,
         r#""textDocument":{"publishDiagnostics":{"versionSupport":true,"tagSupport":{"valueSet":[1,2]}},"#,
         r#""definition":{"linkSupport":true},"#,
@@ -683,6 +683,7 @@ pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>) -> Stri
         r#""codeAction":{"isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]},"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract","refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}}},"#,
         r#""semanticTokens":{"requests":{"range":true,"full":{"delta":true}},"tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable","property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number","regexp","operator","decorator"],"tokenModifiers":["declaration","definition","readonly","static","deprecated","abstract","async","modification","documentation","defaultLibrary"],"formats":["relative"]},"#,
         r#""hover":{"contentFormat":["markdown","plaintext"]},"#,
+        r#""inlayHint":{"resolveSupport":{"properties":["tooltip","label.tooltip","label.location","textEdits"]}},"#,
         r#""completion":{"contextSupport":true,"completionItem":{"insertReplaceSupport":true,"labelDetailsSupport":true,"#,
         r#""documentationFormat":["markdown","plaintext"],"resolveSupport":{"properties":["documentation","detail","additionalTextEdits"]}}}}}}}"#,
     ));

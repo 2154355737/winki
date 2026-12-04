@@ -668,3 +668,54 @@ fn vue_documents_pair_with_typescript_and_forward_tsserver_requests() {
     );
     finish_server_fixture(app, dir);
 }
+
+/// 内联提示：按可见范围请求后放入文档并占用显示宽度；点击提示落在提示之前；停在提示上时获取并
+/// 显示说明；双击把提示写进代码；关闭设置时清除。
+#[test]
+fn inlay_hints_take_width_show_tips_and_insert_on_double_click() {
+    let (mut app, dir, key, trace) = server_app("lsp-inlays", false);
+    let uri = key.args[0].to_string_lossy();
+    let program = key.program.display();
+    let command = format!("\"{program}\" \"{uri}\" \"{}\" inlay", trace.display());
+    app.config.lsp_commands.insert("rust".into(), vec![command]);
+    app.config.lsp_auto_start = Some(true);
+    app.forget_lsp_probes();
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
+    idle(&mut app);
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().inlays(0..1).next().is_some()
+    });
+    // 「 -> ()」占 6 列，记在 `{` 之前的空格上。
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.inlay_gaps(0).0, [(9, 6)]);
+    paint(&mut app);
+    let chip = app.hits.inlays[0].rect;
+    let (after, _) = app.anchor_point(9).unwrap();
+    assert!(chip.x >= after && chip.right() <= after + 6.0 * app.metrics.cell);
+    let middle = (chip.x + chip.w / 2.0, chip.y + chip.h / 2.0);
+    assert_eq!(app.pos_at(middle.0, middle.1), Some(9));
+
+    app.pointer.cursor_inside = true;
+    app.on_mouse_move(middle.0, middle.1);
+    assert!(matches!(app.pointer.hover, crate::app::Hover::Inlay(_)));
+    idle(&mut app);
+    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    assert!(methods(&trace).iter().any(|m| m == "inlayHint/resolve"));
+
+    assert!(app.click_lsp_inlay(middle, false, 2));
+    assert!(text(&app).starts_with("fn main() -> () {"));
+
+    app.config.lsp_inlay_hints = Some(false);
+    app.lsp_inlays_changed();
+    assert!(
+        app.editor
+            .active()
+            .unwrap()
+            .inlays(0..usize::MAX)
+            .next()
+            .is_none()
+    );
+    finish_server_fixture(app, dir);
+}

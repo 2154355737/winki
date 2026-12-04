@@ -111,6 +111,10 @@ pub(super) fn run(
                                 shared.push(Event::SemanticRefresh);
                                 let _ = send.send(Input::Reply(reply));
                             }
+                            "workspace/inlayHint/refresh" => {
+                                shared.push(Event::InlayRefresh);
+                                let _ = send.send(Input::Reply(reply));
+                            }
                             _ => {
                                 let _ = send.send(Input::Reply(reply));
                             }
@@ -247,6 +251,7 @@ fn answer(id: Value<'_>, method: &str, params: Value<'_>, folder: &str) -> Strin
         }
         "window/workDoneProgress/create"
         | "workspace/semanticTokens/refresh"
+        | "workspace/inlayHint/refresh"
         | "client/registerCapability"
         | "client/unregisterCapability" => {
             reply.push_str(r#""result":null}"#);

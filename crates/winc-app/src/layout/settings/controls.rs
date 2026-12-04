@@ -112,6 +112,7 @@ impl Setting {
             | Setting::FormatOnSave
             | Setting::FixOnSave
             | Setting::LspAutoStart
+            | Setting::LspInlayHints
             | Setting::GitModule
             | Setting::GitConfirmPush
             | Setting::GitRememberCredentials

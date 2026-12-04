@@ -19,6 +19,16 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
         Q::SemanticFull(Some(_)) => "textDocument/semanticTokens/full/delta",
         Q::SemanticFull(None) => "textDocument/semanticTokens/full",
         Q::SemanticRange(_) => "textDocument/semanticTokens/range",
+        Q::InlayHints(_) => "textDocument/inlayHint",
+        Q::ResolveInlay(hint) => {
+            if let Some(original) = &hint.original {
+                let _ = write!(
+                    out,
+                    r#"{{"jsonrpc":"2.0","id":{id},"method":"inlayHint/resolve","params":{original}}}"#
+                );
+            }
+            return;
+        }
         Q::ResolveAction(action) => {
             if let Some(original) = &action.original {
                 let _ = write!(
@@ -151,7 +161,7 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
             out.push_str(r#","previousResultId":"#);
             json::string(out, previous);
         }
-        Q::SemanticRange(span) => {
+        Q::SemanticRange(span) | Q::InlayHints(span) => {
             out.push_str(r#","range":"#);
             range(out, *span);
         }

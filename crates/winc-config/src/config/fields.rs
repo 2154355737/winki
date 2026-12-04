@@ -1249,6 +1249,7 @@ pub(super) const FORMAT: &[Field] = &[
 const LSP: &[Field] = &[
     bool_field!("enabled", lsp_enabled),
     bool_field!("autoStart", lsp_auto_start),
+    bool_field!("inlayHints", lsp_inlay_hints),
     Field {
         key: "commands",
         read: |config, value, name, problems| {

@@ -26,7 +26,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 ///
 /// 代码操作依次为来源、重构（不可用）和快速修复三类，菜单按类别分组后快速修复在前。
 /// 在退出前将收到的消息逐条记录，供测试核对同步顺序。第三个参数为 `every` 时为每个打开的文档
-/// 发布诊断，否则只为第一个参数的 URI 发布；为 `quiet` 时悬停没有结果，补全只有一个候选。
+/// 发布诊断，否则只为第一个参数的 URI 发布；为 `quiet` 时悬停没有结果，补全只有一个候选；
+/// 为 `inlay` 时另外提供内联提示：第 0 行 `()` 之后的返回类型，带说明和写进代码的修改。
 const SERVER: &str = r#"#!/bin/sh
 export LC_ALL=C
 uri=$1
@@ -58,7 +59,9 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             fix='"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["sample.fix"]}'
             cards='"hoverProvider":true,"documentHighlightProvider":true,"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]}'
             symbols='"documentSymbolProvider":true,"semanticTokensProvider":{"legend":{"tokenTypes":["parameter","function"],"tokenModifiers":[]},"full":{"delta":true},"range":true}'
-            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards,$symbols}}}"
+            inlays=''
+            [ "$fail" = inlay ] && inlays=',"inlayHintProvider":{"resolveProvider":true}'
+            send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards,$symbols$inlays}}}"
             ;;
         *'"method":"textDocument/didOpen"'*)
             opened=${body#*'"uri":"'}
@@ -147,6 +150,14 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             ;;
         *'"method":"textDocument/semanticTokens/full"'*)
             reply '{"resultId":"1","data":[0,3,4,0,0]}'
+            ;;
+        *'"method":"textDocument/inlayHint"'*)
+            at='{"line":0,"character":9}'
+            reply "[{\"position\":$at,\"label\":\" -> ()\",\"kind\":1,\"textEdits\":[{\"range\":{\"start\":$at,\"end\":$at},\"newText\":\" -> ()\"}],\"data\":1}]"
+            ;;
+        *'"method":"inlayHint/resolve"'*)
+            at='{"line":0,"character":9}'
+            reply "{\"position\":$at,\"label\":\" -> ()\",\"kind\":1,\"tooltip\":\"Return type\"}"
             ;;
         *'"method":"shutdown"'*) send '{"jsonrpc":"2.0","id":1,"result":null}' ;;
         *'"method":"exit"'*) exit 0 ;;

@@ -102,6 +102,8 @@ pub(super) enum Delivery {
     },
     /// 服务器要求重新请求语义标记：窗口作废该服务器文档的标记。
     SemanticRefresh(ServerKey),
+    /// 服务器要求重新请求内联提示：窗口重新请求该服务器文档的提示。
+    InlayRefresh(ServerKey),
     /// 本窗口发起的重新启动未能启动进程，附带原因。
     Failed(String),
 }
@@ -554,6 +556,7 @@ impl Hub {
         let mut mail = Vec::new();
         let mut changed = false;
         let mut refresh = false;
+        let mut inlay_refresh = false;
         let mut stopped = false;
         let mut ready = false;
         let mut asked = Vec::new();
@@ -579,6 +582,7 @@ impl Hub {
                     }
                 }
                 Event::SemanticRefresh if !server.stopping => refresh = true,
+                Event::InlayRefresh if !server.stopping => inlay_refresh = true,
                 Event::Progress(progress) => {
                     track_progress(&mut server.progress, progress);
                     changed = true;
@@ -668,6 +672,9 @@ impl Hub {
         }
         if refresh {
             self.broadcast(key, || Delivery::SemanticRefresh(key.clone()));
+        }
+        if inlay_refresh {
+            self.broadcast(key, || Delivery::InlayRefresh(key.clone()));
         }
         if stopped {
             self.exited(key);

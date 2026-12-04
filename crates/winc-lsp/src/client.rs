@@ -131,6 +131,8 @@ pub enum Event {
     },
     /// 服务器要求重新请求全部文档的语义标记（`workspace/semanticTokens/refresh`）。
     SemanticRefresh,
+    /// 服务器要求重新请求全部文档的内联提示（`workspace/inlayHint/refresh`）。
+    InlayRefresh,
     /// Vue 语言服务器请求客户端代为执行 tsserver 命令，须以 [`Client::tsserver_response`] 回复。
     TsserverRequest(crate::TsserverRequest),
     /// 服务器请求应用文本修改。

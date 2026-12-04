@@ -444,7 +444,7 @@ impl SettingsPage {
             SettingsPage::LanguageServices => {
                 let servers = listed.lsp.iter().map(|&(id, slot)| S::LspCommand(id, slot));
                 vec![
-                    plain(vec![S::LspAutoStart]),
+                    plain(vec![S::LspAutoStart, S::LspInlayHints]),
                     // 与格式化页相同：没有列出的语言时只有「添加语言…」。
                     group(
                         t!("settings-section-lsp-servers"),
@@ -558,7 +558,7 @@ impl Setting {
                 SettingsPage::Format
             }
             S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
-            S::LspAutoStart | S::LspCommand(..) | S::AddLspLanguage => {
+            S::LspAutoStart | S::LspInlayHints | S::LspCommand(..) | S::AddLspLanguage => {
                 SettingsPage::LanguageServices
             }
             S::TerminalShell | S::TerminalPosition | S::TerminalTabPosition | S::TerminalFont => {

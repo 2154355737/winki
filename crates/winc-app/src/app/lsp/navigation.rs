@@ -256,7 +256,7 @@ impl App {
     }
 
     /// 为已读入的文档取行预览。尚未读入的文档先以名字作预览，列出前由 [`read_previews`] 补上。
-    fn lsp_place(
+    pub(super) fn lsp_place(
         &self,
         location: winc_lsp::Location,
         encoding: winc_lsp::PositionEncoding,

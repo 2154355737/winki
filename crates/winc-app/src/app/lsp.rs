@@ -10,6 +10,7 @@ mod edits;
 mod features;
 pub(crate) mod hover;
 mod hub;
+mod inlays;
 mod navigation;
 mod prompt;
 mod rename;
@@ -162,6 +163,8 @@ pub(crate) struct Manager {
     rename: Option<rename::Renaming>,
     /// 语义标记的查询和文档缓存。
     semantic: semantic::Semantic,
+    /// 内联提示的请求状态。
+    inlays: inlays::InlayState,
     /// 供符号列表、大纲与粘滞滚动共用的缓存。
     symbols: symbols::Symbols,
     /// 用户从状态栏要求显示启用提示的服务器，提示不受本项目不再询问的限制。
@@ -672,6 +675,8 @@ impl App {
                 let language =
                     winc_lsp::language_id(doc.highlighter.language().id, path).to_owned();
                 if let Some(text) = doc.attach_lsp(wake, caps.encoding, caps.sync.change) {
+                    // 新接入的服务器同样要提供内联提示：作废按此前的服务器记下的请求。
+                    self.lsp.inlays.forget(doc.id);
                     hub.open(&key, (owner, doc.id), uri.clone(), language, text);
                     let sent = Sent {
                         uri,
@@ -814,6 +819,12 @@ impl App {
                         .map(|session| session.documents.keys().copied().collect())
                         .unwrap_or_default();
                     self.refresh_semantic(&docs);
+                }
+                Delivery::InlayRefresh(key) => {
+                    let docs: Vec<_> = (self.lsp.sessions.get(&key))
+                        .map(|session| session.documents.keys().copied().collect())
+                        .unwrap_or_default();
+                    self.refresh_lsp_inlays(&docs);
                 }
                 Delivery::Failed(error) => self.notify(
                     crate::app::NoticeKind::Error,

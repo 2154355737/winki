@@ -51,6 +51,10 @@ pub(super) enum Lane {
     Symbols,
     /// 可见范围的语义标记。
     SemanticRange,
+    /// 可见范围的内联提示。
+    InlayHints,
+    /// 鼠标所停的内联提示的详情。
+    ResolveInlay,
     /// 不与其他请求互相替换的单个请求，以请求编号区分。
     Each(RequestId),
 }
@@ -98,6 +102,10 @@ pub(super) enum Feature {
     Symbols,
     /// 更新指定的可见行。
     SemanticRange(std::ops::Range<usize>),
+    /// 放入指定行范围（从 0 起，末端不含）内的内联提示。
+    InlayHints(std::ops::Range<usize>),
+    /// 补充一条内联提示的说明和位置。
+    ResolveInlay(crate::app::hits::InlaySpot),
     /// 查找定义或引用，失败时执行文本查找。
     Navigate {
         /// 查询的目的。
@@ -126,6 +134,8 @@ impl Feature {
             Self::SemanticFull => Lane::SemanticFull,
             Self::Symbols => Lane::Symbols,
             Self::SemanticRange(_) => Lane::SemanticRange,
+            Self::InlayHints(_) => Lane::InlayHints,
+            Self::ResolveInlay(_) => Lane::ResolveInlay,
         };
         Some(lane)
     }
@@ -133,7 +143,9 @@ impl Feature {
     /// 返回未指定服务器时请求的分派方式。
     fn mode(&self) -> Mode {
         match self {
-            Self::Completion | Self::Actions | Self::CardActions(_) => Mode::All,
+            Self::Completion | Self::Actions | Self::CardActions(_) | Self::InlayHints(_) => {
+                Mode::All
+            }
             Self::Hover | Self::Signature | Self::Navigate { .. } | Self::Symbols => {
                 Mode::One { retry: true }
             }
@@ -217,6 +229,7 @@ impl App {
     /// 清除已分离文档的查询缓存和当前可见界面。
     pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
         self.forget_semantic(id);
+        self.forget_lsp_inlays(id);
         self.forget_symbols(id);
         if self.editor.active().is_some_and(|doc| doc.id == id) || self.lsp.active == Some(id) {
             self.lsp.hover = Default::default();
@@ -242,7 +255,9 @@ impl App {
         }
         let (mut hover, mut signature, mut completion) = (false, false, false);
         let (mut actions, mut semantic, mut symbols) = (false, false, false);
+        let mut inlays = false;
         self.lsp_find(|_, caps| {
+            inlays |= caps.interactive.inlay_hints.is_some();
             hover |= caps.hover;
             signature |= caps.interactive.signature.is_some();
             completion |= caps.completion.is_some();
@@ -260,6 +275,9 @@ impl App {
         let d = actions.then(|| self.lsp_action_tick(now)).flatten();
         let e = semantic.then(|| self.lsp_semantic_tick(now)).flatten();
         let f = symbols.then(|| self.lsp_symbols_tick(now)).flatten();
+        let h = (inlays && self.lsp_inlays_enabled())
+            .then(|| self.lsp_inlay_tick(now))
+            .flatten();
         a.into_iter()
             .chain(b)
             .chain(c)
@@ -267,6 +285,7 @@ impl App {
             .chain(e)
             .chain(f)
             .chain(g)
+            .chain(h)
             .min()
     }
 
@@ -495,6 +514,10 @@ impl App {
 
     /// 处理合并组的全部应答：`parts` 按服务器在文档中的顺序排列，`pending` 是最后一份的请求。
     fn lsp_gathered(&mut self, pending: Pending, parts: Vec<Part>) {
+        if let Feature::InlayHints(_) = pending.feature {
+            self.lsp_inlays_result(&pending, parts);
+            return;
+        }
         if let Feature::CardActions(at) = pending.feature {
             let key = (pending.doc, pending.revision, at);
             self.lsp_card_actions_result(key, code_actions(parts));
@@ -525,6 +548,10 @@ impl App {
 
     /// 只处理当前可见文档上仍与查询匹配的应答。
     fn lsp_response(&mut self, pending: Pending, part: Part) {
+        if let Feature::InlayHints(_) = pending.feature {
+            self.lsp_inlays_result(&pending, vec![part]);
+            return;
+        }
         let Part {
             key,
             wake,
@@ -532,6 +559,13 @@ impl App {
             result,
         } = part;
         let feature = match pending.feature {
+            Feature::ResolveInlay(spot) => {
+                if let Ok(Response::Interactive(InteractiveResponse::ResolvedInlay(hint))) = result
+                {
+                    self.lsp_inlay_resolved(spot, *hint);
+                }
+                return;
+            }
             Feature::Symbols => {
                 if let Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) = result {
                     self.accept_lsp_symbols(pending.doc, pending.revision, encoding, symbols);
@@ -642,6 +676,8 @@ impl App {
             | Feature::ResolveCompletion(_)
             | Feature::CompletionDoc { .. }
             | Feature::Highlights { .. }
+            | Feature::InlayHints(_)
+            | Feature::ResolveInlay(_)
             | Feature::Rename => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {

@@ -247,6 +247,8 @@ pub enum Setting {
     FormatCommand(&'static str),
     /// 为所有项目直接启动语言服务器，不再询问。
     LspAutoStart,
+    /// 显示语言服务器的内联提示。
+    LspInlayHints,
     /// 某种语言（语言 id）的第几个语言服务器（从 0 起，0 为主服务器）的命令。
     LspCommand(&'static str, usize),
     /// 语言服务器一组下面的「添加语言…」。
@@ -512,6 +514,7 @@ impl Setting {
             S::Proxy => "network.proxy",
             S::FormatOnSave => "format.onSave",
             S::LspAutoStart => "lsp.autoStart",
+            S::LspInlayHints => "lsp.inlayHints",
             S::FixOnSave => "format.fixOnSave",
             S::SkipOnSave => "format.onSaveExclude",
             S::TerminalShell => "terminal.shell",
@@ -679,6 +682,7 @@ impl Setting {
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
             Setting::LspAutoStart => t!("settings-lsp-auto-start"),
+            Setting::LspInlayHints => t!("settings-lsp-inlay-hints"),
             Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id, _) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
@@ -851,6 +855,7 @@ impl Setting {
             Setting::FixOnSave => Some(t!("settings-fix-on-save-desc")),
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),
             Setting::LspAutoStart => Some(t!("settings-lsp-auto-start-desc")),
+            Setting::LspInlayHints => Some(t!("settings-lsp-inlay-hints-desc")),
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),

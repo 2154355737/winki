@@ -27,6 +27,79 @@ pub struct InteractiveOptions {
     pub signature: Option<SignatureOptions>,
     /// 语义标记的编码和可请求的范围。
     pub semantic: Option<SemanticOptions>,
+    /// 内联提示：不支持时为 `None`，支持时为是否可以延迟获取提示的详情。
+    pub inlay_hints: Option<bool>,
+}
+
+/// 内联提示的类别。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InlayKind {
+    /// 类型，例如变量名之后的 `: i32`。
+    Type,
+    /// 参数名，例如实参之前的 `count:`。
+    Parameter,
+}
+
+/// 显示在代码中某个位置的一段提示，不属于文本。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlayHint {
+    /// 提示所在的位置：提示显示在该位置的字符之前。
+    pub position: Position,
+    /// 依次显示的各部分；服务器给出字符串时只有一部分。
+    pub label: Vec<InlayLabel>,
+    /// 类别；服务器未给出时为 `None`。
+    pub kind: Option<InlayKind>,
+    /// 是否在提示之前留出间隔。
+    pub padding_left: bool,
+    /// 是否在提示之后留出间隔。
+    pub padding_right: bool,
+    /// 悬停时显示的说明。
+    pub tooltip: Option<Markup>,
+    /// 接受提示时插入文本的修改，例如把类型写进代码；为空时不能接受。
+    pub text_edits: Vec<TextEdit>,
+    /// 供 `inlayHint/resolve` 原样发回的提示原文；服务器未附带 `data` 时为 `None`，无需获取详情。
+    pub(crate) original: Option<String>,
+}
+
+/// 内联提示的一部分。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlayLabel {
+    /// 显示的文字。
+    pub value: String,
+    /// 悬停在这一部分上时显示的说明。
+    pub tooltip: Option<Markup>,
+    /// 这一部分所指的位置，例如类型的定义。
+    pub location: Option<Location>,
+}
+
+impl InlayHint {
+    /// 创建位于 `position`、只有文字 `label` 的提示，没有类别、间隔、说明和修改。
+    pub fn new(position: Position, label: String) -> Self {
+        Self {
+            position,
+            label: vec![InlayLabel {
+                value: label,
+                tooltip: None,
+                location: None,
+            }],
+            kind: None,
+            padding_left: false,
+            padding_right: false,
+            tooltip: None,
+            text_edits: Vec::new(),
+            original: None,
+        }
+    }
+
+    /// 返回提示的完整文字。
+    pub fn text(&self) -> String {
+        self.label.iter().map(|part| part.value.as_str()).collect()
+    }
+
+    /// 是否可以向服务器获取说明或位置等详情。
+    pub fn resolvable(&self) -> bool {
+        self.original.is_some()
+    }
 }
 
 /// 签名帮助使用的触发字符。
@@ -224,6 +297,10 @@ pub(super) fn options(caps: Value<'_>, provider: impl Fn(&str) -> bool) -> Inter
                 triggers: strings(v, "triggerCharacters"),
                 retriggers: strings(v, "retriggerCharacters"),
             }),
+        inlay_hints: caps
+            .field("inlayHintProvider")
+            .filter(|v| v.is_true() || v.0.starts_with('{'))
+            .map(|v| flag(v, "resolveProvider")),
         semantic: caps.field("semanticTokensProvider").and_then(|v| {
             let legend = v.field("legend")?;
             let enabled = |key| {
@@ -511,6 +588,10 @@ pub enum InteractiveRequest {
     SemanticRange(Range),
     /// 经 `workspace/executeCommand` 的 `typescript.tsserverRequest` 执行 tsserver 命令。
     Tsserver(TsserverRequest),
+    /// 读取范围内的内联提示。
+    InlayHints(Range),
+    /// 获取内联提示的说明和位置。
+    ResolveInlay(Box<InlayHint>),
 }
 
 /// 其他交互请求的应答。
@@ -540,6 +621,10 @@ pub enum InteractiveResponse {
     SemanticRange(SemanticTokens),
     /// tsserver 应答中 `body` 的 JSON 原文；没有应答体时为 `None`。
     Tsserver(Option<String>),
+    /// 范围内的内联提示，无法解码的项略过。
+    InlayHints(Vec<InlayHint>),
+    /// 补全了详情的内联提示。
+    ResolvedInlay(Box<InlayHint>),
 }
 
 /// 服务器发起的请求标识，保留字符串或整数的协议写法。
@@ -573,6 +658,10 @@ pub(crate) enum InteractiveKind {
     SemanticRange,
     /// tsserver 命令的应答。
     Tsserver,
+    /// 内联提示列表。
+    InlayHints,
+    /// 内联提示详情。
+    ResolvedInlay,
 }
 
 impl InteractiveRequest {
@@ -592,6 +681,8 @@ impl InteractiveRequest {
             Self::SemanticFull(_) => K::SemanticFull,
             Self::SemanticRange(_) => K::SemanticRange,
             Self::Tsserver(_) => K::Tsserver,
+            Self::InlayHints(_) => K::InlayHints,
+            Self::ResolveInlay(_) => K::ResolvedInlay,
         }
     }
 
@@ -614,6 +705,8 @@ impl InteractiveRequest {
                 .is_some_and(|options| options.full && (id.is_none() || options.delta)),
             Self::SemanticRange(_) => caps.semantic.as_ref().is_some_and(|options| options.range),
             Self::Tsserver(_) => caps.execute_command,
+            Self::InlayHints(_) => caps.inlay_hints.is_some(),
+            Self::ResolveInlay(hint) => caps.inlay_hints == Some(true) && hint.resolvable(),
         }
     }
 }
@@ -640,6 +733,49 @@ pub(crate) fn interactive_response(
         K::SemanticFull => R::SemanticFull(semantic(value)?),
         K::SemanticRange => R::SemanticRange(semantic(value)?),
         K::Tsserver => R::Tsserver(value.field("body").map(|body| body.0.to_owned())),
+        K::InlayHints if value.is_null() => R::InlayHints(Vec::new()),
+        K::InlayHints => R::InlayHints(value.array()?.filter_map(inlay_hint).collect()),
+        K::ResolvedInlay => R::ResolvedInlay(Box::new(inlay_hint(value)?)),
+    })
+}
+
+/// 解码一个内联提示；标签为空或无法解码时返回 `None`。带 `data` 的提示保留原文，供获取详情。
+pub(crate) fn inlay_hint(value: Value<'_>) -> Option<InlayHint> {
+    let label = value.field("label")?;
+    let label = match label.text() {
+        Some(text) => vec![InlayLabel {
+            value: text,
+            tooltip: None,
+            location: None,
+        }],
+        None => list(label, |part| {
+            Some(InlayLabel {
+                value: part.field("value")?.text()?,
+                tooltip: part.field("tooltip").and_then(super::markup),
+                location: part.field("location").and_then(super::location),
+            })
+        })?,
+    };
+    if label.iter().all(|part| part.value.is_empty()) {
+        return None;
+    }
+    let flag = |key| value.field(key).is_some_and(Value::is_true);
+    Some(InlayHint {
+        position: super::position(value.field("position")?)?,
+        label,
+        kind: match value.field("kind").and_then(Value::number::<u32>) {
+            Some(1) => Some(InlayKind::Type),
+            Some(2) => Some(InlayKind::Parameter),
+            _ => None,
+        },
+        padding_left: flag("paddingLeft"),
+        padding_right: flag("paddingRight"),
+        tooltip: value.field("tooltip").and_then(super::markup),
+        text_edits: value
+            .field("textEdits")
+            .and_then(text_edits)
+            .unwrap_or_default(),
+        original: value.field("data").map(|_| value.0.to_owned()),
     })
 }
 
