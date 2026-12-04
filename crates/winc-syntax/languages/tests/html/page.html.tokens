@@ -30,7 +30,7 @@
     |                                                             ^^^^^^ tag
   7 |   <style>.a { color: #fff; }</style>
     |    ^^^^^ tag
-    |          ^^ attribute
+    |          ^^ type
     |               ^^^^^ property
     |                      ^^^^ number
     |                               ^^^^^ tag
@@ -38,8 +38,10 @@
     |    ^^^^^^ tag
   9 |     let y = `t ${x}`;
     |     ^^^ keyword
-    |             ^^^^^ string
-    |                   ^^ string
+    |             ^^^ string
+    |                ^^ keyword
+    |                   ^ keyword
+    |                    ^ string
  10 |   </script>
     |     ^^^^^^ tag
  11 |   <div

@@ -1491,6 +1491,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "limn-hl"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d2ed52dca1249a5d80a70e1d977a9dec019ec17a420cc2134feeda6f5bdd868"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3516,6 +3522,7 @@ dependencies = [
 name = "winc-syntax"
 version = "0.0.0"
 dependencies = [
+ "limn-hl",
  "memchr",
  "miniz_oxide 0.9.1",
  "regex-automata",

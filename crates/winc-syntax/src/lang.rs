@@ -28,8 +28,12 @@ pub struct Language {
     ///
     /// 解释器名去掉路径和末尾的版本号（`/usr/bin/python3.12` 为 `python`），`env` 取其后的参数。
     pub interpreters: &'static [&'static str],
-    /// 编译后规则中的下标；纯文本为 `None`。
-    pub compiled: Option<u8>,
+    /// 此语言使用的 DFA 规则下标。
+    pub(crate) compiled: Option<u8>,
+    /// 按需返回用于连续分析的 limn 规则。
+    pub(crate) limn: Option<fn() -> &'static limn::Grammar>,
+    /// 将普通范围中符合命名习惯的标识符着色为类型。
+    pub(crate) capitalized_types: bool,
     /// 名字是否不区分大小写（SQL 为真），用于查找用法。
     pub ignore_case: bool,
     /// 行注释符；语言没有行注释时为空。第一个用于切换注释。
@@ -73,7 +77,7 @@ pub struct Language {
     pub tag_indent: bool,
     /// 一级缩进的文字。
     pub indent_unit: &'static str,
-    /// 是否有只用于文件第一行的规则（见 [`Language::start_state`]）。
+    /// 是否有只用于文件第一行的规则。
     pub first_line: bool,
 }
 
@@ -106,6 +110,11 @@ const RELATED: &[&[&str]] = &[
 ];
 
 impl Language {
+    /// 语言是否具有可用的着色规则。
+    pub fn has_highlighting(&self) -> bool {
+        self.compiled.is_some() || self.limn.is_some()
+    }
+
     /// 返回一个会被识别为这种语言的文件名：`stem` 加上第一个扩展名；没有扩展名的语言用第一个
     /// 按完整文件名识别的名字（如 `Makefile`），两者都没有时为 `None`。
     pub fn file_name(&self, stem: &str) -> Option<String> {
@@ -201,7 +210,7 @@ impl Language {
     ///
     /// 有只用于第一行的规则时（Astro 的首行 `---` 开始 frontmatter）从
     /// [`crate::LineState::Start`] 开始，其余语言与 [`crate::LineState::Normal`] 相同。
-    pub fn start_state(&self) -> crate::LineState {
+    pub(crate) fn start_state(&self) -> crate::LineState {
         if self.first_line {
             crate::LineState::Start
         } else {
@@ -219,6 +228,8 @@ const DEFAULT: Language = Language {
     name_prefixes: &[],
     interpreters: &[],
     compiled: None,
+    limn: None,
+    capitalized_types: false,
     ignore_case: false,
     line_comments: &[],
     block_comments: &[],
@@ -300,6 +311,10 @@ pub(crate) fn fence_language(info: &str) -> Option<u8> {
             let language = detect(&format!("x.{word}"));
             (!std::ptr::eq(language, &PLAIN)).then_some(language)
         })?;
+    language_index(language)
+}
+
+pub(crate) fn language_index(language: &Language) -> Option<u8> {
     let index = languages()
         .iter()
         .position(|l| std::ptr::eq(*l, language))?;

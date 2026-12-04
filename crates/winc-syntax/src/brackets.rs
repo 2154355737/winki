@@ -1,17 +1,17 @@
 //! 括号对：找出不在注释和字符串中的括号，给出配对关系、嵌套层级，以及括号对引导线的位置。
 //!
-//! 解析结果按行缓存。一行只在文本、行首词法状态、语言或 Tab 宽度变化时重新分析，每次更新最多
-//! 分析 [`ParseContext::budget`] 行，其余留到下次更新；配对关系从第一处变化的行起重建。文档中的
-//! 一处连续改动只需重新分析改动所在的行到未改动的后缀之间的各行，其余行沿用缓存。
+//! 解析结果按行缓存。未改动的行在词法状态收敛或括号屏蔽范围相同时沿用。
+//! 每次更新按行数限制分析量，配对关系从第一处变动起重建。
 //!
-//! 参与配对的是 `()`、`[]`、`{}`。位于注释、字符串和转义序列中的括号由逐行词法分析的
-//! token 判断，与语法着色使用同一套规则。
+//! 参与配对的是 `()`、`[]`、`{}`。词法分析提供各行中不参与配对的范围。
 
 use std::ops::Range;
 
 use winc_core::text::{self, Lines, MAX_LINE_BYTES};
 
-use crate::{Language, LineState, MAX_LINE_CHARS, Token, TokenKind};
+use crate::{
+    Cache, Highlighter, Language, LineState, MAX_LINE_CHARS, Token, TokenKind, limn_cache,
+};
 
 /// `brackets`、`stack` 等表中表示「没有」的下标。
 const NONE: u32 = u32::MAX;
@@ -144,8 +144,8 @@ struct RawBracket {
 }
 
 /// 一行的词法状态和检出的括号。
-#[derive(Debug)]
-struct LineRecord {
+#[derive(Debug, Default)]
+pub(super) struct LineRecord {
     /// 行首的词法状态。
     start: LineState,
     /// 下一行行首的词法状态。
@@ -153,6 +153,21 @@ struct LineRecord {
     /// 行首非空白字符所在的显示列；整行只有空白时为 `None`。
     indent: Option<u32>,
     brackets: Box<[RawBracket]>,
+    /// 不参与配对的括号列，与各个参与配对的括号一起用于增量复用。
+    literals: Box<[u16]>,
+    /// 整行位于同一个 limn 区域时可以跳过外层规则。
+    embedded_only: bool,
+    /// 该行使用近似窗口，行号变动可能改变分析结果。
+    approximate_embed: bool,
+    valid: bool,
+}
+
+impl LineRecord {
+    /// 检查各个括号是否仍然处于相同的屏蔽状态。
+    pub(super) fn exclusions_match(&self, blocked: impl Fn(usize) -> bool) -> bool {
+        self.brackets.iter().all(|b| !blocked(b.col as usize))
+            && self.literals.iter().all(|&col| blocked(col.into()))
+    }
 }
 
 /// 更新解析结果所需的参数。
@@ -194,6 +209,11 @@ pub struct Brackets {
     /// 此行及之后的记录各自与上一条记录衔接（行首状态等于上一行的行尾状态），之前未分析的行
     /// 必须分析，不能因行首状态相同而沿用。
     scan_until: usize,
+    /// 上次解析时精确分析的结束行，不含该行。
+    exact_end: usize,
+    limn_end: usize,
+    embedded_realign: usize,
+    embedded_independent: Option<(usize, usize)>,
     /// 全部括号，按位置排列。
     brackets: Vec<Bracket>,
     /// 每行行首最内层的开括号（`brackets` 中的下标）；没有时为 [`NONE`]。
@@ -220,6 +240,10 @@ impl Brackets {
             lines: Vec::new(),
             checked: 0,
             scan_until: 0,
+            exact_end: 0,
+            limn_end: 0,
+            embedded_realign: 0,
+            embedded_independent: None,
             brackets: Vec::new(),
             line_open: Vec::new(),
             line_min: Vec::new(),
@@ -244,10 +268,15 @@ impl Brackets {
         self.checked < self.lines.len()
     }
 
-    /// 按文档当前内容更新解析结果，最多分析 `context.budget` 行。
+    /// 按文档当前内容更新解析结果，最多分析 `context.budget` 行，返回是否还有待分析的行。
     ///
-    /// 语言或 Tab 宽度变化时丢弃全部缓存。版本和参数都没变、且已全部分析时不做任何事。
-    pub fn update(&mut self, text: &impl Lines, context: &ParseContext) {
+    /// 语言或 Tab 宽度变化时丢弃全部缓存。版本和参数都没变且分析完成时不做任何事。
+    pub fn update(
+        &mut self,
+        text: &impl Lines,
+        context: &ParseContext,
+        highlighter: &mut Highlighter,
+    ) -> bool {
         let ParseContext {
             language,
             tab_width,
@@ -258,23 +287,27 @@ impl Brackets {
         let current = self.parsed && self.revision == revision && self.matches(language, tab_width);
         if current && !self.pending() {
             self.analyzed = 0;
-            return;
+            return false;
         }
         if !current {
-            self.follow_edit(text.line_count(), context);
+            self.follow_edit(text, context, highlighter);
         }
-        // 之前的行与上次组装时相同，配对关系从这里起重建。
         let from = self.checked;
         self.revision = revision;
         self.parsed = true;
-        self.analyzed = self.scan(text, budget);
+        self.analyzed = self.scan(text, budget, highlighter);
         self.assemble(from);
+        self.pending()
     }
 
-    /// 按改动提示调整各行记录，使行数与新文档 `line_count` 行一致。
-    ///
-    /// 改动所在的行换成空记录，未改动的后缀整体移动，两者都留给 [`Self::scan`] 核对。
-    fn follow_edit(&mut self, line_count: usize, context: &ParseContext) {
+    /// 调整改动范围与后缀的位置，并确定需要重新核对的行。
+    fn follow_edit(
+        &mut self,
+        text: &impl Lines,
+        context: &ParseContext,
+        highlighter: &mut Highlighter,
+    ) {
+        let line_count = text.line_count();
         let params_changed = !self.parsed || !self.matches(context.language, context.tab_width);
         if params_changed {
             self.language = context.language;
@@ -282,6 +315,10 @@ impl Brackets {
             self.lines.clear();
             self.checked = 0;
             self.scan_until = 0;
+            self.exact_end = 0;
+            self.limn_end = 0;
+            self.embedded_realign = 0;
+            self.embedded_independent = None;
         }
         let first = context
             .first_changed_line
@@ -298,63 +335,153 @@ impl Brackets {
                 && line_count - new_line == old_count - old_line as usize)
                 .then_some((new_line, old_line as usize))
         });
-        let blank = || LineRecord {
-            start: context.language.start_state(),
-            end: context.language.start_state(),
-            indent: None,
-            brackets: Box::new([]),
-        };
+        let width = limn_cache::HIGHLIGHT_LOOKBACK;
+        let mut start = first;
+        match &highlighter.cache {
+            Cache::Limn(_) => {
+                let exact_end = limn_cache::document_exact_end(text, line_count);
+                start = if first < exact_end.max(self.exact_end) {
+                    limn_cache::invalidated_line(self.language, first)
+                } else {
+                    limn_cache::window_start(first, width)
+                };
+                self.limn_end = match reuse {
+                    Some((new, old)) if new.abs_diff(old).is_multiple_of(width) => {
+                        let old_end = if self.pending() {
+                            self.exact_end.max(self.limn_end)
+                        } else {
+                            self.exact_end
+                        };
+                        let old_end = old_end.saturating_add(new).saturating_sub(old);
+                        let affected =
+                            limn_cache::window_start(new.saturating_sub(1).max(first), width)
+                                + 2 * width;
+                        exact_end.max(old_end).max(affected).min(line_count)
+                    }
+                    _ => line_count,
+                };
+                self.exact_end = exact_end;
+            }
+            Cache::Dfa(_) if self.language.compiled.is_some_and(crate::dfa::embeds) => {
+                let was_pending = self.pending();
+                if let Some(line) = highlighter.dfa_invalidated_line() {
+                    start = start.min(line);
+                }
+                if let Some((new, old)) = reuse.filter(|_| !was_pending) {
+                    if new.abs_diff(old).is_multiple_of(width) {
+                        let independent = limn_cache::window_start(new + width - 1, width) + width;
+                        self.embedded_independent = Some((independent, first));
+                        self.embedded_realign = 0;
+                    } else {
+                        self.embedded_independent = None;
+                        self.embedded_realign = self.lines[old..]
+                            .iter()
+                            .rposition(|record| record.approximate_embed)
+                            .map_or(0, |last| new + last + 1);
+                    }
+                } else {
+                    self.embedded_realign = line_count;
+                    self.embedded_independent = None;
+                }
+            }
+            Cache::Dfa(_) => {}
+        }
+        self.resize_lines(first, line_count, reuse);
+        self.checked = self.checked.min(start);
+    }
+
+    fn resize_lines(&mut self, first: usize, count: usize, reuse: Option<(usize, usize)>) {
         match reuse {
-            Some((new_line, old_line)) => {
-                let suffix = self.lines.split_off(old_line);
-                self.lines.truncate(first);
-                self.lines.resize_with(new_line, blank);
-                self.lines.extend(suffix);
-                // 尚未分析完时，已分析的部分与沿用的记录在 `checked` 处不一定衔接，该行之前同样
-                // 必须分析。旧范围随后缀移动，落在改动中的并入改动的范围。
-                let until = if self.checked < old_count {
+            Some((new, old)) => {
+                let until = if self.pending() {
                     self.scan_until.max(self.checked)
                 } else {
                     self.scan_until
                 };
-                self.scan_until = match until {
-                    until if until <= old_line => new_line,
-                    until => until - old_line + new_line,
-                };
+                self.lines
+                    .splice(first..old, (first..new).map(|_| LineRecord::default()));
+                self.scan_until = if until <= old { new } else { until - old + new };
             }
             None => {
                 self.lines.truncate(first);
-                self.lines.resize_with(line_count, blank);
-                self.scan_until = line_count;
+                self.lines.resize_with(count, LineRecord::default);
+                self.scan_until = count;
             }
         }
-        self.checked = self.checked.min(first);
     }
 
-    /// 从第一行未核对的行起逐行分析，最多 `budget` 行；返回分析的行数。
-    ///
-    /// 遇到行首词法状态与沿用的记录相同、且之后没有必须分析的行时，其余各行全部沿用。
-    fn scan(&mut self, text: &impl Lines, budget: usize) -> usize {
+    /// 核对至多 `budget` 行，返回重新分析的行数。
+    fn scan(&mut self, text: &impl Lines, budget: usize, highlighter: &mut Highlighter) -> usize {
         let mut scanner = Scanner::new(self.language, self.tab_width);
-        let mut state = match self.checked.checked_sub(1) {
-            Some(line) => self.lines[line].end,
-            None => self.language.start_state(),
-        };
         let mut analyzed = 0;
-        while self.checked < self.lines.len() {
-            let line = self.checked;
-            if line >= self.scan_until && self.lines[line].start == state {
-                self.checked = self.lines.len();
-                break;
+        match &mut highlighter.cache {
+            Cache::Limn(cache) => {
+                let end = self.checked.saturating_add(budget).min(self.limn_end);
+                cache.prepare_exact_range(self.language, text, self.checked..end);
+                for line in self.checked..end {
+                    cache.prepare(self.language, text, line);
+                    let record = &mut self.lines[line];
+                    if record.valid && cache.literals_match(line, record) {
+                        continue;
+                    }
+                    scanner.tokens.clear();
+                    cache.read(line, &mut scanner.tokens, limn_cache::Read::Brackets);
+                    *record = scanner.analyze_tokens(text, line);
+                    analyzed += 1;
+                }
+                self.checked = if end == self.limn_end {
+                    self.lines.len()
+                } else {
+                    end
+                };
             }
-            if analyzed == budget {
-                break;
+            Cache::Dfa(_) => {
+                let embeds = self.language.compiled.is_some_and(crate::dfa::embeds);
+                let mut state = self
+                    .checked
+                    .checked_sub(1)
+                    .map_or_else(|| self.language.start_state(), |line| self.lines[line].end);
+                let end = self.checked.saturating_add(budget).min(self.lines.len());
+                while self.checked < end {
+                    let line = self.checked;
+                    let old = &mut self.lines[line];
+                    if line >= self.scan_until && old.valid && old.start == state {
+                        if let Some(id) = crate::dfa::limn_region(state) {
+                            let width = limn_cache::HIGHLIGHT_LOOKBACK;
+                            if self
+                                .embedded_independent
+                                .is_some_and(|(independent, first)| {
+                                    line >= independent
+                                        && line.is_multiple_of(width)
+                                        && highlighter
+                                            .embedded_approximate_before(text, line, id, first)
+                                })
+                            {
+                                self.checked = self.lines.len();
+                                break;
+                            }
+                            if old.embedded_only
+                                && let Some(approximate) =
+                                    highlighter.embedded_literals_match(text, line, state, id, old)
+                            {
+                                old.approximate_embed = approximate;
+                                highlighter.record_dfa_state(line, state, old.end);
+                                state = old.end;
+                                self.checked += 1;
+                                continue;
+                            }
+                        } else if line >= self.embedded_realign {
+                            self.checked = self.lines.len();
+                            break;
+                        }
+                    }
+                    let record = scanner.analyze(text, line, state, highlighter, embeds);
+                    state = record.end;
+                    *old = record;
+                    self.checked += 1;
+                    analyzed += 1;
+                }
             }
-            let record = scanner.analyze(text, line, state);
-            state = record.end;
-            self.lines[line] = record;
-            self.checked += 1;
-            analyzed += 1;
         }
         if !self.pending() {
             self.scan_until = 0;
@@ -719,8 +846,35 @@ impl Scanner {
         }
     }
 
+    fn analyze_tokens(&mut self, text: &impl Lines, line: usize) -> LineRecord {
+        let content = text.line_prefix(line, MAX_LINE_BYTES);
+        let source = std::borrow::Cow::from(content.slice());
+        let (brackets, literals) = if limn_cache::short(&source) {
+            detect(&source, &self.tokens, self.tab_width, true)
+        } else {
+            Default::default()
+        };
+        LineRecord {
+            start: LineState::Normal,
+            end: LineState::Normal,
+            indent: indent_of(&source, self.tab_width),
+            brackets,
+            literals,
+            embedded_only: false,
+            approximate_embed: false,
+            valid: true,
+        }
+    }
+
     /// 分析一行：推算词法状态，检出不在注释、字符串和转义序列中的括号。
-    fn analyze(&mut self, text: &impl Lines, line: usize, start: LineState) -> LineRecord {
+    fn analyze(
+        &mut self,
+        text: &impl Lines,
+        line: usize,
+        start: LineState,
+        highlighter: &mut Highlighter,
+        embeds: bool,
+    ) -> LineRecord {
         self.buffer.clear();
         let content = text.line_prefix(line, MAX_LINE_BYTES);
         let slice = content.slice();
@@ -740,26 +894,43 @@ impl Scanner {
                 end: start,
                 indent,
                 brackets: Box::new([]),
+                literals: Box::new([]),
+                embedded_only: false,
+                approximate_embed: false,
+                valid: true,
             };
         }
         let content = self.buffer.as_str();
         // 没有括号的行只推算词法状态，不生成 token。
-        let has_brackets = content.chars().any(|c| bracket_kind(c).is_some());
-        let end = if self.language.compiled.is_some() && !has_brackets {
+        let has_brackets = content.bytes().any(|c| bracket_kind(c as char).is_some());
+        let mut embed = crate::embedded::Line::default();
+        let end = if embeds {
+            let end = crate::lexer::scan_line(self.language, content, start);
+            highlighter.record_dfa_state(line, start, end);
+            self.tokens.clear();
+            if has_brackets {
+                embed = highlighter.dfa_bracket_exclusions(text, line, start, &mut self.tokens);
+            }
+            end
+        } else if self.language.compiled.is_some() && !has_brackets {
             crate::lexer::scan_line(self.language, content, start)
         } else {
             crate::highlight_text(self.language, content, start, &mut self.tokens)
         };
-        let brackets: Box<[RawBracket]> = if has_brackets {
-            detect(content, &self.tokens, self.tab_width)
+        let (brackets, literals) = if has_brackets {
+            detect(content, &self.tokens, self.tab_width, embeds)
         } else {
-            Box::new([])
+            Default::default()
         };
         LineRecord {
             start,
             end,
             indent: indent_of(content, self.tab_width),
             brackets,
+            literals,
+            embedded_only: embed.whole,
+            approximate_embed: embed.approximate,
+            valid: true,
         }
     }
 }
@@ -777,30 +948,40 @@ fn indent_of(line: &str, tab_width: usize) -> Option<u32> {
     None
 }
 
-/// 检出 `line` 中不在注释、字符串和转义序列中的括号。
-fn detect(line: &str, tokens: &[Token], tab_width: usize) -> Box<[RawBracket]> {
+/// 检出代码括号，按需记录受词法范围屏蔽的括号列。
+fn detect(
+    line: &str,
+    tokens: &[Token],
+    tab_width: usize,
+    record_exclusions: bool,
+) -> (Box<[RawBracket]>, Box<[u16]>) {
     let mut out = Vec::new();
+    let mut excluded = Vec::new();
     let mut token = 0;
     let mut cells = 0usize;
     let mut behind = text::Behind::default();
     for (col, c) in line.chars().enumerate() {
-        while tokens.get(token).is_some_and(|token| token.end <= col) {
-            token += 1;
-        }
-        let quoted = tokens
-            .get(token)
-            .is_some_and(|token| token.start <= col && is_quoted(token.kind));
-        if !quoted && let Some(kind) = bracket_kind(c) {
-            out.push(RawBracket {
-                col: col as u32,
-                cells: cells as u32,
-                ty: kind.ty,
-                open: kind.open,
-            });
+        if let Some(kind) = bracket_kind(c) {
+            while tokens.get(token).is_some_and(|token| token.end <= col) {
+                token += 1;
+            }
+            let quoted = tokens
+                .get(token)
+                .is_some_and(|token| token.start <= col && is_quoted(token.kind));
+            if !quoted {
+                out.push(RawBracket {
+                    col: col as u32,
+                    cells: cells as u32,
+                    ty: kind.ty,
+                    open: kind.open,
+                });
+            } else if record_exclusions {
+                excluded.push(col as u16);
+            }
         }
         cells += behind.cells(c, cells, tab_width);
     }
-    out.into_boxed_slice()
+    (out.into_boxed_slice(), excluded.into_boxed_slice())
 }
 
 /// 类别为 `kind` 的 token 中的括号不参与配对。

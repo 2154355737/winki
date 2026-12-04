@@ -9,6 +9,8 @@ mod quote;
 use quote::QuoteProbe;
 pub(crate) use quote::closes_quote;
 
+mod emit;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -405,6 +407,15 @@ fn part_matcher(bytes: &'static [u8], dense: bool) -> Option<Matcher> {
     Some(Matcher::Sparse(dfa, starts))
 }
 
+/// 判断编译后的规则是否可以进入嵌入区域。
+pub(crate) fn embeds(index: u8) -> bool {
+    lang(index).is_some_and(|l| {
+        l.rules
+            .iter()
+            .any(|r| matches!(r.action, action::EMBED | action::EMBED_INFO))
+    })
+}
+
 /// 判断第 `index` 种编译后的语言是否可用。
 pub(crate) fn available(index: u8) -> bool {
     lang(index).is_some()
@@ -430,8 +441,6 @@ enum Frame {
         delim: u16,
         /// 定界符是否只在独占一行时结束。
         line: bool,
-        /// 独占一行的定界符是否只在嵌入的代码不在字符串或注释中时结束。
-        code: bool,
         /// 定界符所在行的类别。
         kind: u8,
     },
@@ -644,18 +653,13 @@ impl Stack {
     }
 
     /// 返回最上面的嵌入边界的位置。
-    fn barrier(&self) -> Option<(usize, u16, bool, bool, u8)> {
+    fn barrier(&self) -> Option<(usize, u16, bool, u8)> {
         self.frames[..self.len]
             .iter()
             .enumerate()
             .rev()
             .find_map(|(i, f)| match *f {
-                Frame::Barrier {
-                    delim,
-                    line,
-                    code,
-                    kind,
-                } => Some((i, delim, line, code, kind)),
+                Frame::Barrier { delim, line, kind } => Some((i, delim, line, kind)),
                 _ => None,
             })
     }
@@ -695,6 +699,17 @@ pub(crate) fn highlight(
     state: LineState,
     tokens: &mut Vec<Token>,
 ) -> LineState {
+    highlight_regions(index, line, state, tokens, &mut Vec::new())
+}
+
+/// 分析一行并记录交给 limn 的原文范围。
+pub(crate) fn highlight_regions(
+    index: u8,
+    line: &str,
+    state: LineState,
+    tokens: &mut Vec<Token>,
+    regions: &mut Vec<crate::embedded::Span>,
+) -> LineState {
     thread_local! {
         /// 本行的 token，按行复用。
         static RAW: RefCell<Vec<Raw>> = const { RefCell::new(Vec::new()) };
@@ -708,7 +723,14 @@ pub(crate) fn highlight(
                 infer_roles(lang, line.as_bytes(), part);
             }
         }
-        emit(line, raw, tokens);
+        crate::embedded::spans(
+            line,
+            raw.iter().map(|t| (t.lang, t.start, t.end)),
+            state,
+            next,
+            regions,
+        );
+        emit::emit(line, raw, tokens);
         // 超长行之后不长期保留大的缓冲。
         if raw.capacity() > 1 << 16 {
             *raw = Vec::new();
@@ -733,32 +755,70 @@ pub(crate) fn embedded_language(state: LineState) -> Option<&'static Language> {
 
 /// 返回第 `index` 种编译后的语言对应的 [`Language`]。
 fn language_of(index: u8) -> Option<&'static Language> {
+    if let Some(i) = index.checked_sub(crate::embedded::FIRST) {
+        return crate::lang::language_at(i);
+    }
     (crate::lang::languages().iter())
         .find(|l| l.compiled == Some(index))
         .copied()
 }
 
-/// 判断 `state` 是否停在字符串、注释或嵌入的代码（代码块、`<script>`）中。
+/// 返回行首正在分析的 limn 区域的语言编号。
+pub(crate) fn limn_region(state: LineState) -> Option<u8> {
+    let LineState::Compiled(_) = state else {
+        return None;
+    };
+    match Stack::decode(0, state).top() {
+        Frame::Mode { lang, .. } if lang >= crate::embedded::FIRST => Some(lang),
+        _ => None,
+    }
+}
+
+/// 嵌入区域的结束规则。读取区域时复用，无需逐行展开模式栈。
+pub(crate) struct RegionEnd(Box<[u8]>, bool);
+
+impl RegionEnd {
+    pub(crate) fn new(state: LineState) -> Option<Self> {
+        limn_region(state)?;
+        let (_, id, line, _) = Stack::decode(0, state).barrier()?;
+        Some(Self(delim(id), line))
+    }
+
+    /// 返回当前行中结束区域的位置。
+    pub(crate) fn find(&self, source: &str) -> Option<usize> {
+        if self.1 {
+            closes_fence(source.as_bytes(), &self.0).then_some(0)
+        } else {
+            memchr::memmem::find(source.as_bytes(), &self.0)
+        }
+    }
+}
+
+/// 判断行首是否处于跨行的非普通代码结构。
 pub(crate) fn is_quoted(state: LineState) -> bool {
     let LineState::Compiled(_) = state else {
         return false;
     };
     let stack = Stack::decode(0, state);
-    // 嵌入的代码算在其中；frontmatter 属于代码，按其中的代码是否停在字符串或注释中判断。
     match stack.barrier() {
-        Some((.., true, _)) | None => is_literal(stack.top()),
+        Some((_, id, true, _)) if frontmatter_delimiter(id) => false,
         Some(_) => true,
+        None => is_literal(stack.top()),
     }
 }
 
-/// 判断 `state` 是否在 frontmatter（独占一行的定界符之间、不在字符串或注释中才结束的嵌入代码）中。
+fn frontmatter_delimiter(id: u16) -> bool {
+    &*delim(id) == b"---"
+}
+
+/// 判断 `state` 是否在 frontmatter（独占一行的三个连字符之间）中。
 pub(crate) fn in_frontmatter(state: LineState) -> bool {
     let LineState::Compiled(_) = state else {
         return false;
     };
     Stack::decode(0, state)
         .barrier()
-        .is_some_and(|(_, _, line, code, _)| line && code)
+        .is_some_and(|(_, id, line, _)| line && frontmatter_delimiter(id))
 }
 
 /// 判断 `frame` 是否是字符串或注释中的模式。
@@ -834,8 +894,7 @@ fn run<'o>(
     let mut pos = 0;
 
     // 独占一行的定界符结束嵌入代码（代码块的围栏）。
-    if let Some((at, id, true, code, kind)) = scan.stack.barrier()
-        && !(code && is_literal(scan.stack.top()))
+    if let Some((at, id, true, kind)) = scan.stack.barrier()
         && closes_fence(bytes, &delim(id))
     {
         push_raw(&mut scan.out, (0, len), (kind, false), index);
@@ -888,6 +947,11 @@ fn run<'o>(
                 delim: d,
                 ..
             } => {
+                if l >= crate::embedded::FIRST {
+                    push_raw(&mut scan.out, (pos, limit), (TEXT, false), l);
+                    pos = limit;
+                    continue;
+                }
                 let Some(lang) = lang(l) else {
                     scan.stack.len = 1;
                     break;
@@ -897,23 +961,6 @@ fn run<'o>(
                     && let Some(next) = scan.delimited(l, mode, d, pos, limit)
                 {
                     pos = next;
-                    continue;
-                }
-                if mode.flags & mode_flags::UNTIL_DEDENT != 0 && pos == 0 {
-                    // 缩进比开始处更深的行（以及空行）是内容，否则回到上一层模式分析这一行。
-                    let first = bytes.iter().position(|b| !b.is_ascii_whitespace());
-                    match first {
-                        Some(first) if first < usize::from(d) => scan.stack.len -= 1,
-                        _ => {
-                            push_raw(
-                                &mut scan.out,
-                                (first.unwrap_or(len), len),
-                                (mode.kind, false),
-                                l,
-                            );
-                            break;
-                        }
-                    }
                     continue;
                 }
                 pos = scan.rules(lang, l, mode, pos, limit);
@@ -1022,7 +1069,7 @@ impl Scan<'_, '_> {
             }
             if rule.action != action::NONE {
                 let depth = self.stack.len;
-                act(lang, l, rule, (matched, start), &mut self.stack);
+                act(l, rule, matched, &mut self.stack);
                 if mode.kind == format::STRING
                     && self.stack.len < depth
                     && let Some(quote) = &mut self.quote
@@ -1145,10 +1192,7 @@ fn until_delim(
 }
 
 /// 执行规则的动作。
-///
-/// `column` 是 token 在行内的起点，延续到缩进变浅为止的模式记下这一列（见
-/// [`mode_flags::UNTIL_DEDENT`]）。
-fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stack: &mut Stack) {
+fn act(index: u8, rule: &Rule, text: &[u8], stack: &mut Stack) {
     let make_delim = || {
         if rule.template.is_empty() {
             return 0;
@@ -1187,17 +1231,8 @@ fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stac
     match rule.action {
         action::PUSH => {
             let mut frame = mode(rule.arg);
-            let dedent = lang
-                .modes
-                .get(usize::from(rule.arg))
-                .is_some_and(|m| m.flags & mode_flags::UNTIL_DEDENT != 0);
             if let Frame::Mode { delim, .. } = &mut frame {
-                // 延续到缩进变浅的模式记下开始处的列加一，其余模式记下定界符。
-                *delim = if dedent {
-                    u16::try_from(column + 1).unwrap_or(u16::MAX)
-                } else {
-                    make_delim()
-                };
+                *delim = make_delim();
             }
             // 一行有多个 here 文档时，下一行起是第一个的内容。
             if rule.flags & rule_flags::NEXT_LINE != 0 {
@@ -1230,7 +1265,6 @@ fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stac
             stack.push(Frame::Barrier {
                 delim: make_delim(),
                 line: rule.flags & rule_flags::DELIM_LINE != 0,
-                code: rule.flags & rule_flags::DELIM_CODE != 0,
                 kind: rule.kind,
             });
             let frame = embedded_frame(target);
@@ -1259,7 +1293,16 @@ fn act(lang: &Lang, index: u8, rule: &Rule, (text, column): (&[u8], usize), stac
 
 /// 返回嵌入语言的起始层。
 fn embedded_frame(target: Option<&'static Language>) -> Frame {
-    match target.and_then(|l| l.compiled).filter(|&i| available(i)) {
+    let index = target.and_then(|language| {
+        if language.limn.is_some() {
+            crate::lang::language_index(language)
+                .and_then(|i| crate::embedded::FIRST.checked_add(i))
+                .filter(|&i| i != u8::MAX)
+        } else {
+            language.compiled.filter(|&i| available(i))
+        }
+    });
+    match index {
         Some(lang) => Frame::Mode {
             lang,
             mode: 0,
@@ -1287,7 +1330,11 @@ fn closes_fence(line: &[u8], fence: &[u8]) -> bool {
     let Some(&first) = fence.first() else {
         return false;
     };
-    line.len() >= fence.len() && line.iter().all(|&b| b == first)
+    if matches!(first, b'`' | b'~') {
+        line.len() >= fence.len() && line.iter().all(|&b| b == first)
+    } else {
+        line == fence
+    }
 }
 
 /// 去掉 `text` 两端属于 `set` 的字节。
@@ -1402,8 +1449,7 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
                 }),
                 role::CAPITALIZED => {
                     let w = std::str::from_utf8(text(&first)).unwrap_or("");
-                    w.chars().next().is_some_and(char::is_uppercase)
-                        && w.chars().any(char::is_lowercase)
+                    crate::lexer::capitalized(w)
                 }
                 _ => false,
             };
@@ -1430,51 +1476,6 @@ fn infer_roles(lang: &Lang, line: &[u8], raw: &mut [Raw]) {
 /// 判断 `text` 是否在以 `\0` 分隔的集合中。
 fn in_set(set: &str, text: &[u8]) -> bool {
     set.split('\0').any(|s| s.as_bytes() == text)
-}
-
-/// 把字节范围的 token 换成字符偏移的 [`Token`]，合并同一字面量中相邻的段，丢弃普通文本。
-fn emit(line: &str, raw: &[Raw], tokens: &mut Vec<Token>) {
-    tokens.clear();
-    if line.is_ascii() {
-        emit_tokens(raw, tokens, |b| b as usize);
-        return;
-    }
-    // token 的边界按位置递增，从上一个边界起数到下一个边界之间的字符（不计 UTF-8 后续字节）。
-    let bytes = line.as_bytes();
-    let (mut byte, mut chars) = (0, 0);
-    emit_tokens(raw, tokens, |b| {
-        let b = b as usize;
-        if b >= byte {
-            chars += bytes[byte..b].iter().filter(|&&c| c & 0xC0 != 0x80).count();
-        } else {
-            chars -= bytes[b..byte].iter().filter(|&&c| c & 0xC0 != 0x80).count();
-        }
-        byte = b;
-        chars
-    });
-}
-
-/// 按 `at` 换算位置，写出合并后的 token。
-fn emit_tokens(raw: &[Raw], tokens: &mut Vec<Token>, mut at: impl FnMut(u32) -> usize) {
-    let mut group = u32::MAX;
-    for t in raw {
-        let Some(Some(kind)) = KINDS.get(usize::from(t.kind)).map(|k| k.1) else {
-            continue;
-        };
-        if kind == TokenKind::Text {
-            continue;
-        }
-        let (start, end) = (at(t.start), at(t.end));
-        // 相邻的字符串段与注释段合成一个 token；其他类别只合并同一组中的段（`${PATH}`），
-        // 相邻的转义序列逐个保留。
-        let joins = matches!(kind, TokenKind::String | TokenKind::Comment)
-            || (kind != TokenKind::Escape && t.group != u32::MAX && group == t.group);
-        match tokens.last_mut() {
-            Some(last) if joins && last.kind == kind && last.end == start => last.end = end,
-            _ => tokens.push(Token { start, end, kind }),
-        }
-        group = t.group;
-    }
 }
 
 #[cfg(test)]

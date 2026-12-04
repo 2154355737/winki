@@ -55,6 +55,16 @@ pub struct RoleDef {
     pub at: String,
 }
 
+impl RoleDef {
+    /// limn 定义支持的类型命名角色。
+    pub fn is_capitalized_type(&self) -> bool {
+        self.from == "word"
+            && self.cond == "capitalized"
+            && self.set.is_empty()
+            && self.to == "type"
+    }
+}
+
 /// 编辑用的元数据（不影响着色）。
 #[derive(Debug, Clone, Default)]
 pub struct Editing {
@@ -101,6 +111,8 @@ pub struct Def {
     pub interpreters: Vec<String>,
     /// 是否使用稠密表（默认是稀疏表）。
     pub dense: bool,
+    /// 分析文档所用的 limn 规则函数。
+    pub limn: Option<String>,
     /// 行注释符。
     pub line_comments: Vec<String>,
     /// 块注释的开头与结尾。
@@ -237,6 +249,7 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
         match w[0].as_str() {
             "language" => def.id = one()?,
             "name" => def.name = rest.join(" "),
+            "limn" => def.limn = Some(one()?),
             "extends" => def.extends = Some(one()?),
             "extensions" => def.extensions.extend(rest.iter().cloned()),
             "files" => def.files.extend(rest.iter().cloned()),
@@ -308,6 +321,18 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             }
             other => return Err(format!("{at}: unknown directive `{other}`")),
         }
+    }
+    if def.limn.is_some()
+        && (def.extends.is_some()
+            || !def.modes.is_empty()
+            || !def.keywords.is_empty()
+            || def.roles.iter().any(|role| !role.is_capitalized_type())
+            || !def.fragments.is_empty())
+    {
+        return Err(format!(
+            "{}: limn cannot be combined with DFA rules",
+            path.display()
+        ));
     }
     Ok(def)
 }

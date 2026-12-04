@@ -1,13 +1,123 @@
-# Sass（缩进语法）：没有花括号与分号，声明的值与 `@` 规则的前导部分到行尾为止；顶层与声明块
-# 相同。`=名字` 定义混入，`+名字` 引用混入。
 language sass
 name Sass
-extends scss
 extensions sass
 
-mode code replace base block
+comment line "//"
+name-sigils "-$"
+
+comment block "/*" "*/"
+name-chars "-"
+indent-after "{"
+indent-unit "  "
+editor single-quotes names-in-strings
+
+keywords keyword
+  important from to and not only or
+
+role word before ( -> function
+
+mode code base block
   /^[ \t]*[=+]/                                text push prelude
 
+mode block
+  @scss-code
+
+  @spaces
+  @css-comments
+  @at-rules
+  /-?-?[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff-]*/   property push value ahead /[ \t]*:(?:[ \t]|$|[^;{}\n]*(?:[;}]|[^,{;}\s][ \t]*$))/
+  /\{/                                         text push block
+  /\}/                                         text pop
+  @selectors
+
 mode value fallthrough eol-pop
+  @line-comments
+  @scss-value
+
+  @spaces
+  @css-comments
+  @values
+  /;/                                          text pop
+  /[^;{}\x80-\xff \t"'#.!\/A-Za-z0-9_$@-]+/      text      # 连续的标点
+  /[^;{}\x80-\xff]/                            text
 
 mode prelude fallthrough eol-pop base value
+  /\{/                                         text switch block
+
+mode parent-suffix fallthrough eol-pop
+  /[A-Za-z0-9_\x80-\xff-]+/                     attribute pop
+
+mode attribute-selector eol-pop
+  @strings
+  /\]/                                         text pop
+  /[^\]"']+/                                   text
+
+mode url eol-pop
+  @scss-value
+
+  @strings
+  /\)/                                         text pop
+  /[^)"']+/                                    text
+
+mode double kind string eol-pop
+  /[^"\\]+/                                    string
+  @escapes
+  /"/                                          string pop
+
+mode single kind string eol-pop
+  /[^'\\]+/                                    string
+  @escapes
+  /'/                                          string pop
+
+mode block-comment kind comment
+  @c-block-comment
+
+mode interpolation base value
+  /\}/                                         text pop
+
+fragment css-comments
+  /\/\*/                                       comment push block-comment
+
+fragment at-rules
+  /@[A-Za-z_-][A-Za-z0-9_-]*/                  decorator push prelude
+
+fragment selectors
+  /[.#](?:-?[A-Za-z_\x80-\xff]|\\.)(?:[A-Za-z0-9_\x80-\xff-]|\\.)*/   attribute
+  /\\./                                         text      # 转义的字符（`.lg\:p-2`）
+  /::?[A-Za-z0-9_\x80-\xff-]*/                 builtin
+  /&/                                          keyword push parent-suffix
+  @strings
+  /\[/                                         text push attribute-selector
+  @code-numbers
+  /-?-?[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff-]*/   word else tag
+  /[,>+~*()=|^]+/                              text      # 组合符与标点
+
+fragment strings
+  /"/                                          string push double
+  /'/                                          string push single
+
+fragment escapes
+  /\\(?:[0-9a-fA-F]{1,6}|.|$)/                  escape
+
+fragment values
+  @strings
+  /(?i:url)\(/                                 function ahead 1 push url
+  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})/   number ahead /[^A-Za-z0-9_\x80-\xff-]|$/
+  /#[A-Za-z0-9_\x80-\xff-]*/                   text
+  @code-numbers
+  /\.[0-9][0-9A-Za-z_]*/                       number
+  /-?-?[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff-]*/   word
+
+fragment scss-code
+  @line-comments
+  # 含插值的属性名（`#{$side}-width: 0`），判断条件与 CSS 的声明相同。
+  /(?:[A-Za-z0-9_\x80-\xff-]|\\.)*#\{[^}\n]*\}(?:[A-Za-z0-9_\x80-\xff-]|#\{[^}\n]*\})*/   property push value ahead /[ \t]*:(?:[ \t]|$|[^;{}\n]*(?:[;}]|[^,{;}\s][ \t]*$))/
+  /#\{/                                        text push interpolation
+  /\$[A-Za-z_\x80-\xff-][A-Za-z0-9_\x80-\xff-]*/   property push value ahead /[ \t]*:/
+
+fragment line-comments
+  /(?:^|[ \t]+)\/\/.*/                         comment lead-space
+
+fragment scss-value
+  /#\{/                                        text push interpolation
+  /\$[A-Za-z_\x80-\xff-][A-Za-z0-9_\x80-\xff-]*/   variable

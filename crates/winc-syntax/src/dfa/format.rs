@@ -81,8 +81,6 @@ pub mod rule_flags {
     pub const LEAD_SPACE: u8 = 16;
     /// 进入的模式从下一行开始生效（here 文档的内容从开始标记的下一行起）。
     pub const NEXT_LINE: u8 = 32;
-    /// 独占一行的定界符只在嵌入的代码不在字符串或注释中时结束（Astro 的 frontmatter）。
-    pub const DELIM_CODE: u8 = 64;
 }
 
 /// 模式的标志位。
@@ -99,8 +97,6 @@ pub mod mode_flags {
     pub const FALLTHROUGH: u8 = 16;
     /// 结束行以定界符开头、之后不是名字字符即可（PHP 的 `EOT;`）。
     pub const DELIM_PREFIX: u8 = 32;
-    /// 内容延续到缩进不深于开始处所在列的非空行为止（YAML 的块标量）。
-    pub const UNTIL_DEDENT: u8 = 64;
 }
 
 /// 角色推断的条件。

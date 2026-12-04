@@ -1,8 +1,9 @@
 # 语言定义
 
 每种语言一个 `<id>.syntax` 文件，`shared/` 中是各语言共用的片段，`order.txt` 是语言的先后。
-`cargo xtask syntax` 把它们编译成 `src/dfa/rules.bin`（每个模式一个 DFA）与
-`src/lang/generated.rs`（各语言的文件类型、注释符与编辑元数据）；运行时只查表，不编译任何正则。
+`cargo xtask syntax` 将内置词法规则编译为 `src/dfa/rules.bin`，并将各语言的元数据写入
+`src/lang/generated.rs`。使用 limn 的定义保留文件类型、注释符和编辑元数据，以 `limn` 指令
+指定规则函数。运行时首次分析该语言时才初始化相应的规则。
 
 ## 增加一种语言
 
@@ -13,7 +14,7 @@
 定义有错时，编译器给出 `文件:行号` 与原因，例如：
 
 ```text
-common-lisp.syntax:168: regex /…(?=[\s()]|$)/ cannot be compiled to a DFA:
+example.syntax:12: regex /…(?=[\s()]|$)/ cannot be compiled to a DFA:
 error: look-around, including look-ahead and look-behind, is not supported
 ```
 
@@ -23,10 +24,10 @@ error: look-around, including look-ahead and look-behind, is not supported
 `/…/` 中，只有 `/` 需要写成 `\/`。
 
 ```text
-language rust                 # id
-name Rust
-extends javascript            # 继承另一种语言（可选）
-extensions rs
+language example              # id
+name Example
+extends shell                 # 继承另一种内置语言（可选）
+extensions example
 files Makefile                # 完整文件名
 prefixes Dockerfile.          # 文件名开头
 interpreters node deno        # `#!` 中的解释器
@@ -49,7 +50,20 @@ mode code                     # 第一个模式是起始模式
 mode raw kind string until-delim         # 延续到动态定界符
 ```
 
-继承时，同名模式中本语言的规则排在父语言的之前，带 `replace` 的模式整体替换；片段可以覆盖；
+使用 limn 的定义以 `limn 函数名` 代替模式和关键字。可用 `role word capitalized -> type`
+将普通标识符中首字母大写且含小写字母的名字着色为类型。例如：
+
+```text
+language rust
+name Rust
+extensions rs
+comment line //
+comment block /* */ nested
+limn rs
+role word capitalized -> type
+```
+
+继承时，同名模式中本语言的规则排在父语言的之前，片段可以覆盖。
 文件类型不继承，注释符与编辑元数据写出的替换父语言的，没有写出的沿用。
 
 **编辑元数据**：`name-chars`、`name-sigils`、`name-suffixes`（名字中间、开头、末尾可以有的字符），
@@ -78,13 +92,12 @@ property variable tag attribute heading emphasis strong link inserted deleted wa
 | `delim "去除" "模板"` | 动态定界符：匹配文字去掉两端的指定字符后代入模板的 `$` |
 | `delim-run` | 定界符取开头同一字符的连续部分（围栏） |
 | `delim-line` | 定界符只在独占一行时结束 |
-| `delim-code` | 独占一行的定界符只在嵌入的代码不在字符串或注释中时结束 |
 | `next-line` | 进入的模式从下一行开始（here 文档；一行有多个时第一个生效） |
 | `ahead N` / `ahead /正则/` | 之后的部分只用于判断，不属于本 token |
 | `lead N` / `lead /正则/` | 开头的部分按普通文本着色 |
 | `lead-space` | 开头的空白不着色 |
 | `else 类别` | `word` 规则中不是关键字的名字的类别（选择器中的元素名） |
-| `if-value` / `if-not-value` | 只在前一个 token 是值或不是值时使用（区分正则与除号） |
+| `if-not-value` | 前一个 token 不是值时启用（区分正则与除号） |
 | `value` / `not-value` | 本 token 是否算作值；与 `close` 合用时只在退出模式时生效 |
 
 **模式的选项**：
@@ -96,18 +109,15 @@ property variable tag attribute heading emphasis strong link inserted deleted wa
 | `fallthrough` | 没有规则匹配时不消耗字符，退回上一层 |
 | `base 模式` | 本模式的规则之后再试另一个模式的规则 |
 | `until-delim` | 延续到动态定界符；`line` 独占一行，`indent` 可缩进，`prefix` 之后可有文字 |
-| `until-dedent` | 延续到缩进不深于开始处的非空行（YAML 块标量） |
 | `close 类别` | 定界符的类别 |
-| `replace` | 继承时整体替换父语言的同名模式 |
 
 ## 表的类型
 
 每个模式的 DFA 可以是稠密表或稀疏表，由定义的 `table` 指令选择，不继承：
 
 - **稀疏表**（默认）：体积约为稠密表的 1/4，匹配速度约为一半。
-- **稠密表**（`table dense`）：只用于最常打开的语言，现为 Rust、C、C++、C#、Go、Java、Kotlin、
-  JavaScript、TypeScript、TSX、Python、JSON、YAML、TOML、Markdown、HTML、CSS、SCSS、Shell、SQL、
-  PHP。其他语言改用稠密表需要有实测的理由。
+- **稠密表**（`table dense`）：用于 Markdown、HTML、PHP、Shell 和 SQL。
+  其他语言改用稠密表需要测量匹配耗时与数据体积。
 
 DFA 在数据中按 deflate 压缩，语言首次使用时解压，内存只用于已打开的语言。`rules.bin` 的上限是
 800 KB，超出时 `cargo xtask syntax` 报错；`--report` 列出各语言的体积，应改用稀疏表或简化体积

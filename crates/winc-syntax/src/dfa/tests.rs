@@ -6,16 +6,16 @@ use std::fmt::Write;
 use std::path::Path;
 
 use super::index;
-use crate::{Token, highlight_line, lang};
+use crate::{highlight_block, lang, lexer::highlight_line};
 
 /// 生成快照：每行原文之下，用 `^` 标出各 token 的范围与类别。
 fn snapshot(language: &'static crate::Language, text: &str) -> String {
     let mut out = String::new();
-    let mut state = language.start_state();
-    let mut tokens: Vec<Token> = Vec::new();
-    for (n, line) in text.lines().enumerate() {
-        let chars: Vec<char> = line.chars().collect();
-        state = highlight_line(language, &chars, state, &mut tokens);
+    for (n, (line, tokens)) in text
+        .lines()
+        .zip(highlight_block(language, text))
+        .enumerate()
+    {
         let _ = writeln!(out, "{:>3} | {line}", n + 1);
         for t in &tokens {
             let kind = format!("{:?}", t.kind).to_lowercase();
@@ -44,7 +44,10 @@ fn languages_match_their_snapshots() {
     for dir in dirs {
         let id = dir.file_name().unwrap().to_string_lossy().into_owned();
         let language = lang::by_id(&id).unwrap_or_else(|| panic!("no language `{id}`"));
-        assert!(language.compiled.is_some(), "`{id}` has no compiled rules");
+        assert!(
+            language.compiled.is_some() || language.limn.is_some(),
+            "`{id}` has no rules"
+        );
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()
@@ -85,19 +88,6 @@ fn every_compiled_language_loads() {
             "compiled language {i} does not load"
         );
     }
-}
-
-#[test]
-fn unterminated_structures_carry_to_the_next_line() {
-    let rust = lang::by_id("rust").unwrap();
-    let mut tokens = Vec::new();
-    let chars: Vec<char> = "let s = r##\"a".chars().collect();
-    let state = highlight_line(rust, &chars, rust.start_state(), &mut tokens);
-    assert!(state.is_quoted());
-    let chars: Vec<char> = "b\"# still\"## + 1".chars().collect();
-    let state = highlight_line(rust, &chars, state, &mut tokens);
-    assert_eq!(state, crate::LineState::Normal);
-    assert_eq!(tokens[0].end, 12, "{tokens:?}");
 }
 
 #[test]

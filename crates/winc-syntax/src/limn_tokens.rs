@@ -1,0 +1,179 @@
+//! 转换 limn 的连续词法范围，保留正则字面量的范围供编辑功能使用。
+
+use std::ops::Range;
+
+use limn::TokenKind as L;
+
+use crate::{Language, TokenKind, limn_cache::clip_to_chars};
+
+mod makefile;
+
+/// 正则字面量的内容及其定界符。
+pub(crate) const REGEX: u8 = 1;
+/// 该范围的括号不参与代码配对。
+pub(crate) const NO_BRACKETS: u8 = 2;
+
+pub(crate) fn each(
+    language: &Language,
+    source: &str,
+    first: usize,
+    mut emit: impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
+) {
+    let grammar = language.limn.expect("缺少词法规则")();
+    let regex_flags: &[u8] = match grammar.name() {
+        "js" | "jsx" | "ts" | "tsx" => b"dgimsuvy",
+        "rb" => b"imxouesn",
+        _ => b"",
+    };
+    if language.id == "makefile" {
+        makefile::each(source, grammar, first, emit);
+        return;
+    }
+    let types = language.capitalized_types;
+    if regex_flags.is_empty() && !types {
+        each_span(source, grammar, first, |span, raw| {
+            let kind = color(raw);
+            emit(span, kind, if kind.is_some() { NO_BRACKETS } else { 0 })
+        });
+        return;
+    }
+    let mut in_regex = false;
+    let mut flags_start = usize::MAX;
+    each_span(source, grammar, first, |mut span, kind| {
+        // 正则字面量不跨行，遇到换行即恢复为代码。
+        if in_regex && memchr::memchr(b'\n', &source.as_bytes()[span.clone()]).is_some() {
+            in_regex = false;
+        }
+        let tint = color(kind);
+        if span.start == flags_start && kind == L::Keyword {
+            let count = source.as_bytes()[span.clone()]
+                .iter()
+                .take_while(|byte| regex_flags.contains(byte))
+                .count();
+            if count != 0 {
+                let end = span.start + count;
+                if !emit(span.start..end, tint, REGEX | NO_BRACKETS) {
+                    return false;
+                }
+                span.start = end;
+                if span.is_empty() {
+                    return true;
+                }
+            }
+        }
+
+        if !regex_flags.is_empty() && kind == L::Punctuation {
+            // 普通除号属于运算符。JSX 标签中的斜线与尖括号同属一个标点范围。
+            let bytes = &source.as_bytes()[span.clone()];
+            let mut start = span.start;
+            for i in memchr::memchr_iter(b'/', bytes) {
+                if !in_regex
+                    && (i.checked_sub(1).is_some_and(|before| bytes[before] == b'<')
+                        || bytes.get(i + 1) == Some(&b'>'))
+                {
+                    continue;
+                }
+                let slash = span.start + i;
+                let (end, flags) = if in_regex {
+                    flags_start = slash + 1;
+                    (slash + 1, REGEX | NO_BRACKETS)
+                } else {
+                    (slash, 0)
+                };
+                if start < end && !emit(start..end, None, flags) {
+                    return false;
+                }
+                start = end;
+                in_regex = !in_regex;
+            }
+            return start == span.end
+                || emit(
+                    start..span.end,
+                    None,
+                    if in_regex { REGEX | NO_BRACKETS } else { 0 },
+                );
+        }
+        if in_regex {
+            return emit(span, tint, REGEX | NO_BRACKETS);
+        }
+        if kind == L::Plain && types {
+            return capitalized(source, span, &mut emit);
+        }
+        emit(span, tint, if tint.is_some() { NO_BRACKETS } else { 0 })
+    });
+}
+
+fn each_span(
+    source: &str,
+    grammar: &limn::Grammar,
+    first: usize,
+    mut emit: impl FnMut(Range<usize>, L) -> bool,
+) {
+    limn::each_token_while(source, Some(grammar), None, |token| {
+        let (start, end) = token.span();
+        end <= first || clip_to_chars(source, start, end).is_none_or(|span| emit(span, token.kind))
+    });
+}
+
+/// 在普通范围中按字节找出完整的标识符，保留两端的普通文字。
+fn capitalized(
+    source: &str,
+    span: Range<usize>,
+    emit: &mut impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
+) -> bool {
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || !b.is_ascii();
+    let bytes = source.as_bytes();
+    let mut plain = span.start;
+    let mut i = plain;
+    while i < span.end {
+        if !is_word(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < span.end && is_word(bytes[i]) {
+            i += 1;
+        }
+        let word = &bytes[start..i];
+        let eligible = match word[0] {
+            b'A'..=b'Z' => {
+                word.iter().any(u8::is_ascii_lowercase)
+                    || (!word.is_ascii() && crate::lexer::capitalized(&source[start..i]))
+            }
+            0x80..=0xff => crate::lexer::capitalized(&source[start..i]),
+            _ => false,
+        };
+        if eligible
+            && !(start > 0 && is_word(bytes[start - 1]))
+            && !bytes.get(i).is_some_and(|&b| is_word(b))
+        {
+            if (plain < start && !emit(plain..start, None, 0))
+                || !emit(start..i, Some(TokenKind::Type), 0)
+            {
+                return false;
+            }
+            plain = i;
+        }
+    }
+    plain == span.end || emit(plain..span.end, None, 0)
+}
+
+fn color(kind: L) -> Option<TokenKind> {
+    Some(match kind {
+        L::Plain | L::Operator | L::Punctuation => return None,
+        L::Keyword => TokenKind::Keyword,
+        L::Type => TokenKind::Type,
+        L::Constant => TokenKind::Builtin,
+        L::Number => TokenKind::Number,
+        L::String => TokenKind::String,
+        L::Escape => TokenKind::Escape,
+        L::Comment => TokenKind::Comment,
+        L::Func => TokenKind::Function,
+        L::Variable => TokenKind::Variable,
+        L::Property => TokenKind::Property,
+        L::Section => TokenKind::Heading,
+        L::Inserted => TokenKind::Inserted,
+        L::Deleted | L::Error => TokenKind::Deleted,
+    })
+}

@@ -57,8 +57,7 @@ fn read_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// 处理 `extends`：先取父语言的全部内容，再加上本语言的。
 ///
-/// 同名模式中本语言的规则排在父语言的之前，带 `replace` 的模式整体替换父语言的；关键字组与
-/// 角色规则追加，片段可以覆盖。
+/// 同名模式中本语言的规则排在父语言之前。关键字组与角色规则追加，片段可以覆盖。
 fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, String> {
     let Some(parent) = &def.extends else {
         return Ok(def.clone());
@@ -103,8 +102,6 @@ fn resolve(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, S
     out.fragments.extend(def.fragments.clone());
     for mode in &def.modes {
         match out.modes.iter_mut().find(|m| m.name == mode.name) {
-            // `replace`：整体替换父语言的同名模式（例如去掉父语言起始模式中的规则）。
-            Some(m) if mode.options.iter().any(|o| o == "replace") => *m = mode.clone(),
             Some(m) => {
                 let mut items = mode.items.clone();
                 items.append(&mut m.items);
@@ -173,7 +170,15 @@ fn generated(defs: &[Def], order: &[String]) -> Result<String, String> {
         let items: Vec<String> = v.chars().map(|c| format!("{c:?}")).collect();
         format!("&[{}]", items.join(", "))
     };
-    for (i, d) in defs.iter().enumerate() {
+    let mut compiled = 0;
+    for d in defs {
+        let (index, grammar) = if let Some(grammar) = &d.limn {
+            ("None".to_owned(), format!("Some(limn::lang::{grammar})"))
+        } else {
+            let index = format!("Some({compiled})");
+            compiled += 1;
+            (index, "None".to_owned())
+        };
         let e = &d.editing;
         let flag = |f: &str| e.flags.iter().any(|x| x == f).to_string();
         let blocks: Vec<String> = (d.block_comments.iter())
@@ -186,7 +191,13 @@ fn generated(defs: &[Def], order: &[String]) -> Result<String, String> {
             ("file_names", strs(&d.files)),
             ("name_prefixes", strs(&d.prefixes)),
             ("interpreters", strs(&d.interpreters)),
-            ("compiled", format!("Some({i})")),
+            ("compiled", index),
+            ("limn", grammar),
+            (
+                "capitalized_types",
+                (d.limn.is_some() && d.roles.iter().any(parse::RoleDef::is_capitalized_type))
+                    .to_string(),
+            ),
             ("ignore_case", d.ignore_case.to_string()),
             ("line_comments", strs(&d.line_comments)),
             ("block_comments", format!("&[{}]", blocks.join(", "))),

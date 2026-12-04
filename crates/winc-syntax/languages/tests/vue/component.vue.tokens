@@ -16,7 +16,7 @@
     |                    ^^^^ string
   5 | const msg: string = 'hi'
     | ^^^^^ keyword
-    |            ^^^^^^ builtin
+    |            ^^^^^^ type
     |                     ^^^^ string
   6 | </script>
     |   ^^^^^^ tag
@@ -24,7 +24,7 @@
     |  ^^^^^ tag
     |        ^^^^^^ attribute
   8 | .a { color: red; }
-    | ^^ attribute
+    | ^^ type
     |      ^^^^^ property
   9 | </style>
     |   ^^^^^ tag

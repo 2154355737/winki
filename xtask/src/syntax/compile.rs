@@ -40,7 +40,7 @@ pub fn compile(
     let mut pool = Pool::default();
     let mut metas = Vec::new();
     let mut stats = Vec::new();
-    for def in defs {
+    for def in defs.iter().filter(|d| d.limn.is_none()) {
         let before = pool.bytes.len();
         let mut meta = Writer::default();
         let mut s = language(def, shared, &mut pool, &mut meta)?;
@@ -55,7 +55,7 @@ pub fn compile(
     out.bytes.extend_from_slice(format::MAGIC);
     out.u32(format::VERSION);
     out.u32(meta_at as u32);
-    out.u32(defs.len() as u32);
+    out.u32(metas.len() as u32);
     out.bytes.extend_from_slice(&pool.bytes);
     // 元数据开头是各语言记录的偏移。
     let mut at = meta_at + 4 * metas.len();
@@ -266,7 +266,6 @@ fn language(
                 "indent" => flags |= mode_flags::DELIM_INDENT,
                 "fallthrough" => flags |= mode_flags::FALLTHROUGH,
                 "prefix" => flags |= mode_flags::DELIM_PREFIX,
-                "until-dedent" => flags |= mode_flags::UNTIL_DEDENT,
                 "close" => {
                     let k = options
                         .next()
@@ -274,7 +273,6 @@ fn language(
                     close = Some(kind(k, &mode.at)?);
                 }
                 // 继承时整体替换父语言的同名模式，在读取定义时已处理。
-                "replace" => {}
                 "base" => {
                     let b = options
                         .next()
@@ -291,16 +289,14 @@ fn language(
         meta.u8(flags);
         meta.u8(u8::from(def.dense));
         let conditional = rules[first..].iter().any(|r| r.when.is_some());
-        let variants: &[bool] = if defs.is_empty()
-            && (base != u16::MAX
-                || flags & (mode_flags::UNTIL_DELIM | mode_flags::UNTIL_DEDENT) != 0)
-        {
-            &[]
-        } else if conditional {
-            &[false, true]
-        } else {
-            &[false]
-        };
+        let variants: &[bool] =
+            if defs.is_empty() && (base != u16::MAX || flags & mode_flags::UNTIL_DELIM != 0) {
+                &[]
+            } else if conditional {
+                &[false, true]
+            } else {
+                &[false]
+            };
         meta.u8(variants.len() as u8);
         meta.u16(base);
         meta.u8(close.unwrap_or(mode_kind));
@@ -540,10 +536,8 @@ fn rule(r: &RuleDef, names: &HashMap<&str, u16>) -> Result<Rule, String> {
             "embed-info" => set_action(&mut out, action::EMBED_INFO)?,
             "value" => out.flags |= rule_flags::VALUE,
             "not-value" => out.flags |= rule_flags::NOT_VALUE,
-            "if-value" => out.when = Some(true),
             "if-not-value" => out.when = Some(false),
             "delim-line" => out.flags |= rule_flags::DELIM_LINE,
-            "delim-code" => out.flags |= rule_flags::DELIM_CODE,
             "lead-space" => out.flags |= rule_flags::LEAD_SPACE,
             "next-line" => out.flags |= rule_flags::NEXT_LINE,
             "lead" => match it.next() {

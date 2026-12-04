@@ -8,6 +8,7 @@
     |      ^^^^^^ attribute
     |             ^^^ string
     |                 ^^^ keyword
+    |                     ^ function
     |                         ^^^^^^^^ keyword
     |                                       ^^^^^^ keyword
     |                                                     ^^^ tag
