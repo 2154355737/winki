@@ -352,6 +352,22 @@ fn every_markdown_extension_is_detected() {
 }
 
 #[test]
+fn detects_markdown_documents_with_recognized_name_prefixes() {
+    for name in [
+        "Dockerfile.md",
+        "Containerfile.MD",
+        "Makefile.markdown",
+        "Jenkinsfile.mdown",
+        ".env.mkd",
+    ] {
+        assert_eq!(detect(name).id, "markdown", "{name}");
+    }
+    assert_eq!(detect("Dockerfile.dev").id, "dockerfile");
+    assert_eq!(detect("Containerfile.local").id, "dockerfile");
+    assert_eq!(detect(".env.local").id, "dotenv");
+}
+
+#[test]
 fn every_language_names_a_file_of_its_own() {
     for language in languages() {
         // `.m` 识别为 Objective-C，MATLAB 只能由代码块信息字符串或手动选择得到，没有对应的文件名。
