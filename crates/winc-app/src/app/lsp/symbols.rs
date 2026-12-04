@@ -69,7 +69,7 @@ impl App {
 
     /// 按需请求符号。在同一版本上只发一次。
     pub(in crate::app) fn ask_lsp_symbols(&mut self) {
-        if !self.lsp_caps().is_some_and(|caps| caps.interactive.symbols) {
+        if !self.lsp_any(|caps| caps.interactive.symbols) {
             return;
         }
         let Some(doc) = self.editor.active() else {
@@ -85,8 +85,8 @@ impl App {
         {
             return;
         }
-        if self.request_lsp(Feature::Symbols, |_, _| {
-            Some(Request::Interactive(InteractiveRequest::Symbols))
+        if self.request_lsp(Feature::Symbols, |_, caps| {
+            (caps.interactive.symbols).then_some(Request::Interactive(InteractiveRequest::Symbols))
         }) {
             self.lsp
                 .symbols

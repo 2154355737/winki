@@ -12,8 +12,20 @@ use super::Document;
 use super::edits::ByteEdit;
 use diagnostics::Diagnostics;
 
-/// 已接入语言服务器的文档同步状态。未接入的文档不分配此状态。
+/// 已接入语言服务器的文档状态：各服务器的同步进度与合并后的诊断。未接入的文档不分配此状态。
 pub(crate) struct Attached {
+    /// 各服务器的同步状态，按接入顺序排列，至少有一项。
+    links: Vec<Link>,
+    /// 各服务器的诊断，按当前文本中的字符位置查询。
+    diagnostics: Diagnostics,
+    /// 错误和警告起点所在的行，首次查询时由 `diagnostics` 计算；诊断更新或行的划分改变时清空。
+    problems: OnceCell<ProblemLines>,
+}
+
+/// 文档与一个服务器之间的同步状态。
+struct Link {
+    /// 服务器的标识，由调用方分配，在同一文档中唯一。
+    server: u64,
     /// 服务器协商的位置编码。
     encoding: PositionEncoding,
     /// 服务器接受的文本变更同步方式。
@@ -22,10 +34,6 @@ pub(crate) struct Attached {
     pending: Vec<Change>,
     /// 下次取走改动时是否返回当前全文。
     full: bool,
-    /// 按当前文本中的字符位置查询的诊断。
-    diagnostics: Diagnostics,
-    /// 错误和警告起点所在的行，首次查询时由 `diagnostics` 计算；诊断更新或行的划分改变时清空。
-    problems: OnceCell<ProblemLines>,
 }
 
 /// 错误和警告起点所在的行（从 0 起），每组升序且不重复。
@@ -79,32 +87,24 @@ impl ProblemLines {
     }
 }
 
-impl Attached {
-    /// 按修改前的文本记录一处改动，并调整诊断端点。
-    ///
-    /// 任一协议端点无法表示时，舍弃尚未发送的增量改动，下一次改为发送全文。
-    pub(crate) fn edit(
-        &mut self,
-        text: Option<&Rope>,
-        start: usize,
-        removed: usize,
-        inserted: &str,
-    ) {
-        if removed == 0 && inserted.is_empty() {
-            return;
-        }
-        let end = start + removed;
+impl Link {
+    /// 按修改前的文本记录一处改动。协议端点无法表示时舍弃尚未发送的增量改动，下一次改为发送
+    /// 全文。
+    fn edit(&mut self, text: Option<&Rope>, start: usize, removed: usize, inserted: &str) {
         if self.sync == SyncKind::Full {
             self.full = true;
         } else if self.sync == SyncKind::Incremental && !self.full {
             let range = text.and_then(|text| {
-                let start = self.encoding.position(text, start)?;
-                let end = if removed == 0 {
-                    start
+                let from = self.encoding.position(text, start)?;
+                let to = if removed == 0 {
+                    from
                 } else {
-                    self.encoding.position(text, end)?
+                    self.encoding.position(text, start + removed)?
                 };
-                Some(winc_lsp::Range { start, end })
+                Some(winc_lsp::Range {
+                    start: from,
+                    end: to,
+                })
             });
             if let Some(range) = range {
                 self.pending.push(Change {
@@ -116,6 +116,25 @@ impl Attached {
                 self.pending.clear();
                 self.full = true;
             }
+        }
+    }
+}
+
+impl Attached {
+    /// 按修改前的文本为各服务器记录一处改动，并调整诊断端点。
+    pub(crate) fn edit(
+        &mut self,
+        text: Option<&Rope>,
+        start: usize,
+        removed: usize,
+        inserted: &str,
+    ) {
+        if removed == 0 && inserted.is_empty() {
+            return;
+        }
+        let end = start + removed;
+        for link in &mut self.links {
+            link.edit(text, start, removed, inserted);
         }
         // 诊断起点只在行内移动时，所在的行不变，不必重新统计。CR 与 LF 相邻时合并为一个换行，
         // 因此修改紧接 CR 之后的位置同样可能改变行的划分。
@@ -129,6 +148,11 @@ impl Attached {
             self.problems.take();
         }
         self.diagnostics.edit(start, end, inserted);
+    }
+
+    /// 返回服务器 `server` 的同步状态。
+    fn link_mut(&mut self, server: u64) -> Option<&mut Link> {
+        self.links.iter_mut().find(|link| link.server == server)
     }
 }
 
@@ -152,49 +176,87 @@ impl Document {
         self.edits.bytes_each_since(revision, self.revision)
     }
 
-    /// 开始跟踪编辑，并返回打开通知所需的文本快照。不支持语言服务器时返回空值。
+    /// 开始为服务器 `server` 跟踪编辑，并返回打开通知所需的文本快照。不支持语言服务器时返回
+    /// 空值。
     ///
-    /// 已有的跟踪状态由新的连接替换。初始快照对应当前编辑器版本。
-    pub fn attach_lsp(&mut self, encoding: PositionEncoding, sync: SyncKind) -> Option<Rope> {
+    /// 同一服务器已有的跟踪状态与诊断由新的连接替换，其他服务器不受影响。初始快照对应当前编辑器
+    /// 版本。
+    pub fn attach_lsp(
+        &mut self,
+        server: u64,
+        encoding: PositionEncoding,
+        sync: SyncKind,
+    ) -> Option<Rope> {
         if !self.supports_lsp() {
             return None;
         }
-        self.lsp = Some(Box::new(Attached {
+        let link = Link {
+            server,
             encoding,
             sync,
             pending: Vec::new(),
             full: false,
-            diagnostics: Diagnostics::default(),
-            problems: OnceCell::new(),
-        }));
+        };
+        match &mut self.lsp {
+            Some(lsp) => {
+                lsp.links.retain(|link| link.server != server);
+                lsp.links.push(link);
+                if lsp.diagnostics.replace(server, Vec::new()) {
+                    lsp.problems.take();
+                }
+            }
+            None => {
+                self.lsp = Some(Box::new(Attached {
+                    links: vec![link],
+                    diagnostics: Diagnostics::default(),
+                    problems: OnceCell::new(),
+                }));
+            }
+        }
         self.text.rope().cloned()
     }
 
-    /// 停止跟踪，清除待发送的修改与当前诊断。
-    pub fn detach_lsp(&mut self) {
+    /// 停止为服务器 `server` 跟踪，清除其待发送的修改与诊断。没有其他服务器时释放全部状态。
+    pub fn detach_lsp(&mut self, server: u64) {
+        let Some(lsp) = &mut self.lsp else { return };
+        lsp.links.retain(|link| link.server != server);
+        if lsp.links.is_empty() {
+            self.lsp = None;
+        } else if lsp.diagnostics.replace(server, Vec::new()) {
+            lsp.problems.take();
+        }
+    }
+
+    /// 停止为全部服务器跟踪，清除待发送的修改与诊断。
+    pub fn detach_all_lsp(&mut self) {
         self.lsp = None;
     }
 
-    /// 是否已开始跟踪此文档的编辑。
+    /// 是否已有服务器在跟踪此文档的编辑。
     pub fn lsp_attached(&self) -> bool {
         self.lsp.is_some()
     }
 
-    /// 取走截至当前版本的改动。需要发送全文时返回当前文本的快照。
-    pub fn drain_lsp_changes(&mut self) -> Option<DocumentChanges> {
-        let lsp = self.lsp.as_mut()?;
-        if std::mem::take(&mut lsp.full) {
+    /// 服务器 `server` 是否在跟踪此文档的编辑。
+    pub fn lsp_attached_to(&self, server: u64) -> bool {
+        (self.lsp.as_ref()).is_some_and(|lsp| lsp.links.iter().any(|link| link.server == server))
+    }
+
+    /// 取走服务器 `server` 截至当前版本的改动。需要发送全文时返回当前文本的快照。
+    pub fn drain_lsp_changes(&mut self, server: u64) -> Option<DocumentChanges> {
+        let link = self.lsp.as_mut()?.link_mut(server)?;
+        if std::mem::take(&mut link.full) {
             self.text.rope().cloned().map(DocumentChanges::Full)
-        } else if lsp.pending.is_empty() {
+        } else if link.pending.is_empty() {
             None
         } else {
             Some(DocumentChanges::Incremental(std::mem::take(
-                &mut lsp.pending,
+                &mut link.pending,
             )))
         }
     }
 
-    /// 文本从磁盘重读或追加后，清除旧诊断和增量改动，按同步方式安排全文。
+    /// 文本从磁盘重读或追加后，清除旧诊断和增量改动，按各服务器的同步方式安排全文。
     ///
     /// 换入的内容不再符合接入条件时解除跟踪。
     pub(super) fn reset_lsp_text(&mut self) {
@@ -202,29 +264,41 @@ impl Document {
             return;
         }
         if !self.supports_lsp() {
-            self.detach_lsp();
+            self.detach_all_lsp();
         } else if let Some(lsp) = &mut self.lsp {
-            lsp.pending.clear();
-            lsp.full = lsp.sync != SyncKind::None;
+            for link in &mut lsp.links {
+                link.pending.clear();
+                link.full = link.sync != SyncKind::None;
+            }
             lsp.diagnostics = Diagnostics::default();
             lsp.problems.take();
         }
     }
 
-    /// 安装与指定编辑器版本对应的诊断。版本落后或未跟踪此文档时返回 `false`。
+    /// 安装服务器 `server` 与指定编辑器版本对应的诊断，替换它此前的诊断，其他服务器的诊断保留。
+    /// 版本落后或该服务器未跟踪此文档时返回 `false`。
     ///
     /// 调用方根据服务器的文档版本确定编辑器版本。未带版本的诊断以最近发送的文本版本为准。
-    pub fn set_lsp_diagnostics(&mut self, revision: u64, items: Vec<Diagnostic>) -> bool {
+    pub fn set_lsp_diagnostics(
+        &mut self,
+        server: u64,
+        revision: u64,
+        items: Vec<Diagnostic>,
+    ) -> bool {
         if revision != self.revision {
             return false;
         }
         let (Some(lsp), Some(text)) = (&mut self.lsp, self.text.rope()) else {
             return false;
         };
-        lsp.diagnostics = Diagnostics::new(items.into_iter().filter_map(|item| {
-            let range = lsp.encoding.char_range(text, item.range)?;
+        let Some(encoding) = lsp.link_mut(server).map(|link| link.encoding) else {
+            return false;
+        };
+        let items = items.into_iter().filter_map(|item| {
+            let range = encoding.char_range(text, item.range)?;
             Some((range, item))
-        }));
+        });
+        lsp.diagnostics.replace(server, items.collect());
         lsp.problems.take();
         true
     }

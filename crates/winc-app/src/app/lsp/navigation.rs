@@ -95,7 +95,7 @@ impl App {
         else {
             return false;
         };
-        self.request_lsp(Feature::Navigate { goal, name }, |doc, caps| {
+        self.request_lsp(Feature::Navigate { goal, name }, move |doc, caps| {
             let position = caps
                 .encoding
                 .position(doc.text().rope()?, doc.selection.head)?;

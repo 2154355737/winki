@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// 验证 Python 的候选顺序，以及共用服务器的语言与协议标识。
+/// 验证 Python 的候选顺序与自动选择的范围，以及共用服务器的语言与协议标识。
 #[test]
 fn defaults_preserve_python_priority_and_share_language_servers() {
     let names = |language| {
@@ -12,8 +12,16 @@ fn defaults_preserve_python_priority_and_share_language_servers() {
     };
     assert_eq!(
         names("python"),
-        ["basedpyright-langserver", "pyright-langserver", "pylsp"]
+        [
+            "basedpyright-langserver",
+            "pyright-langserver",
+            "ty",
+            "pylsp",
+            "ruff"
+        ]
     );
+    let auto: Vec<_> = auto_servers("python").map(|server| server.name).collect();
+    assert_eq!(auto, &names("python")[..4]);
     assert_eq!(names("c"), ["clangd"]);
     assert_eq!(names("cpp"), names("c"));
     assert_eq!(names("javascript"), ["typescript-language-server"]);

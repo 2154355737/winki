@@ -16,6 +16,9 @@ pub struct Server {
     ///
     /// 参数须只打印信息后退出，不读取标准输入、不访问项目文件。
     pub version: Option<&'static [&'static str]>,
+    /// 未配置命令时是否参与自动选择。只提供部分功能（例如只检查代码）的服务器为 `false`，
+    /// 只在用户选用时与主服务器同时运行。
+    pub auto: bool,
 }
 
 impl Server {
@@ -28,9 +31,11 @@ impl Server {
     }
 }
 
-/// 内置服务器（项，9）。同一语言按表中顺序选取第一个已安装的命令。
+/// 内置服务器（项，11）。未配置命令时，同一语言按表中顺序选取第一个已安装且参与自动选择的
+/// 命令。
 ///
-/// 共用服务器的语言列在同一项中。为 Python 保留多个候选，可使用已安装的实现。
+/// 共用服务器的语言列在同一项中。为 Python 保留多个候选，可使用已安装的实现；Ruff 只检查和
+/// 格式化代码，不参与自动选择。
 /// basedpyright 与 pyright 的服务器入口没有版本参数，未指定通信方式时报错并以非零状态退出，
 /// 因此不查询版本，只检查程序是否存在。
 pub const SERVERS: &[Server] = &[
@@ -39,62 +44,90 @@ pub const SERVERS: &[Server] = &[
         args: &[],
         languages: &["rust"],
         version: Some(&["--version"]),
+        auto: true,
     },
     Server {
         name: "basedpyright-langserver",
         args: &["--stdio"],
         languages: &["python"],
         version: None,
+        auto: true,
     },
     Server {
         name: "pyright-langserver",
         args: &["--stdio"],
         languages: &["python"],
         version: None,
+        auto: true,
+    },
+    Server {
+        name: "ty",
+        args: &["server"],
+        languages: &["python"],
+        version: Some(&["--version"]),
+        auto: true,
     },
     Server {
         name: "pylsp",
         args: &[],
         languages: &["python"],
         version: Some(&["--version"]),
+        auto: true,
+    },
+    Server {
+        name: "ruff",
+        args: &["server"],
+        languages: &["python"],
+        version: Some(&["--version"]),
+        auto: false,
     },
     Server {
         name: "clangd",
         args: &[],
         languages: &["c", "cpp"],
         version: Some(&["--version"]),
+        auto: true,
     },
     Server {
         name: "gopls",
         args: &[],
         languages: &["go"],
         version: Some(&["version"]),
+        auto: true,
     },
     Server {
         name: "typescript-language-server",
         args: &["--stdio"],
         languages: &["typescript", "tsx", "javascript"],
         version: Some(&["--version"]),
+        auto: true,
     },
     Server {
         name: "texlab",
         args: &[],
         languages: &["latex"],
         version: Some(&["--version"]),
+        auto: true,
     },
     Server {
         name: "lua-language-server",
         args: &[],
         languages: &["lua"],
         version: Some(&["--version"]),
+        auto: true,
     },
 ];
 
-/// 按优先顺序返回支持该语言的内置服务器。
+/// 按表中顺序返回支持该语言的内置服务器，包括不参与自动选择的。
 pub fn servers_for(language: &str) -> impl Iterator<Item = &'static Server> {
     SERVERS
         .iter()
         .filter(move |server| server.languages.contains(&language))
+}
+
+/// 按优先顺序返回未配置命令时可自动选用的 `language` 的内置服务器。
+pub fn auto_servers(language: &str) -> impl Iterator<Item = &'static Server> {
+    servers_for(language).filter(|server| server.auto)
 }
 
 /// 返回 `language` 的内置服务器中 [`Server::command_line`] 与配置的命令 `configured` 相同的一个；

@@ -307,6 +307,39 @@ fn bad_format_settings_are_reported_one_by_one() {
     assert_eq!(problems.len(), 9, "{problems:?}");
 }
 
+/// `lsp.commands` 的值可以是一条命令或按顺序排列的多条命令；空白和重复的命令略过。
+#[test]
+fn lsp_commands_accept_a_command_or_a_list() {
+    let (config, problems) = Config::parse(
+        r#"{"lsp": {"commands": {
+                "python": ["ty server", " ", 3, "ruff server", "ty server"],
+                "rust": " rust-analyzer ",
+                "go": 1,
+                "lua": []
+            }}}"#,
+    );
+    assert_eq!(
+        config.lsp_commands,
+        BTreeMap::from([
+            (
+                "python".to_owned(),
+                vec!["ty server".to_owned(), "ruff server".to_owned()]
+            ),
+            ("rust".to_owned(), vec!["rust-analyzer".to_owned()]),
+        ])
+    );
+    for expected in [
+        "lsp.commands.python 中的项应为字符串",
+        "lsp.commands.go 应为字符串或字符串数组",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.contains(expected)),
+            "{expected}：{problems:?}"
+        );
+    }
+    assert_eq!(problems.len(), 2, "{problems:?}");
+}
+
 /// `remote.localFolders`：键规范为 `目标:/路径`（空段、`.`、`..` 与远端位置的比较方式相同），
 /// 写法不对、目标无效、规范后重复的项逐项报告。
 #[test]
@@ -614,7 +647,13 @@ fn round_trips_through_json() {
         fix_commands: BTreeMap::from([("python".to_string(), "ruff check --fix -".to_string())]),
         lsp_enabled: Some(false),
         lsp_auto_start: Some(true),
-        lsp_commands: BTreeMap::from([("python".to_owned(), "pylsp".to_owned())]),
+        lsp_commands: BTreeMap::from([
+            (
+                "python".to_owned(),
+                vec!["ty server".to_owned(), "ruff server".to_owned()],
+            ),
+            ("rust".to_owned(), vec!["rust-analyzer".to_owned()]),
+        ]),
     };
 
     let (parsed, problems) = Config::parse(&config.to_json());

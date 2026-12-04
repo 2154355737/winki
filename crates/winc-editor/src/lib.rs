@@ -557,7 +557,7 @@ impl Editor {
     pub fn adopt_document(&mut self, mut document: Document) -> usize {
         document.id = self.allocate_id();
         document.parked = document::Parked::default();
-        document.detach_lsp();
+        document.detach_all_lsp();
         self.insert_document(document)
     }
 

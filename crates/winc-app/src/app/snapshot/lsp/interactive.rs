@@ -534,3 +534,47 @@ pub(super) fn text(app: &App) -> String {
         .unwrap()
         .to_string()
 }
+
+/// 同一语言同时运行两个服务器：两者都登记文档，诊断与补全合并两者的结果，悬停在第一个服务器
+/// 没有结果时改问第二个。
+#[test]
+fn lsp_two_servers_merge_results_and_fall_back_in_order() {
+    let (mut app, dir, key, trace) = server_app("lsp-two-servers", false);
+    let quiet = dir.join("quiet.jsonl");
+    let uri = key.args[0].to_string_lossy();
+    let command = |trace: &Path, mode: &str| {
+        let program = key.program.display();
+        format!("\"{program}\" \"{uri}\" \"{}\" {mode}", trace.display())
+    };
+    let commands = vec![command(&quiet, "quiet"), command(&trace, "ok")];
+    app.config.lsp_commands.insert("rust".into(), commands);
+    app.config.lsp_auto_start = Some(true);
+    app.forget_lsp_probes();
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    // 两个服务器各发布两条诊断。
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 4
+    });
+    // 状态栏显示更需要注意的一个（报告了进度的），提示中每个服务器一行。
+    assert_eq!(app.lsp_status().as_deref(), Some("fake-ls · 45%"));
+    assert_eq!(app.lsp_status_tip().unwrap().lines().count(), 2);
+
+    app.jump_to(0, 7, 0);
+    app.show_lsp_completion();
+    wait_for(&mut app, |app| app.preview.markdown.suggest.hits.len() == 3);
+    let labels: Vec<&str> = (app.preview.markdown.suggest.hits.iter())
+        .filter_map(|hit| match hit {
+            Hit::LanguageServer(row) => Some(&*row.label),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, ["main_other", "mainland", "maintain"]);
+
+    app.dismiss_lsp_completion();
+    app.show_lsp_hover();
+    wait_for(&mut app, |app| app.lsp_hover_card().is_some());
+    let hovered = |trace: &Path| methods(trace).iter().any(|m| m == "textDocument/hover");
+    assert!(hovered(&quiet) && hovered(&trace));
+    finish_server_fixture(app, dir);
+}

@@ -221,10 +221,7 @@ const NAME_WINDOW: usize = 256;
 impl App {
     /// 供键位表调用，立即查找光标处的说明。
     pub(in crate::app) fn show_lsp_hover(&mut self) {
-        if let Some((at, _)) = self
-            .name_span()
-            .filter(|_| self.lsp_caps().is_some_and(|caps| caps.hover))
-        {
+        if let Some((at, _)) = self.name_span().filter(|_| self.lsp_any(|caps| caps.hover)) {
             self.request_hover(at, None);
         }
     }
@@ -317,7 +314,7 @@ impl App {
             self.request_redraw();
             return;
         }
-        if self.request_lsp(Feature::Hover, |doc, caps| {
+        if self.request_lsp(Feature::Hover, move |doc, caps| {
             if !caps.hover {
                 return None;
             }

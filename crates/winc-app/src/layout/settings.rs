@@ -29,8 +29,9 @@ pub struct Listed {
     pub theme_import: Option<bool>,
     /// 「修复工具」一组列出的语言 id。
     pub fix: Vec<&'static str>,
-    /// 「服务器」一组列出的语言 id：配置了命令的、内置服务器已安装的，以及在设置中加入的语言。
-    pub lsp: Vec<&'static str>,
+    /// 「服务器」一组列出的各行：（语言 id，该语言的第几个服务器）。语言包括配置了命令的、内置
+    /// 服务器已安装的，以及在设置中加入的。
+    pub lsp: Vec<(&'static str, usize)>,
     /// 「快捷键冲突」一组列出的键：与 `Ctrl` 组合、Vim 有命令、编辑区也有快捷键的字符；Vim 模式
     /// 关闭时为空，不列出这一组。
     pub vim_keys: Vec<char>,
@@ -246,8 +247,8 @@ pub enum Setting {
     FormatCommand(&'static str),
     /// 为所有项目直接启动语言服务器，不再询问。
     LspAutoStart,
-    /// 某种语言（语言 id）的语言服务器命令。
-    LspCommand(&'static str),
+    /// 某种语言（语言 id）的第几个语言服务器（从 0 起，0 为主服务器）的命令。
+    LspCommand(&'static str, usize),
     /// 语言服务器一组下面的「添加语言…」。
     AddLspLanguage,
     /// 某种语言（语言 id）的修复命令。
@@ -387,7 +388,7 @@ impl Setting {
         let has = |text: &str| text.to_lowercase().contains(query);
         // 语言服务器的一行同样按内置服务器的名称查找。
         let server = match self {
-            Setting::LspCommand(id) => winc_lsp::servers_for(id).any(|server| has(server.name)),
+            Setting::LspCommand(id, _) => winc_lsp::servers_for(id).any(|server| has(server.name)),
             _ => false,
         };
         server || has(self.label()) || self.description().is_some_and(|text| has(&text))
@@ -560,7 +561,7 @@ impl Setting {
             | S::FixCommand(_)
             | S::AddLanguage
             | S::AddLspLanguage
-            | S::LspCommand(_) => return None,
+            | S::LspCommand(..) => return None,
             // 各请求头合在 `ai.headers` 一项中，清空值即移除这一项。
             S::AiHeader(_) | S::AddAiHeader => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
@@ -678,7 +679,7 @@ impl Setting {
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
             Setting::LspAutoStart => t!("settings-lsp-auto-start"),
-            Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id) => {
+            Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id, _) => {
                 winc_syntax::find(id).map_or(id, |l| l.name)
             }
             Setting::VimKey(c) => ctrl_label(c),

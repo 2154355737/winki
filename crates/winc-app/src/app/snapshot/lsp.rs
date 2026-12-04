@@ -26,7 +26,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 ///
 /// 代码操作依次为来源、重构（不可用）和快速修复三类，菜单按类别分组后快速修复在前。
 /// 在退出前将收到的消息逐条记录，供测试核对同步顺序。第三个参数为 `every` 时为每个打开的文档
-/// 发布诊断，否则只为第一个参数的 URI 发布。
+/// 发布诊断，否则只为第一个参数的 URI 发布；为 `quiet` 时悬停没有结果，补全只有一个候选。
 const SERVER: &str = r#"#!/bin/sh
 export LC_ALL=C
 uri=$1
@@ -89,9 +89,11 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             esac
             ;;
         *'"method":"textDocument/hover"'*)
+            [ "$fail" = quiet ] && { reply null; continue; }
             reply '{"contents":{"kind":"markdown","value":"```rust\nfn main()\n```\n\n---\n\n**Application entry point** for `main`."}}'
             ;;
         *'"method":"textDocument/completion"'*)
+            [ "$fail" = quiet ] && { reply '{"isIncomplete":false,"items":[{"label":"maintain","kind":3}]}'; continue; }
             reply '{"isIncomplete":false,"items":[{"label":"mainland","kind":3,"detail":"fn mainland(route: &Route) -> Option<Port>","textEdit":{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}},"newText":"mainland"}},{"label":"main_other","kind":6,"labelDetails":{"description":"Option<String>"}}]}'
             ;;
         *'"method":"completionItem/resolve"'*)
@@ -165,11 +167,11 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     app.config.lsp_enabled = Some(true);
     app.config.lsp_commands.insert(
         "rust".into(),
-        format!(
+        vec![format!(
             "\"{}\" \"{uri}\" \"{}\" {mode}",
             script.display(),
             trace.display(),
-        ),
+        )],
     );
     let id = app.editor.active().unwrap().id;
     app.probe_lsp(id, false);
@@ -313,7 +315,7 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.lsp_enabled = Some(true);
     let doc = app.editor.active_mut().unwrap();
-    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::None)
+    doc.attach_lsp(1, PositionEncoding::Utf16, SyncKind::None)
         .unwrap();
     let mut diagnostics: Vec<_> = [
         Severity::Hint,
@@ -341,7 +343,7 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
         tags: Default::default(),
     })
     .collect();
-    assert!(doc.set_lsp_diagnostics(doc.revision, diagnostics.clone()));
+    assert!(doc.set_lsp_diagnostics(1, doc.revision, diagnostics.clone()));
 
     for (mods, offsets) in [(&[][..], [2, 4, 6, 2]), (&["shift"][..], [6, 4, 2, 6])] {
         for offset in offsets {
@@ -352,7 +354,7 @@ fn lsp_problem_navigation_skips_hints_in_both_directions() {
 
     diagnostics.retain(|item| item.severity == Some(Severity::Hint));
     let doc = app.editor.active_mut().unwrap();
-    assert!(doc.set_lsp_diagnostics(doc.revision, diagnostics));
+    assert!(doc.set_lsp_diagnostics(1, doc.revision, diagnostics));
     for mods in [&[][..], &["shift"][..]] {
         assert!(editor::navigation::press(&mut app, mods, KeyCode::F(8)));
         assert_eq!(app.editor.active().unwrap().selection.head, 6);
@@ -389,8 +391,9 @@ fn lsp_problem_menu_is_capped() {
             tags: Default::default(),
         })
         .collect();
+    let wake = app.lsp_wake(&key).unwrap();
     let doc = app.editor.active_mut().unwrap();
-    assert!(doc.set_lsp_diagnostics(doc.revision, items));
+    assert!(doc.set_lsp_diagnostics(wake, doc.revision, items));
     paint(&mut app);
     app.run_lsp_command(MenuCommand::LspProblems, id);
     let listed = menu_commands(&app)
@@ -435,11 +438,14 @@ fn lsp_project_preferences_survive_state_serialization() {
         cards.iter().filter(|notice| ours(&notice.action)).count()
     };
     let offered = |app: &App| offers(app) > 0;
-    app.show_setting(Setting::LspCommand("rust"));
+    app.show_setting(Setting::LspCommand("rust", 0));
     assert_eq!(app.settings_layout().page, SettingsPage::LanguageServices);
     app.track_lsp_settings();
-    let row = app.settings.tool_row(Setting::LspCommand("rust")).unwrap();
-    assert_eq!(row.detail, app.config.lsp_commands["rust"]);
+    let row = app
+        .settings
+        .tool_row(Setting::LspCommand("rust", 0))
+        .unwrap();
+    assert_eq!(row.detail, app.config.lsp_commands["rust"][0]);
     assert_eq!(row.warning, None);
     app.close_settings();
     assert!(offered(&app));
@@ -522,9 +528,9 @@ fn lsp_approved_servers_start_without_asking() {
     app.stop_all_lsp();
     wait_for(&mut app, |app| !app.lsp_running());
 
-    let command = &app.config.lsp_commands["rust"];
+    let command = &app.config.lsp_commands["rust"][0];
     let command = format!("{} changed", command.strip_suffix(" ok").unwrap());
-    app.config.lsp_commands.insert("rust".into(), command);
+    app.config.lsp_commands.insert("rust".into(), vec![command]);
     app.probe_lsp(second, false);
     let changed = matches!(
         &app.notices.top().unwrap().action,
@@ -716,7 +722,7 @@ fn lsp_problem_keys_do_not_move_the_caret_from_the_git_panel() {
     let dir = sample_folder("lsp-problem-git-panel");
     let mut app = app_with(&dir.join("short.rs"), false);
     let doc = app.editor.active_mut().unwrap();
-    doc.attach_lsp(PositionEncoding::Utf16, SyncKind::None)
+    doc.attach_lsp(1, PositionEncoding::Utf16, SyncKind::None)
         .unwrap();
     let at = |character| Position { line: 0, character };
     let diagnostic = Diagnostic {
@@ -730,7 +736,7 @@ fn lsp_problem_keys_do_not_move_the_caret_from_the_git_panel() {
         code: None,
         tags: Default::default(),
     };
-    assert!(doc.set_lsp_diagnostics(doc.revision, vec![diagnostic]));
+    assert!(doc.set_lsp_diagnostics(1, doc.revision, vec![diagnostic]));
     app.config.lsp_enabled = Some(true);
 
     app.focus = Focus::GitPanel;
