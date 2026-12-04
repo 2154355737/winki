@@ -335,9 +335,9 @@ impl App {
                 tooltip: None,
             };
         };
-        let title = match self.preset_installed(preset.program()) {
-            (_, Some(false)) => t!("menu-tool-not-installed", name = preset.name),
-            (false, None) => t!("menu-tool-status-unknown", name = preset.name),
+        let title = match self.program_installed(preset.program()) {
+            Some(false) => t!("menu-tool-not-installed", name = preset.name),
+            None if self.tool_lookup_ended() => t!("menu-tool-status-unknown", name = preset.name),
             _ => preset.name.to_owned(),
         };
         MenuLabel {

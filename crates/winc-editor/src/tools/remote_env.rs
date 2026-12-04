@@ -27,12 +27,21 @@ const ASK: &str = r#"s=${SHELL:-sh}; c='printf "\nwinc-path:%s\n" "$PATH"'
 /// 各台主机登录 shell 的 `PATH`；问不出来的记为 `None`，不反复再问。
 static PATHS: Mutex<Option<HashMap<Target, Option<String>>>> = Mutex::new(None);
 
+/// 在 `dir` 所在的主机上运行 `exec`，返回它的退出状态和标准输出；失败或超时时返回 `None`。
+fn run(dir: &Path, exec: &Exec) -> Option<(Option<i32>, String)> {
+    let deadline = Instant::now() + TIMEOUT;
+    let output = remote::exec(dir, exec, &|| Instant::now() >= deadline).ok()?;
+    Some((
+        output.code,
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    ))
+}
+
 /// 在 `dir` 所在的主机上运行 `exec`，返回它的标准输出；失败、超时或以非零状态退出时返回
 /// `None`。
 fn ask(dir: &Path, exec: &Exec) -> Option<String> {
-    let deadline = Instant::now() + TIMEOUT;
-    let output = remote::exec(dir, exec, &|| Instant::now() >= deadline).ok()?;
-    (output.code == Some(0)).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    let (code, stdout) = run(dir, exec)?;
+    (code == Some(0)).then_some(stdout)
 }
 
 /// 返回 `dir` 所在的远端主机上用户登录 shell 的 `PATH`；`dir` 不在远端或问不出来时返回
@@ -62,44 +71,35 @@ pub fn login_path(dir: &Path) -> Option<String> {
     path
 }
 
-/// 在远端主机的 `PATH` 中查找程序，返回它在那台主机上的路径。
-///
-/// 外层 `None` 表示无法查询，内层 `None` 表示找不到程序。每次调用等一次远端应答，在后台线程上
-/// 调用。
-pub fn find_program(target: &Target, name: &str) -> Option<Option<PathBuf>> {
+/// 在远端主机 `target` 上按登录 shell 的 `PATH` 依次查找程序 `names`，返回各自在那台主机上
+/// 的路径，找不到的为 `None`；无法查询时返回 `None`。要等远端应答，在后台线程上调用。
+pub fn find_programs(target: &Target, names: &[String]) -> Option<Vec<Option<PathBuf>>> {
     let root = winc_backend::virtual_path(target, b"/");
-    let windows = remote::host(target)?.is_windows();
-    let exec = if windows {
-        Exec::this_server().arg("which").arg(name)
-    } else {
-        let mut exec = Exec::new("sh")
-            .arg("-c")
-            .arg(r#"command -v -- "$1" || exit 3"#)
-            .arg("sh")
-            .arg(name);
-        if let Some(path) = login_path(&root) {
-            exec = exec.env("PATH", path);
-        }
-        exec
-    };
-    let deadline = Instant::now() + TIMEOUT;
-    let output = remote::exec(&root, &exec, &|| Instant::now() >= deadline).ok()?;
-    match output.code {
-        Some(1) if windows => return Some(None),
-        Some(3) if !windows => return Some(None),
-        Some(0) => {}
-        _ => return None,
+    // Windows 主机上没有 `sh`：由服务进程按 `PATH` 和 `PATHEXT` 逐个查找，没找到时以 1 退出。
+    if on_windows(target) {
+        let which = |name: &String| match run(&root, &Exec::this_server().arg("which").arg(name))? {
+            (Some(0), found) => {
+                let wire = found.lines().next()?.trim();
+                Some(winc_backend::host_path::windows_text(wire.as_bytes()).map(PathBuf::from))
+            }
+            (Some(1), _) => Some(None),
+            _ => None,
+        };
+        return names.iter().map(which).collect();
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let path = stdout.lines().next()?.trim();
-    if windows {
-        return winc_backend::host_path::windows_text(path.as_bytes()).map(|p| Some(p.into()));
+    let script = Exec::new("sh")
+        .arg("-c")
+        .arg(crate::host::FIND_PROGRAMS)
+        .arg("sh");
+    let mut exec = names.iter().fold(script, |exec, name| exec.arg(name));
+    if let Some(path) = login_path(&root) {
+        exec = exec.env("PATH", path);
     }
-    // 别名、函数和内建命令输出的不是路径。
-    Some(path.starts_with('/').then(|| PathBuf::from(path)))
+    let found = ask(&root, &exec)?;
+    crate::host::found_programs(found.as_bytes(), names.len(), |path| path.starts_with('/'))
 }
 
 /// 是否 `target` 是 Windows 主机。
-fn on_windows(target: &Target) -> bool {
+pub(crate) fn on_windows(target: &Target) -> bool {
     remote::host(target).is_some_and(remote::Host::is_windows)
 }

@@ -21,6 +21,7 @@ type Computed = (u64, Vec<(PlanKey, Chosen)>);
 pub struct ToolPlans {
     /// 选择所依据的目录（见 [`App::format_dir`]）。
     dir: PathBuf,
+    /// `dir` 所在的位置：格式化工具在那里运行，也在那里查找。
     place: ToolPlace,
     /// 当前的轮次：每次清空时加 1，此前发出的计算送回的结果作废。
     round: u64,
@@ -145,13 +146,13 @@ impl App {
 
         let file = plans.dir.join("_");
         let round = plans.round;
-        let local = plans.place == ToolPlace::Local;
         let sender = plans.channel.0.clone();
         let root = self.editor.root().map(Path::to_path_buf);
         let formatter = self.format.formatter.clone();
         self.settings.tool_plans.running = true;
         self.spawn_blocking_then(UserEvent::ToolsPlanned, move || {
-            // 各语言共用一次查询：同一级目录中的同一个文件只检查一次。
+            // 各语言共用一次查询：同一级目录中的同一个文件只检查一次，以路径指定的同一个程序
+            // 也只检查一次（远端主机上每次检查都要等应答）。
             let mut survey = Survey::default();
             let mut checked = HashMap::new();
             let chosen = (wanted.into_iter())
@@ -162,10 +163,9 @@ impl App {
                         survey.plan(*task, language, &file, root.as_deref(), command.as_deref());
                     let present = plan.as_ref().ok().and_then(|plan| match &plan.program {
                         Program::Search(_) => None,
-                        Program::Project { path, .. } | Program::Path(path) if !local => *checked
+                        Program::Project { path, .. } | Program::Path(path) => *checked
                             .entry(path.clone())
                             .or_insert_with(|| formatter.path_installed(plan)),
-                        _ => formatter.path_installed(plan),
                     });
                     Some((key, Chosen { plan, present }))
                 })
@@ -240,13 +240,19 @@ impl App {
         );
     }
 
-    /// 返回设置页所在系统是否为本机，以及预设程序是否已安装。
-    pub(in crate::app) fn preset_installed(&self, name: &str) -> (bool, Option<bool>) {
-        let place = &self.settings.tool_plans.place;
-        (
-            place == &ToolPlace::Local,
-            self.format.formatter.has_at(place, name),
-        )
+    /// 返回在 `PATH` 中查找的程序 `name` 在格式化页所依据的位置上是否已安装；不知道时返回
+    /// `None`。
+    pub(in crate::app) fn program_installed(&self, name: &str) -> Option<bool> {
+        self.format
+            .formatter
+            .has_at(&self.settings.tool_plans.place, name)
+    }
+
+    /// 工具在 WSL 发行版或远端主机上运行，且那里的查找已经结束：此后仍不知道是否安装的工具
+    /// 是查询失败，显示「安装状态未知」；查找期间与本机一样显示为正在查找。
+    pub(in crate::app) fn tool_lookup_ended(&self) -> bool {
+        let plans = &self.settings.tool_plans;
+        plans.place != ToolPlace::Local && !plans.running && !self.settings.probing
     }
 
     /// 把应列出的新语言补到格式化页的列表中。
@@ -291,10 +297,7 @@ impl App {
     /// 不访问磁盘：在 `PATH` 中查找的程序按清单判断，其余取后台检查的结果 `chosen`。
     fn tool_installed(&self, plan: &Plan, chosen: Option<&Chosen>) -> Option<bool> {
         match plan.program {
-            Program::Search(ref name) => self
-                .format
-                .formatter
-                .has_at(&self.settings.tool_plans.place, name),
+            Program::Search(ref name) => self.program_installed(name),
             _ => chosen?.present,
         }
     }
@@ -347,7 +350,7 @@ impl App {
         let unset = configured.is_none()
             && auto_tool.is_none()
             && matches!(auto, Some(Err(FormatError::Unset(_))));
-        let local = self.settings.tool_plans.place == ToolPlace::Local;
+        let ended = self.tool_lookup_ended();
         let (tool, detail) = match (configured, auto_tool) {
             (Some(_), _) if project.is_some() => (
                 preset
@@ -391,10 +394,10 @@ impl App {
                 ),
                 None => (
                     t!("format-tool-auto").to_owned(),
-                    if local {
-                        t!("format-tool-searching")
-                    } else {
+                    if ended {
                         t!("format-tool-status-unknown")
+                    } else {
+                        t!("format-tool-searching")
                     }
                     .to_owned(),
                 ),
@@ -457,13 +460,13 @@ impl App {
                     };
                     (Some(warning), install)
                 }
-                None if !local => (
+                None if ended => (
                     Some(t!("format-tool-status-unknown").to_owned()),
                     Vec::new(),
                 ),
                 _ => (None, Vec::new()),
             },
-            None if !local && configured.is_some() => (
+            None if ended && configured.is_some() => (
                 Some(t!("format-tool-status-unknown").to_owned()),
                 Vec::new(),
             ),

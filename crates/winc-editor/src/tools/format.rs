@@ -562,6 +562,7 @@ struct Shared {
     shell: Shell,
     /// 已通过 xcrun 查询过的程序及其结果，每个程序只查询一次。
     xcrun: Mutex<Vec<(String, Option<PathBuf>)>>,
+    /// 本轮在 WSL 发行版和远端主机上查找程序的结果，见 [`place`]。
     places: Mutex<place::Probes>,
 }
 
@@ -640,8 +641,18 @@ impl Formatter {
             return Ok(plan.clone());
         }
         let place = ToolPlace::of(&plan.file);
-        plan.settle(|name| self.find_for(&place, name).map(|path| path.is_some()))
-            .ok_or_else(unknown_tool_status)?
+        let settled = if place == ToolPlace::Local {
+            plan.settle(|name| self.find_for(&place, name).map(|path| path.is_some()))
+        } else {
+            // 一次查完全部候选：发行版和远端主机上每次查找都要启动进程或等应答。
+            let names: Vec<String> = plan.guess_programs().map(str::to_owned).collect();
+            let found = self.find_all(&place, &names);
+            plan.settle(|name| {
+                let i = names.iter().position(|known| known == name)?;
+                Some(found.as_ref()?[i].is_some())
+            })
+        };
+        settled.ok_or_else(unknown_tool_status)?
     }
 
     /// 按计划所在位置已有的查询结果确定工具，无法确定时返回 `None`。
@@ -916,6 +927,7 @@ impl Formatter {
     }
 }
 
+/// 无法确认工具是否安装时的错误：查询失败不等于没有安装。
 fn unknown_tool_status() -> FormatError {
     FormatError::Failed(t!("format-tool-status-unknown").to_owned())
 }
