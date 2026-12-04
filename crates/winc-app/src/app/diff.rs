@@ -53,9 +53,11 @@ const DIFF_MIN_WITH_FILES: f32 = 480.0;
 /// 文件栏最窄的宽度（逻辑像素）；再窄就不显示。
 pub(crate) const DIFF_FILES_MIN: f32 = 200.0;
 /// 左侧行号左边放置「»」的列宽（逻辑像素）。
-const DIFF_ARROWS: f32 = 26.0;
+const DIFF_ARROWS: f32 = 28.0;
 /// 右侧行号右边放置勾选框的列宽（逻辑像素），用于按块提交时勾选每处改动。
-const DIFF_CHECKS: f32 = 26.0;
+const DIFF_CHECKS: f32 = 28.0;
+/// 并排时行号栏中行勾选框的宽度（逻辑像素）：容纳边长 11 的勾选框和两侧各 3 的留白。
+const DIFF_LINE_CHECK: f32 = 18.0;
 /// 两侧行号之间连接改动的连接带宽度（逻辑像素）。
 const DIFF_RIBBON: f32 = 24.0;
 /// 行号左右各留的空白（逻辑像素）。
@@ -326,7 +328,7 @@ pub(crate) struct DiffParts {
     split_free: f32,
     /// 右侧行号右边放置改动勾选框的列。
     pub checks: Rect,
-    /// 单栏时放置行勾选框的列（与加减号同列）；并排时宽度为 0。
+    /// 两侧放置行勾选框的列：并排时位于行号栏靠连接带的一侧，单栏时均为加减号列。
     pub line_checks: [Rect; 2],
     /// 「»」按钮的中心横坐标（逻辑像素）。
     pub revert_x: f32,
@@ -1314,8 +1316,14 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
             include_x: checks.x + checks.w / 2.0,
         };
     }
-    // 并排时外侧紧邻「»」或勾选框，行号外侧留少量间距，内侧保留 `DIFF_GUTTER_PAD`。
-    let gutter_w = (digits * cell + DIFF_GUTTER_PAD + 2.0).round();
+    // 可按行勾选的差异：行号栏靠连接带一侧留出行勾选框的位置；外侧紧邻「»」或勾选框，只留少量间距。
+    let line_w = if view.repo_path.is_some() {
+        DIFF_LINE_CHECK
+    } else {
+        0.0
+    };
+    let inner_pad = line_w.max(DIFF_GUTTER_PAD);
+    let gutter_w = (digits * cell + inner_pad + 2.0).round();
     // 开启逐行追溯时，在该侧行号栏和连接带之间留出一栏。
     let blame_w = view.blamed.map(|on| if on { DIFF_BLAME_W } else { 0.0 });
     let middle =
@@ -1331,10 +1339,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
     let right_blame = column(ribbon.right(), blame_w[RIGHT]);
     let right_gutter = column(right_blame.right(), gutter_w);
     let checks = column(right_gutter.right(), DIFF_CHECKS);
-    let right_text = column(
-        checks.right(),
-        (editor.right() - checks.right()).max(0.0),
-    );
+    let right_text = column(checks.right(), (editor.right() - checks.right()).max(0.0));
     DiffParts {
         banner,
         files,
@@ -1345,7 +1350,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
             DiffPane {
                 rect: column(editor.x, left_blame.right() - editor.x),
                 gutter: left_gutter,
-                number_end: left_gutter.right() - DIFF_GUTTER_PAD,
+                number_end: left_gutter.right() - inner_pad,
                 number_left: true,
                 blame: left_blame,
                 text: left_text,
@@ -1363,8 +1368,8 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
         split_free: free,
         checks,
         line_checks: [
-            column(left_gutter.x, 0.0),
-            column(right_gutter.right(), 0.0),
+            column(left_gutter.right() - line_w, line_w),
+            column(right_gutter.x, line_w),
         ],
         revert_x: arrows.right() - 10.0,
         include_x: checks.x + 10.0,

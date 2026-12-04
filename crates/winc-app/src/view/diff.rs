@@ -931,8 +931,8 @@ fn draw_body(
             hits.push((mark.intersect(body), target));
         }
 
-        // 行勾选框（仅单栏）：只提交部分行的改动始终显示；其他改动在鼠标移到该格时显示。
-        if unified && let (0, Some(inclusion)) = (part, hunk.and_then(|h| inclusions.get(h))) {
+        // 行勾选框：只提交部分行的改动始终显示；其他改动在鼠标移到该格时显示。
+        if let (0, Some(inclusion)) = (part, hunk.and_then(|h| inclusions.get(h))) {
             let cell = parts.line_checks[side];
             let rect = Rect::new(cell.x, y, cell.w, lh);
             let hovered = app.pointer.hover == Hover::Diff(DiffTarget::IncludeLine(side, line));
