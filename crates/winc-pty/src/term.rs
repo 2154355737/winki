@@ -16,7 +16,7 @@ pub mod width;
 
 use std::collections::HashMap;
 
-use blocks::Blocks;
+use blocks::{Blocks, Redraw};
 use history::History;
 use row::Row;
 

@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, PoisonError};
 
+use crate::app::git::PushPreview;
 use winc_editor::git::Synced;
 use winc_i18n::t;
 
@@ -160,13 +161,16 @@ impl App {
             return;
         };
         self.spawn_git(UserEvent::GitStatus, move |tool| {
-            let target = match intent {
-                PushIntent::Publish(_) => winc_editor::git::Outgoing::Publish,
-                _ => winc_editor::git::Outgoing::Upstream,
-            };
-            let read = (tool.ok()).map(|git| git.outgoing(&root, target, "HEAD", PUSH_PREVIEW));
-            let (subjects, total) = read.and_then(Result::ok).unwrap_or_default();
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some((intent, subjects, total));
+            let read =
+                (tool.ok()).map(|git| PushPreview::read(&git, &root, intent.clone(), "HEAD"));
+            // 读不出提交时仍然确认，只是不列出提交。
+            let preview = read.and_then(Result::ok).unwrap_or(PushPreview {
+                intent,
+                subjects: Vec::new(),
+                total: 0,
+                destination: None,
+            });
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(preview);
         });
         // 没有事件循环（测试中）时后台的工作已经就地做完：直接取用。
         self.take_push_preview();
@@ -180,15 +184,21 @@ impl App {
         let preview = (self.git.push_preview.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let Some((intent, subjects, total)) = preview else {
+        let Some(preview) = preview else {
             return;
         };
         // 推送和发布用推送对话框：可以改远程和目标分支、一并推送标签。同步先拉取再推送，目标
         // 不能改，仍用提示框确认。
-        if intent != PushIntent::Sync {
-            self.open_push_dialog(intent, subjects, total);
+        if preview.intent != PushIntent::Sync {
+            self.open_push_dialog(preview);
             return;
         }
+        let PushPreview {
+            intent,
+            subjects,
+            total,
+            ..
+        } = preview;
         let (message, mut detail, button) = self.push_prompt(&intent);
         for subject in &subjects {
             detail.push_str("\n· ");

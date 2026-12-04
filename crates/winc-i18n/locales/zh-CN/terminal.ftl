@@ -107,6 +107,7 @@ terminal-python-auto-detail = 项目的虚拟环境、uv 或 Poetry，否则为�
 terminal-python-chosen = Python 解释器：{ $name }
 terminal-python-remote = 远端的目录不支持选择 Python 解释器
 terminal-run-config-problem = 运行配置（.winc/run.json）：{ $problem }
+terminal-run-config-problem-in = 「{ $folder }」中的运行配置（.winc/run.json）：{ $problem }
 terminal-run-create-failed = 无法创建运行配置：{ $error }
 terminal-run-add = 添加运行配置
 terminal-run-remote = 远端主机上的目录没有运行配置

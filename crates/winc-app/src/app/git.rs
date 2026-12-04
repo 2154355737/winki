@@ -156,8 +156,45 @@ const SUMMARY_REPOSITORIES: usize = 32;
 
 /// 后台深层查找的结果：（查找的目录，找到的仓库）。
 type ScannedRepositories = (PathBuf, Vec<PathBuf>);
-/// 等着确认的推送：要做的推送、会送出的提交的标题（最新的在前）和总数。
-pub type PushPreview = (commit::PushIntent, Vec<String>, usize);
+/// 等着确认的推送：要做的推送、会送出的提交和实际推到的目标。
+pub struct PushPreview {
+    pub intent: commit::PushIntent,
+    /// 会送出的提交的标题，最新的在前，至多 [`commit::PUSH_PREVIEW`] 个。
+    pub subjects: Vec<String>,
+    /// 会送出的提交数。
+    pub total: usize,
+    /// 实际推到的（远程，目标），见 `Git::push_destination`；推到上游或同名的分支时为 `None`。
+    pub destination: Option<(String, String)>,
+}
+
+impl PushPreview {
+    /// 读出把 `head`（`HEAD` 或一个提交号）按 `intent` 推送时会送出的提交和实际的目标。会访问
+    /// 磁盘，在后台调用。
+    ///
+    /// # Errors
+    ///
+    /// 读不出会送出的提交时返回 `git` 给出的原因。
+    pub fn read(
+        git: &winc_editor::git::Git,
+        root: &Path,
+        intent: commit::PushIntent,
+        head: &str,
+    ) -> Result<Self, String> {
+        use winc_editor::git::Outgoing;
+        let (target, publish) = match &intent {
+            commit::PushIntent::Publish(remote) => (Outgoing::Publish, Some(remote.as_str())),
+            _ => (Outgoing::Upstream, None),
+        };
+        let (subjects, total) = git.outgoing(root, target, head, commit::PUSH_PREVIEW)?;
+        let destination = git.push_destination(root, publish);
+        Ok(Self {
+            intent,
+            subjects,
+            total,
+            destination,
+        })
+    }
+}
 
 /// Git 模块的状态。
 pub(crate) struct GitState {

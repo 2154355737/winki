@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
+use crate::app::git::PushPreview;
 use winc_editor::git::unique_dir;
 use winc_i18n::t;
 
@@ -197,23 +198,26 @@ impl App {
         self.open_form_dialog(FormKind::Branch { at }, from);
     }
 
-    /// 打开推送对话框：`subjects` 是待推送的提交的标题，`total` 是提交数。
+    /// 打开推送对话框，列出 `preview` 中会送出的提交。
     ///
-    /// 远程和目标分支先填上游（发布时是选出的远程和同名分支），键盘焦点在主按钮上，回车即推送。
-    pub(in crate::app) fn open_push_dialog(
-        &mut self,
-        intent: PushIntent,
-        subjects: Vec<String>,
-        total: usize,
-    ) {
+    /// 远程和目标先填实际推到的目标（远程配置了推送的引用时，例如代码评审的 `refs/for/<分支>`），
+    /// 其次是上游，发布时是选出的远程和同名分支；键盘焦点在主按钮上，回车即推送。
+    pub(in crate::app) fn open_push_dialog(&mut self, preview: PushPreview) {
         if self.overlays.form_dialog.is_some() {
             return;
         }
+        let PushPreview {
+            intent,
+            subjects,
+            total,
+            destination,
+        } = preview;
         let (branch, tracked) = self.current_tracking();
-        let (remote, target) = match (&intent, tracked) {
-            (PushIntent::Publish(remote), _) => (remote.clone(), branch.clone()),
-            (_, Some(tracked)) => tracked,
-            (_, None) => (String::new(), branch.clone()),
+        let (remote, target) = match (&intent, destination, tracked) {
+            (_, Some(destination), _) => destination,
+            (PushIntent::Publish(remote), None, _) => (remote.clone(), branch.clone()),
+            (_, None, Some(tracked)) => tracked,
+            (_, None, None) => (String::new(), branch.clone()),
         };
         let commits = Some((subjects, total));
         self.show_transfer_dialog(Direction::Push(intent), branch, (remote, target), commits);
