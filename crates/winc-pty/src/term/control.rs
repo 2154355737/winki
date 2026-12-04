@@ -281,12 +281,23 @@ impl Emulator {
     }
 
     /// 返回会由 shell 自行重画的提示符的第一行。
+    ///
+    /// shell 只重画最后一行时，是光标所在逻辑行的第一行：shell 从光标处按原来的行数往上退回这一
+    /// 行重画，上方的提示符行不再重画，照常重排。
     fn redrawing_prompt(&self) -> Option<usize> {
-        if self.alt || !self.blocks.at_prompt || !self.blocks.redraws_prompt {
+        if self.alt || !self.blocks.at_prompt || self.blocks.redraw == Redraw::None {
             return None;
         }
-        self.primary.rows[..=self.primary.cursor.row]
+        let rows = &self.primary.rows[..=self.primary.cursor.row];
+        let prompt = rows
             .iter()
-            .rposition(|r| r.marks.flags & Marks::PROMPT != 0)
+            .rposition(|r| r.marks.flags & Marks::PROMPT != 0)?;
+        if self.blocks.redraw == Redraw::All {
+            return Some(prompt);
+        }
+        let ended = rows[prompt..rows.len() - 1]
+            .iter()
+            .rposition(|r| !r.wrapped);
+        Some(ended.map_or(prompt, |i| prompt + i + 1))
     }
 }
