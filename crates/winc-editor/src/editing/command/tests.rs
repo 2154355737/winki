@@ -241,6 +241,37 @@ fn quote_rules_follow_language() {
 }
 
 #[test]
+fn python_string_prefixes_pair_skip_and_delete_quotes() {
+    for prefix in ["f", "B", "u", "R", "t", "rB", "Br", "fR", "Rf", "Tr", "rT"] {
+        for quote in ['\'', '"'] {
+            let before = format!("print({prefix}");
+            let at = before.len();
+            let paired = format!("{before}{quote}{quote})");
+            let mut d = doc("a.py", &format!("{before})"), at);
+            type_str(&mut d, &quote.to_string());
+            assert_eq!((text(&d), d.selection.head), (paired.clone(), at + 1));
+            type_str(&mut d, &quote.to_string());
+            assert_eq!((text(&d), d.selection.head), (paired.clone(), at + 2));
+            assert_eq!(
+                backspace("a.py", &paired, at + 1),
+                (format!("{before})"), at)
+            );
+        }
+    }
+
+    for (before, quote) in [("elif", '"'), ("don", '\'')] {
+        let mut d = doc("a.py", before, before.len());
+        type_str(&mut d, &quote.to_string());
+        assert_eq!(text(&d), format!("{before}{quote}"));
+    }
+
+    let mut d = doc("a.py", "f", 1);
+    type_str(&mut d, "\"\"\"");
+    assert_eq!((text(&d), d.selection.head), ("f\"\"\"".to_owned(), 4));
+    assert_eq!(backspace("a.py", "f\"\"\"\"", 3), ("f\"\"\"".to_owned(), 2));
+}
+
+#[test]
 fn wraps_selection() {
     let mut d = doc("a.py", "abc", 0);
     d.selection = Selection::new(0, 3);

@@ -813,6 +813,7 @@ pub(super) static PYTHON: Language = Language {
     line_comments: &["#"],
     single_quote_string: true,
     triple_quotes: true,
+    string_prefixes: &["f", "b", "u", "r", "t", "rb", "br", "fr", "rf", "tr", "rt"],
     indent_after: &[':', '(', '[', '{'],
     ..super::DEFAULT
 };

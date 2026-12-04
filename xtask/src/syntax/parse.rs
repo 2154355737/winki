@@ -74,6 +74,8 @@ pub struct Editing {
     pub surround: String,
     /// `editor` 指令的各项。
     pub flags: Vec<String>,
+    /// 引号前可用的字符串前缀。
+    pub string_prefixes: Vec<String>,
     /// 长括号注释的前缀（`--[[`）。
     pub long_bracket_comments: Option<String>,
 }
@@ -257,6 +259,16 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "indent-unit" => def.editing.indent_unit = Some(one()?),
             "surround" => def.editing.surround = one()?,
             "editor" => def.editing.flags.extend(rest.iter().cloned()),
+            "string-prefixes" => {
+                if rest.is_empty()
+                    || rest.iter().any(|prefix| {
+                        prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_alphabetic())
+                    })
+                {
+                    return Err(format!("{at}: expected ASCII letter prefixes"));
+                }
+                def.editing.string_prefixes.extend(rest.iter().cloned());
+            }
             "long-bracket-comments" => def.editing.long_bracket_comments = Some(one()?),
             "comment" => match rest {
                 [kind, open] if kind == "line" => def.line_comments.push(open.clone()),

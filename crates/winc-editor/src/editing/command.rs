@@ -642,7 +642,11 @@ fn insert(
     };
 
     let next = text.char_at(sel.head);
-    let prev = sel.from().checked_sub(1).and_then(|pos| text.char_at(pos));
+    let prev = if matches!(c, '"' | '\'' | '`') {
+        quote_predecessor(text, sel.from(), language)
+    } else {
+        None
+    };
     let wrapping = !sel.is_empty();
     if !wrapping && auto_pair_group(c).is_some_and(|pair| !auto_pairs.enabled(pair)) {
         return edit::replace_selection(text, sel, s, kind);
@@ -723,6 +727,22 @@ fn follows_word_or_quote(prev: Option<char>, quote: char) -> bool {
     prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == quote)
 }
 
+/// 返回引号前的字符。完整的字符串前缀不计入前文。
+fn quote_predecessor(text: &impl Lines, pos: usize, language: &Language) -> Option<char> {
+    let prev = text.char_at(pos.checked_sub(1)?)?;
+    let has_prefix = prev.is_ascii_alphabetic()
+        && language.string_prefixes.iter().any(|prefix| {
+            pos.checked_sub(prefix.len()).is_some_and(|start| {
+                let before = start.checked_sub(1).and_then(|at| text.char_at(at));
+                // 非 ASCII 标识符可含组合记号，不能从中拆出前缀。
+                !before.is_some_and(|c| {
+                    language.is_name_char(c) || (!c.is_ascii() && !c.is_whitespace())
+                }) && text.substring(start, pos).eq_ignore_ascii_case(prefix)
+            })
+        });
+    (!has_prefix).then_some(prev)
+}
+
 /// 光标后的字符 `next` 是否允许自动补全右侧字符：只有文档末尾、空白、右括号和分隔符允许。
 fn before_gap(next: Option<char>) -> bool {
     next.is_none_or(|n| {
@@ -759,17 +779,17 @@ fn inside_empty_pair(
     }
     match (open, close) {
         ('(', ')') | ('[', ']') | ('{', '}') => true,
-        ('"', '"') => quotes_pair(text, sel.head, open),
-        ('\'', '\'') => language.single_quote_string && quotes_pair(text, sel.head, open),
-        ('`', '`') => language.backtick_string && quotes_pair(text, sel.head, open),
+        ('"', '"') => quotes_pair(text, open_at, open, language),
+        ('\'', '\'') => language.single_quote_string && quotes_pair(text, open_at, open, language),
+        ('`', '`') => language.backtick_string && quotes_pair(text, open_at, open, language),
         pair => language.cjk_pairs && CJK_PAIRS.contains(&pair),
     }
 }
 
-/// 位置 `pos` 两侧的引号 `quote` 是否满足自动补全的条件。
-fn quotes_pair(text: &impl Lines, pos: usize, quote: char) -> bool {
-    let before = pos.checked_sub(2).and_then(|at| text.char_at(at));
-    !follows_word_or_quote(before, quote) && before_gap(text.char_at(pos + 1))
+/// 从 `open_at` 开始的两个引号是否满足自动补全的条件。
+fn quotes_pair(text: &impl Lines, open_at: usize, quote: char, language: &Language) -> bool {
+    !follows_word_or_quote(quote_predecessor(text, open_at, language), quote)
+        && before_gap(text.char_at(open_at + 2))
 }
 
 #[cfg(test)]
