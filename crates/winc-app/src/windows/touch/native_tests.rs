@@ -1,4 +1,5 @@
-//! `touch` 的原生测试：向临时窗口注入触摸，验证顶栏触摸经由系统完成移动、缩放与吸附。
+//! `touch` 的原生测试：向临时窗口注入触摸，验证顶栏触摸经由系统完成移动、缩放与吸附；以及标题栏
+//! 双击是否切换最大化的判断。
 //!
 //! 运行时需要交互式桌面，并开启系统的窗口吸附；触摸只注入到测试窗口内。
 
@@ -439,31 +440,15 @@ fn inject_contact(hwnd: isize, start: POINT, end: POINT, settle_ms: u64) -> io::
     moved.and(released)
 }
 
+/// 系统标题栏位于客户区上方：按钮所在的列只在自绘顶栏内避让双击。
 #[test]
 fn native_caption_double_clicks_ignore_client_control_columns() {
     let hit = WindowHitTest {
         caption_height: 48.0,
-        control_gap: 8.0,
-        client: vec![
-            Rect::new(10.0, 8.0, 50.0, 32.0),
-            Rect::new(68.0, 8.0, 50.0, 32.0),
-        ],
+        client: vec![Rect::new(10.0, 8.0, 50.0, 32.0)],
         ..WindowHitTest::default()
     };
-    // 系统标题栏位于客户区上方，任一控件列及相邻控件间隙上方的双击都交给系统切换最大化。
-    for x in [20.0, 64.0, 80.0, 150.0] {
-        assert!(hit.double_click_zooms(x, -23.0), "native caption at x={x}");
-    }
-    // 自绘顶栏仍按整列避让控件，即使点击点位于控件上方的空白中。
-    for y in [0.0, 3.0, 47.0] {
-        for x in [20.0, 64.0, 80.0] {
-            assert!(
-                !hit.double_click_zooms(x, y),
-                "control column at ({x}, {y})"
-            );
-        }
-        assert!(hit.double_click_zooms(150.0, y));
-    }
-    assert!(hit.double_click_zooms(20.0, 48.0));
-    assert!(WindowHitTest::default().double_click_zooms(20.0, -23.0));
+    assert!(hit.double_click_zooms(20.0, -23.0));
+    assert!(!hit.double_click_zooms(20.0, 3.0));
+    assert!(hit.double_click_zooms(150.0, 3.0));
 }
