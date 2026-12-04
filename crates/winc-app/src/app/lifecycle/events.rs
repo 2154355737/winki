@@ -504,6 +504,7 @@ impl App {
             self.withdraw_selection();
             // Vim 的历史与大写标记随之写入状态文件，进程意外中止时不丢失本次运行的内容。
             self.vim_persist();
+            self.hand_tree_drag_out();
             self.drop_drags();
         }
 
@@ -529,6 +530,7 @@ impl App {
         match event {
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
+            UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => self.poll_global(),
@@ -621,6 +623,7 @@ impl App {
                 _ => {}
             },
             UserEvent::CloseConfirmed(ok) => self.close_confirmed(ok),
+            UserEvent::ClearRecent => self.clear_recent(),
             UserEvent::StateStored(request, state) => self.state_stored(request, *state),
             UserEvent::LatexRc(approved) => {
                 let (doc, dir, text) = *approved;
@@ -732,6 +735,7 @@ impl App {
                 self.answer_git_trust(&root, fingerprint, trusted);
             }
             UserEvent::FormatterReady => self.formatter_ready(),
+            UserEvent::ToolsProbed => self.tools_probed(),
             UserEvent::StdinRead => self.poll_stdin(),
             UserEvent::ReopenEncoding(id, encoding) => self.reopen_with_encoding(id, encoding),
             UserEvent::ShowHex(id) => self.show_hex_now(id),

@@ -368,6 +368,18 @@ const EDITOR: &[Field] = &[
     },
     bool_field!("outline", outline),
     Field {
+        key: "outlinePosition",
+        read: |config, value, name, problems| match value.as_str() {
+            Some("right") => config.outline_right = Some(true),
+            Some("sidebar") => config.outline_right = Some(false),
+            _ => problems.push(t!("config-outline-position-invalid", name = name)),
+        },
+        write: |config| {
+            let right = config.outline_right?;
+            Some(Json::String(if right { "right" } else { "sidebar" }.into()))
+        },
+    },
+    Field {
         key: "renderWhitespace",
         read: |config, value, name, problems| {
             config.render_whitespace = match value.as_str() {
@@ -531,6 +543,7 @@ const MARKDOWN: &[Field] = &[
         write: |config| config.markdown_size.map(number),
     },
     bool_field!("lineNumbers", markdown_line_numbers),
+    bool_field!("outline", markdown_outline),
     bool_field!("drag", markdown_drag),
     bool_field!("shortcuts", markdown_shortcuts),
     bool_field!("focusMode", markdown_focus),
@@ -563,7 +576,10 @@ const MARKDOWN: &[Field] = &[
 ];
 
 /// `latex` 一节。
-const LATEX: &[Field] = &[string_field!("path", latex_path)];
+const LATEX: &[Field] = &[
+    string_field!("path", latex_path),
+    bool_field!("focusMode", latex_focus),
+];
 
 /// `update` 一节。
 const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];
@@ -992,44 +1008,10 @@ const GIT: &[Field] = &[
     },
 ];
 
-/// `ai` 一节。
-const AI: &[Field] = &[
-    string_field!("baseUrl", ai_base_url),
-    string_field!("apiKey", ai_api_key),
-    Field {
-        key: "protocol",
-        read: |config, value, name, problems| {
-            config.ai_protocol = (value.as_str())
-                .and_then(|key| AiProtocol::ALL.into_iter().find(|p| p.key() == key));
-            if config.ai_protocol.is_none() {
-                problems.push(t!("config-ai-protocol-invalid", name = name));
-            }
-        },
-        write: |config| Some(Json::String(config.ai_protocol?.key().into())),
-    },
-    string_field!("model", ai_model),
-    Field {
-        key: "timeout",
-        read: |config, value, name, problems| {
-            let label = t!("config-label-ai-timeout");
-            let range = Config::AI_TIMEOUT_RANGE;
-            config.ai_timeout = read_number(value, name, range, label, problems)
-                .filter(|v| {
-                    let whole = v.fract() == 0.0;
-                    if !whole {
-                        let value = v.to_string();
-                        problems.push(t!("config-not-integer", name = name, value = value));
-                    }
-                    whole
-                })
-                .map(|v| v as u64)
-        },
-        write: |config| config.ai_timeout.map(|secs| Json::Number(secs as f64)),
-    },
-];
-
-/// `network` 一节。
-const NETWORK: &[Field] = &[bool_field!("systemProxy", system_proxy)];
+mod ai;
+use ai::AI;
+mod network;
+use network::NETWORK;
 
 /// 挪过位置的设置：（旧的节，旧的键，新的节，新的键）。旧的位置仍然读入，写回时只写新的位置。
 const MOVED: &[(&str, &str, &str, &str)] = &[("git", "systemProxy", "network", "systemProxy")];

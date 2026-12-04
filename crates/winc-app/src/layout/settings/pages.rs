@@ -121,7 +121,7 @@ impl SettingsPage {
                     group(t!("settings-group-saving"), saving),
                     group(
                         t!("settings-group-network"),
-                        vec![S::CheckUpdates, S::SystemProxy],
+                        vec![S::CheckUpdates, S::Proxy],
                     ),
                 ];
                 // 只在 Windows 上列出；各文件类型的登记由安装程序写在当前用户之下时才能改。
@@ -269,6 +269,7 @@ impl SettingsPage {
                         S::CompactFolders,
                         S::AutoReveal,
                         S::Outline,
+                        S::OutlinePosition,
                         S::FindInFiles,
                     ],
                 ),
@@ -284,6 +285,7 @@ impl SettingsPage {
                         S::TextWidth,
                         S::SplitPreviewPosition,
                         S::MarkdownLineNumbers,
+                        S::MarkdownOutline,
                         S::MarkdownDrag,
                         S::RemoteImages,
                     ],
@@ -297,7 +299,14 @@ impl SettingsPage {
                         S::MarkdownSelectionToolbar,
                     ],
                 ),
-                group(t!("settings-group-latex"), vec![S::LatexPath]),
+                group(
+                    t!("settings-group-images"),
+                    vec![S::MarkdownImageFolder, S::MarkdownImageName],
+                ),
+                group(
+                    t!("settings-group-latex"),
+                    vec![S::LatexPath, S::LatexFocus],
+                ),
             ],
             SettingsPage::Terminal => {
                 let mut behavior = vec![
@@ -352,7 +361,6 @@ impl SettingsPage {
                         S::GitTree,
                         S::GitLineCounts,
                         S::GitCommitHistory,
-                        S::GitGenerateCommitMessage,
                     ],
                 ),
                 group(
@@ -374,16 +382,31 @@ impl SettingsPage {
                     ],
                 ),
             ],
-            SettingsPage::Ai => vec![group(
-                t!("settings-group-api"),
+            SettingsPage::Ai => {
+                let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
                 vec![
-                    S::AiBaseUrl,
-                    S::AiApiKey,
-                    S::AiProtocol,
-                    S::AiModel,
-                    S::AiTimeout,
-                ],
-            )],
+                    group(
+                        t!("settings-group-features"),
+                        vec![S::GitGenerateCommitMessage],
+                    ),
+                    group(
+                        t!("settings-group-api"),
+                        vec![
+                            S::AiBaseUrl,
+                            S::AiApiKey,
+                            S::AiProtocol,
+                            S::AiModel,
+                            S::AiTimeout,
+                            S::AiVerifyCertificate,
+                        ],
+                    ),
+                    // 与语言服务器页相同：没有请求头时只有「添加请求头…」。
+                    group(
+                        t!("settings-group-ai-headers"),
+                        headers.chain([S::AddAiHeader]).collect(),
+                    ),
+                ]
+            }
             SettingsPage::Remote => vec![group(
                 t!("settings-group-sign-in"),
                 vec![S::RemoteRememberPasswords],
@@ -467,7 +490,7 @@ impl Setting {
             S::AutoSave | S::HotExit | S::ConfirmClose | S::QuitOnLastWindowClose => {
                 SettingsPage::General
             }
-            S::CheckUpdates | S::SystemProxy => SettingsPage::General,
+            S::CheckUpdates | S::Proxy => SettingsPage::General,
             S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
                 SettingsPage::Appearance
             }
@@ -511,19 +534,23 @@ impl Setting {
             | S::FilesExclude
             | S::CompactFolders
             | S::Outline
+            | S::OutlinePosition
             | S::FindInFiles => SettingsPage::Files,
             S::AutoReveal => SettingsPage::Files,
             S::MarkdownFont
             | S::MarkdownSize
             | S::TextWidth
             | S::MarkdownLineNumbers
+            | S::MarkdownOutline
             | S::MarkdownDrag => SettingsPage::Markdown,
             S::RemoteImages | S::MarkdownShortcuts | S::MarkdownFocus | S::MarkdownTypewriter => {
                 SettingsPage::Markdown
             }
-            S::MarkdownSelectionToolbar | S::LatexPath | S::SplitPreviewPosition => {
-                SettingsPage::Markdown
-            }
+            S::MarkdownSelectionToolbar
+            | S::LatexPath
+            | S::LatexFocus
+            | S::SplitPreviewPosition => SettingsPage::Markdown,
+            S::MarkdownImageFolder | S::MarkdownImageName => SettingsPage::Markdown,
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
                 SettingsPage::Format
             }
@@ -557,10 +584,15 @@ impl Setting {
             }
             S::GitCommitHistory | S::GitLineCounts => SettingsPage::Git,
             S::GitRememberCredentials | S::GitTrustAllRepositories => SettingsPage::Git,
-            S::GitGenerateCommitMessage => SettingsPage::Git,
-            S::AiBaseUrl | S::AiApiKey | S::AiProtocol | S::AiModel | S::AiTimeout => {
-                SettingsPage::Ai
-            }
+            S::GitGenerateCommitMessage
+            | S::AiBaseUrl
+            | S::AiApiKey
+            | S::AiProtocol
+            | S::AiModel
+            | S::AiTimeout
+            | S::AiVerifyCertificate
+            | S::AiHeader(_)
+            | S::AddAiHeader => SettingsPage::Ai,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule => {

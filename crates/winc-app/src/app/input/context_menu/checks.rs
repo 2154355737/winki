@@ -235,6 +235,7 @@ impl App {
                 winc_config::SmoothCaret::ALL.get(i)
                     == Some(&self.config.smooth_caret_movement.unwrap_or_default())
             }
+            MenuCommand::ProxyMode(mode) => self.proxy_mode() == mode,
             MenuCommand::DefaultShell(i) => {
                 let configured = self.configured_shell().map(|shell| shell.command);
                 let listed = i.and_then(|i| self.terminal.shells.get(i));
@@ -246,6 +247,7 @@ impl App {
             MenuCommand::SplitPreviewPosition(left) => {
                 (self.config.split_preview_left == Some(true)) == left
             }
+            MenuCommand::OutlinePosition(right) => self.outline_right_configured() == right,
             MenuCommand::TerminalPosition(right) => self.terminal_right() == right,
             MenuCommand::TerminalTabPosition(right) => {
                 (self.config.terminal_vertical_tabs == Some(true)) == right

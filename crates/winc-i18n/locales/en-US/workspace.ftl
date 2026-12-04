@@ -441,6 +441,7 @@ workspace-status-update-pacman = Run sudo pacman -Syu to update Winc
 workspace-status-update-scoop = Run scoop update winc to update Winc
 workspace-status-not-shown = Not shown: { $features }
 workspace-status-position-selected = { $position } ({ $count } selected)
+workspace-status-position-lines = { $position } ({ $lines } lines, { $count } selected)
 workspace-status-words =
     { $count ->
         [one] { $count } word
@@ -521,7 +522,7 @@ workspace-project-invalid = “{ $name }” isn’t a valid project file
 workspace-project-write-failed = Couldn’t update project file “{ $name }”: { $error }
 workspace-group-rename-title = Rename Project
 workspace-group-rename-label = Name
-workspace-group-rename-placeholder = Leave empty to use the first folder’s name
+workspace-group-rename-placeholder = Leave empty to use the original name
 workspace-group-rename-button = Rename
 workspace-group-count = { $name } +{ $count }
 workspace-drop-folder-ask = Add “{ $name }” as a folder, or open it?
@@ -607,3 +608,8 @@ workspace-stdin-read-failed = Couldn’t read standard input: { $error }
 workspace-stdin-truncated = Only the first { $size } MB of standard input was read
 workspace-backup-locked = This folder is open in another Winc window; unsaved changes in this window won’t be backed up automatically
 workspace-backup-failed = Couldn’t back up unsaved changes: { $error }
+
+workspace-recent-clear = Clear
+workspace-recent-clear-title = Clear Recent?
+workspace-recent-clear-detail = Only recent records will be removed. Files and folders on disk will stay as they are.
+workspace-recent-remote = { $name } ({ $host })
