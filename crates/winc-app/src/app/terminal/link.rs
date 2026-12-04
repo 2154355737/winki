@@ -51,6 +51,22 @@ fn file_url(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(percent_decode(path)))
 }
 
+/// 先按工作区所在的主机解析文件 URI，再去掉本机 Windows 盘符前的斜杠。
+fn file_url_target(root: Option<&Path>, path: PathBuf) -> Option<Target> {
+    let mut path = in_project(root, path)?;
+    if cfg!(windows)
+        && let Some(text) = path.to_str()
+        && matches!(text.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+    {
+        path = PathBuf::from(&text[1..]);
+    }
+    Some(Target::File {
+        path,
+        line: None,
+        col: None,
+    })
+}
+
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -123,11 +139,7 @@ fn link_at(
             && let Some(uri) = tab.link(run.style.link)
         {
             let target = match file_url(uri) {
-                Some(path) => Target::File {
-                    path: in_project(root, path)?,
-                    line: None,
-                    col: None,
-                },
+                Some(path) => file_url_target(root, path)?,
                 None if system::openable_url(uri) => Target::Url(uri.clone()),
                 // 其他协议不作为链接：显示的文字可以与实际地址不同。看起来像网址的文字由后面的
                 // 代码按显示的内容识别。
@@ -140,11 +152,7 @@ fn link_at(
     let (rows, at) = logical_rows(tab, line);
     if let Some((start, end, url)) = url_across(&rows, at, col) {
         let target = match file_url(&url) {
-            Some(path) => Target::File {
-                path: in_project(root, path)?,
-                line: None,
-                col: None,
-            },
+            Some(path) => file_url_target(root, path)?,
             None => Target::Url(url),
         };
         return Some((start, end, target));
