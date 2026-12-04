@@ -113,6 +113,38 @@ foreach ($kind in @('nsis', 'msi')) {
             $process = Start-Process -FilePath $setup -ArgumentList "/S /D=$directory" -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "nsis installation over an earlier version failed: $($process.ExitCode)" }
             if ((& $listed 'json') -or -not (& $inMenu)) { throw 'nsis: an earlier installation did not keep its context menu and listing' }
+            # A running Winc keeps winc.exe and winc-pty.exe open; here only the terminal helper runs,
+            # until its input closes. The installer then replaces neither and fails, and it waits for
+            # a helper that exits within a few seconds, as after Winc quits.
+            $marked = @{}
+            foreach ($file in @('winc.exe', 'winc-pty.exe')) {
+                [IO.File]::AppendAllText("$directory/$file", "`0")
+                $marked[$file] = (Get-FileHash "$directory/$file").Hash
+            }
+            $start = New-Object Diagnostics.ProcessStartInfo "$directory\winc-pty.exe"
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $helper = [Diagnostics.Process]::Start($start)
+            # Bounded: a silent installation that asked to close Winc would wait for an answer.
+            $process = [Diagnostics.Process]::Start($setup, "/S /D=$directory")
+            if (-not $process.WaitForExit(60000)) {
+                $process.Kill()
+                $helper.StandardInput.Close()
+                throw 'nsis: the installation over a running terminal helper did not end'
+            }
+            if ($process.ExitCode -eq 0) { throw 'nsis: installed over a running terminal helper' }
+            foreach ($file in @('winc.exe', 'winc-pty.exe')) {
+                if ((Get-FileHash "$directory/$file").Hash -ne $marked[$file]) { throw "nsis: changed $file while Winc was running" }
+            }
+            $process = [Diagnostics.Process]::Start($setup, "/S /D=$directory")
+            Start-Sleep -Seconds 2
+            $helper.StandardInput.Close()
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw "nsis installation after the terminal helper exited failed: $($process.ExitCode)" }
+            foreach ($file in @('winc.exe', 'winc-pty.exe')) {
+                if ((Get-FileHash "$directory/$file").Hash -ne (Get-FileHash "$root/target/$Target/release/$file").Hash) { throw "nsis: $file was not replaced after Winc quit" }
+            }
         } else {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$setup`" /qn /norestart ADDLOCAL=ContextMenu INSTALLFOLDER=`"$directory`"" -Wait -PassThru
             if ($process.ExitCode -notin @(0, 1641, 3010)) { throw "msi: adding the context menu failed: $($process.ExitCode)" }
