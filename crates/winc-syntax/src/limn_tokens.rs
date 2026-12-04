@@ -6,6 +6,7 @@ use limn::TokenKind as L;
 
 use crate::{Language, TokenKind, limn_cache::clip_to_chars};
 
+mod jsx;
 mod makefile;
 
 /// 正则字面量的内容及其定界符。
@@ -41,7 +42,11 @@ pub(crate) fn each(
     let mut in_regex = false;
     let mut flags_start = usize::MAX;
     let mut through = 0;
-    each_span(source, grammar, first, |mut span, kind| {
+    let mut jsx = matches!(grammar.name(), "jsx" | "tsx").then(jsx::Jsx::default);
+    // 缓存续读前的标点仍用于确定当前 JSX 层级。
+    let scan_from = if jsx.is_some() { 0 } else { first };
+    let mut emit = |span: Range<usize>, kind, flags| span.end <= first || emit(span, kind, flags);
+    each_span(source, grammar, scan_from, |mut span, kind| {
         span.start = span.start.max(through);
         if span.is_empty() {
             return true;
@@ -90,11 +95,17 @@ pub(crate) fn each(
                 } else {
                     (slash, 0)
                 };
+                if !in_regex && let Some(jsx) = &mut jsx {
+                    jsx.punctuation(source.as_bytes(), start..end);
+                }
                 if start < end && !emit(start..end, None, flags) {
                     return false;
                 }
                 start = end;
                 in_regex = !in_regex;
+            }
+            if !in_regex && let Some(jsx) = &mut jsx {
+                jsx.punctuation(source.as_bytes(), start..span.end);
             }
             return start == span.end
                 || emit(
@@ -106,7 +117,16 @@ pub(crate) fn each(
         if in_regex {
             return emit(span, tint, REGEX | NO_BRACKETS);
         }
-        if kind == L::Plain && types {
+        if kind == L::Operator
+            && let Some(jsx) = &mut jsx
+        {
+            jsx.operator(&source.as_bytes()[span.clone()]);
+        }
+        if kind == L::Plain
+            && types
+            && span.end > first
+            && !jsx.as_ref().is_some_and(jsx::Jsx::in_text)
+        {
             return capitalized(source, span, &mut emit);
         }
         emit(span, tint, if tint.is_some() { NO_BRACKETS } else { 0 })

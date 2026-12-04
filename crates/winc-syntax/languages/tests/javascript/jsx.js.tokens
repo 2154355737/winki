@@ -10,7 +10,6 @@
     |                                                                                      ^ variable
     |                                                                                           ^ variable
     |                                                                                               ^^^ variable
-    |                                                     ?????
     |                                                                               ?????
   2 | const frag = <>
     | ^^^^^ keyword

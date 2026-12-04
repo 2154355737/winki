@@ -5,6 +5,7 @@ use crate::lang::detect;
 
 mod astro;
 mod http;
+mod jsx;
 mod literals;
 mod log;
 mod matlab;
