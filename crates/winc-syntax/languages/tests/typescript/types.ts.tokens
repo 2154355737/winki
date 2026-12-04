@@ -1,11 +1,14 @@
   1 | interface Point { x: number; y: number }
     | ^^^^^^^^^ keyword
     |           ^^^^^ type
+    |                   ^ property
     |                      ^^^^^^ type
+    |                              ^ property
     |                                 ^^^^^^ type
   2 | type Maybe<T> = T | undefined;
     | ^^^^ keyword
     |      ^^^^^ type
+    |            ^ type
     |                     ^^^^^^^^^ builtin
   3 | export abstract class Shape implements Drawable {
     | ^^^^^^ keyword
@@ -17,6 +20,7 @@
   4 |   private readonly id: string = `shape-${counter++}`;
     |   ^^^^^^^ keyword
     |           ^^^^^^^^ keyword
+    |                    ^^ property
     |                        ^^^^^^ type
     |                                 ^^^^^^^ string
     |                                        ^^ keyword

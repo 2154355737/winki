@@ -25,6 +25,7 @@
     | ^^^ keyword
     |                             ^ number
   7 | el.innerHTML = `
+    |    ^^^^^^^^^ property
     |                ^ string
   8 |   ${title ? `<div class="t">
     | ^^ string

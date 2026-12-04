@@ -19,6 +19,10 @@ impl Jsx {
         matches!(self.frames.last(), Some(Frame::Children))
     }
 
+    pub(super) fn in_tag(&self) -> bool {
+        matches!(self.frames.last(), Some(Frame::Tag(0) | Frame::Closing))
+    }
+
     pub(super) fn punctuation(&mut self, source: &[u8], span: Range<usize>) {
         for at in span {
             match (self.frames.last_mut(), source[at]) {

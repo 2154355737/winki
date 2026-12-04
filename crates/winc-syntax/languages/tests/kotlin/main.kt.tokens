@@ -16,6 +16,8 @@
     |                              ^^^^^ variable
     |                                   ^^^^^ string
     |                                        ^^ keyword
+    |                                            ^^^^ property
+    |                                                 ^^^^^^ property
     |                                                       ^ keyword
     |                                                        ^^ string
   5 | val raw = """multi

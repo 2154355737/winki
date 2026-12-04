@@ -34,7 +34,10 @@ pub(crate) fn each(
     let types = language.capitalized_types;
     if regex_flags.is_empty() && !(verilog || types) {
         each_span(source, grammar, first, |span, raw| {
-            let kind = color(raw);
+            let kind = match raw {
+                L::Variable => variable(language, source, &span),
+                _ => color(raw),
+            };
             emit(span, kind, if kind.is_some() { NO_BRACKETS } else { 0 })
         });
         return;
@@ -55,7 +58,18 @@ pub(crate) fn each(
         if in_regex && memchr::memchr(b'\n', &source.as_bytes()[span.clone()]).is_some() {
             in_regex = false;
         }
-        let tint = color(kind);
+        let tint = if kind == L::Variable {
+            let prefix = &source[..span.start];
+            if jsx.as_ref().is_some_and(jsx::Jsx::in_tag)
+                && (prefix.ends_with('<') || prefix.ends_with("</"))
+            {
+                Some(TokenKind::Variable)
+            } else {
+                variable(language, source, &span)
+            }
+        } else {
+            color(kind)
+        };
         if span.start == flags_start && kind == L::Keyword {
             let count = source.as_bytes()[span.clone()]
                 .iter()
@@ -122,12 +136,12 @@ pub(crate) fn each(
         {
             jsx.operator(&source.as_bytes()[span.clone()]);
         }
-        if kind == L::Plain {
-            if jsx.as_ref().is_some_and(jsx::Jsx::in_text) {
+        if matches!(kind, L::Plain | L::Variable) {
+            if kind == L::Plain && jsx.as_ref().is_some_and(jsx::Jsx::in_text) {
                 return emit(span, None, NO_BRACKETS);
             }
             if types && span.end > first {
-                return capitalized(source, span, &mut emit);
+                return capitalized(source, span, tint, &mut emit);
             }
         }
         emit(span, tint, if tint.is_some() { NO_BRACKETS } else { 0 })
@@ -146,13 +160,15 @@ fn each_span(
     });
 }
 
-/// 在普通范围中按字节找出完整的标识符，保留两端的普通文字。
+/// 按字节找出完整的类型标识符，保留其余文字原有的着色。
 fn capitalized(
     source: &str,
     span: Range<usize>,
+    tint: Option<TokenKind>,
     emit: &mut impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
 ) -> bool {
-    let is_word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || !b.is_ascii();
+    let is_word =
+        |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$' | b'@') || !b.is_ascii();
     let bytes = source.as_bytes();
     let mut plain = span.start;
     let mut i = plain;
@@ -179,7 +195,7 @@ fn capitalized(
             && !(start > 0 && is_word(bytes[start - 1]))
             && !bytes.get(i).is_some_and(|&b| is_word(b))
         {
-            if (plain < start && !emit(plain..start, None, 0))
+            if (plain < start && !emit(plain..start, tint, 0))
                 || !emit(start..i, Some(TokenKind::Type), 0)
             {
                 return false;
@@ -187,7 +203,7 @@ fn capitalized(
             plain = i;
         }
     }
-    plain == span.end || emit(plain..span.end, None, 0)
+    plain == span.end || emit(plain..span.end, tint, 0)
 }
 
 /// 将紧跟十进制数的 `SystemVerilog` 时间单位并入数字范围。
@@ -208,6 +224,17 @@ fn time_literal_end(source: &[u8], span: &Range<usize>) -> usize {
         return span.end;
     }
     span.end + width
+}
+
+/// 只给有词法标记的变量和专用语法中的变量着色。
+fn variable(language: &Language, source: &str, span: &Range<usize>) -> Option<TokenKind> {
+    let token = &source[span.clone()];
+    let prefix = &source[..span.start];
+    (token.starts_with(['$', '@', '%', '&', '*'])
+        || language.id == "rust" && prefix.ends_with("#[")
+        || language.id == "batch" && token.starts_with('!')
+        || language.id == "dockerfile")
+        .then_some(TokenKind::Variable)
 }
 
 fn color(kind: L) -> Option<TokenKind> {

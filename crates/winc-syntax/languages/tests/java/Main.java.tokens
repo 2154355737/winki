@@ -25,6 +25,7 @@
     |                        ^^^^ function
     |                             ^^^^^^ type
     |                                              ^^^^^^ type
+    |                                                     ^^^ property
     |                                                         ^^^^^^^ function
     |                                                                 ^^^ string
     |                                                                       ^^ number

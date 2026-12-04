@@ -12,6 +12,7 @@
     |                   ^^^^^ variable
     |                        ^ string
     |                         ^^ keyword
+    |                                ^^^^^^ property
     |                                      ^ keyword
     |                                       ^ string
   4 |   val raw = raw"C:\dir"

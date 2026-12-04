@@ -12,11 +12,14 @@
     | ^^^^^ keyword
     |             ^^^^^^^ string
     |                    ^^ keyword
+    |                           ^^^^ property
     |                               ^ keyword
     |                                ^^^^^^^^^^^ string
     |                                           ^^ keyword
     |                                                   ^^^^^^ function
     |                                                            ^^ keyword
+    |                                                                 ^^ property
+    |                                                                     ^^^^^^ property
     |                                                                           ^ keyword
     |                                                                            ^^^^^^^ string
   4 | class Widget extends Base {
@@ -26,6 +29,7 @@
     |                      ^^^^ type
   5 |   @observed value = 'single \' quote';
     |   ^^^^^^^^^ variable
+    |             ^^^^^ property
     |                     ^^^^^^^^ string
     |                             ^^ escape
     |                               ^^^^^^^ string

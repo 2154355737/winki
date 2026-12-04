@@ -19,6 +19,7 @@
     |                ^^ keyword
     |                  ^^^^^ function
     |                           ^^^ number
+    |                                ^ property
     |                                 ^ keyword
     |                                  ^ string
   7 | let raw = #"no \(interpolation)"#

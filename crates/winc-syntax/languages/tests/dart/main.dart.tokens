@@ -19,6 +19,7 @@
     |                                 ^^ variable
     |                                   ^ string
     |                                    ^^ keyword
+    |                                        ^^^^^^ property
     |                                              ^ keyword
     |                                               ^ string
   6 | }

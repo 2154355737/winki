@@ -25,7 +25,7 @@
     |                 ^^^^^^^^^ function
     |                           ^^^^^^^^ string
     |                                   ^ keyword
-    |                                         ^^^^^^ type
+    |                                         ^^^^^^ property
     |                                               ^ keyword
     |                                                ^ string
   7 |     }

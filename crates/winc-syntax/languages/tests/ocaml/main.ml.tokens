@@ -3,6 +3,7 @@
   2 | let greet name = Printf.printf "Hello, %s\n" name
     | ^^^ keyword
     |                  ^^^^^^ type
+    |                         ^^^^^^ property
     |                                ^^^^^^^^^^ string
     |                                          ^^ escape
     |                                            ^ string

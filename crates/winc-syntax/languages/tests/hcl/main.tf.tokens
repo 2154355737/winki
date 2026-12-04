@@ -5,6 +5,7 @@
   2 |   ami   = "ami-${var.region}"
     |           ^^^^^ string
     |                ^^ keyword
+    |                      ^^^^^^ property
     |                            ^ keyword
     |                             ^ string
     |   ???

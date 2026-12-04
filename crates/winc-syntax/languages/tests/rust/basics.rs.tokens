@@ -40,6 +40,7 @@
     |                    ^^^^^ type
     |                                  ^^^ string
     |                                          ^^^^^ number
+    |                                                  ^ property
  11 |     /* outer /* nested */ still comment */
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment
  12 |     let n = 0xFF_u8 + 1_000;
