@@ -2,6 +2,7 @@
 
 use super::*;
 
+use crate::app::PICKER_ROW;
 use crate::app::scroll::{ScrollTarget, set_scroll_line};
 
 impl App {
@@ -56,6 +57,9 @@ impl App {
         // 对话框和设置浮层覆盖整个窗口：下方的按钮和文件树不响应悬停，只判断浮层内的各部分。
         if self.overlays.form_dialog.is_some() {
             if self.picker_chooses_form_base() {
+                if let Drag::Scrollbar { bar, grab } = self.pointer.drag {
+                    self.drag_list_scrollbar(bar, y, grab);
+                }
                 self.set_hover(self.hover_at(x, y));
                 self.update_cursor_icon();
                 if self.pointer.drag == Drag::Field
@@ -325,6 +329,10 @@ impl App {
                 self.request_redraw();
             }
             Drag::Scrollbar {
+                bar: bar @ (Scrollbar::Picker | Scrollbar::SearchResults),
+                grab,
+            } => self.drag_list_scrollbar(bar, y, grab),
+            Drag::Scrollbar {
                 bar: Scrollbar::Panel,
                 grab,
             } => {
@@ -524,6 +532,26 @@ impl App {
             // 设置卡片在上面设置浮层打开时的分支中拖动；浮层已关闭时不再处理。
             Drag::None | Drag::SettingsCard { .. } => {}
         }
+    }
+
+    /// 拖动结果列表 `bar`（选择面板或「在文件中查找」）的滑块，选中项不变。
+    fn drag_list_scrollbar(&mut self, bar: Scrollbar, y: f32, grab: f32) {
+        let Some((list, _, content)) = self.list_extent(bar) else {
+            return;
+        };
+        let Some(thumb) = scrollbar_thumb(list, 0.0, content) else {
+            return;
+        };
+        let scroll = scroll_for_thumb(list.y, list.h, thumb.h, y, grab, content - list.h);
+        match bar {
+            // 位置浮窗只显示完整的行（见 `step_places`）。
+            Scrollbar::Picker if self.overlays.picker.places.is_some() => {
+                self.overlays.picker.scroll = (scroll / PICKER_ROW).round() * PICKER_ROW;
+            }
+            Scrollbar::Picker => self.overlays.picker.scroll = scroll,
+            _ => self.search_dialog.scroll = scroll,
+        }
+        self.request_redraw();
     }
 
     /// 处理拖选：鼠标拖到编辑区上下边缘之外时自动滚动。

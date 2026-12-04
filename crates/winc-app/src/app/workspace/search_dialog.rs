@@ -437,6 +437,17 @@ impl App {
         self.open_path_then(&path, move |app| app.jump_to(line, col, len));
     }
 
+    /// 返回正在显示的结果列表的区域、滚动量和全部行的高度，供滚动条使用；对话框和底部面板的
+    /// 「搜索」标签都没有显示时返回 `None`。
+    pub(crate) fn search_results_extent(&self) -> Option<(Rect, f32, f32)> {
+        if !self.search_dialog.open && !self.docked_search_shown() {
+            return None;
+        }
+        let list = self.shown_list().list;
+        let d = &self.search_dialog;
+        Some((list, d.scroll, d.hits.len() as f32 * PICKER_ROW))
+    }
+
     /// 正在显示的结果列表：对话框打开时是对话框中的，否则是底部面板中的。
     fn shown_list(&self) -> PickerParts {
         match self.docked_parts() {

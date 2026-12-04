@@ -184,6 +184,10 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
             })
         })
     };
+    if let Some((list, scroll, content)) = app.search_results_extent() {
+        let area = ScrollArea::SearchResults;
+        draw_scrollbar(app, frame, area, 0, list, scroll, content);
+    }
     if let Some(preview) = preview {
         frame.within(parts.preview, |frame| draw_preview_bar(app, frame, preview));
     }
@@ -349,6 +353,13 @@ pub(in crate::view) fn draw_dock(app: &mut App, frame: &mut Frame<'_>) {
             })
         })
     };
+    // 对话框打开时结果列在对话框中，滚动条也画在那里。
+    if !app.search_dialog.open
+        && let Some((list, scroll, content)) = app.search_results_extent()
+    {
+        let area = ScrollArea::SearchResults;
+        draw_scrollbar(app, frame, area, 0, list, scroll, content);
+    }
     if let Some(preview) = preview {
         frame.within(dock.preview, |frame| draw_preview_bar(app, frame, preview));
     }
