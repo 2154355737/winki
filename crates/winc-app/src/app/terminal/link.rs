@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 
 use super::App;
 use super::blocks::path_from_bytes;
-use super::locate::{locations, url_across};
-use super::tab::TermTab;
+use super::locate::{locations, position, url_across};
+use super::tab::{TermTab, cells_text};
 use crate::app::NoticeKind;
 use crate::system;
+use winc_editor::goto::{self, TargetPos};
 use winc_pty::protocol::Line;
 
 /// 链接指向哪里。
@@ -44,19 +45,45 @@ pub(crate) struct TermLink {
     pub target: Target,
 }
 
-/// `file://主机/路径` 里的路径。
-fn file_url(url: &str) -> Option<PathBuf> {
+/// `file://主机/路径` 里的路径和行列号；先分出位置，再解码路径中的百分号编码。
+fn file_url(url: &str) -> Option<(PathBuf, Option<TargetPos>)> {
     let rest = url.strip_prefix("file://")?;
-    let path = &rest[rest.find('/')?..];
-    Some(PathBuf::from(percent_decode(path)))
+    let rest = &rest[rest.find('/')?..];
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (path, pos) = goto::split_position(path);
+    let pos = pos
+        .or_else(|| goto::parse_anchor(&fragment.replacen(':', "C", 1)))
+        .or_else(|| query_position(query));
+    Some((PathBuf::from(percent_decode(path)), pos))
 }
 
-/// `file://` 地址中的路径 `path` 指向的文件。
+/// 文件链接查询中的 `line` 和可选的 `col`；使用导航位置相同的正整数范围。
+fn query_position(query: &str) -> Option<TargetPos> {
+    let value = |name| {
+        query
+            .split('&')
+            .filter_map(|field| field.split_once('='))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| percent_decode(value))
+    };
+    let line = value("line")?;
+    let anchor = match value("col") {
+        Some(col) => format!("L{line}C{col}"),
+        None => format!("L{line}"),
+    };
+    goto::parse_anchor(&anchor)
+}
+
+/// `file://` 地址中的路径与位置指向的文件。
 ///
 /// 地址中的 Windows 盘符路径写作 `/C:/…`。打开的目录在远端主机上时，这正是那台主机上路径的
 /// 写法，交给 [`in_project`] 换算；否则在 Windows 上是本机路径，去掉开头的斜杠，不再当作
 /// WSL 发行版中的路径。
-fn file_url_target(root: Option<&Path>, path: PathBuf) -> Option<Target> {
+fn file_url_target(
+    root: Option<&Path>,
+    (path, pos): (PathBuf, Option<TargetPos>),
+) -> Option<Target> {
     let remote = root.is_some_and(|root| winc_backend::locate(root).is_some());
     let path = match path.to_str() {
         Some(text) if cfg!(windows) && !remote && drive_path(text) => PathBuf::from(&text[1..]),
@@ -64,8 +91,8 @@ fn file_url_target(root: Option<&Path>, path: PathBuf) -> Option<Target> {
     };
     Some(Target::File {
         path,
-        line: None,
-        col: None,
+        line: pos.map(|pos| pos.line as usize),
+        col: pos.and_then(|pos| pos.col),
     })
 }
 
@@ -125,6 +152,75 @@ fn logical_rows(tab: &TermTab, line: u64) -> (Vec<&Line>, usize) {
     (rows, (line - first) as usize)
 }
 
+/// OSC 8 的命中范围按链接编号合并样式段，并止于行中实际存在的格子。
+fn osc8_at(
+    tab: &TermTab,
+    text: &Line,
+    col: usize,
+    root: Option<&Path>,
+) -> Option<(usize, usize, Target)> {
+    let width = winc_pty::width::cells(&text.text)
+        .map(|(_, width)| width)
+        .sum::<usize>();
+    if col >= width {
+        return None;
+    }
+    let mut runs = text
+        .runs
+        .chunk_by(|a, b| a.style.link == b.style.link)
+        .peekable();
+    while let Some(group) = runs.next() {
+        let run = group.first()?;
+        let start = usize::from(run.start);
+        let mut end = runs
+            .peek()
+            .map_or(width, |group| usize::from(group[0].start))
+            .min(width);
+        if run.style.link == 0 || col < start {
+            continue;
+        }
+        let Some(uri) = tab.link(run.style.link) else {
+            continue;
+        };
+        let target = match file_url(uri) {
+            Some(file) => {
+                let mut target = file_url_target(root, file)?;
+                // 链接外紧接的位置只从未链接文字中读取，不跨入另一个 OSC 8 链接。
+                let limit = text
+                    .runs
+                    .iter()
+                    .find(|r| usize::from(r.start) >= end && r.style.link != 0)
+                    .map_or(width, |r| usize::from(r.start));
+                let suffix: Vec<char> = cells_text(text, end, limit).chars().collect();
+                let trailing = position(&suffix, 0);
+                if let Target::File { line, col, .. } = &mut target
+                    && line.is_none()
+                {
+                    let label = cells_text(text, start, end);
+                    let (_, pos) = goto::split_position(&label);
+                    let found = pos
+                        .map(|p| (p.line as usize, p.col))
+                        .or_else(|| trailing.map(|(line, col, _)| (line, col)));
+                    if let Some((found_line, found_col)) = found {
+                        *line = Some(found_line);
+                        *col = found_col;
+                    }
+                }
+                if let Some((_, _, stop)) = trailing {
+                    end += stop;
+                }
+                target
+            }
+            None if system::openable_url(uri) => Target::Url(uri.clone()),
+            None => continue,
+        };
+        if (start..end).contains(&col) {
+            return Some((start, end, target));
+        }
+    }
+    None
+}
+
 /// 第 `line` 行第 `col` 格上的链接。
 fn link_at(
     tab: &TermTab,
@@ -134,26 +230,8 @@ fn link_at(
     exists: &dyn Fn(&Path, bool) -> bool,
 ) -> Option<(usize, usize, Target)> {
     let text = tab.line(line)?;
-    // OSC 8：样式里带着链接编号的那一段格子。
-    let mut runs = text.runs.iter().peekable();
-    while let Some(run) = runs.next() {
-        let start = usize::from(run.start);
-        let end = runs
-            .peek()
-            .map_or(usize::from(tab.size.cols), |r| usize::from(r.start));
-        if run.style.link != 0
-            && (start..end).contains(&col)
-            && let Some(uri) = tab.link(run.style.link)
-        {
-            let target = match file_url(uri) {
-                Some(path) => file_url_target(root, path)?,
-                None if system::openable_url(uri) => Target::Url(uri.clone()),
-                // 其他协议不作为链接：显示的文字可以与实际地址不同。看起来像网址的文字由后面的
-                // 代码按显示的内容识别。
-                None => break,
-            };
-            return Some((start, end, target));
-        }
+    if let Some(link) = osc8_at(tab, text, col, root) {
+        return Some(link);
     }
     // 网址按折行连在一起的逻辑行识别：超过面板宽度的网址取完整的地址。
     let (rows, at) = logical_rows(tab, line);
