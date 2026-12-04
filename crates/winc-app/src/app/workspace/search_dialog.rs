@@ -588,6 +588,14 @@ impl App {
         self.request_redraw();
     }
 
+    /// 第 `group` 栏是否放着「搜索」标签：默认面板的第一栏。其他栏中切换、新建终端不影响该标签。
+    pub(in crate::app) fn search_tab_group(&self, group: usize) -> bool {
+        self.terminal
+            .dock_groups(crate::app::terminal::Dock::Primary)
+            .next()
+            == Some(group)
+    }
+
     /// 底部面板正在显示「搜索」标签。
     pub(crate) fn docked_search_shown(&self) -> bool {
         let d = &self.search_dialog;

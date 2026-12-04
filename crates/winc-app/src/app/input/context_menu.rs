@@ -371,8 +371,8 @@ pub enum MenuCommand {
     BackgroundFit(usize),
     /// [`TextWidth::ALL`](winc_config::TextWidth::ALL) 中的序号（从 0 起）。
     TextWidth(usize),
-    /// 分栏时预览是否位于左侧。
-    SplitPreviewPosition(bool),
+    /// 分栏时预览所在的位置。
+    SplitPreviewPosition(winc_config::SplitPosition),
     /// 设置中「大纲位置」菜单的一项：`true` 为编辑区右侧，`false` 为侧栏。
     OutlinePosition(bool),
     /// 设置中终端「位置」菜单的一项：`true` 为右侧，`false` 为底部。
@@ -607,6 +607,8 @@ pub enum MenuCommand {
     CommitCheckTodo,
     /// 提交按钮的菜单：提交前格式化要提交的文件（开着时打勾）。
     CommitReformat,
+    /// 提交按钮的菜单：提交前修复要提交的文件中的问题（开着时打勾）。
+    CommitFix,
     /// 提交按钮的菜单：最近的第几条提交信息。
     CommitMessage(usize),
     /// 提交按钮的菜单：添加第几个共同作者。
@@ -794,8 +796,8 @@ impl MenuCommand {
             MenuCommand::ProxyMode(ProxyMode::System) => t!("settings-proxy-system"),
             MenuCommand::ProxyMode(ProxyMode::Environment) => t!("settings-proxy-environment"),
             MenuCommand::ProxyMode(ProxyMode::Custom) => t!("settings-proxy-custom"),
-            MenuCommand::SplitPreviewPosition(left) => {
-                crate::layout::split_preview_position_label(left)
+            MenuCommand::SplitPreviewPosition(position) => {
+                crate::layout::split_preview_position_label(position)
             }
             MenuCommand::OutlinePosition(right) => crate::layout::outline_position_label(right),
             MenuCommand::TerminalPosition(false) => t!("settings-terminal-position-bottom"),
@@ -892,6 +894,7 @@ impl MenuCommand {
             MenuCommand::CommitSignOff => t!("menu-commit-sign-off"),
             MenuCommand::CommitCheckTodo => t!("menu-commit-check-todo"),
             MenuCommand::CommitReformat => t!("menu-commit-reformat"),
+            MenuCommand::CommitFix => t!("cmd-fix"),
             MenuCommand::CommitMessage(_) | MenuCommand::CommitCoAuthor(_) => "",
             MenuCommand::CommitNoVerify => t!("menu-commit-no-verify"),
             MenuCommand::TreeRefresh => t!("workspace-tree-tool-refresh"),

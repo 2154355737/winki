@@ -737,8 +737,9 @@ impl Document {
     fn open_with(id: DocumentId, path: PathBuf, allow_binary: bool) -> Result<Self, OpenError> {
         let loaded = load(&path, allow_binary)?;
         let mut document = Document::empty(id);
-        document.set_path(path);
+        document.editorconfig = editorconfig::lookup(&path);
         document.set_content(loaded);
+        document.set_file_path(path);
         Ok(document)
     }
 
@@ -1276,7 +1277,7 @@ impl Document {
         // `#!` 行通常很短，只取开头 `SHEBANG_CHARS` 个字符，超长的首行无需整行复制。
         let first_line: String = self
             .text
-            .line_content(0)
+            .line_prefix(0, SHEBANG_CHARS * 4)
             .slice()
             .chars()
             .take(SHEBANG_CHARS)

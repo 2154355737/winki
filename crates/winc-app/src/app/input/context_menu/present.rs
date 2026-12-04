@@ -496,9 +496,8 @@ impl App {
             MenuTarget::BackgroundImage => background_menu(),
             MenuTarget::BackgroundFit => background_fit_menu(),
             MenuTarget::TextWidth => text_width_menu(),
-            MenuTarget::SplitPreviewPosition => [false, true]
-                .into_iter()
-                .map(|left| MenuEntry::Item(MenuCommand::SplitPreviewPosition(left), true))
+            MenuTarget::SplitPreviewPosition => (winc_config::SplitPosition::ALL.into_iter())
+                .map(|position| MenuEntry::Item(MenuCommand::SplitPreviewPosition(position), true))
                 .collect(),
             MenuTarget::OutlinePosition => [false, true]
                 .into_iter()
