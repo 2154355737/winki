@@ -65,6 +65,10 @@ fn copy_sync(root: &Path, three_lines: bool) {
 fn init_bare(root: &Path) {
     copy_template(root, Template::Bare, |dir| {
         sh(dir, &["init", "-q", "--bare", "-b", "main"]);
+        // 推到本机路径时 `git` 不把 `-c` 的设置传给接收端，接收端随后在后台运行自动维护
+        // （`git maintenance run --auto --detach`），推送返回后仍可能在仓库中建立、删除文件，
+        // 复制模板或删除目录时读到的条目随即消失。在仓库的配置中关掉。
+        sh(dir, &["config", "receive.autoGc", "false"]);
     });
 }
 
