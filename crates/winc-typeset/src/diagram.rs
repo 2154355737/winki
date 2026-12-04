@@ -322,6 +322,7 @@ impl Cx<'_, '_> {
             rect: Rect::new(x, y, width.max(w), h),
             text: source.into(),
             diagram: true,
+            command: false,
         });
         self.end_paragraph();
         Some(Laid {

@@ -578,7 +578,7 @@ impl App {
                 self.copy_file_hunk_here(side);
             }
             ToggleDiffLayout => {
-                if !self.diff_active() {
+                if !self.diff_active() && !self.combined_active() {
                     return false;
                 }
                 self.settings_toggle(crate::layout::Setting::DiffInline);
@@ -658,6 +658,11 @@ impl App {
             GitCompareWithBranch => self.git_compare_active_with_branch(),
             GitSelectionHistory => self.git_selection_history(),
             GitBlame => self.toggle_blame(),
+            GitRevertChange if self.combined_active() => {
+                if self.in_combined_current(App::revert_caret_hunk) != Some(true) {
+                    self.flash(winc_i18n::t!("git-diff-none-at-caret"));
+                }
+            }
             GitRevertChange if self.editor.active().is_some_and(|d| d.diff.is_some()) => {
                 self.revert_diff_hunk_here();
             }
