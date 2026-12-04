@@ -398,18 +398,19 @@ impl App {
         };
         self.terminal.cancel_group_wants(at);
         let ids = self.with_terminal_group(at, |app| {
-            let ids: Vec<u16> = app
-                .terminal
-                .tabs
-                .iter()
-                .flat_map(TermTab::panes)
-                .map(|tab| tab.id)
+            let all: Vec<(u16, bool)> = (app.terminal.tabs.iter().flat_map(TermTab::panes))
+                .map(|tab| (tab.id, tab.output.is_some()))
                 .collect();
             if let Some(client) = &app.terminal.client {
-                for &tab in &ids {
+                for &(tab, saved) in &all {
+                    // 用户关掉的终端以后不再恢复，保存的输出一并删掉。
+                    if saved {
+                        client.send(&ToHelper::Record { tab, save: false });
+                    }
                     client.send(&ToHelper::Close { tab });
                 }
             }
+            let ids: Vec<u16> = all.into_iter().map(|(id, _)| id).collect();
             app.terminal.tabs.clear();
             ids
         });

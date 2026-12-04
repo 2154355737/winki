@@ -418,7 +418,7 @@ impl App {
             Some(FormKind::Connect) => {
                 DialogLayout::connect_form(window, dialog.map_or(0.0, confirm_shown))
             }
-            Some(FormKind::Rebase(form)) if form.reword => DialogLayout::reword(window),
+            Some(FormKind::Rebase(form)) if form.message_only() => DialogLayout::reword(window),
             Some(FormKind::Rebase(form)) => {
                 DialogLayout::rebase(window, form.rows.len(), form.pushed > 0)
             }
@@ -821,7 +821,7 @@ impl App {
         let plan = self.form_plan(dialog);
         if let FormKind::Rebase(form) = &dialog.kind {
             let mut order = Vec::new();
-            if !form.reword {
+            if !form.message_only() {
                 order.push(DialogPart::RebaseList);
             }
             if form.rewording() {

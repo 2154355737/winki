@@ -106,6 +106,7 @@ fn sample() -> State {
                     tabs: vec![PathBuf::from("/a/项目"), PathBuf::from("/a/项目/src")],
                     names: vec![String::new(), "服务".into()],
                     shells: vec![String::new(), "/bin/bash".into()],
+                    outputs: vec!["19a2f-3c-0".into(), String::new()],
                     active: 1,
                     open: true,
                     height: 320.0,
@@ -369,6 +370,18 @@ fn mixed_terminal_order_and_terminal_only_panes_round_trip() {
         ..Session::default()
     });
     assert_eq!(State::parse(&state.to_json()), state);
+}
+
+/// 终端输出的保存文件名只认字母、数字和 `-`，各现场中保存的文件名都列出来。
+#[test]
+fn terminal_outputs_are_plain_names() {
+    let state = State::parse(
+        r#"{"session":{"folder":"/p","files":[],"terminal":{
+            "tabs":["/p","/p","/p"],"outputs":["../x","","19a2f-3c-0"]
+        }}}"#,
+    );
+    let outputs: Vec<_> = state.terminal_outputs().collect();
+    assert_eq!(outputs, ["19a2f-3c-0"]);
 }
 
 #[test]

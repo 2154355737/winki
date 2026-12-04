@@ -474,6 +474,10 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::HoveredFile(_) => self.hover_file(),
             WindowEvent::HoveredFileCancelled => self.end_file_hover(),
             WindowEvent::DroppedFile(path) => self.drop_file(&path),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            WindowEvent::ActivationTokenDone { serial, token } => {
+                self.activation_token_done(serial, token);
+            }
             _ => {}
         }
     }

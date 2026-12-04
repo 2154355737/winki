@@ -706,20 +706,32 @@ fn draw_list(
         true => Vec::new(),
         false => long_cuts(view, rows.clone(), line),
     };
+    // 比较两个版本时两端的提交均视为选中；选中一段时其中的提交都选中。
+    let range = view.selected_range();
+    let is_selected = |i: usize| {
+        let Some(commit) = view.commits.get(i) else {
+            return false;
+        };
+        match &view.compare {
+            Some(c) => rev_matches(commit, &c.from) || rev_matches(commit, &c.to),
+            None => view.selected == Some(i) || range.is_some_and(|(a, b)| (a..=b).contains(&i)),
+        }
+    };
     for i in rows.clone() {
         let commit = &view.commits[i];
         let y = list.y + top + (i as f64 - scroll) as f32 * lh;
         let row = Rect::new(list.x, y, list.w, lh);
         let band = Rect::new(list.x + 4.0, y, list.w - 8.0, lh);
-        // 比较两个版本时两端的提交均视为选中。
-        let selected = match &view.compare {
-            Some(c) => rev_matches(commit, &c.from) || rev_matches(commit, &c.to),
-            None => view.selected == Some(i),
-        };
+        let selected = is_selected(i);
         let hovered = matches!(app.pointer.hover, Hover::Log(LogTarget::Row(r) | LogTarget::Avatar(r)) if r == i);
         let fill = row_color(p, selected, focused, hovered);
         if let Some(color) = fill {
-            frame.rect_clipped(band, RADIUS_ROW, color, list);
+            // 相邻的选中行连成一块：与上一行、下一行相接的一侧不留圆角。
+            let up = selected && i.checked_sub(1).is_some_and(is_selected);
+            let down = selected && is_selected(i + 1);
+            let upper = if up { 0.0 } else { RADIUS_ROW };
+            let lower = if down { 0.0 } else { RADIUS_ROW };
+            frame.rect_corners(band, [upper, upper, lower, lower], color, list);
         }
 
         if let Some(graph) = view.graph.get(i).filter(|_| !graphless) {

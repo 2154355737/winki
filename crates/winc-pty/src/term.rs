@@ -10,6 +10,7 @@ mod control;
 mod editing;
 mod history;
 mod perform;
+mod record;
 mod reflow;
 mod row;
 pub mod width;

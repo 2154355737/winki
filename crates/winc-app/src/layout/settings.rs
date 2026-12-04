@@ -81,6 +81,8 @@ pub enum Setting {
     ConfirmClose,
     /// macOS 上关闭最后一个窗口时退出应用（`editor.quitOnLastWindowClose`）。
     QuitOnLastWindowClose,
+    /// 没有打开目录的窗口关闭最后一个标签后随之关闭（`editor.closeWhenEmpty`）。
+    CloseWhenEmpty,
     /// 启动时打开上次退出时打开的目录和标签。
     RestoreFolder,
     /// 启动时没有可恢复的内容时新建文件（`editor.newFileOnStartup`）。
@@ -288,6 +290,8 @@ pub enum Setting {
     TerminalRightClick,
     /// 关闭仍有程序运行的终端标签前确认。
     TerminalConfirmClose,
+    /// 重新打开目录时终端先显示上次的输出（`terminal.restoreOutput`）。
+    TerminalRestoreOutput,
     /// 用户未设置提示符时使用 winc 的提示符。
     TerminalPrompt,
     /// 注入 shell 集成，按命令分块。
@@ -435,6 +439,7 @@ impl Setting {
             S::HotExit => "editor.hotExit",
             S::ConfirmClose => "editor.confirmClose",
             S::QuitOnLastWindowClose => "editor.quitOnLastWindowClose",
+            S::CloseWhenEmpty => "editor.closeWhenEmpty",
             S::RestoreFolder => "editor.restoreFolder",
             S::NewFileOnStartup => "editor.newFileOnStartup",
             S::DefaultLanguage => "editor.defaultLanguage",
@@ -519,6 +524,7 @@ impl Setting {
             S::TerminalCopyOnSelect => "terminal.copyOnSelect",
             S::TerminalRightClick => "terminal.rightClick",
             S::TerminalConfirmClose => "terminal.confirmClose",
+            S::TerminalRestoreOutput => "terminal.restoreOutput",
             S::TerminalPrompt => "terminal.prompt",
             S::TerminalShellIntegration => "terminal.shellIntegration",
             S::TerminalApplicationPriority => "terminal.applicationPriority",
@@ -598,6 +604,7 @@ impl Setting {
             Setting::HotExit => t!("settings-hot-exit"),
             Setting::ConfirmClose => t!("settings-confirm-close"),
             Setting::QuitOnLastWindowClose => t!("settings-quit-on-last-window-close"),
+            Setting::CloseWhenEmpty => t!("settings-close-when-empty"),
             Setting::RestoreFolder => t!("settings-restore-folder"),
             Setting::NewFileOnStartup => t!("settings-new-file-on-startup"),
             Setting::DefaultLanguage => t!("settings-default-language"),
@@ -696,6 +703,7 @@ impl Setting {
             Setting::TerminalCopyOnSelect => t!("settings-terminal-copy-on-select"),
             Setting::TerminalRightClick => t!("settings-terminal-right-click"),
             Setting::TerminalConfirmClose => t!("settings-terminal-confirm-close"),
+            Setting::TerminalRestoreOutput => t!("settings-terminal-restore-output"),
             Setting::TerminalPrompt => t!("settings-terminal-prompt"),
             Setting::TerminalShellIntegration => t!("settings-terminal-shell-integration"),
             Setting::TerminalApplicationPriority => t!("settings-terminal-application-priority"),
@@ -768,6 +776,7 @@ impl Setting {
             Setting::HotExit => Some(t!("settings-hot-exit-desc")),
             Setting::ConfirmClose => Some(t!("settings-confirm-close-desc")),
             Setting::QuitOnLastWindowClose => Some(t!("settings-quit-on-last-window-close-desc")),
+            Setting::CloseWhenEmpty => Some(t!("settings-close-when-empty-desc")),
             Setting::RestoreFolder => Some(t!("settings-restore-folder-desc")),
             Setting::NewFileOnStartup => Some(t!("settings-new-file-on-startup-desc")),
             Setting::DefaultLanguage => Some(t!("settings-default-language-desc")),
@@ -882,6 +891,7 @@ impl Setting {
             Setting::TerminalCopyOnSelect => Some(t!("settings-terminal-copy-on-select-desc")),
             Setting::TerminalRightClick => Some(t!("settings-terminal-right-click-desc")),
             Setting::TerminalConfirmClose => Some(t!("settings-terminal-confirm-close-desc")),
+            Setting::TerminalRestoreOutput => Some(t!("settings-terminal-restore-output-desc")),
             Setting::TerminalPrompt => Some(t!("settings-terminal-prompt-desc")),
             Setting::TerminalShellIntegration => {
                 Some(t!("settings-terminal-shell-integration-desc"))

@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pty::{Command, Pty};
@@ -106,6 +107,8 @@ struct Tab {
     /// 启动时写入过 `banner`（运行配置的标签）：程序退出时写入命令结束标记，见
     /// [`ToHelper::Spawn`] 的 `banner`。
     banner: bool,
+    /// 保存最近输出的文件，见 [`ToHelper::Spawn`] 的 `record`。
+    record: Option<PathBuf>,
 }
 
 /// 已经关掉、等进程组退出的终端。
@@ -199,11 +202,13 @@ impl Helper {
         });
     }
 
-    /// 主程序已退出或连接已断开：挂断所有终端，并等待它们退出，不留下孤儿进程。
+    /// 主程序已退出或连接已断开：保存各终端最近的输出，挂断所有终端，并等待它们退出，不留下
+    /// 孤儿进程。
     ///
     /// 最多等待 [`FINISH_WAIT`]：进程组在 SIGKILL 之后仍未退出时（如处于不可中断的睡眠）不再等待。
     fn finish(&mut self) {
         let tabs = std::mem::take(&mut self.tabs);
+        tabs.values().for_each(record);
         for pty in tabs.into_values().filter_map(|tab| tab.pty) {
             self.close(pty);
         }
@@ -408,6 +413,8 @@ impl Helper {
                 size,
                 integration,
                 banner,
+                replay,
+                record,
             } => self.spawn(
                 tab,
                 program,
@@ -419,6 +426,8 @@ impl Helper {
                 size,
                 integration,
                 &banner,
+                &replay,
+                record.map(path_of),
             ),
             ToHelper::Input { tab, bytes, rest } => {
                 let Some(tab) = self.tabs.get_mut(&tab) else {
@@ -477,6 +486,15 @@ impl Helper {
                     tab.term.clear();
                 }
             }
+            ToHelper::Record { tab, save } => {
+                if let Some(tab) = self.tabs.get_mut(&tab) {
+                    if save {
+                        record(tab);
+                    } else if let Some(path) = tab.record.take() {
+                        remove(&path);
+                    }
+                }
+            }
             ToHelper::Close { tab } => {
                 if let Some(tab) = self.tabs.remove(&tab)
                     && let Some(pty) = tab.pty
@@ -523,6 +541,8 @@ impl Helper {
         size: Size,
         integration: Option<Vec<u8>>,
         banner: &[u8],
+        replay: &[u8],
+        record: Option<PathBuf>,
     ) {
         if self.tabs.contains_key(&id) {
             self.send(&FromHelper::Failed {
@@ -605,6 +625,7 @@ impl Helper {
                 );
                 term.resize(size);
                 term.set_theme(self.theme);
+                term.feed(replay);
                 term.feed(banner);
                 if let Some(nonce) = nonce {
                     term.set_nonce(nonce);
@@ -629,6 +650,7 @@ impl Helper {
                         process_until: None,
                         stopping: None,
                         banner: !banner.is_empty(),
+                        record,
                     },
                 );
                 self.spawned = true;
@@ -809,6 +831,51 @@ fn check_process(id: u16, tab: &mut Tab, now: Instant, messages: &mut Vec<FromHe
         let name = found.1.clone();
         tab.process = Some(found);
         messages.push(FromHelper::Process { tab: id, name });
+    }
+}
+
+/// 把终端最近的输出写进新建时给的文件（[`ToHelper::Spawn`] 的 `record`）；没给文件时什么也不做。
+///
+/// 先写临时文件再改名，读的一方不会读到写了一半的内容；没有可写的内容时删掉文件。失败时只在
+/// 标准错误上说明，不影响终端。
+fn record(tab: &Tab) {
+    let Some(path) = &tab.record else {
+        return;
+    };
+    let bytes = tab.term.recent_output();
+    if bytes.is_empty() {
+        remove(path);
+        return;
+    }
+    let partial = path.with_extension("partial");
+    let parent = path.parent().map_or(Ok(()), std::fs::create_dir_all);
+    let result = parent
+        .and_then(|()| std::fs::write(&partial, &bytes))
+        .and_then(|()| std::fs::rename(&partial, path));
+    if let Err(error) = result {
+        eprintln!("winc-pty: {}: {error}", path.display());
+    }
+}
+
+/// 删掉保存的输出；本来就没有时不算失败。
+fn remove(path: &std::path::Path) {
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!("winc-pty: {}: {error}", path.display());
+    }
+}
+
+/// 主程序发来的路径：Unix 上按原样的字节，Windows 上是 UTF-8。
+fn path_of(bytes: Vec<u8>) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        PathBuf::from(std::ffi::OsString::from_vec(bytes))
+    }
+    #[cfg(not(unix))]
+    {
+        PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
 

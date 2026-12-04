@@ -510,6 +510,7 @@ workspace-open-default-app-failed = Couldn’t open with the default app: { $err
 workspace-reveal-failed = { $action } failed: { $error }
 workspace-add-folder-none = Open a folder first
 workspace-add-folder-overlaps = That folder is already in the project, or contains one of its folders
+workspace-folder-open-elsewhere = “{ $name }” is already open in another window
 workspace-exclude-invalid = Some excluded file patterns aren’t valid: { $patterns }
 workspace-add-folder-failed = Couldn’t add “{ $name }”: { $error }
 workspace-add-folder-skipped = These folders are no longer available and were not restored: { $names }
@@ -560,7 +561,7 @@ workspace-move-saving-many = { $count ->
        *[other] { $count } files are still saving and weren’t moved to the new window
     }
 workspace-drop-to-open = Drag a file or folder into the window to open it
-workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal, or drag files into the window to open them
+workspace-picker-unavailable = No file chooser is available. Install xdg-desktop-portal with a backend for your desktop, such as xdg-desktop-portal-gtk, or drag files into the window to open them
 workspace-picker-failed = Couldn’t open the file chooser: { $error }
 workspace-open-folder-failed = Couldn’t open folder “{ $name }”: { $error }
 workspace-open-folder-unreadable = Couldn’t read the contents of “{ $name }”
