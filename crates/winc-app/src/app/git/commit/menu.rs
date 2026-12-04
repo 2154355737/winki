@@ -221,6 +221,7 @@ impl App {
             MenuCommand::CommitSignOff => self.toggle_sign_off(),
             MenuCommand::CommitCheckTodo => self.toggle_check_todo(),
             MenuCommand::CommitReformat => self.toggle_reformat(),
+            MenuCommand::CommitFix => self.toggle_commit_fix(),
             MenuCommand::CommitMessage(i) => self.use_commit_message(i),
             MenuCommand::CommitCoAuthor(i) => self.add_co_author(i),
             MenuCommand::CommitNoVerify => self.git.commit.no_verify = !self.git.commit.no_verify,

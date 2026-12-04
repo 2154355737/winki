@@ -89,6 +89,9 @@ impl App {
         if command == MenuCommand::CommitReformat {
             return Some(self.state.commit_reformat);
         }
+        if command == MenuCommand::CommitFix {
+            return Some(self.state.commit_fix);
+        }
         if command == MenuCommand::TerminalMaximize {
             return Some(self.terminal.dock(self.terminal_action_dock()).maximized);
         }
@@ -244,9 +247,7 @@ impl App {
             MenuCommand::DefaultShellCustom => self.configured_shell().is_some_and(|configured| {
                 (self.terminal.shells.iter()).all(|shell| shell.command != configured.command)
             }),
-            MenuCommand::SplitPreviewPosition(left) => {
-                (self.config.split_preview_left == Some(true)) == left
-            }
+            MenuCommand::SplitPreviewPosition(position) => self.split_position() == position,
             MenuCommand::OutlinePosition(right) => self.outline_right_configured() == right,
             MenuCommand::TerminalPosition(right) => self.terminal_right() == right,
             MenuCommand::TerminalTabPosition(right) => {

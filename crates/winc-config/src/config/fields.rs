@@ -521,14 +521,26 @@ const TREE: &[Field] = &[
 const MARKDOWN: &[Field] = &[
     Field {
         key: "splitPreviewPosition",
-        read: |config, value, name, problems| match value.as_str() {
-            Some("right") => config.split_preview_left = Some(false),
-            Some("left") => config.split_preview_left = Some(true),
-            _ => problems.push(t!("config-split-preview-position-invalid", name = name)),
+        read: |config, value, name, problems| {
+            config.split_preview_position = match value.as_str() {
+                Some("right") => Some(SplitPosition::Right),
+                Some("left") => Some(SplitPosition::Left),
+                Some("bottom") => Some(SplitPosition::Bottom),
+                Some("top") => Some(SplitPosition::Top),
+                _ => {
+                    problems.push(t!("config-split-preview-position-invalid", name = name));
+                    None
+                }
+            };
         },
         write: |config| {
-            let left = config.split_preview_left?;
-            Some(Json::String(if left { "left" } else { "right" }.into()))
+            let value = match config.split_preview_position? {
+                SplitPosition::Right => "right",
+                SplitPosition::Left => "left",
+                SplitPosition::Bottom => "bottom",
+                SplitPosition::Top => "top",
+            };
+            Some(Json::String(value.into()))
         },
     },
     bool_field!("remoteImages", markdown_remote_images),
