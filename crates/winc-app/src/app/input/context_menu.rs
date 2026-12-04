@@ -16,6 +16,7 @@ use winc_i18n::t;
 
 use super::*;
 use crate::app::git::location_picker::Place;
+use crate::app::settings::ProxyMode;
 use crate::icons;
 use crate::keymap::{self, Action, Context, Stroke};
 use crate::layout::hit;
@@ -344,8 +345,8 @@ pub enum MenuCommand {
     DefaultShell(Option<usize>),
     /// 设置中「默认 Shell」菜单的「自定义命令…」，进入输入框。
     DefaultShellCustom,
-    /// 代理菜单的一项，`None` 表示自定义地址。
-    ProxyMode(Option<bool>),
+    /// 代理菜单的一项。
+    ProxyMode(ProxyMode),
     /// 设置中「界面缩放」菜单的一项，参数为 [`ZOOM_STEPS`](crate::app::settings::ZOOM_STEPS)
     /// 中的序号（从 0 起）。
     Zoom(usize),
@@ -770,9 +771,9 @@ impl MenuCommand {
             | MenuCommand::NamedTheme(..) => "",
             MenuCommand::DefaultShell(None) => t!("settings-terminal-shell-default"),
             MenuCommand::DefaultShellCustom => t!("settings-terminal-shell-custom"),
-            MenuCommand::ProxyMode(Some(true)) => t!("settings-proxy-system"),
-            MenuCommand::ProxyMode(Some(false)) => t!("settings-proxy-environment"),
-            MenuCommand::ProxyMode(None) => t!("settings-proxy-custom"),
+            MenuCommand::ProxyMode(ProxyMode::System) => t!("settings-proxy-system"),
+            MenuCommand::ProxyMode(ProxyMode::Environment) => t!("settings-proxy-environment"),
+            MenuCommand::ProxyMode(ProxyMode::Custom) => t!("settings-proxy-custom"),
             MenuCommand::SplitPreviewPosition(left) => {
                 crate::layout::split_preview_position_label(left)
             }

@@ -992,43 +992,8 @@ const GIT: &[Field] = &[
     },
 ];
 
-/// `ai` 一节。
-const AI: &[Field] = &[
-    string_field!("baseUrl", ai_base_url),
-    string_field!("apiKey", ai_api_key),
-    bool_field!("verifyCertificate", ai_verify_certificate),
-    Field {
-        key: "protocol",
-        read: |config, value, name, problems| {
-            config.ai_protocol = (value.as_str())
-                .and_then(|key| AiProtocol::ALL.into_iter().find(|p| p.key() == key));
-            if config.ai_protocol.is_none() {
-                problems.push(t!("config-ai-protocol-invalid", name = name));
-            }
-        },
-        write: |config| Some(Json::String(config.ai_protocol?.key().into())),
-    },
-    string_field!("model", ai_model),
-    Field {
-        key: "timeout",
-        read: |config, value, name, problems| {
-            let label = t!("config-label-ai-timeout");
-            let range = Config::AI_TIMEOUT_RANGE;
-            config.ai_timeout = read_number(value, name, range, label, problems)
-                .filter(|v| {
-                    let whole = v.fract() == 0.0;
-                    if !whole {
-                        let value = v.to_string();
-                        problems.push(t!("config-not-integer", name = name, value = value));
-                    }
-                    whole
-                })
-                .map(|v| v as u64)
-        },
-        write: |config| config.ai_timeout.map(|secs| Json::Number(secs as f64)),
-    },
-];
-
+mod ai;
+use ai::AI;
 mod network;
 use network::NETWORK;
 

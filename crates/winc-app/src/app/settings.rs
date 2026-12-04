@@ -6,6 +6,7 @@
 mod adopt;
 mod card;
 mod formatters;
+mod headers;
 mod import_theme;
 mod lists;
 pub(super) mod shortcuts;
@@ -18,6 +19,7 @@ mod values;
 pub(crate) use lists::{exclude_text, rulers_text};
 use stepper::step;
 pub(in crate::app) use transfer::{EXPORTED_SETTINGS, SETTINGS_EXTENSIONS};
+pub(crate) use values::ProxyMode;
 
 use winc_editor::format::{
     Auto, FormatError, PRESETS, Plan, Program, Task, knows_how_to_install, presets,
@@ -239,6 +241,7 @@ impl App {
         self.settings.hover = None;
         self.settings.listed = Listed::default();
         self.refresh_vim_key_rows();
+        self.refresh_ai_header_rows();
         // 每次打开设置重新检查项目中的文件和发行版中的工具，其间新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_wsl();
         self.settings.tool_plans.restart(self.format_dir());
@@ -911,6 +914,7 @@ impl App {
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
             None if setting.is_ai_text() => ai_text(&mut self.config, setting).clone(),
+            None if setting.is_ai_header() => self.ai_header_value(setting),
             None => self.font_setting(setting).clone(),
         };
         // 输入密钥时同样以圆点代替明文。
@@ -1037,21 +1041,18 @@ impl App {
                 self.focus = Focus::Settings;
                 self.set_terminal_shell(value);
             }
+            // 地址无效时留在输入框中并说明原因，配置不变。
             None if setting == Setting::Proxy => {
                 if value
                     .as_deref()
-                    .is_some_and(|address| Config::proxy_address(address).is_none())
+                    .is_some_and(|a| Config::proxy_address(a).is_none())
                 {
                     self.settings.error = Some((setting, t!("settings-proxy-invalid").to_owned()));
                     self.request_redraw();
                     return;
                 }
-                let changed = value.as_deref().unwrap_or("")
-                    != self.settings.editing_original.as_deref().unwrap_or("");
                 self.settings_cancel_field();
-                if changed {
-                    self.set_proxy(value, self.config.system_proxy);
-                }
+                self.set_proxy(value, self.config.system_proxy);
             }
             None if setting == Setting::GitPath => {
                 self.settings.editing = None;
@@ -1069,6 +1070,7 @@ impl App {
             }
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
+            None if setting.is_ai_header() => self.settings_commit_ai_header(setting, value),
             None if setting.is_ai_text() => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;

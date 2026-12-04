@@ -121,16 +121,11 @@ impl App {
                     .recent_subjects(root, RECENT_SUBJECTS, &cancel)
                     .map_err(failed)?;
                 let input = prompt(branch.as_deref(), &subjects, &changes);
-                let curl = crate::web::curl();
-                let reply = ai::complete(
-                    &endpoint,
-                    &instructions(),
-                    &input,
-                    winc_version::VERSION,
-                    curl,
-                    &cancel,
-                );
-                reply.map_err(describe)
+                // 以本应用的名称和版本表明客户端；`ai.headers` 中的同名请求头优先。
+                let mut curl = crate::web::curl();
+                curl.args(["--user-agent", &format!("Winc/{}", winc_version::VERSION)]);
+                let reply = ai::complete(&endpoint, &instructions(), &input, curl, &cancel);
+                reply.map_err(|error| describe(error, endpoint.verify_certificate))
             });
             let _ = sender.send(Outcome::Generated(id, result.map(|r| message_from(&r))));
         });
@@ -330,12 +325,17 @@ fn message_from(reply: &str) -> String {
     lines.join("\n")
 }
 
-/// 返回调用模型失败的原因，以及是否需要在提示中提供证书设置入口。
-fn describe(error: AiError) -> (String, bool) {
-    let certificate = matches!(
-        &error,
-        AiError::Send(SendError::Curl { code: Some(60), .. })
-    );
+/// 返回调用模型失败的原因，以及提示中是否给出证书设置的入口：只在验证开着、失败于验证服务器
+/// 证书时给出。`curl` 以退出码 60 报告证书无法验证，7.62 以前的版本对主机名不符报告 51。
+fn describe(error: AiError, verify: bool) -> (String, bool) {
+    let certificate = verify
+        && matches!(
+            &error,
+            AiError::Send(SendError::Curl {
+                code: Some(51 | 60),
+                ..
+            })
+        );
     let message = match error {
         AiError::Send(e) => crate::app::editor::http::send_error(&e),
         AiError::Status(status, Some(message)) => format!("HTTP {status}: {message}"),

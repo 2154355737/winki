@@ -441,9 +441,9 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::SmoothCaret(i), true))
                 .collect(),
             MenuTarget::DefaultShell => default_shell_menu(self.terminal.shells.len()),
-            MenuTarget::Proxy => [Some(true), Some(false), None]
-                .into_iter()
-                .map(|mode| MenuEntry::Item(MenuCommand::ProxyMode(mode), true))
+            MenuTarget::Proxy => ProxyMode::LISTED
+                .iter()
+                .map(|&mode| MenuEntry::Item(MenuCommand::ProxyMode(mode), true))
                 .collect(),
             MenuTarget::Zoom => zoom_menu(),
             MenuTarget::BackgroundImage => background_menu(),

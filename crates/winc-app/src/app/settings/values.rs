@@ -137,11 +137,36 @@ impl App {
         }
     }
 
-    /// 返回代理菜单的当前项，`None` 表示自定义地址。
-    pub(crate) fn proxy_mode(&self) -> Option<bool> {
-        match self.config.network_proxy.as_deref() {
-            None | Some("") => Some(self.config.system_proxy != Some(false)),
-            Some(_) => None,
+    /// 返回联网命令当前的代理方式。
+    pub(crate) fn proxy_mode(&self) -> ProxyMode {
+        let address = self.config.network_proxy.as_deref().unwrap_or_default();
+        if !address.is_empty() {
+            ProxyMode::Custom
+        } else if self.config.system_proxy == Some(false)
+            || !ProxyMode::LISTED.contains(&ProxyMode::System)
+        {
+            ProxyMode::Environment
+        } else {
+            ProxyMode::System
+        }
+    }
+
+    /// 返回代理一行显示的文字：方式的名称，或去掉用户名、密码和末尾 `/` 的自定义地址。
+    pub(crate) fn proxy_text(&self) -> String {
+        match self.proxy_mode() {
+            ProxyMode::System => t!("settings-proxy-system").to_owned(),
+            ProxyMode::Environment => t!("settings-proxy-environment").to_owned(),
+            ProxyMode::Custom => {
+                let address = self.config.network_proxy.as_deref().unwrap_or_default();
+                let address = address.trim_end_matches('/');
+                match address.split_once('@') {
+                    Some((user, host)) => match user.split_once("://") {
+                        Some((scheme, _)) => format!("{scheme}://{host}"),
+                        None => host.to_owned(),
+                    },
+                    None => address.to_owned(),
+                }
+            }
         }
     }
 
@@ -190,7 +215,7 @@ impl App {
         let mut changed = Vec::new();
         for setting in Setting::all(&self.settings.listed, modules) {
             if setting == Setting::Proxy {
-                if self.proxy_mode() != Some(true) {
+                if self.proxy_mode() != ProxyMode::DEFAULT {
                     changed.push(setting);
                 }
                 continue;
@@ -239,4 +264,28 @@ impl App {
         self.settings.error = None;
         self.save_config();
     }
+}
+
+/// 联网命令的代理方式，由 `network.proxy` 和 `network.systemProxy` 两项决定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProxyMode {
+    /// 使用代理环境变量，没有时使用系统设置中的代理。
+    System,
+    /// 只使用代理环境变量。
+    Environment,
+    /// 使用自定义地址，覆盖代理环境变量。
+    Custom,
+}
+
+impl ProxyMode {
+    /// 菜单列出的方式。只有 macOS 和 Windows 能读到系统设置中的代理，其他平台上「系统」与
+    /// 「环境变量」效果相同，不单独列出。
+    pub(crate) const LISTED: &[ProxyMode] = if cfg!(any(target_os = "macos", windows)) {
+        &[ProxyMode::System, ProxyMode::Environment, ProxyMode::Custom]
+    } else {
+        &[ProxyMode::Environment, ProxyMode::Custom]
+    };
+
+    /// 配置中没有这两项时的方式，即菜单的第一项。
+    pub(crate) const DEFAULT: ProxyMode = ProxyMode::LISTED[0];
 }

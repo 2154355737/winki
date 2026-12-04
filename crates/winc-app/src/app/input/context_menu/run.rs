@@ -376,15 +376,14 @@ impl App {
                 }
             }
             MenuTarget::Proxy => match command {
-                MenuCommand::ProxyMode(Some(follow)) => {
-                    let system = if follow {
-                        self.config.system_proxy.filter(|&on| on)
-                    } else {
-                        Some(false)
-                    };
+                MenuCommand::ProxyMode(ProxyMode::Custom) => {
+                    self.settings_start_editing(Setting::Proxy);
+                }
+                // 默认的方式不写入配置。
+                MenuCommand::ProxyMode(mode) => {
+                    let system = (mode != ProxyMode::DEFAULT).then_some(mode == ProxyMode::System);
                     self.set_proxy(None, system);
                 }
-                MenuCommand::ProxyMode(None) => self.settings_start_editing(Setting::Proxy),
                 _ => {}
             },
             MenuTarget::DefaultShell => match command {

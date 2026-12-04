@@ -8,8 +8,17 @@ impl Setting {
     pub fn is_text_field(self) -> bool {
         matches!(
             self,
-            Setting::GitPath | Setting::LatexPath | Setting::EditorRulers | Setting::FilesExclude
+            Setting::GitPath
+                | Setting::LatexPath
+                | Setting::EditorRulers
+                | Setting::FilesExclude
+                | Setting::AiHeader(_)
         ) || self.is_ai_text()
+    }
+
+    /// 是否为「请求头」一组中填写的一行：某个请求头，或「添加请求头…」。
+    pub fn is_ai_header(self) -> bool {
+        matches!(self, Setting::AiHeader(_) | Setting::AddAiHeader)
     }
 
     /// 是否为调用模型的一项文本设置：接口地址、模型名或密钥。
@@ -126,7 +135,8 @@ impl Setting {
             | Setting::FilesExclude
             | Setting::AiBaseUrl
             | Setting::AiModel
-            | Setting::AiApiKey => SettingControl::Command,
+            | Setting::AiApiKey
+            | Setting::AiHeader(_) => SettingControl::Command,
             Setting::SkipOnSave
             | Setting::Language
             | Setting::BackgroundImage
@@ -159,6 +169,7 @@ impl Setting {
             Setting::AddLanguage
             | Setting::AddFixLanguage
             | Setting::AddLspLanguage
+            | Setting::AddAiHeader
             | Setting::NewTheme(_)
             | Setting::ImportTheme
             | Setting::SaveTheme
@@ -227,6 +238,10 @@ pub(super) fn segmented_width() -> f32 {
 /// 返回一行中控件的位置：靠右、垂直居中；主题缩略图占满控件区的高度。
 pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
     let (w, h) = match setting.control() {
+        // 「添加请求头…」输入时排在组内，换成与命令同宽的输入框。
+        SettingControl::Action if editing && setting == Setting::AddAiHeader => {
+            (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
+        }
         // 整行都可点击。
         SettingControl::Action | SettingControl::Search => return row,
         // 与「外观」页同一组的模式分段控件同宽。

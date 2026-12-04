@@ -336,7 +336,9 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
     let selected = app.settings.keyboard
         && app.settings.selected == row.setting
         && matches!(app.focus, Focus::Settings | Focus::Setting);
-    let action = row.setting.control() == SettingControl::Action;
+    let editing = matches!(&app.settings.editing, Some((s, _)) if *s == row.setting);
+    // 「添加请求头…」输入时与其他输入框的行相同：左侧名称，右侧输入框。
+    let action = row.setting.control() == SettingControl::Action && !editing;
     let hovered = app.settings.hover == Some(SettingsPart::Action(row.setting));
     if action && (hovered || selected) {
         let color = if selected {
@@ -386,7 +388,6 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
 
     let x = row.row.x + SETTINGS_INSET;
     let room = crate::layout::description_room(row.row, row.control);
-    let editing = matches!(&app.settings.editing, Some((s, _)) if *s == row.setting);
     // 字体名无法识别时，用红色小字写在输入框左侧。
     let error = match &app.settings.error {
         Some((setting, error)) if *setting == row.setting => Some(error.clone()),
@@ -478,14 +479,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         SettingControl::Command => {
             let (text, dim) = match app.settings.tool_row(row.setting) {
                 Some(r) => (r.tool.clone(), r.unset),
-                None if row.setting == Setting::Proxy => {
-                    let label = match app.proxy_mode() {
-                        Some(true) => t!("settings-proxy-system"),
-                        Some(false) => t!("settings-proxy-environment"),
-                        None => t!("settings-proxy-address"),
-                    };
-                    (label.to_owned(), false)
-                }
+                None if row.setting == Setting::Proxy => (app.proxy_text(), false),
                 None if row.setting == Setting::TerminalShell => match app.configured_shell() {
                     Some(shell) => (shell.name, false),
                     None => (t!("settings-terminal-shell-default").to_owned(), false),
@@ -505,6 +499,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             draw_switch(app, frame, row, clip);
             None
         }
+        SettingControl::Action if editing => draw_field(app, frame, row, clip),
         SettingControl::Action | SettingControl::Search => None,
         SettingControl::Link => {
             draw_link(app, frame, row, clip);
@@ -875,6 +870,8 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::LspCommand(_) => (None, t!("settings-lsp-command-placeholder")),
         Setting::TerminalShell => (None, t!("settings-terminal-shell-placeholder")),
         Setting::Proxy => (None, t!("settings-proxy-placeholder")),
+        Setting::AiHeader(name) => (app.config.ai_headers.get(name).cloned(), ""),
+        Setting::AddAiHeader => (None, t!("settings-ai-header-placeholder")),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),
         Setting::EditorRulers => (

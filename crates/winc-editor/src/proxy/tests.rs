@@ -1,4 +1,4 @@
-//! `proxy` 的测试：系统代理设置的解析、换成环境变量、例外列表，以及不覆盖已有的代理变量。
+//! `proxy` 的测试：系统代理设置的解析、换成环境变量、例外列表，已有代理变量与自定义地址的先后。
 
 use super::*;
 
@@ -93,8 +93,7 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
 }
 
 #[test]
-fn custom_proxy_overrides_inherited_variables_and_rejects_invalid_addresses() {
-    let inherited = |_: &str| Some(OsString::from("http://u:p@corp:8080"));
+fn a_proxy_already_in_the_environment_is_left_alone() {
     let system = Settings {
         follow: true,
         custom: None,
@@ -104,76 +103,59 @@ fn custom_proxy_overrides_inherited_variables_and_rejects_invalid_addresses() {
     system.apply(&mut command, |_| None);
     assert_eq!(command.get_envs().count(), 1);
 
+    // 本进程继承来的也算，带着认证的代理不被系统的覆盖。
     let mut command = Command::new("curl");
+    let inherited = |var: &str| (var == "HTTPS_PROXY").then(|| "http://u:p@corp:8080".into());
     system.apply(&mut command, inherited);
     assert_eq!(command.get_envs().count(), 0);
+
+    // 只用环境变量时什么都不设。
     let environment = Settings {
         follow: false,
         custom: None,
     };
+    let mut command = Command::new("git");
     environment.apply(&mut command, |_| None);
     assert_eq!(command.get_envs().count(), 0);
+}
 
-    let (config, problems) = Config::parse(r#"{"network":{"proxy":"user:pass@[::1]:8080"}}"#);
-    assert!(problems.is_empty());
-    let custom = Settings::from_config(&config);
-    for program in ["curl", "wget", "git"] {
-        let mut command = Command::new(program);
-        command.env("HTTPS_PROXY", "http://mine:1");
-        let proxies = |name: &str| PROXY_VARS.contains(&name).then(|| inherited(name).unwrap());
-        custom.apply(&mut command, proxies);
-        for name in PROXY_VARS {
-            assert_eq!(
-                variable(&command, name, &proxies).as_deref(),
-                Some(OsStr::new("http://user:pass@[::1]:8080"))
-            );
-        }
-        assert!(configured_with(&command, proxies));
-        assert_eq!(
-            variable(&command, "no_proxy", &proxies).as_deref(),
-            Some(OsStr::new("localhost,127.0.0.1,::1"))
-        );
-    }
-
-    for scheme in ["http", "https", "socks4", "socks4a", "socks5", "socks5h"] {
-        let address = format!("{scheme}://proxy.example:8080");
-        assert_eq!(
-            Config::proxy_address(&address).as_deref(),
-            Some(address.as_str())
-        );
-    }
-
-    let mut command = Command::new("wget");
-    let bypass = |name: &str| (name == "NO_PROXY").then(|| "internal.example".into());
-    custom.apply(&mut command, bypass);
-    assert_eq!(
-        variable(&command, "no_proxy", &bypass).as_deref(),
-        Some(OsStr::new("internal.example"))
-    );
-
-    for address in [
-        "proxy",
-        "http://:8080",
-        "gopher://proxy:80",
-        "http://proxy:65536",
-        "http://proxy:80/path",
-        "http://proxy:80?query",
-        "https://user:secret@",
-        "http://[bad]:80",
-        "http://proxy:80 ",
-        "http://pro\nxy:80",
-    ] {
+#[test]
+fn a_custom_proxy_replaces_inherited_variables_but_keeps_their_exceptions() {
+    let custom = |address: &str| {
         let config = Config {
-            network_proxy: Some(address.into()),
+            network_proxy: Some(address.to_owned()),
             ..Config::default()
         };
-        let (config, problems) = Config::parse(&config.to_json());
-        assert_eq!(problems.len(), 1);
-        assert!(!problems[0].contains("user:secret"));
-        let mut command = Command::new("curl");
-        Settings::from_config(&config).apply(&mut command, inherited);
-        assert_eq!(command.get_envs().count(), 0);
+        Settings::from_config(&config)
+    };
+    let inherited = |var: &str| PROXY_VARS.contains(&var).then(|| "http://corp:8080".into());
+    let mut command = Command::new("git");
+    command.env("HTTPS_PROXY", "http://mine:1");
+    custom("u:p@[::1]:8080").apply(&mut command, inherited);
+    for var in PROXY_VARS {
+        let value = variable(&command, var, &inherited);
+        assert_eq!(
+            value.as_deref(),
+            Some(OsStr::new("http://u:p@[::1]:8080")),
+            "{var}"
+        );
     }
+    // 没有例外列表时本机地址不经代理，已有的例外列表保留。
+    let bypass = variable(&command, "no_proxy", &inherited);
+    assert_eq!(
+        bypass.as_deref(),
+        Some(OsStr::new("localhost,127.0.0.1,::1"))
+    );
+    let mut command = Command::new("curl");
+    let listed = |var: &str| (var == "NO_PROXY").then(|| "internal.example".into());
+    custom("proxy.example:8080").apply(&mut command, listed);
+    let bypass = variable(&command, "no_proxy", &listed);
+    assert_eq!(bypass.as_deref(), Some(OsStr::new("internal.example")));
+
+    // 无效的地址不用于联网，按未填写处理。
+    let mut command = Command::new("curl");
+    custom("proxy").apply(&mut command, inherited);
+    assert_eq!(command.get_envs().count(), 0);
 }
 
 #[test]

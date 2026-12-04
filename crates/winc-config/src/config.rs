@@ -387,6 +387,8 @@ pub struct Config {
     pub ai_timeout: Option<u64>,
     /// 是否验证模型服务的证书，默认验证。
     pub ai_verify_certificate: Option<bool>,
+    /// 请求模型服务时附加的请求头（名称 → 值），名称相同（不分大小写）时代替内置的请求头。
+    pub ai_headers: BTreeMap<String, String>,
     /// 文件树、快速打开、全局搜索和目录监视排除的条目（`files.exclude`），按 `.gitignore`
     /// 的写法；为 `None` 时使用默认的名单（`winc_search::DEFAULT_EXCLUDE`）。项目配置中的规则
     /// 追加在用户配置之后。
@@ -1127,6 +1129,11 @@ impl Config {
         (config, problems)
     }
 
+    /// 是否写有可能含凭据的设置：接口密钥、请求头，以及可能带用户名和密码的代理地址。
+    fn has_credentials(&self) -> bool {
+        self.ai_api_key.is_some() || !self.ai_headers.is_empty() || self.network_proxy.is_some()
+    }
+
     /// 把相对 `base`（上次读入或写出该文件时的配置）修改过的项写入指定文件，目录不存在时先创建。
     ///
     /// 其余内容按文件当前的内容保留，其他位置在程序运行期间手动修改的设置不会被覆盖。原文件无法
@@ -1153,18 +1160,12 @@ impl Config {
         if original.is_none() || comments {
             let path = path.with_extension("json.bak");
             std::fs::write(&path, &old)?;
-            private_if(
-                base.ai_api_key.is_some() || base.network_proxy.is_some(),
-                &path,
-            )?;
+            private_if(base.has_credentials(), &path)?;
             backup = Some(Backup { path, comments });
         }
         let text = self.render(original.map(|root| (root, base)));
         write_atomic(path, &text)?;
-        private_if(
-            self.ai_api_key.is_some() || self.network_proxy.is_some(),
-            path,
-        )?;
+        private_if(self.has_credentials(), path)?;
         Ok(Saved {
             config: Config::parse(&text).0,
             backup,
@@ -1192,7 +1193,7 @@ pub struct Backup {
     pub comments: bool,
 }
 
-/// `secret` 为真（配置可能含有凭据）时把文件 `path` 设为只有本人可以读写，同一台机器上的其他用户
+/// `secret` 为真（配置含有凭据）时把文件 `path` 设为只有本人可以读写，同一台机器上的其他用户
 /// 读不到；其他平台上不做处理。
 ///
 /// # Errors

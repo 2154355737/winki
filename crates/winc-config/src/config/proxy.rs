@@ -7,6 +7,9 @@ use super::Config;
 
 impl Config {
     /// 验证代理地址并补全省略的 HTTP 协议。地址为空或无效时返回 `None`。
+    ///
+    /// 地址由协议、可选的用户名和密码、主机和端口组成，末尾可以带 `/`；协议省略时视为 HTTP，
+    /// 此时必须写端口。
     pub fn proxy_address(address: &str) -> Option<Cow<'_, str>> {
         if address.chars().any(|c| c.is_whitespace() || c.is_control()) {
             return None;
@@ -19,6 +22,8 @@ impl Config {
             Some(_) => return None,
             None => (address, true),
         };
+        // 复制来的地址常以 `/` 结尾，联网命令同样接受。
+        let authority = authority.strip_suffix('/').unwrap_or(authority);
         let host = if let Some((credentials, host)) = authority.split_once('@') {
             let user = credentials.split(':').next()?;
             if user.is_empty() || !valid_credentials(credentials) {
