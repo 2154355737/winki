@@ -126,13 +126,13 @@ impl Highlighter {
         if !matches!(bytes[at], b'"' | b'\'' | b'`') {
             return false;
         }
-        if let Some(grammar) = self.language.limn {
+        if let Cache::Limn(cache) = &self.cache {
             if (bytes[at] == b'\'' && !self.language.single_quote_string)
                 || (bytes[at] == b'`' && !self.language.backtick_string)
             {
                 return false;
             }
-            return limn_cache::closes_quote(text, line, at, grammar(), budget);
+            return cache.closes_quote(self.language, text, line, at, budget);
         }
         if let Some(index) = self.language.compiled {
             let Some(state) = self.peek_state(text, line, budget) else {
@@ -372,11 +372,29 @@ impl Highlighter {
             }
             Cache::Dfa(cache) => {
                 cache.tokens.get_mut().invalidate(line);
-                cache.states.truncate(line + 1);
-                match line.checked_sub(cache.near_from) {
-                    Some(kept) => cache.near.truncate(kept + 1),
-                    None => cache.near.clear(),
-                }
+                cache.invalidate_states(line);
+            }
+        }
+    }
+
+    /// 标记改动范围及未改动后缀在两个版本中的起始行。
+    pub fn invalidate_edit(
+        &mut self,
+        text: &impl Lines,
+        line: usize,
+        old_suffix: usize,
+        new_suffix: usize,
+    ) {
+        match &mut self.cache {
+            Cache::Limn(cache) => {
+                cache.invalidate_edit(self.language, text, line, old_suffix, new_suffix);
+            }
+            Cache::Dfa(cache) => {
+                cache
+                    .tokens
+                    .get_mut()
+                    .invalidate_edit(text, line, old_suffix, new_suffix);
+                cache.invalidate_states(line);
             }
         }
     }
@@ -423,7 +441,9 @@ impl Highlighter {
     ) -> (Option<Selection>, &'static Language) {
         let language = self.language();
         let (first, last) = winc_core::edit::selected_lines(text, sel);
-        if limn_tokens::markup::embeds(language) {
+        if let Cache::Limn(cache) = &self.cache
+            && limn_tokens::markup::embeds(language)
+        {
             if language.first_line
                 && let Some((start, end)) =
                     limn_tokens::markup::frontmatter(text, first, last, budget)
@@ -440,7 +460,9 @@ impl Highlighter {
                     code,
                 );
             }
-            let code = limn_tokens::markup::language_at(language, text, first, budget);
+            let code = cache
+                .comment_language(language, first)
+                .unwrap_or_else(|| limn_tokens::markup::language_at(language, text, first, budget));
             return (Some(sel), code);
         }
         let code = self
@@ -527,6 +549,16 @@ pub fn scan(language: &Language, line: &str, state: LineState) -> LineState {
         return state;
     }
     lexer::scan_line(language, line, state)
+}
+
+impl DfaCache {
+    fn invalidate_states(&mut self, line: usize) {
+        self.states.truncate(line + 1);
+        match line.checked_sub(self.near_from) {
+            Some(kept) => self.near.truncate(kept + 1),
+            None => self.near.clear(),
+        }
+    }
 }
 
 #[cfg(test)]

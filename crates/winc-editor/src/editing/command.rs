@@ -492,7 +492,13 @@ impl Document {
                 auto_pairs,
             ));
         }
-        let (comment_target, code) = self.highlighter.comment_scope(text, sel, STATE_SCAN);
+        let (comment_target, code) = match command {
+            Command::ToggleComment
+            | Command::Newline
+            | Command::LineBreakInsert
+            | Command::OpenLine { .. } => self.highlighter.comment_scope(text, sel, STATE_SCAN),
+            _ => (Some(sel), language),
+        };
         let options = EditOptions {
             tab_width,
             indent_unit: self.indent().unit(),

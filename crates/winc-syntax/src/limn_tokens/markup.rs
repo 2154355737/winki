@@ -1,4 +1,4 @@
-//! 转换标记词法范围并确定嵌入代码的注释范围。
+//! 从标记词法范围确定嵌入代码的注释写法。
 
 use std::borrow::Cow;
 use std::ops::{ControlFlow, Range};
@@ -16,8 +16,8 @@ enum Embedded {
     Style,
 }
 
-/// 记录标签边界及其开启的嵌入区域。
-#[derive(Default)]
+/// 转换标记范围时跨行保留的状态：是否在标签内、标签将开始的嵌入区域和当前所在的嵌入区域。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct State {
     tag: bool,
     pending: Option<Embedded>,
@@ -25,11 +25,11 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn in_script(&self) -> bool {
+    pub(super) fn in_script(self) -> bool {
         self.embedded == Some(Embedded::Script)
     }
 
-    fn comment_language(&self, host: &'static Language) -> &'static Language {
+    pub(super) fn comment_language(self, host: &'static Language) -> &'static Language {
         match self.embedded {
             Some(Embedded::Script) => by_id("typescript"),
             Some(Embedded::Style) => by_id("css"),
@@ -118,18 +118,20 @@ pub(crate) fn language_at(
 
     let mut state = State::default();
     let grammar = language.limn.expect("缺少词法规则")();
-    super::each_span(&source, grammar, 0, |span, kind| {
-        if span.start >= target {
+    limn::each_token_while(&source, Some(grammar), super::registry(language), |token| {
+        let (start, end) = token.span();
+        if start >= target {
             return false;
         }
-        state.color(language, &source, &(span.start..span.end.min(target)), kind);
+        if let Some(span) = crate::limn_cache::clip_to_chars(&source, start, end.min(target)) {
+            state.color(language, &source, &span, token.kind);
+        }
         true
     });
     state.comment_language(language)
 }
 
-/// 返回选区内文件头元数据的首行和末行。
-/// 排除分隔行，没有内容行时末行为空。
+/// 选中各行落在开头的 frontmatter 中时，返回其中的首行和末行。分隔行不计入，没有内容行时末行为空。
 pub(crate) fn frontmatter(
     text: &impl Lines,
     first: usize,

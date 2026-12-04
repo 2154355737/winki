@@ -1397,6 +1397,16 @@ impl Document {
         // 改动前的总字节数：改动之后按覆盖范围之后未变的后缀换算出旧文本中的结束位置。
         let old_bytes = self.text.rope().map(|rope| rope.len_bytes());
         let span = edits::chars_span(&transaction.changes);
+        let old_lines = span
+            .as_ref()
+            .zip(self.text.rope())
+            .filter(|(span, rope)| span.old.end <= rope.len_chars())
+            .map(|(span, rope)| {
+                (
+                    rope.char_to_line(span.old.start),
+                    rope.char_to_line(span.old.end) + 1,
+                )
+            });
         let single = transaction.changes.len() == 1;
 
         transaction.apply(&mut Tracked {
@@ -1419,7 +1429,15 @@ impl Document {
                 self.history.push(transaction);
             }
             self.forget_replaced();
-            self.after_change(first);
+            let line = self.text.line_of(first);
+            if let Some(((old_first, old_end), span)) = old_lines.zip(span.as_ref()) {
+                let new_end = self.text.line_of(span.new.end) + 1;
+                self.highlighter
+                    .invalidate_edit(&self.text, line.min(old_first), old_end, new_end);
+                self.finish_change(first, line);
+            } else {
+                self.after_change(first);
+            }
             if let (Some(old_bytes), Some(span), Some(rope)) = (old_bytes, span, self.text.rope()) {
                 let start = rope.char_to_byte(span.old.start.min(rope.len_chars()));
                 let new_end = rope.char_to_byte(span.new.end.min(rope.len_chars()));
@@ -1445,6 +1463,10 @@ impl Document {
     pub(crate) fn after_change(&mut self, first_offset: usize) {
         let line = self.text.line_of(first_offset);
         self.highlighter.invalidate_from(line);
+        self.finish_change(first_offset, line);
+    }
+
+    fn finish_change(&mut self, first_offset: usize, line: usize) {
         self.sticky_memo.edited(self.revision, line);
         self.revision += 1;
         self.note_edit(line, first_offset);

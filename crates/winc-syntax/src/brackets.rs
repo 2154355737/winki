@@ -133,7 +133,7 @@ struct OpenBracket {
 }
 
 /// 一行中检出的括号。
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RawBracket {
     /// 行内字符序号。
     col: u32,
@@ -290,6 +290,10 @@ impl Brackets {
             return false;
         }
         if !current {
+            if self.refresh_local(text, context, highlighter) {
+                self.revision = revision;
+                return false;
+            }
             self.follow_edit(text, context, highlighter);
         }
         let from = self.checked;
@@ -298,6 +302,88 @@ impl Brackets {
         self.analyzed = self.scan(text, budget, highlighter);
         self.assemble(from);
         self.pending()
+    }
+
+    /// 保留配对关系，只更新受影响的行内括号位置。
+    fn refresh_local(
+        &mut self,
+        text: &impl Lines,
+        context: &ParseContext,
+        highlighter: &mut Highlighter,
+    ) -> bool {
+        let Cache::Limn(cache) = &mut highlighter.cache else {
+            return false;
+        };
+        let Some(suffix) = context.reuse else {
+            return false;
+        };
+        let first = context.first_changed_line;
+        if !self.parsed
+            || self.pending()
+            || !self.matches(context.language, context.tab_width)
+            || self.revision.checked_add(1) != Some(context.revision)
+            || self.lines.len() != text.line_count()
+            || !(first < suffix && suffix < self.lines.len())
+        {
+            return false;
+        }
+        cache.prepare(self.language, text, suffix - 1);
+        let Some(range) = cache
+            .repaired_range()
+            .filter(|range| range.len() <= context.budget)
+        else {
+            return false;
+        };
+        let mut scanner = Scanner::new(self.language, self.tab_width);
+        let mut updates = Vec::new();
+        for line in range {
+            let old = &self.lines[line];
+            if (line < first || line >= suffix) && cache.literals_match(line, old) {
+                continue;
+            }
+            scanner.tokens.clear();
+            cache.read(line, &mut scanner.tokens, limn_cache::Read::Brackets);
+            let record = scanner.analyze_tokens(text, line);
+            let at = self.line_first[line] as usize;
+            if old.indent != record.indent || old.brackets.len() != record.brackets.len() {
+                return false;
+            }
+            for (index, (before, after)) in old.brackets.iter().zip(&record.brackets).enumerate() {
+                if before == after {
+                    continue;
+                }
+                let partner = self.brackets[at + index].partner;
+                if before.ty != after.ty
+                    || before.open != after.open
+                    || partner == NONE
+                    || self.brackets[partner as usize].line as usize != line
+                {
+                    return false;
+                }
+            }
+            updates.push((line, at, record));
+        }
+        self.analyzed = updates.len();
+        for (line, at, record) in updates {
+            for (index, raw) in record.brackets.iter().enumerate() {
+                let bracket = &mut self.brackets[at + index];
+                bracket.col = raw.col;
+                bracket.cells = raw.cells;
+            }
+            for bracket in at..at + record.brackets.len() {
+                let partner = self.brackets[bracket].partner;
+                if self.brackets[bracket].open
+                    && partner != NONE
+                    && self.brackets[partner as usize].line as usize == line
+                {
+                    self.brackets[bracket].guide = self.brackets[bracket]
+                        .cells
+                        .min(self.brackets[partner as usize].cells);
+                }
+            }
+            self.lines[line] = record;
+        }
+        true
     }
 
     /// 调整改动范围与后缀的位置，并确定需要重新核对的行。
@@ -338,8 +424,10 @@ impl Brackets {
         let width = limn_cache::HIGHLIGHT_LOOKBACK;
         let mut start = first;
         match &highlighter.cache {
-            Cache::Limn(_) => {
-                let exact_end = limn_cache::document_exact_end(text, line_count);
+            Cache::Limn(cache) => {
+                let width = limn_cache::LIMN_WINDOW;
+                let exact_end = limn_cache::document_exact_end(text, line_count)
+                    .max(cache.exact_end().min(line_count));
                 start = if first < exact_end.max(self.exact_end) {
                     limn_cache::invalidated_line(self.language, first)
                 } else {

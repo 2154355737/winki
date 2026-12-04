@@ -95,6 +95,28 @@ pub(crate) struct Cache {
 
 impl Cache {
     pub(crate) fn invalidate(&mut self, line: usize) {
+        self.invalidate_with(line, |cache, language| {
+            cache.invalidate_from(language, line)
+        });
+    }
+
+    pub(crate) fn invalidate_edit(
+        &mut self,
+        text: &impl Lines,
+        line: usize,
+        old_suffix: usize,
+        new_suffix: usize,
+    ) {
+        self.invalidate_with(line, |cache, language| {
+            cache.invalidate_edit(language, text, line, old_suffix, new_suffix)
+        });
+    }
+
+    fn invalidate_with(
+        &mut self,
+        line: usize,
+        mut dirty: impl FnMut(&mut limn_cache::Cache, &Language) -> Option<usize>,
+    ) {
         let mut invalid = line;
         self.regions.retain(|&(first, _), region| {
             if first >= line {
@@ -103,7 +125,7 @@ impl Cache {
             if region.end.is_none_or(|end| end > line) {
                 if let Some(language) = lang::language_at(region.span.id - FIRST) {
                     let window = limn_cache::window_start(line, limn_cache::HIGHLIGHT_LOOKBACK);
-                    let exact = region.rows.invalidate_from(language, line);
+                    let exact = dirty(&mut region.rows, language);
                     let earliest = exact.map_or(window, |line| line.min(window));
                     invalid = invalid.min(earliest.max(first));
                 }
@@ -317,9 +339,6 @@ impl Region {
         line: usize,
         state: LineState,
     ) {
-        if self.rows.context(line).is_some() {
-            return;
-        }
         let total = self.end.unwrap_or_else(|| text.line_count());
         let code_start = byte_start(text, first);
         let code_start = code_start.filter(|_| self.exact).map(|n| n + start);
@@ -329,6 +348,7 @@ impl Region {
             language,
             line,
             first..total,
+            limn_cache::HIGHLIGHT_LOOKBACK,
             |line| Some(text.line_byte_end(line)?.saturating_sub(code_start?)),
             |buffer, range, limit| {
                 let terminator = (line != first)

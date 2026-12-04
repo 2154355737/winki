@@ -1,5 +1,6 @@
 //! 转换 limn 的连续词法范围，保留正则字面量的范围供编辑功能使用。
 
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
 use limn::TokenKind as L;
@@ -15,27 +16,107 @@ pub(crate) const REGEX: u8 = 1;
 /// 该范围的括号不参与代码配对。
 pub(crate) const NO_BRACKETS: u8 = 2;
 
-pub(crate) fn each(
+/// 范围转换跨行保留的状态，与 limn 的续扫状态一起保存在行首。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct State {
+    jsx: jsx::Jsx,
+    markup: markup::State,
+    make: makefile::State,
+}
+
+impl State {
+    pub(crate) fn is_initial(&self) -> bool {
+        self.jsx.is_initial()
+            && self.markup == markup::State::default()
+            && self.make == makefile::State::default()
+    }
+
+    pub(crate) fn comment_language(&self, host: &'static Language) -> &'static Language {
+        self.markup.comment_language(host)
+    }
+}
+
+/// 从 `base` 处的续扫状态开始分析，依次给出转换后的范围，并在每个可续扫的行首调用 `save`。
+/// 任一回调返回 `false` 时停止。
+pub(crate) fn each_from(
+    language: &Language,
+    source: &str,
+    base: usize,
+    checkpoint: &limn::Checkpoint,
+    initial: &State,
+    mut emit: impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
+    mut save: impl FnMut(usize, &limn::Checkpoint, &State) -> bool,
+) {
+    let grammar = language.limn.expect("缺少词法规则")();
+    if language.id == "makefile" {
+        makefile::each_from(
+            source,
+            grammar,
+            base,
+            checkpoint,
+            initial.make,
+            emit,
+            |offset, checkpoint, make| {
+                save(
+                    offset,
+                    checkpoint,
+                    &State {
+                        make,
+                        ..State::default()
+                    },
+                )
+            },
+        );
+        return;
+    }
+    let registry = registry(language);
+    let state = RefCell::new(initial.clone());
+    convert(language, source, base, &state, &mut emit, |_, scan| {
+        let stopped = Cell::new(false);
+        limn::scan_from(
+            &source[base..],
+            base,
+            checkpoint,
+            Some(grammar),
+            registry,
+            |token| {
+                let (start, end) = token.span();
+                if !stopped.get()
+                    && let Some(span) = clip_to_chars(source, start, end)
+                {
+                    stopped.set(!scan(span, token.kind));
+                }
+            },
+            |offset, checkpoint| !stopped.get() && save(offset, checkpoint, &state.borrow()),
+        );
+    });
+}
+
+/// 含有嵌入代码的语言按名称查找嵌入区域的规则。
+pub(crate) fn registry(language: &Language) -> Option<&'static limn::Registry> {
+    matches!(language.id, "html" | "astro" | "vue" | "svelte" | "php").then(limn::lang::all)
+}
+
+/// 把 `scan` 给出的 limn 范围转换成编辑器的着色范围，`first` 之前的范围只用于推算状态。
+fn convert(
     language: &Language,
     source: &str,
     first: usize,
-    mut emit: impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
+    state: &RefCell<State>,
+    emit: &mut impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
+    scan: impl FnOnce(usize, &mut dyn FnMut(Range<usize>, L) -> bool),
 ) {
     let grammar = language.limn.expect("缺少词法规则")();
+    let markup = matches!(language.id, "html" | "astro" | "vue" | "svelte" | "xml");
     let regex_flags: &[u8] = match grammar.name() {
         "js" | "jsx" | "ts" | "tsx" | "html" | "astro" | "vue" | "svelte" => b"dgimsuvy",
         "rb" => b"imxouesn",
         _ => b"",
     };
-    if language.id == "makefile" {
-        makefile::each(source, grammar, first, emit);
-        return;
-    }
     let verilog = language.id == "verilog";
-    let markup = matches!(language.id, "html" | "astro" | "vue" | "svelte" | "xml");
     let types = language.capitalized_types || markup;
     if regex_flags.is_empty() && !(verilog || types) {
-        each_span(source, grammar, first, |span, raw| {
+        scan(first, &mut |span, raw| {
             let kind = match raw {
                 L::String | L::Variable
                     if language.id == "sql" && source[span.clone()].starts_with(['"', '`']) =>
@@ -52,16 +133,9 @@ pub(crate) fn each(
     let mut in_regex = false;
     let mut flags_start = usize::MAX;
     let mut through = 0;
-    let mut jsx = matches!(grammar.name(), "jsx" | "tsx").then(jsx::Jsx::default);
-    let mut markup = markup.then(markup::State::default);
-    // 前置标点用于确定 JSX 层级和标记区域。
-    let first_span = if jsx.is_some() || markup.is_some() {
-        0
-    } else {
-        first
-    };
+    let jsx = matches!(grammar.name(), "jsx" | "tsx");
     let mut emit = |span: Range<usize>, kind, flags| span.end <= first || emit(span, kind, flags);
-    each_span(source, grammar, first_span, |mut span, kind| {
+    scan(first, &mut |mut span, kind| {
         span.start = span.start.max(through);
         if span.is_empty() {
             return true;
@@ -70,20 +144,20 @@ pub(crate) fn each(
         if in_regex && memchr::memchr(b'\n', &source.as_bytes()[span.clone()]).is_some() {
             in_regex = false;
         }
+        let mut state = state.borrow_mut();
         let tint = if kind == L::Variable {
             let prefix = &source[..span.start];
-            if jsx.as_ref().is_some_and(jsx::Jsx::in_tag)
-                && (prefix.ends_with('<') || prefix.ends_with("</"))
-            {
+            if jsx && state.jsx.in_tag() && (prefix.ends_with('<') || prefix.ends_with("</")) {
                 Some(TokenKind::Variable)
             } else {
                 variable(language, source, &span)
             }
-        } else if let Some(markup) = &mut markup {
-            markup.color(language, source, &span, kind)
+        } else if markup {
+            state.markup.color(language, source, &span, kind)
         } else {
             color(kind)
         };
+        let mut jsx = jsx.then_some(&mut state.jsx);
         if span.start == flags_start && kind == L::Keyword {
             let count = source.as_bytes()[span.clone()]
                 .iter()
@@ -123,7 +197,7 @@ pub(crate) fn each(
                 } else {
                     (slash, 0)
                 };
-                if !in_regex && let Some(jsx) = &mut jsx {
+                if !in_regex && let Some(jsx) = jsx.as_deref_mut() {
                     jsx.punctuation(source.as_bytes(), start..end);
                 }
                 if start < end && !emit(start..end, None, flags) {
@@ -132,7 +206,7 @@ pub(crate) fn each(
                 start = end;
                 in_regex = !in_regex;
             }
-            if !in_regex && let Some(jsx) = &mut jsx {
+            if !in_regex && let Some(jsx) = jsx.as_deref_mut() {
                 jsx.punctuation(source.as_bytes(), start..span.end);
             }
             return start == span.end
@@ -146,17 +220,15 @@ pub(crate) fn each(
             return emit(span, tint, REGEX | NO_BRACKETS);
         }
         if kind == L::Operator
-            && let Some(jsx) = &mut jsx
+            && let Some(jsx) = jsx.as_deref_mut()
         {
             jsx.operator(&source.as_bytes()[span.clone()]);
         }
         if matches!(kind, L::Plain | L::Variable) {
-            if kind == L::Plain && jsx.as_ref().is_some_and(jsx::Jsx::in_text) {
+            if kind == L::Plain && jsx.as_deref().is_some_and(jsx::Jsx::in_text) {
                 return emit(span, None, NO_BRACKETS);
             }
-            if (language.capitalized_types || markup.as_ref().is_some_and(markup::State::in_script))
-                && span.end > first
-            {
+            if (language.capitalized_types || state.markup.in_script()) && span.end > first {
                 return capitalized(source, span, tint, &mut emit);
             }
         }
@@ -164,24 +236,7 @@ pub(crate) fn each(
     });
 }
 
-fn each_span(
-    source: &str,
-    grammar: &limn::Grammar,
-    first: usize,
-    mut emit: impl FnMut(Range<usize>, L) -> bool,
-) {
-    limn::each_token_while(source, Some(grammar), registry(grammar), |token| {
-        let (start, end) = token.span();
-        end <= first || clip_to_chars(source, start, end).is_none_or(|span| emit(span, token.kind))
-    });
-}
-
-/// 按名称查找嵌入区域的词法规则。
-fn registry(grammar: &limn::Grammar) -> Option<&'static limn::Registry> {
-    matches!(grammar.name(), "html" | "astro" | "vue" | "svelte" | "php").then(limn::lang::all)
-}
-
-/// 按字节找出完整的类型标识符，保留其余文字原有的着色。
+/// 在普通范围中按字节找出完整的标识符，保留两端的普通文字。
 fn capitalized(
     source: &str,
     span: Range<usize>,

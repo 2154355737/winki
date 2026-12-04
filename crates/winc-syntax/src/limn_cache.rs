@@ -1,18 +1,22 @@
 //! 将连续词法分析得到的字节范围转换成紧凑的行内字符范围。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::{ControlFlow, Range};
 
 use winc_core::text::{Lines, MAX_LINE_BYTES, MAX_LINE_CHARS};
 
 use crate::{Language, Token, TokenKind, limn_tokens};
 
-/// 从代码起点精确分析的字节上限，用于限制编辑后的重扫耗时。
+/// 单次读取的字节上限，用于限制跳转时的工作量。
 pub(crate) const EXACT_LIMIT: usize = 512 * 1024;
-/// 近似分析的行块宽度。每个行块从前一个行块开始分析。
+/// DFA 规则近似分析的行块宽度。每个行块从前一个行块开始分析。
 pub(crate) const HIGHLIGHT_LOOKBACK: usize = 256;
+/// 近似分析的行块宽度。每个行块从前一个行块开始分析，用于远处的跳转。
+pub(crate) const LIMN_WINDOW: usize = 96;
 /// 精确缓存沿滚动方向预读的行数下限。
 const WINDOW_AHEAD: usize = 128;
+/// 编辑后续扫未变后缀时额外预读的行数。
+const REPAIR_AHEAD: usize = 16;
 /// 普通前视最多检查 256 字节，每字节至多跨一行。
 const LOOKAHEAD: usize = 256;
 /// 行起始条目中表示该行从字面量内部开始的标志。
@@ -50,10 +54,10 @@ impl Read {
 /// 一段连续代码的词法缓存，供文档及嵌入区域共用。
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Cache {
-    exact: Rows,
-    windows: Vec<Rows>,
-    /// 编辑后首次补齐时按当前请求预读，避免沿用编辑前的增长幅度。
-    edited: bool,
+    exact: Track,
+    windows: Vec<Track>,
+    /// 最近一次编辑的首行，与收敛行一起给出重新分析过的范围。
+    edit: Option<usize>,
 }
 
 /// 连续各行的偏移表和共用的着色范围数组。
@@ -62,6 +66,247 @@ struct Rows {
     from: usize,
     starts: Vec<u32>,
     tokens: Vec<Compact>,
+    /// 各行行首续扫状态在 `states` 中的编号。
+    checkpoints: Vec<u16>,
+    /// 本段各行共用的续扫状态。
+    states: Vec<Resume>,
+}
+
+/// 行首的续扫状态：limn 的扫描状态、该行是否从字面量内部开始，以及范围转换的状态。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Resume {
+    checkpoint: limn::Checkpoint,
+    quoted: bool,
+    conversion: limn_tokens::State,
+}
+
+/// 该行行首没有可用的续扫状态。
+const NO_CHECKPOINT: u16 = u16::MAX;
+/// 该行行首处于初始状态，不需要保存。
+const INITIAL: u16 = NO_CHECKPOINT - 1;
+/// 每段保存的行数上限。
+const PAGE: usize = 128;
+
+/// 编辑后未变后缀在改动前和改动后的起始行。
+#[derive(Clone, Copy, Debug)]
+struct Suffix {
+    old: usize,
+    new: usize,
+}
+
+/// 分段保存范围，修改长度时只移动受影响段内的范围。
+#[derive(Clone, Debug, Default)]
+struct Track {
+    /// 分析开始的行。
+    origin: usize,
+    /// 结果可供显示的首行，之前的各行只用于推算状态。
+    visible: usize,
+    /// 分析范围之后的首行。
+    limit: usize,
+    /// 有效结果之后的首行。
+    valid: usize,
+    pages: Vec<Rows>,
+    /// 编辑后尚待续扫确认的未变后缀在改动后的起始行。
+    suffix: Option<usize>,
+    /// 续扫状态与改动前一致的行。
+    converged: Option<usize>,
+}
+
+impl Track {
+    fn row(&self, line: usize) -> Option<&Rows> {
+        let index = self.pages.partition_point(|page| page.from <= line);
+        self.pages
+            .get(index.checked_sub(1)?)
+            .filter(|page| page.has(line))
+    }
+
+    fn cached(&self, line: usize) -> Option<&Rows> {
+        (self.visible <= line && line < self.valid)
+            .then(|| self.row(line))
+            .flatten()
+    }
+
+    fn checkpoint(&self, line: usize) -> Option<Resume> {
+        if line == self.origin {
+            return Some(Resume::default());
+        }
+        self.row(line)?.checkpoint(line)
+    }
+
+    fn restart(&self, line: usize) -> (usize, Resume) {
+        let mut line = line.min(self.valid);
+        loop {
+            if let Some(state) = self.checkpoint(line) {
+                return (line, state);
+            }
+            line -= 1;
+        }
+    }
+
+    fn replace(&mut self, from: usize, end: usize, fresh: Rows) {
+        let start = self.pages.partition_point(|page| page.end() <= from);
+        let finish = self
+            .pages
+            .partition_point(|page| page.from < end)
+            .max(start);
+        let mut replacement = Vec::new();
+        if let Some(page) = self.pages.get(start).filter(|page| page.from < from) {
+            replacement.push(page.slice(page.from..from));
+        }
+        let new_end = fresh.end();
+        let mut page_from = fresh.from;
+        while page_from < new_end {
+            let page_end = (page_from + PAGE).min(new_end);
+            push_page(&mut replacement, fresh.slice(page_from..page_end));
+            page_from = page_end;
+        }
+        if let Some(page) = finish.checked_sub(1).and_then(|i| self.pages.get(i))
+            && end < page.end()
+        {
+            let mut tail = page.slice(end..page.end());
+            tail.from = new_end;
+            push_page(&mut replacement, tail);
+        }
+        let count = replacement.len();
+        self.pages.splice(start..finish, replacement);
+        if end != new_end {
+            for page in &mut self.pages[start + count..] {
+                page.from = page.from - end + new_end;
+            }
+        }
+    }
+
+    fn fill(&mut self, language: &Language, buffer: &Buffer, checkpoint: &Resume, keep: usize) {
+        let from = buffer.from;
+        let old_end = self.pages.last().map_or(from, Rows::end);
+        let mut fresh = Rows {
+            from,
+            ..Rows::default()
+        };
+        let stop = fresh.fill(
+            language,
+            buffer,
+            checkpoint,
+            |line, checkpoint, conversion, quoted| {
+                line < keep
+                    && !self.suffix.is_some_and(|suffix| {
+                        line >= suffix
+                            && self.checkpoint(line).is_some_and(|old| {
+                                old.quoted == quoted
+                                    && old.checkpoint == *checkpoint
+                                    && old.conversion == *conversion
+                            })
+                    })
+            },
+        );
+        fresh.truncate(keep);
+        let end = fresh.end();
+        let converged = stop.is_some_and(|line| line < keep);
+        if end > from {
+            self.replace(from, end.min(old_end).max(from), fresh);
+        }
+        self.valid = if converged {
+            self.converged = stop;
+            self.suffix = None;
+            old_end
+        } else {
+            end
+        };
+        if self.valid >= old_end {
+            self.suffix = None;
+        }
+    }
+
+    fn discard(&mut self, line: usize) {
+        let cut = self.pages.partition_point(|page| page.from < line);
+        self.pages.truncate(cut);
+        if let Some(last) = self.pages.last_mut() {
+            last.truncate(line);
+        }
+        self.valid = self.valid.min(line);
+        self.suffix = None;
+    }
+
+    fn invalidate(&mut self, first: usize, suffix: Option<Suffix>) {
+        self.converged = None;
+        if first >= self.valid && self.suffix.is_none() {
+            return;
+        }
+        if let Some(suffix) = suffix.filter(|s| {
+            self.suffix.is_none() && self.pages.last().is_some_and(|page| page.end() > s.old)
+        }) {
+            if suffix.old != suffix.new {
+                self.replace(
+                    first,
+                    suffix.old,
+                    Rows {
+                        from: suffix.new,
+                        ..Rows::default()
+                    },
+                );
+            }
+            self.valid = self.valid.min(first);
+            self.suffix = Some(suffix.new);
+        } else {
+            self.discard(first.min(self.valid));
+        }
+    }
+}
+
+fn push_page(pages: &mut Vec<Rows>, mut rows: Rows) {
+    if let Some(last) = pages.last_mut()
+        && last.end() == rows.from
+        && last.starts.len() + rows.starts.len() <= PAGE
+    {
+        let offset = last.tokens.len() as u32;
+        last.starts
+            .extend(rows.starts.into_iter().map(|n| n + offset));
+        last.tokens.append(&mut rows.tokens);
+        for id in rows.checkpoints {
+            let id = match id {
+                INITIAL | NO_CHECKPOINT => id,
+                _ => {
+                    let state = &rows.states[usize::from(id)];
+                    intern(
+                        &mut last.states,
+                        &state.checkpoint,
+                        &state.conversion,
+                        state.quoted,
+                    )
+                }
+            };
+            last.checkpoints.push(id);
+        }
+    } else {
+        pages.push(rows);
+    }
+}
+
+fn intern(
+    states: &mut Vec<Resume>,
+    checkpoint: &limn::Checkpoint,
+    conversion: &limn_tokens::State,
+    quoted: bool,
+) -> u16 {
+    if checkpoint.is_initial() && !quoted && conversion.is_initial() {
+        return INITIAL;
+    }
+    let recent = states.len().saturating_sub(8);
+    if let Some(index) = states[recent..].iter().rposition(|saved| {
+        saved.quoted == quoted && saved.checkpoint == *checkpoint && saved.conversion == *conversion
+    }) {
+        return (recent + index) as u16;
+    }
+    if states.len() >= usize::from(INITIAL) {
+        return NO_CHECKPOINT;
+    }
+    let index = states.len() as u16;
+    states.push(Resume {
+        checkpoint: checkpoint.clone(),
+        quoted,
+        conversion: conversion.clone(),
+    });
+    index
 }
 
 impl Rows {
@@ -78,6 +323,7 @@ impl Rows {
         if let Some(&offset) = self.starts.get(kept) {
             self.tokens.truncate((offset & !QUOTED) as usize);
             self.starts.truncate(kept);
+            self.checkpoints.truncate(kept);
         }
     }
 
@@ -94,8 +340,61 @@ impl Rows {
         ))
     }
 
+    fn slice(&self, range: Range<usize>) -> Self {
+        let first = range.start - self.from;
+        let last = range.end - self.from;
+        let start = (self.starts[first] & !QUOTED) as usize;
+        let end = self
+            .starts
+            .get(last)
+            .map_or(self.tokens.len(), |n| (n & !QUOTED) as usize);
+        let mut rows = Self {
+            from: range.start,
+            starts: self.starts[first..last]
+                .iter()
+                .map(|n| n - start as u32)
+                .collect(),
+            tokens: self.tokens[start..end].to_vec(),
+            checkpoints: vec![NO_CHECKPOINT; last - first],
+            states: Vec::new(),
+        };
+        for (index, &id) in self.checkpoints[first..last].iter().enumerate() {
+            rows.checkpoints[index] = match id {
+                INITIAL | NO_CHECKPOINT => id,
+                _ => {
+                    let state = &self.states[usize::from(id)];
+                    intern(
+                        &mut rows.states,
+                        &state.checkpoint,
+                        &state.conversion,
+                        state.quoted,
+                    )
+                }
+            };
+        }
+        rows
+    }
+
+    fn checkpoint(&self, line: usize) -> Option<Resume> {
+        match self
+            .checkpoints
+            .get(line.checked_sub(self.from)?)
+            .copied()?
+        {
+            NO_CHECKPOINT => None,
+            INITIAL => Some(Resume::default()),
+            id => Some(self.states[usize::from(id)].clone()),
+        }
+    }
+
     /// 从已读取的代码生成各行的着色范围。起始行之前的代码仅提供词法上下文。
-    fn fill(&mut self, language: &Language, input: &Buffer) {
+    fn fill(
+        &mut self,
+        language: &Language,
+        input: &Buffer,
+        initial: &Resume,
+        mut save: impl FnMut(usize, &limn::Checkpoint, &limn_tokens::State, bool) -> bool,
+    ) -> Option<usize> {
         let (mut from, mut start) = (input.from, 0);
         // 无法读取的行隔开近似分析段，避免把之前未闭合的注释带入后续代码。
         for lines in input.lines.split_inclusive(|line| line.skipped) {
@@ -105,12 +404,29 @@ impl Rows {
             } else {
                 input.source.len()
             };
-            self.fill_run(language, &input.source, start..end, from, lines);
+            let checkpoint = if start == 0 {
+                initial
+            } else {
+                &Resume::default()
+            };
+            if let Some(stop) = self.fill_run(
+                language,
+                &input.source,
+                start..end,
+                from,
+                lines,
+                checkpoint,
+                &mut save,
+            ) {
+                return Some(stop);
+            }
             from += lines.len();
             start = end + usize::from(input.source.as_bytes().get(end) == Some(&b'\n'));
         }
+        None
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn fill_run(
         &mut self,
         language: &Language,
@@ -118,25 +434,33 @@ impl Rows {
         range: Range<usize>,
         from: usize,
         lines: &[Row],
-    ) {
+        initial: &Resume,
+        save: &mut impl FnMut(usize, &limn::Checkpoint, &limn_tokens::State, bool) -> bool,
+    ) -> Option<usize> {
         let first = self.end() - from;
         if first >= lines.len() {
-            return;
+            return None;
         }
         let (mut row, mut cursor, mut col) = (first, lines[first].bytes.start, lines[first].column);
-        self.starts.push(self.tokens.len() as u32);
+        self.starts
+            .push(self.tokens.len() as u32 | if initial.quoted { QUOTED } else { 0 });
+        let mut checkpoints = Vec::new();
+        let last_literal = Cell::new(false);
+        let pending_payload = Cell::new(false);
         let offset = from + first - self.from;
         let base = range.start;
         let source = &input[range];
         let ascii = source.is_ascii();
         let mut block = matches!(language.id, "ruby" | "yaml").then(BlockLiteral::default);
         let first_byte = cursor - base;
-        let scan_from = if block.is_some() { 0 } else { first_byte };
-        limn_tokens::each(language, source, scan_from, |span, kind, flags| {
+        let emit = |span: Range<usize>, kind, flags| {
+            last_literal.set(is_literal(kind));
+
             let block_start = block
                 .as_mut()
                 .and_then(|block| block.first_payload(language.id, source, &span, kind))
                 .map(|start| start + base);
+            pending_payload.set(block.as_ref().is_some_and(|block| block.body.is_some()));
             if span.end <= first_byte {
                 return true;
             }
@@ -179,9 +503,55 @@ impl Rows {
                 }
             }
             row < lines.len()
-        });
+        };
+        let mut stopped = None;
+        limn_tokens::each_from(
+            language,
+            source,
+            0,
+            &initial.checkpoint,
+            &initial.conversion,
+            emit,
+            |byte, checkpoint, conversion| {
+                let Ok(index) = lines.binary_search_by_key(&(byte + base), |line| line.bytes.start)
+                else {
+                    return true;
+                };
+                if pending_payload.get() {
+                    return true;
+                }
+                let quoted = !checkpoint.is_initial() && last_literal.get();
+                let line = from + index;
+                if !save(line, checkpoint, conversion, quoted) {
+                    stopped = Some(line);
+                    return false;
+                }
+                let id = intern(&mut self.states, checkpoint, conversion, quoted);
+                checkpoints.push((line, id, quoted));
+                true
+            },
+        );
+        let end = stopped.unwrap_or(from + lines.len());
         self.starts
-            .resize(from + lines.len() - self.from, self.tokens.len() as u32);
+            .resize(end - self.from, self.tokens.len() as u32);
+        self.checkpoints.resize(end - self.from, NO_CHECKPOINT);
+        if from >= self.from && from < end {
+            let id = intern(
+                &mut self.states,
+                &initial.checkpoint,
+                &initial.conversion,
+                initial.quoted,
+            );
+            self.checkpoints[from - self.from] = id;
+        }
+        for (line, id, quoted) in checkpoints {
+            let index = line - self.from;
+            self.checkpoints[index] = id;
+            if quoted {
+                self.starts[index] |= QUOTED;
+            }
+        }
+        stopped
     }
 }
 
@@ -332,66 +702,120 @@ thread_local! {
     static BUFFER: RefCell<Buffer> = RefCell::new(Buffer::default());
 }
 
-/// 在同一词法上下文中复查定界符，区别字符串的起始引号与结束引号。
-pub(crate) fn closes_quote(
-    text: &impl Lines,
-    line: usize,
-    column: usize,
-    grammar: &limn::Grammar,
-    budget: usize,
-) -> bool {
-    if line > budget || document_exact_end(text, line + 1) <= line {
-        return false;
-    }
-    BUFFER.with_borrow_mut(|buffer| {
-        buffer.reset(0);
-        if !buffer.read(text, 0..line + 1, EXACT_LIMIT) || column >= buffer.lines[line].bytes.len()
-        {
-            return false;
-        }
-        let at = buffer.lines[line].bytes.start + column;
-        let source = &mut buffer.source;
-        let quote = source.as_bytes()[at];
-        let mut end = at;
-        limn::each_token_while(source, Some(grammar), None, |token| {
-            let (start, stop) = token.span();
-            if start <= at && at < stop && token.kind == limn::TokenKind::String {
-                end = stop;
-            }
-            stop <= at
-        });
-        let suffix = &source.as_bytes()[at..end];
-        if suffix.is_empty()
-            || !suffix
-                .iter()
-                .all(|&b| b == quote || (b == b'#' && grammar.name() == "rs"))
-        {
-            return false;
-        }
-        source.replace_range(at..end, "x");
-        let mut closes = false;
-        limn::each_token_while(source, Some(grammar), None, |token| {
-            let (start, stop) = token.span();
-            closes |= start <= at && at < stop && token.kind == limn::TokenKind::String;
-            stop <= at
-        });
-        closes
-    })
-}
-
 impl Cache {
-    /// 丢弃可能受改动影响的精确行与近似窗口。
-    pub(crate) fn invalidate_from(&mut self, language: &Language, line: usize) -> Option<usize> {
-        let first = invalidated_line(language, line).max(self.exact.from);
-        let end = self.exact.end();
-        let scanned = end + lookahead(language).unwrap_or_default();
-        let exact = (first < end && line <= scanned).then_some(first);
-        if let Some(first) = exact {
-            self.exact.truncate(first);
-            self.edited = true;
+    /// 在同一词法上下文中复查定界符，区别字符串的起始引号与结束引号。
+    pub(crate) fn closes_quote(
+        &self,
+        language: &Language,
+        text: &impl Lines,
+        line: usize,
+        column: usize,
+        budget: usize,
+    ) -> bool {
+        let (from, state) = self.exact.restart(line);
+        if line - from > budget {
+            return false;
         }
-        self.windows.retain(|rows| {
-            window_start(rows.from, HIGHLIGHT_LOOKBACK) + HIGHLIGHT_LOOKBACK <= line
+        BUFFER.with_borrow_mut(|buffer| {
+            buffer.reset(from);
+            if !buffer.read(text, language, from..line + 1, EXACT_LIMIT)
+                || buffer.lines.iter().any(|row| row.skipped)
+                || column >= buffer.lines[line - from].bytes.len()
+            {
+                return false;
+            }
+            let at = buffer.lines[line - from].bytes.start + column;
+            let source = &mut buffer.source;
+            let grammar = language.limn.expect("缺少词法规则")();
+            let registry = limn_tokens::registry(language);
+            let string_end = |source: &str| {
+                let mut end = at;
+                limn::scan_from(
+                    source,
+                    0,
+                    &state.checkpoint,
+                    Some(grammar),
+                    registry,
+                    |token| {
+                        let (start, stop) = token.span();
+                        if start <= at && at < stop && token.kind == limn::TokenKind::String {
+                            end = stop;
+                        }
+                    },
+                    |offset, _| offset <= at,
+                );
+                end
+            };
+            let end = string_end(source);
+            let quote = source.as_bytes()[at];
+            let suffix = &source.as_bytes()[at..end];
+            if suffix.is_empty()
+                || !suffix
+                    .iter()
+                    .all(|&b| b == quote || (b == b'#' && grammar.name() == "rs"))
+            {
+                return false;
+            }
+            source.replace_range(at..end, "x");
+            string_end(source) > at
+        })
+    }
+
+    /// 标记受改动影响的行，后缀可确定时保留续读所需的旧状态。
+    pub(crate) fn invalidate_from(&mut self, language: &Language, line: usize) -> Option<usize> {
+        self.invalidate(line, invalidated_line(language, line), None)
+    }
+
+    pub(crate) fn invalidate_edit(
+        &mut self,
+        language: &Language,
+        text: &impl Lines,
+        line: usize,
+        old_suffix: usize,
+        new_suffix: usize,
+    ) -> Option<usize> {
+        let first = if let Some(start) = line.checked_sub(1).and_then(|n| text.line_byte_end(n))
+            && lookahead(language).is_some()
+        {
+            exact_end(
+                0..line,
+                |n| text.line_byte_end(n),
+                start.saturating_sub(LOOKAHEAD),
+            )
+        } else {
+            invalidated_line(language, line)
+        };
+        self.invalidate(
+            line,
+            first,
+            Some(Suffix {
+                old: old_suffix,
+                new: new_suffix,
+            }),
+        )
+    }
+
+    fn invalidate(&mut self, line: usize, first: usize, suffix: Option<Suffix>) -> Option<usize> {
+        let exact = (first < self.exact.valid).then_some(first.max(self.exact.origin));
+        self.edit = exact;
+        if let Some(first) = exact {
+            self.exact.invalidate(first, suffix);
+        }
+        self.windows.retain_mut(|window| {
+            if line <= window.origin {
+                return suffix.is_some_and(|s| s.old == s.new && s.old <= window.origin);
+            }
+            if first >= window.valid && window.suffix.is_none() {
+                return true;
+            }
+            window.invalidate(first.max(window.origin), suffix);
+            if let Some(suffix) = suffix {
+                window.limit = window
+                    .limit
+                    .saturating_add(suffix.new)
+                    .saturating_sub(suffix.old);
+            }
+            true
         });
         exact
     }
@@ -401,9 +825,27 @@ impl Cache {
             language,
             line,
             0..text.line_count(),
+            LIMN_WINDOW,
             |line| text.line_byte_end(line),
             |buffer, range, limit| buffer.read(text, language, range, limit),
         );
+    }
+
+    pub(crate) fn repaired_range(&self) -> Option<Range<usize>> {
+        Some(self.edit?..self.exact.converged?)
+    }
+
+    pub(crate) fn exact_end(&self) -> usize {
+        self.exact.pages.last().map_or(0, Rows::end)
+    }
+
+    pub(crate) fn comment_language(
+        &self,
+        host: &'static Language,
+        line: usize,
+    ) -> Option<&'static Language> {
+        let state = self.rows(line)?.checkpoint(line)?;
+        Some(state.conversion.comment_language(host))
     }
 
     /// 补齐所需的行。字节偏移以该段代码起点为基准。
@@ -412,45 +854,97 @@ impl Cache {
         language: &Language,
         line: usize,
         bounds: Range<usize>,
+        window_width: usize,
         bytes: impl Fn(usize) -> Option<usize>,
         mut read: impl FnMut(&mut Buffer, Range<usize>, usize) -> bool,
     ) {
-        if !bounds.contains(&line) || self.rows(line).is_some() {
+        if !bounds.contains(&line) || self.exact.cached(line).is_some() {
             return;
         }
+        if self.exact.pages.is_empty() {
+            self.exact.origin = bounds.start;
+            self.exact.valid = self.exact.valid.max(bounds.start);
+        }
+        let anchor = self
+            .exact
+            .pages
+            .last()
+            .map_or(bounds.start, Rows::end)
+            .max(bounds.start);
+        let base = if anchor > bounds.start {
+            bytes(anchor - 1).unwrap_or_default()
+        } else {
+            0
+        };
+        let near = bytes(line).is_some_and(|n| n <= base.saturating_add(EXACT_LIMIT));
         BUFFER.with_borrow_mut(|buffer| {
-            if bytes(line).is_some_and(|n| n <= EXACT_LIMIT) {
-                self.exact.from = bounds.start;
-                let lookahead = lookahead(language);
-                let ahead = lookahead.unwrap_or_default();
-                let needed = (line + 1 + WINDOW_AHEAD + ahead).min(bounds.end);
-                let grow = if self.edited || self.exact.starts.is_empty() {
-                    0
-                } else {
-                    bytes(self.exact.end() - 1)
-                        .unwrap_or_default()
-                        .saturating_mul(2)
-                };
-                let goal = if lookahead.is_some() {
-                    grow.max(bytes(needed - 1).unwrap_or_default())
-                        .min(EXACT_LIMIT)
-                } else {
-                    EXACT_LIMIT
-                };
-                let end = exact_end(line..bounds.end, &bytes, goal);
-                buffer.reset(bounds.start);
-                read(buffer, bounds.start..end, EXACT_LIMIT);
-                self.exact.fill(language, buffer);
-                if self.exact.end() == end
-                    && end < bounds.end
-                    && bytes(end).is_some_and(|n| n <= EXACT_LIMIT)
-                {
-                    // 下一次续读可能改变块尾的前视判定，只缓存已经读足上下文的行。
-                    self.exact.truncate(end.saturating_sub(ahead).max(line + 1));
+            if near {
+                while self.exact.cached(line).is_none() {
+                    let track = &mut self.exact;
+                    let previous = track.valid;
+                    let target = if track.suffix.is_some() {
+                        line.min(previous + WINDOW_AHEAD)
+                    } else {
+                        line
+                    };
+                    let (from, checkpoint) = track.restart(previous);
+                    let before =
+                        |line: usize| line.checked_sub(1).and_then(&bytes).unwrap_or_default();
+                    let limit =
+                        EXACT_LIMIT.saturating_add(before(previous).saturating_sub(before(from)));
+                    let ahead = lookahead(language);
+                    let prefetch = if track.suffix.is_some() {
+                        REPAIR_AHEAD
+                    } else {
+                        WINDOW_AHEAD
+                    };
+                    let needed = (target + 1 + prefetch).min(bounds.end);
+                    let end = if let Some(ahead) = ahead {
+                        let cap = bytes(needed - 1).map(|n| n.saturating_add(ahead));
+                        cap.map_or((needed + ahead).min(bounds.end), |cap| {
+                            exact_end(needed..bounds.end, &bytes, cap)
+                        })
+                    } else {
+                        bounds.end
+                    };
+                    buffer.reset(from);
+                    read(buffer, from..end, limit);
+                    let available = from + buffer.lines.len();
+                    let keep = if let Some(ahead) = ahead
+                        && available < bounds.end
+                    {
+                        let cap = available
+                            .checked_sub(1)
+                            .and_then(&bytes)
+                            .map(|n| n.saturating_sub(ahead));
+                        cap.map_or(available.saturating_sub(ahead), |cap| {
+                            exact_end(from..available, &bytes, cap)
+                        })
+                        .max((target + 1).min(available))
+                    } else {
+                        available
+                    };
+                    track.fill(language, buffer, &checkpoint, keep);
+                    if track.valid <= previous {
+                        break;
+                    }
                 }
-                self.edited = false;
-            } else {
-                let mut width = HIGHLIGHT_LOOKBACK;
+            }
+            if self.exact.cached(line).is_none()
+                && let Some(window) = self
+                    .windows
+                    .iter_mut()
+                    .find(|window| window.visible <= line && line < window.limit)
+                && window.cached(line).is_none()
+            {
+                let (from, checkpoint) = window.restart(window.valid);
+                let end = window.limit.min(bounds.end);
+                buffer.reset(from);
+                read(buffer, from..end, EXACT_LIMIT);
+                window.fill(language, buffer, &checkpoint, end);
+            }
+            if self.rows(line).is_none() {
+                let mut width = window_width;
                 loop {
                     let start = window_start(line, width);
                     let from = start.saturating_sub(width).max(bounds.start);
@@ -458,23 +952,34 @@ impl Cache {
                     buffer.reset(from);
                     let complete = read(buffer, from..end, EXACT_LIMIT);
                     if complete || width == 1 {
-                        let mut rows = if self.windows.len() == WINDOWS {
-                            self.windows.remove(0)
-                        } else {
-                            Rows::default()
+                        if self.windows.len() == WINDOWS {
+                            self.windows.remove(0);
+                        }
+                        let lookback = start.saturating_sub(from).min(buffer.lines.len());
+                        for row in &mut buffer.lines[..lookback] {
+                            row.color = false;
+                        }
+                        let mut window = Track {
+                            origin: from,
+                            visible: start.max(bounds.start),
+                            limit: end,
+                            valid: from,
+                            ..Track::default()
                         };
-                        // 窗口跨过精确分析边界时，只保留边界之后的各行。
-                        rows.from = exact_end(start.max(bounds.start)..line, &bytes, EXACT_LIMIT);
-                        rows.starts.clear();
-                        rows.tokens.clear();
-                        rows.fill(language, buffer);
-                        self.windows.push(rows);
+                        window.fill(language, buffer, &Resume::default(), end);
+                        self.windows.push(window);
                         break;
                     }
                     width /= 2;
                 }
             }
             buffer.reset(0);
+        });
+        self.windows.retain(|window| {
+            window
+                .pages
+                .last()
+                .is_some_and(|page| page.end() > self.exact.valid)
         });
     }
 
@@ -491,11 +996,9 @@ impl Cache {
     }
 
     fn rows(&self, line: usize) -> Option<&Rows> {
-        if self.exact.has(line) {
-            Some(&self.exact)
-        } else {
-            self.windows.iter().find(|rows| rows.has(line))
-        }
+        self.exact
+            .cached(line)
+            .or_else(|| self.windows.iter().find_map(|window| window.cached(line)))
     }
 
     pub(crate) fn read(&self, line: usize, out: &mut Vec<Token>, read: Read) -> Option<bool> {
@@ -534,12 +1037,13 @@ impl Cache {
     }
 
     pub(crate) fn context(&self, line: usize) -> Option<usize> {
-        let rows = self.rows(line)?;
-        Some(if std::ptr::eq(rows, &self.exact) {
-            0
-        } else {
-            rows.from + 1
-        })
+        if self.exact.cached(line).is_some() {
+            return Some(0);
+        }
+        self.windows
+            .iter()
+            .find(|window| window.cached(line).is_some())
+            .map(|window| window.origin + 1)
     }
 
     pub(crate) fn quoted(&self, line: usize) -> Option<bool> {
@@ -638,9 +1142,13 @@ pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Tok
             buffer.reset(0);
             buffer.read(&text, language, 0..count, usize::MAX);
             let mut rows = Rows::default();
-            rows.fill(language, buffer);
+            rows.fill(language, buffer, &Resume::default(), |_, _, _, _| true);
             let cache = Cache {
-                exact: rows,
+                exact: Track {
+                    valid: rows.end(),
+                    pages: vec![rows],
+                    ..Track::default()
+                },
                 ..Cache::default()
             };
             let result = (0..count)

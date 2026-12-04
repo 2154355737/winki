@@ -2,11 +2,12 @@
 
 use std::ops::Range;
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Jsx {
     frames: Vec<Frame>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Frame {
     Tag(usize),
     Children,
@@ -15,6 +16,10 @@ enum Frame {
 }
 
 impl Jsx {
+    pub(super) fn is_initial(&self) -> bool {
+        self.frames.is_empty()
+    }
+
     pub(super) fn in_text(&self) -> bool {
         matches!(self.frames.last(), Some(Frame::Children))
     }

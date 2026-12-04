@@ -4,18 +4,25 @@ use super::*;
 
 type Span = (Range<usize>, TokenKind);
 
-pub(super) fn each(
+pub(super) fn each_from(
     source: &str,
     grammar: &limn::Grammar,
     first: usize,
+    checkpoint: &limn::Checkpoint,
+    initial: State,
     mut emit: impl FnMut(Range<usize>, Option<TokenKind>, u8) -> bool,
+    mut save: impl FnMut(usize, &limn::Checkpoint, State) -> bool,
 ) {
-    let mut make = Make::default();
-    let mut lines = source.split_inclusive('\n').peekable();
-    let mut offset = 0;
+    let make = RefCell::new(Make {
+        state: initial,
+        ..Make::default()
+    });
+    let mut lines = source[first..].split_inclusive('\n').peekable();
+    let mut offset = first;
     let mut head = None;
-    let mut stopped = false;
+    let stopped = Cell::new(false);
     let mut line = |text: &str, offset, head| {
+        let mut make = make.borrow_mut();
         make.line(text.strip_suffix('\n').unwrap_or(text), head);
         make.spans.drain(..).all(|(span, kind)| {
             let span = span.start + offset..span.end + offset;
@@ -24,28 +31,42 @@ pub(super) fn each(
             } else {
                 NO_BRACKETS
             };
-            span.end <= first || emit(span, Some(kind), flags)
+            emit(span, Some(kind), flags)
         })
     };
-    super::each_span(source, grammar, 0, |raw, kind| {
-        while let Some(&text) = lines.peek() {
-            let end = offset + text.len();
-            if raw.start == offset + text.len() - text.trim_start_matches(' ').len() {
-                head = Some(kind);
+    limn::scan_from(
+        &source[first..],
+        first,
+        checkpoint,
+        Some(grammar),
+        None,
+        |raw| {
+            if stopped.get() {
+                return;
             }
-            if raw.end < end {
-                break;
+            while let Some(&text) = lines.peek() {
+                let end = offset + text.len();
+                if raw.start as usize == offset + text.len() - text.trim_start_matches(' ').len() {
+                    head = Some(raw.kind);
+                }
+                if (raw.end as usize) < end {
+                    break;
+                }
+                lines.next();
+                if !line(text, offset, head.take()) {
+                    stopped.set(true);
+                    return;
+                }
+                offset = end;
             }
-            lines.next();
-            if !line(text, offset, head.take()) {
-                stopped = true;
-                return false;
-            }
-            offset = end;
-        }
-        true
-    });
-    if !stopped {
+        },
+        |offset, checkpoint| {
+            let more = !stopped.get() && save(offset, checkpoint, make.borrow().state);
+            stopped.set(!more);
+            more
+        },
+    );
+    if !stopped.get() {
         for text in lines {
             if !line(text, offset, head.take()) {
                 break;
@@ -55,7 +76,7 @@ pub(super) fn each(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Context {
     Recipe,
     Value,
@@ -66,10 +87,15 @@ enum Context {
     Definition,
 }
 
-#[derive(Default)]
-struct Make {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct State {
     continuation: Option<Context>,
     definitions: usize,
+}
+
+#[derive(Default)]
+struct Make {
+    state: State,
     spans: Vec<Span>,
     header: Vec<Span>,
 }
@@ -77,14 +103,14 @@ struct Make {
 impl Make {
     fn line(&mut self, line: &str, head: Option<L>) {
         let indent = line.len() - line.trim_start_matches(' ').len();
-        if self.continuation.is_none() && head == Some(L::Comment) {
+        if self.state.continuation.is_none() && head == Some(L::Comment) {
             push(&mut self.spans, indent..line.len(), TokenKind::Comment);
             return;
         }
         let mut start = indent;
-        let context = if let Some(context) = self.continuation.take() {
+        let context = if let Some(context) = self.state.continuation.take() {
             Some(context)
-        } else if self.definitions == 0
+        } else if self.state.definitions == 0
             && let Some(recipe) = line.strip_prefix('\t')
         {
             start = 1 + recipe.bytes().take_while(|b| b"+@-".contains(b)).count();
@@ -155,7 +181,7 @@ impl Make {
             && self.spans.last().is_none_or(|(span, _)| span.end < end)
         {
             push(&mut self.header, end - 1..end, TokenKind::Escape);
-            self.continuation = Some(context);
+            self.state.continuation = Some(context);
         }
         self.spans.append(&mut self.header);
         self.spans.sort_unstable_by_key(|(span, _)| span.start);
@@ -186,14 +212,14 @@ impl Make {
                     continue;
                 }
                 "define" => {
-                    self.definitions += 1;
+                    self.state.definitions += 1;
                     Context::Definition
                 }
                 "endef" => {
-                    self.definitions = self.definitions.saturating_sub(1);
+                    self.state.definitions = self.state.definitions.saturating_sub(1);
                     Context::Value
                 }
-                _ if self.definitions > 0 => return Some(Context::Value),
+                _ if self.state.definitions > 0 => return Some(Context::Value),
                 "-include" | "include" | "sinclude" | "vpath" => Context::Paths,
                 "unexport" | "undefine" => Context::Names,
                 "else" => {
