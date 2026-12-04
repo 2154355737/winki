@@ -312,7 +312,9 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             let mut context = doc.highlighter.token_context(line);
             let row = rows.rows.get_mut(&line);
             if let Some(row) = row.as_ref()
-                && (row.revision, row.context) == (doc.revision, context)
+                && row.revision == doc.revision
+                && (delimiter.is_some()
+                    || row.context.is_some() && context.is_none_or(|now| row.context == Some(now)))
             {
                 paint(frame, &mut rows.pixels, &row.parts, top);
                 continue;
@@ -328,6 +330,10 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             let mut clipped = capped && read_chars(doc, &mut chars);
             if delimiter.is_none() {
                 if clipped {
+                    if context.is_none() {
+                        doc.prepare_highlight(line, 0);
+                        context = doc.highlighter.token_context(line);
+                    }
                     let prefix: String = chars.iter().take(columns).collect();
                     doc.highlighter.prefix_tokens(line, &prefix, &mut tokens);
                 } else if !doc.known_highlight_tokens(line, &mut tokens) {
@@ -386,7 +392,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 ),
             };
             // 不缓存的行直接逐字绘制，不必栅格化。
-            let cached = keep && window.is_none();
+            let cached = keep && window.is_none() && (delimiter.is_some() || context.is_some());
             let len = line_chars.len();
             let mut parts = Vec::with_capacity(breaks.rows());
             for part in 0..breaks.rows() {
