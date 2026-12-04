@@ -100,6 +100,18 @@ impl App {
             event.physical_key,
             event.location,
         );
+        // 输入框和对话框直接处理的快捷键也使用键位表解析出的字符。
+        let base = if let Some(Stroke {
+            key: keymap::KeyCode::Char(c),
+            ..
+        }) = stroke
+            && !base.is_ascii()
+            && c.is_ascii()
+        {
+            c.to_string()
+        } else {
+            base
+        };
         if !self.keeps_selection_toolbar(&event.logical_key, stroke) {
             self.preview.markdown.toolbar = None;
         }

@@ -778,6 +778,54 @@ fn a_key_taken_by_the_input_method_still_matches_with_ctrl() {
 }
 
 #[test]
+fn ctrl_shortcuts_use_latin_keys_on_non_latin_layouts() {
+    use winit::keyboard::{Key, KeyCode as Code, KeyLocation, ModifiersState, PhysicalKey};
+
+    let stroke = |base: &str, code, mods| {
+        Stroke::from_event(
+            &Key::Character(base.into()),
+            base,
+            PhysicalKey::Code(code),
+            KeyLocation::Standard,
+            mods,
+        )
+        .unwrap()
+    };
+    let ctrl = ModifiersState::CONTROL;
+    for (base, code, latin) in [
+        ("ф", Code::KeyA, 'a'),
+        ("с", Code::KeyC, 'c'),
+        ("м", Code::KeyV, 'v'),
+        ("я", Code::KeyZ, 'z'),
+        ("і", Code::KeyS, 's'),
+        ("ы", Code::KeyS, 's'),
+        ("α", Code::KeyA, 'a'),
+    ] {
+        assert_eq!(stroke(base, code, ctrl).key, KeyCode::Char(latin));
+        assert_eq!(
+            stroke(base, code, ctrl | ModifiersState::SHIFT),
+            Stroke {
+                key: KeyCode::Char(latin),
+                mods: Mods::CTRL | Mods::SHIFT,
+            }
+        );
+        let original = KeyCode::Char(base.chars().next().unwrap());
+        assert_eq!(stroke(base, code, ModifiersState::empty()).key, original);
+        assert_eq!(stroke(base, code, ctrl | ModifiersState::ALT).key, original);
+    }
+    assert_eq!(stroke("z", Code::KeyY, ctrl).key, KeyCode::Char('z'));
+    assert!(matches!(
+        lookup(
+            &bindings(Os::Windows),
+            stroke("ф", Code::KeyA, ctrl),
+            None,
+            Context::Editor,
+        ),
+        Lookup::Run(actions) if actions.contains(&Action::SelectAll)
+    ));
+}
+
+#[test]
 fn diff_navigation_keys_reach_their_commands_from_key_events() {
     use winit::keyboard::{
         Key, KeyCode as Code, KeyLocation, ModifiersState, NamedKey, PhysicalKey,

@@ -287,6 +287,9 @@ impl Stroke {
                 match c {
                     ' ' => KeyCode::Space,
                     c if location == KeyLocation::Numpad => KeyCode::Numpad(c),
+                    c if m.control_key() && !m.alt_key() && !c.is_ascii() => {
+                        KeyCode::Char(us_char(physical).unwrap_or(c))
+                    }
                     c => KeyCode::Char(c.to_ascii_lowercase()),
                 }
             }
