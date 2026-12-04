@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::{OtherGroup, OtherRow};
+use crate::view::git::track;
 
 /// 绘制多仓库时当前仓库改动列表以外的各行，记下可点击的位置。
 ///
@@ -405,7 +406,7 @@ fn draw_repository_row(
 /// 在仓库标题行 `band` 中仓库名之后（名字结束于 `x`）画所在的分支和与上游的差异，只画在
 /// `clip` 之内。
 ///
-/// 分支是一个可以点的小块，命中目标为 `target`；有提交可推送或拉取时，落后蓝色、领先绿色。
+/// 分支是一个可以点的小块，命中目标为 `target`；后面是和上游差的提交数，落后蓝色、领先绿色。
 fn draw_branch_sync(
     app: &App,
     frame: &mut Frame<'_>,
@@ -429,18 +430,10 @@ fn draw_branch_sync(
         x = ui_text_small(frame, app, x + BRANCH_TEXT, band, head, ink, clip);
         hits.push((chip.intersect(clip), target));
     }
-    let parts = branch_sync_parts(state);
-    if parts.is_empty() {
-        return;
-    }
-    crate::view::git::draw_branch_track(frame, app, x + 8.0, band, &parts, clip);
-}
-
-/// 其他仓库标题行里、分支小块右边的领先/落后计数。
-fn branch_sync_parts(
-    state: &crate::app::git::location_picker::PlaceState,
-) -> Vec<crate::view::git::TrackPart> {
-    crate::view::git::branch_track_parts(state.ahead, state.behind)
+    let counts = track::counts(state.ahead, state.behind);
+    track::draw(frame, app, (x + 8.0, band), &counts, clip, |side| {
+        track::ink(p, side)
+    });
 }
 
 /// 画「没有更改的仓库」一组的标题行：折叠箭头、组名，右端是仓库数。点这一行展开或收起。
@@ -689,27 +682,4 @@ fn draw_other_file(
         frame.within(clip, |frame| fade(frame, edge, solid, false));
     }
     hits.push((band.intersect(list), target));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::branch_sync_parts;
-    use crate::app::git::location_picker::PlaceState;
-    use crate::view::git::TrackSide;
-
-    #[test]
-    fn other_repository_sync_uses_shared_ahead_and_behind_colors() {
-        let parts = branch_sync_parts(&PlaceState {
-            ahead: 3,
-            behind: 2,
-            ..PlaceState::default()
-        });
-        assert_eq!(
-            parts.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
-            ["↓2", "↑3"]
-        );
-        assert_eq!(parts[0].side, TrackSide::Behind);
-        assert_eq!(parts[1].side, TrackSide::Ahead);
-        assert!(branch_sync_parts(&PlaceState::default()).is_empty());
-    }
 }

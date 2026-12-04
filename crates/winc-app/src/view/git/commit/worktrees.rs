@@ -24,7 +24,7 @@ const LOCK_ROOM: f32 = 20.0;
 /// 绘制工作树一组：上沿一条分隔线，标题是箭头、「工作树」和个数，展开时每个工作树一行。
 ///
 /// 一行依次是图标、名字、「当前」标记或所在的分支和锁定标记，
-/// 右端是相对当前分支的领先/落后计数（已合并时显示「已合并」）和未提交的更改数；悬停时最右是「⋯」。
+/// 右端是不在当前分支上的提交数（已合并时显示「已合并」）和未提交的更改数；悬停时最右是「⋯」。
 pub(super) fn draw_worktrees(
     app: &App,
     frame: &mut Frame<'_>,
@@ -125,32 +125,24 @@ pub(super) fn draw_worktrees(
             hits.push((more, CommitTarget::WorktreeMenu(i)));
             right = more.x - 6.0;
         }
-        // 相对当前 HEAD 的领先/落后：落后蓝色、领先绿色。没有不在当前分支上的提交时，符合条件的
-        // 工作树仍显示「已合并」。
-        let parts = worktree_track(app.worktree_divergence(&place.path));
-        let merged = if app.worktree_merged(place) {
-            t!("git-worktree-merged").to_owned()
-        } else {
-            String::new()
+        // 不在当前分支上的提交数；已合并时显示「已合并」。
+        let ahead = app.worktree_divergence(&place.path);
+        let (sync, ink) = match ahead.map_or(0, |(_, ahead)| ahead) {
+            0 if app.worktree_merged(place) => (t!("git-worktree-merged").to_owned(), p.text_dim),
+            0 => (String::new(), p.text_dim),
+            ahead => (format!("↑{ahead}"), p.accent),
         };
         let count = match (place.missing, state.changes) {
             (true, _) => t!("git-worktree-missing").to_owned(),
             (false, 0) => String::new(),
             (false, changes) => changes.to_string(),
         };
-        if !count.is_empty() {
-            let w = frame.measure(Font::ui(size), &count);
-            ui_text_small(frame, app, right - w, row, &count, p.text_dim, clip);
-            right -= w + 8.0;
-        }
-        if !parts.is_empty() {
-            let w = crate::view::git::branch_track_width(frame, size, &parts);
-            crate::view::git::draw_branch_track(frame, app, right - w, row, &parts, clip);
-            right -= w + 8.0;
-        }
-        if !merged.is_empty() {
-            let w = frame.measure(Font::ui(size), &merged);
-            ui_text_small(frame, app, right - w, row, &merged, p.text_dim, clip);
+        for (text, ink) in [(count, p.text_dim), (sync, ink)] {
+            if text.is_empty() {
+                continue;
+            }
+            let w = frame.measure(Font::ui(size), &text);
+            ui_text_small(frame, app, right - w, row, &text, ink, clip);
             right -= w + 8.0;
         }
         let room = clip.intersect(Rect::new(row.x, row.y, (right - row.x).max(0.0), row.h));
@@ -190,46 +182,5 @@ pub(super) fn draw_worktrees(
             }
         }
         hits.push((row, CommitTarget::WorktreeRow(i)));
-    }
-}
-
-/// 工作树相对当前 `HEAD` 的计数：`(落后, 领先)`；还没读到或没有差异时为空。
-fn worktree_track(divergence: Option<(u32, u32)>) -> Vec<crate::view::git::TrackPart> {
-    divergence.map_or_else(Vec::new, |(behind, ahead)| {
-        crate::view::git::branch_track_parts(ahead, behind)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::worktree_track;
-    use crate::view::git::TrackSide;
-
-    #[test]
-    fn worktree_divergence_uses_shared_ahead_and_behind_colors() {
-        assert!(worktree_track(None).is_empty());
-        assert!(worktree_track(Some((0, 0))).is_empty());
-
-        let ahead = worktree_track(Some((0, 5)));
-        assert_eq!(
-            ahead.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
-            ["↑5"]
-        );
-        assert_eq!(ahead[0].side, TrackSide::Ahead);
-
-        let behind = worktree_track(Some((4, 0)));
-        assert_eq!(
-            behind.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
-            ["↓4"]
-        );
-        assert_eq!(behind[0].side, TrackSide::Behind);
-
-        let both = worktree_track(Some((2, 3)));
-        assert_eq!(
-            both.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
-            ["↓2", "↑3"]
-        );
-        assert_eq!(both[0].side, TrackSide::Behind);
-        assert_eq!(both[1].side, TrackSide::Ahead);
     }
 }

@@ -15,6 +15,7 @@ use winc_i18n::t;
 
 use super::super::popup_menu::band_ink;
 use super::commit::draw_count_pill_in;
+use super::track;
 use crate::app::git::branch::local_name;
 use crate::app::git::branch::picker::{BranchRow, GIT_PICKER_ACTION_LIST, GIT_PICKER_ACTIONS_TOP};
 use crate::app::git::location_picker::Place;
@@ -112,17 +113,8 @@ fn draw_search(app: &mut App, frame: &mut Frame<'_>, bar: Rect) {
 /// 绘制搜索框下面的操作：拉取、推送、获取、新建分支、新建工作树，自上而下各占一行，图标和字的
 /// 位置与列表各行相同，最下面一条分隔线把它们和分支隔开。
 ///
-/// 和上游差的提交数写在行的右端（「↓2」「↑1」）；按住 ⌥ 时拉取写成拉取并变基。不能用的灰掉，
-/// 原因写在悬停提示里。
-/// 操作行右边的领先/落后计数：拉取只显示落后，推送只显示领先；其它操作没有计数。
-fn action_count_parts(part: PickerPart, ahead: u32, behind: u32) -> Vec<super::TrackPart> {
-    match part {
-        PickerPart::Pull => super::branch_track_parts(0, behind),
-        PickerPart::Push => super::branch_track_parts(ahead, 0),
-        _ => Vec::new(),
-    }
-}
-
+/// 和上游差的提交数写在行的右端：拉取一行是落后数（蓝色「↓2」），推送一行是领先数（绿色
+/// 「↑1」）。按住 ⌥ 时拉取写成拉取并变基。不能用的灰掉，原因写在悬停提示里。
 fn draw_actions(
     app: &App,
     frame: &mut Frame<'_>,
@@ -151,38 +143,39 @@ fn draw_actions(
             (true, false) => p.text_muted,
         };
         let icon = (area.x + ICON_CENTER, icon_center_y(app, band, size));
-        let text = match part {
+        let (text, count) = match part {
             PickerPart::Pull => {
                 icons::pull_small(frame, icon, color, area);
-                app.picker_action_command(part).label()
+                (app.picker_action_command(part).label(), behind)
             }
             PickerPart::Push => {
                 icons::push_small(frame, icon, color, area);
-                app.picker_action_command(part).label()
+                (app.picker_action_command(part).label(), ahead)
             }
             PickerPart::Fetch => {
                 // 与分支行同步控件空闲时（点击即获取）的图标相同。
                 icons::sync(frame, icon, color, area);
-                app.picker_action_command(part).label()
+                (app.picker_action_command(part).label(), 0)
             }
             PickerPart::NewBranch => {
                 icons::plus(frame, icon, 8.0, color, area);
-                t!("git-branch-picker-new")
+                (t!("git-branch-picker-new"), 0)
             }
             _ => {
                 icons::worktree_small(frame, icon, color, area);
-                t!("git-branch-picker-new-worktree")
+                (t!("git-branch-picker-new-worktree"), 0)
             }
         };
         let ink = if enabled { p.text } else { p.text_dim };
         ui_text_small(frame, app, area.x + TEXT_LEFT, band, text, ink, area);
-        // 拉取、推送行右边的计数：落后蓝色、领先绿色；标签和图标仍用上面的颜色。
-        let parts = action_count_parts(part, ahead, behind);
-        if !parts.is_empty() {
-            let w = super::branch_track_width(frame, size, &parts);
-            let x = band.right() - NAME_GAP - w;
-            super::draw_branch_track(frame, app, x, band, &parts, area);
-        }
+        let counts = match part {
+            PickerPart::Pull => track::counts(0, count),
+            _ => track::counts(count, 0),
+        };
+        let x = band.right() - NAME_GAP - track::width(frame, size, &counts);
+        track::draw(frame, app, (x, band), &counts, area, |side| {
+            track::ink(p, side)
+        });
         // 不能用时也记下：悬停提示写明原因，点击不做事。
         hits.push((rect, part));
     }
@@ -412,6 +405,14 @@ impl Line {
         ui_text_small(frame, app, *right, self.row, text, self.dim, self.clip);
     }
 
+    /// 和上游差的提交数中 `side` 一侧的颜色：选中行的底色是强调色，用行内的字色。
+    fn count_ink(&self, app: &App, side: track::Side) -> Color {
+        match self.selected {
+            true => self.text,
+            false => track::ink(&app.palette, side),
+        }
+    }
+
     /// 在行右端绘制数量徽标，把 `right` 移到徽标左边。
     fn draw_pill(&self, app: &App, frame: &mut Frame<'_>, right: &mut f32, count: usize) {
         let p = &*app.palette;
@@ -524,22 +525,22 @@ fn draw_place_row(
     } else if place.missing {
         line.draw_meta(app, frame, &mut right, t!("git-worktree-missing"));
     } else {
-        // 分支名用原来的次要文字色；计数跟在后面，落后蓝色、领先绿色。行较窄时先截短名字，尽量保住计数。
-        let head = state.head.clone().unwrap_or_default();
-        let parts = super::branch_track_parts(state.ahead, state.behind);
+        // 分支名后跟着和上游差的提交数；放不下时截短的是分支名。
         let size = app.fonts.ui_small;
-        let track_w = super::branch_track_width(frame, size, &parts);
-        let gap = if parts.is_empty() { 0.0 } else { NAME_GAP };
-        let name_budget = (line.row.w * 0.45 - gap - track_w).max(0.0);
-        let shown = ellipsize(frame, &head, size, name_budget);
-        if !parts.is_empty() {
-            right -= track_w;
-            super::draw_branch_track(frame, app, right, line.row, &parts, line.clip);
-            right -= NAME_GAP;
+        let counts = track::counts(state.ahead, state.behind);
+        let mut room = line.row.w * 0.45;
+        if !counts.is_empty() {
+            right -= track::width(frame, size, &counts);
+            track::draw(frame, app, (right, line.row), &counts, line.clip, |side| {
+                line.count_ink(app, side)
+            });
+            let space = frame.measure(Font::ui(size), " ");
+            right -= space;
+            room -= space + track::width(frame, size, &counts);
         }
-        if !shown.is_empty() {
-            line.draw_meta(app, frame, &mut right, &shown);
-        }
+        let head = state.head.as_deref().unwrap_or_default();
+        let shown = ellipsize(frame, head, size, room.max(0.0));
+        line.draw_meta(app, frame, &mut right, &shown);
     }
     let color = if place.missing { line.dim } else { line.text };
     let dotted = !place.missing && state.changes > 0;
@@ -796,15 +797,15 @@ fn draw_branch_row(
         (_, _, Some(b)) if !b.remote => Some(display_local(&b.local, b.time, row.now)),
         _ => None,
     };
-    // 和上游差的提交数写在右侧文字的左边：落后蓝色、领先绿色，选中行也保持这两种颜色。
-    // 哪个分支有提交没推送、落后了多少，不用切过去就看得到。
-    let track = branch.map(super::branch_track).unwrap_or_default();
+    // 和上游差的提交数写在右侧文字的左边（落后蓝色、领先绿色，选中行上用行内的字色）：哪个
+    // 分支有提交没推送、落后了多少，不用切过去就看得到。
+    let counts = branch.map_or_else(Vec::new, |b| {
+        track::counts(u32::from(b.ahead), u32::from(b.behind))
+    });
     let size = app.fonts.ui_small;
-    let counts = super::branch_track_width(frame, size, &track);
-    let track_w = if counts == 0.0 {
-        0.0
-    } else {
-        NAME_GAP + counts
+    let track_w = match counts.is_empty() {
+        true => 0.0,
+        false => NAME_GAP + track::width(frame, size, &counts),
     };
     match (more, meta) {
         (Some(at), _) => right = at + NAME_GAP,
@@ -818,9 +819,11 @@ fn draw_branch_row(
         }
         (None, None) => {}
     }
-    if !track.is_empty() {
-        right -= NAME_GAP + counts;
-        super::draw_branch_track(frame, app, right, line.row, &track, line.clip);
+    if !counts.is_empty() {
+        right -= track_w;
+        track::draw(frame, app, (right, line.row), &counts, line.clip, |side| {
+            line.count_ink(app, side)
+        });
     }
     let at = (text, right - NAME_GAP);
     line.draw_name(app, frame, at, row.label, line.text);
@@ -880,31 +883,5 @@ fn draw_footer(
         );
         hits.push((button, part));
         x += w + BUTTON_GAP;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::view::git::TrackSide;
-
-    fn texts(parts: &[crate::view::git::TrackPart]) -> Vec<&str> {
-        parts.iter().map(|p| p.text.as_str()).collect()
-    }
-
-    #[test]
-    fn picker_action_counts_use_shared_ahead_and_behind_colors() {
-        let pull = action_count_parts(PickerPart::Pull, 4, 2);
-        assert_eq!(texts(&pull), ["↓2"]);
-        assert_eq!(pull[0].side, TrackSide::Behind);
-        assert!(action_count_parts(PickerPart::Pull, 4, 0).is_empty());
-
-        let push = action_count_parts(PickerPart::Push, 4, 2);
-        assert_eq!(texts(&push), ["↑4"]);
-        assert_eq!(push[0].side, TrackSide::Ahead);
-        assert!(action_count_parts(PickerPart::Push, 0, 2).is_empty());
-
-        assert!(action_count_parts(PickerPart::Fetch, 4, 2).is_empty());
-        assert!(action_count_parts(PickerPart::NewBranch, 4, 2).is_empty());
     }
 }

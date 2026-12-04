@@ -1,7 +1,7 @@
 //! 提交视图顶部的绘制：位置与分支、同步状态、横幅和撤销条。
 
 use super::*;
-use crate::view::git::{TrackPart, branch_track_parts, branch_track_width, draw_branch_track};
+use crate::view::git::track::{self, Count};
 
 /// 绘制第二行右端的三个按钮（左边是共用的项目和分支）：「日志」「刷新」「⋯」。
 ///
@@ -236,62 +236,48 @@ fn sync_shown(app: &App) -> bool {
     app.git.status.is_some() && (active || app.git_sync_state() != SyncState::NoRemote)
 }
 
-/// 同步控件上的计数和动作说明：计数走共用的领先/落后分段（落后蓝、领先绿）；没有事可做时两
-/// 者都为空。没有待提交的更改时列表区的空状态已经显示同样的事并有一个按钮：这里只写提交数，
-/// 不再写一遍动作说明。
-fn sync_caption(state: SyncState, clean: bool) -> (Vec<TrackPart>, Option<String>) {
-    let parts = match state {
-        SyncState::Push(ahead) => branch_track_parts(ahead, 0),
-        SyncState::Pull(behind) => branch_track_parts(0, behind),
-        SyncState::Both { ahead, behind } => branch_track_parts(ahead, behind),
-        _ => Vec::new(),
-    };
-    let label = if clean {
-        None
-    } else {
-        match state {
-            SyncState::Push(_) => Some(t!("git-commit-next-push").to_owned()),
-            SyncState::Pull(_) => Some(t!("git-commit-next-pull").to_owned()),
-            SyncState::Both { .. } => Some(t!("git-commit-next-both").to_owned()),
-            SyncState::Publish => Some(t!("git-commit-next-publish").to_owned()),
-            SyncState::InSync | SyncState::NoRemote | SyncState::Hidden => None,
-        }
-    };
-    (parts, label)
-}
-
-fn sync_caption_of(app: &App) -> (Vec<TrackPart>, Option<String>) {
+/// 同步控件上写的：和上游差的提交数，以及点击会做的事（推送、拉取、同步、发布分支）；没有事可
+/// 做时都为空。
+///
+/// 没有待提交的更改时列表区的空状态已经显示同样的事并有一个按钮：这里只写提交数，不再写一遍。
+fn sync_caption(app: &App) -> (Vec<Count>, Option<&'static str>) {
     let clean = (app.git.status.as_ref()).is_some_and(|s| s.entries.is_empty())
         && app.commit_other_rows().is_empty();
-    sync_caption(app.git_sync_state(), clean)
+    let (counts, next) = match app.git_sync_state() {
+        SyncState::Push(ahead) => (track::counts(ahead, 0), t!("git-commit-next-push")),
+        SyncState::Pull(behind) => (track::counts(0, behind), t!("git-commit-next-pull")),
+        SyncState::Both { ahead, behind } => {
+            (track::counts(ahead, behind), t!("git-commit-next-both"))
+        }
+        SyncState::Publish => (Vec::new(), t!("git-commit-next-publish")),
+        SyncState::InSync | SyncState::NoRemote | SyncState::Hidden => return (Vec::new(), None),
+    };
+    (counts, (!clean).then_some(next))
 }
 
 /// 同步控件的宽度（逻辑像素）；没有同步控件时为 `None`。
 fn sync_width(app: &App, frame: &mut Frame<'_>) -> Option<f32> {
-    let (parts, label) = sync_caption_of(app);
+    let (counts, next) = sync_caption(app);
     let size = app.fonts.ui_small;
     let font = Font::ui(size);
-    let track = branch_track_width(frame, size, &parts);
-    let text = if track == 0.0 && label.is_none() {
-        0.0
-    } else {
-        let mut width = SYNC_TEXT_LEFT + track;
-        if let Some(label) = &label {
-            if track > 0.0 {
-                width += frame.measure(font, " ");
-            }
-            width += frame.measure(font, label);
+    let mut text = 0.0;
+    if !counts.is_empty() || next.is_some() {
+        text = SYNC_TEXT_LEFT + track::width(frame, size, &counts);
+    }
+    if let Some(next) = next {
+        if !counts.is_empty() {
+            text += frame.measure(font, " ");
         }
-        width
-    };
+        text += frame.measure(font, next);
+    }
     sync_shown(app).then_some(text + BUTTON_SMALL)
 }
 
 /// 绘制 `row` 右端宽 `width` 的同步控件，返回它的左边缘。
 ///
-/// 图标在行的最右端，左边写和上游差多少个提交和要做的事。计数用与分支树相同的蓝、绿；动作
-/// 说明和图标有事可做时用强调色，其余时候用淡色。运行时图标在原位旋转，成功后过渡到对勾，
-/// 再过渡到当前状态的图标。要做什么写在提示里。
+/// 图标在行的最右端，左边写和上游差多少个提交（落后蓝色、领先绿色）和要做的事。有事可做时
+/// 要做的事和图标用强调色，其余时候用淡色；运行时整个控件用淡色，图标在原位旋转，成功后过渡
+/// 到对勾，再过渡到当前状态的图标。要做什么写在提示里。
 pub(super) fn draw_sync(
     app: &App,
     frame: &mut Frame<'_>,
@@ -302,7 +288,7 @@ pub(super) fn draw_sync(
 ) -> f32 {
     let p = &*app.palette;
     let state = app.git_sync_state();
-    let (parts, label) = sync_caption_of(app);
+    let (counts, next) = sync_caption(app);
     let button = Rect::new(row.right() - width, row.y, width, row.h);
     let running = app.git.branch.running.is_some();
     let hovered = !running && app.pointer.hover == Hover::Commit(CommitTarget::Sync);
@@ -311,27 +297,26 @@ pub(super) fn draw_sync(
     // 前半段换下的是刚停下的旋转图标，它继续转；后半段换上的是当前状态的图标。
     let leaving = running || done.is_some_and(|clock| clock.linear() < 0.5);
     let check = if running { 0.0 } else { app.sync_check() };
-    let has_text = !parts.is_empty() || label.is_some();
+    let busy = !counts.is_empty() || state == SyncState::Publish;
     let ink = if leaving {
         p.text_muted
-    } else if has_text {
+    } else if busy {
         p.accent
     } else if hovered {
         p.text
     } else {
         p.text_muted
     };
-    if has_text {
-        let mut x = button.x + SYNC_TEXT_LEFT;
-        if !parts.is_empty() {
-            x = draw_branch_track(frame, app, x, button, &parts, clip);
+    let at = (button.x + SYNC_TEXT_LEFT, button);
+    let mut x = track::draw(frame, app, at, &counts, clip, |side| match leaving {
+        true => ink,
+        false => track::ink(p, side),
+    });
+    if let Some(next) = next {
+        if !counts.is_empty() {
+            x += frame.measure(Font::ui(app.fonts.ui_small), " ");
         }
-        if let Some(label) = &label {
-            if !parts.is_empty() {
-                x += frame.measure(Font::ui(app.fonts.ui_small), " ");
-            }
-            ui_text_small(frame, app, x, button, label, ink, clip);
-        }
+        ui_text_small(frame, app, x, button, next, ink, clip);
     }
     let icon = (
         button.right() - BUTTON_SMALL / 2.0,
@@ -504,59 +489,4 @@ pub(super) fn draw_undo(
     };
     icons::more(frame, center(more), color, clip);
     hits.push((more, CommitTarget::LastCommit));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::view::git::TrackSide;
-
-    #[test]
-    fn sync_caption_keeps_colored_counts_separate_from_the_action_label() {
-        let texts = |parts: &[TrackPart]| parts.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
-
-        let (parts, label) = sync_caption(
-            SyncState::Both {
-                ahead: 3,
-                behind: 2,
-            },
-            false,
-        );
-        assert_eq!(texts(&parts), ["↓2", "↑3"]);
-        assert_eq!(parts[0].side, TrackSide::Behind);
-        assert_eq!(parts[1].side, TrackSide::Ahead);
-        assert_eq!(label.as_deref(), Some(t!("git-commit-next-both")));
-
-        let (parts, label) = sync_caption(
-            SyncState::Both {
-                ahead: 3,
-                behind: 2,
-            },
-            true,
-        );
-        assert_eq!(texts(&parts), ["↓2", "↑3"]);
-        assert!(label.is_none());
-
-        let (parts, label) = sync_caption(SyncState::Push(4), false);
-        assert_eq!(texts(&parts), ["↑4"]);
-        assert_eq!(parts[0].side, TrackSide::Ahead);
-        assert_eq!(label.as_deref(), Some(t!("git-commit-next-push")));
-
-        let (parts, label) = sync_caption(SyncState::Pull(1), true);
-        assert_eq!(texts(&parts), ["↓1"]);
-        assert_eq!(parts[0].side, TrackSide::Behind);
-        assert!(label.is_none());
-
-        let (parts, label) = sync_caption(SyncState::Publish, true);
-        assert!(parts.is_empty());
-        assert!(label.is_none());
-
-        let (parts, label) = sync_caption(SyncState::Publish, false);
-        assert!(parts.is_empty());
-        assert_eq!(label.as_deref(), Some(t!("git-commit-next-publish")));
-
-        let (parts, label) = sync_caption(SyncState::InSync, false);
-        assert!(parts.is_empty());
-        assert!(label.is_none());
-    }
 }
