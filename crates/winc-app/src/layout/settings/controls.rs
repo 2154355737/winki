@@ -65,6 +65,7 @@ impl Setting {
             | Setting::HotExit
             | Setting::ConfirmClose
             | Setting::QuitOnLastWindowClose
+            | Setting::CloseWhenEmpty
             | Setting::RestoreFolder
             | Setting::NewFileOnStartup
             | Setting::DetectLanguageOnPaste

@@ -44,7 +44,7 @@ fn closing_one_of_two_windows_drops_it_and_the_last_one_stays_hidden() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 开了「关闭窗口后退出」：macOS 上关闭最后一个窗口也退出应用，与其他系统相同；还有
+/// 开了「随最后一个窗口退出」：macOS 上关闭最后一个窗口也退出应用，与其他系统相同；还有
 /// 别的窗口时仍只关闭当前窗口。
 #[test]
 fn the_last_window_quits_when_set_to() {
