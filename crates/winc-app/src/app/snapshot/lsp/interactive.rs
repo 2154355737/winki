@@ -578,3 +578,93 @@ fn lsp_two_servers_merge_results_and_fall_back_in_order() {
     assert!(hovered(&quiet) && hovered(&trace));
     finish_server_fixture(app, dir);
 }
+
+/// 测试用的 Vue 服务器（`vue-language-server`）与 TypeScript 服务器（`typescript-language-server`）
+/// 共用的脚本：把收到的消息记入程序旁的 `<程序名>.jsonl`。Vue 服务器在打开文档时请求执行
+/// tsserver 命令，TypeScript 服务器以固定的应答体执行命令。
+const VUE_PAIR: &str = r#"#!/bin/sh
+export LC_ALL=C
+trace="${0}.jsonl"
+send() {
+    printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"
+}
+while IFS=' ' read -r header length && IFS= read -r blank; do
+    body=$(/bin/dd bs=1 count="${length%?}" 2>/dev/null)
+    printf '%s\n' "$body" >> "$trace"
+    id=${body#*'"id":'}
+    id=${id%%,*}
+    case "$body" in
+        *'"method":"initialize"'*)
+            send '{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"textDocumentSync":1,"executeCommandProvider":{"commands":[]}}}}'
+            ;;
+        *'"method":"textDocument/didOpen"'*)
+            case "$0" in
+                *vue-language-server) send '{"jsonrpc":"2.0","method":"tsserver/request","params":[7,"_vue:projectInfo",{"file":"App.vue"}]}' ;;
+            esac
+            ;;
+        *'"method":"workspace/executeCommand"'*)
+            send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"seq\":0,\"body\":{\"configFileName\":\"tsconfig.json\"}}}"
+            ;;
+        *'"method":"shutdown"'*) send '{"jsonrpc":"2.0","id":1,"result":null}' ;;
+        *'"method":"exit"'*) exit 0 ;;
+    esac
+done
+"#;
+
+/// Vue 文档同时使用 Vue 服务器和加载了 Vue 插件的 TypeScript 服务器：后者以插件位置初始化并
+/// 打开 `.vue` 文档，前者的 tsserver 命令经后者执行，应答体以原序号回复。
+#[test]
+fn vue_documents_pair_with_typescript_and_forward_tsserver_requests() {
+    let dir = sample_folder("lsp-vue");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["vue-language-server", "typescript-language-server"] {
+        winc_backend::testing::write_script(&bin.join(name), VUE_PAIR);
+    }
+    let plugin = bin.join("node_modules/@vue/language-server");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(plugin.join("package.json"), "{}").unwrap();
+    std::fs::write(
+        dir.join("package.json"),
+        r#"{"dependencies":{"vue":"^3.5.0"}}"#,
+    )
+    .unwrap();
+    let file = dir.join("App.vue");
+    std::fs::write(
+        &file,
+        "<script setup>\nconst item = { title: 1 }\n</script>\n",
+    )
+    .unwrap();
+
+    let mut app = app_with(&file, false);
+    app.config.lsp_enabled = Some(true);
+    app.config.lsp_auto_start = Some(true);
+    app.format.formatter = winc_editor::format::Formatter::with_vars(vec![(
+        std::ffi::OsString::from("PATH"),
+        bin.clone().into_os_string(),
+    )]);
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    let trace = |name: &str| std::fs::read_to_string(bin.join(format!("{name}.jsonl")));
+    wait_for(&mut app, |_| {
+        trace("vue-language-server").is_ok_and(|text| text.contains("tsserver/response"))
+    });
+
+    let vue = trace("vue-language-server").unwrap();
+    assert!(
+        vue.contains(r#""params":[7,{"configFileName":"tsconfig.json"}]"#),
+        "{vue}"
+    );
+    let typescript = trace("typescript-language-server").unwrap();
+    let location = winc_config::Json::String(plugin.display().to_string()).compact();
+    assert!(
+        typescript.contains(&format!(r#""location":{location}"#)),
+        "{typescript}"
+    );
+    assert!(typescript.contains(r#""languageId":"vue""#), "{typescript}");
+    assert!(
+        typescript.contains(r#""arguments":["_vue:projectInfo""#),
+        "{typescript}"
+    );
+    finish_server_fixture(app, dir);
+}

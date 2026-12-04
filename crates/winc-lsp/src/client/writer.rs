@@ -37,6 +37,7 @@ const DRAIN_WAIT: Duration = Duration::from_millis(200);
 /// 准备或启动进程、创建线程、传输消息或关闭连接失败时返回错误。
 pub(super) fn process(
     root: PathBuf,
+    options: Option<&str>,
     command: impl FnOnce() -> io::Result<Command>,
     send: Sender<Input>,
     recv: &Receiver<Input>,
@@ -44,7 +45,7 @@ pub(super) fn process(
 ) -> io::Result<()> {
     let uri = file_uri(&root).ok_or_else(|| io::Error::other("Invalid language server root"))?;
     let folder = folder(&root, &uri);
-    let initialize = initialize(&uri, &folder);
+    let initialize = initialize(&uri, &folder, options);
     if lock(&shared.state).stopping {
         return Ok(());
     }
@@ -656,14 +657,18 @@ fn folder(root: &Path, uri: &str) -> String {
     out
 }
 
-/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能。
-pub(super) fn initialize(uri: &str, folder: &str) -> String {
+/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能；`options` 是服务器的初始化
+/// 选项的 JSON 原文。
+pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>) -> String {
     let mut out = format!(
         r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"processId":{},"rootUri":"#,
         std::process::id()
     );
     json::string(&mut out, uri);
     let _ = write!(out, r#","workspaceFolders":[{folder}]"#);
+    if let Some(options) = options {
+        let _ = write!(out, r#","initializationOptions":{options}"#);
+    }
     out.push_str(concat!(
         r#","capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"#,
         r#""workspace":{"workspaceFolders":true,"configuration":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},"#,

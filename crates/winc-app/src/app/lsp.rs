@@ -18,6 +18,7 @@ mod settings;
 mod signature;
 mod symbols;
 pub(crate) mod tip;
+mod vue;
 mod workspace;
 
 use std::cell::RefCell;
@@ -45,6 +46,8 @@ pub struct ServerKey {
     pub(crate) program: PathBuf,
     /// 启动参数。
     pub(crate) args: Vec<OsString>,
+    /// 初始化选项的 JSON 原文；没有时为 `None`。选项不同的同一命令是不同的进程。
+    pub(crate) options: Option<String>,
 }
 
 impl ServerKey {
@@ -239,21 +242,47 @@ impl App {
                 Some(list) => list.iter().map(|command| Some(command.as_str())).collect(),
                 None => vec![None],
             };
-            let servers = (commands.into_iter())
+            let mut servers: Vec<Found> = (commands.into_iter())
                 .map(|command| {
                     let root = root.clone().ok_or_else(|| t!("lsp-unavailable").to_owned());
                     let server = root.and_then(|root| {
-                        let command = (shell.lsp_command(language, &root, command))
+                        let resolved = (shell.lsp_command(language, &root, command))
                             .map_err(|error| error.to_string())?;
-                        Ok(ServerKey {
+                        let key = ServerKey {
                             root,
-                            program: PathBuf::from(command.get_program()),
-                            args: command.get_args().map(OsString::from).collect(),
+                            program: PathBuf::from(resolved.get_program()),
+                            args: resolved.get_args().map(OsString::from).collect(),
+                            options: None,
+                        };
+                        let preset = vue::preset(language, command, &key.program);
+                        Ok(match preset {
+                            Some(server) if server.name == "typescript-language-server" => {
+                                vue::with_plugin(&shell, key)
+                            }
+                            _ => key,
                         })
                     });
                     Found { server, own: None }
                 })
                 .collect();
+            // Vue 服务器的脚本功能由带插件的 TypeScript 服务器提供，与之同时运行。
+            let vue = (configured.iter().flatten().map(|c| Some(c.as_str())))
+                .chain(configured.is_none().then_some(None))
+                .zip(&servers)
+                .find_map(|(command, found)| {
+                    let key = found.server.as_ref().ok()?;
+                    vue::preset(language, command, &key.program)
+                        .filter(|server| vue::is_vue(server))
+                        .map(|_| key.clone())
+                });
+            if let Some(key) = vue
+                && !servers
+                    .iter()
+                    .any(|f| f.server.as_ref().is_ok_and(vue::hosts_plugin))
+            {
+                let server = vue::companion(&shell, &key.root, &key.program);
+                servers.push(Found { server, own: None });
+            }
             Probe {
                 id,
                 path,

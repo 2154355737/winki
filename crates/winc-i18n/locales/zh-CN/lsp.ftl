@@ -52,6 +52,8 @@ lsp-command-relative = 语言服务器命令须为绝对路径或程序名
 lsp-command-invalid = 语言服务器命令无效：{ $error }
 lsp-command-not-found = 未找到语言服务器命令「{ $command }」
 lsp-start-failed = 无法启动语言服务器：{ $error }
+lsp-vue-typescript-missing = Vue 的脚本功能需要「typescript-language-server」，请先安装
+lsp-vue-plugin-missing = 未找到「@vue/typescript-plugin」，请重新安装「@vue/language-server」
 
 ## 设置页中的命令状态。
 

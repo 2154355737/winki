@@ -37,7 +37,7 @@ fn defaults_preserve_python_priority_and_share_language_servers() {
     assert!(names("text").is_empty());
 }
 
-/// 验证设置中写入的命令带有默认参数，且没有版本参数的只有两个 Pyright 系列的入口。
+/// 验证设置中写入的命令带有默认参数，且没有版本参数的只有两个 Pyright 系列与 Vue 的入口。
 #[test]
 fn servers_spell_their_commands_and_version_queries() {
     let find = |name| SERVERS.iter().find(|server| server.name == name).unwrap();
@@ -61,7 +61,11 @@ fn servers_spell_their_commands_and_version_queries() {
         .collect();
     assert_eq!(
         unversioned,
-        ["basedpyright-langserver", "pyright-langserver"]
+        [
+            "basedpyright-langserver",
+            "pyright-langserver",
+            "vue-language-server"
+        ]
     );
 }
 

@@ -28,6 +28,21 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
             }
             return;
         }
+        Q::Tsserver(call) => {
+            // 异步、低优先级执行：Vue 的查询不推迟编辑引起的请求。
+            let _ = write!(
+                out,
+                r#"{{"jsonrpc":"2.0","id":{id},"method":"workspace/executeCommand","params":"#
+            );
+            out.push_str(r#"{"command":"typescript.tsserverRequest","arguments":["#);
+            json::string(out, &call.command);
+            let _ = write!(
+                out,
+                r#",{},{{"isAsync":true,"lowPriority":true}}]}}}}"#,
+                call.args
+            );
+            return;
+        }
         Q::Execute(command) => {
             let _ = write!(
                 out,

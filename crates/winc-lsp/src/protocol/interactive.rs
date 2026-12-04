@@ -107,6 +107,22 @@ pub struct ServerCommand {
     pub(crate) arguments: Option<String>,
 }
 
+/// Vue 语言服务器请求客户端代为执行的一条 tsserver 命令（`tsserver/request` 通知）。
+///
+/// 客户端把命令交给加载了 Vue 插件的 TypeScript 服务器执行（[`InteractiveRequest::Tsserver`]），
+/// 再以同一序号回复（[`Client::tsserver_response`](crate::Client::tsserver_response)）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsserverRequest {
+    /// Vue 服务器分配的序号，JSON 原文，回复时原样写回。
+    pub(crate) id: String,
+    /// tsserver 命令名，例如 `_vue:projectInfo`。
+    pub command: String,
+    /// 命令参数的 JSON 原文；通知中没有参数时为 `null`。
+    pub(crate) args: String,
+    /// 请求是否为早期版本的写法（三者再包在一个数组中）：回复使用相同的写法。
+    pub(crate) nested: bool,
+}
+
 /// 可作为一次操作应用的修复或重构。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodeAction {
@@ -493,6 +509,8 @@ pub enum InteractiveRequest {
     SemanticFull(Option<String>),
     /// 读取可见范围内的语义标记。
     SemanticRange(Range),
+    /// 经 `workspace/executeCommand` 的 `typescript.tsserverRequest` 执行 tsserver 命令。
+    Tsserver(TsserverRequest),
 }
 
 /// 其他交互请求的应答。
@@ -520,6 +538,8 @@ pub enum InteractiveResponse {
     SemanticFull(SemanticTokens),
     /// 可见范围的标记。
     SemanticRange(SemanticTokens),
+    /// tsserver 应答中 `body` 的 JSON 原文；没有应答体时为 `None`。
+    Tsserver(Option<String>),
 }
 
 /// 服务器发起的请求标识，保留字符串或整数的协议写法。
@@ -551,6 +571,8 @@ pub(crate) enum InteractiveKind {
     SemanticFull,
     /// 范围标记。
     SemanticRange,
+    /// tsserver 命令的应答。
+    Tsserver,
 }
 
 impl InteractiveRequest {
@@ -569,6 +591,7 @@ impl InteractiveRequest {
             Self::Signature(_) => K::Signature,
             Self::SemanticFull(_) => K::SemanticFull,
             Self::SemanticRange(_) => K::SemanticRange,
+            Self::Tsserver(_) => K::Tsserver,
         }
     }
 
@@ -590,6 +613,7 @@ impl InteractiveRequest {
                 .as_ref()
                 .is_some_and(|options| options.full && (id.is_none() || options.delta)),
             Self::SemanticRange(_) => caps.semantic.as_ref().is_some_and(|options| options.range),
+            Self::Tsserver(_) => caps.execute_command,
         }
     }
 }
@@ -615,6 +639,28 @@ pub(crate) fn interactive_response(
         K::Signature => R::Signature(signature(value)),
         K::SemanticFull => R::SemanticFull(semantic(value)?),
         K::SemanticRange => R::SemanticRange(semantic(value)?),
+        K::Tsserver => R::Tsserver(value.field("body").map(|body| body.0.to_owned())),
+    })
+}
+
+/// 解析 `tsserver/request` 通知的参数 `[序号, 命令, 参数]`；早期版本把三者再包在一个数组中。
+pub(crate) fn tsserver_request(params: Value<'_>) -> Option<TsserverRequest> {
+    let mut items = params.array()?;
+    let first = items.next()?;
+    if first.0.starts_with('[') {
+        let request = tsserver_request(first)?;
+        return Some(TsserverRequest {
+            nested: true,
+            ..request
+        });
+    }
+    let command = items.next()?.text()?;
+    let args = items.next().map_or("null", |args| args.0);
+    (first.0.starts_with('"') || first.number::<f64>().is_some()).then(|| TsserverRequest {
+        id: first.0.to_owned(),
+        command,
+        args: args.to_owned(),
+        nested: false,
     })
 }
 

@@ -125,6 +125,9 @@ pub(super) fn run(
                     "$/progress" => protocol::progress(params).map(Event::Progress),
                     "window/logMessage" => protocol::log(params, false).map(Event::Log),
                     "window/showMessage" => protocol::log(params, true).map(Event::Log),
+                    "tsserver/request" => {
+                        protocol::tsserver_request(params).map(Event::TsserverRequest)
+                    }
                     _ => None,
                 };
                 if let Some(event) = event {

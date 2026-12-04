@@ -55,7 +55,7 @@ impl Fake {
         std::thread::spawn(move || {
             let result = writer::run(
                 client_out,
-                &writer::initialize("file:///work", FOLDER),
+                &writer::initialize("file:///work", FOLDER, None),
                 &input,
                 &shared,
             );
@@ -187,10 +187,13 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
     );
 }
 
-/// 初始化请求声明补全说明的两种格式、可延迟获取的字段，以及文档高亮。
+/// 初始化请求声明补全说明的两种格式、可延迟获取的字段和文档高亮，并原样带上初始化选项。
 #[test]
 fn initialize_declares_completion_documentation_and_highlights() {
-    let message = writer::initialize("file:///work", FOLDER);
+    let options = r#"{"plugins":[{"name":"p","location":"/l"}]}"#;
+    let message = writer::initialize("file:///work", FOLDER, Some(options));
+    let init = params(&message).field("initializationOptions");
+    assert_eq!(init.map(|value| value.0), Some(options));
     let text = params(&message)
         .field("capabilities")
         .and_then(|caps| caps.field("textDocument"))
@@ -218,6 +221,69 @@ fn initialize_declares_completion_documentation_and_highlights() {
             .is_some_and(Value::is_true)
     );
     assert!(text.field("documentHighlight").is_some());
+}
+
+/// Vue 服务器的 `tsserver/request` 解为事件（含早期的嵌套写法），转交的命令按
+/// `typescript.tsserverRequest` 发出，应答取出 `body`，回复按原序号写回。
+#[test]
+fn tsserver_requests_are_forwarded_and_answered() {
+    let (mut client, mut server, wakes) = Fake::start();
+    server.initialize(r#"{"executeCommandProvider":{"commands":[]}}"#);
+    assert!(matches!(&events(&client, &wakes)[..], [Event::Ready(_)]));
+    let args = r#"{"file":"/work/App.vue"}"#;
+    let mut received = None;
+    for params in [
+        format!(r#"[[3,"_vue:projectInfo",{args}]]"#),
+        format!(r#"[3,"_vue:projectInfo",{args}]"#),
+    ] {
+        server.send(&format!(
+            r#"{{"jsonrpc":"2.0","method":"tsserver/request","params":{params}}}"#
+        ));
+        let [Event::TsserverRequest(request)] = &events(&client, &wakes)[..] else {
+            panic!("expected a tsserver request: {params}");
+        };
+        assert_eq!(
+            (request.command.as_str(), request.args.as_str()),
+            ("_vue:projectInfo", args)
+        );
+        received = Some(request.clone());
+    }
+    let request = received.unwrap();
+
+    let call = Request::Interactive(crate::InteractiveRequest::Tsserver(request.clone()));
+    let id = client.request(URI.into(), 0, call, WAIT).unwrap();
+    let sent = server.receive("workspace/executeCommand");
+    let sent = params(&sent);
+    assert_eq!(
+        sent.field("command").and_then(Value::text).as_deref(),
+        Some("typescript.tsserverRequest")
+    );
+    assert_eq!(
+        sent.field("arguments").unwrap().0,
+        format!(r#"["_vue:projectInfo",{args},{{"isAsync":true,"lowPriority":true}}]"#)
+    );
+    server.send(&format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"result":{{"seq":0,"body":{{"name":"a"}}}}}}"#
+    ));
+    let [Event::Response { result, .. }] = &events(&client, &wakes)[..] else {
+        panic!("expected the tsserver response");
+    };
+    let Ok(Response::Interactive(crate::InteractiveResponse::Tsserver(body))) = result else {
+        panic!("unexpected response: {result:?}");
+    };
+    assert_eq!(body.as_deref(), Some(r#"{"name":"a"}"#));
+
+    client.tsserver_response(&request, body.as_deref());
+    client.tsserver_response(&request, None);
+    let nested = crate::TsserverRequest {
+        nested: true,
+        ..request.clone()
+    };
+    client.tsserver_response(&nested, None);
+    for expected in [r#"[3,{"name":"a"}]"#, "[3,null]", "[[3,null]]"] {
+        let reply = server.receive("tsserver/response");
+        assert_eq!(params(&reply).0, expected);
+    }
 }
 
 /// 正文不是有效的 UTF-8 JSON 时，读取线程跳过该条消息，之后的消息仍然送达。
@@ -692,6 +758,7 @@ fn a_stalled_process_is_killed_even_when_stdin_is_blocked() {
     let (wake, wakes) = mpsc::channel();
     let client = Client::start(
         root,
+        None,
         || {
             let mut command = Command::new("/bin/sh");
             command.args([
@@ -748,6 +815,7 @@ fn idle_server_does_not_wake_watcher_periodically() {
     let (wake, wakes) = mpsc::channel();
     let mut client = Client::start(
         root,
+        None,
         || {
             let mut command = Command::new("/bin/sh");
             command.args([
@@ -833,6 +901,7 @@ fn crashing_server_reports_exit_status_and_stderr() {
     let (wake, wakes) = mpsc::channel();
     let client = Client::start(
         root,
+        None,
         || {
             let mut command = Command::new("/bin/sh");
             command.args([
