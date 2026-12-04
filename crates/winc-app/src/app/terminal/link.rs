@@ -51,20 +51,27 @@ fn file_url(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(percent_decode(path)))
 }
 
-/// 先按工作区所在的主机解析文件 URI，再去掉本机 Windows 盘符前的斜杠。
+/// `file://` 地址中的路径 `path` 指向的文件。
+///
+/// 地址中的 Windows 盘符路径写作 `/C:/…`。打开的目录在远端主机上时，这正是那台主机上路径的
+/// 写法，交给 [`in_project`] 换算；否则在 Windows 上是本机路径，去掉开头的斜杠，不再当作
+/// WSL 发行版中的路径。
 fn file_url_target(root: Option<&Path>, path: PathBuf) -> Option<Target> {
-    let mut path = in_project(root, path)?;
-    if cfg!(windows)
-        && let Some(text) = path.to_str()
-        && matches!(text.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
-    {
-        path = PathBuf::from(&text[1..]);
-    }
+    let remote = root.is_some_and(|root| winc_backend::locate(root).is_some());
+    let path = match path.to_str() {
+        Some(text) if cfg!(windows) && !remote && drive_path(text) => PathBuf::from(&text[1..]),
+        _ => in_project(root, path)?,
+    };
     Some(Target::File {
         path,
         line: None,
         col: None,
     })
+}
+
+/// `text` 是否为 `/C:/…` 形式的盘符路径。
+fn drive_path(text: &str) -> bool {
+    matches!(text.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 fn percent_decode(text: &str) -> String {
