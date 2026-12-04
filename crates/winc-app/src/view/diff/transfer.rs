@@ -17,8 +17,7 @@ pub(super) fn draw_arrows(
     hunk_y: impl Fn(&DiffView, usize) -> Option<f32>,
 ) {
     let pair = view.file_pair.is_some();
-    let git_revert = view.new.path.is_some() && view.old.text.len_chars() != 0;
-    if !pair && !git_revert {
+    if !crate::app::diff::replaces_hunks(view) {
         return;
     }
     let body = parts.body;
@@ -34,7 +33,7 @@ pub(super) fn draw_arrows(
             if mid < body.y || mid > body.bottom() {
                 continue;
             }
-            let mid = mid.max(body.y + 8.0);
+            let mid = mid.max(body.y + icons::LINE_BUTTON / 2.0);
             let x = if from == LEFT {
                 parts.revert_x
             } else {
@@ -52,8 +51,7 @@ pub(super) fn draw_arrows(
                 icons::line_replace_back
             };
             draw(frame, (x, mid), hover, p.accent, body);
-            let rect = Rect::new(x - 8.0, mid - 8.0, 16.0, 16.0);
-            hits.push((rect.intersect(body), target));
+            hits.push((icons::line_button_rect((x, mid)).intersect(body), target));
         }
     }
 }

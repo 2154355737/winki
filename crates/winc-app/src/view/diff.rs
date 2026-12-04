@@ -726,11 +726,7 @@ fn draw_line_number(
 ) {
     number.clear();
     let _ = write!(number, "{}", line + 1);
-    let x = if pane.number_left {
-        pane.gutter.x + 2.0
-    } else {
-        pane.number_end - number.chars().count() as f32 * app.metrics.cell
-    };
+    let x = pane.number_end - number.chars().count() as f32 * app.metrics.cell;
     let p = &*app.palette;
     frame.text(
         Font::mono(app.fonts.code),
@@ -836,12 +832,7 @@ fn draw_body(
                     p.hover.alpha(p.hover.a * 0.6)
                 };
                 frame.rect_clipped(band, 0.0, fill, body);
-                let icon_x = if pane.number_left {
-                    pane.gutter.x + 2.0 + app.metrics.cell / 2.0
-                } else {
-                    pane.number_end - app.metrics.cell / 2.0
-                };
-                let icon = (icon_x, y + lh / 2.0);
+                let icon = (pane.number_end - app.metrics.cell / 2.0, y + lh / 2.0);
                 let color = if hovered { p.text_muted } else { p.text_dim };
                 icons::up_down(frame, icon, color, pane.gutter);
                 let label = t!("editor-diff-unchanged-lines", count = lines.len());
@@ -1353,7 +1344,7 @@ fn draw_body(
             if mid < body.y || mid > body.bottom() {
                 continue;
             }
-            let mid = mid.max(body.y + 8.0);
+            let mid = mid.max(body.y + icons::LINE_BUTTON / 2.0);
             let c = (parts.include_x, mid);
             // 与左侧的「»」使用同一套线条图标（`icons::line_checkbox`），仅悬停时显示底色。
             let hovered = app.pointer.hover == Hover::Diff(DiffTarget::Include(h));
@@ -1377,8 +1368,10 @@ fn draw_body(
                     body,
                 ),
             }
-            let rect = Rect::new(c.0 - 8.0, c.1 - 8.0, 16.0, 16.0);
-            hits.push((rect.intersect(body), DiffTarget::Include(h)));
+            hits.push((
+                icons::line_button_rect(c).intersect(body),
+                DiffTarget::Include(h),
+            ));
         }
     }
 
