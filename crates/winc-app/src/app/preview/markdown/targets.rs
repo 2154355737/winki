@@ -159,6 +159,7 @@ pub(super) fn load_downloaded(path: &Path) -> Result<Picture, String> {
 /// 取其中的路径：本地文件都在编辑区中打开，不交给系统，因为系统打开 `.app`、`.command`
 /// 时会运行这些文件。
 pub(crate) fn local_target(doc: &Path, url: &str) -> Option<PathBuf> {
+    let file_uri = url.starts_with("file://");
     let url = match url.strip_prefix("file://") {
         Some(rest) => &rest[rest.find('/')?..],
         None if url.is_empty()
@@ -181,7 +182,15 @@ pub(crate) fn local_target(doc: &Path, url: &str) -> Option<PathBuf> {
     if winc_backend::is_remote(doc) {
         return winc_backend::resolve(doc.parent()?, &path);
     }
-    let path = Path::new(&path);
+    // Windows 的文件 URI 在盘符前多一个斜杠，例如 file:///C:/docs/guide.md。
+    let path = if cfg!(windows)
+        && file_uri
+        && matches!(path.as_bytes(), [b'/', drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+    {
+        Path::new(&path[1..])
+    } else {
+        Path::new(&path)
+    };
     Some(if path.is_absolute() {
         path.to_path_buf()
     } else {
