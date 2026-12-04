@@ -103,6 +103,12 @@ impl TerminalPanel {
 }
 
 impl App {
+    /// 状态栏是否有另一侧终端面板的开关：终端模块开着、该面板中有终端。面板收起后从这里展开，
+    /// 不必先打开默认面板。
+    pub(crate) fn other_terminal_button(&self) -> bool {
+        self.terminal_enabled() && self.terminal.dock_has_tabs(Dock::Other)
+    }
+
     /// 是否把默认面板放在编辑区右边（`terminal.position` 为 `"right"`）。
     pub(crate) fn terminal_right(&self) -> bool {
         self.config.terminal_right == Some(true)
@@ -356,12 +362,22 @@ impl App {
             let maximized = !self.terminal.dock(dock).maximized;
             self.set_terminal_maximized(dock, maximized);
             if maximized && (!self.focus.in_terminal() || self.terminal_in_editor()) {
-                self.focus_terminal_dock(dock);
+                self.focus_maximized_dock(dock);
             }
         }
         self.reset_blink();
         self.relayout();
         self.request_redraw();
+    }
+
+    /// 最大化面板 `dock` 后焦点放进其中：默认面板正显示「搜索」标签时放进结果列表，标签不换成
+    /// 终端。
+    pub(in crate::app) fn focus_maximized_dock(&mut self, dock: Dock) {
+        if dock == Dock::Primary && self.docked_search_shown() {
+            self.focus = Focus::SearchDock;
+        } else {
+            self.focus_terminal_dock(dock);
+        }
     }
 
     /// 设置最大化状态并开始过渡：面板在平常大小和整栏之间伸缩，方向由 `maximized` 决定。

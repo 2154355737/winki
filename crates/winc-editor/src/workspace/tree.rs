@@ -67,10 +67,10 @@ impl Entry {
     }
 }
 
-/// 返回路径最后一段的显示名。
+/// 返回路径最后一段的显示名；远端的名字按远端的写法（见 [`crate::file_name`]），没有最后一段时
+/// 为空。
 pub fn segment_name(path: &Path) -> Cow<'_, str> {
-    path.file_name()
-        .map_or(Cow::Borrowed(""), |name| name.to_string_lossy())
+    crate::file_name(path).unwrap_or_default()
 }
 
 impl std::ops::Deref for Entry {
@@ -1224,8 +1224,13 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
     let mut children: Vec<DirEntry> = winc_backend::fs::read_dir(dir)?
         .filter_map(Result::ok)
         .filter_map(|entry| {
-            let name = entry.name.to_string_lossy().into_owned();
             let path = entry.path();
+            // 远端的名字在虚拟路径中经过转义（见 `winc_backend::join`）：显示、排序和排除规则都按
+            // 远端的写法。
+            let name = (crate::file_name(&path)).map_or_else(
+                || entry.name.to_string_lossy().into_owned(),
+                Cow::into_owned,
+            );
             // 只有符号链接需要再调用一次 `stat`，判断它指向的是否为目录。
             let symlink = entry.kind.is_symlink();
             let is_dir = if symlink {

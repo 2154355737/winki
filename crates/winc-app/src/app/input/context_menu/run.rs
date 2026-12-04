@@ -188,7 +188,7 @@ impl App {
                         self.move_terminal_to_other_dock();
                     }
                     MenuCommand::MoveTerminalToEditor => self.move_terminal_to_editor(),
-                    MenuCommand::CloseTerminal => self.close_terminal_tab(index),
+                    MenuCommand::CloseTerminal => self.close_terminal_tab_shown(index),
                     MenuCommand::CloseOtherTerminals => self.close_other_terminal_tabs(id),
                     _ => {}
                 }
@@ -439,8 +439,8 @@ impl App {
                 self.request_redraw();
             }
             MenuTarget::SplitPreviewPosition => {
-                if let MenuCommand::SplitPreviewPosition(left) = command {
-                    self.set_split_preview_position(left);
+                if let MenuCommand::SplitPreviewPosition(position) = command {
+                    self.set_split_preview_position(position);
                 }
             }
             MenuTarget::OutlinePosition => {
