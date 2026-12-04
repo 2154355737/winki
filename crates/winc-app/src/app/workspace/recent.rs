@@ -119,43 +119,38 @@ pub(crate) enum Recent<'a> {
     File(&'a Path),
 }
 
-/// 修改最近列表的操作，供各窗口同步。
+/// 对最近列表的一次修改，在做出的窗口执行后转给其他窗口。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecentChange {
-    /// 清空列表，参数为操作时间。
-    Clear(u64),
+    /// 清空最近目录和最近文件。
+    Clear,
     /// 移除一个目录。
     Folder(PathBuf),
-    /// 移除一个文件，参数为操作时间。
-    File(PathBuf, u64),
-    /// 修改指定目录的别名。
+    /// 移除一个文件。
+    File(PathBuf),
+    /// 把目录（`.0`）的别名改为 `.1`，空白时清除。
     Alias(PathBuf, String),
 }
 
 impl RecentChange {
-    fn apply(&self, state: &mut State, open: &[PathBuf]) {
+    fn apply(&self, state: &mut State) {
         match self {
-            Self::Clear(time) => state.clear_recent(open, *time),
-            Self::Folder(path) => state.remove_recent_folder(path, open.contains(path)),
-            Self::File(path, time) => state.remove_recent_file(path, *time),
-            Self::Alias(path, name) if open.contains(path) || state.recent.contains(path) => {
-                state.set_recent_alias(path, name);
-            }
-            Self::Alias(..) => {}
+            Self::Clear => state.clear_recent(),
+            Self::Folder(path) => state.remove_recent_folder(path),
+            Self::File(path) => state.forget_file(path),
+            Self::Alias(path, name) => state.set_recent_alias(path, name),
         }
     }
 }
 
-/// 返回当前时间，使用可写入状态文件的微秒数。
+/// 返回现在的 Unix 时间（微秒），作为最近列表的打开时间。
 pub(super) fn recent_time() -> u64 {
-    std::time::UNIX_EPOCH
-        .elapsed()
-        .unwrap_or_default()
-        .as_micros() as u64
+    let since = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+    since.as_micros() as u64
 }
 
 impl App {
-    /// 使用通用确认框询问是否清空最近列表。
+    /// 询问是否清空最近列表；列表已空时不做任何事。
     pub(in crate::app) fn ask_clear_recent(&mut self) {
         if self.state.recent.is_empty() && self.state.recent_files.is_empty() {
             return;
@@ -168,43 +163,48 @@ impl App {
         );
     }
 
-    /// 清空最近列表。
+    /// 清空最近列表（已确认）。
     pub(in crate::app) fn clear_recent(&mut self) {
-        self.change_recent(RecentChange::Clear(recent_time()));
+        self.change_recent(RecentChange::Clear);
     }
 
-    /// 从最近列表中移除指定路径。
+    /// 从最近列表中移除 `path`：`folder` 为 `true` 时是目录，否则是文件。
     pub(in crate::app) fn remove_recent(&mut self, path: PathBuf, folder: bool) {
         let change = if folder {
             RecentChange::Folder(path)
         } else {
-            RecentChange::File(path, recent_time())
+            RecentChange::File(path)
         };
         self.change_recent(change);
     }
 
+    /// 执行对最近列表的修改 `change` 并写入状态文件，再转给其他窗口（见
+    /// [`Self::receive_recent_change`]）。
     pub(super) fn change_recent(&mut self, change: RecentChange) {
-        let open = self
-            .link
-            .shared
-            .open_session_paths()
-            .into_iter()
-            .chain(self.session_key())
-            .collect::<Vec<_>>();
+        self.drop_pending_recent(&change);
         let local = change.clone();
-        let paths = open.clone();
-        self.update_state(move |state| local.apply(state, &paths));
+        self.update_state(move |state| local.apply(state));
         self.refresh_recent_view();
-        self.link
-            .shared
-            .request(crate::winc::Request::Recent(self.link.key, change, open));
+        let request = crate::winc::Request::Recent(self.link.key, change);
+        self.link.shared.request(request);
     }
 
-    /// 采用另一个窗口刚刚执行的修改。
-    pub(crate) fn receive_recent_change(&mut self, change: &RecentChange, open: &[PathBuf]) {
-        change.apply(&mut self.state, open);
+    /// 另一个窗口修改了最近列表：在内存中做同样的修改，立即更新画面，再读回状态文件。
+    pub(crate) fn receive_recent_change(&mut self, change: &RecentChange) {
+        self.drop_pending_recent(change);
+        change.apply(&mut self.state);
         self.refresh_recent_view();
         self.reload_state();
+    }
+
+    /// 丢掉待写入的、被 `change` 清除或移除的文件，使它们不会随下次记录现场回到列表中。
+    fn drop_pending_recent(&mut self, change: &RecentChange) {
+        let pending = &mut self.history.pending_recent;
+        match change {
+            RecentChange::Clear => pending.clear(),
+            RecentChange::File(file) => pending.retain(|(path, _)| path != file),
+            RecentChange::Folder(_) | RecentChange::Alias(..) => {}
+        }
     }
 
     /// 最近列表发生变化后，使上一帧的点击区域失效并刷新选择面板。
@@ -226,7 +226,8 @@ impl App {
         recent_parents(&self.state.recent, |path| self.recent_title(path))
     }
 
-    /// 记下文件的打开时间，稍后随现场一并写入。
+    /// 记下第 `index` 个标签的文件此刻打开，稍后随现场一并写入最近文件（见
+    /// [`Self::take_recent_files`]），切换标签不必每次写状态文件。预览标签、比较和终端不记。
     pub(in crate::app) fn queue_recent_file(&mut self, index: usize) {
         let doc = &self.editor.documents[index];
         if self.preview_index() == Some(index) || doc.diff.is_some() || doc.terminal {
@@ -243,7 +244,8 @@ impl App {
         }
     }
 
-    /// 取出待写入的文件，排除临时文件和应用自己的数据。
+    /// 取出待写入最近文件的记录，去掉已不存在的文件和不记入的目录中的文件（见
+    /// [`Self::recent_file_exclusions`]）。
     pub(super) fn take_recent_files(&mut self) -> Vec<(PathBuf, u64)> {
         let mut files = std::mem::take(&mut self.history.pending_recent);
         if files.is_empty() {
@@ -259,42 +261,28 @@ impl App {
         files
     }
 
-    /// 不记入最近列表的本机目录。
-    pub(super) fn recent_file_exclusions(&self) -> Vec<PathBuf> {
-        use std::sync::OnceLock;
-
-        static TEMP: OnceLock<Vec<PathBuf>> = OnceLock::new();
-        let mut roots = TEMP
-            .get_or_init(|| {
-                let temp = std::env::temp_dir();
-                let real = winc_config::files::canonicalize(&temp).ok();
-                let mut roots = vec![temp];
-                roots.extend(real);
-                #[cfg(unix)]
-                roots.extend([PathBuf::from("/tmp"), PathBuf::from("/var/tmp")]);
-                #[cfg(target_os = "macos")]
-                roots.extend([
-                    PathBuf::from("/private/tmp"),
-                    PathBuf::from("/private/var/tmp"),
-                ]);
-                roots
-            })
-            .clone();
-        for path in [
-            self.store
-                .config_path
-                .clone()
-                .or_else(winc_config::config_path),
-            self.store
-                .state_path
-                .clone()
-                .or_else(winc_config::state_path),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            roots.extend(path.parent().map(Path::to_path_buf));
-        }
+    /// 不记入最近列表的本机目录：临时目录，以及配置、状态、缓存和备份所在的目录。
+    fn recent_file_exclusions(&self) -> Vec<PathBuf> {
+        static TEMP: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+        let temp = || {
+            let temp = std::env::temp_dir();
+            let real = winc_config::files::canonicalize(&temp).ok();
+            let mut roots = vec![temp];
+            roots.extend(real);
+            #[cfg(unix)]
+            roots.extend([PathBuf::from("/tmp"), PathBuf::from("/var/tmp")]);
+            #[cfg(target_os = "macos")]
+            roots.extend([
+                PathBuf::from("/private/tmp"),
+                PathBuf::from("/private/var/tmp"),
+            ]);
+            roots
+        };
+        let mut roots = TEMP.get_or_init(temp).clone();
+        let config = (self.store.config_path.clone()).or_else(winc_config::config_path);
+        let state = (self.store.state_path.clone()).or_else(winc_config::state_path);
+        let dirs = [config, state].into_iter().flatten();
+        roots.extend(dirs.filter_map(|path| path.parent().map(Path::to_path_buf)));
         roots.extend(winc_config::files::cache_dir());
         roots.extend(self.backup.root.iter().cloned());
         roots
@@ -444,14 +432,7 @@ impl App {
                 .request(crate::winc::Request::NewWindowFile(file.to_path_buf()));
         } else {
             self.open_path(file);
-            if self
-                .state
-                .system_recent_files()
-                .iter()
-                .any(|path| path == file)
-            {
-                self.note_opened_file(file);
-            }
+            self.note_opened_file(file);
         }
     }
 

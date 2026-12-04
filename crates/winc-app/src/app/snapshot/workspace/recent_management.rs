@@ -45,7 +45,7 @@ fn clear_and_delayed_menu_removal_preserve_open_sessions() {
         )
     };
     let mut state = winc.app(opened).state.clone();
-    state.remember_file(&file);
+    state.remember_file(&file, 1);
     winc.app(start).state = state;
     winc.settle_for_test();
 
@@ -66,6 +66,8 @@ fn clear_and_delayed_menu_removal_preserve_open_sessions() {
     let app = winc.app(opened);
     assert_eq!(app.state.recent, std::slice::from_ref(&other));
     assert_eq!(app.state.badge_color(&folder), badge);
+    // 窗口内打开的文件先记在内存中，随现场写入。
+    app.open_path(&file);
     app.run_action(Action::OpenRecent);
 
     let app = winc.app(start);
@@ -90,4 +92,6 @@ fn clear_and_delayed_menu_removal_preserve_open_sessions() {
     assert_eq!(app.state.session_for(&folder), Some(&session));
     assert_eq!(app.state.last.as_deref(), Some(folder.as_path()));
     assert_eq!(app.state.badge_color(&folder), badge);
+    // 清空前打开、还没写入的文件随之丢弃，不会随之后记录的现场回到列表中。
+    assert!(app.history.pending_recent.is_empty());
 }

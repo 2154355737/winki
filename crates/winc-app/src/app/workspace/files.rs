@@ -165,18 +165,16 @@ impl App {
         self.open_file(path, false, true);
     }
 
-    /// 从窗口外打开了文件 `path`（命令行、文件管理器、程序坞、拖入、「打开」面板）：记入最近
-    /// 打开的文件；目录不记。
+    /// 从窗口外（命令行、文件管理器、程序坞、拖入、「打开」面板）或最近列表打开了文件
+    /// `path`：立即记入最近打开的文件；目录不记。
     pub(in crate::app) fn note_opened_file(&mut self, path: &Path) {
         let path = self.editor.document_path(path);
         if self.is_folder(&path) || !self.may_be_file(&path) {
             return;
         }
-        self.history
-            .pending_recent
-            .retain(|(file, _)| file != &path);
+        (self.history.pending_recent).retain(|(file, _)| *file != path);
         let time = super::recent::recent_time();
-        self.update_state(move |state| state.remember_external_file(&path, time));
+        self.update_state(move |state| state.remember_file(&path, time));
     }
 
     /// 在预览标签中打开文件 `path`。

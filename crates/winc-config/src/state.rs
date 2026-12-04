@@ -62,7 +62,7 @@ pub struct State {
     /// 最近打开的文件，最新的在前，不重复；所有窗口共用。
     pub recent_files: Vec<PathBuf>,
     /// 最近列表的附加状态。
-    pub recent_details: recent::RecentDetails,
+    recent_details: recent::RecentDetails,
     /// 各文件上次的位置，最近用到的在前，每个文件一条，最多 [`MAX_PLACES`] 条；所有窗口共用，
     /// 与文件是否在打开的目录里无关。
     pub places: Vec<(PathBuf, FilePlace)>,
@@ -138,8 +138,11 @@ pub struct State {
     /// 从磁盘映像等位置运行时不询问是否移到「应用程序」文件夹：用户曾选择不移动并勾选「不再
     /// 询问」。仅在 macOS 上使用。
     pub stay_outside_applications: bool,
-    /// 最近列表前 [`BADGE_COLORS`] 个目录各有一种徽章颜色，余下的目录按名字取色。
-    /// 移除列表记录后随现场保留已分配的颜色，使开着的目录保持原色。
+    /// 最近列表前 [`BADGE_COLORS`] 个目录的徽章颜色（值在 `0..BADGE_COLORS` 之内），互不相同；
+    /// 更早的目录按名字取色。
+    ///
+    /// 目录进入这一段时选一个其他目录未使用的颜色，之后保持不变，使项目名旁和最近项目菜单中
+    /// 始终显示同一种颜色。从列表中移除而仍有现场的目录保留原来的颜色，开着时颜色不变。
     badges: Vec<(PathBuf, usize)>,
     /// 用户对项目自带格式化工具（位于 `node_modules/.bin` 等目录）的确认结果，最近的在前。
     ///
@@ -1023,17 +1026,10 @@ impl State {
         self.assign_badges();
     }
 
-    /// 记录打开了一个文件：移到最前面，超出 [`MAX_RECENT_FILES`] 的从末尾移除。
-    pub fn remember_file(&mut self, file: &Path) {
-        self.recent_files.retain(|p| p != file);
-        self.recent_files.insert(0, file.to_path_buf());
-        self.recent_files.truncate(MAX_RECENT_FILES);
-    }
-
-    /// 从最近列表中移除文件 `file`（文件已不存在）。
+    /// 从最近列表中移除文件 `file`（文件已不存在，或用户选择移除）。
     pub fn forget_file(&mut self, file: &Path) {
         self.recent_files.retain(|p| p != file);
-        self.forget_file_details(file);
+        self.prune_recent_details();
     }
 
     /// 从最近列表中移除已经不存在的目录 `folder`。
@@ -1042,12 +1038,11 @@ impl State {
     /// 供之后的目录使用。
     pub fn forget(&mut self, folder: &Path) {
         self.recent.retain(|p| p != folder);
-        self.badges.retain(|(p, _)| p != folder);
         self.sessions.retain(|s| s.folder != folder);
         if self.last.as_deref() == Some(folder) {
             self.last = None;
         }
-        self.forget_folder_details(folder, false);
+        self.prune_recent_details();
         self.assign_badges();
     }
 

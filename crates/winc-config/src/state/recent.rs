@@ -1,68 +1,38 @@
-//! 最近列表的排序、移除和别名。
+//! 最近列表的打开时间、移除和别名。
 
-use super::{BTreeMap, Json, MAX_RECENT, MAX_RECENT_FILES, Path, PathBuf, State};
+use super::{BTreeMap, Json, MAX_RECENT_FILES, Path, PathBuf, State};
 
 /// 最近列表的附加状态。
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct RecentDetails {
+pub(super) struct RecentDetails {
+    /// 最近目录的打开时间（Unix 时间，微秒）；旧版本写入的记录没有。
     folder_times: BTreeMap<PathBuf, u64>,
+    /// 最近文件的打开时间，同上。
     file_times: BTreeMap<PathBuf, u64>,
-    system_files: Option<Vec<PathBuf>>,
+    /// 目录、项目文件和远端目录的别名；目录组的名字记在现场中。
     aliases: BTreeMap<PathBuf, String>,
-    cleared: u64,
-    removed_files: BTreeMap<PathBuf, u64>,
 }
 
-/// 别名允许的最大字符数。
+/// 别名最多保留的字符数（个）：足够写下一个项目名，又不会把列表行撑得过长。
 const ALIAS_LENGTH: usize = 128;
 
 impl State {
-    /// 移除最近目录，保留现场和下次启动所需的记录。
-    pub fn remove_recent_folder(&mut self, folder: &Path, open: bool) {
+    /// 从最近列表中移除目录 `folder`；现场、上次的目录和别名都保留，以后打开时仍可恢复。
+    pub fn remove_recent_folder(&mut self, folder: &Path) {
         self.recent.retain(|path| path != folder);
-        self.forget_folder_details(folder, open);
+        self.prune_recent_details();
         self.assign_badges();
     }
 
-    /// 清空最近列表，保留现场、下次启动所需的记录和打开项目的别名。
-    pub fn clear_recent(&mut self, open: &[PathBuf], time: u64) {
+    /// 清空最近目录和最近文件；现场、上次的目录和别名都保留。
+    pub fn clear_recent(&mut self) {
         self.recent.clear();
         self.recent_files.clear();
-        self.recent_details.system_files = None;
-        self.recent_details.folder_times.clear();
-        self.recent_details.file_times.clear();
-        self.recent_details.cleared = self.recent_details.cleared.max(time);
-        self.recent_details
-            .removed_files
-            .retain(|_, removed| *removed > time);
-        let keep = |path: &PathBuf| {
-            open.contains(path) || self.last.as_ref() == Some(path) || self.others.contains(path)
-        };
-        self.recent_details.aliases.retain(|path, _| keep(path));
-        for session in &mut self.sessions {
-            if session.project.is_none() && !keep(&session.folder) {
-                session.name = None;
-            }
-        }
+        self.prune_recent_details();
         self.assign_badges();
     }
 
-    /// 移除最近文件，防止之前打开的记录在稍后写入时恢复。
-    pub fn remove_recent_file(&mut self, file: &Path, time: u64) {
-        self.forget_file(file);
-        let removed = &mut self.recent_details.removed_files;
-        removed.insert(file.to_path_buf(), time);
-        if removed.len() > MAX_RECENT_FILES
-            && let Some(oldest) = removed
-                .iter()
-                .min_by_key(|(_, time)| *time)
-                .map(|(p, _)| p.clone())
-        {
-            removed.remove(&oldest);
-        }
-    }
-
-    /// 返回列表中的打开时间，旧记录没有时间。
+    /// 返回最近目录（`folder` 为 `true` 时）或最近文件 `path` 的打开时间；旧记录没有时间。
     pub fn recent_opened(&self, path: &Path, folder: bool) -> Option<u64> {
         let times = if folder {
             &self.recent_details.folder_times
@@ -72,226 +42,133 @@ impl State {
         times.get(path).copied()
     }
 
-    /// 记录一次打开目录的时间。
+    /// 记录在 `time` 打开了目录 `folder`，见 [`State::remember`]。
     pub fn remember_recent_folder(&mut self, folder: &Path, time: u64) {
-        if self
-            .recent_opened(folder, true)
-            .is_some_and(|previous| previous > time)
-        {
+        self.remember(folder);
+        (self.recent_details.folder_times).insert(folder.to_path_buf(), time);
+    }
+
+    /// 记录在 `time` 打开了文件 `file`：按打开时间排入列表，超出 [`MAX_RECENT_FILES`] 的从
+    /// 末尾移除。
+    ///
+    /// 窗口内打开的文件稍后才写入，各窗口的记录可能晚于更新的记录到达，因此按时间排而不是
+    /// 放到最前面；列表中已有更晚的记录时不变。
+    pub fn remember_file(&mut self, file: &Path, time: u64) {
+        let times = &mut self.recent_details.file_times;
+        if times.get(file).is_some_and(|&known| known > time) {
             return;
         }
-        self.remember(folder);
-        self.recent_details
-            .folder_times
-            .insert(folder.to_path_buf(), time);
-    }
-
-    /// 记录从窗口外打开的文件，系统列表沿用该来源及其原有上限。
-    pub fn remember_external_file(&mut self, file: &Path, time: u64) {
-        if let Some(files) = &mut self.recent_details.system_files {
-            files.retain(|path| path != file);
-            files.insert(0, file.to_path_buf());
-            files.truncate(MAX_RECENT_FILES);
-        }
-        self.merge_recent_files(&[(file.to_path_buf(), time)], true);
-    }
-
-    /// 合并窗口积累的文件打开记录，保留各窗口实际打开的先后顺序。
-    pub fn merge_recent_files(&mut self, files: &[(PathBuf, u64)], external: bool) {
-        if !external && !files.is_empty() && self.recent_details.system_files.is_none() {
-            self.recent_details.system_files = Some(self.recent_files.clone());
-        }
-        for (file, time) in files {
-            if *time <= self.recent_details.cleared
-                || self
-                    .recent_details
-                    .removed_files
-                    .get(file)
-                    .is_some_and(|removed| time <= removed)
-                || self
-                    .recent_opened(file, false)
-                    .is_some_and(|previous| previous > *time)
-            {
-                continue;
-            }
-            self.recent_files.retain(|path| path != file);
-            self.recent_files.insert(0, file.clone());
-            self.recent_details.file_times.insert(file.clone(), *time);
-        }
-        let opened = &self.recent_details.file_times;
-        self.recent_files
-            .sort_by_key(|path| std::cmp::Reverse(opened.get(path)));
+        times.insert(file.to_path_buf(), time);
+        self.recent_files.retain(|path| path != file);
+        let at = (self.recent_files.iter())
+            .position(|path| times.get(path).is_none_or(|&known| known <= time))
+            .unwrap_or(self.recent_files.len());
+        self.recent_files.insert(at, file.to_path_buf());
         self.recent_files.truncate(MAX_RECENT_FILES);
         self.prune_recent_details();
     }
 
-    /// 返回程序坞和跳转列表使用的历史。
-    pub fn system_recent_files(&self) -> &[PathBuf] {
-        self.recent_details
-            .system_files
-            .as_deref()
-            .unwrap_or(&self.recent_files)
+    /// 依次记录 `files` 中各文件（路径、打开时间）的打开，见 [`State::remember_file`]。
+    pub fn remember_files(&mut self, files: &[(PathBuf, u64)]) {
+        for (file, time) in files {
+            self.remember_file(file, *time);
+        }
     }
 
-    /// 返回目录、项目或远端目录的别名，兼容现场中原有的组名。
+    /// 返回目录 `folder` 的别名；目录组返回现场中的组名。
     pub fn recent_alias(&self, folder: &Path) -> Option<&str> {
-        self.recent_details
-            .aliases
-            .get(folder)
-            .map(String::as_str)
-            .or_else(|| {
-                let session = self.session_for(folder)?;
-                (session.project.is_none() && !session.folders.is_empty())
-                    .then_some(session.name.as_deref())
-                    .flatten()
-            })
+        if let Some(alias) = self.recent_details.aliases.get(folder) {
+            return Some(alias);
+        }
+        let session = self.session_for(folder)?;
+        let group = session.project.is_none() && !session.folders.is_empty();
+        session.name.as_deref().filter(|_| group)
     }
 
-    /// 保存显示用的别名，空白时清除。
+    /// 把目录 `folder` 的别名设为 `name`，空白时清除；目录组的名字记在现场中，旧版本也能读到。
+    ///
+    /// 只给最近列表中或有现场的目录起名，打开过的目录都有现场。
     pub fn set_recent_alias(&mut self, folder: &Path, name: &str) {
         let name: String = name.trim().chars().take(ALIAS_LENGTH).collect();
-        if let Some(session) = self
-            .sessions
-            .iter_mut()
-            .find(|session| session.folder == folder)
+        let name = (!name.is_empty()).then_some(name);
+        let session = self.sessions.iter_mut().find(|s| s.folder == folder);
+        if let Some(session) = session
             && session.project.is_none()
             && !session.folders.is_empty()
         {
-            session.name = (!name.is_empty()).then_some(name);
+            session.name = name;
             self.recent_details.aliases.remove(folder);
-            return;
-        }
-        if name.is_empty() {
-            self.recent_details.aliases.remove(folder);
-        } else {
-            let aliases = &mut self.recent_details.aliases;
-            if aliases.len() < MAX_RECENT + super::MAX_SESSIONS || aliases.contains_key(folder) {
-                aliases.insert(folder.to_path_buf(), name);
+        } else if let Some(name) = name {
+            if self.recent.iter().any(|path| path == folder) || self.session_for(folder).is_some() {
+                (self.recent_details.aliases).insert(folder.to_path_buf(), name);
             }
+        } else {
+            self.recent_details.aliases.remove(folder);
         }
     }
 
-    /// 最近列表的显示内容是否变化。
+    /// 最近列表显示的内容（顺序、打开时间、名称、目录组的目录数）与 `previous` 相比是否变化。
     pub fn recent_display_changed(&self, previous: &Self) -> bool {
+        let group = |state: &Self, path: &Path| {
+            let session = state.session_for(path);
+            session.map(|s| (s.folders.len(), s.name.clone()))
+        };
         self.recent != previous.recent
             || self.recent_files != previous.recent_files
-            || self.recent_details.folder_times != previous.recent_details.folder_times
-            || self.recent_details.file_times != previous.recent_details.file_times
-            || self.recent_details.aliases != previous.recent_details.aliases
-            || self.recent.iter().any(|path| {
-                let current = self
-                    .session_for(path)
-                    .map(|s| (s.folders.len(), s.name.as_deref()));
-                let earlier = previous
-                    .session_for(path)
-                    .map(|s| (s.folders.len(), s.name.as_deref()));
-                current != earlier
-            })
+            || self.recent_details != previous.recent_details
+            || (self.recent.iter()).any(|path| group(self, path) != group(previous, path))
     }
 
-    pub(super) fn forget_folder_details(&mut self, folder: &Path, open: bool) {
-        self.recent_details.folder_times.remove(folder);
-        if !open
-            && self.last.as_deref() != Some(folder)
-            && !self.others.iter().any(|path| path == folder)
-        {
-            self.recent_details.aliases.remove(folder);
-            if let Some(session) = self
-                .sessions
-                .iter_mut()
-                .find(|session| session.folder == folder)
-                && session.project.is_none()
-            {
-                session.name = None;
-            }
-        }
-    }
-
-    pub(super) fn forget_file_details(&mut self, file: &Path) {
-        self.recent_details.file_times.remove(file);
-        if let Some(files) = &mut self.recent_details.system_files {
-            files.retain(|path| path != file);
-        }
-    }
-
+    /// 丢掉已不在列表中的打开时间，以及既不在列表中、也没有现场的目录的别名。
     pub(super) fn prune_recent_details(&mut self) {
-        self.recent_details
-            .folder_times
-            .retain(|path, _| self.recent.contains(path));
-        self.recent_details
-            .file_times
-            .retain(|path, _| self.recent_files.contains(path));
-        self.recent_details.aliases.retain(|path, _| {
-            self.recent.contains(path)
-                || self.sessions.iter().any(|session| session.folder == *path)
+        let details = &mut self.recent_details;
+        (details.folder_times).retain(|path, _| self.recent.contains(path));
+        (details.file_times).retain(|path, _| self.recent_files.contains(path));
+        details.aliases.retain(|path, _| {
+            self.recent.contains(path) || self.sessions.iter().any(|s| s.folder == *path)
         });
     }
 
+    /// 目录从 `from` 移到了 `to`：打开时间和别名随之移过去，`to` 已有的保留。
     pub(super) fn rename_recent_details(&mut self, from: &Path, to: &Path) {
-        if let Some(name) = self.recent_details.aliases.remove(from) {
-            self.recent_details
-                .aliases
-                .entry(to.to_path_buf())
-                .or_insert(name);
+        let details = &mut self.recent_details;
+        if let Some(name) = details.aliases.remove(from) {
+            details.aliases.entry(to.to_path_buf()).or_insert(name);
         }
-        if let Some(time) = self.recent_details.folder_times.remove(from) {
-            self.recent_details
-                .folder_times
-                .entry(to.to_path_buf())
-                .or_insert(time);
+        if let Some(time) = details.folder_times.remove(from) {
+            details.folder_times.entry(to.to_path_buf()).or_insert(time);
         }
     }
 
+    /// 从状态文件的顶层对象 `root` 读出附加状态；需在读出最近列表和现场之后调用。
     pub(super) fn read_recent_details(&mut self, root: &BTreeMap<String, Json>) {
-        let times = |key, limit| -> BTreeMap<PathBuf, u64> {
-            root.get(key)
+        let times = |key| -> BTreeMap<PathBuf, u64> {
+            let entries = root
+                .get(key)
                 .and_then(Json::as_object)
                 .into_iter()
-                .flatten()
-                .filter_map(|(path, value)| Some((PathBuf::from(path), read_time(value)?)))
-                .take(limit)
-                .collect()
+                .flatten();
+            let time =
+                |(path, value): (&String, &Json)| Some((PathBuf::from(path), read_time(value)?));
+            entries.filter_map(time).collect()
         };
-        self.recent_details.folder_times = times("recentFolderOpened", MAX_RECENT);
-        self.recent_details.file_times = times("recentFileOpened", MAX_RECENT_FILES);
-        self.recent_details.removed_files = times("recentRemovedFiles", MAX_RECENT_FILES);
-        self.recent_details.cleared = root.get("recentCleared").and_then(read_time).unwrap_or(0);
-        self.recent_details.system_files = root
-            .get("systemRecentFiles")
-            .and_then(Json::as_array)
-            .map(|items| {
-                let mut files = Vec::new();
-                for file in items.iter().filter_map(Json::as_str).map(PathBuf::from) {
-                    if !files.contains(&file) {
-                        files.push(file);
-                        if files.len() == MAX_RECENT_FILES {
-                            break;
-                        }
-                    }
-                }
-                files
-            });
-        if let Some(aliases) = root.get("recentAliases").and_then(Json::as_object) {
-            for (path, name) in aliases {
-                let path = PathBuf::from(path);
-                if let Some(name) = name.as_str().filter(|name| !name.trim().is_empty())
-                    && (self.recent.contains(&path) || self.session_for(&path).is_some())
-                {
-                    self.set_recent_alias(&path, name);
-                }
+        self.recent_details.folder_times = times("recentFolderOpened");
+        self.recent_details.file_times = times("recentFileOpened");
+        let aliases = root.get("recentAliases").and_then(Json::as_object);
+        for (path, name) in aliases.into_iter().flatten() {
+            if let Some(name) = name.as_str() {
+                self.set_recent_alias(Path::new(path), name);
             }
         }
         self.prune_recent_details();
     }
 
+    /// 把附加状态加入状态文件的字段 `fields`，为空的不加。
     pub(super) fn write_recent_details(&self, fields: &mut Vec<(&'static str, Json)>) {
+        let key = |path: &PathBuf| path.to_string_lossy().into_owned();
         let times = |entries: &BTreeMap<PathBuf, u64>| {
-            Json::object(entries.iter().map(|(path, time)| {
-                (
-                    path.to_string_lossy().into_owned(),
-                    Json::Number(*time as f64),
-                )
-            }))
+            let time = |(path, time): (&PathBuf, &u64)| (key(path), Json::Number(*time as f64));
+            Json::object(entries.iter().map(time))
         };
         let details = &self.recent_details;
         if !details.folder_times.is_empty() {
@@ -300,91 +177,18 @@ impl State {
         if !details.file_times.is_empty() {
             fields.push(("recentFileOpened", times(&details.file_times)));
         }
-        if let Some(files) = &details.system_files {
-            fields.push((
-                "systemRecentFiles",
-                Json::Array(
-                    files
-                        .iter()
-                        .map(|path| Json::String(path.to_string_lossy().into_owned()))
-                        .collect(),
-                ),
-            ));
-        }
-        if details.cleared != 0 {
-            fields.push(("recentCleared", Json::Number(details.cleared as f64)));
-        }
-        if !details.removed_files.is_empty() {
-            fields.push(("recentRemovedFiles", times(&details.removed_files)));
-        }
         if !details.aliases.is_empty() {
+            let name = |(path, name): (&PathBuf, &String)| (key(path), Json::String(name.clone()));
             fields.push((
                 "recentAliases",
-                Json::object(details.aliases.iter().map(|(path, name)| {
-                    (
-                        path.to_string_lossy().into_owned(),
-                        Json::String(name.clone()),
-                    )
-                })),
+                Json::object(details.aliases.iter().map(name)),
             ));
         }
     }
 }
 
-/// 读取可以在 JSON 数字中精确保存的时间。
+/// 读出一个打开时间：JSON 数字能精确表示的正整数（小于 2⁵³）。
 fn read_time(value: &Json) -> Option<u64> {
     let time = value.as_number()?;
     (time > 0.0 && time < (1u64 << 53) as f64 && time.fract() == 0.0).then_some(time as u64)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Session;
-
-    #[test]
-    fn recent_details_round_trip_and_preserve_legacy_lists() {
-        let folder = Path::new("/projects/team.winc-project");
-        let file = Path::new("/projects/example.rs");
-        let external = Path::new("/elsewhere/outside.txt");
-        let renamed = Path::new("/work/team.winc-project");
-        let mut legacy = State::default();
-        legacy.remember(folder);
-        legacy.remember_file(external);
-        let old = legacy.to_json();
-        assert_eq!(State::parse(&old).to_json(), old);
-
-        let mut state = State::parse(&old);
-        state.remember_recent_folder(folder, 10);
-        state.merge_recent_files(&[(file.to_path_buf(), 12)], false);
-        state.set_recent_alias(folder, &"项".repeat(ALIAS_LENGTH + 10));
-        state.rename_folder(folder, renamed);
-        let text = state.to_json();
-        let mut state = State::parse(&text);
-        assert_eq!(state.to_json(), text);
-        assert_eq!(state.recent_opened(renamed, true), Some(10));
-        assert_eq!(state.recent_opened(file, false), Some(12));
-        assert_eq!(state.recent_files, [file, external]);
-        assert_eq!(state.system_recent_files(), [external]);
-        assert_eq!(
-            state.recent_alias(renamed).unwrap().chars().count(),
-            ALIAS_LENGTH
-        );
-
-        state.set_session(Session {
-            folder: renamed.to_path_buf(),
-            ..Session::default()
-        });
-        state.last = Some(renamed.to_path_buf());
-        state.clear_recent(&[renamed.to_path_buf()], 13);
-        let mut state = State::parse(&state.to_json());
-        state.merge_recent_files(&[(file.to_path_buf(), 12)], false);
-        assert!(state.recent_files.is_empty() && state.system_recent_files().is_empty());
-        assert!(state.last_session().is_some());
-        assert!(state.recent_alias(renamed).is_some());
-        state.last = None;
-        state.remove_recent_folder(renamed, false);
-        assert!(state.recent_alias(renamed).is_none());
-        assert!(!state.to_json().contains("recentAliases"));
-    }
 }

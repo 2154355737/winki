@@ -375,13 +375,12 @@ impl App {
         if let Some(root) = self.session_key() {
             let files = self.take_recent_files();
             self.update_state(move |state| {
-                state.merge_recent_files(&files, false);
+                state.remember_files(&files);
                 if state.last.as_deref() == Some(root.as_path()) {
                     state.last = None;
                 }
             });
         }
-        self.link.shared.set_session_project(self.link.key, None);
         self.editor.workspace = None;
         self.disk.restoring = None;
         // 标签都关了，没有要备份的：放开这个目录的备份锁（见 `release_folder_lock`）。
@@ -436,11 +435,6 @@ impl App {
         let Some(root) = self.session_key() else {
             return;
         };
-
-        self.link.shared.set_session_project(
-            self.link.key,
-            self.editor.workspace.as_ref().and_then(|ws| ws.project()),
-        );
 
         // 退出时会再记录一次；此处先设置 `last`，使进程异常中止后下次启动仍能回到该目录，
         // 并找回未保存的内容。还没有现场的目录先记一个空现场：`last` 只认有现场的目录。
@@ -508,7 +502,7 @@ impl App {
             if !places.is_empty() || !files.is_empty() {
                 self.update_state(move |state| {
                     places::record(state, &places);
-                    state.merge_recent_files(&files, false);
+                    state.remember_files(&files);
                 });
             }
             return;
@@ -568,7 +562,7 @@ impl App {
         let window = self.window_frame_now().or(earlier);
         self.update_state(move |state| {
             places::record(state, &places);
-            state.merge_recent_files(&files, false);
+            state.remember_files(&files);
             // 仓库列表的调整在做出时已写入（`App::change_repository_edits`），可能来自其他窗口：
             // 沿用状态文件中的记录。
             let repositories = (state.session_for(&folder)).map(|s| s.repositories.clone());
@@ -576,16 +570,10 @@ impl App {
             // 选择的 Python 解释器在选择时已写入（`App::choose_python`），同样沿用。
             let previous = state.session_for(&folder);
             let python = previous.and_then(|s| s.python.clone());
-            let name = if project.is_some() {
-                project
-                    .as_deref()
-                    .and_then(Path::file_stem)
-                    .map(|stem| stem.to_string_lossy().into_owned())
-            } else if !folders.is_empty() {
-                previous.and_then(|s| s.name.clone())
-            } else {
-                None
-            };
+            // 组名在起名时已写入（`State::set_recent_alias`），同样沿用；只剩一个目录或有项目
+            // 文件时不再是组名。
+            let grouped = project.is_none() && !folders.is_empty();
+            let name = previous.and_then(|s| s.name.clone()).filter(|_| grouped);
             state.set_session(Session {
                 folder,
                 tabs,
@@ -711,10 +699,7 @@ impl App {
             local.cloned().collect()
         };
         #[cfg(any(target_os = "macos", windows))]
-        let (folders, files) = (
-            local(&self.state.recent),
-            local(self.state.system_recent_files()),
-        );
+        let (folders, files) = (local(&self.state.recent), local(&self.state.recent_files));
         #[cfg(target_os = "macos")]
         if self.store.state_path.is_some() {
             let exists = |path: &Path| winc_backend::fs::exists(path);
@@ -845,9 +830,9 @@ impl App {
     }
 }
 
-/// 系统列表所用的目录或文件顺序是否改变。
+/// 交给系统的最近目录或最近文件（见 [`App::sync_system_recents`]）是否变化。
 fn system_recents_changed(previous: &State, next: &State) -> bool {
-    previous.recent != next.recent || previous.system_recent_files() != next.system_recent_files()
+    previous.recent != next.recent || previous.recent_files != next.recent_files
 }
 
 /// 状态文件没能写入时在标准错误输出原因。
