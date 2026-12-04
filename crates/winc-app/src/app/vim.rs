@@ -19,6 +19,7 @@ use winc_editor::{Command, Document, DocumentId, ModalPattern};
 use winc_i18n::t;
 use winc_vim::{Clipboard, Input, Message, Mode, Place, Prompt, Query, Shared, Vim, VisualKind};
 
+pub(in crate::app) use command::VimFind;
 pub(crate) use command::VimList;
 use host::{Clip, Deferred, DocHost, View, visible_lines};
 use preview::{PreviewView, preview_row};
@@ -613,9 +614,11 @@ impl App {
         if state.marked != active && self.vim_attach_marks() {
             state.marked = active;
         }
-        // 查找模式的输入条：输入的文本变化时即时跳转；输入条被其他操作关闭时放弃输入。
+        // 查找模式的输入条：输入的文本变化时即时跳转；输入条被其他操作关闭时放弃输入。由查找条
+        // 输入时匹配由查找条显示，回车时才交给 Vim。
         let prompting = self.vim_prompt_open() && self.focus == Focus::Prompt;
-        if state.vim.prompt().is_some() {
+        let finding = self.bars.find.vim.is_some() && self.focus == Focus::Search;
+        if state.vim.prompt().is_some() && !finding {
             if prompting {
                 let text = (self.bars.goto_input.as_ref()).map(|field| field.text().to_owned());
                 let searching = self.bars.prompt_kind != PromptKind::VimCommand;
@@ -641,6 +644,9 @@ impl App {
                 state.vim.prompt_abandon();
                 state.previewed = None;
             }
+        }
+        if !finding {
+            self.bars.find.vim = None;
         }
         if state.vim.prompt().is_some() {
             self.vim = Some(state);
