@@ -62,14 +62,6 @@ impl MenuLabel {
 /// 菜单项左边图标的宽和高（逻辑像素），等于 `icons::folder` 绘制的目录图标的尺寸 15×12。
 const MENU_ICON: (f32, f32) = (15.0, 12.0);
 
-/// 系统菜单在第一项上方留出的空白（逻辑像素）。
-///
-/// 弹出位置是第一项的左上角，因此菜单外框比内容高出此值。5 为 macOS 26 上的实测值。
-const MENU_TOP_PADDING: f32 = 5.0;
-
-/// 按钮下方弹出的菜单与按钮的间距（逻辑像素，取自调参），所有按钮菜单（包括「⋯」）共用。
-const MENU_GAP: f32 = 4.0;
-
 /// 弹出系统菜单的按钮。
 ///
 /// 菜单打开期间，按钮绘制为按下的样子。
@@ -580,6 +572,8 @@ pub enum MenuCommand {
     CommitRun,
     /// 提交视图的「⋯」：放弃全部已跟踪文件的更改（先确认）。
     CommitDiscardAll,
+    /// 变更列表中放弃当前仓库已勾选文件的更改（先确认）。
+    CommitDiscardChecked,
     /// 提交视图的「⋯」：变更列表里勾上（为真）或取消勾选全部文件。
     CommitCheckAll(bool),
     /// 提交视图的「⋯」：按目录排成树（排成树时打勾）。
@@ -887,6 +881,7 @@ impl MenuCommand {
             MenuCommand::GitStash => t!("menu-git-stash"),
             MenuCommand::CommitRun => t!("git-commit-button"),
             MenuCommand::CommitDiscardAll => t!("menu-commit-discard-all"),
+            MenuCommand::CommitDiscardChecked => t!("menu-commit-discard-checked"),
             MenuCommand::CommitCheckAll(true) => t!("menu-commit-check-all"),
             MenuCommand::CommitCheckAll(false) => t!("menu-commit-uncheck-all"),
             MenuCommand::CommitTree => t!("menu-commit-tree"),
