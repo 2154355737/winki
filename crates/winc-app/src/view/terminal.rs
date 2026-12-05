@@ -50,6 +50,23 @@ const MIN_SHOWN_DURATION: u32 = 50;
 pub(super) fn draw_terminal(app: &mut App, frame: &mut Frame<'_>) {
     draw_panel(app, frame);
     draw_tab_drop(app, frame);
+    draw_aux_drop(app, frame);
+}
+
+/// 拖出的辅助标签：标出松开后放进的辅助栏（收着时是编辑区靠那一侧的一条）或侧栏，一张写着
+/// 标签名的卡片跟着鼠标，与拖动终端标签相同。
+fn draw_aux_drop(app: &App, frame: &mut Frame<'_>) {
+    let Some(tab) = app.dragged_aux_tab() else {
+        return;
+    };
+    let p = &*app.palette;
+    let (x, y) = app.mouse();
+    if let Some((_, area)) = app.aux_drop_at(tab, x, y) {
+        let area = area.inset(6.0, 6.0);
+        frame.rect_clipped(area, RADIUS_ISLAND - 4.0, p.drop_target, area);
+    }
+    let (card, icon_x, cy) = super::draw_move_card(app, frame, tabs::aux_label(tab));
+    icons::panel(frame, (icon_x + 6.0, cy), true, p.text_muted, card);
 }
 
 /// 拖出标签栏的终端标签：标出松开后放进的栏、插入处的竖线或拆出的那一半（同编辑区拖动标签），

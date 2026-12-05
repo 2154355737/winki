@@ -78,6 +78,19 @@ impl App {
 
         self.terminal_mouse_up();
         self.release_terminal_tab();
+        if let Drag::AuxTab { tab, moving, .. } = self.pointer.drag {
+            self.pointer.drag = Drag::None;
+            let (x, y) = self.pointer.mouse;
+            match self.aux_drop_at(tab, x, y).filter(|_| moving) {
+                Some((drop, _)) => self.drop_aux_tab(tab, drop),
+                // 没有拖动：按在文件树下方大纲的标题行上是展开或收起。
+                None if !moving && tab == crate::app::AuxTab::Outline && !self.outline_docked() => {
+                    self.toggle_outline_section();
+                }
+                None => {}
+            }
+            self.request_redraw();
+        }
         // 拖动块时松开左键放下；松开其他按键时取消拖动，不改写原文。
         let was_block = matches!(self.pointer.drag, Drag::MarkdownBlock);
         if was_block && button == MouseButton::Left {

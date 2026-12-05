@@ -41,11 +41,7 @@ fn draw_search_tab(
     let mut hits = Vec::new();
     let mut x = area.x;
     for tab in tabs {
-        let label = match tab {
-            AuxTab::Outline => winc_i18n::t!("workspace-outline-title"),
-            AuxTab::Result(None) => winc_i18n::t!("workspace-search-dock-tab"),
-            AuxTab::Result(Some(kind)) => kind.title(),
-        };
+        let label = aux_label(tab);
         let w = (frame.measure(Font::ui(app.fonts.ui), label) + 36.0).clamp(TAB_SQUEEZED, most);
         let rect = Rect::new(x, y, w, TAB_H);
         let clip = rect.intersect(area);
@@ -69,6 +65,15 @@ fn draw_search_tab(
         Rect::new(x, area.y, (area.right() - x).max(0.0), area.h),
         hits,
     )
+}
+
+/// 辅助标签上的名字。
+pub(super) fn aux_label(tab: AuxTab) -> &'static str {
+    match tab {
+        AuxTab::Outline => winc_i18n::t!("workspace-outline-title"),
+        AuxTab::Result(None) => winc_i18n::t!("workspace-search-dock-tab"),
+        AuxTab::Result(Some(kind)) => kind.title(),
+    }
 }
 
 fn draw_horizontal(

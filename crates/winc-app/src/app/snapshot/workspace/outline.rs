@@ -264,3 +264,50 @@ fn the_outline_moves_into_an_aux_panel_and_back() {
     assert!(app.outline_shown() && app.layout.sidebar.contains(outline.x, outline.y));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 按住文件树下方大纲的标题行拖到编辑区右边，大纲成为右侧辅助栏的标签；再把标签拖回侧栏，
+/// 回到文件树下方。只是点一下标题行时照旧展开或收起。
+#[test]
+fn the_outline_drags_between_the_sidebar_and_an_aux_panel() {
+    use crate::app::AuxTab;
+    use crate::app::terminal::HeaderHit;
+    use winc_config::OutlinePosition;
+    let (mut app, dir) = outline_app("outline-drag", false);
+    let drag = |app: &mut App, from: (f32, f32), to: (f32, f32)| {
+        app.on_mouse_move(from.0, from.1);
+        app.on_mouse_down(MouseButton::Left);
+        app.on_mouse_move(to.0, to.1);
+        paint(app);
+        app.on_mouse_up(MouseButton::Left);
+        paint(app);
+    };
+    let header = app.outline_header();
+    let at = (header.x + 40.0, header.y + header.h / 2.0);
+    let open = app.panels.outline.open;
+    click(&mut app, at);
+    assert_eq!(app.panels.outline.open, !open);
+    paint(&mut app);
+    let header = app.outline_header();
+    let at = (header.x + 40.0, header.y + header.h / 2.0);
+
+    let editor = app.layout.editor;
+    drag(&mut app, at, (editor.right() - 20.0, editor.y + 100.0));
+    assert_eq!(app.config.outline_position, Some(OutlinePosition::Right));
+    assert!(app.outline_tab_shown());
+
+    let tab = app
+        .hits
+        .terminal
+        .iter()
+        .find(|(_, h)| *h == HeaderHit::AuxTab(AuxTab::Outline));
+    let rect = tab.unwrap().0;
+    let tree = app.layout.tree;
+    drag(
+        &mut app,
+        (rect.x + 10.0, rect.y + rect.h / 2.0),
+        (tree.x + 40.0, tree.y + 40.0),
+    );
+    assert_eq!(app.config.outline_position, Some(OutlinePosition::Sidebar));
+    assert!(!app.outline_docked());
+    let _ = std::fs::remove_dir_all(&dir);
+}

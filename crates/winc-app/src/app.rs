@@ -633,6 +633,13 @@ enum Drag {
         start: f32,
         size: f32,
     },
+    /// 按住辅助标签（或文件树下方大纲的标题行）准备拖到另一个辅助栏：按下时的位置；拖出一段
+    /// 距离后 `moving` 为真，松开时放进鼠标下的辅助栏（见 [`App::aux_drop_at`]）。
+    AuxTab {
+        tab: AuxTab,
+        from: (f32, f32),
+        moving: bool,
+    },
     /// 拖动大纲标题行的上沿：按下时的纵坐标、符号列表当时的高度（逻辑像素）。
     OutlineDivider {
         start: f32,

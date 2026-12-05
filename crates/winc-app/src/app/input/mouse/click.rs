@@ -544,7 +544,14 @@ impl App {
                 }
                 self.focus = Focus::Terminal;
                 match hit {
-                    HeaderHit::AuxTab(tab) => self.show_aux_tab(tab),
+                    HeaderHit::AuxTab(tab) => {
+                        self.show_aux_tab(tab);
+                        self.pointer.drag = Drag::AuxTab {
+                            tab,
+                            from: (x, y),
+                            moving: false,
+                        };
+                    }
                     HeaderHit::AuxClose(tab) => self.close_aux_tab(tab),
                     HeaderHit::OutlineFold => self.fold_all_outline(),
                     HeaderHit::SearchDialog => self.open_search_dialog_with(None),

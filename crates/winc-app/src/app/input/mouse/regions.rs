@@ -325,6 +325,15 @@ impl App {
     /// 大纲。
     fn click_outline(&mut self, x: f32, y: f32) {
         if let Some(target) = hit(&self.hits.outline, x, y) {
+            // 标题行：松开时（没有拖到辅助栏）才展开或收起，按住拖动可以移到辅助栏。
+            if target == crate::app::OutlineTarget::Header {
+                self.pointer.drag = Drag::AuxTab {
+                    tab: crate::app::AuxTab::Outline,
+                    from: (x, y),
+                    moving: false,
+                };
+                return;
+            }
             self.press_outline(target);
         } else if self.outline_list().contains(x, y) {
             self.focus = Focus::Outline;

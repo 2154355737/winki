@@ -12,7 +12,21 @@ use winc_config::OutlinePosition;
 
 use super::search_dialog::ResultTab;
 use super::*;
+use cpui_render::Rect;
+
 use crate::app::terminal::{DEFAULT_HEIGHT, Dock};
+
+/// 拖动的辅助标签松开后放到哪里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuxDrop {
+    /// 右侧（`true`）或下方的辅助栏。
+    Panel(bool),
+    /// 文件树下方（只有大纲）。
+    Sidebar,
+}
+
+/// 编辑区边上接住拖动的辅助标签的一条的宽度（逻辑像素）：那一侧的辅助栏收着时拖到这里打开它。
+const DROP_EDGE: f32 = 96.0;
 
 /// 面板标签栏上的一个辅助标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,5 +266,70 @@ impl App {
         self.leave_dock(dock);
         self.relayout();
         self.request_redraw();
+    }
+
+    /// 正在拖动的辅助标签 `tab` 在 (`x`, `y`) 松开时放到哪里，以及标出落点的区域；不能放或放回
+    /// 原处时返回 `None`。辅助栏开着时落点是整个面板，收着时是编辑区靠那一侧的一条；大纲还可以
+    /// 拖回侧栏，放回文件树下方。
+    pub(crate) fn aux_drop_at(&self, tab: AuxTab, x: f32, y: f32) -> Option<(AuxDrop, Rect)> {
+        let here = match tab {
+            AuxTab::Outline if !self.outline_docked() => None,
+            _ => Some(self.aux_tab_right(tab)),
+        };
+        let sidebar = self.layout.sidebar;
+        if sidebar.contains(x, y) {
+            return (tab == AuxTab::Outline && here.is_some())
+                .then_some((AuxDrop::Sidebar, sidebar));
+        }
+        let editor = self.layout.editor;
+        let found = Dock::ALL.into_iter().find_map(|dock| {
+            let card = self.terminal_dock_card(dock);
+            (card.w > 0.0 && card.h > 0.0 && card.contains(x, y))
+                .then(|| (self.dock_right(dock), card))
+        });
+        let (right, area) = found.or_else(|| {
+            if !editor.contains(x, y) {
+                return None;
+            }
+            if x > editor.right() - DROP_EDGE {
+                let strip = Rect::new(editor.right() - DROP_EDGE, editor.y, DROP_EDGE, editor.h);
+                Some((true, strip))
+            } else if y > editor.bottom() - DROP_EDGE {
+                let strip = Rect::new(editor.x, editor.bottom() - DROP_EDGE, editor.w, DROP_EDGE);
+                Some((false, strip))
+            } else {
+                None
+            }
+        })?;
+        (here != Some(right)).then_some((AuxDrop::Panel(right), area))
+    }
+
+    /// 把拖动的辅助标签 `tab` 放到 `drop`。
+    pub(in crate::app) fn drop_aux_tab(&mut self, tab: AuxTab, drop: AuxDrop) {
+        match (tab, drop) {
+            (AuxTab::Outline, AuxDrop::Sidebar) => {
+                self.set_outline_position(OutlinePosition::Sidebar);
+            }
+            (AuxTab::Outline, AuxDrop::Panel(right)) if !self.outline_docked() => {
+                let position = if right {
+                    OutlinePosition::Right
+                } else {
+                    OutlinePosition::Bottom
+                };
+                self.set_outline_position(position);
+            }
+            (_, AuxDrop::Panel(right)) => self.move_aux_tab(tab, right),
+            (_, AuxDrop::Sidebar) => {}
+        }
+    }
+
+    /// 正在拖出的辅助标签：拖出了一段距离时返回它。
+    pub(crate) fn dragged_aux_tab(&self) -> Option<AuxTab> {
+        match self.pointer.drag {
+            crate::app::Drag::AuxTab {
+                tab, moving: true, ..
+            } => Some(tab),
+            _ => None,
+        }
     }
 }
