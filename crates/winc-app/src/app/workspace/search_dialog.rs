@@ -8,6 +8,7 @@
 //! 并列。
 
 mod rows;
+mod session;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -157,6 +158,8 @@ pub struct SearchDialog {
     /// 本次运行中移动过的结果标签各在哪一侧（右侧为真），最近移动的在后（见
     /// [`App::result_tab_right`]）。
     pub(crate) sides: Vec<(ResultTab, bool)>,
+    /// 「搜索」标签是从现场恢复的，还没有重新搜索：显示时搜索（见 [`App::poll_search_dialog`]）。
+    rerun: bool,
     /// Vim 模式中对话框处于普通模式：输入框按 `Esc` 进入，字母键在结果中移动而不输入查询（见
     /// [`App::vim_list_key`]）；回到输入、重新打开或点击输入框时结束。
     pub(crate) vim_normal: bool,
@@ -377,6 +380,7 @@ impl App {
         let proxy = self.link.proxy.clone();
         let d = &mut self.search_dialog;
         d.due = None;
+        d.rerun = false;
         if d.query.text().is_empty() {
             d.engine.clear();
         } else {
@@ -395,6 +399,10 @@ impl App {
     /// 处理延迟的搜索和后台搜索的进展；返回下一次需要唤醒的时刻。
     pub(in crate::app) fn poll_search_dialog(&mut self, now: Instant) -> Option<Instant> {
         self.refresh_pinned_bookmarks();
+        let d = &self.search_dialog;
+        if d.rerun && d.pinned.is_none() && self.docked_search_shown() {
+            self.run_search_dialog();
+        }
         let d = &mut self.search_dialog;
         if let Some(due) = d.due {
             if now < due {

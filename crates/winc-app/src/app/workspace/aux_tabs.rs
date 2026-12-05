@@ -8,6 +8,8 @@
 //!
 //! 一个面板同一时刻只显示一个辅助标签或终端；结果标签共用一份列表，同一时刻只显示其中一个。
 
+mod session;
+
 use winc_config::OutlinePosition;
 
 use super::search_dialog::ResultTab;

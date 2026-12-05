@@ -108,6 +108,14 @@ impl Places {
         }
     }
 
+    /// 返回还没有条目的书签列表，由调用方按文档的书签填入。
+    pub fn bookmarks() -> Places {
+        Places {
+            kind: PlacesKind::Bookmarks,
+            ..Places::search(String::new(), Vec::new())
+        }
+    }
+
     /// 换成条目 `items`，其余（种类、名字、来源）不变。
     pub fn set_items(&mut self, items: Vec<Place>) {
         self.items = items;
