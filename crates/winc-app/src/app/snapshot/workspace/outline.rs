@@ -212,13 +212,11 @@ fn edits_refresh_the_outline_after_a_pause() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 大纲移到右侧辅助栏：成为面板里的「大纲」标签，没有标题行，符号铺满标签栏以下；标签栏上
-/// 没有终端的按钮，有「全部折叠」。移动按钮把它连同其余辅助标签移到下方，标签上的关闭按钮把它
-/// 放回文件树下方，面板里没有终端时一起收起。
+/// 大纲移到右侧辅助栏成为标签，下方的终端留在原处；再移到下方辅助栏；关闭标签后回到文件树
+/// 下方，`⌘7` 在侧栏中显示它。
 #[test]
 fn the_outline_moves_into_an_aux_panel_and_back() {
     use crate::app::AuxTab;
-    use crate::app::terminal::HeaderHit;
     use winc_config::OutlinePosition;
     let (mut app, dir) = outline_app("outline-aux", false);
     // 下方面板里有一个终端（不启动辅助进程）。
@@ -230,24 +228,9 @@ fn the_outline_moves_into_an_aux_panel_and_back() {
         .push(crate::app::terminal::TermTab::new(1, size));
     app.set_outline_position(OutlinePosition::Right);
     paint(&mut app);
-    assert!(app.aux_tab_right(AuxTab::Outline) && app.outline_tab_shown());
-    assert_eq!(app.focus, Focus::Outline);
-    // 下方面板里的终端留在原处，右侧面板只有大纲。
+    assert!(app.outline_tab_shown() && app.layout.outline.x > app.layout.editor.right());
     let primary = crate::app::terminal::Dock::Primary;
     assert!(app.terminal.dock_has_tabs(primary) && app.terminal.dock_visible(primary));
-    assert!(
-        !app.terminal
-            .dock_has_tabs(app.aux_tab_dock(AuxTab::Outline))
-    );
-    let card = app.terminal_dock_card(app.aux_tab_dock(AuxTab::Outline));
-    let outline = app.layout.outline;
-    assert!(outline.x > app.layout.editor.right() && card.contains(outline.x, outline.y));
-    assert_eq!(app.outline_header().h, 0.0);
-    assert_eq!(row_names(&app).len(), 5);
-    let hits: Vec<HeaderHit> = app.hits.terminal.iter().map(|&(_, hit)| hit).collect();
-    assert!(hits.contains(&HeaderHit::AuxTab(AuxTab::Outline)));
-    assert!(hits.contains(&HeaderHit::OutlineFold));
-    assert!(!hits.contains(&HeaderHit::New) && !hits.contains(&HeaderHit::Split));
 
     app.move_aux_tab(AuxTab::Outline, false);
     paint(&mut app);

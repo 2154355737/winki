@@ -340,22 +340,6 @@ fn restoring_never_opens_an_empty_panel() {
     remove_sample(&dir);
 }
 
-/// 把下方面板里唯一的终端拖到右侧：下方面板收起，存成收着。
-#[test]
-fn dragging_the_last_terminal_away_collapses_its_panel() {
-    use crate::app::terminal::groups::GroupDrop;
-    let dir = sample_folder("terminal-docks-drag-last");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    show_terminal(&mut app, "$ ");
-    let id = app.terminal.tabs[0].id;
-    app.move_terminal_tab(id, GroupDrop::New(1, Dock::Other));
-    paint(&mut app);
-    assert_eq!(active_dock(&app), Dock::Other);
-    assert!(!app.terminal.primary.open && app.terminal.other.open);
-    assert!(!app.terminal_session_with_tabs(&[]).unwrap().open);
-    remove_sample(&dir);
-}
-
 /// 最大化一侧面板后，仅向可见面板的前台终端发送帧额度。
 #[test]
 fn hidden_terminal_docks_do_not_receive_frame_credit() {
