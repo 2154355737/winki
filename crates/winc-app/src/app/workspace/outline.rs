@@ -743,10 +743,10 @@ impl App {
         selected.or_else(|| self.outline_current(rows))
     }
 
-    /// 符号列表的区域：标题行以下；大纲收起时高度为 0。
+    /// 符号列表的区域：标题行以下（在辅助栏中时没有标题行）；大纲收起时高度为 0。
     pub(crate) fn outline_list(&self) -> Rect {
         let o = self.layout.outline;
-        let header = OUTLINE_HEADER.min(o.h);
+        let header = self.outline_header().h;
         Rect::new(o.x, o.y + header, o.w, o.h - header)
     }
 
