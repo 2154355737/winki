@@ -708,17 +708,19 @@ fn large_files_edit_save_and_undo() {
     assert_eq!(doc.text().pos_to_line_col(start), (1, 3));
     assert_eq!(doc.text_range(start, end).unwrap(), "status");
 
-    // 选区超过 `EDIT_LIMIT`：拒绝编辑，但撤销不受限制。
+    // 选区超过 `EDIT_LIMIT`：要读出选中文字的命令拒绝执行，删除按整体替换执行（见
+    // `oversized_edits_of_a_large_file_can_be_undone`），撤销不受限制。
     doc.selection = Selection::new(0, doc.text().end_pos());
-    assert!(doc.edit_blocked(&Command::Delete { word: false }).is_some());
+    assert!(doc.edit_blocked(&Command::Indent).is_some());
+    assert!(doc.edit_blocked(&Command::Delete { word: false }).is_none());
     assert!(doc.edit_blocked(&Command::Undo).is_none());
-    // 超过上限的选区不是主选区（主选区为光标）时同样拒绝。
+    // 超过上限的选区不是主选区（主选区为光标）时同样计算。
     let end = doc.text().end_pos();
     doc.set_selections(vec![Selection::new(0, end - 1), Selection::point(end)], 1);
     assert_eq!(doc.selection, Selection::point(end));
-    assert!(doc.edit_blocked(&Command::Delete { word: false }).is_some());
+    assert!(doc.edit_blocked(&Command::Indent).is_some());
     doc.set_selections(vec![Selection::point(0), Selection::point(end)], 1);
-    assert!(doc.edit_blocked(&Command::Delete { word: false }).is_none());
+    assert!(doc.edit_blocked(&Command::Indent).is_none());
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1432,4 +1434,38 @@ fn restoring_an_untitled_backup_keeps_an_empty_baseline() {
     output.execute(Command::SelectAll, 10, 4);
     output.execute(Command::Backspace { word: false }, 10, 4);
     assert!(output.is_dirty());
+}
+
+/// 大文件全选后粘贴、删除超过一次编辑的上限：不读出删去的文字，按整体替换执行，撤销、重做和
+/// 未保存的标记照常。
+#[test]
+fn oversized_edits_of_a_large_file_can_be_undone() {
+    let dir = scratch("large-replace");
+    let path = dir.join("big.log");
+    let content = "x\n".repeat(EDIT_LIMIT as usize / 2 + 1);
+    fs::write(&path, &content).unwrap();
+    let mut doc = Document::open(DocumentId(1), path).unwrap();
+    let all = Selection::new(0, content.len());
+    doc.execute(Command::SelectAll, 10, 4);
+    doc.execute(Command::Paste("new\n".into()), 10, 4);
+    assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "new\n");
+    assert_eq!(doc.selection, Selection::point(4));
+    assert!(doc.is_dirty());
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!((doc.text().end_pos(), doc.selection), (content.len(), all));
+    assert!(!doc.is_dirty());
+    doc.execute(Command::Redo, 10, 4);
+    assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "new\n");
+
+    // 之后的普通编辑照常撤销，撤到底回到原文；再全选删除也能撤回。
+    doc.execute(Command::Insert("a".into()), 10, 4);
+    doc.execute(Command::Undo, 10, 4);
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!(doc.text().end_pos(), content.len());
+    doc.execute(Command::SelectAll, 10, 4);
+    doc.execute(Command::Backspace { word: false }, 10, 4);
+    assert_eq!(doc.text().end_pos(), 0);
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!(doc.text().end_pos(), content.len());
+    fs::remove_dir_all(&dir).unwrap();
 }

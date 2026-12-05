@@ -140,9 +140,24 @@ impl Client {
     ///
     /// 超过 [`WAIT`] 还没收到、或者读线程已经退出时 panic。
     pub fn recv(&mut self) -> FromHelper {
-        let message = match self.rx.recv_timeout(WAIT) {
+        match self.recv_within(WAIT) {
+            Some(message) => message,
+            None => panic!("等辅助进程的消息超时。\n{}", self.report()),
+        }
+    }
+
+    /// 等待下一条消息，最多等 `wait`；没有等到时返回 `None`。
+    ///
+    /// # Panics
+    ///
+    /// 读线程已经退出时 panic。
+    fn recv_within(&mut self, wait: Duration) -> Option<FromHelper> {
+        let message = match self.rx.recv_timeout(wait) {
             Ok(message) => message,
-            Err(_) => panic!("等辅助进程的消息超时。\n{}", self.report()),
+            Err(mpsc::RecvTimeoutError::Timeout) => return None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("辅助进程的读线程已经退出。\n{}", self.report())
+            }
         };
         // 种类取调试输出中变体的名字。
         let kind = format!("{message:?}");
@@ -154,7 +169,7 @@ impl Client {
         if let FromHelper::Blocks { blocks, .. } = &message {
             self.blocks.clone_from(blocks);
         }
-        message
+        Some(message)
     }
 
     /// 返回超时报告：当前等待的内容、最近收到的消息、屏幕各行的标记和文字、最近一次收到的
@@ -325,6 +340,26 @@ impl Client {
             }
             if done(self, &message) {
                 return message;
+            }
+        }
+    }
+
+    /// 一直接收消息、把帧应用到屏幕上，直到连续 `quiet` 没有新消息：伪终端异步输出（例如改
+    /// 尺寸后的重画）的时长不定，等它停下来比等固定的时长可靠。
+    ///
+    /// # Panics
+    ///
+    /// 超过 [`WAIT`] 消息还没停下来时 panic。
+    pub fn until_quiet(&mut self, quiet: Duration) {
+        let deadline = Instant::now() + WAIT;
+        while let Some(message) = self.recv_within(quiet) {
+            assert!(
+                Instant::now() < deadline,
+                "消息一直没有停下来。\n{}",
+                self.report()
+            );
+            if let FromHelper::Frame { tab, frame } = &message {
+                self.apply(*tab, frame);
             }
         }
     }

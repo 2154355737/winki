@@ -232,7 +232,7 @@ impl Document {
         tab_width: usize,
         auto_pairs: AutoPairs,
     ) {
-        if self.edit_blocked(&command).is_some() {
+        if self.edit_blocked(&command).is_some() || self.replace_oversized(&command) {
             return;
         }
 
@@ -312,6 +312,9 @@ impl Document {
                     self.history.redo(&mut text)
                 };
                 drop(text);
+                if let Some(version) = result.as_ref().and_then(|r| r.replaced) {
+                    self.swap_replaced(version);
+                }
                 self.restore(result);
             }
             command if command.is_edit() => {
@@ -400,6 +403,7 @@ impl Document {
             selection,
             extra,
             first,
+            ..
         }) = result
         {
             self.after_change(first);
@@ -608,7 +612,7 @@ fn is_fence(text: &impl Lines, line: usize) -> bool {
 }
 
 /// 把外部文本中的换行统一为 `line_ending`；一致时直接借用原文。
-fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
+pub(crate) fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
     if !s.contains('\r') && line_ending == "\n" {
         return Cow::Borrowed(s);
     }

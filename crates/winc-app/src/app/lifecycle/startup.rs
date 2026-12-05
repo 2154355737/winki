@@ -18,13 +18,15 @@ impl App {
         // 启动时打开的目录在界面创建之前读入，此处补充设置文件树的显示方式。
         let compact = config.compact_folders != Some(false);
         let sort_order = config.tree_sort_order.unwrap_or_default();
+        let details = config.tree_show_details == Some(true);
         let staging = config.git_staging_area == Some(true);
         let docked =
             config.git_log_placement.unwrap_or_default() == winc_config::LogPlacement::Panel;
-        let mut needs_sort_rescan = false;
+        let mut needs_rescan = false;
         if let Some(ws) = &mut editor.workspace {
             ws.set_compact(compact);
-            needs_sort_rescan = ws.set_sort_order(sort_order);
+            needs_rescan = ws.set_sort_order(sort_order);
+            needs_rescan |= ws.set_details(details);
         }
         // 启动时恢复的标签同样计入最近打开的文件，当前标签排在最前。
         let recent_files = {
@@ -270,9 +272,10 @@ impl App {
         if app.config.vim_enabled == Some(true) {
             app.vim_apply_config();
         }
-        if needs_sort_rescan {
+        if needs_rescan {
             app.rescan_tree(|_| {});
         }
+        app.prepare_remote_servers(true);
         app
     }
 

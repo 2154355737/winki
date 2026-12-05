@@ -283,7 +283,8 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
 ; OpenWithProgids, and a user who then chose winc as the default program has a choice that names
 ; this ProgID; keeping it keeps that choice working.
 ; The ProgID carries the type's own document icon. Explorer shows it for a type whose chosen program
-; is this ProgID; a choice made through "Open with" names winc.exe instead and shows its icon.
+; is this ProgID; a choice made through "Open with" names winc.exe instead and shows the plain
+; document icon of Applications\winc.exe, not the program icon.
 !macro RegisterFileType Type Icon
   WriteRegStr HKCU "Software\Classes\Applications\winc.exe\SupportedTypes" ".${Type}" ""
   WriteRegStr HKCU "Software\Classes\winc.${Type}" "" "${Type} File"
@@ -464,12 +465,13 @@ Section "Winc" SEC_MAIN
   !insertmacro InstallRetrying "OpenConsole.exe"
   !insertmacro InstallRetrying "conpty.dll"
   !insertmacro InstallRetrying "winc-watch"
-  File "${SOURCE}\winc-server-Linux-x86_64"
-  File "${SOURCE}\winc-server-Linux-aarch64"
-  File "${SOURCE}\winc-server-Darwin-arm64"
-  File "${SOURCE}\winc-server-Darwin-x86_64"
-  File "${SOURCE}\winc-server-Windows-x86_64"
-  File "${SOURCE}\winc-server-Windows-aarch64"
+  ; Earlier versions installed the remote servers here; winc now downloads the one a host needs.
+  Delete "$INSTDIR\winc-server-Linux-x86_64"
+  Delete "$INSTDIR\winc-server-Linux-aarch64"
+  Delete "$INSTDIR\winc-server-Darwin-arm64"
+  Delete "$INSTDIR\winc-server-Darwin-x86_64"
+  Delete "$INSTDIR\winc-server-Windows-x86_64"
+  Delete "$INSTDIR\winc-server-Windows-aarch64"
   File "${SOURCE}\winc.ico"
   File "${SOURCE}\LICENSE"
   File "${SOURCE}\NOTICE"
@@ -496,7 +498,7 @@ Section "Winc" SEC_MAIN
   Delete "$SMPROGRAMS\winc.lnk"
   CreateShortcut "$SMPROGRAMS\Winc.lnk" "$INSTDIR\winc.exe" "" "$INSTDIR\winc.ico"
   WriteRegStr HKCU "Software\Classes\Applications\winc.exe" "FriendlyAppName" "Winc"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\DefaultIcon" "" "$INSTDIR\winc.exe,0"
+  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\DefaultIcon" "" "$INSTDIR\icons\file.ico"
   WriteRegStr HKCU "Software\Classes\Applications\winc.exe\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
   !insertmacro ForEachRetiredFileType UnregisterFileType
   !insertmacro ForEachFileType UnlistFileType
@@ -580,12 +582,6 @@ Section "Uninstall"
   !insertmacro DeleteRetrying "OpenConsole.exe"
   !insertmacro DeleteRetrying "conpty.dll"
   !insertmacro DeleteRetrying "winc-watch"
-  Delete "$INSTDIR\winc-server-Linux-x86_64"
-  Delete "$INSTDIR\winc-server-Linux-aarch64"
-  Delete "$INSTDIR\winc-server-Darwin-arm64"
-  Delete "$INSTDIR\winc-server-Darwin-x86_64"
-  Delete "$INSTDIR\winc-server-Windows-x86_64"
-  Delete "$INSTDIR\winc-server-Windows-aarch64"
   Delete "$INSTDIR\winc.ico"
   Delete "$INSTDIR\winc-installation"
   Delete "$INSTDIR\LICENSE"

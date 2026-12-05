@@ -867,6 +867,15 @@ impl App {
         self.reset_blink();
         self.request_redraw();
     }
+
+    /// 选中跳转到的目标 `from..to`（搜索结果的匹配、定义处的名字）。
+    ///
+    /// Vim 模式中（插入模式除外）只把光标放在起点：选区会使 Vim 层进入可视模式，跳转之后应当
+    /// 停在原来的模式，与 Vim 中跳到匹配处相同。
+    pub(in crate::app) fn select_target(&mut self, from: usize, to: usize) {
+        let to = if self.vim_outside_insert() { from } else { to };
+        self.select(from, to);
+    }
 }
 
 /// 返回在文档 `doc` 中按 `layout` 转换 JSON 失败的提示，`problem` 是原因。

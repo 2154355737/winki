@@ -110,8 +110,9 @@ fn the_system_console_keeps_the_scrollback_across_resizes() {
     };
     for size in [tall, SIZE] {
         c.send(ToHelper::Resize { tab: 1, size });
-        // 等系统的 ConPTY 重画完。
-        std::thread::sleep(Duration::from_secs(1));
+        // 系统的 ConPTY 改尺寸后异步重画，用时不定：等输出停下来，重画完再改下一次。
+        c.until(|_, m| matches!(m, FromHelper::Frame { .. }));
+        c.until_quiet(Duration::from_millis(500));
     }
     // 历史行的回答之前的帧都已用上；问两次，等重画产生的帧都到齐。
     let mut history = Vec::new();

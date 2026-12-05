@@ -238,6 +238,8 @@ pub struct Config {
     pub tree_auto_reveal: Option<bool>,
     /// 文件树的排序方式，默认为按名称排序。
     pub tree_sort_order: Option<TreeSortOrder>,
+    /// 鼠标停在文件树的文件上时是否显示它的大小和修改时间；未设置时不显示。
+    pub tree_show_details: Option<bool>,
     /// 「在外部终端中打开」使用的终端程序；未设置时使用系统默认的终端程序。
     pub external_terminal: Option<String>,
     /// 是否开启 Vim 模式，默认为否。

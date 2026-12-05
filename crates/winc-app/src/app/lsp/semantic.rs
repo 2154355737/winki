@@ -536,6 +536,11 @@ fn decode(
     let mut out: Vec<LineToken> = Vec::with_capacity(raw.len() / 5);
     for [down, offset, len, kind, bits] in raw.as_chunks::<5>().0 {
         line = line.checked_add(*down as usize)?;
+        // 标记按行排列：行号超出当前文本（结果已经过时）时其后的也都超出。`offset` 此时取文末，
+        // 不能据此判断。
+        if line >= rope.len_lines() {
+            break;
+        }
         col = if *down == 0 {
             col.checked_add(*offset as usize)?
         } else {
@@ -673,6 +678,36 @@ fn merge(
     }
     merged.extend(lexer);
     std::mem::swap(tokens, merged);
+}
+
+/// 回归：行号超出当前文本的标记（结果已经过时）略去，此前的照常解码，不因行号越界而崩溃。
+#[cfg(test)]
+#[test]
+fn tokens_beyond_the_text_are_dropped() {
+    let options = SemanticOptions {
+        types: vec!["function".into()],
+        modifiers: vec![],
+        full: true,
+        delta: false,
+        range: false,
+    };
+    let rope = Rope::from_str("fn alpha() {}");
+    let tokens = SemanticTokens::Full {
+        id: None,
+        data: vec![0, 3, 5, 0, 0, 39, 0, 4, 0, 0],
+    };
+    let cache = decode(
+        tokens,
+        None,
+        &options,
+        &rope,
+        PositionEncoding::Utf16,
+        1,
+        false,
+    )
+    .unwrap();
+    assert_eq!(cache.tokens.len(), 1);
+    assert_eq!(cache.tokens[0].line, 0);
 }
 
 /// 检查连续绘制时复用两个缓冲区，并保留可见范围内的词法颜色。

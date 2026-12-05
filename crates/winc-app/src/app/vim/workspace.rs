@@ -77,6 +77,10 @@ enum Listed {
     Changes,
     /// Git 日志与文件历史：在标签页中或 Git 面板中。
     Log,
+    /// 普通模式中的「在文件中查找」对话框：字母键在结果中移动，不输入查询。
+    Dialog,
+    /// 底部面板「搜索」标签中的查找结果。
+    Dock,
     /// 编辑区中不显示文字、Vim 层不处理的视图：只读的预览、PDF、表格、十六进制视图等。只上下
     /// 移动和翻页。
     View,
@@ -90,6 +94,10 @@ impl App {
             Focus::Results => Some(Listed::Results),
             Focus::Outline => Some(Listed::Outline),
             Focus::CommitList => Some(Listed::Changes),
+            Focus::SearchDialog | Focus::SearchMask if self.search_dialog_normal() => {
+                Some(Listed::Dialog)
+            }
+            Focus::SearchDock => Some(Listed::Dock),
             Focus::GitPanel if self.log_active() => Some(Listed::Log),
             Focus::Editor if self.log_active() && !self.git.panel.docked => Some(Listed::Log),
             Focus::Editor
@@ -111,8 +119,9 @@ impl App {
     /// 是否已处理。
     ///
     /// `j` `k` 上下移动，`gg` `G` 到首尾，`Ctrl-D` `Ctrl-U` `Ctrl-F` `Ctrl-B` 翻页；列表中另有
-    /// `h` `l` 收起展开、`o` 打开，文件树中另有文件操作（见 [`TREE_KEYS`]）。`Ctrl-W` 之后的
-    /// `h` `l` `j` `k` `w` 移动焦点。其余的按键不处理。
+    /// `o` 打开，可以折叠的列表中另有 `h` `l` 收起展开，文件树中另有文件操作（见
+    /// [`TREE_KEYS`]）。普通模式中的查找对话框里 `i` `a` 回到输入，`I` `A` 回到输入的开头、
+    /// 末尾，其余字符不输入。`Ctrl-W` 之后的 `h` `l` `j` `k` `w` 移动焦点。其余的按键不处理。
     pub(in crate::app) fn vim_list_key(&mut self, key: &Key, base: &str) -> bool {
         let modifiers = self.pointer.modifiers;
         let listed = self.vim_listed();
@@ -139,7 +148,24 @@ impl App {
             self.vim_tree_action(action);
             return true;
         }
+        if listed == Listed::Dialog
+            && prefix.is_none()
+            && !ctrl
+            && matches!(typed, 'i' | 'a' | 'I' | 'A')
+        {
+            let query = &mut self.search_dialog.query;
+            match typed {
+                'I' => query.set_caret(0, false),
+                'A' => query.set_caret(query.text().len(), false),
+                _ => {}
+            }
+            self.search_dialog.vim_normal = false;
+            self.reset_blink();
+            self.request_redraw();
+            return true;
+        }
         let list = listed != Listed::View;
+        let folds = !matches!(listed, Listed::View | Listed::Dialog | Listed::Dock);
         let named = match (prefix, ctrl, base) {
             (Some('w'), ..) => {
                 let focusing = match base {
@@ -175,10 +201,11 @@ impl App {
                 'j' => NamedKey::ArrowDown,
                 'k' => NamedKey::ArrowUp,
                 'G' => NamedKey::End,
-                'h' if list => NamedKey::ArrowLeft,
-                'l' if list => NamedKey::ArrowRight,
+                'h' if folds => NamedKey::ArrowLeft,
+                'l' if folds => NamedKey::ArrowRight,
                 'o' if list => NamedKey::Enter,
-                _ => return false,
+                // 普通模式中的对话框不输入查询。
+                _ => return listed == Listed::Dialog,
             },
             _ => return false,
         };
@@ -196,6 +223,7 @@ impl App {
             Listed::Outline => self.outline_key(&key),
             Listed::Changes => self.commit_list_key(&key),
             Listed::Log => self.log_key(&key),
+            Listed::Dialog | Listed::Dock => self.search_list_key(&key),
             Listed::View => {
                 let event = crate::app::input::keyboard::EditorKey {
                     key: &key,

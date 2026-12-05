@@ -105,8 +105,34 @@ pub struct DirEntry {
     pub kind: EntryKind,
     /// 是否为符号链接；类别按它指向的对象给出。
     pub symlink: bool,
-    /// 修改时间；按名称排序读取或文件系统无法提供时为 `None`。
+    /// 修改时间；读取时不要求详情（见 [`Listing::details`]）或文件系统无法提供时为 `None`。
     pub modified: Option<winc_backend::fs::Stamp>,
+    /// 文件的大小（字节）；目录、读取时不要求详情或读不到时为 `None`。
+    pub size: Option<u64>,
+}
+
+/// 读目录的方式：排序方式，以及是否读出各项的修改时间和大小。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Listing {
+    /// 排序方式。
+    pub order: TreeSortOrder,
+    /// 是否读出各项的修改时间和大小：文件树显示其中一项时为真。
+    pub details: bool,
+}
+
+impl Listing {
+    /// 是否查询各项的元数据：显示详情或按修改时间排序时要用。
+    pub fn metadata(self) -> bool {
+        self.details || self.order == TreeSortOrder::Modified
+    }
+
+    /// 在界面线程上先列出时用的方式：只按名称排列、不查询元数据，元数据由后台补齐。
+    fn quick(self) -> Self {
+        match self.metadata() {
+            true => Self::default(),
+            false => self,
+        }
+    }
 }
 
 /// 一个打开的工作区：目录树、展开状态和目录缓存。
@@ -143,8 +169,8 @@ pub struct Workspace {
     segment: Option<PathBuf>,
     /// 是否把连续的单子目录合并显示为一行。
     compact: bool,
-    /// 目录内容的排序方式。
-    sort_order: TreeSortOrder,
+    /// 读目录的方式：排序方式和是否读出详情。
+    listing: Listing,
     /// 已展开的目录（绝对路径）。
     expanded: HashSet<PathBuf>,
     /// 读过的目录内容，已排序。
@@ -253,7 +279,7 @@ impl Workspace {
             anchor: None,
             segment: None,
             compact: true,
-            sort_order: TreeSortOrder::Name,
+            listing: Listing::default(),
             expanded: HashSet::from([root]),
             children: HashMap::new(),
             missing: Missing {
@@ -300,18 +326,23 @@ impl Workspace {
 
     /// 返回文件树当前的排序方式。
     pub fn sort_order(&self) -> TreeSortOrder {
-        self.sort_order
+        self.listing.order
+    }
+
+    /// 返回读目录的方式。
+    pub fn listing(&self) -> Listing {
+        self.listing
     }
 
     /// 设置文件树的排序方式；已有缓存时立即按缓存重排。
     ///
-    /// 切换到按修改时间排序且已有缓存目录时返回 `true`，由调用方在后台重新扫描以补齐最新的
-    /// 修改时间，避免在界面线程上同步遍历目录和查询元数据。
+    /// 需要补齐缓存中没有的修改时间时返回 `true`（见 [`Self::set_details`]）。
     pub fn set_sort_order(&mut self, order: TreeSortOrder) -> bool {
-        if self.sort_order == order {
+        if self.listing.order == order {
             return false;
         }
-        self.sort_order = order;
+        let had = self.listing.metadata();
+        self.listing.order = order;
         if self.children.is_empty() {
             return false;
         }
@@ -321,7 +352,17 @@ impl Workspace {
             *entries = sorted.into();
         }
         self.rebuild();
-        order == TreeSortOrder::Modified
+        !had && self.listing.metadata()
+    }
+
+    /// 设置是否读出各项的修改时间和大小（文件树显示其中一项时）。
+    ///
+    /// 开始读出且已有缓存目录时返回 `true`，由调用方在后台重读这些目录补齐详情，不在界面线程上
+    /// 逐项查询元数据。不再读出时缓存中已有的详情保留。
+    pub fn set_details(&mut self, details: bool) -> bool {
+        let had = self.listing.metadata();
+        self.listing.details = details;
+        !had && self.listing.metadata() && !self.children.is_empty()
     }
 
     /// 显示路径 `path` 的行的下标（合并显示时也算）；不在可见行里（没展开到那里、不在工作区里）
@@ -402,12 +443,8 @@ impl Workspace {
     /// 展开目录 `path`；合并显示时，连同它下面连续的单子目录一起展开，一次就能看到最下一级的内容。
     fn expand_chain(&mut self, mut path: PathBuf) {
         while self.compact {
-            let children = cached_children(
-                &mut self.children,
-                &mut self.missing,
-                &path,
-                self.sort_order,
-            );
+            let children =
+                cached_children(&mut self.children, &mut self.missing, &path, self.listing);
             if !self.children.contains_key(&path) {
                 self.missing.chains.insert(path.clone());
             }
@@ -789,7 +826,7 @@ impl Workspace {
                     &mut self.children,
                     &mut self.missing,
                     &self.root,
-                    self.sort_order,
+                    self.listing,
                 );
                 (children, self.compact)
             }
@@ -798,7 +835,7 @@ impl Workspace {
             &mut self.children,
             &mut self.missing,
             &self.expanded,
-            self.sort_order,
+            self.listing,
             (self.compact, top.1),
             top.0,
             None,
@@ -864,12 +901,13 @@ fn filtered(rows: Vec<Entry>, text: &str) -> Vec<Entry> {
 ///
 /// 当前线程不能等待读取时（界面线程上的远端目录），或工作区的目录都交给后台读时
 /// （[`Workspace::open_later`]）不写入缓存，把目录记入 `missing`，这次按空目录处理，读好后由
-/// [`Workspace::apply_scan`] 换入。按修改时间排序时先按名称排列，修改时间同样由后台补齐。
+/// [`Workspace::apply_scan`] 换入。要用元数据（详情、按修改时间排序）时先按名称列出，元数据同样
+/// 由后台补齐。
 fn cached_children(
     cache: &mut HashMap<PathBuf, Rc<[DirEntry]>>,
     missing: &mut Missing,
     dir: &Path,
-    order: TreeSortOrder,
+    listing: Listing,
 ) -> Rc<[DirEntry]> {
     if let Some(children) = cache.get(dir) {
         return Rc::clone(children);
@@ -878,13 +916,12 @@ fn cached_children(
         missing.want(dir.to_path_buf());
         return Rc::from([]);
     }
-    // 按修改时间排序时这里只按名称列出，不逐项查询元数据；后台带修改时间重读后由
+    // 要用元数据时这里只按名称列出，不逐项查询元数据；后台带元数据重读后由
     // [`Workspace::apply_scan`] 换入。
-    let modified = order == TreeSortOrder::Modified;
-    let listed = list_dir_sorted(dir, if modified { TreeSortOrder::Name } else { order });
+    let listed = list_dir_with(dir, listing.quick());
     let children: Rc<[DirEntry]> = match listed {
         Ok(children) => {
-            if modified && !children.is_empty() {
+            if listing.metadata() && !children.is_empty() {
                 missing.want(dir.to_path_buf());
             }
             children.into()
@@ -920,7 +957,7 @@ fn flatten(
     cache: &mut HashMap<PathBuf, Rc<[DirEntry]>>,
     missing: &mut Missing,
     expanded: &HashSet<PathBuf>,
-    order: TreeSortOrder,
+    listing: Listing,
     (compact, merge): (bool, bool),
     children: Rc<[DirEntry]>,
     parent: Option<usize>,
@@ -933,7 +970,7 @@ fn flatten(
         let mut chain = vec![];
         while merge && siblings[at].kind == EntryKind::Dir && expanded.contains(&siblings[at].path)
         {
-            let inner = cached_children(cache, missing, &siblings[at].path, order);
+            let inner = cached_children(cache, missing, &siblings[at].path, listing);
             if sole_folder(&inner).is_none() {
                 break;
             }
@@ -959,13 +996,13 @@ fn flatten(
         });
 
         if open {
-            let inner = cached_children(cache, missing, &tail, order);
+            let inner = cached_children(cache, missing, &tail, listing);
             let compact = (compact, compact);
             flatten(
                 cache,
                 missing,
                 expanded,
-                order,
+                listing,
                 compact,
                 inner,
                 Some(row),
@@ -1265,18 +1302,18 @@ pub fn sort_entries(entries: &mut [DirEntry], order: TreeSortOrder) {
 ///
 /// 目录不存在或没有读权限时返回对应的 `std::io::Error`。
 pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
-    list_dir_sorted(dir, TreeSortOrder::Name)
+    list_dir_with(dir, Listing::default())
 }
 
-/// 读取目录的直接子项并按 `order` 排序：跳过排除的条目，目录始终在前。
+/// 按 `listing` 读取目录的直接子项：跳过排除的条目，目录始终在前。
 ///
-/// `order` 为 [`TreeSortOrder::Modified`] 时批量查询各项的修改时间；无法读取修改时间的项仍保留，
-/// 排在有修改时间的同类项之后，并按名称自然排序。
+/// 要用元数据时（[`Listing::metadata`]）批量查询各项的修改时间和文件的大小，远端的目录只需
+/// 一次往返；读不到元数据的项仍保留，按修改时间排序时排在有修改时间的同类项之后。
 ///
 /// # Errors
 ///
 /// 目录不存在或没有读权限时返回对应的 `std::io::Error`。
-pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEntry>> {
+pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> {
     let (_, rules) = winc_search::rules_for(dir);
     let mut children: Vec<DirEntry> = winc_backend::fs::read_dir(dir)?
         .filter_map(Result::ok)
@@ -1309,19 +1346,24 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
                 kind,
                 symlink,
                 modified: None,
+                size: None,
             })
         })
         .collect();
 
-    if order == TreeSortOrder::Modified && !children.is_empty() {
+    if listing.metadata() && !children.is_empty() {
         let paths: Vec<&Path> = children.iter().map(|entry| entry.path.as_path()).collect();
         let metadata = winc_backend::fs::metadata_many(&paths);
         for (entry, meta) in children.iter_mut().zip(metadata) {
-            entry.modified = meta.ok().and_then(|m| m.modified);
+            let Ok(meta) = meta else {
+                continue;
+            };
+            entry.modified = meta.modified;
+            entry.size = (entry.kind == EntryKind::File).then_some(meta.len);
         }
     }
 
-    sort_entries(&mut children, order);
+    sort_entries(&mut children, listing.order);
     Ok(children)
 }
 

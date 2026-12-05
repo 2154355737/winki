@@ -307,6 +307,46 @@ impl App {
         self.request_redraw();
     }
 
+    /// 文件树按设置（`tree.showDetails`）读出各文件的大小和修改时间；开始显示时在后台重读已缓存
+    /// 的目录补齐。
+    pub(in crate::app) fn apply_tree_details(&mut self) {
+        let details = self.tree_details();
+        let Some(ws) = &mut self.editor.workspace else {
+            return;
+        };
+        if ws.set_details(details) {
+            self.rescan_tree(|_| {});
+        }
+    }
+
+    /// 鼠标停在文件上时是否显示它的大小和修改时间（`tree.showDetails`）。
+    pub(crate) fn tree_details(&self) -> bool {
+        self.config.tree_show_details == Some(true)
+    }
+
+    /// 文件树第 `index` 行的文件的详情：大小和修改时间（本机时区，精确到分钟），读不到的一项
+    /// 不写；不显示详情、这一行是目录或两项都读不到时返回 `None`。
+    pub(crate) fn tree_details_of(&self, index: usize) -> Option<String> {
+        let ws = self
+            .editor
+            .workspace
+            .as_ref()
+            .filter(|_| self.tree_details())?;
+        let entry = ws.rows().get(index).filter(|e| e.kind == EntryKind::File)?;
+        let size = entry.size.map(winc_preview::image::size_label);
+        let time = entry.modified.map(|at| {
+            let (y, mo, d, h, mi, _) = crate::system::local_time_at(at.secs);
+            format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
+        });
+        match (size, time) {
+            (Some(size), Some(time)) => {
+                Some(t!("workspace-tip-file-details", size = size, time = time))
+            }
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (None, None) => None,
+        }
+    }
+
     /// 让文件树按设置排序（`tree.sortOrder`）；需要补齐修改时间时在后台重读已缓存的目录。
     pub(in crate::app) fn apply_tree_sort_order(&mut self) {
         let order = self.config.tree_sort_order.unwrap_or_default();

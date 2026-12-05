@@ -354,6 +354,11 @@ impl App {
         self.editor.documents.get(self.vim_target()?)
     }
 
+    /// Vim 模式是否开着且不在插入模式：不论 Vim 层眼下是否作用于当前焦点。
+    pub(in crate::app) fn vim_outside_insert(&self) -> bool {
+        (self.vim.as_ref()).is_some_and(|state| state.vim.mode() != Mode::Insert)
+    }
+
     /// 返回 Vim 层的模式；Vim 模式关闭或不适用于当前文档时返回 `None`。
     pub(crate) fn vim_mode(&self) -> Option<Mode> {
         let state = self.vim.as_ref()?;
