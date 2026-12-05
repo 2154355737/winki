@@ -921,3 +921,20 @@ fn lists_move_with_vim_keys_and_the_focus_follows_window_commands() {
     assert!(!app.vim_takes_keys(&["⌃R".to_owned()]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 跳到搜索结果的匹配、定义处的名字时，Vim 的普通模式中光标停在起点，不进入可视模式；插入模式
+/// 中照常选中目标。
+#[test]
+fn jumping_to_a_target_keeps_normal_mode() {
+    let (mut app, dir) = vim_app("vim-jump", "alpha beta\ngamma beta\n");
+    let selection = |app: &App| app.editor.active().unwrap().selection;
+    app.go_to(1, 6, 4);
+    app.vim_sync();
+    assert_eq!(selection(&app), Selection::point(17));
+    assert_eq!(app.vim_mode(), Some(Mode::Normal));
+
+    keys(&mut app, "i");
+    app.go_to(0, 6, 4);
+    assert_eq!(selection(&app), Selection::new(6, 10));
+    let _ = std::fs::remove_dir_all(&dir);
+}

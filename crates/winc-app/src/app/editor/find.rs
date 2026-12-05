@@ -735,8 +735,8 @@ impl App {
         self.select(end, start);
     }
 
-    /// 选中第 `line` 行第 `col` 列起的 `len` 个字符（行号、列号都从 0 起），并把该行滚动到可见
-    /// 区域顶部起约 1/3 处。
+    /// 选中第 `line` 行第 `col` 列起的 `len` 个字符（行号、列号都从 0 起；见
+    /// [`App::select_target`]），并把该行滚动到可见区域顶部起约 1/3 处。
     ///
     /// 先滚动（展开所在的折叠）再选中：选中时只需横向滚动，使选区的末端可见。
     pub(in crate::app) fn go_to(&mut self, line: usize, col: usize, len: usize) {
@@ -745,7 +745,7 @@ impl App {
         };
         let start = doc.text().line_col_to_pos(line, col);
         self.scroll_to_line(line, 1.0 / 3.0, false);
-        self.select(start, start + len);
+        self.select_target(start, start + len);
     }
 }
 
