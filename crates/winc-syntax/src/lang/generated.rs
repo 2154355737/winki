@@ -53,6 +53,7 @@ pub(super) static C: Language = Language {
     compiled: Some(3),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
+    string_prefixes: &["L", "u", "u8"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -109,6 +110,7 @@ pub(super) static CPP: Language = Language {
     compiled: Some(7),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
+    string_prefixes: &["L", "u", "u8", "R", "LR", "uR", "u8R"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -163,6 +165,7 @@ pub(super) static DART: Language = Language {
     nested_comments: true,
     single_quote_string: true,
     triple_quotes: true,
+    string_prefixes: &["r"],
     indent_after: &['{', '(', '['],
     indent_unit: "  ",
     ..super::DEFAULT
@@ -499,6 +502,7 @@ pub(super) static JULIA: Language = Language {
     block_comments: &[("#=", "=#")],
     nested_comments: true,
     triple_quotes: true,
+    string_prefixes: &["r", "b", "raw"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -673,6 +677,7 @@ pub(super) static OBJECTIVE_C: Language = Language {
     compiled: Some(45),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
+    string_prefixes: &["L", "u", "u8"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -685,6 +690,7 @@ pub(super) static OBJECTIVE_CPP: Language = Language {
     compiled: Some(46),
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
+    string_prefixes: &["L", "u", "u8", "R", "LR", "uR", "u8R"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -813,6 +819,7 @@ pub(super) static PYTHON: Language = Language {
     line_comments: &["#"],
     single_quote_string: true,
     triple_quotes: true,
+    string_prefixes: &["f", "b", "u", "r", "t", "rb", "br", "fr", "rf", "tr", "rt"],
     indent_after: &[':', '(', '[', '{'],
     ..super::DEFAULT
 };
@@ -874,6 +881,7 @@ pub(super) static RUST: Language = Language {
     line_comments: &["//"],
     block_comments: &[("/*", "*/")],
     nested_comments: true,
+    string_prefixes: &["b", "r", "br", "c", "cr"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -906,6 +914,7 @@ pub(super) static SCALA: Language = Language {
     block_comments: &[("/*", "*/")],
     nested_comments: true,
     triple_quotes: true,
+    string_prefixes: &["s", "f", "raw"],
     indent_after: &['{', '(', '['],
     ..super::DEFAULT
 };
@@ -967,6 +976,7 @@ pub(super) static SQL: Language = Language {
     block_comments: &[("/*", "*/")],
     single_quote_string: true,
     backtick_string: true,
+    string_prefixes: &["N", "E", "X", "B"],
     indent_after: &['('],
     ..super::DEFAULT
 };

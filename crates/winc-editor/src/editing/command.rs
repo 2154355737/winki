@@ -10,13 +10,14 @@ use winc_core::edit::{self, EditKind, EditOptions, Transaction};
 use winc_core::text::Aligned;
 use winc_core::transform::{self, Case, JsonLayout};
 use winc_core::{Lines, Restored, Selection, movement};
-use winc_syntax::{Language, LineState};
+use winc_syntax::{Highlighter, Language, LineState};
 
 use crate::Document;
 use crate::editing::folding::Tracked;
 
-/// 查找内嵌代码的语言时最多推算的行数，超出时按整个文件的语言。
-const COMMENT_SCAN: usize = 20_000;
+/// 编辑命令推算行首状态时最多推算的行数：超出时，查找内嵌代码的语言按整个文件的语言，判断
+/// 结束引号按不在字符串中。
+const STATE_SCAN: usize = 20_000;
 
 /// 编辑命令。
 ///
@@ -475,7 +476,7 @@ impl Document {
     fn comment_scope(&self, sel: Selection) -> (Option<Selection>, &'static Language) {
         let text = &self.text;
         let language = self.highlighter.language();
-        let state = |line| self.highlighter.peek_state(text, line, COMMENT_SCAN);
+        let state = |line| self.highlighter.peek_state(text, line, STATE_SCAN);
         let (mut first, mut last) = edit::selected_lines(text, sel);
         let mut start = state(first);
         if start == Some(LineState::Start) && is_fence(text, first) {
@@ -515,6 +516,15 @@ impl Document {
         let sel = self.selection;
         let language = self.highlighter.language();
         let line_ending = self.line_ending.as_str();
+        if let Command::Insert(s) = command {
+            return Some(insert(
+                text,
+                sel,
+                &normalize_newlines(s, line_ending),
+                &self.highlighter,
+                auto_pairs,
+            ));
+        }
         let (comment_target, code) = self.comment_scope(sel);
         let options = EditOptions {
             tab_width,
@@ -528,13 +538,6 @@ impl Document {
         };
 
         match command {
-            Command::Insert(s) => Some(insert(
-                text,
-                sel,
-                &normalize_newlines(s, line_ending),
-                language,
-                auto_pairs,
-            )),
             Command::Paste(s) => Some(edit::paste(text, sel, &normalize_newlines(s, line_ending))),
             Command::InsertLinesAbove(s) => Some(edit::insert_lines_above(
                 text,
@@ -621,14 +624,17 @@ fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
 
 /// 输入文字：单个括号或引号自动补全另一半，有选区时包住选区；右半边已在光标之后时直接跳过。
 ///
+/// 补全只在光标之后是空隙（见 [`before_gap`]）时进行；括号在字符串中结束引号之前也补全。
+///
 /// `auto_pairs` 中关掉的字符组不补全、不跳过，有选区时仍包住选区。
 fn insert(
     text: &impl Lines,
     sel: Selection,
     s: &str,
-    language: &Language,
+    highlighter: &Highlighter,
     auto_pairs: AutoPairs,
 ) -> Transaction {
+    let language = highlighter.language();
     let typing = sel.is_empty() && s.chars().count() == 1;
     let kind = if typing {
         EditKind::Typing
@@ -642,7 +648,11 @@ fn insert(
     };
 
     let next = text.char_at(sel.head);
-    let prev = sel.from().checked_sub(1).and_then(|pos| text.char_at(pos));
+    let prev = if matches!(c, '"' | '\'' | '`') {
+        quote_predecessor(text, sel.from(), language)
+    } else {
+        None
+    };
     let wrapping = !sel.is_empty();
     if !wrapping && auto_pair_group(c).is_some_and(|pair| !auto_pairs.enabled(pair)) {
         return edit::replace_selection(text, sel, s, kind);
@@ -676,7 +686,13 @@ fn insert(
     };
 
     match close {
-        Some(close) if wrapping || before_gap(next) => {
+        Some(close)
+            if wrapping
+                || before_gap(next)
+                || (auto_pair_group(c) == Some(AutoPair::Brackets)
+                    && matches!(next, Some('"' | '\'' | '`'))
+                    && highlighter.closes_quote(text, sel.head, STATE_SCAN)) =>
+        {
             let inner = text.substring(sel.from(), sel.to());
             let mut transaction =
                 edit::replace_selection(text, sel, &format!("{c}{inner}{close}"), EditKind::Other);
@@ -723,6 +739,25 @@ fn follows_word_or_quote(prev: Option<char>, quote: char) -> bool {
     prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == quote)
 }
 
+/// 返回位置 `pos` 处的引号前的字符；引号前是语言的字符串前缀（`f"`、`rb'`、`u8"`）时返回
+/// `None`，引号按字符串的起始引号处理。
+///
+/// 前缀须是引号前的完整单词：`elif"`、`self'` 中的引号仍是紧跟单词的撇号。
+fn quote_predecessor(text: &impl Lines, pos: usize, language: &Language) -> Option<char> {
+    let prev = text.char_at(pos.checked_sub(1)?)?;
+    let has_prefix = prev.is_ascii_alphanumeric()
+        && language.string_prefixes.iter().any(|prefix| {
+            pos.checked_sub(prefix.len()).is_some_and(|start| {
+                let before = start.checked_sub(1).and_then(|at| text.char_at(at));
+                // 非 ASCII 标识符可含组合记号，不能从中拆出前缀。
+                !before.is_some_and(|c| {
+                    language.is_name_char(c) || (!c.is_ascii() && !c.is_whitespace())
+                }) && text.substring(start, pos).eq_ignore_ascii_case(prefix)
+            })
+        });
+    (!has_prefix).then_some(prev)
+}
+
 /// 光标后的字符 `next` 是否允许自动补全右侧字符：只有文档末尾、空白、右括号和分隔符允许。
 fn before_gap(next: Option<char>) -> bool {
     next.is_none_or(|n| {
@@ -759,17 +794,17 @@ fn inside_empty_pair(
     }
     match (open, close) {
         ('(', ')') | ('[', ']') | ('{', '}') => true,
-        ('"', '"') => quotes_pair(text, sel.head, open),
-        ('\'', '\'') => language.single_quote_string && quotes_pair(text, sel.head, open),
-        ('`', '`') => language.backtick_string && quotes_pair(text, sel.head, open),
+        ('"', '"') => quotes_pair(text, open_at, open, language),
+        ('\'', '\'') => language.single_quote_string && quotes_pair(text, open_at, open, language),
+        ('`', '`') => language.backtick_string && quotes_pair(text, open_at, open, language),
         pair => language.cjk_pairs && CJK_PAIRS.contains(&pair),
     }
 }
 
-/// 位置 `pos` 两侧的引号 `quote` 是否满足自动补全的条件。
-fn quotes_pair(text: &impl Lines, pos: usize, quote: char) -> bool {
-    let before = pos.checked_sub(2).and_then(|at| text.char_at(at));
-    !follows_word_or_quote(before, quote) && before_gap(text.char_at(pos + 1))
+/// 从 `open_at` 开始的两个引号是否满足自动补全的条件。
+fn quotes_pair(text: &impl Lines, open_at: usize, quote: char, language: &Language) -> bool {
+    !follows_word_or_quote(quote_predecessor(text, open_at, language), quote)
+        && before_gap(text.char_at(open_at + 2))
 }
 
 #[cfg(test)]
