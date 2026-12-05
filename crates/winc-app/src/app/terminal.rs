@@ -49,6 +49,7 @@ use winc_pty::protocol::{Event, FromHelper, MAGIC, Modes, Size, Theme, ToHelper,
 
 use super::animation::{Clock, SIDEBAR_ANIMATION};
 use super::{App, CloseRequest, Focus, UserEvent};
+use crate::app::workspace::search_dialog::ResultTab;
 use crate::theme::{Palette, TOP_BAR, TOP_BAR_END};
 
 pub(crate) use blocks::{ErrorNav, format_duration};
@@ -138,10 +139,10 @@ pub(crate) enum HeaderHit {
     Hide,
     /// 「+」右边选 shell 的按钮。
     ShellMenu,
-    /// 「搜索」标签（在文件中查找的结果）。
-    SearchTab,
-    /// 「搜索」标签的关闭按钮。
-    SearchClose,
+    /// 结果标签（见 [`crate::app::workspace::search_dialog::ResultTab`]）。
+    SearchTab(ResultTab),
+    /// 结果标签的关闭按钮。
+    SearchClose(ResultTab),
     /// 显示「搜索」标签时的「在对话框中打开」。
     SearchDialog,
     /// 把面板挪到编辑区右边，或者挪回下面。

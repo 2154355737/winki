@@ -18,45 +18,50 @@ pub(super) fn draw_header_tabs(
     (x, hits)
 }
 
-/// 结果放在面板里时，在最左边绘制「搜索」标签（列出的是位置浮窗放进来的条目时以种类为名，如
-/// 「书签」）；返回终端标签可用的区域和可点的部位。
+/// 面板里有结果标签时，在最左边依次绘制：「搜索」标签列出查找结果，其余以放进来的条目种类
+/// 为名（如「书签」）；返回终端标签可用的区域和可点的部位。
 fn draw_search_tab(
     app: &App,
     frame: &mut Frame<'_>,
     area: Rect,
     y: f32,
 ) -> (Rect, Vec<(Rect, HeaderHit)>) {
-    // 「搜索」标签属于面板，放在第一栏。
+    // 结果标签属于面板，放在第一栏。
     let first = app.terminal.dock_groups(Dock::Primary).next() == Some(app.terminal.group_at);
-    if !app.search_dialog.docked || !first {
+    let tabs = app.result_tabs();
+    if tabs.is_empty() || !first {
         return (area, Vec::new());
     }
     let p = &*app.palette;
-    let label = (app.search_dialog.pinned)
-        .map_or(winc_i18n::t!("workspace-search-dock-tab"), |kind| {
+    let shown = app.docked_search_shown();
+    // 几个结果标签合起来最多占标签栏的四成，终端标签总有地方。
+    let most = ((area.w * 0.4 - TAB_GAP * (tabs.len() - 1) as f32) / tabs.len() as f32)
+        .max(TAB_SQUEEZED);
+    let mut hits = Vec::new();
+    let mut x = area.x;
+    for tab in tabs {
+        let label = tab.map_or(winc_i18n::t!("workspace-search-dock-tab"), |kind| {
             kind.title()
         });
-    let w = (frame.measure(Font::ui(app.fonts.ui), label) + 36.0)
-        .clamp(TAB_SQUEEZED, (area.w * 0.4).max(TAB_SQUEEZED));
-    let rect = Rect::new(area.x, y, w, TAB_H);
-    let clip = rect.intersect(area);
-    let active = app.docked_search_shown();
-    let hovered = matches!(
-        app.pointer.hover,
-        Hover::TerminalHeader(HeaderHit::SearchTab | HeaderHit::SearchClose)
-    );
-    let color = if active { p.text } else { p.text_muted };
-    draw_tab(app, frame, rect, clip, label, (active, hovered), color);
-    let close = workspace::top_bar::tab_close(rect);
-    if active || hovered {
-        let on = app.pointer.hover == Hover::TerminalHeader(HeaderHit::SearchClose);
-        workspace::top_bar::draw_tab_close(frame, p, close, on, clip);
+        let w = (frame.measure(Font::ui(app.fonts.ui), label) + 36.0).clamp(TAB_SQUEEZED, most);
+        let rect = Rect::new(x, y, w, TAB_H);
+        let clip = rect.intersect(area);
+        let active = shown && app.search_dialog.pinned == tab;
+        let hovered = matches!(
+            app.pointer.hover,
+            Hover::TerminalHeader(HeaderHit::SearchTab(t) | HeaderHit::SearchClose(t)) if t == tab
+        );
+        let color = if active { p.text } else { p.text_muted };
+        draw_tab(app, frame, rect, clip, label, (active, hovered), color);
+        let close = workspace::top_bar::tab_close(rect);
+        if active || hovered {
+            let on = app.pointer.hover == Hover::TerminalHeader(HeaderHit::SearchClose(tab));
+            workspace::top_bar::draw_tab_close(frame, p, close, on, clip);
+        }
+        hits.push((close.intersect(clip), HeaderHit::SearchClose(tab)));
+        hits.push((clip, HeaderHit::SearchTab(tab)));
+        x = rect.right() + TAB_GAP;
     }
-    let hits = vec![
-        (close.intersect(clip), HeaderHit::SearchClose),
-        (clip, HeaderHit::SearchTab),
-    ];
-    let x = rect.right() + TAB_GAP;
     (
         Rect::new(x, area.y, (area.right() - x).max(0.0), area.h),
         hits,

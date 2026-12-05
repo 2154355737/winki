@@ -544,8 +544,8 @@ impl App {
                 }
                 self.focus = Focus::Terminal;
                 match hit {
-                    HeaderHit::SearchTab => self.show_docked_search(),
-                    HeaderHit::SearchClose => self.close_docked_search(),
+                    HeaderHit::SearchTab(tab) => self.show_result_tab(tab),
+                    HeaderHit::SearchClose(tab) => self.close_result_tab(tab),
                     HeaderHit::SearchDialog => self.open_search_dialog_with(None),
                     // 双击标签重命名。
                     HeaderHit::Tab(i) if self.click_count(x, y) == 2 => {

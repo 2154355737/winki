@@ -810,7 +810,7 @@ impl App {
         for dock in Dock::ALL {
             if !self.terminal.dock_has_tabs(dock)
                 && !(dock == Dock::Primary
-                    && (self.search_dialog.docked || self.terminal.drag_opened))
+                    && (self.has_result_tabs() || self.terminal.drag_opened))
             {
                 self.set_dock_open(dock, false);
                 let state = self.terminal.dock_mut(dock);
@@ -826,7 +826,7 @@ impl App {
         if let Some(tab) = self.terminal.tab_mut() {
             self.scroll.bars.exchange(&mut tab.scrollbars, &area);
         }
-        if self.search_dialog.docked && self.terminal.primary.open {
+        if self.has_result_tabs() && self.terminal.primary.open {
             self.ensure_terminal_panel_group();
         }
         if dropped {
