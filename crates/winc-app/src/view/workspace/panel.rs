@@ -995,7 +995,11 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             Some((
                 rect,
                 with_key(
-                    t!("terminal-hide-panel"),
+                    aux_panel_label(
+                        app,
+                        app.terminal.group_dock(app.terminal_group_under_pointer()?),
+                        true,
+                    ),
                     (app.terminal.group_dock(app.terminal_group_under_pointer()?)
                         == crate::app::terminal::Dock::Primary)
                         .then_some(Action::ToggleTerminalPanel),
@@ -1034,20 +1038,14 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::StatusMessage => Some((app.hits.status_message?, app.status_text()?.into_owned())),
         Hover::Status(item @ crate::app::StatusItem::Terminal) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            let label = if app.terminal.primary.open {
-                t!("terminal-hide-panel")
-            } else {
-                t!("terminal-show-panel")
-            };
+            let dock = crate::app::terminal::Dock::Primary;
+            let label = aux_panel_label(app, dock, app.terminal.primary.open);
             Some((rect, with_key(label, Some(Action::ToggleTerminalPanel))))
         }
         Hover::Status(item @ crate::app::StatusItem::OtherTerminal) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            let label = if app.terminal.other.open {
-                t!("terminal-hide-other-panel")
-            } else {
-                t!("terminal-show-other-panel")
-            };
+            let dock = crate::app::terminal::Dock::Other;
+            let label = aux_panel_label(app, dock, app.terminal.other.open);
             let action = Some(Action::ToggleOtherTerminalPanel);
             Some((rect, with_key(label, action)))
         }
@@ -1508,5 +1506,16 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             }
         }
         _ => None,
+    }
+}
+
+/// 显示或隐藏辅助栏 `dock` 的按钮的名称：按它在编辑区下方还是右侧说「隐藏下方辅助栏」等，
+/// `open` 为面板现在是否展开（展开时说隐藏）。
+fn aux_panel_label(app: &App, dock: crate::app::terminal::Dock, open: bool) -> &'static str {
+    match (app.dock_right(dock), open) {
+        (false, true) => t!("workspace-aux-hide-bottom"),
+        (false, false) => t!("workspace-aux-show-bottom"),
+        (true, true) => t!("workspace-aux-hide-right"),
+        (true, false) => t!("workspace-aux-show-right"),
     }
 }
