@@ -224,6 +224,7 @@ impl App {
             subjects,
             total,
             destination,
+            source: _,
         } = preview;
         let (remote, target) = match (&intent, destination, tracked) {
             (_, Some(destination), _) => destination,
