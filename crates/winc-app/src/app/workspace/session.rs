@@ -237,6 +237,7 @@ impl App {
 
         self.apply_compact_folders();
         self.apply_tree_sort_order();
+        self.apply_tree_details();
         if let Some(project) = &project {
             self.load_project(project);
         }

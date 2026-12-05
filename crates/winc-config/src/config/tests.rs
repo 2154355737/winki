@@ -559,6 +559,7 @@ fn round_trips_through_json() {
         preview_on_click: Some(true),
         tree_auto_reveal: Some(false),
         tree_sort_order: Some(TreeSortOrder::Modified),
+        tree_show_details: Some(true),
         external_terminal: Some("test-terminal".to_string()),
         vim_enabled: Some(true),
         vim_clipboard: Some(VimClipboard::Always),

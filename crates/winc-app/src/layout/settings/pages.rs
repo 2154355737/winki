@@ -265,6 +265,7 @@ impl SettingsPage {
                     t!("settings-group-sidebar"),
                     vec![
                         S::TreeSortOrder,
+                        S::TreeDetails,
                         S::FilesExclude,
                         S::CompactFolders,
                         S::AutoReveal,
@@ -534,6 +535,7 @@ impl Setting {
             S::PreviewOnClick
             | S::DropFolder
             | S::TreeSortOrder
+            | S::TreeDetails
             | S::FilesExclude
             | S::CompactFolders
             | S::Outline

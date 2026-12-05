@@ -517,6 +517,9 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
             _ if entry.expanded => 1.0,
             _ => 0.0,
         };
+        if index.is_some_and(|i| app.pointer.hover == Hover::TreeRow(i)) {
+            app.hits.tree_hovered = Some(row.intersect(row_clip));
+        }
         let parts = (row, row_clip, open);
         let width = draw_tree_entry(app, frame, entry, index, parts, &mut segments);
         widest = widest.max(width);

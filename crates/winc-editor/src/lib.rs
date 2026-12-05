@@ -61,8 +61,8 @@ pub use workspace::prompt::{
 };
 pub use workspace::tree::{
     DirEntry, DirFetch, DirFetched, DirListing, DirScan, EXPAND_DIRS, Entry, EntryKind, Expansion,
-    FolderLinks, Workspace, copy_entry, create_at, list_dir, list_dir_sorted, move_at, natural_cmp,
-    rename_at, segment_name, sort_entries,
+    FolderLinks, Listing, Workspace, copy_entry, create_at, list_dir, list_dir_with, move_at,
+    natural_cmp, rename_at, segment_name, sort_entries,
 };
 pub use workspace::watch::{Changes, Watcher};
 

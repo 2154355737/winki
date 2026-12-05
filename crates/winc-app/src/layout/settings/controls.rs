@@ -72,6 +72,7 @@ impl Setting {
             | Setting::DragAndDrop
             | Setting::AutoPair(_)
             | Setting::CompactFolders
+            | Setting::TreeDetails
             | Setting::AutoReveal
             | Setting::PreviewOnClick
             | Setting::StickyScroll

@@ -116,6 +116,8 @@ pub struct Hits {
     pub(crate) tree_tools: Vec<(Rect, TreeTool)>,
     /// 工具栏收起后「⋯」按钮的位置；所有按钮都放得下时为 `None`。
     pub(crate) tree_more: Option<Rect>,
+    /// 鼠标所在的文件树行的位置，文件详情的悬停提示对着它；不在文件树的行上时为 `None`。
+    pub(crate) tree_hovered: Option<Rect>,
     /// 合并显示的目录在屏幕上的横向范围，绘制时测量。
     ///
     /// 各项依次为所在行的下标、左右边界（逻辑像素）和目录路径。
@@ -245,6 +247,7 @@ impl Hits {
             crumbs,
             tree_tools,
             tree_more,
+            tree_hovered,
             tree_segments,
             picker_parts,
             tabs,
@@ -319,6 +322,7 @@ impl Hits {
         crumbs.clear();
         tree_tools.clear();
         *tree_more = None;
+        *tree_hovered = None;
         tree_segments.clear();
         picker_parts.clear();
         tabs.clear();

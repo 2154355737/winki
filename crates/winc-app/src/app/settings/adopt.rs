@@ -43,6 +43,7 @@ impl App {
             || old.status_bar != new.status_bar;
         let compact = old.compact_folders != new.compact_folders;
         let tree_sort_order = old.tree_sort_order != new.tree_sort_order;
+        let tree_details = old.tree_show_details != new.tree_show_details;
         let exclude = old.files_exclude != new.files_exclude;
         let diff_layout = old.diff_inline != new.diff_inline;
         let diff_collapse = old.diff_collapse_unchanged != new.diff_collapse_unchanged;
@@ -111,6 +112,9 @@ impl App {
         }
         if tree_sort_order {
             self.apply_tree_sort_order();
+        }
+        if tree_details {
+            self.apply_tree_details();
         }
         if exclude {
             self.refresh_exclude();

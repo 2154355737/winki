@@ -44,6 +44,7 @@ impl App {
             Setting::Animations => self.animations_on(),
             Setting::SmoothScrolling => self.smooth_scrolling(),
             Setting::CompactFolders => self.config.compact_folders != Some(false),
+            Setting::TreeDetails => self.tree_details(),
             Setting::AutoReveal => self.auto_reveal(),
             Setting::PreviewOnClick => self.config.preview_on_click == Some(true),
             Setting::RemoteImages => self.config.markdown_remote_images != Some(false),
@@ -167,6 +168,7 @@ impl App {
             Setting::Animations => self.config.ui_animations = Some(on),
             Setting::SmoothScrolling => self.config.smooth_scrolling = Some(on),
             Setting::CompactFolders => self.config.compact_folders = Some(on),
+            Setting::TreeDetails => self.config.tree_show_details = Some(on),
             Setting::AutoReveal => self.config.tree_auto_reveal = Some(on),
             Setting::PreviewOnClick => self.config.preview_on_click = Some(on),
             Setting::RemoteImages => self.config.markdown_remote_images = Some(on),
@@ -285,6 +287,9 @@ impl App {
         }
         if setting == Setting::CompactFolders {
             self.apply_compact_folders();
+        }
+        if setting == Setting::TreeDetails {
+            self.apply_tree_details();
         }
         if setting == Setting::RemoteImages {
             self.preview.markdown.forget_images();
