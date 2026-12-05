@@ -53,6 +53,7 @@ pub(crate) mod large;
 mod preview;
 pub(crate) mod progress;
 mod provisional;
+mod replaced;
 #[cfg(test)]
 mod tests;
 
@@ -491,6 +492,8 @@ pub struct Document {
     pub goal_cell: Option<usize>,
     /// 撤销与重做栈，同时记录内容是否已保存。
     pub history: History,
+    /// 撤销历史中各个整体替换的版本号和为它保存的文本（见 `replaced` 模块）。
+    replaced: Vec<(u64, Content)>,
     /// 逐行的词法高亮状态。
     pub highlighter: Highlighter,
     /// 括号对解析结果。只在需要绘制括号对引导线时构建（见 [`Document::update_brackets`]）。
@@ -662,6 +665,7 @@ impl Document {
             selection: Selection::default(),
             goal_cell: None,
             history: History::default(),
+            replaced: Vec::new(),
             highlighter: Highlighter::new(winc_syntax::detect("")),
             brackets: None,
             line_ending: LineEnding::default(),
@@ -1157,16 +1161,7 @@ impl Document {
         if matches!(command, Command::Undo | Command::Redo) {
             return None;
         }
-        // 多光标时每个选区都会被改写，被删除的文字都要记入撤销历史，按全部选区的总和计算。
-        // 光标（空选区）不占字节，不必逐个计算。
-        let mut total = 0;
-        for selection in self.all_selections().filter(|s| !s.is_empty()) {
-            total += self.text.byte_len(selection.from(), selection.to());
-            if total > EDIT_LIMIT {
-                return Some(t!("editor-selection-too-large-to-edit"));
-            }
-        }
-        None
+        self.oversized_blocked(command)
     }
 
     /// 返回按 `layout` 美化或压缩 JSON（[`Command::ReformatJson`]）时第一个无法转换的选区的原因，
@@ -1433,6 +1428,7 @@ impl Document {
             } else {
                 self.history.push(transaction);
             }
+            self.forget_replaced();
             self.after_change(first);
             if let (Some(old_bytes), Some(span), Some(rope)) = (old_bytes, span, self.text.rope()) {
                 let start = rope.char_to_byte(span.old.start.min(rope.len_chars()));
