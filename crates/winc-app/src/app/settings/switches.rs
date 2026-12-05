@@ -300,8 +300,11 @@ impl App {
         if setting == Setting::GitTrustAllRepositories {
             self.git_trust_all_changed();
         }
-        if setting == Setting::RemoteModule && !on {
-            self.stop_remote();
+        if setting == Setting::RemoteModule {
+            match on {
+                true => self.prepare_remote_servers(false),
+                false => self.stop_remote(),
+            }
         }
         if setting == Setting::LspModule {
             self.lsp_module_changed();
