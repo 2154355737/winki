@@ -219,12 +219,9 @@ impl App {
         if let Some(at) = t.last_dock_group(dock) {
             return at;
         }
-        let at = t.groups.len();
-        t.groups.push(TermGroup {
-            dock,
-            ..TermGroup::empty(1.0)
-        });
-        t.panel_at = at;
+        // 还没有分栏时现有的标签属于隐含的第一栏，新栏加在它后面。
+        let at = t.groups.len().max(1);
+        t.insert_group(at, dock);
         at
     }
 

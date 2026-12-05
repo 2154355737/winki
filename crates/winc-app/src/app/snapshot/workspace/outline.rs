@@ -221,10 +221,21 @@ fn the_outline_moves_into_an_aux_panel_and_back() {
     use crate::app::terminal::HeaderHit;
     use winc_config::OutlinePosition;
     let (mut app, dir) = outline_app("outline-aux", false);
+    // 下方面板里有一个终端（不启动辅助进程）。
+    app.config.terminal_enabled = Some(true);
+    app.terminal.primary.open = true;
+    let size = app.terminal_size();
+    app.terminal
+        .tabs
+        .push(crate::app::terminal::TermTab::new(1, size));
     app.set_outline_position(OutlinePosition::Right);
     paint(&mut app);
     assert!(app.aux_right() && app.outline_tab_shown());
     assert_eq!(app.focus, Focus::Outline);
+    // 下方面板里的终端留在原处，右侧面板只有大纲。
+    let primary = crate::app::terminal::Dock::Primary;
+    assert!(app.terminal.dock_has_tabs(primary) && app.terminal.dock_visible(primary));
+    assert!(!app.terminal.dock_has_tabs(app.aux_dock()));
     let card = app.terminal_dock_card(app.aux_dock());
     let outline = app.layout.outline;
     assert!(outline.x > app.layout.editor.right() && card.contains(outline.x, outline.y));
@@ -243,7 +254,7 @@ fn the_outline_moves_into_an_aux_panel_and_back() {
     app.close_aux_tab(AuxTab::Outline);
     paint(&mut app);
     assert_eq!(app.config.outline_position, Some(OutlinePosition::Sidebar));
-    assert!(!app.outline_docked() && !app.terminal.dock(app.aux_dock()).open);
+    assert!(!app.outline_docked());
     app.run_action(Action::ShowOutline);
     paint(&mut app);
     let outline = app.layout.outline;
