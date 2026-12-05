@@ -128,7 +128,7 @@ fn parse_scutil(text: &str) -> SystemProxy {
         let on = values.get(format!("{name}Enable").as_str()) == Some(&"1");
         let host = values.get(format!("{name}Proxy").as_str()).filter(|_| on)?;
         let port = values.get(format!("{name}Port").as_str())?;
-        Some(format!("{host}:{port}"))
+        Some(format!("{}:{port}", split_scheme(host).1))
     };
     proxy.http = read("HTTP");
     proxy.https = read("HTTPS");
@@ -136,12 +136,23 @@ fn parse_scutil(text: &str) -> SystemProxy {
     proxy
 }
 
-/// 去掉地址前的协议头：`ProxyServer` 里也可能写成 `http://127.0.0.1:7897`。
+/// 把系统设置中的代理地址拆成协议名和地址，地址末尾的 `/` 一并去掉。
 ///
-/// [`SystemProxy`] 的地址一律写 `主机:端口`，[`SystemProxy::vars`] 拼接协议时才不会重复。
-fn strip_scheme(address: &str) -> &str {
-    let host = address.split_once("://").map_or(address, |(_, host)| host);
-    host.trim_end_matches('/')
+/// 系统设置中的地址也可能带着协议头（`http://127.0.0.1:7897`）；[`SystemProxy`] 的地址一律写
+/// `主机:端口`，[`SystemProxy::vars`] 拼接协议时才不会重复。
+fn split_scheme(address: &str) -> (Option<&str>, &str) {
+    let (scheme, host) = match address.split_once("://") {
+        Some((scheme, host)) => (Some(scheme), host),
+        None => (None, address),
+    };
+    (scheme, host.trim_end_matches('/'))
+}
+
+/// 协议名是否表示 SOCKS 代理（`socks`、`socks5`、`socks5h` 等），不区分大小写。
+fn is_socks(scheme: &str) -> bool {
+    scheme
+        .get(..5)
+        .is_some_and(|head| head.eq_ignore_ascii_case("socks"))
 }
 
 /// 解析 Windows 注册表「Internet Settings」一项的 `reg query` 输出。
@@ -163,19 +174,21 @@ fn parse_registry(text: &str) -> SystemProxy {
     if server.contains('=') {
         for part in server.split(';') {
             match part.split_once('=') {
-                Some(("http", host)) => proxy.http = Some(strip_scheme(host).to_owned()),
-                Some(("https", host)) => proxy.https = Some(strip_scheme(host).to_owned()),
-                Some(("socks", host)) => proxy.socks = Some(strip_scheme(host).to_owned()),
+                Some(("http", host)) => proxy.http = Some(split_scheme(host).1.to_owned()),
+                Some(("https", host)) => proxy.https = Some(split_scheme(host).1.to_owned()),
+                Some(("socks", host)) => proxy.socks = Some(split_scheme(host).1.to_owned()),
                 _ => {}
             }
         }
-    } else if let Some(("socks" | "socks5" | "socks5h", host)) = server.split_once("://") {
-        // 单项写法里也可能写着 SOCKS 代理，它只用于 `all_proxy`。
-        proxy.socks = Some(host.trim_end_matches('/').to_owned());
     } else {
-        let host = strip_scheme(&server).to_owned();
-        proxy.http = Some(host.clone());
-        proxy.https = Some(host);
+        // 单项写法带着 SOCKS 的协议头时是 SOCKS 代理，只用于 `all_proxy`。
+        match split_scheme(&server) {
+            (Some(scheme), host) if is_socks(scheme) => proxy.socks = Some(host.to_owned()),
+            (_, host) => {
+                proxy.http = Some(host.to_owned());
+                proxy.https = Some(host.to_owned());
+            }
+        }
     }
     let bypass = value("ProxyOverride").unwrap_or_default();
     proxy.bypass = bypass.split(';').map(str::to_owned).collect();
