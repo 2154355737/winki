@@ -1325,7 +1325,7 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
     })
 }
 
-mod aux;
+mod aux_layout;
 mod chosen;
 mod places;
 mod recent;
@@ -1334,7 +1334,7 @@ mod repositories;
 mod session;
 mod terminal;
 pub mod writer;
-pub use aux::{AuxKind, AuxPanel, AuxSearch, AuxSession};
+pub use aux_layout::{AuxKind, AuxPanel, AuxSearch, AuxSession};
 pub use places::{FilePlace, MAX_PLACES};
 use places::{read_file_places, write_file_places};
 pub use repositories::SessionRepositories;

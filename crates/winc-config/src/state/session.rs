@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::aux::{aux_json, read_aux};
+use super::aux_layout::{aux_json, read_aux};
 use super::chosen::{chosen_json, read_chosen};
 use super::places::read_views;
 use super::repositories::read_repositories;
