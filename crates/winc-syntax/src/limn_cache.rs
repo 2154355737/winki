@@ -124,7 +124,11 @@ impl Track {
     }
 
     fn restart(&self, line: usize) -> (usize, Resume) {
-        let mut line = line.min(self.valid);
+        // 待确认的后缀可能保留了 `valid` 处的旧续扫状态。
+        let verified_end = self
+            .valid
+            .saturating_sub(usize::from(self.suffix.is_some()));
+        let mut line = line.min(verified_end).max(self.origin);
         loop {
             if let Some(state) = self.checkpoint(line) {
                 return (line, state);
@@ -822,7 +826,8 @@ impl Cache {
     }
 
     fn invalidate(&mut self, line: usize, first: usize, suffix: Option<Suffix>) -> Option<usize> {
-        let exact = (first < self.exact.valid).then_some(first.max(self.exact.origin));
+        let exact = (first < self.exact.valid || self.exact.suffix.is_some())
+            .then_some(first.min(self.exact.valid).max(self.exact.origin));
         self.edit = exact;
         if let Some(first) = exact {
             self.exact.invalidate(first, suffix);

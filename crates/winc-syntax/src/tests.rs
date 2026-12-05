@@ -5,6 +5,7 @@ use winc_core::text::MAX_LINE_BYTES;
 
 use super::*;
 
+mod repairs;
 pub(crate) mod snapshots;
 
 #[test]
