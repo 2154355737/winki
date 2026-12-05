@@ -97,7 +97,7 @@ fn limn_cache_matches_fresh_scan_after_edits() {
 
     for (path, prefix, closing) in [
         ("a.rb", "%w#first\nsecond\nthird\n", "#\n"),
-        ("a.ex", "~s|first\\\nsecond\\\nthird\\\n", "|\n"),
+        ("a.ex", "~s|first\\\nsecond\\\nthird\\\n", "|\nvalue = 1\n"),
         (
             "a.rs",
             "let value = build::</*\nfirst\nsecond\n",
@@ -123,7 +123,16 @@ fn limn_cache_matches_fresh_scan_after_edits() {
         source.insert(source.len_chars(), closing);
         highlighter.invalidate_from(line);
         let expected = highlight_block(language, &source.to_string());
-        assert_ne!(before, expected[0], "{path}");
+        if path == "a.ex" {
+            assert_eq!(before, expected[0]);
+            assert!(
+                expected[line + 1]
+                    .iter()
+                    .any(|token| token.kind == TokenKind::Number)
+            );
+        } else {
+            assert_ne!(before, expected[0], "{path}");
+        }
         check(&source, &mut highlighter);
     }
 }
