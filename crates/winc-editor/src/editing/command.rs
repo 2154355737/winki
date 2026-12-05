@@ -736,10 +736,13 @@ fn follows_word_or_quote(prev: Option<char>, quote: char) -> bool {
     prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == quote)
 }
 
-/// 返回引号前的字符。完整的字符串前缀不计入前文。
+/// 返回位置 `pos` 处的引号前的字符；引号前是语言的字符串前缀（`f"`、`rb'`、`u8"`）时返回
+/// `None`，引号按字符串的起始引号处理。
+///
+/// 前缀须是引号前的完整单词：`elif"`、`self'` 中的引号仍是紧跟单词的撇号。
 fn quote_predecessor(text: &impl Lines, pos: usize, language: &Language) -> Option<char> {
     let prev = text.char_at(pos.checked_sub(1)?)?;
-    let has_prefix = prev.is_ascii_alphabetic()
+    let has_prefix = prev.is_ascii_alphanumeric()
         && language.string_prefixes.iter().any(|prefix| {
             pos.checked_sub(prefix.len()).is_some_and(|start| {
                 let before = start.checked_sub(1).and_then(|at| text.char_at(at));

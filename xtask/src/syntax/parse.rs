@@ -260,12 +260,15 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "surround" => def.editing.surround = one()?,
             "editor" => def.editing.flags.extend(rest.iter().cloned()),
             "string-prefixes" => {
-                if rest.is_empty()
-                    || rest.iter().any(|prefix| {
-                        prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_alphabetic())
-                    })
-                {
-                    return Err(format!("{at}: expected ASCII letter prefixes"));
+                // 前缀是 ASCII 字母开头的字母和数字（`u8`），与编辑器判断引号前的单词一致。
+                let valid = |prefix: &String| {
+                    prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+                        && prefix.bytes().all(|b| b.is_ascii_alphanumeric())
+                };
+                if rest.is_empty() || !rest.iter().all(valid) {
+                    return Err(format!(
+                        "{at}: expected prefixes of ASCII letters and digits"
+                    ));
                 }
                 def.editing.string_prefixes.extend(rest.iter().cloned());
             }

@@ -44,7 +44,7 @@ pub struct Language {
     pub backtick_string: bool,
     /// 是否支持三引号字符串（文档字符串）。
     pub triple_quotes: bool,
-    /// 可直接接起始引号的字符串前缀，由 ASCII 字母组成，不区分大小写。
+    /// 可以直接接起始引号的字符串前缀（`f`、`u8`）：ASCII 字母开头的字母和数字，不区分大小写。
     pub string_prefixes: &'static [&'static str],
     /// 长注释的开头（Lua 的 `--[[`、`CMake` 的 `#[[`），用于提取符号的说明；不支持时为 `None`。
     pub long_brackets: Option<&'static str>,
