@@ -792,6 +792,39 @@ impl App {
         }
     }
 
+    /// 在编辑器中保存了文档 `id` 之后：它是配置文件时重新读入，改动随即生效，并发给其他窗口。
+    ///
+    /// 文件不是有效的 JSON 对象时保留现有设置；能读入时，无法理解的部分忽略，提示第一处。
+    pub(in crate::app) fn config_file_saved(&mut self, id: DocumentId) {
+        let path = self.editor.document(id).and_then(|doc| doc.path.as_ref());
+        let Some(path) = path.filter(|path| self.store.config_path.as_ref() == Some(*path)) else {
+            return;
+        };
+        let Some((config, problems)) = Config::reload_from(path) else {
+            self.notify(NoticeKind::Warning, t!("settings-config-reload-invalid"));
+            return;
+        };
+        if let Some(problem) = problems.first() {
+            let more = problems.len() - 1;
+            self.notify(
+                NoticeKind::Warning,
+                t!(
+                    "settings-config-problems",
+                    problem = problem.as_str(),
+                    more = more
+                ),
+            );
+        }
+        self.store.saved_config = config.clone();
+        if config != self.config {
+            self.store.config_rev += 1;
+            // `:set` 的改动不写进配置文件，读入之后照样保留。
+            self.vim_swap_options();
+            self.adopt_config(config);
+            self.vim_swap_options();
+        }
+    }
+
     /// 把配置写入配置文件。
     fn write_config(&mut self) {
         let Some(path) = &self.store.config_path else {

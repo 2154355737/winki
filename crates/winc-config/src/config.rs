@@ -433,6 +433,20 @@ pub struct Config {
     ///
     /// 第一项为主服务器：只能取一个结果的请求先交给它。
     pub lsp_commands: BTreeMap<String, Vec<String>>,
+    /// 各语言服务器的设置，键是服务器的程序名（不含扩展名，如 `rust-analyzer`）。
+    pub lsp_servers: BTreeMap<String, LspServer>,
+}
+
+/// 一个语言服务器的设置（`lsp.servers` 中的一项）。内容按服务器自己的文档书写，原样交给服务器。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LspServer {
+    /// 服务器查询的设置（`workspace/configuration`），按服务器文档中的完整结构书写，例如
+    /// `{"rust-analyzer": {"check": {"command": "clippy"}}}`。修改后通知运行中的服务器。
+    pub settings: Option<Json>,
+    /// 初始化请求中的 `initializationOptions`。修改后重新启动服务器。
+    pub initialization_options: Option<Json>,
+    /// 启动服务器时加上的环境变量。修改后重新启动服务器。
+    pub env: BTreeMap<String, String>,
 }
 
 /// 终端里哪一边的 ⌥ 当 Meta 用；另一边仍然输入 `å`、`∑` 这类字符。
@@ -988,6 +1002,15 @@ impl Config {
                 vec![t!("config-read-failed", error = e.to_string())],
             ),
         }
+    }
+
+    /// 重新读入配置文件 `path`（程序运行时用户改写了它），返回值含义同 [`Config::load_from`]。
+    ///
+    /// 读不了或不是 JSON 对象时返回 `None`：调用方保留现有的配置，不退回默认设置。
+    pub fn reload_from(path: &Path) -> Option<(Config, Vec<String>)> {
+        let text = std::fs::read_to_string(path).ok()?;
+        Json::parse_jsonc(&text)?.0.as_object()?;
+        Some(Config::parse(&text))
     }
 
     /// 解析配置文件内容，返回设置和所有无法理解的地方；任何输入都不会 panic。

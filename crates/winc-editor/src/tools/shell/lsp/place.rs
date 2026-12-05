@@ -160,25 +160,38 @@ impl Shell {
         Ok((program, args))
     }
 
-    /// 准备在项目根目录 `root` 所在主机上运行服务器 `program`（那台主机上的路径）及参数 `args`。
+    /// 准备在项目根目录 `root` 所在主机上运行服务器 `program`（那台主机上的路径）及参数 `args`，
+    /// 加上环境变量 `env`。
     ///
     /// 本机为以格式化工具的登录环境运行的命令；发行版内经 `wsl.exe` 运行；远端经连接运行，标准
-    /// 输入保持打开，`PATH` 取用户登录 shell 的。要等待远端应答，应在后台线程调用。
+    /// 输入保持打开，`PATH` 取用户登录 shell 的。`env` 在登录环境之后设置，同名时以它为准。要
+    /// 等待远端应答，应在后台线程调用。
     ///
     /// # Errors
     ///
     /// 远端的命令无法启动（没有连接、连接中断）时返回错误。
-    pub fn lsp_launch(&self, root: &Path, program: &Path, args: &[String]) -> io::Result<Launch> {
+    pub fn lsp_launch(
+        &self,
+        root: &Path,
+        program: &Path,
+        args: &[String],
+        env: &[(String, String)],
+    ) -> io::Result<Launch> {
         match LspPlace::of(root) {
             LspPlace::Local => {
                 let mut command = self.command(program);
-                command.args(args);
+                command.args(args).envs(env.iter().map(|(k, v)| (k, v)));
                 Ok(Launch::Command(command))
             }
             LspPlace::Wsl(at) => {
                 let mut command = Command::new("wsl.exe");
                 let path = wsl::login_path(&at.distro);
                 wsl::enter_login(&mut command, &at.distro, &at.path, path.as_deref());
+                // 发行版内的变量经 `env` 设置：本机进程的环境变量不会传进发行版。
+                if !env.is_empty() {
+                    command.arg("env");
+                    command.args(env.iter().map(|(k, v)| format!("{k}={v}")));
+                }
                 command.arg(program).args(args);
                 Ok(Launch::Command(command))
             }
@@ -190,6 +203,7 @@ impl Shell {
                 if let Some(path) = remote_env::login_path(root) {
                     exec = exec.env("PATH", path);
                 }
+                exec = env.iter().fold(exec, |exec, (k, v)| exec.env(k, v));
                 remote_spawn(root, &exec.keep_stdin())
             }
         }

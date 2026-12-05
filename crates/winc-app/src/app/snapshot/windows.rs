@@ -332,6 +332,33 @@ fn settings_written_back_keep_what_was_edited_in_the_file_meanwhile() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 在编辑器中保存配置文件后改动随即生效，并发给其他窗口；文件不是有效的 JSON 时设置不变。
+#[test]
+fn saving_the_settings_file_in_the_editor_applies_it() {
+    let (mut winc, a, b, dir) = two_windows("windows-config-saved");
+    let path = dir.join("config.json");
+    for key in [a, b] {
+        winc.app(key).store.config_path = Some(path.clone());
+    }
+    std::fs::write(&path, r#"{"editor": {"size": 16}}"#).unwrap();
+    winc.app(a).open_path(&path);
+    winc.app(a).run(Command::Insert("x".into()));
+    winc.app(a).save_active();
+    winc.settle_for_test();
+    assert_eq!(winc.app(b).config.editor_size, None);
+    let invalid = winc_i18n::t!("settings-config-reload-invalid");
+    assert_eq!(winc.app(a).notices.text(), Some(invalid));
+
+    winc.app(a).run(Command::Undo);
+    winc.app(a).save_active();
+    winc.settle_for_test();
+    for key in [a, b] {
+        assert_eq!(winc.app(key).config.editor_size, Some(16.0));
+        assert_eq!(winc.app(key).fonts.code, 16.0);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn settings_imported_in_one_window_reach_the_others() {
     let (mut winc, a, b, dir) = two_windows("windows-config-import");

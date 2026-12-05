@@ -243,6 +243,7 @@ settings-lsp-auto-start = 启动所有项目的语言服务器
 settings-lsp-inlay-hints = 内联提示
 settings-lsp-no-server = 无内置的语言服务器，请选择「自定义命令…」
 settings-lsp-add-server = 添加服务器…
+settings-lsp-server-settings = 编辑服务器设置…
 settings-lsp-extra-unset = 选择与主服务器同时运行的服务器
 settings-remote-remember-passwords = 记住 SSH 密码
 settings-terminal-shell = 默认 Shell
@@ -455,8 +456,8 @@ settings-git-combined-diff-desc = 选择文件时定位到「未提交的更改�
 settings-git-scan-depth-desc = 向下查找 Git 仓库（含嵌套仓库）的目录层数
 settings-terminal-module-desc-key = 终端面板和编辑器终端（{ $key }），使用时启动辅助进程
 settings-terminal-module-desc = 终端面板和编辑器终端，使用时启动辅助进程
-settings-remote-module-desc = 通过 SSH 打开远程目录，会在主机上运行服务进程（实验性）
-settings-lsp-module-desc = 诊断、补全、转到定义、重命名等功能，使用时启动已安装的语言服务器
+settings-remote-module-desc = 通过 SSH 打开远程目录，会在主机上运行服务进程
+settings-lsp-module-desc = 诊断、补全、转到定义、重命名等功能，使用时启动已安装的语言服务器（实验性）
 settings-lsp-auto-start-desc = 打开项目时直接启动找到的语言服务器，不再询问；服务器可能运行项目中的代码
 settings-lsp-inlay-hints-desc = 在代码中显示服务器推断的类型、参数名等提示，不修改文件内容
 settings-remote-remember-passwords-desc = 在系统钥匙串中保存远程主机的登录密码，关闭时清除
@@ -567,6 +568,11 @@ settings-zoom = 界面缩放 { $zoom }%
 settings-config-backed-up = 原配置文件无法解析，已另存为 { $path } 后写入新设置
 settings-config-comments-backed-up = 写入设置时无法保留配置文件中的注释，原文件已另存为 { $path }
 settings-config-write-failed = 无法写入配置文件：{ $error }
+settings-config-reload-invalid = 配置文件不是有效的 JSON 对象，设置未更改
+settings-config-problems = { $problem }{ $more ->
+    [0] {""}
+   *[other] （另有 { $more } 处）
+}
 settings-files = 设置文件
 settings-exported = 已导出设置到「{ $name }」
 settings-export-failed = 无法导出设置：{ $error }

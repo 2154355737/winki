@@ -243,6 +243,7 @@ settings-lsp-auto-start = Start Language Servers for All Projects
 settings-lsp-inlay-hints = Inlay Hints
 settings-lsp-no-server = No built-in language server; choose “Custom Command…”
 settings-lsp-add-server = Add Server…
+settings-lsp-server-settings = Edit Server Settings…
 settings-lsp-extra-unset = Choose a server to run alongside the main one
 settings-remote-remember-passwords = Remember SSH Passwords
 settings-terminal-shell = Default Shell
@@ -455,8 +456,8 @@ settings-git-combined-diff-desc = Selecting a file reveals it in Uncommitted Cha
 settings-git-scan-depth-desc = Folder levels searched for Git repositories, including nested ones
 settings-terminal-module-desc-key = Terminal panel and editor terminals ({ $key }); starts a helper process when used
 settings-terminal-module-desc = Terminal panel and editor terminals; starts a helper process when used
-settings-remote-module-desc = Open remote folders over SSH; runs a server process on the host (experimental)
-settings-lsp-module-desc = Diagnostics, completion, go to definition, renaming, and more; starts installed language servers when used
+settings-remote-module-desc = Open remote folders over SSH; runs a server process on the host
+settings-lsp-module-desc = Diagnostics, completion, go to definition, renaming, and more; starts installed language servers when used (experimental)
 settings-lsp-auto-start-desc = Start the language servers found for a project without asking; servers may run code from the project
 settings-lsp-inlay-hints-desc = Show types, parameter names, and other hints from the server in the code without changing the file
 settings-remote-remember-passwords-desc = Save login passwords for remote hosts in the system keychain; turning this off removes them
@@ -567,6 +568,11 @@ settings-zoom = Zoom { $zoom }%
 settings-config-backed-up = The configuration file couldn’t be parsed; it was saved as { $path } and the new settings were written
 settings-config-comments-backed-up = Comments in the configuration file can’t be kept when writing settings; the original was saved as { $path }
 settings-config-write-failed = Couldn’t write the configuration file: { $error }
+settings-config-reload-invalid = The configuration file isn’t a valid JSON object; settings are unchanged
+settings-config-problems = { $problem }{ $more ->
+    [0] {""}
+   *[other] {" "}({ $more } more)
+}
 settings-files = Settings Files
 settings-exported = Exported settings to “{ $name }”
 settings-export-failed = Couldn’t export settings: { $error }
