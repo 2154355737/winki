@@ -668,7 +668,10 @@ fn take_push_preview_keeps_a_selected_local_branch() {
         destination: Some(("origin".into(), "feature".into())),
         source: Some(("feature".into(), Some(("origin".into(), "feature".into())))),
     };
-    *app.git.push_preview.lock().unwrap_or_else(PoisonError::into_inner) = Some(preview);
+    *app.git
+        .push_preview
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(preview);
     app.take_push_preview();
     let dialog = app.overlays.form_dialog.as_ref().unwrap();
     let FormKind::Transfer(form) = &dialog.kind else {
@@ -681,6 +684,17 @@ fn take_push_preview_keeps_a_selected_local_branch() {
         ("origin", "feature")
     );
     assert_eq!(form.subjects, ["on feature"]);
+    // 指定本地分支推送仍显示「不再询问」，不按「推送到此提交为止」处理。
+    paint(&mut app);
+    let layout = app.dialog_layout();
+    assert!(
+        layout
+            .options
+            .iter()
+            .any(|(part, _)| *part == crate::layout::DialogPart::NewWindow),
+        "{:?}",
+        layout.options
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -708,13 +722,19 @@ fn pushing_another_branch_confirms_and_pushes_that_branch() {
     );
     git_in(&root, &["push", "-u", "-q", "origin", "HEAD:main"]);
     git_in(&root, &["switch", "-c", "feature"]);
-    git_in(&root, &["commit", "-q", "--allow-empty", "-m", "on feature"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "on feature"],
+    );
     git_in(&root, &["push", "-u", "-q", "origin", "HEAD:feature"]);
     git_in(&root, &["switch", "-q", "main"]);
     git_in(&root, &["commit", "-q", "--allow-empty", "-m", "on main"]);
     // feature 再超前一提交，确认推送后远程 feature 应跟本地 feature，不是 main。
     git_in(&root, &["switch", "-q", "feature"]);
-    git_in(&root, &["commit", "-q", "--allow-empty", "-m", "feature tip"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "feature tip"],
+    );
     git_in(&root, &["switch", "-q", "main"]);
     app.git_refresh();
     assert_eq!(head_name(&app).as_deref(), Some("main"));

@@ -74,7 +74,7 @@ pub(crate) enum Direction {
 pub(crate) struct TransferForm {
     /// 推送还是拉取。
     pub direction: Direction,
-    /// 当前分支的名字。
+    /// 源分支的名字（当前分支，或菜单里选定的本地分支）。
     pub branch: String,
     /// 默认的远程：上游所在的远程，发布时是选出的远程。
     pub remote: String,
@@ -88,7 +88,8 @@ pub(crate) struct TransferForm {
     pub read_for: (String, String),
     /// 提交列表占的行数：打开以来最多的一次，改目标时对话框不忽高忽低。
     pub rows: usize,
-    /// 推送到这个提交为止（完整的提交号）；`None` 时推送 `HEAD`。
+    /// 推送的源引用：完整的提交号（推送到此提交为止），或指定的本地分支名；`None` 时推送
+    /// `HEAD`。与 `branch` 同名时表示推送该本地分支，不是「截至某提交」。
     pub upto: Option<String>,
 }
 
@@ -450,10 +451,12 @@ impl App {
                 DialogLayout::compute(window, false, &[DialogPart::Checkout])
             }
             // 勾选项借用已有的部件：推送时 `Copy` 是「推送标签」，`NewWindow` 是「不再询问」；
-            // 拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，没有「不再询问」。
+            // 拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，没有「不再询问」；指定本地
+            // 分支推送（`upto` 与源分支同名）仍可「不再询问」。
             Some(FormKind::Transfer(form)) => {
+                let branch_source = form.upto.as_deref() == Some(form.branch.as_str());
                 let options: &[DialogPart] = match form.direction {
-                    Direction::Push(_) if form.upto.is_none() => {
+                    Direction::Push(_) if form.upto.is_none() || branch_source => {
                         &[DialogPart::Copy, DialogPart::NewWindow]
                     }
                     Direction::Push(_) | Direction::Pull => &[DialogPart::Copy],
@@ -1103,6 +1106,8 @@ impl App {
         let default = wanted.0 == form.remote && wanted.1 == form.target;
         let direction = form.direction.clone();
         let head = form.upto.clone().unwrap_or_else(|| "HEAD".to_owned());
+        // 指定本地分支推送时默认目标是该分支的上游，不能用当前 `HEAD` 的 `@{upstream}`。
+        let branch_source = form.upto.as_deref() == Some(form.branch.as_str());
         let (Some(root), slot) = (
             self.git.root.clone(),
             Arc::clone(&self.git.transfer_commits),
@@ -1114,6 +1119,9 @@ impl App {
             let target = match (&direction, default) {
                 (Direction::Pull, _) => None,
                 (Direction::Push(PushIntent::Publish(_)), true) => Some(Outgoing::Publish),
+                (Direction::Push(_), true) if branch_source => {
+                    Some(Outgoing::To { remote, branch })
+                }
                 (Direction::Push(_), true) => Some(Outgoing::Upstream),
                 (Direction::Push(_), false) => Some(Outgoing::To { remote, branch }),
             };
