@@ -9,8 +9,6 @@ use crate::{Language, Token, TokenKind, limn_tokens};
 
 /// 单次读取的字节上限，用于限制跳转时的工作量。
 pub(crate) const EXACT_LIMIT: usize = 512 * 1024;
-/// DFA 规则近似分析的行块宽度。每个行块从前一个行块开始分析。
-pub(crate) const HIGHLIGHT_LOOKBACK: usize = 256;
 /// 近似分析的行块宽度。每个行块从前一个行块开始分析，用于远处的跳转。
 pub(crate) const LIMN_WINDOW: usize = 96;
 /// 精确缓存沿滚动方向预读的行数下限。
@@ -40,15 +38,6 @@ pub(crate) enum Read {
     Color,
     Code,
     Brackets,
-}
-
-impl Read {
-    pub(crate) fn keep_dfa(self, kind: TokenKind) -> bool {
-        match self {
-            Self::Color | Self::Code => true,
-            Self::Brackets => is_literal(Some(kind)),
-        }
-    }
 }
 
 /// 一段连续代码的词法缓存，供文档及嵌入区域共用。
@@ -1162,14 +1151,6 @@ pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Tok
             result
         })
     } else {
-        let mut highlighter = crate::Highlighter::new(language);
-        highlighter.state_at(&text, count - 1, usize::MAX);
-        (0..count)
-            .map(|line| {
-                let mut out = Vec::new();
-                highlighter.known_tokens(&text, line, &mut out);
-                out
-            })
-            .collect()
+        vec![Vec::new(); count]
     }
 }

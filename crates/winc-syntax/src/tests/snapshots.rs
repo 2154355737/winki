@@ -92,10 +92,7 @@ fn languages_match_their_snapshots() {
     for dir in dirs {
         let id = dir.file_name().unwrap().to_string_lossy().into_owned();
         let language = lang::by_id(&id).unwrap_or_else(|| panic!("no language `{id}`"));
-        assert!(
-            language.compiled.is_some() || language.limn.is_some(),
-            "`{id}` has no rules"
-        );
+        assert!(language.has_highlighting(), "`{id}` has no rules");
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()

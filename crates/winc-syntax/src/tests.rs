@@ -1,32 +1,11 @@
 //! 文档高亮的失效、回看范围与嵌入区域。
 
 use ropey::Rope;
+use winc_core::text::MAX_LINE_BYTES;
 
 use super::*;
 
 mod snapshots;
-
-#[test]
-fn state_advances_within_budget_and_invalidates() {
-    let text = Rope::from_str("a = 1\n<!--doc\nstill doc\n-->\nb = 2\n");
-    let mut highlighter = Highlighter::new(detect("a.liquid"));
-
-    assert_eq!(highlighter.state_at(&text, 3, 1), None);
-    assert!(
-        highlighter
-            .state_at(&text, 3, 10)
-            .is_some_and(LineState::is_quoted)
-    );
-    assert_eq!(highlighter.state_at(&text, 4, 10), Some(LineState::Normal));
-
-    highlighter.invalidate_from(1);
-    assert!(highlighter.known_state(1).is_some());
-    assert_eq!(highlighter.known_state(2), None);
-    assert_eq!(
-        highlighter.state_at(&text, 99, 100),
-        Some(LineState::Normal)
-    );
-}
 
 #[test]
 fn capitalized_plain_identifiers_keep_their_type_color() {
@@ -160,7 +139,7 @@ fn resumed_scan_reuses_shifted_rows_after_a_multiline_edit() {
         source.insert(start, replacement);
         highlighter.invalidate_edit(&source, first, old, new);
         highlighter.prepare(&source, new, 0);
-        let Cache::Limn(cache) = &highlighter.cache else {
+        let Some(cache) = &highlighter.cache else {
             unreachable!();
         };
         let repaired = cache.repaired_range().unwrap();
@@ -268,29 +247,6 @@ fn astro_frontmatter_comment_scope() {
     let (target, language) = highlighter.comment_scope(&text, sel, 10);
     assert_eq!(target, Some(sel));
     assert_eq!(language.id, "astro");
-}
-
-#[test]
-fn state_near_uses_only_nearby_lines() {
-    let text = Rope::from_str("x = 1\n<!--doc\nstill doc\nmore\n-->\n");
-    let mut highlighter = Highlighter::new(detect("a.liquid"));
-
-    assert!(highlighter.state_near(&text, 3, 10).is_quoted());
-    assert_eq!(highlighter.known_state(0), Some(LineState::Normal));
-    assert_eq!(highlighter.known_state(1), Some(LineState::Normal));
-    // 已推算的一段继续使用：只多推算一行，结果与从更早处重新推算相同。
-    assert_eq!(highlighter.token_context(3).unwrap().from, 1);
-    assert!(highlighter.state_near(&text, 4, 1).is_quoted());
-    assert_eq!(highlighter.token_context(4).unwrap().from, 1);
-    assert_eq!(highlighter.known_state(5), None);
-    // 编辑后从修改所在行起失效，`near` 只保留到该行。
-    highlighter.invalidate_from(2);
-    assert!(highlighter.known_state(2).is_some());
-    assert_eq!(highlighter.known_state(3), None);
-
-    // 回看的行数不够，看不到文档字符串的开头，按普通内容处理。
-    let mut highlighter = Highlighter::new(detect("a.liquid"));
-    assert_eq!(highlighter.state_near(&text, 3, 1), LineState::Normal);
 }
 
 #[test]

@@ -14,6 +14,7 @@ use crate::{Language, TokenKind, by_id};
 enum Embedded {
     Script,
     Style,
+    Wxs,
 }
 
 /// 转换标记范围时跨行保留的状态：是否在标签内、标签将开始的嵌入区域和当前所在的嵌入区域。
@@ -22,18 +23,20 @@ pub(super) struct State {
     tag: bool,
     pending: Option<Embedded>,
     embedded: Option<Embedded>,
+    fence: Option<(u8, usize, Option<&'static str>)>,
 }
 
 impl State {
     pub(super) fn in_script(self) -> bool {
-        self.embedded == Some(Embedded::Script)
+        matches!(self.embedded, Some(Embedded::Script | Embedded::Wxs))
     }
 
-    pub(super) fn comment_language(self, host: &'static Language) -> &'static Language {
+    pub(super) fn comment_language(self, host: &Language) -> &Language {
         match self.embedded {
             Some(Embedded::Script) => by_id("typescript"),
             Some(Embedded::Style) => by_id("css"),
-            None => None,
+            Some(Embedded::Wxs) => by_id("wxs"),
+            None => self.fence.and_then(|(_, _, id)| by_id(id?)),
         }
         .unwrap_or(host)
     }
@@ -47,12 +50,31 @@ impl State {
     ) -> Option<TokenKind> {
         let token = &source[span.clone()];
         let prefix = &source[..span.start];
+        if matches!(language.id, "liquid" | "nunjucks")
+            && self.embedded.is_none()
+            && matches!(
+                token,
+                "{{" | "}}" | "{%" | "%}" | "{{-" | "-}}" | "{%-" | "-%}"
+            )
+        {
+            return Some(TokenKind::Decorator);
+        }
+        let language = if language.id == "markdown" {
+            if let Some(kind) = self.markdown(source, span, raw) {
+                return Some(kind);
+            }
+            self.comment_language(language)
+        } else {
+            language
+        };
         if matches!(raw, L::Keyword | L::Type) && (prefix.ends_with('<') || prefix.ends_with("</"))
         {
             let kind = if embeds(language) && token.eq_ignore_ascii_case("script") {
                 Some(Embedded::Script)
             } else if embeds(language) && token.eq_ignore_ascii_case("style") {
                 Some(Embedded::Style)
+            } else if language.id == "wxml" && token == "wxs" {
+                Some(Embedded::Wxs)
             } else {
                 None
             };
@@ -83,11 +105,57 @@ impl State {
         }
         super::color(raw)
     }
+
+    /// 根据围栏范围保存代码块的语言，并区分 Markdown 的行内类别。
+    fn markdown(&mut self, source: &str, span: &Range<usize>, raw: L) -> Option<TokenKind> {
+        let token = &source[span.clone()];
+        let first = *token.as_bytes().first()?;
+        if raw == L::Keyword
+            && matches!(first, b'`' | b'~')
+            && token.len() >= 3
+            && token.bytes().all(|byte| byte == first)
+            && source[..span.start]
+                .rsplit('\n')
+                .next()?
+                .trim_ascii()
+                .is_empty()
+        {
+            let info = source[span.end..].split('\n').next()?.trim_ascii();
+            if let Some((delimiter, width, _)) = self.fence {
+                if delimiter == first && token.len() >= width && info.is_empty() {
+                    self.fence = None;
+                    return Some(TokenKind::String);
+                }
+            } else {
+                self.fence = Some((
+                    first,
+                    token.len(),
+                    crate::fence(info).map(|language| language.id),
+                ));
+                return Some(TokenKind::String);
+            }
+        }
+        if self.fence.is_some() {
+            return None;
+        }
+        match raw {
+            L::Keyword if token.starts_with("**") || token.starts_with("__") => {
+                Some(TokenKind::Strong)
+            }
+            L::Type if token.starts_with(['*', '_']) => Some(TokenKind::Emphasis),
+            L::Deleted if token.starts_with("~~") => Some(TokenKind::Emphasis),
+            L::Func if token.starts_with('[') => Some(TokenKind::Link),
+            _ => None,
+        }
+    }
 }
 
 /// 该语言的文档是否含有按其他语言注释的嵌入代码。
 pub(crate) fn embeds(language: &Language) -> bool {
-    matches!(language.id, "html" | "astro" | "vue" | "svelte")
+    matches!(
+        language.id,
+        "html" | "astro" | "vue" | "svelte" | "svg" | "wxml" | "liquid" | "nunjucks" | "markdown"
+    )
 }
 
 /// 从文档起点分析到该行，返回该行所在嵌入区域的语言。超过 `budget` 行时返回宿主语言。
@@ -102,12 +170,16 @@ pub(crate) fn language_at(
     }
 
     let mut source = String::new();
-    let mut target = 0;
+    let mut target = None;
     text.visit_short_lines(0, MAX_LINE_BYTES, |index, _, content| {
-        if index == line {
-            target = source.len();
+        let content = content.unwrap_or_default();
+        if source.len() + content.len() >= crate::limn_cache::EXACT_LIMIT {
+            return ControlFlow::Break(());
         }
-        source.push_str(content.unwrap_or_default());
+        if index == line {
+            target = Some(source.len());
+        }
+        source.push_str(content);
         source.push('\n');
         if index == line {
             ControlFlow::Break(())
@@ -115,6 +187,9 @@ pub(crate) fn language_at(
             ControlFlow::Continue(())
         }
     });
+    let Some(target) = target else {
+        return language;
+    };
 
     let mut state = State::default();
     let grammar = language.limn.expect("缺少词法规则")();

@@ -109,8 +109,6 @@ pub struct Def {
     pub prefixes: Vec<String>,
     /// `#!` 解释器。
     pub interpreters: Vec<String>,
-    /// 是否使用稠密表（默认是稀疏表）。
-    pub dense: bool,
     /// 分析文档所用的 limn 规则函数。
     pub limn: Option<String>,
     /// 行注释符。
@@ -255,13 +253,11 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "files" => def.files.extend(rest.iter().cloned()),
             "prefixes" => def.prefixes.extend(rest.iter().cloned()),
             "interpreters" => def.interpreters.extend(rest.iter().cloned()),
-            "table" => {
-                def.dense = match one()?.as_str() {
-                    "dense" => true,
-                    "sparse" => false,
-                    other => return Err(format!("{at}: unknown table kind `{other}`")),
-                }
-            }
+            // 兼容已有定义中的表类型指令。匹配方式由词法引擎决定。
+            "table" => match one()?.as_str() {
+                "dense" | "sparse" => {}
+                other => return Err(format!("{at}: unknown table kind `{other}`")),
+            },
             "ignore-case" => def.ignore_case = true,
             "first-line" => def.first_line = Some(one()?),
             "name-chars" => def.editing.name_chars = one()?,
@@ -330,7 +326,7 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             || !def.fragments.is_empty())
     {
         return Err(format!(
-            "{}: limn cannot be combined with DFA rules",
+            "{}: limn cannot be combined with custom rules",
             path.display()
         ));
     }

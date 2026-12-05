@@ -94,7 +94,7 @@ pub(crate) fn each_from(
 
 /// 含有嵌入代码的语言按名称查找嵌入区域的规则。
 pub(crate) fn registry(language: &Language) -> Option<&'static limn::Registry> {
-    matches!(language.id, "html" | "astro" | "vue" | "svelte" | "php").then(limn::lang::all)
+    (markup::embeds(language) || language.id == "php").then(limn::lang::all)
 }
 
 /// 把 `scan` 给出的 limn 范围转换成编辑器的着色范围，`first` 之前的范围只用于推算状态。
@@ -107,9 +107,10 @@ fn convert(
     scan: impl FnOnce(usize, &mut dyn FnMut(Range<usize>, L) -> bool),
 ) {
     let grammar = language.limn.expect("缺少词法规则")();
-    let markup = matches!(language.id, "html" | "astro" | "vue" | "svelte" | "xml");
+    let markup = markup::embeds(language) || language.id == "xml";
     let regex_flags: &[u8] = match grammar.name() {
-        "js" | "jsx" | "ts" | "tsx" | "html" | "astro" | "vue" | "svelte" => b"dgimsuvy",
+        "js" | "jsx" | "ts" | "tsx" | "arkts" | "html" | "astro" | "vue" | "svelte" | "svg"
+        | "wxml" | "liquid" | "nunjucks" => b"dgimsuvy",
         "rb" => b"imxouesn",
         _ => b"",
     };
@@ -124,7 +125,7 @@ fn convert(
                     Some(TokenKind::Property)
                 }
                 L::Variable => variable(language, source, &span),
-                _ => color(raw),
+                _ => language_color(language, &source[span.clone()], raw),
             };
             emit(span, kind, if kind.is_some() { NO_BRACKETS } else { 0 })
         });
@@ -145,7 +146,9 @@ fn convert(
             in_regex = false;
         }
         let mut state = state.borrow_mut();
-        let tint = if kind == L::Variable {
+        let tint = if language.id == "arkts" && source[span.clone()] == *"constructor" {
+            Some(TokenKind::Keyword)
+        } else if kind == L::Variable {
             let prefix = &source[..span.start];
             if jsx && state.jsx.in_tag() && (prefix.ends_with('<') || prefix.ends_with("</")) {
                 Some(TokenKind::Variable)
@@ -155,7 +158,7 @@ fn convert(
         } else if markup {
             state.markup.color(language, source, &span, kind)
         } else {
-            color(kind)
+            language_color(language, &source[span.clone()], kind)
         };
         let mut jsx = jsx.then_some(&mut state.jsx);
         if span.start == flags_start && kind == L::Keyword {
@@ -179,7 +182,7 @@ fn convert(
             through = span.end;
         }
 
-        if !regex_flags.is_empty() && kind == L::Punctuation {
+        if !regex_flags.is_empty() && kind == L::Punctuation && tint.is_none() {
             // 普通除号属于运算符。JSX 标签中的斜线与尖括号同属一个标点范围。
             let bytes = &source.as_bytes()[span.clone()];
             let mut start = span.start;
@@ -309,14 +312,35 @@ fn variable(language: &Language, source: &str, span: &Range<usize>) -> Option<To
     if language.id == "julia" && token.starts_with('@') {
         return Some(TokenKind::Decorator);
     }
+    if language.id == "arkts" && token.starts_with('@') {
+        return Some(TokenKind::Decorator);
+    }
     (token.starts_with(['$', '@', '%', '&', '*'])
         || language.id == "rust" && prefix.ends_with("#[")
         || language.id == "batch" && token.starts_with('!')
         || matches!(
             language.id,
-            "dockerfile" | "nix" | "php" | "shell" | "typst"
+            "dockerfile"
+                | "dotenv"
+                | "fish"
+                | "nix"
+                | "nushell"
+                | "perl"
+                | "php"
+                | "shell"
+                | "typst"
         ))
     .then_some(TokenKind::Variable)
+}
+
+fn language_color(language: &Language, token: &str, kind: L) -> Option<TokenKind> {
+    match (language.id, kind, token) {
+        ("objective-c" | "objective-cpp", L::Keyword, token) if token.starts_with('@') => {
+            Some(TokenKind::Decorator)
+        }
+        ("objective-c" | "objective-cpp", L::Type, "size_t") => Some(TokenKind::Builtin),
+        _ => color(kind),
+    }
 }
 
 fn color(kind: L) -> Option<TokenKind> {
