@@ -6,6 +6,7 @@ use crate::app::git::PushPreview;
 use winc_editor::git::Synced;
 use winc_i18n::t;
 
+use super::picks::discarded_content;
 use super::*;
 use crate::app::NoticeKind;
 use crate::app::git::branch::{Then, keep_changes};
@@ -731,13 +732,7 @@ impl App {
 
     /// 确认后把 `paths` 回滚到 `to`。
     fn confirm_rollback_to(&mut self, paths: Vec<PathBuf>, to: RollbackTo) {
-        let message = match paths.as_slice() {
-            [one] => {
-                let name = winc_editor::display_name(one);
-                t!("git-rollback-confirm-one", name = name)
-            }
-            many => t!("git-rollback-confirm-many", count = many.len()),
-        };
+        let message = rollback_message(&paths);
         if self.window.handle.is_some() {
             // 远端主机上没有废纸篓：未跟踪的文件直接删除。
             let remote = paths.iter().any(|path| winc_backend::is_remote(path));
@@ -757,13 +752,69 @@ impl App {
         self.git_rollback(paths, to);
     }
 
+    /// 确认后放弃变更列表中当前仓库勾上的更改：只勾上一部分改动的文件只放弃勾上的改动。
+    pub(super) fn confirm_discard_checked(&mut self) {
+        let paths: Vec<PathBuf> = (self.checked_rollback_entries())
+            .map(|entry| entry.path.clone())
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        if self.window.handle.is_some() {
+            let message = rollback_message(&paths);
+            let detail = match paths.iter().any(|path| winc_backend::is_remote(path)) {
+                false => t!("git-discard-checked-detail"),
+                true => t!("git-discard-checked-detail-remote"),
+            };
+            let button = t!("git-rollback-confirm-button");
+            self.show_confirm(&message, detail, button, move |ok| {
+                ok.then(|| UserEvent::GitDiscardChecked(paths.clone()))
+            });
+            return;
+        }
+        // 没有窗口（测试中）时直接放弃。
+        self.git_discard_checked(paths);
+    }
+
+    /// 放弃 `paths` 中仍然勾上的更改：整个勾上的文件回滚到 `HEAD`，只勾上一部分改动的文件只
+    /// 放弃勾上的改动（见 [`discarded_content`]）。
+    pub(in crate::app) fn git_discard_checked(&mut self, paths: Vec<PathBuf>) {
+        if self.git.commit.staging() {
+            return;
+        }
+        let (mut whole, mut partial) = (Vec::new(), Vec::new());
+        for entry in self.checked_rollback_entries() {
+            if !paths.contains(&entry.path) {
+                continue;
+            }
+            match self.git.commit.picks.skips(&entry.path) {
+                [] => whole.push(entry.path.clone()),
+                skipped => partial.push((entry.path.clone(), skipped.to_vec())),
+            }
+        }
+        self.rollback_files(whole, partial, RollbackTo::Head);
+    }
+
     /// 把 `paths` 回滚到 `to`，未跟踪的文件移到废纸篓。各项都在第一项所在的仓库中，可以不是
     /// 当前仓库。
     ///
     /// 回滚到 `HEAD` 时，新加入版本管理的文件从暂存区移除并移到废纸篓。已打开的文档由目录监视
     /// 重新读取。
     pub(in crate::app) fn git_rollback(&mut self, paths: Vec<PathBuf>, to: RollbackTo) {
-        let Some((root, _)) = paths.first().and_then(|path| self.repo_of(path)) else {
+        self.rollback_files(paths, Vec::new(), to);
+    }
+
+    /// 同 [`App::git_rollback`]，另外把 `partial` 中的文件改为放弃勾上的改动之后的内容（见
+    /// [`discarded_content`]）；`partial` 与 `paths` 在同一个仓库中。这些文件留下的都是勾掉的
+    /// 改动，成功后取消勾选。
+    fn rollback_files(
+        &mut self,
+        paths: Vec<PathBuf>,
+        partial: Vec<(PathBuf, Vec<Skip>)>,
+        to: RollbackTo,
+    ) {
+        let first = paths.first().or(partial.first().map(|(path, _)| path));
+        let Some((root, _)) = first.and_then(|path| self.repo_of(path)) else {
             return;
         };
         let sort = |status: &Status| {
@@ -787,7 +838,7 @@ impl App {
             return;
         };
         let current = self.git.root.as_deref() == Some(root.as_path());
-        let count = paths.len();
+        let count = paths.len() + partial.len();
         // 本机的文件在界面线程上移到废纸篓（和文件树的删除同一个入口）；远端主机上的文件在后台
         // 直接删除，删完后再刷新一次状态。git 在后台。
         if let Some(first) = trash.first().cloned() {
@@ -819,7 +870,7 @@ impl App {
                 }
             });
         }
-        if restore.is_empty() && added.is_empty() {
+        if restore.is_empty() && added.is_empty() && partial.is_empty() {
             self.flash(t!("git-rollback-done", count = count));
             match current {
                 true => self.git_refresh(),
@@ -829,16 +880,27 @@ impl App {
         }
         let sender = self.git.commit.results.0.clone();
         self.git.commit.busy |= current;
+        let unchecked: Vec<PathBuf> = partial.iter().map(|(path, _)| path.clone()).collect();
         self.spawn_git(UserEvent::GitCommit, move |tool| {
-            let result = tool
-                .as_ref()
-                .map_err(unusable)
-                .and_then(|git| match to {
-                    RollbackTo::Head => git.rollback(&root, &restore, &added),
-                    RollbackTo::Index => git.discard_unstaged(&root, &restore),
-                })
-                .map(|()| count);
-            let _ = sender.send(Outcome::RolledBack(result, root));
+            let result = tool.as_ref().map_err(unusable).and_then(|git| {
+                match to {
+                    RollbackTo::Head => git.rollback(&root, &restore, &added)?,
+                    RollbackTo::Index => git.discard_unstaged(&root, &restore)?,
+                }
+                for (path, skipped) in &partial {
+                    let content = discarded_content(git, &root, path, skipped)?;
+                    // 留下的改动只在这个文件里：写入中途失败时不能只剩部分内容。
+                    let options = winc_backend::fs::SaveOptions {
+                        in_memory: true,
+                        ..Default::default()
+                    };
+                    let write = |out: &mut dyn std::io::Write| out.write_all(&content);
+                    winc_backend::fs::save(path, &options, write)
+                        .map_err(|e| format!("{}: {e}", winc_editor::display_name(path)))?;
+                }
+                Ok(count)
+            });
+            let _ = sender.send(Outcome::RolledBack(result, root, unchecked));
         });
     }
 
@@ -985,7 +1047,7 @@ impl App {
                         self.git_refresh();
                     }
                 }
-                Outcome::RolledBack(result, root) => {
+                Outcome::RolledBack(result, root, unchecked) => {
                     if self.git.root.as_deref() != Some(root.as_path()) {
                         // 另一个仓库：重读该仓库的状态，打开着的文档由目录监视重新读取。
                         self.git_read_summaries();
@@ -1003,7 +1065,12 @@ impl App {
                     }
                     self.git.commit.busy = false;
                     match result {
-                        Ok(count) => self.flash(t!("git-rollback-done", count = count)),
+                        Ok(count) => {
+                            for path in &unchecked {
+                                self.git.commit.picks.set(path, false);
+                            }
+                            self.flash(t!("git-rollback-done", count = count));
+                        }
                         Err(e) => {
                             self.notify(NoticeKind::Error, t!("git-rollback-failed", error = e))
                         }
@@ -1066,6 +1133,17 @@ impl App {
         self.spawn_git(UserEvent::GitCommit, move |tool| {
             work(tool.as_ref().map_err(unusable), &root);
         });
+    }
+}
+
+/// 回滚确认框的标题：只有一个文件时写出文件名，否则写出个数。
+fn rollback_message(paths: &[PathBuf]) -> String {
+    match paths {
+        [one] => {
+            let name = winc_editor::display_name(one);
+            t!("git-rollback-confirm-one", name = name)
+        }
+        many => t!("git-rollback-confirm-many", count = many.len()),
     }
 }
 

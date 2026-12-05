@@ -99,8 +99,8 @@ impl App {
         }
         let undo = MenuCommand::CommitUndo;
         commits.push(MenuEntry::Item(undo, self.commit_undoable().is_some()));
-        // 更改：暂存视图中是全部暂存、全部取消暂存，变更列表中是全部勾选、全部取消勾选，以及放弃
-        // 已勾选的更改。放弃所有更改两种视图都有。
+        // 更改：暂存视图中是全部暂存、全部取消暂存，变更列表中是全部勾选、全部取消勾选和放弃已勾选
+        // 的更改；放弃所有更改两种视图都有。
         let changed = status.is_some_and(|s| !s.entries.is_empty());
         let tracked = status.is_some_and(|s| s.entries.iter().any(|e| !e.untracked()));
         let mut changes = if self.git.commit.staging() {
@@ -111,15 +111,19 @@ impl App {
                 MenuEntry::Item(MenuCommand::CommitCheckAll(false), changed),
             ]
         };
-        changes.extend([
-            MenuEntry::Separator,
-            MenuEntry::Item(MenuCommand::CommitDiscardAll, tracked && !busy),
-        ]);
+        changes.push(MenuEntry::Separator);
         if !self.git.commit.staging() {
-            let enabled =
-                !busy && !self.git.commit.busy && self.checked_rollback_entries().next().is_some();
-            changes.push(MenuEntry::Item(MenuCommand::CommitDiscardChecked, enabled));
+            let checked = self.checked_rollback_entries().next().is_some();
+            let idle = !busy && !self.git.commit.busy;
+            changes.push(MenuEntry::Item(
+                MenuCommand::CommitDiscardChecked,
+                checked && idle,
+            ));
         }
+        changes.push(MenuEntry::Item(
+            MenuCommand::CommitDiscardAll,
+            tracked && !busy,
+        ));
         let head = status.is_some_and(|s| s.oid.is_some());
         let tags = vec![MenuEntry::Item(MenuCommand::LogNewTag, head && !busy)];
         entries.extend([
@@ -269,18 +273,6 @@ impl App {
         self.request_redraw();
     }
 
-    /// 当前仓库中可回滚的已勾选文件。
-    fn checked_rollback_entries(&self) -> impl Iterator<Item = &Entry> {
-        self.git
-            .status
-            .iter()
-            .flat_map(|status| self.git.commit.picked_entries(status))
-            .filter(|entry| {
-                self.repo_of(&entry.path)
-                    .is_some_and(|(root, _)| self.git.root.as_ref() == Some(&root))
-            })
-    }
-
     /// 提交视图标题行「⋯」的菜单选了 `command`。
     pub(in crate::app) fn run_commit_more_command(&mut self, command: MenuCommand) {
         match command {
@@ -310,20 +302,7 @@ impl App {
                 let paths: Vec<PathBuf> = entries.map(|e| e.path.clone()).collect();
                 self.set_commit_checked(&paths, on);
             }
-            MenuCommand::CommitDiscardChecked => {
-                if !self.git.commit.staging()
-                    && !self.git.commit.busy
-                    && self.git.branch.running.is_none()
-                {
-                    let paths: Vec<PathBuf> = self
-                        .checked_rollback_entries()
-                        .map(|entry| entry.path.clone())
-                        .collect();
-                    if !paths.is_empty() {
-                        self.confirm_commit_rollback(paths);
-                    }
-                }
-            }
+            MenuCommand::CommitDiscardChecked => self.confirm_discard_checked(),
             MenuCommand::CommitDiscardAll => {
                 let entries = self.git.status.iter().flat_map(|s| &s.entries);
                 let tracked = entries.filter(|e| !e.untracked() && !e.conflicted());
