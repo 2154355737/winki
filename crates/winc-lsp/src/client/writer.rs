@@ -45,6 +45,7 @@ pub(super) fn process(
         root,
         uri,
         options,
+        settings: _,
         watch: watching,
     } = setup;
     let folder = folder(&root, &uri);
@@ -364,6 +365,10 @@ pub(super) fn run(
                 if stopping {
                     out.push_str(r#"{"jsonrpc":"2.0","id":1,"method":"shutdown"}"#);
                 } else {
+                    // 有些服务器只在收到设置变化的通知后才查询设置，因此写了设置时随即通知一次。
+                    if lock(&shared.settings).is_some() {
+                        configuration(&mut out, shared);
+                    }
                     shared.push(Event::Ready(ready.clone()));
                 }
                 caps = Some(ready);
@@ -382,6 +387,7 @@ pub(super) fn run(
             }
             Input::Reply(reply) if !exit_sent => out = reply,
             Input::Watched(message) if !stopping && caps.is_some() => out = message,
+            Input::Configure if !stopping && caps.is_some() => configuration(&mut out, shared),
             Input::EditReply(id, result) if !exit_sent => {
                 // 服务器收到应答后即认为文档已含该编辑。编辑可能涉及多个文档，
                 // 因此先发出全部待同步的全文。
@@ -432,6 +438,16 @@ pub(super) fn run(
             transport::write(&mut output, &out)?;
         }
     }
+}
+
+/// 写出设置已变化的通知，带上当前的设置；没有设置时为 `null`，服务器随后重新查询。
+fn configuration(out: &mut String, shared: &Shared) {
+    let settings = lock(&shared.settings);
+    let _ = write!(
+        out,
+        r#"{{"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{{"settings":{}}}}}"#,
+        settings.as_deref().unwrap_or("null")
+    );
 }
 
 /// 判断协商结果是否允许发送该请求。补全详情还需要候选的原始字段。

@@ -168,11 +168,12 @@ impl Client {
     ///
     /// 创建后台线程失败时返回错误。准备或启动失败通过停止事件返回。
     pub fn start(
-        setup: Setup,
+        mut setup: Setup,
         launch: impl FnOnce() -> io::Result<Launch> + Send + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let (client, recv) = Self::channel(wake);
+        *lock(&client.shared.settings) = setup.settings.take();
         let shared = Arc::clone(&client.shared);
         let send = client.send.clone();
         std::thread::Builder::new()
@@ -197,6 +198,7 @@ impl Client {
             }),
             notify: Condvar::new(),
             log: Mutex::default(),
+            settings: Mutex::default(),
             #[cfg(test)]
             watch_wakeups: AtomicUsize::new(0),
             #[cfg(test)]
@@ -341,6 +343,13 @@ impl Client {
         let _ = self.send.send(Input::Reply(message));
     }
 
+    /// 改用设置 `settings`（JSON 对象的原文，调用方保证其合法；`None` 为没有设置）：之后服务器的
+    /// 查询按新的设置应答，并通知服务器设置已变化；尚未初始化时在初始化后通知。
+    pub fn configure(&self, settings: Option<String>) {
+        *lock(&self.shared.settings) = settings;
+        let _ = self.send.send(Input::Configure);
+    }
+
     /// 发起关闭握手。服务器在时限内没有退出时，后台线程会终止进程。
     pub fn shutdown(&self) {
         let mut state = lock(&self.shared.state);
@@ -463,6 +472,9 @@ struct Shared {
     notify: Condvar,
     /// 服务器标准错误的最近一段原始字节。
     log: Mutex<VecDeque<u8>>,
+    /// 服务器查询的设置的 JSON 原文（见 [`Setup::settings`]）：创建客户端时填入，由
+    /// [`Client::configure`] 更新。
+    settings: Mutex<Option<String>>,
     /// 测试中统计监控线程的唤醒次数。
     #[cfg(test)]
     watch_wakeups: AtomicUsize,
@@ -574,6 +586,8 @@ enum Input {
     EditReply(crate::ServerRequestId, Result<(), String>),
     /// 已编码的文件变化通知。
     Watched(String),
+    /// 设置已更新，通知服务器。
+    Configure,
     /// 读取结束或收集线程发现连接无法继续。
     Closed(io::Result<()>),
 }

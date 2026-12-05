@@ -192,6 +192,8 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
         program: script,
         args: vec![uri.into(), trace.clone().into_os_string(), mode.into()],
         options: None,
+        user_options: None,
+        env: Vec::new(),
     };
     (app, dir, key, trace)
 }
@@ -922,6 +924,37 @@ fn lsp_workspace_members_share_one_server() {
             .all(|&id| app.editor.document(id).unwrap().lsp_attached())
     });
     assert_eq!(starts(&trace), 1);
+    finish_server_fixture(app, dir);
+}
+
+/// 验证服务器的设置（`lsp.servers`）：设置的改动通知运行中的服务器，不重新启动；环境变量的
+/// 改动重新启动服务器，新的进程初始化后同样收到设置。
+#[test]
+fn lsp_server_settings_reach_the_running_server() {
+    let (mut app, dir, _, trace) = server_app("lsp-server-settings", false);
+    app.run_top_notice_action();
+    wait_for(&mut app, |app| {
+        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
+    });
+    let notified = |trace: &Path| {
+        (methods(trace).iter())
+            .filter(|m| *m == "workspace/didChangeConfiguration")
+            .count()
+    };
+    let mut config = app.config.clone();
+    let settings = winc_config::Json::parse(r#"{"fake":{"level":2}}"#);
+    let server = config.lsp_servers.entry("fake-ls".into()).or_default();
+    server.settings = settings;
+    app.adopt_config(config.clone());
+    wait_for(&mut app, |_| notified(&trace) == 1);
+    assert_eq!(starts(&trace), 1);
+
+    let server = config.lsp_servers.get_mut("fake-ls").unwrap();
+    server.env.insert("FAKE_LEVEL".into(), "2".into());
+    app.adopt_config(config);
+    wait_for(&mut app, |_| starts(&trace) == 2 && notified(&trace) == 2);
+    // 原来的进程已经关闭，不与新的同时运行。
+    assert!(methods(&trace).iter().any(|m| m == "shutdown"));
     finish_server_fixture(app, dir);
 }
 

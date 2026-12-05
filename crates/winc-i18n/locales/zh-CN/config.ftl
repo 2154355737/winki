@@ -69,6 +69,7 @@ config-item-not-non-empty-string = { $name } 中的项应为非空字符串，�
 config-item-not-column = { $name } 中的项应为 1 至 { $max } 的整数，已忽略
 config-item-not-string = { $name } 中的项应为字符串，已忽略
 config-not-object = { $name } 应为对象，已忽略
+config-not-string-map = { $name } 应为值为字符串的对象，已忽略
 config-remote-folder-invalid = { $name }：键应写成「主机:/远端目录」，如 devbox:/home/me，已忽略
 config-remote-folder-duplicate = { $name }：与前面的一项是同一个远端目录，已忽略
 config-duplicate-language = { $name } 中「{ $language }」与另一项指向同一种语言，已使用「{ $language }」

@@ -6,6 +6,7 @@ mod actions;
 pub(crate) mod card;
 mod commands;
 mod completion;
+mod configured;
 mod edits;
 mod features;
 pub(crate) mod hover;
@@ -47,8 +48,14 @@ pub struct ServerKey {
     pub(crate) program: PathBuf,
     /// 启动参数。
     pub(crate) args: Vec<OsString>,
-    /// 初始化选项的 JSON 原文；没有时为 `None`。选项不同的同一命令是不同的进程。
+    /// Winc 自己加的初始化选项（如 Vue 插件）的 JSON 原文；没有时为 `None`。选项不同的同一命令
+    /// 是不同的进程。
     pub(crate) options: Option<String>,
+    /// 用户设置（`lsp.servers`）中的初始化选项的 JSON 原文，与 `options` 合并后交给服务器（见
+    /// `configured`）。
+    pub(crate) user_options: Option<String>,
+    /// 用户设置中的环境变量，按名字排列。
+    pub(crate) env: Vec<(String, String)>,
 }
 
 impl ServerKey {
@@ -238,6 +245,7 @@ impl App {
         let folder = folder.map(PathBuf::from);
         self.lsp.pending.insert(id, (path.clone(), language));
         let shell = self.format.formatter.shell().clone();
+        let settings = self.config.lsp_servers.clone();
         let work = move || {
             // 主目录按文件所在的主机取：远端的文件不受本机主目录的限制。
             let home = match winc_backend::is_remote(&path) {
@@ -261,7 +269,10 @@ impl App {
                             program,
                             args: args.into_iter().map(OsString::from).collect(),
                             options: None,
-                        };
+                            user_options: None,
+                            env: Vec::new(),
+                        }
+                        .configured(&settings);
                         let preset = vue::preset(language, command, &key.program);
                         Ok(match preset {
                             Some(server) if server.name == "typescript-language-server" => {
@@ -288,7 +299,8 @@ impl App {
                     .iter()
                     .any(|f| f.server.as_ref().is_ok_and(vue::hosts_plugin))
             {
-                let server = vue::companion(&shell, &key.root, &key.program);
+                let server = vue::companion(&shell, &key.root, &key.program)
+                    .map(|key| key.configured(&settings));
                 servers.push(Found { server, own: None });
             }
             Probe {
@@ -330,6 +342,9 @@ impl App {
             || !self.lsp_enabled()
             || probe.folder.as_deref() != self.editor.root()
             || probe.configured.as_ref() != self.config.lsp_commands.get(probe.language)
+            || !probe
+                .keys()
+                .all(|key| key.launches_with(&self.config.lsp_servers))
         {
             return;
         }
@@ -428,6 +443,7 @@ impl App {
         let launch = hub::Launch {
             shell: self.format.formatter.shell().clone(),
             proxy: self.link.proxy.clone(),
+            settings: configured::settings_of(&self.config.lsp_servers, &key),
         };
         let result = (self.lsp_hub().borrow_mut()).start(&key, self.lsp_owner(), launch);
         if let Err(error) = result {
@@ -451,6 +467,32 @@ impl App {
         }
         self.receive_lsp();
         self.request_redraw();
+    }
+
+    /// 用户改了各服务器的设置（`lsp.servers`）：运行中的服务器改用新的设置；初始化选项或环境变量
+    /// 变了的服务器停止，用到它的文档重新查找，按新的设置启动。
+    pub(in crate::app) fn lsp_servers_changed(&mut self) {
+        let settings = &self.config.lsp_servers;
+        let stale: Vec<ServerKey> = {
+            let hub = self.lsp_hub();
+            let mut hub = hub.borrow_mut();
+            hub.configure(settings);
+            (hub.servers())
+                .filter(|(key, server)| server.live() && !key.launches_with(settings))
+                .map(|(key, _)| key.clone())
+                .collect()
+        };
+        for key in stale {
+            self.stop_lsp(&key, false);
+        }
+        let settings = &self.config.lsp_servers;
+        (self.lsp.probes).retain(|_, probe| probe.keys().all(|key| key.launches_with(settings)));
+        self.lsp.pending.clear();
+        let ids: Vec<_> = self.editor.documents.iter().map(|doc| doc.id).collect();
+        for id in ids {
+            self.probe_lsp(id, false);
+        }
+        self.sync_lsp_documents();
     }
 
     /// 清除各文档的查找结果，之后的查找重新判断是否启动或询问。

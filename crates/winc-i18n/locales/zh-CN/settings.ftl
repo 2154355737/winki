@@ -243,6 +243,7 @@ settings-lsp-auto-start = 启动所有项目的语言服务器
 settings-lsp-inlay-hints = 内联提示
 settings-lsp-no-server = 无内置的语言服务器，请选择「自定义命令…」
 settings-lsp-add-server = 添加服务器…
+settings-lsp-server-settings = 编辑服务器设置…
 settings-lsp-extra-unset = 选择与主服务器同时运行的服务器
 settings-remote-remember-passwords = 记住 SSH 密码
 settings-terminal-shell = 默认 Shell
@@ -567,6 +568,11 @@ settings-zoom = 界面缩放 { $zoom }%
 settings-config-backed-up = 原配置文件无法解析，已另存为 { $path } 后写入新设置
 settings-config-comments-backed-up = 写入设置时无法保留配置文件中的注释，原文件已另存为 { $path }
 settings-config-write-failed = 无法写入配置文件：{ $error }
+settings-config-reload-invalid = 配置文件不是有效的 JSON 对象，设置未更改
+settings-config-problems = { $problem }{ $more ->
+    [0] {""}
+   *[other] （另有 { $more } 处）
+}
 settings-files = 设置文件
 settings-exported = 已导出设置到「{ $name }」
 settings-export-failed = 无法导出设置：{ $error }

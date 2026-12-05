@@ -70,6 +70,7 @@ impl App {
             old.remote_enabled != new.remote_enabled && new.remote_enabled != Some(true);
         let lsp_module = old.lsp_enabled != new.lsp_enabled;
         let inlays = old.lsp_inlay_hints != new.lsp_inlay_hints;
+        let lsp_servers = old.lsp_servers != new.lsp_servers;
         let extension_languages = old.extension_languages != new.extension_languages;
         let terminal_position = old.terminal_right != new.terminal_right;
 
@@ -174,6 +175,9 @@ impl App {
         }
         if inlays {
             self.lsp_inlays_changed();
+        }
+        if lsp_servers {
+            self.lsp_servers_changed();
         }
         if terminal_position {
             self.terminal_position_changed();

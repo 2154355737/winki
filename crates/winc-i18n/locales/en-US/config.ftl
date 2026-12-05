@@ -69,6 +69,7 @@ config-item-not-non-empty-string = Items in { $name } should be non-empty string
 config-item-not-column = Items in { $name } should be whole numbers from 1 to { $max }; ignored
 config-item-not-string = Items in { $name } should be strings; ignored
 config-not-object = { $name } should be an object; ignored
+config-not-string-map = { $name } should be an object of strings; ignored
 config-remote-folder-invalid = { $name }: the key should be written as host:/remote/folder, such as devbox:/home/me; ignored
 config-remote-folder-duplicate = { $name } names the same remote folder as an earlier entry; ignored
 config-duplicate-language = “{ $language }” in { $name } refers to the same language as another entry; using “{ $language }”

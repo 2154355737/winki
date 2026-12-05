@@ -405,6 +405,8 @@ pub enum MenuCommand {
     LspDefault,
     /// 设置中某种语言的语言服务器：添加一个与主服务器同时运行的服务器。
     LspAddServer,
+    /// 设置中某种语言的语言服务器：在配置文件中编辑这个服务器的设置（`lsp.servers`）。
+    LspServerSettings,
     IndentUsingSpaces,
     IndentUsingTabs,
     /// 缩进宽度：空格缩进时为空格数，制表符缩进时为一个 Tab 占的列数。
@@ -1072,6 +1074,7 @@ impl MenuCommand {
             MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
             MenuCommand::LspDefault => t!("settings-reset"),
             MenuCommand::LspAddServer => t!("settings-lsp-add-server"),
+            MenuCommand::LspServerSettings => t!("settings-lsp-server-settings"),
             MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
             MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
             MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]

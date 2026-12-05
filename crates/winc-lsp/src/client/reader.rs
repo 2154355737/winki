@@ -105,7 +105,9 @@ pub(super) fn run(
                             ));
                         }
                     } else {
-                        let reply = answer(id, &method, params, folder);
+                        let settings = lock(&shared.settings);
+                        let reply = answer(id, &method, params, folder, settings.as_deref());
+                        drop(settings);
                         match method.as_ref() {
                             "client/registerCapability" if let Some(files) = &mut files => {
                                 files.register(params, reply);
@@ -237,18 +239,36 @@ fn decode(value: Value<'_>, kind: ResponseKind, resolve: bool) -> Option<Respons
     })
 }
 
-/// 以原始请求标识构造响应。配置查询的每一项返回 `null`，未知方法返回方法不存在错误。
-fn answer(id: Value<'_>, method: &str, params: Value<'_>, folder: &str) -> String {
+/// 返回设置 `settings` 中的一节：`name` 按 `.` 分成各级键（如 `python.analysis`），没有给出时为
+/// 全部设置。没有设置或没有这一节时返回 `None`。
+fn section<'a>(settings: Option<&'a str>, name: Option<&str>) -> Option<Value<'a>> {
+    let all = Value(settings?);
+    let Some(name) = name.filter(|name| !name.is_empty()) else {
+        return Some(all);
+    };
+    name.split('.').try_fold(all, |value, key| value.field(key))
+}
+
+/// 以原始请求标识构造响应。配置查询的每一项从设置 `settings`（JSON 原文）中取出（见
+/// [`section`]），未知方法返回方法不存在错误。
+fn answer(
+    id: Value<'_>,
+    method: &str,
+    params: Value<'_>,
+    folder: &str,
+    settings: Option<&str>,
+) -> String {
     let mut reply = format!(r#"{{"jsonrpc":"2.0","id":{},"#, id.0);
     match method {
         "workspace/configuration" => {
             if let Some(items) = params.field("items").and_then(Value::array) {
                 reply.push_str(r#""result":["#);
-                for (index, _) in items.enumerate() {
+                for (index, item) in items.enumerate() {
                     if index > 0 {
                         reply.push(',');
                     }
-                    reply.push_str("null");
+                    let name = item.field("section").and_then(Value::string);
+                    reply.push_str(section(settings, name.as_deref()).map_or("null", |v| v.0));
                 }
                 reply.push_str("]}");
             } else {

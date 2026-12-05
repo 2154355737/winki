@@ -29,6 +29,8 @@ pub(super) struct Launch {
     pub(super) shell: winc_editor::shell::Shell,
     /// 进程有事件待取时用于唤醒事件循环；测试中没有事件循环，为 `None`。
     pub(super) proxy: Option<crate::winc::WindowProxy>,
+    /// 服务器查询的设置的 JSON 原文（见 [`winc_lsp::Setup::settings`]）。
+    pub(super) settings: Option<String>,
 }
 
 /// 一个服务器进程及各窗口共用的会话状态。
@@ -174,8 +176,9 @@ impl Hub {
         self.focused = owner;
     }
 
-    /// 返回可以代替 `key` 的运行中服务器：`key` 尚未运行，另一个服务器的命令和参数与之相同，
-    /// 根目录包含 `path`。有几个时取根目录最深的。只比较路径前缀，不访问磁盘。
+    /// 返回可以代替 `key` 的运行中服务器：`key` 尚未运行，另一个服务器的命令、参数和用户设置的
+    /// 启动方式（初始化选项、环境变量）与之相同，根目录包含 `path`。有几个时取根目录最深的。只
+    /// 比较路径前缀，不访问磁盘。
     pub(super) fn containing(&self, key: &ServerKey, path: &Path) -> Option<ServerKey> {
         if self.servers.get(key).is_some_and(Server::live) {
             return None;
@@ -184,6 +187,8 @@ impl Hub {
             server.live()
                 && other.program == key.program
                 && other.args == key.args
+                && other.user_options == key.user_options
+                && other.env == key.env
                 && path.starts_with(&other.root)
         });
         let deepest = found.max_by_key(|(other, _)| other.root.components().count());
@@ -260,6 +265,20 @@ impl Hub {
         self.servers.insert(key.clone(), server);
         self.broadcast(key, || Delivery::Changed(key.clone()));
         result
+    }
+
+    /// 各服务器改用设置 `servers` 中的 `settings`：有变化的通知运行中的进程，之后重新启动时
+    /// 同样使用。
+    pub(super) fn configure(&mut self, servers: &super::configured::Servers) {
+        for (key, server) in &mut self.servers {
+            let settings = super::configured::settings_of(servers, key);
+            if server.launch.settings != settings {
+                if let Some(client) = &server.client {
+                    client.configure(settings.clone());
+                }
+                server.launch.settings = settings;
+            }
+        }
     }
 
     /// 开始关闭 `key`，使用它的窗口和 `by` 都收到解除关联的事件。
@@ -780,7 +799,7 @@ impl Hub {
 fn spawn(key: &ServerKey, wake: u64, launch: &Launch) -> Result<Client, String> {
     let proxy = launch.proxy.clone();
     let shell = launch.shell.clone();
-    let (root, program) = (key.root.clone(), key.program.clone());
+    let (root, program, env) = (key.root.clone(), key.program.clone(), key.env.clone());
     let args: Vec<String> = (key.args.iter())
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
@@ -789,12 +808,13 @@ fn spawn(key: &ServerKey, wake: u64, launch: &Launch) -> Result<Client, String> 
     let setup = winc_lsp::Setup {
         root: root.clone(),
         uri,
-        options: key.options.clone(),
+        options: key.initialization_options(),
+        settings: launch.settings.clone(),
         watch: place.watches(),
     };
     Client::start(
         setup,
-        move || shell.lsp_launch(&root, &program, &args),
+        move || shell.lsp_launch(&root, &program, &args, &env),
         move || {
             if let Some(proxy) = &proxy {
                 let _ = proxy.send_event(UserEvent::Lsp(wake));

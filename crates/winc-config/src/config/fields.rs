@@ -1029,6 +1029,8 @@ mod commands;
 use commands::{commands_json, read_commands, read_server_commands, server_commands_json};
 mod network;
 use network::NETWORK;
+mod servers;
+use servers::{read_servers, servers_json};
 
 /// 挪过位置的设置：（旧的节，旧的键，新的节，新的键）。旧的位置仍然读入，写回时只写新的位置。
 const MOVED: &[(&str, &str, &str, &str)] = &[("git", "systemProxy", "network", "systemProxy")];
@@ -1257,6 +1259,13 @@ const LSP: &[Field] = &[
             read_server_commands(value, name, &mut config.lsp_commands, problems)
         },
         write: |config| server_commands_json(&config.lsp_commands),
+    },
+    Field {
+        key: "servers",
+        read: |config, value, name, problems| {
+            read_servers(value, name, &mut config.lsp_servers, problems)
+        },
+        write: |config| servers_json(&config.lsp_servers),
     },
 ];
 
