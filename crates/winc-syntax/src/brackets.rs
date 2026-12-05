@@ -269,6 +269,9 @@ impl Brackets {
             budget,
             ..
         } = *context;
+        if highlighter.refresh_runtime() {
+            self.parsed = false;
+        }
         let current = self.parsed && self.revision == revision && self.matches(language, tab_width);
         if current && !self.pending() {
             self.analyzed = 0;

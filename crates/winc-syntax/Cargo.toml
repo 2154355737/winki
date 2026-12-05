@@ -13,6 +13,7 @@ limn-hl = { version = "=0.7.0", default-features = false, features = ["lang-app"
 winc-core.workspace = true
 ropey.workspace = true
 memchr.workspace = true
+regex-automata = { workspace = true, features = ["hybrid", "syntax"] }
 
 [lints]
 workspace = true

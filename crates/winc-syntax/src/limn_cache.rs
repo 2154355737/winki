@@ -44,6 +44,7 @@ pub(crate) enum Read {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Cache {
     exact: Track,
+    runtime: Option<crate::runtime::Source>,
     windows: Vec<Track>,
     /// 最近一次编辑的首行，与收敛行一起给出重新分析过的范围。
     edit: Option<usize>,
@@ -165,7 +166,14 @@ impl Track {
         }
     }
 
-    fn fill(&mut self, language: &Language, buffer: &Buffer, checkpoint: &Resume, keep: usize) {
+    fn fill(
+        &mut self,
+        language: &Language,
+        buffer: &Buffer,
+        checkpoint: &Resume,
+        keep: usize,
+        runtime: Option<&crate::runtime::Source>,
+    ) {
         let from = buffer.from;
         let old_end = self.pages.last().map_or(from, Rows::end);
         let mut fresh = Rows {
@@ -176,6 +184,7 @@ impl Track {
             language,
             buffer,
             checkpoint,
+            runtime,
             |line, checkpoint, conversion, quoted| {
                 line < keep
                     && !self.suffix.is_some_and(|suffix| {
@@ -382,6 +391,7 @@ impl Rows {
         language: &Language,
         input: &Buffer,
         initial: &Resume,
+        runtime: Option<&crate::runtime::Source>,
         mut save: impl FnMut(usize, &limn::Checkpoint, &limn_tokens::State, bool) -> bool,
     ) -> Option<usize> {
         let (mut from, mut start) = (input.from, 0);
@@ -405,6 +415,7 @@ impl Rows {
                 from,
                 lines,
                 checkpoint,
+                runtime,
                 &mut save,
             ) {
                 return Some(stop);
@@ -424,6 +435,7 @@ impl Rows {
         from: usize,
         lines: &[Row],
         initial: &Resume,
+        runtime: Option<&crate::runtime::Source>,
         save: &mut impl FnMut(usize, &limn::Checkpoint, &limn_tokens::State, bool) -> bool,
     ) -> Option<usize> {
         let first = self.end() - from;
@@ -494,14 +506,8 @@ impl Rows {
             row < lines.len()
         };
         let mut stopped = None;
-        limn_tokens::each_from(
-            language,
-            source,
-            0,
-            &initial.checkpoint,
-            &initial.conversion,
-            emit,
-            |byte, checkpoint, conversion| {
+        let mut checkpoint_at =
+            |byte: usize, checkpoint: &limn::Checkpoint, conversion: &limn_tokens::State| {
                 let Ok(index) = lines.binary_search_by_key(&(byte + base), |line| line.bytes.start)
                 else {
                     return true;
@@ -509,7 +515,11 @@ impl Rows {
                 if pending_payload.get() {
                     return true;
                 }
-                let quoted = !checkpoint.is_initial() && last_literal.get();
+                let quoted = if runtime.is_some() {
+                    crate::runtime::quoted().unwrap_or(false)
+                } else {
+                    !checkpoint.is_initial() && last_literal.get()
+                };
                 let line = from + index;
                 if !save(line, checkpoint, conversion, quoted) {
                     stopped = Some(line);
@@ -518,8 +528,22 @@ impl Rows {
                 let id = intern(&mut self.states, checkpoint, conversion, quoted);
                 checkpoints.push((line, id, quoted));
                 true
-            },
-        );
+            };
+        if let Some(runtime) = runtime {
+            runtime.each(source, &initial.checkpoint, emit, |byte, checkpoint| {
+                checkpoint_at(byte, checkpoint, &initial.conversion)
+            });
+        } else {
+            limn_tokens::each_from(
+                language,
+                source,
+                0,
+                &initial.checkpoint,
+                &initial.conversion,
+                emit,
+                checkpoint_at,
+            );
+        }
         let end = stopped.unwrap_or(from + lines.len());
         self.starts
             .resize(end - self.from, self.tokens.len() as u32);
@@ -692,6 +716,13 @@ thread_local! {
 }
 
 impl Cache {
+    pub(crate) fn with_runtime(source: crate::runtime::Source) -> Self {
+        Self {
+            runtime: Some(source),
+            ..Self::default()
+        }
+    }
+
     /// 在同一词法上下文中复查定界符，区别字符串的起始引号与结束引号。
     pub(crate) fn closes_quote(
         &self,
@@ -715,8 +746,14 @@ impl Cache {
             }
             let at = buffer.lines[line - from].bytes.start + column;
             let source = &mut buffer.source;
-            let grammar = language.limn.expect("缺少词法规则")();
-            let registry = limn_tokens::registry(language);
+            let (grammar, registry) = if let Some(runtime) = &self.runtime {
+                (&runtime.grammar, Some(runtime.grammars.as_ref()))
+            } else {
+                (
+                    language.limn.expect("缺少词法规则")(),
+                    limn_tokens::registry(language),
+                )
+            };
             let string_end = |source: &str| {
                 let mut end = at;
                 limn::scan_from(
@@ -913,7 +950,7 @@ impl Cache {
                     } else {
                         available
                     };
-                    track.fill(language, buffer, &checkpoint, keep);
+                    track.fill(language, buffer, &checkpoint, keep, self.runtime.as_ref());
                     if track.valid <= previous {
                         break;
                     }
@@ -930,7 +967,7 @@ impl Cache {
                 let end = window.limit.min(bounds.end);
                 buffer.reset(from);
                 read(buffer, from..end, EXACT_LIMIT);
-                window.fill(language, buffer, &checkpoint, end);
+                window.fill(language, buffer, &checkpoint, end, self.runtime.as_ref());
             }
             if self.rows(line).is_none() {
                 let mut width = window_width;
@@ -955,7 +992,13 @@ impl Cache {
                             valid: from,
                             ..Track::default()
                         };
-                        window.fill(language, buffer, &Resume::default(), end);
+                        window.fill(
+                            language,
+                            buffer,
+                            &Resume::default(),
+                            end,
+                            self.runtime.as_ref(),
+                        );
                         self.windows.push(window);
                         break;
                     }
@@ -1126,12 +1169,23 @@ pub(crate) fn clip_to_chars(
 pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Token>> {
     let text = ropey::Rope::from_str(source);
     let count = text.len_lines();
-    if language.limn.is_some() {
+    let (runtime, _) = if language.id == "ignore" {
+        crate::runtime::ignore().select(language.id)
+    } else {
+        (None, false)
+    };
+    if language.limn.is_some() || runtime.is_some() {
         BUFFER.with_borrow_mut(|buffer| {
             buffer.reset(0);
             buffer.read(&text, language, 0..count, usize::MAX);
             let mut rows = Rows::default();
-            rows.fill(language, buffer, &Resume::default(), |_, _, _, _| true);
+            rows.fill(
+                language,
+                buffer,
+                &Resume::default(),
+                runtime.as_ref(),
+                |_, _, _, _| true,
+            );
             let cache = Cache {
                 exact: Track {
                     valid: rows.end(),

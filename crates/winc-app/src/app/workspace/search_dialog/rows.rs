@@ -12,7 +12,7 @@ use super::CONTEXT_STATE_BUDGET;
 use crate::app::{App, PICKER_ROW, UserEvent};
 
 /// 后台已分析的文件及其查询代次。
-type Done = (u64, PathBuf, Vec<(usize, RowTokens)>);
+type Done = (u64, PathBuf, Option<Vec<(usize, RowTokens)>>);
 
 /// 搜索结果所用的原文着色范围。
 pub(crate) struct RowTokens {
@@ -68,7 +68,9 @@ impl App {
         while let Ok((generation, path, lines)) = rows.receiver.try_recv() {
             if generation == rows.generation {
                 rows.pending.remove(&path);
-                rows.states.insert(path, lines.into_iter().collect());
+                if let Some(lines) = lines {
+                    rows.states.insert(path, lines.into_iter().collect());
+                }
                 received = true;
             }
         }
@@ -136,22 +138,29 @@ impl App {
 }
 
 /// 以与编辑区相同的方式读取文件并分析指定行。
-fn row_states(path: &Path, lines: &[usize]) -> Vec<(usize, RowTokens)> {
+fn row_states(path: &Path, lines: &[usize]) -> Option<Vec<(usize, RowTokens)>> {
     let Ok(mut doc) = Document::read_search_preview(path) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let count = doc.text().line_count();
-    lines
-        .iter()
-        .copied()
-        .filter(|&line| line < count)
-        .map(|line| {
-            let indent = indent(&doc, line);
-            let mut tokens = Vec::new();
-            doc.highlight_tokens(line, CONTEXT_STATE_BUDGET, &mut tokens);
-            (line, RowTokens { indent, tokens })
-        })
-        .collect()
+    if let Some(&line) = lines.first().filter(|&&line| line < count)
+        && !doc.prepare_highlight(line, CONTEXT_STATE_BUDGET)
+    {
+        return None;
+    }
+    Some(
+        lines
+            .iter()
+            .copied()
+            .filter(|&line| line < count)
+            .map(|line| {
+                let indent = indent(&doc, line);
+                let mut tokens = Vec::new();
+                doc.highlight_tokens(line, CONTEXT_STATE_BUDGET, &mut tokens);
+                (line, RowTokens { indent, tokens })
+            })
+            .collect(),
+    )
 }
 
 /// 返回行首空白的字符数，最多检查着色所需的字符。

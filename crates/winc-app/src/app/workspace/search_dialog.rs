@@ -199,7 +199,7 @@ impl SearchDialog {
 
 /// 选中行、首行、预览文字与着色范围。
 type SearchContext = (usize, usize, Vec<String>, Vec<Vec<Token>>);
-type ContextLines = (Vec<String>, Vec<Vec<Token>>);
+type ContextLines = (Vec<String>, Vec<Vec<Token>>, bool);
 
 /// 缓存的预览内容。
 struct Context {
@@ -211,7 +211,9 @@ struct Context {
     first: usize,
     lines: Vec<String>,
     tokens: Vec<Vec<Token>>,
-    document: Option<(winc_editor::DocumentId, u64, &'static str)>,
+    document: Option<(winc_editor::DocumentId, u64, &'static str, u64)>,
+    /// 所用的词法规则均已就绪。
+    settled: bool,
     pending: Option<mpsc::Receiver<ContextLines>>,
 }
 
@@ -1207,24 +1209,34 @@ impl App {
                 (self.editor.documents.iter_mut()).find(|doc| doc.path.as_ref() == Some(&key.0))
             }
         };
-        let document = open
-            .as_ref()
-            .map(|doc| (doc.id, doc.revision, doc.highlighter.language().id));
-        if let Some(c) = self
-            .search_dialog
-            .context
-            .as_mut()
-            .filter(|c| c.at == key && c.taken >= count && c.document == document)
-        {
+        let document = open.as_ref().map(|doc| {
+            (
+                doc.id,
+                doc.revision,
+                doc.highlighter.language().id,
+                doc.highlighter.syntax_revision(),
+            )
+        });
+        if let Some(c) = self.search_dialog.context.as_mut().filter(|c| {
+            c.at == key
+                && c.taken >= count
+                && c.document == document
+                && (c.settled || c.pending.is_some())
+        }) {
             if let Some(job) = &c.pending {
                 match job.try_recv() {
-                    Ok((lines, tokens)) => {
+                    Ok((lines, tokens, settled)) => {
                         c.lines = lines;
                         c.tokens = tokens;
                         c.pending = None;
+                        c.settled = settled;
+                        self.caches.highlight_pending |= !settled;
                     }
                     Err(mpsc::TryRecvError::Empty) => return None,
-                    Err(mpsc::TryRecvError::Disconnected) => c.pending = None,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        c.pending = None;
+                        c.settled = true;
+                    }
                 }
             }
             return (!c.lines.is_empty())
@@ -1240,7 +1252,8 @@ impl App {
         }
         let first = key.1.saturating_sub(count / 2);
         let mut pending = None;
-        let (lines, tokens) = match open {
+        let empty = || (Vec::new(), Vec::new(), true);
+        let (lines, tokens, settled) = match open {
             Some(doc) => context_lines(doc, first, count),
             None if winc_backend::is_remote(&key.0)
                 || winc_backend::fs::metadata(&key.0).is_ok_and(|m| m.len > 512 << 10) =>
@@ -1250,22 +1263,18 @@ impl App {
                 let path = key.0.clone();
                 let proxy = self.link.proxy.clone();
                 winc_editor::background::spawn(move || {
-                    let contents = winc_editor::Document::read_search_preview(&path).map_or_else(
-                        |_| ContextLines::default(),
-                        |mut doc| context_lines(&mut doc, first, count),
-                    );
+                    let contents = winc_editor::Document::read_search_preview(&path)
+                        .map_or_else(|_| empty(), |mut doc| context_lines(&mut doc, first, count));
                     if send.send(contents).is_ok()
                         && let Some(proxy) = proxy
                     {
                         let _ = proxy.send_event(UserEvent::Searched);
                     }
                 });
-                ContextLines::default()
+                empty()
             }
-            None => winc_editor::Document::read_search_preview(&key.0).map_or_else(
-                |_| ContextLines::default(),
-                |mut doc| context_lines(&mut doc, first, count),
-            ),
+            None => winc_editor::Document::read_search_preview(&key.0)
+                .map_or_else(|_| empty(), |mut doc| context_lines(&mut doc, first, count)),
         };
         let line = key.1;
         self.search_dialog.context = Some(Context {
@@ -1275,8 +1284,10 @@ impl App {
             lines: lines.clone(),
             tokens: tokens.clone(),
             document,
+            settled,
             pending,
         });
+        self.caches.highlight_pending |= !settled;
         (!lines.is_empty()).then_some((line, first, lines, tokens))
     }
 }
@@ -1286,10 +1297,8 @@ fn context_lines(doc: &mut winc_editor::Document, first: usize, count: usize) ->
     let total = doc.text().line_count();
     let last_is_empty = doc.text().line_prefix(total - 1, 1).slice().len_chars() == 0;
     let end = (first + count).min(total - usize::from(last_is_empty));
-    if first < end {
-        doc.prepare_highlight(end - 1, CONTEXT_STATE_BUDGET);
-    }
-    (first..end)
+    let settled = first >= end || doc.prepare_highlight(end - 1, CONTEXT_STATE_BUDGET);
+    let (lines, tokens) = (first..end)
         .map(|line| {
             let source = doc
                 .text()
@@ -1299,7 +1308,8 @@ fn context_lines(doc: &mut winc_editor::Document, first: usize, count: usize) ->
             doc.highlight_tokens(line, 0, &mut tokens);
             (source, tokens)
         })
-        .unzip()
+        .unzip();
+    (lines, tokens, settled)
 }
 
 /// 把对话框限制在窗口 `window` 之内，并保证不小于最小大小（窗口放得下时）。

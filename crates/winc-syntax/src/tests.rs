@@ -5,7 +5,7 @@ use winc_core::text::MAX_LINE_BYTES;
 
 use super::*;
 
-mod snapshots;
+pub(crate) mod snapshots;
 
 #[test]
 fn capitalized_plain_identifiers_keep_their_type_color() {

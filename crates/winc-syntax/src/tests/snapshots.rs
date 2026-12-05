@@ -34,10 +34,9 @@ fn exclusions(expected: &str) -> BTreeMap<usize, Vec<Range<usize>>> {
 }
 
 /// 用编辑器的高亮入口生成快照，并保留暂不比较的范围。
-fn snapshot(language: &'static crate::Language, text: &str, expected: &str) -> String {
+pub(crate) fn snapshot(highlighter: &mut Highlighter, text: &str, expected: &str) -> String {
     let mut out = String::new();
     let rope = Rope::from_str(text);
-    let mut highlighter = Highlighter::new(language);
     let mut tokens = Vec::new();
     let exclusions = exclusions(expected);
     for (n, line) in text.lines().enumerate() {
@@ -93,6 +92,16 @@ fn languages_match_their_snapshots() {
         let id = dir.file_name().unwrap().to_string_lossy().into_owned();
         let language = lang::by_id(&id).unwrap_or_else(|| panic!("no language `{id}`"));
         assert!(language.has_highlighting(), "`{id}` has no rules");
+        let mut highlighter = Highlighter::new(language);
+        if language.id == "ignore" {
+            let source = Rope::from_str("# comment");
+            crate::runtime::tests::await_ready(
+                crate::runtime::ignore(),
+                "ignore",
+                &mut highlighter,
+                &source,
+            );
+        }
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()
@@ -109,7 +118,7 @@ fn languages_match_their_snapshots() {
                 file.file_name().unwrap().to_string_lossy()
             ));
             let expected = std::fs::read_to_string(&expected_path).unwrap_or_default();
-            let actual = snapshot(language, &text, &expected);
+            let actual = snapshot(&mut highlighter, &text, &expected);
             if bless {
                 std::fs::write(&expected_path, &actual).unwrap();
             } else {

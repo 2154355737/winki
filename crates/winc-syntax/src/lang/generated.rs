@@ -425,7 +425,6 @@ pub(super) static IGNORE: Language = Language {
         ".gitattributes",
         "CODEOWNERS",
     ],
-    limn: Some(crate::ignore::grammar),
     line_comments: &["#"],
     ..super::DEFAULT
 };

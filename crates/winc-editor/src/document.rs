@@ -1286,9 +1286,7 @@ impl Document {
 
     /// 改用状态栏中选择的语言 `language`：重建高亮状态，并使按内容缓存的结果失效，见
     /// [`Document::set_language`]。
-    ///
-    /// 文件重命名或另存为之后按新文件名重新识别。
-    /// 预览或分栏中的文档换成预览方式不同的语言时先回到源代码。
+    /// 换用预览方式不同的语言时回到源代码。
     pub fn choose_language(&mut self, language: &'static winc_syntax::Language) {
         self.language_chosen = true;
         if self.preview_mode() != PreviewMode::Source
@@ -1302,6 +1300,13 @@ impl Document {
         self.revision += 1;
         self.columns = None;
         self.follow_unicode_escapes();
+    }
+
+    /// 为文档选择窗口注册的词法定义。
+    pub fn choose_runtime_language(&mut self, registry: &winc_syntax::LanguageRegistry, id: &str) {
+        let highlighter = registry.highlighter(id);
+        self.choose_language(highlighter.language());
+        self.highlighter = highlighter;
     }
 
     /// 返回经 [`Document::choose_language`] 指定的语言；语言按文件名识别时返回 `None`。

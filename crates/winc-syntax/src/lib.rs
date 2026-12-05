@@ -11,11 +11,14 @@ pub mod columns;
 /// 语言定义中与编辑和词法分析共用的类型和解析函数。
 #[doc(hidden)]
 pub mod definition;
-mod ignore;
 mod lang;
 mod lexer;
 mod limn_cache;
 mod limn_tokens;
+
+/// 注册和管理运行时语言。
+pub mod runtime;
+pub use runtime::{LanguageRegistry, LanguageStatus};
 
 pub use limn_cache::highlight_block;
 
@@ -37,17 +40,84 @@ pub use lexer::{Token, TokenKind};
 pub struct Highlighter {
     language: &'static Language,
     cache: Option<Box<limn_cache::Cache>>,
+    runtime: Option<Box<Runtime>>,
 }
 
 /// 已分析的行所用的词法上下文，供同一文档版本内的显示缓存使用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TokenContext(usize);
+pub struct TokenContext(usize, u64);
+
+#[derive(Debug, Clone)]
+struct Runtime {
+    registry: LanguageRegistry,
+    id: String,
+    generation: Option<u64>,
+    pending: bool,
+}
 
 impl Highlighter {
     /// 创建指定语言的文档词法缓存。
     pub fn new(language: &'static Language) -> Self {
         let cache = language.limn.map(|_| Box::default());
-        Self { language, cache }
+        let runtime = (language.id == "ignore").then(|| {
+            Box::new(Runtime {
+                registry: runtime::ignore().clone(),
+                id: language.id.to_owned(),
+                generation: None,
+                pending: false,
+            })
+        });
+        Self {
+            language,
+            cache,
+            runtime,
+        }
+    }
+
+    /// 选用由调用方持有的运行时语言。内置元数据继续用于编辑功能。
+    pub fn with_runtime(language: &'static Language, registry: LanguageRegistry, id: &str) -> Self {
+        Self {
+            language,
+            cache: None,
+            runtime: Some(Box::new(Runtime {
+                registry,
+                id: id.to_owned(),
+                generation: None,
+                pending: false,
+            })),
+        }
+    }
+
+    fn refresh_runtime(&mut self) -> bool {
+        let Some(runtime) = &mut self.runtime else {
+            return false;
+        };
+        let generation = runtime.registry.generation();
+        if runtime.generation == Some(generation) {
+            return false;
+        }
+        let (source, pending) = runtime.registry.select(&runtime.id);
+        self.cache = source.map(|source| Box::new(limn_cache::Cache::with_runtime(source)));
+        runtime.generation = Some(generation);
+        runtime.pending = pending;
+        true
+    }
+
+    fn runtime_pending(&self) -> bool {
+        self.runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.pending || runtime.registry.pending())
+    }
+
+    fn current_cache(&self) -> Option<&limn_cache::Cache> {
+        if self
+            .runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.generation != Some(runtime.registry.generation()))
+        {
+            return None;
+        }
+        self.cache.as_deref()
     }
 
     /// 返回创建时传入的语言规则。
@@ -55,8 +125,16 @@ impl Highlighter {
         self.language
     }
 
+    /// 返回影响词法范围的运行时定义版本。
+    pub fn syntax_revision(&self) -> u64 {
+        self.runtime
+            .as_ref()
+            .map_or(0, |runtime| runtime.registry.generation())
+    }
+
     /// 将词法分析推进到第 `line` 行，返回该行的行首信息是否可用。
     pub fn prepare(&mut self, text: &impl Lines, line: usize, _budget: usize) -> bool {
+        self.refresh_runtime();
         if let Some(cache) = &mut self.cache {
             cache.prepare(
                 self.language,
@@ -64,7 +142,7 @@ impl Highlighter {
                 line.min(text.line_count().saturating_sub(1)),
             );
         }
-        true
+        !self.runtime_pending()
     }
 
     /// 判断位置 `pos` 处的引号是否结束它所在的字符串（光标在字符串内、正停在结束引号之前）。
@@ -86,7 +164,7 @@ impl Highlighter {
         if !matches!(bytes[at], b'"' | b'\'' | b'`') {
             return false;
         }
-        if let Some(cache) = &self.cache {
+        if let Some(cache) = self.current_cache() {
             if (bytes[at] == b'\'' && !self.language.single_quote_string)
                 || (bytes[at] == b'`' && !self.language.backtick_string)
             {
@@ -114,25 +192,27 @@ impl Highlighter {
         range: std::ops::Range<usize>,
         _budget: usize,
     ) -> bool {
+        self.refresh_runtime();
         if let Some(cache) = &mut self.cache {
             cache.prepare_exact_range(self.language, text, range);
         }
-        true
+        !self.runtime_pending()
     }
 
     /// 返回已分析的行是否从字符串、注释或其他跨行结构内开始。
     pub fn known_quoted(&self, line: usize) -> Option<bool> {
-        self.cache
-            .as_ref()
+        self.current_cache()
             .map_or(Some(false), |cache| cache.quoted(line))
     }
 
     /// 返回该行缓存使用的词法上下文，供视图判断能否复用已排好的结果。
     pub fn token_context(&self, line: usize) -> Option<TokenContext> {
-        self.cache
-            .as_ref()
-            .map_or(Some(0), |cache| cache.context(line))
-            .map(TokenContext)
+        let from = match self.current_cache() {
+            Some(cache) => cache.context(line)?,
+            None if self.runtime_pending() => return None,
+            None => 0,
+        };
+        Some(TokenContext(from, self.syntax_revision()))
     }
 
     /// 将已分析的行内着色范围写入 `out`，尚未分析时返回 `false`。
@@ -152,8 +232,7 @@ impl Highlighter {
 
     fn known_tokens_for(&self, line: usize, out: &mut Vec<Token>, read: limn_cache::Read) -> bool {
         out.clear();
-        self.cache
-            .as_ref()
+        self.current_cache()
             .is_none_or(|cache| cache.read(line, out, read).is_some())
     }
 
@@ -222,7 +301,7 @@ impl Highlighter {
     ) -> (Option<Selection>, &'static Language) {
         let language = self.language();
         let (first, last) = winc_core::edit::selected_lines(text, sel);
-        if let Some(cache) = &self.cache
+        if let Some(cache) = self.current_cache()
             && limn_tokens::markup::embeds(language)
         {
             if language.first_line

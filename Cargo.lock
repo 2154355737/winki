@@ -3524,6 +3524,7 @@ version = "0.0.0"
 dependencies = [
  "limn-hl",
  "memchr",
+ "regex-automata",
  "ropey",
  "winc-core",
 ]

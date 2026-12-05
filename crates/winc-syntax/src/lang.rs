@@ -110,7 +110,7 @@ const RELATED: &[&[&str]] = &[
 impl Language {
     /// 语言是否具有可用的着色规则。
     pub fn has_highlighting(&self) -> bool {
-        self.limn.is_some()
+        self.limn.is_some() || self.id == "ignore"
     }
 
     /// 返回一个会被识别为这种语言的文件名：`stem` 加上第一个扩展名；没有扩展名的语言用第一个
