@@ -13,12 +13,14 @@ use crate::layout::{
 };
 
 mod overflow;
+mod terminal_tips;
 mod tree;
 
 use overflow::{actions_lag, draw_text, file_text, moved_back, sync_name, text_width};
 pub(in crate::view) use overflow::{
     draw_result_overflow, draw_result_overflow_closing, result_overflow,
 };
+use terminal_tips::aux_panel_label;
 
 /// 视图切换里的图标比原大小略小（约占 13 逻辑像素，放在 22 逻辑像素的一段里四周留出 4.5）。
 const VIEW_ICON: f32 = 0.93;
@@ -886,145 +888,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
     use crate::keymap::Action;
     use crate::layout::with_key;
     match app.pointer.hover {
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::New) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((rect, t!("terminal-new").to_owned()))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Tab(i))
-            if app.terminal_tab_list().is_some() =>
-        {
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((rect, app.terminal_hovered_tab(i)?.label().to_owned()))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::ShellMenu) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((rect, t!("terminal-shell-select").to_owned()))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Find(part)) => {
-            use crate::app::terminal::FindPart;
-            let label = match part {
-                FindPart::Bar => return None,
-                FindPart::Previous => t!("cmd-find-previous"),
-                FindPart::Next => t!("cmd-find-next"),
-                FindPart::Close => t!("workspace-find-close"),
-                FindPart::Case => t!("workspace-find-match-case"),
-                FindPart::Word => t!("workspace-find-whole-word"),
-                FindPart::Regex => t!("workspace-find-use-regex"),
-            };
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((rect, label.to_owned()))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Editor) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((
-                rect,
-                with_key(
-                    t!("terminal-move-to-editor"),
-                    Some(Action::MoveTerminalToEditor),
-                ),
-            ))
-        }
-        Hover::TerminalHeader(crate::app::terminal::HeaderHit::Panel) => Some((
-            app.layout.terminal_return,
-            with_key(
-                t!("terminal-move-to-panel"),
-                Some(Action::MoveTerminalToPanel),
-            ),
-        )),
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Maximize) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            let label = if app
-                .terminal
-                .dock(app.terminal.group_dock(app.terminal_group_under_pointer()?))
-                .maximized
-            {
-                t!("terminal-restore-panel")
-            } else {
-                t!("terminal-maximize-panel")
-            };
-            Some((rect, with_key(label, Some(Action::MaximizeTerminal))))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Split) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            let label = t!("cmd-split-terminal");
-            Some((rect, with_key(label, Some(Action::SplitTerminal))))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Position) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            let group = app.terminal_group_under_pointer()?;
-            // 显示辅助标签时按钮移动的是辅助标签。
-            let dock = app.terminal.group_dock(group);
-            let shown = app
-                .shown_aux_tab_in(dock)
-                .filter(|_| app.aux_tab_group(group));
-            let label = if let Some(tab) = shown {
-                if app.aux_tab_right(tab) {
-                    t!("workspace-aux-move-bottom")
-                } else {
-                    t!("workspace-aux-move-right")
-                }
-            } else if app.dock_right(app.terminal.group_dock(group)) {
-                t!("terminal-dock-bottom")
-            } else {
-                t!("terminal-dock-right")
-            };
-            Some((rect, label.to_owned()))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::OutlineFold) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            let label = if app.outline_any_expanded() {
-                t!("workspace-outline-tool-collapse-all")
-            } else {
-                t!("workspace-outline-tool-expand-all")
-            };
-            Some((rect, label.to_owned()))
-        }
-        Hover::TerminalHeader(
-            hit @ crate::app::terminal::HeaderHit::AuxClose(crate::app::AuxTab::Outline),
-        ) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((rect, t!("workspace-outline-move-sidebar").to_owned()))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::SearchDialog) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            let name = t!("workspace-search-tool-open-dialog");
-            Some((rect, with_key(name, Some(Action::OpenSearchDialog))))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Hide) => {
-            let rect = app.terminal_hovered_hit(hit)?;
-            Some((
-                rect,
-                with_key(
-                    aux_panel_label(
-                        app,
-                        app.terminal.group_dock(app.terminal_group_under_pointer()?),
-                        true,
-                    ),
-                    (app.terminal.group_dock(app.terminal_group_under_pointer()?)
-                        == crate::app::terminal::Dock::Primary)
-                        .then_some(Action::ToggleTerminalPanel),
-                ),
-            ))
-        }
-        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Run(button)) => {
-            use crate::app::terminal::run::RunButton;
-            let rect = app.terminal_hovered_hit(hit)?;
-            let label = match button {
-                RunButton::Menu => t!("terminal-run-select").to_owned(),
-                RunButton::Start if app.run.list.is_empty() => t!("terminal-run-add").to_owned(),
-                RunButton::Start if app.run_config_running() => {
-                    with_key(t!("terminal-run-again"), Some(Action::RunConfiguration))
-                }
-                RunButton::Start => {
-                    with_key(t!("cmd-run-configuration"), Some(Action::RunConfiguration))
-                }
-                RunButton::Stop => with_key(
-                    t!("cmd-stop-configuration"),
-                    Some(Action::StopConfiguration),
-                ),
-            };
-            Some((rect, label))
-        }
+        Hover::TerminalHeader(hit) => terminal_tips::header_tip(app, hit),
         Hover::Status(item @ crate::app::StatusItem::Notices) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let label = with_key(
@@ -1506,16 +1370,5 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             }
         }
         _ => None,
-    }
-}
-
-/// 显示或隐藏辅助栏 `dock` 的按钮的名称：按它在编辑区下方还是右侧说「隐藏下方辅助栏」等，
-/// `open` 为面板现在是否展开（展开时说隐藏）。
-fn aux_panel_label(app: &App, dock: crate::app::terminal::Dock, open: bool) -> &'static str {
-    match (app.dock_right(dock), open) {
-        (false, true) => t!("workspace-aux-hide-bottom"),
-        (false, false) => t!("workspace-aux-show-bottom"),
-        (true, true) => t!("workspace-aux-hide-right"),
-        (true, false) => t!("workspace-aux-show-right"),
     }
 }
