@@ -4,6 +4,10 @@
 //! 语言首次使用时解压，不做任何编译。跨行的模式栈驻留成编号，存在 [`LineState::Compiled`] 中。
 
 pub mod format;
+mod quote;
+
+use quote::QuoteProbe;
+pub(crate) use quote::closes_quote;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -684,12 +688,6 @@ pub(crate) fn scan(index: u8, line: &str, state: LineState) -> LineState {
     run(index, line, state, None, None)
 }
 
-pub(crate) fn closes_quote(index: u8, line: &str, state: LineState, at: usize) -> bool {
-    let mut quote = QuoteProbe { at, closes: false };
-    run(index, line, state, None, Some(&mut quote));
-    quote.closes
-}
-
 /// 对一行做词法分析，`tokens` 按字符偏移存放本行的 token。
 pub(crate) fn highlight(
     index: u8,
@@ -773,18 +771,13 @@ fn is_literal(frame: Frame) -> bool {
     }
 }
 
-struct QuoteProbe {
-    at: usize,
-    closes: bool,
-}
-
 /// 分析一行时的状态。
 struct Scan<'a, 'o> {
     /// 这一行的字节。
     bytes: &'a [u8],
-    /// 接收 token 的缓冲。
+    /// 接收 token 的缓冲；为 `None` 时不记 token。
     out: Option<&'o mut Vec<Raw>>,
-    /// 待判断的引号位置。
+    /// 要判断是否结束字符串的引号；为 `None` 时不判断。
     quote: Option<&'o mut QuoteProbe>,
     /// 本行内进入的模式各自第一个 token 的下标，退出时把其间的 token 记为一组。
     groups: Vec<usize>,
@@ -819,7 +812,8 @@ fn push_raw(
     }
 }
 
-/// 分析一行，可同时接收 token 或判断引号。
+/// 分析一行，返回下一行行首的状态；`out` 接收 token，`quote` 判断一个引号是否结束字符串，两者
+/// 都为 `None` 时只推算状态。
 fn run<'o>(
     index: u8,
     line: &str,
@@ -952,13 +946,8 @@ impl Scan<'_, '_> {
             && self.stack.len < depth
             && let Some(quote) = &mut self.quote
         {
-            let end = if mode.flags & mode_flags::DELIM_LINE != 0 {
-                let start = limit - self.bytes[pos..limit].trim_ascii_start().len();
-                start + d.len()
-            } else {
-                next
-            };
-            quote.closes |= quote.at + d.len() == end;
+            let line = mode.flags & mode_flags::DELIM_LINE != 0;
+            quote.delimiter_ended(self.bytes, (pos, limit, next), d.len(), line);
         }
         group(
             &mut self.groups,
@@ -1024,25 +1013,21 @@ impl Scan<'_, '_> {
             self.update_value(rule, kind, bytes[end - 1]);
             let matched = &bytes[pos..end];
             pos = end;
-            // 完整匹配的字符串不进入独立模式，由 token 的末尾确定引号位置。
             if let Some(quote) = &mut self.quote
                 && rule.action == action::NONE
                 && kind == format::STRING
                 && mode.kind != format::STRING
-                && quote.at + 1 == end
-                && start < quote.at
             {
-                quote.closes |= bytes[start..quote.at].contains(&bytes[quote.at]);
+                quote.whole_string(bytes, start, end);
             }
             if rule.action != action::NONE {
                 let depth = self.stack.len;
                 act(lang, l, rule, (matched, start), &mut self.stack);
-                if start < end
-                    && mode.kind == format::STRING
+                if mode.kind == format::STRING
                     && self.stack.len < depth
                     && let Some(quote) = &mut self.quote
                 {
-                    quote.closes |= start == quote.at;
+                    quote.popped(start, end);
                 }
                 group(
                     &mut self.groups,

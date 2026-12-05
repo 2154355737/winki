@@ -71,9 +71,11 @@ impl Highlighter {
         self.states.get(line).or_else(near).copied()
     }
 
-    /// 判断指定位置的引号是否结束字符串。只分析长度不超过 [`MAX_LINE_CHARS`] 的所在行，
-    /// 未缓存行首状态时按普通代码开始。
-    pub fn closes_quote(&self, text: &impl Lines, pos: usize) -> bool {
+    /// 判断位置 `pos` 处的引号是否结束它所在的字符串（光标在字符串内、正停在结束引号之前）。
+    ///
+    /// 所在行的行首状态按 [`Self::peek_state`] 推算，要推算的行数超过 `budget` 时、所在行超过
+    /// [`MAX_LINE_CHARS`] 个字符时返回 `false`。没有编译规则的语言只认双引号，按反斜杠转义计算。
+    pub fn closes_quote(&self, text: &impl Lines, pos: usize, budget: usize) -> bool {
         let line = text.line_of(pos);
         let col = pos - text.line_start(line);
         let content = text.line_content(line);
@@ -90,10 +92,11 @@ impl Highlighter {
             return false;
         }
         if let Some(index) = self.language.compiled {
-            let state = self.known_state(line).unwrap_or(LineState::Normal);
+            let Some(state) = self.peek_state(text, line, budget) else {
+                return false;
+            };
             return dfa::closes_quote(index, &source, state, at);
         }
-
         if bytes[at] != b'"' {
             return false;
         }

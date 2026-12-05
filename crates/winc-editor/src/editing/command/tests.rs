@@ -259,6 +259,26 @@ fn quotes_pair_after_string_prefixes() {
     assert_eq!(typed("a.py", "x = fb", 6, "'"), "x = fb'");
 }
 
+/// 括号在字符串中结束引号之前也补全；引号开始字符串，或在注释、字符字面量中时不补全。
+#[test]
+fn brackets_pair_before_the_quote_that_ends_the_string() {
+    assert_eq!(typed("a.json", "[\"a\"]", 3, "("), "[\"a()\"]");
+    assert_eq!(typed("a.py", "x = f\"{a}\"", 9, "["), "x = f\"{a}[]\"");
+    // 跨行的字符串：所在行的行首状态现推算。
+    assert_eq!(
+        typed("a.py", "x = \"\"\"\nab\"\"\"", 10, "("),
+        "x = \"\"\"\nab()\"\"\""
+    );
+    assert_eq!(
+        typed("a.rs", "let s = r#\"\"#;", 11, "{"),
+        "let s = r#\"{}\"#;"
+    );
+    assert_eq!(typed("a.txt", "a \"\"", 3, "("), "a \"()\"");
+    assert_eq!(typed("a.py", "f(\"a\")", 2, "("), "f((\"a\")");
+    assert_eq!(typed("a.py", "# \"\"", 3, "("), "# \"(\"");
+    assert_eq!(typed("a.c", "c = ''", 5, "("), "c = '('");
+}
+
 #[test]
 fn wraps_selection() {
     let mut d = doc("a.py", "abc", 0);

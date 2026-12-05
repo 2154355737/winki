@@ -15,8 +15,9 @@ use winc_syntax::{Highlighter, Language, LineState};
 use crate::Document;
 use crate::editing::folding::Tracked;
 
-/// 查找内嵌代码的语言时最多推算的行数，超出时按整个文件的语言。
-const COMMENT_SCAN: usize = 20_000;
+/// 编辑命令推算行首状态时最多推算的行数：超出时，查找内嵌代码的语言按整个文件的语言，判断
+/// 结束引号按不在字符串中。
+const STATE_SCAN: usize = 20_000;
 
 /// 编辑命令。
 ///
@@ -475,7 +476,7 @@ impl Document {
     fn comment_scope(&self, sel: Selection) -> (Option<Selection>, &'static Language) {
         let text = &self.text;
         let language = self.highlighter.language();
-        let state = |line| self.highlighter.peek_state(text, line, COMMENT_SCAN);
+        let state = |line| self.highlighter.peek_state(text, line, STATE_SCAN);
         let (mut first, mut last) = edit::selected_lines(text, sel);
         let mut start = state(first);
         if start == Some(LineState::Start) && is_fence(text, first) {
@@ -623,6 +624,8 @@ fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
 
 /// 输入文字：单个括号或引号自动补全另一半，有选区时包住选区；右半边已在光标之后时直接跳过。
 ///
+/// 补全只在光标之后是空隙（见 [`before_gap`]）时进行；括号在字符串中结束引号之前也补全。
+///
 /// `auto_pairs` 中关掉的字符组不补全、不跳过，有选区时仍包住选区。
 fn insert(
     text: &impl Lines,
@@ -688,7 +691,7 @@ fn insert(
                 || before_gap(next)
                 || (auto_pair_group(c) == Some(AutoPair::Brackets)
                     && matches!(next, Some('"' | '\'' | '`'))
-                    && highlighter.closes_quote(text, sel.head)) =>
+                    && highlighter.closes_quote(text, sel.head, STATE_SCAN)) =>
         {
             let inner = text.substring(sel.from(), sel.to());
             let mut transaction =
