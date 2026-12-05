@@ -5,6 +5,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+mod rules;
+
+pub use rules::{
+    KINDS, Mode, Program, Role, Rule, SKIP, TEXT, WORD, action, mode_flags, role, rule_flags,
+};
+
 /// 定义中的一条规则。
 #[derive(Debug, Clone)]
 pub struct RuleDef {
@@ -101,6 +107,8 @@ pub struct Def {
     pub name: String,
     /// 继承的语言。
     pub extends: Option<String>,
+    /// 继承指令的位置。
+    pub extends_at: Option<String>,
     /// 扩展名。
     pub extensions: Vec<String>,
     /// 完整文件名。
@@ -125,7 +133,7 @@ pub struct Def {
     /// 以及 `editor` 指令的各项（成对的引号、中文括号等）。
     pub editing: Editing,
     /// 关键字组：类别、文字，以及是否替换父语言中同类别的组。
-    pub keywords: Vec<(String, Vec<String>, bool)>,
+    pub keywords: Vec<(String, Vec<String>, bool, String)>,
     /// 角色推断规则。
     pub roles: Vec<RoleDef>,
     /// 模式，第一个是起始模式。
@@ -134,7 +142,7 @@ pub struct Def {
     pub fragments: HashMap<String, Vec<Item>>,
 }
 
-/// 把一行切成词：`/…/` 是正则（只在缩进的规则行中），`"…"` 是字符串，其余按空白分隔；
+/// 把一行切成词：`/…/` 是正则（只在缩进的规则行中），`"…"` 是字符串。其余按空白分隔。
 /// `#` 开始的词及其后是注释。
 pub fn words(line: &str, regex: bool, at: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
@@ -156,7 +164,7 @@ pub fn words(line: &str, regex: bool, at: &str) -> Result<Vec<String>, String> {
             while i < chars.len() {
                 let d = chars[i];
                 if d == '\\' && i + 1 < chars.len() {
-                    // `\/` 在正则中、`\"` 在字符串中表示字面的定界符；正则中其余转义原样保留。
+                    // `\/` 在正则中、`\"` 在字符串中表示字面的定界符。正则中其余转义原样保留。
                     let next = chars[i + 1];
                     if next == c || (c == '"' && next == '\\') {
                         s.push(next);
@@ -191,7 +199,7 @@ pub fn words(line: &str, regex: bool, at: &str) -> Result<Vec<String>, String> {
 
 /// 读取一个定义文件。
 pub fn parse(path: &Path) -> Result<Def, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}:1: {e}", path.display()))?;
     parse_text(path, &text)
 }
 
@@ -226,7 +234,7 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
                 }
                 Block::Fragment(f) => {
                     let item = item(&w, &at)?;
-                    def.fragments.get_mut(f).unwrap().push(item);
+                    def.fragments.entry(f.clone()).or_default().push(item);
                 }
                 Block::None => return Err(format!("{at}: indented line outside a block")),
             }
@@ -248,7 +256,10 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "language" => def.id = one()?,
             "name" => def.name = rest.join(" "),
             "limn" => def.limn = Some(one()?),
-            "extends" => def.extends = Some(one()?),
+            "extends" => {
+                def.extends = Some(one()?);
+                def.extends_at = Some(at.clone());
+            }
             "extensions" => def.extensions.extend(rest.iter().cloned()),
             "files" => def.files.extend(rest.iter().cloned()),
             "prefixes" => def.prefixes.extend(rest.iter().cloned()),
@@ -297,7 +308,7 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             "keywords" => {
                 let replace = rest.get(1).is_some_and(|r| r == "replace");
                 let words = rest[1 + usize::from(replace)..].to_vec();
-                def.keywords.push((one()?, words, replace));
+                def.keywords.push((one()?, words, replace, at.clone()));
                 block = Block::Keywords(def.keywords.len() - 1);
             }
             "role" => def.roles.push(role(rest, &at)?),
@@ -326,7 +337,7 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Def, String> {
             || !def.fragments.is_empty())
     {
         return Err(format!(
-            "{}: limn cannot be combined with custom rules",
+            "{}:1: limn cannot be combined with custom rules",
             path.display()
         ));
     }
@@ -371,4 +382,103 @@ fn role(w: &[String], at: &str) -> Result<RoleDef, String> {
         to: w[arrow + 1].clone(),
         at: at.to_owned(),
     })
+}
+
+/// 处理 `extends`：先取父语言的全部内容，再加上本语言的。
+///
+/// 同名模式中本语言的规则排在父语言之前。关键字组与角色规则追加，片段可以覆盖。
+pub fn resolve(def: &Def, all: &HashMap<String, Def>) -> Result<Def, String> {
+    resolve_at(def, all, 0)
+}
+
+fn resolve_at(def: &Def, all: &HashMap<String, Def>, depth: usize) -> Result<Def, String> {
+    let Some(parent) = &def.extends else {
+        return Ok(def.clone());
+    };
+    let at = def.extends_at.as_deref().unwrap_or(&def.id);
+    if depth > 4 {
+        return Err(format!("{at}: `extends` nests too deeply"));
+    }
+    let parent = all
+        .get(parent)
+        .filter(|parent| parent.limn.is_none())
+        .ok_or_else(|| format!("{at}: unknown runtime language `{parent}` in `extends`"))?;
+    let mut out = resolve_at(parent, all, depth + 1)?;
+    out.file = def.file.clone();
+    out.id = def.id.clone();
+    out.extends = None;
+    if !def.name.is_empty() {
+        out.name = def.name.clone();
+    }
+    out.extensions = def.extensions.clone();
+    out.files = def.files.clone();
+    out.prefixes = def.prefixes.clone();
+    out.interpreters = def.interpreters.clone();
+    if def.first_line.is_some() {
+        out.first_line = def.first_line.clone();
+    }
+    inherit_metadata(&mut out, def);
+    for (kind, _, replace, _) in &def.keywords {
+        if *replace {
+            out.keywords.retain(|(k, ..)| k != kind);
+        }
+    }
+    out.keywords.extend(def.keywords.iter().cloned());
+    let mut roles = def.roles.clone();
+    roles.extend(out.roles);
+    out.roles = roles;
+    out.fragments.extend(def.fragments.clone());
+    for mode in &def.modes {
+        match out.modes.iter_mut().find(|m| m.name == mode.name) {
+            Some(m) => {
+                let mut items = mode.items.clone();
+                items.append(&mut m.items);
+                m.items = items;
+                if !mode.options.is_empty() {
+                    m.options = mode.options.clone();
+                }
+            }
+            None => out.modes.push(mode.clone()),
+        }
+    }
+    Ok(out)
+}
+
+/// 本语言写出的注释符与编辑元数据替换继承来的，没有写出的沿用父语言的。
+fn inherit_metadata(out: &mut Def, def: &Def) {
+    out.ignore_case |= def.ignore_case;
+    if !def.line_comments.is_empty() {
+        out.line_comments = def.line_comments.clone();
+    }
+    if !def.block_comments.is_empty() {
+        out.block_comments = def.block_comments.clone();
+        out.nested_comments = def.nested_comments;
+    }
+    let (to, from) = (&mut out.editing, &def.editing);
+    for (to, from) in [
+        (&mut to.name_chars, &from.name_chars),
+        (&mut to.name_sigils, &from.name_sigils),
+        (&mut to.name_suffixes, &from.name_suffixes),
+        (&mut to.surround, &from.surround),
+    ] {
+        if !from.is_empty() {
+            to.clone_from(from);
+        }
+    }
+    for (to, from) in [
+        (&mut to.indent_after, &from.indent_after),
+        (&mut to.indent_unit, &from.indent_unit),
+        (&mut to.long_bracket_comments, &from.long_bracket_comments),
+    ] {
+        if from.is_some() {
+            to.clone_from(from);
+        }
+    }
+    to.tag_indent |= from.tag_indent;
+    if !from.flags.is_empty() {
+        to.flags.clone_from(&from.flags);
+    }
+    if !from.string_prefixes.is_empty() {
+        to.string_prefixes.clone_from(&from.string_prefixes);
+    }
 }

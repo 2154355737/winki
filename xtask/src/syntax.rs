@@ -1,10 +1,8 @@
 //! `cargo xtask syntax`：从语言定义生成文件类型与编辑元数据。
 
-mod parse;
-
 use std::path::{Path, PathBuf};
 
-use parse::Def;
+use winc_syntax::definition::{self, Def, RoleDef};
 
 /// 语言定义所在的目录。
 pub fn languages_dir() -> PathBuf {
@@ -15,7 +13,7 @@ pub fn languages_dir() -> PathBuf {
 fn load(dir: &Path) -> Result<Vec<Def>, String> {
     let mut defs = read_dir(dir)?
         .iter()
-        .map(|path| parse::parse(path))
+        .map(|path| definition::parse(path))
         .collect::<Result<Vec<_>, _>>()?;
     defs.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(defs)
@@ -68,8 +66,7 @@ fn generated(defs: &[Def], order: &[String]) -> Result<String, String> {
             ("limn", grammar),
             (
                 "capitalized_types",
-                (d.limn.is_some() && d.roles.iter().any(parse::RoleDef::is_capitalized_type))
-                    .to_string(),
+                (d.limn.is_some() && d.roles.iter().any(RoleDef::is_capitalized_type)).to_string(),
             ),
             ("ignore_case", d.ignore_case.to_string()),
             ("line_comments", strs(&d.line_comments)),

@@ -7,6 +7,10 @@ pub mod brackets;
 pub use brackets::{BracketPosition, Brackets, Guide, ParseContext, ParsedBracket};
 
 pub mod columns;
+
+/// 语言定义中与编辑和词法分析共用的类型和解析函数。
+#[doc(hidden)]
+pub mod definition;
 mod ignore;
 mod lang;
 mod lexer;
