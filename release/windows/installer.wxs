@@ -80,7 +80,9 @@
             <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe" Name="FriendlyAppName" Value="Winc" Type="string" KeyPath="yes"/>
             <!-- .winc-project is Winc's own project file: the extension opens with winc by default. -->
             <RegistryValue Root="HKLM" Key="Software\Classes\.winc-project" Value="winc.WINC-PROJECT" Type="string"/>
-            <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe\DefaultIcon" Value="[#WincExe],0" Type="string"/>
+            <!-- Files opened with winc through "Open with" show this plain document icon, not the
+                 program icon. -->
+            <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe\DefaultIcon" Value="[#Icon_file]" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\Applications\winc.exe\shell\open\command" Value="&quot;[#WincExe]&quot; &quot;%1&quot;" Type="string"/>
             <!-- The shell reads only the value names of SupportedTypes. An empty value means Null to
                  Windows Installer, so these hold a placeholder. The winc.<type> ProgID is not listed

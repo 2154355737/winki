@@ -68,6 +68,9 @@ foreach ($kind in @('nsis', 'msi')) {
         if ($command -ne "`"$directory\winc.exe`" `"%1`"") { throw "${kind}: wrong open command: $command" }
         if ($null -eq (Get-ItemProperty -LiteralPath "$classes\Applications\winc.exe\SupportedTypes").'.json') { throw "${kind}: json is not a supported type" }
         if ((Get-ItemProperty -LiteralPath "$classes\Applications\winc.exe").FriendlyAppName -cne 'Winc') { throw "${kind}: the application is not named Winc" }
+        # Files chosen to open with winc.exe show the plain document icon, not the program icon.
+        $icon = (Get-ItemProperty -LiteralPath "$classes\Applications\winc.exe\DefaultIcon").'(default)'
+        if ($icon -ne "$directory\icons\file.ico") { throw "${kind}: wrong icon for files opened with winc: $icon" }
         # A new installation does not add the Explorer context menu, and no version adds it per type.
         if (Test-Path -LiteralPath "$classes\SystemFileAssociations\.json\shell\winc") { throw "${kind}: the context menu is still added per type" }
         if (Test-Path -LiteralPath "$classes\*\shell\winc") { throw "${kind}: the context menu is added by default" }

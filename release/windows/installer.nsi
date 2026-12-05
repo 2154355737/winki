@@ -283,7 +283,8 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
 ; OpenWithProgids, and a user who then chose winc as the default program has a choice that names
 ; this ProgID; keeping it keeps that choice working.
 ; The ProgID carries the type's own document icon. Explorer shows it for a type whose chosen program
-; is this ProgID; a choice made through "Open with" names winc.exe instead and shows its icon.
+; is this ProgID; a choice made through "Open with" names winc.exe instead and shows the plain
+; document icon of Applications\winc.exe, not the program icon.
 !macro RegisterFileType Type Icon
   WriteRegStr HKCU "Software\Classes\Applications\winc.exe\SupportedTypes" ".${Type}" ""
   WriteRegStr HKCU "Software\Classes\winc.${Type}" "" "${Type} File"
@@ -496,7 +497,7 @@ Section "Winc" SEC_MAIN
   Delete "$SMPROGRAMS\winc.lnk"
   CreateShortcut "$SMPROGRAMS\Winc.lnk" "$INSTDIR\winc.exe" "" "$INSTDIR\winc.ico"
   WriteRegStr HKCU "Software\Classes\Applications\winc.exe" "FriendlyAppName" "Winc"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\DefaultIcon" "" "$INSTDIR\winc.exe,0"
+  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\DefaultIcon" "" "$INSTDIR\icons\file.ico"
   WriteRegStr HKCU "Software\Classes\Applications\winc.exe\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
   !insertmacro ForEachRetiredFileType UnregisterFileType
   !insertmacro ForEachFileType UnlistFileType
