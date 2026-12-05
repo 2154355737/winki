@@ -568,10 +568,11 @@ impl App {
                     HeaderHit::New => self.new_terminal_tab(),
                     HeaderHit::ShellMenu => self.open_terminal_shell_menu(),
                     HeaderHit::Restart => self.request_terminal_restart(),
-                    HeaderHit::Position
-                        if self.aux_tab_shown() && self.aux_tab_group(self.terminal.group_at) =>
-                    {
-                        self.move_aux_tabs(!self.aux_right());
+                    HeaderHit::Position if self.aux_tab_shown_in_group(self.terminal.group_at) => {
+                        let dock = self.terminal.group_dock(self.terminal.group_at);
+                        if let Some(tab) = self.shown_aux_tab_in(dock) {
+                            self.move_aux_tab(tab, !self.aux_tab_right(tab));
+                        }
                     }
                     HeaderHit::Position => self.toggle_terminal_position(),
                     HeaderHit::Maximize => self.toggle_terminal_maximized(),

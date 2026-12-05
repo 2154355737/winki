@@ -277,7 +277,8 @@ impl App {
         if !self.outline_tab_shown() {
             return;
         }
-        let card = self.terminal_dock_card(self.aux_dock());
+        let dock = self.aux_tab_dock(super::aux_tabs::AuxTab::Outline);
+        let card = self.terminal_dock_card(dock);
         let top = card.y + crate::app::terminal::header_height(card);
         self.layout.outline = Rect::new(card.x, top, card.w, (card.bottom() - top).max(0.0));
     }

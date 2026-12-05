@@ -28,12 +28,13 @@ fn draw_search_tab(
     y: f32,
 ) -> (Rect, Vec<(Rect, HeaderHit)>) {
     // 辅助标签放在辅助标签所在面板的第一栏。
-    let tabs = app.aux_tabs();
-    if tabs.is_empty() || !app.aux_tab_group(app.terminal.group_at) {
+    if !app.aux_tab_group(app.terminal.group_at) {
         return (area, Vec::new());
     }
+    let dock = app.terminal.group_dock(app.terminal.group_at);
+    let tabs = app.aux_tabs_in(dock);
     let p = &*app.palette;
-    let shown = app.shown_aux_tab();
+    let shown = app.shown_aux_tab_in(dock);
     // 几个结果标签合起来最多占标签栏的四成，终端标签总有地方。
     let most =
         ((area.w * 0.4 - TAB_GAP * (tabs.len() - 1) as f32) / tabs.len() as f32).max(TAB_SQUEEZED);

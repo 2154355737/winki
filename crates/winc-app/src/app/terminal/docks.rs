@@ -107,7 +107,7 @@ impl App {
     /// 收起后从这里展开，不必先打开默认面板。
     pub(crate) fn other_terminal_button(&self) -> bool {
         (self.terminal_enabled() && self.terminal.dock_has_tabs(Dock::Other))
-            || (self.aux_dock() == Dock::Other && self.has_aux_tabs())
+            || self.has_aux_tabs_in(Dock::Other)
     }
 
     /// 是否把默认面板放在编辑区右边（`terminal.position` 为 `"right"`）。
@@ -224,7 +224,7 @@ impl App {
             !self.terminal_in_editor() && self.terminal.group_dock(self.terminal.group_at) == dock;
         let aux_focus = self.focus_in_docked_search()
             || (self.focus == Focus::Outline && self.outline_docked());
-        if !open && dock == self.aux_dock() && aux_focus {
+        if !open && self.shown_aux_tab_in(dock).is_some() && aux_focus {
             self.focus = Focus::Editor;
         }
         self.terminal.dock_mut(dock).open = open;
@@ -287,9 +287,9 @@ impl App {
             self.set_dock_open(Dock::Other, true);
             self.focus_terminal_dock(Dock::Other);
             self.start_terminal();
-        } else if self.aux_dock() == Dock::Other && self.has_aux_tabs() {
+        } else if self.has_aux_tabs_in(Dock::Other) {
             // 只放着辅助标签：显示最后一个辅助标签。
-            if let Some(&tab) = self.aux_tabs().last() {
+            if let Some(&tab) = self.aux_tabs_in(Dock::Other).last() {
                 self.show_aux_tab(tab);
             }
         }
@@ -379,12 +379,10 @@ impl App {
     /// 最大化面板 `dock` 后焦点放进其中：正显示辅助标签时放进它（结果列表或大纲），标签不换成
     /// 终端。
     pub(in crate::app) fn focus_maximized_dock(&mut self, dock: Dock) {
-        if dock == self.aux_dock() && self.docked_search_shown() {
-            self.focus = Focus::SearchDock;
-        } else if dock == self.aux_dock() && self.outline_tab_shown() {
-            self.focus = Focus::Outline;
-        } else {
-            self.focus_terminal_dock(dock);
+        match self.shown_aux_tab_in(dock) {
+            Some(crate::app::AuxTab::Result(_)) => self.focus = Focus::SearchDock,
+            Some(crate::app::AuxTab::Outline) => self.focus = Focus::Outline,
+            None => self.focus_terminal_dock(dock),
         }
     }
 

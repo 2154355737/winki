@@ -131,7 +131,7 @@ fn the_search_dialog_finds_moves_and_stays_open() {
 
 /// 放进面板的书签与查找结果各占一个标签：切换时各自的列表和选中项留着，书签标签不在前面时增删
 /// 的书签在切回来时列出；再放进书签时换掉原来的书签标签；关闭正在看的标签时显示余下的一个。
-/// 结果标签上没有终端的按钮，移动按钮把辅助标签整体移到另一个辅助栏。
+/// 结果标签上没有终端的按钮，移动按钮把它移到另一个辅助栏，与另一个辅助栏里的大纲同时显示。
 #[test]
 fn pinned_lists_take_their_own_tabs() {
     use crate::app::editor::definition::PlacesKind::Bookmarks;
@@ -206,9 +206,17 @@ fn pinned_lists_take_their_own_tabs() {
     let rect = at.unwrap().0;
     click(&mut app, (rect.x + 4.0, rect.y + 4.0));
     paint(&mut app);
-    assert!(app.aux_right() && app.docked_search_shown());
-    let card = app.terminal_dock_card(app.aux_dock());
+    let results = crate::app::AuxTab::Result(None);
+    assert!(app.result_tab_right(None) && app.docked_search_shown());
+    let card = app.terminal_dock_card(app.aux_tab_dock(results));
     assert!(card.x > app.layout.editor.right());
+    // 每个辅助标签各自放在一个辅助栏：大纲在下方时，右侧的查找结果照样显示。
+    app.set_outline_position(winc_config::OutlinePosition::Bottom);
+    paint(&mut app);
+    let outline = app.aux_tab_dock(crate::app::AuxTab::Outline);
+    assert_ne!(outline, app.aux_tab_dock(results));
+    assert!(app.outline_tab_shown() && app.docked_search_shown());
+    assert!(app.layout.outline.y > app.layout.editor.bottom());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

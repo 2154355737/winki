@@ -796,7 +796,7 @@ impl App {
             }
             MenuTarget::AuxTab(tab) => {
                 let mut menu = vec![MenuEntry::Item(
-                    MenuCommand::MoveAuxTabs(!self.aux_right()),
+                    MenuCommand::MoveAuxTabs(!self.aux_tab_right(*tab)),
                     true,
                 )];
                 if *tab == crate::app::AuxTab::Outline {

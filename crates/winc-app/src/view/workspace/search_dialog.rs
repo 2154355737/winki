@@ -52,7 +52,13 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     draw_scopes(app, frame, &parts);
     let dock = parts.dock;
     draw_button(frame, p, dock, card, hovered(app, DialogPart::Dock), false);
-    icons::panel(frame, center(dock), app.aux_right(), p.text_muted, dock);
+    icons::panel(
+        frame,
+        center(dock),
+        app.result_tab_right(None),
+        p.text_muted,
+        dock,
+    );
     let close = parts.close;
     draw_button(
         frame,
@@ -225,7 +231,7 @@ fn draw_scopes(app: &App, frame: &mut Frame<'_>, parts: &DialogParts) {
 
 /// 「在辅助栏中显示」按钮的名称：结果标签放进下方还是右侧的辅助栏。
 pub(in crate::view) fn dock_name(app: &App) -> &'static str {
-    if app.aux_right() {
+    if app.result_tab_right(None) {
         t!("workspace-search-dock-right")
     } else {
         t!("workspace-search-dock-bottom")

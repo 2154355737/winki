@@ -102,12 +102,11 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
             frame.surface(card, p.editor_bg);
         }
     }
-    // 显示辅助标签时，辅助标签所在的面板只画第一栏的标签栏，下面是标签的内容。
-    let search = app.aux_tab_shown();
-    let aux_dock = app.aux_dock();
-    let search_group = search
-        .then(|| app.terminal.dock_groups(aux_dock).next())
-        .flatten();
+    // 显示辅助标签的面板只画第一栏的标签栏，下面是标签的内容。
+    let aux_groups: Vec<usize> = (Dock::ALL.into_iter())
+        .filter(|&dock| app.shown_aux_tab_in(dock).is_some())
+        .filter_map(|dock| app.terminal.dock_groups(dock).next())
+        .collect();
     let cards = app.terminal_group_cards();
     let focused = app.terminal.group_at;
     let under = app.terminal_group_under_pointer();
@@ -121,7 +120,8 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
             let card = cards[at];
             card.h > 0.0
                 && card.w > 0.0
-                && (!search || app.terminal.group_dock(at) != aux_dock || search_group == Some(at))
+                && (aux_groups.contains(&at)
+                    || app.shown_aux_tab_in(app.terminal.group_dock(at)).is_none())
         })
         .collect();
     let previous = std::mem::take(&mut app.hits.terminal);
@@ -138,9 +138,10 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
             app.pointer.hover = Hover::None;
         }
         app.with_terminal_group(at, |app| {
-            if search_group == Some(at) {
+            if aux_groups.contains(&at) {
                 app.note_terminal_tabs();
-                draw_header(app, frame, app.terminal_dock_card(aux_dock));
+                let card = app.terminal_dock_card(app.terminal.group_dock(at));
+                draw_header(app, frame, card);
             } else {
                 draw_group(app, frame, cards[at]);
             }
@@ -157,7 +158,8 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
     }
     if app.docked_search_shown() {
         workspace::search_dialog::draw_dock(app, frame);
-    } else if app.outline_tab_shown() {
+    }
+    if app.outline_tab_shown() {
         workspace::outline::draw_outline(app, frame);
     }
     // 分栏之间的分隔线，悬停或拖动时加深。
@@ -692,7 +694,8 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     // 显示辅助标签时没有可用的终端：不显示「+」、选 shell、拆分、移到编辑器标签和运行配置，
     // 只有「在对话框中打开」（「搜索」标签）或「全部展开」「全部折叠」（大纲）、最大化、移动
     // 辅助标签和收起。
-    let aux = app.aux_tab_shown() && app.aux_tab_group(app.terminal.group_at);
+    let aux = app.aux_tab_shown_in_group(app.terminal.group_at);
+    let shown_aux = app.shown_aux_tab_in(dock).filter(|_| aux);
     let actions = aux || app.terminal_panel_actions_here();
     let vertical = app.terminal_tab_list().is_some();
     let slot = BUTTON + TAB_GAP;
@@ -701,8 +704,9 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     let position = (aux || !app.terminal.other_dock_in_use())
         .then(|| Rect::new(hide.x - slot, button_y, BUTTON, BUTTON));
     let buttons_x = position.map_or(hide.x, |position| position.x);
-    let reopen_shown = aux && app.docked_search_shown() && app.search_dialog.pinned.is_none();
-    let fold_shown = aux && app.outline_tab_shown() && !app.panels.outline.items.is_empty();
+    let reopen_shown = shown_aux == Some(crate::app::AuxTab::Result(None));
+    let fold_shown =
+        shown_aux == Some(crate::app::AuxTab::Outline) && !app.panels.outline.items.is_empty();
     // 能选的 shell 不止一个时，「+」右边是选 shell 的按钮。
     let shell_menu = !aux && app.terminal_shell_list().len() > 1;
     let tabs = match vertical {
@@ -843,10 +847,9 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
             frame.rect_clipped(position, RADIUS_ROW, p.hover, header);
         }
         let center = (position.x + BUTTON / 2.0, position.y + BUTTON / 2.0);
-        let right = if aux {
-            app.aux_right()
-        } else {
-            app.terminal_group_right()
+        let right = match shown_aux {
+            Some(tab) => app.aux_tab_right(tab),
+            None => app.terminal_group_right(),
         };
         icons::panel(frame, center, !right, p.text_muted, header);
         hits.push((position, HeaderHit::Position));
@@ -1039,9 +1042,7 @@ fn draw_terminal_tab(
             .map(|caret| caret.intersect(clip))
             .filter(|caret| caret.w > 0.0 && caret.h > 0.0);
     }
-    let active = i == app.terminal.active
-        && (app.terminal.group_dock(app.terminal.group_at) != app.aux_dock()
-            || !app.aux_tab_shown());
+    let active = i == app.terminal.active && !app.aux_tab_shown_in_group(app.terminal.group_at);
     let hovered = matches!(app.pointer.hover, Hover::TerminalHeader(HeaderHit::Tab(j) | HeaderHit::Close(j)) if j == i);
     // 字色和编辑区的标签一样：正在看的用正文色，不管焦点在不在面板上。
     let color = match (active, tab.ended.is_some()) {

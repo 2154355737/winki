@@ -953,8 +953,12 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.terminal_hovered_hit(hit)?;
             let group = app.terminal_group_under_pointer()?;
             // 显示辅助标签时按钮移动的是辅助标签。
-            let label = if app.aux_tab_shown() && app.aux_tab_group(group) {
-                if app.aux_right() {
+            let dock = app.terminal.group_dock(group);
+            let shown = app
+                .shown_aux_tab_in(dock)
+                .filter(|_| app.aux_tab_group(group));
+            let label = if let Some(tab) = shown {
+                if app.aux_tab_right(tab) {
                     t!("workspace-aux-move-bottom")
                 } else {
                     t!("workspace-aux-move-right")

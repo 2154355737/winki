@@ -154,9 +154,9 @@ pub struct SearchDialog {
     pins: Vec<(PlacesKind, Listed)>,
     /// 面板正在显示结果标签（而不是终端）。
     pub(crate) in_panel: bool,
-    /// 本次运行中辅助标签移到了哪一侧（右侧为真）；没有移过时为 `None`，在默认面板（见
-    /// [`App::aux_right`]）。
-    pub(crate) panel_right: Option<bool>,
+    /// 本次运行中移动过的结果标签各在哪一侧（右侧为真），最近移动的在后（见
+    /// [`App::result_tab_right`]）。
+    pub(crate) sides: Vec<(ResultTab, bool)>,
     /// Vim 模式中对话框处于普通模式：输入框按 `Esc` 进入，字母键在结果中移动而不输入查询（见
     /// [`App::vim_list_key`]）；回到输入、重新打开或点击输入框时结束。
     pub(crate) vim_normal: bool,
@@ -523,8 +523,11 @@ impl App {
 
     /// 打开辅助标签所在的面板，显示列出的结果标签，焦点放进结果列表。
     fn reveal_result_tab(&mut self) {
-        self.panels.outline.in_panel = false;
-        self.reveal_aux_panel();
+        let dock = self.aux_tab_dock(crate::app::AuxTab::Result(self.search_dialog.pinned));
+        if self.aux_tab_dock(crate::app::AuxTab::Outline) == dock {
+            self.panels.outline.in_panel = false;
+        }
+        self.reveal_aux_panel(dock);
         self.search_dialog.in_panel = true;
         self.focus = Focus::SearchDock;
         self.relayout();
@@ -639,11 +642,6 @@ impl App {
         d.docked.then_some(None).into_iter().chain(pins).collect()
     }
 
-    /// 面板里是否有结果标签。
-    pub(crate) fn has_result_tabs(&self) -> bool {
-        self.search_dialog.docked || !self.search_dialog.pins.is_empty()
-    }
-
     /// 在面板中显示结果标签 `tab`，焦点放进结果列表。显示放进来的条目时关闭对话框：对话框只列出
     /// 查找结果。
     pub(in crate::app) fn show_result_tab(&mut self, tab: ResultTab) {
@@ -672,16 +670,18 @@ impl App {
                 self.search_dialog.pins.retain(|(k, _)| *k != kind);
             }
         }
-        let dock = self.aux_dock();
+        let dock = self.aux_tab_dock(crate::app::AuxTab::Result(tab));
+        if shown {
+            self.search_dialog.in_panel = false;
+        }
         if shown && !self.search_dialog.open {
             return self.after_aux_tab_closed(dock);
         }
-        if shown || !self.has_aux_tabs() {
-            self.search_dialog.in_panel = false;
+        if shown || !self.has_aux_tabs_in(dock) {
             if self.focus_in_docked_search() {
                 self.focus = Focus::Editor;
             }
-            if !self.terminal.dock_has_tabs(dock) && !self.has_aux_tabs() {
+            if !self.terminal.dock_has_tabs(dock) && !self.has_aux_tabs_in(dock) {
                 self.set_dock_open(dock, false);
             }
         }
@@ -692,9 +692,14 @@ impl App {
     /// 辅助标签所在的面板正在显示结果标签。
     pub(crate) fn docked_search_shown(&self) -> bool {
         let d = &self.search_dialog;
-        (d.docked || d.pinned.is_some())
-            && d.in_panel
-            && self.terminal.dock_visible(self.aux_dock())
+        let dock = self.aux_tab_dock(crate::app::AuxTab::Result(d.pinned));
+        (d.docked || d.pinned.is_some()) && d.in_panel && self.terminal.dock_visible(dock)
+    }
+
+    /// 显示结果标签的面板的卡片。
+    fn results_card(&self) -> Rect {
+        let tab = crate::app::AuxTab::Result(self.search_dialog.pinned);
+        self.terminal_dock_card(self.aux_tab_dock(tab))
     }
 
     /// 返回面板中结果标签各部件的位置；没有显示时返回 `None`。
@@ -702,7 +707,7 @@ impl App {
         if !self.docked_search_shown() {
             return None;
         }
-        let card = self.terminal_dock_card(self.aux_dock());
+        let card = self.results_card();
         let top = card.y + crate::app::terminal::header_height(card);
         let body = Rect::new(card.x, top, card.w, (card.bottom() - top).max(0.0));
         use crate::app::{PICKER_PAD, PICKER_TEXT_X};
@@ -748,7 +753,7 @@ impl App {
     /// 位置浮窗放进来的条目时，顶部一行只是标题，没有查询框和搜索选项。
     pub(crate) fn docked_part_at(&self, x: f32, y: f32) -> Option<DialogPart> {
         let dock = self.docked_parts()?;
-        let card = self.terminal_dock_card(self.aux_dock());
+        let card = self.results_card();
         if !card.contains(x, y) || y < dock.summary.y {
             return None;
         }
