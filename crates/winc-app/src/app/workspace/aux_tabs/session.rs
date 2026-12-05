@@ -69,13 +69,18 @@ impl App {
     }
 
     /// 窗口建好时按现场恢复辅助栏，在恢复终端之后：启动时恢复的目录在窗口创建之前打开。没有记录
-    /// 时不动；测量启动时间时不恢复。
+    /// 时只收起空的面板；测量启动时间时不恢复。
     pub(in crate::app) fn restore_aux_for_window(&mut self) {
         if self.frame.bench.silent() {
             return;
         }
-        if let Some(aux) = self.current_session().and_then(|s| s.aux.clone()) {
-            self.restore_aux_session(Some(&aux));
+        match self.current_session().and_then(|s| s.aux.clone()) {
+            Some(aux) => self.restore_aux_session(Some(&aux)),
+            // 现场里记成开着的空面板不打开。
+            None => {
+                self.collapse_empty_docks(false);
+                self.relayout();
+            }
         }
     }
 
@@ -126,13 +131,8 @@ impl App {
                 self.terminal.width = session.width;
             }
         }
-        // 上一个目录的辅助标签关掉了：只放着它们的面板收起，焦点交还编辑区。
-        for dock in Dock::ALL {
-            if !self.terminal.dock_has_tabs(dock) && !self.has_aux_tabs_in(dock) {
-                self.set_dock_open(dock, false);
-                self.terminal.dock_mut(dock).motion = None;
-            }
-        }
+        // 现场里记成开着的空面板不打开；上一个目录的辅助标签关掉后空了的面板收起。
+        self.collapse_empty_docks(false);
         if self.focus_in_docked_search() && !self.docked_search_shown() {
             self.focus = Focus::Editor;
         }

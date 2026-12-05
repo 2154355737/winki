@@ -810,18 +810,7 @@ impl App {
                 self.detach_terminal_editor_document(document);
             }
         }
-        for dock in Dock::ALL {
-            let aux = self.has_aux_tabs_in(dock);
-            if !self.terminal.dock_has_tabs(dock)
-                && !aux
-                && !(dock == Dock::Primary && self.terminal.drag_opened)
-            {
-                self.set_dock_open(dock, false);
-                let state = self.terminal.dock_mut(dock);
-                state.maximized = false;
-                state.grow = None;
-            }
-        }
+        self.collapse_empty_docks(true);
         let area = [crate::app::ScrollArea::Terminal];
         if let Some(tab) = self.terminal.tab_mut() {
             self.scroll.bars.exchange(&mut tab.scrollbars, &area);

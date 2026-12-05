@@ -302,6 +302,60 @@ fn a_single_terminal_on_the_other_side_keeps_its_dock_after_restore() {
     remove_sample(&dir);
 }
 
+/// 唯一的终端在右侧面板，下方面板却记成开着：恢复后下方面板不排、不画，存回去也是收着。
+#[test]
+fn restoring_never_opens_an_empty_panel() {
+    let dir = sample_folder("terminal-docks-empty-restore");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.config.terminal_enabled = Some(true);
+    let session = winc_config::TerminalSession {
+        tabs: vec![PathBuf::new()],
+        open: true,
+        other_open: true,
+        right: Some(false),
+        groups: vec![winc_config::TerminalGroup {
+            tabs: 1,
+            share: 1.0,
+            editor: None,
+            other_dock: true,
+        }],
+        ..Default::default()
+    };
+    let folder = app.session_key().unwrap();
+    app.state.set_session(Session {
+        folder,
+        terminal: Some(session),
+        ..Session::default()
+    });
+    app.restore_terminal_for_window();
+    app.restore_aux_for_window();
+    app.terminal.error = None;
+    app.attach_recording_helper(&dir);
+    paint(&mut app);
+    assert_eq!(app.terminal_dock_card(Dock::Primary), Rect::default());
+    assert!(!app.terminal.primary.open && app.terminal.other.open);
+    assert!(app.terminal_dock_card(Dock::Other).w > 0.0);
+    assert_eq!(active_dock(&app), Dock::Other);
+    assert!(!app.terminal_session_with_tabs(&[]).unwrap().open);
+    remove_sample(&dir);
+}
+
+/// 把下方面板里唯一的终端拖到右侧：下方面板收起，存成收着。
+#[test]
+fn dragging_the_last_terminal_away_collapses_its_panel() {
+    use crate::app::terminal::groups::GroupDrop;
+    let dir = sample_folder("terminal-docks-drag-last");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    show_terminal(&mut app, "$ ");
+    let id = app.terminal.tabs[0].id;
+    app.move_terminal_tab(id, GroupDrop::New(1, Dock::Other));
+    paint(&mut app);
+    assert_eq!(active_dock(&app), Dock::Other);
+    assert!(!app.terminal.primary.open && app.terminal.other.open);
+    assert!(!app.terminal_session_with_tabs(&[]).unwrap().open);
+    remove_sample(&dir);
+}
+
 /// 最大化一侧面板后，仅向可见面板的前台终端发送帧额度。
 #[test]
 fn hidden_terminal_docks_do_not_receive_frame_credit() {

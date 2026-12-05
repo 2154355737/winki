@@ -298,6 +298,32 @@ impl App {
         self.request_redraw();
     }
 
+    /// 面板 `dock` 里有东西可显示：终端（含等着建的和排队的运行）、辅助标签，或者是拖动时临时
+    /// 展开的默认面板。空的面板不应开着，见 [`Self::collapse_empty_docks`]。
+    pub(in crate::app) fn dock_in_use(&self, dock: Dock) -> bool {
+        let t = &self.terminal;
+        t.dock_has_tabs(dock)
+            || self.has_aux_tabs_in(dock)
+            || (dock == Dock::Primary && t.drag_opened)
+    }
+
+    /// 收起空了的面板（见 [`Self::dock_in_use`]），清掉开着和最大化的记录，存下来也是收着；
+    /// `animate` 为假时直接收好，不播动画。最后一个标签离开面板时和恢复现场之后调用。
+    pub(in crate::app) fn collapse_empty_docks(&mut self, animate: bool) {
+        for dock in Dock::ALL {
+            if self.dock_in_use(dock) {
+                continue;
+            }
+            self.set_dock_open(dock, false);
+            let state = self.terminal.dock_mut(dock);
+            state.maximized = false;
+            state.grow = None;
+            if !animate {
+                state.motion = None;
+            }
+        }
+    }
+
     /// 收起当前停靠栏所在的面板。
     pub(in crate::app) fn collapse_terminal_dock(&mut self) {
         let dock = self.terminal.group_dock(self.terminal.group_at);
