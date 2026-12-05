@@ -103,10 +103,11 @@ impl TerminalPanel {
 }
 
 impl App {
-    /// 状态栏是否有另一侧终端面板的开关：终端模块开着、该面板中有终端。面板收起后从这里展开，
-    /// 不必先打开默认面板。
+    /// 状态栏是否有另一侧面板的开关：该面板中有终端（终端模块开着时），或者放着辅助标签。面板
+    /// 收起后从这里展开，不必先打开默认面板。
     pub(crate) fn other_terminal_button(&self) -> bool {
-        self.terminal_enabled() && self.terminal.dock_has_tabs(Dock::Other)
+        (self.terminal_enabled() && self.terminal.dock_has_tabs(Dock::Other))
+            || (self.aux_dock() == Dock::Other && self.has_aux_tabs())
     }
 
     /// 是否把默认面板放在编辑区右边（`terminal.position` 为 `"right"`）。
@@ -286,6 +287,11 @@ impl App {
             self.set_dock_open(Dock::Other, true);
             self.focus_terminal_dock(Dock::Other);
             self.start_terminal();
+        } else if self.aux_dock() == Dock::Other && self.has_aux_tabs() {
+            // 只放着辅助标签：显示最后一个辅助标签。
+            if let Some(&tab) = self.aux_tabs().last() {
+                self.show_aux_tab(tab);
+            }
         }
         self.reset_blink();
         self.relayout();

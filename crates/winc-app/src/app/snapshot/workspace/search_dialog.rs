@@ -131,6 +131,7 @@ fn the_search_dialog_finds_moves_and_stays_open() {
 
 /// 放进面板的书签与查找结果各占一个标签：切换时各自的列表和选中项留着，书签标签不在前面时增删
 /// 的书签在切回来时列出；再放进书签时换掉原来的书签标签；关闭正在看的标签时显示余下的一个。
+/// 结果标签上没有终端的按钮，移动按钮把辅助标签整体移到另一个辅助栏。
 #[test]
 fn pinned_lists_take_their_own_tabs() {
     use crate::app::editor::definition::PlacesKind::Bookmarks;
@@ -191,6 +192,23 @@ fn pinned_lists_take_their_own_tabs() {
     assert!(app.docked_search_shown());
     assert_eq!(app.search_dialog.pinned, None);
     assert_eq!(app.search_dialog.hits.len(), count);
+
+    // 结果标签上没有终端的按钮；移动按钮把辅助标签整体移到右侧的辅助栏。
+    paint(&mut app);
+    let hits: Vec<HeaderHit> = app.hits.terminal.iter().map(|&(_, hit)| hit).collect();
+    assert!(hits.contains(&HeaderHit::SearchDialog));
+    assert!(!hits.contains(&HeaderHit::New) && !hits.contains(&HeaderHit::Split));
+    let at = app
+        .hits
+        .terminal
+        .iter()
+        .find(|(_, h)| *h == HeaderHit::Position);
+    let rect = at.unwrap().0;
+    click(&mut app, (rect.x + 4.0, rect.y + 4.0));
+    paint(&mut app);
+    assert!(app.aux_right() && app.docked_search_shown());
+    let card = app.terminal_dock_card(app.aux_dock());
+    assert!(card.x > app.layout.editor.right());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
