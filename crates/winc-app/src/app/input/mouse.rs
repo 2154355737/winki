@@ -159,7 +159,7 @@ impl App {
             return;
         }
         self.dismiss_lsp_tooltip();
-        // 在文件中查找的对话框（或底部面板的「搜索」）在鼠标下、上面没有盖着别的东西时才交给它：
+        // 在文件中查找的对话框（或辅助栏的「搜索」）在鼠标下、上面没有盖着别的东西时才交给它：
         // 设置、对话框、提示框、菜单和命令面板都在它上面。
         let search =
             self.search_dialog_part_at(x, y).is_some() || self.docked_part_at(x, y).is_some();

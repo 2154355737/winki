@@ -371,8 +371,12 @@ pub enum MenuCommand {
     TextWidth(usize),
     /// 分栏时预览所在的位置。
     SplitPreviewPosition(winc_config::SplitPosition),
-    /// 设置中「大纲位置」菜单的一项：`true` 为编辑区右侧，`false` 为侧栏。
-    OutlinePosition(bool),
+    /// 设置中「大纲位置」菜单的一项。
+    OutlinePosition(winc_config::OutlinePosition),
+    /// 大纲标题行、大纲标签菜单中的一项：把大纲移到文件树下方或某个辅助栏。
+    MoveOutline(winc_config::OutlinePosition),
+    /// 辅助标签菜单中的一项：把辅助标签整体移到右侧（`true`）或下方的辅助栏。
+    MoveAuxTabs(bool),
     /// 设置中终端「位置」菜单的一项：`true` 为右侧，`false` 为底部。
     TerminalPosition(bool),
     /// 设置中终端「标签位置」菜单的一项：`true` 为右侧，`false` 为顶部。
@@ -809,7 +813,12 @@ impl MenuCommand {
             MenuCommand::SplitPreviewPosition(position) => {
                 crate::layout::split_preview_position_label(position)
             }
-            MenuCommand::OutlinePosition(right) => crate::layout::outline_position_label(right),
+            MenuCommand::OutlinePosition(position) => {
+                crate::layout::outline_position_label(position)
+            }
+            MenuCommand::MoveOutline(position) => crate::layout::outline_move_label(position),
+            MenuCommand::MoveAuxTabs(true) => t!("workspace-aux-move-right"),
+            MenuCommand::MoveAuxTabs(false) => t!("workspace-aux-move-bottom"),
             MenuCommand::TerminalPosition(false) => t!("settings-terminal-position-bottom"),
             MenuCommand::TerminalPosition(true) => t!("settings-terminal-position-right"),
             MenuCommand::TerminalTabPosition(false) => t!("settings-terminal-tab-position-top"),
@@ -1242,6 +1251,10 @@ impl MarkdownMenuLink {
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
+    /// 辅助栏标签栏上的一个辅助标签。
+    AuxTab(crate::app::AuxTab),
+    /// 文件树下方大纲的标题行。
+    OutlineHeader,
     /// 文件树中的一项；`None` 表示空白处，即根目录。
     Tree(Option<PathBuf>),
     /// 标签栏中的一个标签。

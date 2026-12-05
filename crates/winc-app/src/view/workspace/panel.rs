@@ -951,13 +951,35 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         }
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::Position) => {
             let rect = app.terminal_hovered_hit(hit)?;
-            let label =
-                if app.dock_right(app.terminal.group_dock(app.terminal_group_under_pointer()?)) {
-                    t!("terminal-dock-bottom")
+            let group = app.terminal_group_under_pointer()?;
+            // 显示辅助标签时按钮移动的是辅助标签。
+            let label = if app.aux_tab_shown() && app.aux_tab_group(group) {
+                if app.aux_right() {
+                    t!("workspace-aux-move-bottom")
                 } else {
-                    t!("terminal-dock-right")
-                };
+                    t!("workspace-aux-move-right")
+                }
+            } else if app.dock_right(app.terminal.group_dock(group)) {
+                t!("terminal-dock-bottom")
+            } else {
+                t!("terminal-dock-right")
+            };
             Some((rect, label.to_owned()))
+        }
+        Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::OutlineFold) => {
+            let rect = app.terminal_hovered_hit(hit)?;
+            let label = if app.outline_any_expanded() {
+                t!("workspace-outline-tool-collapse-all")
+            } else {
+                t!("workspace-outline-tool-expand-all")
+            };
+            Some((rect, label.to_owned()))
+        }
+        Hover::TerminalHeader(
+            hit @ crate::app::terminal::HeaderHit::AuxClose(crate::app::AuxTab::Outline),
+        ) => {
+            let rect = app.terminal_hovered_hit(hit)?;
+            Some((rect, t!("workspace-outline-move-sidebar").to_owned()))
         }
         Hover::TerminalHeader(hit @ crate::app::terminal::HeaderHit::SearchDialog) => {
             let rect = app.terminal_hovered_hit(hit)?;

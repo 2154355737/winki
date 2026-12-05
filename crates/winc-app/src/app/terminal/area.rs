@@ -208,15 +208,22 @@ impl App {
         }
     }
 
-    /// 保证有停靠栏，返回上一次使用的栏；只有编辑器终端时新加一个空的面板栏。
+    /// 保证默认面板有停靠栏，返回上一次使用的栏；只有编辑器终端时新加一个空的面板栏。
     pub(in crate::app) fn ensure_terminal_panel_group(&mut self) -> usize {
+        self.ensure_terminal_dock_group(Dock::Primary)
+    }
+
+    /// 保证面板 `dock` 有停靠栏，返回其中上一次使用的栏；没有时新加一个空栏。
+    pub(in crate::app) fn ensure_terminal_dock_group(&mut self, dock: Dock) -> usize {
         let t = &mut self.terminal;
-        let at = t.last_dock_group(Dock::Primary);
-        if let Some(at) = at {
+        if let Some(at) = t.last_dock_group(dock) {
             return at;
         }
         let at = t.groups.len();
-        t.groups.push(TermGroup::empty(1.0));
+        t.groups.push(TermGroup {
+            dock,
+            ..TermGroup::empty(1.0)
+        });
         t.panel_at = at;
         at
     }

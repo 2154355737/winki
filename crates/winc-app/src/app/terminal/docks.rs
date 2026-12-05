@@ -221,7 +221,9 @@ impl App {
         let from = self.dock_shown(dock).0;
         let selected =
             !self.terminal_in_editor() && self.terminal.group_dock(self.terminal.group_at) == dock;
-        if !open && dock == Dock::Primary && self.focus_in_docked_search() {
+        let aux_focus = self.focus_in_docked_search()
+            || (self.focus == Focus::Outline && self.outline_docked());
+        if !open && dock == self.aux_dock() && aux_focus {
             self.focus = Focus::Editor;
         }
         self.terminal.dock_mut(dock).open = open;
@@ -310,9 +312,7 @@ impl App {
 
     /// 将焦点放进指定面板。上一次使用的栏属于该面板时优先使用该栏，否则使用第一栏。
     pub(in crate::app) fn focus_terminal_dock(&mut self, dock: Dock) {
-        if dock == Dock::Primary {
-            self.search_dialog.in_panel = false;
-        }
+        self.hide_aux_tab(dock);
         if let Some(at) = self.terminal.last_dock_group(dock) {
             self.focus_terminal_group(at);
         }
@@ -370,11 +370,13 @@ impl App {
         self.request_redraw();
     }
 
-    /// 最大化面板 `dock` 后焦点放进其中：默认面板正显示「搜索」标签时放进结果列表，标签不换成
+    /// 最大化面板 `dock` 后焦点放进其中：正显示辅助标签时放进它（结果列表或大纲），标签不换成
     /// 终端。
     pub(in crate::app) fn focus_maximized_dock(&mut self, dock: Dock) {
-        if dock == Dock::Primary && self.docked_search_shown() {
+        if dock == self.aux_dock() && self.docked_search_shown() {
             self.focus = Focus::SearchDock;
+        } else if dock == self.aux_dock() && self.outline_tab_shown() {
+            self.focus = Focus::Outline;
         } else {
             self.focus_terminal_dock(dock);
         }

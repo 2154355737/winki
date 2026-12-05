@@ -158,14 +158,21 @@ fn pinned_lists_take_their_own_tabs() {
     assert_eq!(app.search_dialog.hits.len(), 1);
 
     let tab = |app: &App, tab| {
-        let hit = app.hits.terminal.iter().find(|(_, h)| *h == HeaderHit::SearchTab(tab));
+        let hit = app
+            .hits
+            .terminal
+            .iter()
+            .find(|(_, h)| *h == HeaderHit::AuxTab(crate::app::AuxTab::Result(tab)));
         let rect = hit.unwrap().0;
         (rect.x + 8.0, rect.y + rect.h / 2.0)
     };
     let at = tab(&app, None);
     click(&mut app, at);
     assert_eq!(app.search_dialog.pinned, None);
-    assert_eq!((app.search_dialog.hits.len(), app.search_dialog.selected), (count, 1));
+    assert_eq!(
+        (app.search_dialog.hits.len(), app.search_dialog.selected),
+        (count, 1)
+    );
 
     app.focus = Focus::Editor;
     app.run(winc_editor::Command::DocEnd { extend: false });

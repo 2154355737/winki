@@ -84,6 +84,7 @@ pub(crate) use status::install_extension_languages;
 pub(crate) use status::language_picker::LanguageRow;
 pub use status::motion::{StatusEntry, StatusKey, StatusMotion, StatusRow};
 pub use status::status_bar::{StatusItem, indent_label};
+pub(crate) use workspace::aux_tabs::AuxTab;
 pub use workspace::file_drop::DropZone;
 pub use workspace::files::{Pick, PlaceholderAction, TabBar, TabHit};
 pub(crate) use workspace::global::ResultOverflow;
@@ -484,7 +485,7 @@ pub enum Focus {
     SearchDialog,
     /// 在文件中查找的对话框的文件掩码输入框。
     SearchMask,
-    /// 底部面板「搜索」标签中的结果列表。
+    /// 辅助栏的「搜索」标签中的结果列表。
     SearchDock,
     /// 设置浮层中正在编辑的字体名输入框。
     Setting,

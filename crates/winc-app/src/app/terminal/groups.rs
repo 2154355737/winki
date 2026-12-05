@@ -446,9 +446,10 @@ impl App {
         if self.overlay_covers(x, y) {
             return None;
         }
-        if self.docked_search_shown() && self.layout.terminal.contains(x, y) {
-            if y < self.layout.terminal.y + header_height(self.layout.terminal) {
-                return self.terminal.dock_groups(Dock::Primary).next();
+        let aux = self.terminal_dock_card(self.aux_dock());
+        if self.aux_tab_shown() && aux.contains(x, y) {
+            if y < aux.y + header_height(aux) {
+                return self.terminal.dock_groups(self.aux_dock()).next();
             }
             return None;
         }
@@ -723,7 +724,7 @@ impl App {
         from: Option<usize>,
     ) -> Option<(GroupDrop, Rect)> {
         let dock = self.terminal_dock_at(x, y)?;
-        if self.overlay_covers(x, y) || (dock == Dock::Primary && self.docked_search_shown()) {
+        if self.overlay_covers(x, y) || (dock == self.aux_dock() && self.aux_tab_shown()) {
             return None;
         }
         let cards = self.terminal_group_cards();
@@ -808,9 +809,10 @@ impl App {
             }
         }
         for dock in Dock::ALL {
+            let aux = dock == self.aux_dock() && self.has_aux_tabs();
             if !self.terminal.dock_has_tabs(dock)
-                && !(dock == Dock::Primary
-                    && (self.has_result_tabs() || self.terminal.drag_opened))
+                && !aux
+                && !(dock == Dock::Primary && self.terminal.drag_opened)
             {
                 self.set_dock_open(dock, false);
                 let state = self.terminal.dock_mut(dock);
@@ -826,8 +828,9 @@ impl App {
         if let Some(tab) = self.terminal.tab_mut() {
             self.scroll.bars.exchange(&mut tab.scrollbars, &area);
         }
-        if self.has_result_tabs() && self.terminal.primary.open {
-            self.ensure_terminal_panel_group();
+        let dock = self.aux_dock();
+        if self.has_aux_tabs() && self.terminal.dock(dock).open {
+            self.ensure_terminal_dock_group(dock);
         }
         if dropped {
             if self.focus.in_terminal() && !self.terminal.group_shown(self.terminal.group_at) {
@@ -845,10 +848,7 @@ impl App {
         let mut splits = Vec::new();
         for dock in Dock::ALL {
             let card = self.terminal_dock_card(dock);
-            if card.w <= 0.0
-                || card.h <= 0.0
-                || (dock == Dock::Primary && self.docked_search_shown())
-            {
+            if card.w <= 0.0 || card.h <= 0.0 || (dock == self.aux_dock() && self.aux_tab_shown()) {
                 continue;
             }
             let column = self.dock_shown(dock).1;

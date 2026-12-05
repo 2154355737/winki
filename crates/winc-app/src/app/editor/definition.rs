@@ -56,7 +56,7 @@ pub enum PlacesKind {
 }
 
 impl PlacesKind {
-    /// 返回放进底部面板时标签页的名字。
+    /// 返回放进辅助栏时标签页的名字。
     pub fn title(self) -> &'static str {
         match self {
             PlacesKind::Definitions => t!("editor-places-definitions"),

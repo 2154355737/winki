@@ -363,7 +363,12 @@ fn the_search_tab_survives_the_other_dock_and_maximizing() {
     click_at(&mut app, tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
     paint(&mut app);
     assert!(!app.docked_search_shown());
-    let search = hit(&app, Dock::Primary, HeaderHit::SearchTab(None)).unwrap();
+    let search = hit(
+        &app,
+        Dock::Primary,
+        HeaderHit::AuxTab(crate::app::AuxTab::Result(None)),
+    )
+    .unwrap();
     click_at(&mut app, search.x + 10.0, search.y + search.h / 2.0);
     assert!(app.docked_search_shown());
     assert_eq!(app.editor.tab_count(), 0);

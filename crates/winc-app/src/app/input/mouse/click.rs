@@ -127,7 +127,7 @@ impl App {
         }
 
         // 终端网格上的中键、右键：程序要了鼠标时上报给它（左键在下面按部件分发时处理）。网格被
-        // 底部面板的「搜索」标签、在文件中查找的对话框等部件遮挡时不上报。
+        // 辅助栏的「搜索」标签、在文件中查找的对话框等部件遮挡时不上报。
         if matches!(button, MouseButton::Middle | MouseButton::Right)
             && !self.settings.open
             && self.overlays.form_dialog.is_none()
@@ -538,14 +538,15 @@ impl App {
             Target::TerminalHeader(hit) => {
                 use crate::app::terminal::HeaderHit;
                 if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New)
-                    && self.search_tab_group(self.terminal.group_at)
+                    && self.aux_tab_group(self.terminal.group_at)
                 {
-                    self.search_dialog.in_panel = false;
+                    self.hide_aux_tab(self.terminal.group_dock(self.terminal.group_at));
                 }
                 self.focus = Focus::Terminal;
                 match hit {
-                    HeaderHit::SearchTab(tab) => self.show_result_tab(tab),
-                    HeaderHit::SearchClose(tab) => self.close_result_tab(tab),
+                    HeaderHit::AuxTab(tab) => self.show_aux_tab(tab),
+                    HeaderHit::AuxClose(tab) => self.close_aux_tab(tab),
+                    HeaderHit::OutlineFold => self.fold_all_outline(),
                     HeaderHit::SearchDialog => self.open_search_dialog_with(None),
                     // 双击标签重命名。
                     HeaderHit::Tab(i) if self.click_count(x, y) == 2 => {
@@ -567,6 +568,11 @@ impl App {
                     HeaderHit::New => self.new_terminal_tab(),
                     HeaderHit::ShellMenu => self.open_terminal_shell_menu(),
                     HeaderHit::Restart => self.request_terminal_restart(),
+                    HeaderHit::Position
+                        if self.aux_tab_shown() && self.aux_tab_group(self.terminal.group_at) =>
+                    {
+                        self.move_aux_tabs(!self.aux_right());
+                    }
                     HeaderHit::Position => self.toggle_terminal_position(),
                     HeaderHit::Maximize => self.toggle_terminal_maximized(),
                     HeaderHit::Split => self.split_terminal(),
@@ -614,7 +620,7 @@ impl App {
                 };
             }
             Target::OutlineDivider => {
-                let (start, size) = self.outline_drag_start(x, y);
+                let (start, size) = self.outline_drag_start(y);
                 self.pointer.drag = Drag::OutlineDivider { start, size };
             }
             Target::GitPanel(PanelHit::Divider) if self.click_count(x, y) == 2 => {
