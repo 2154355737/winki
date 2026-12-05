@@ -670,7 +670,7 @@ impl App {
     fn on_key_search_dialog(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         let selected = self.search_dialog.selected;
         match &event.logical_key {
-            Key::Named(NamedKey::Escape) => self.close_search_dialog(),
+            Key::Named(NamedKey::Escape) => self.search_dialog_escape(),
             Key::Named(NamedKey::Enter) if cmd => self.dock_search_results(),
             Key::Named(NamedKey::Enter) => self.search_dialog_accept(),
             Key::Named(NamedKey::ArrowDown) => self.search_dialog_select(selected + 1),
@@ -701,13 +701,20 @@ impl App {
         }
     }
 
-    /// 处理底部面板「搜索」标签中的按键：`↑` `↓` `PageUp` `PageDown` 移动选中项，回车打开，
-    /// `Esc` 回到编辑区。
+    /// 处理底部面板「搜索」标签中的按键：`Esc` 回到编辑区，其余见 [`App::search_list_key`]。
     fn on_key_search_dock(&mut self, key: &Key) {
+        match key {
+            Key::Named(NamedKey::Escape) => self.focus = Focus::Editor,
+            key => self.search_list_key(key),
+        }
+    }
+
+    /// 处理查找结果列表（底部面板，或 Vim 普通模式中的对话框）中的按键：`↑` `↓` `PageUp`
+    /// `PageDown` 移动选中项，`Home` `End` 选中第一条、最后一条，回车打开。
+    pub(in crate::app) fn search_list_key(&mut self, key: &Key) {
         let selected = self.search_dialog.selected;
         let page = self.search_dialog_page();
         match key {
-            Key::Named(NamedKey::Escape) => self.focus = Focus::Editor,
             Key::Named(NamedKey::Enter) => self.search_dialog_accept(),
             Key::Named(NamedKey::ArrowDown) => self.search_dialog_select(selected + 1),
             Key::Named(NamedKey::ArrowUp) => self.search_dialog_select(selected.saturating_sub(1)),
@@ -715,6 +722,8 @@ impl App {
             Key::Named(NamedKey::PageUp) => {
                 self.search_dialog_select(selected.saturating_sub(page))
             }
+            Key::Named(NamedKey::Home) => self.search_dialog_select(0),
+            Key::Named(NamedKey::End) => self.search_dialog_select(usize::MAX),
             _ => {}
         }
     }

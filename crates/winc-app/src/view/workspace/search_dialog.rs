@@ -65,8 +65,10 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     icons::close(frame, center(close), CLOSE_MARK, p.text_muted, close);
 
     // 查询框：右端是三个开关和「过滤」；过滤打开时下面是文件掩码。
-    let focused = app.focus == Focus::SearchDialog;
-    let mask_focused = app.focus == Focus::SearchMask;
+    // Vim 的普通模式中按键作用于结果列表：输入框显示为未聚焦。
+    let typing = !app.search_dialog_normal();
+    let focused = app.focus == Focus::SearchDialog && typing;
+    let mask_focused = app.focus == Focus::SearchMask && typing;
     let d = &app.search_dialog;
     let settled = d.due.is_none();
     let error = d.engine.error().is_some() && settled;

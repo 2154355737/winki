@@ -474,3 +474,50 @@ fn right_clicks_on_the_search_tab_reach_no_menu() {
     assert!(app.overlays.context_menu.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Vim 模式中对话框按 `Esc` 进入普通模式：字母键在结果中移动而不输入查询，`i` 回到输入；普通
+/// 模式中再按 `Esc` 才关闭，关掉 Vim 模式也回到输入。底部面板的结果同样用 `j` `k` 移动。
+#[test]
+fn the_search_dialog_has_a_vim_normal_mode() {
+    use winit::keyboard::Key;
+    let (mut app, dir) = search_dialog_with_results("search-vim");
+    app.config.vim_enabled = Some(true);
+    app.vim_apply_config();
+    let press = |app: &mut App, typed: &str| {
+        let base = typed.to_lowercase();
+        app.vim_list_key(&Key::Character(typed.into()), &base)
+    };
+    let last = app.search_dialog.hits.len() - 1;
+    assert!(last > 0);
+
+    app.search_dialog_escape();
+    assert!(app.search_dialog.open && app.search_dialog.vim_normal);
+    assert!(!app.takes_text());
+    for (typed, selected) in [("j", 1), ("g", 1), ("g", 0), ("G", last), ("x", last)] {
+        assert!(press(&mut app, typed), "{typed}");
+        assert_eq!(app.search_dialog.selected, selected, "{typed}");
+    }
+    assert_eq!(app.search_dialog.query.text(), "load_config");
+
+    assert!(press(&mut app, "i"));
+    assert!(!app.search_dialog.vim_normal && app.takes_text());
+    assert!(!press(&mut app, "j"));
+    app.search_dialog_escape();
+    app.search_dialog_escape();
+    assert!(!app.search_dialog.open);
+
+    // 普通模式中关掉 Vim 模式：回到输入。
+    app.open_search_dialog();
+    app.search_dialog_escape();
+    app.config.vim_enabled = Some(false);
+    app.vim_apply_config();
+    assert!(app.takes_text());
+    app.config.vim_enabled = Some(true);
+    app.vim_apply_config();
+
+    app.focus = Focus::SearchDock;
+    app.search_dialog.selected = 0;
+    assert!(press(&mut app, "j"));
+    assert_eq!(app.search_dialog.selected, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

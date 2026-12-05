@@ -150,6 +150,9 @@ pub struct SearchDialog {
     pinned_bookmarks: Option<(DocumentId, u64, Vec<usize>)>,
     /// 底部面板正在显示「搜索」标签（而不是终端）。
     pub(crate) in_panel: bool,
+    /// Vim 模式中对话框处于普通模式：输入框按 `Esc` 进入，字母键在结果中移动而不输入查询（见
+    /// [`App::vim_list_key`]）；回到输入、重新打开或点击输入框时结束。
+    pub(crate) vim_normal: bool,
 }
 
 /// 缓存的预览内容。
@@ -268,6 +271,7 @@ impl App {
                 changed
             });
         d.query.select_all();
+        d.vim_normal = false;
         self.focus = Focus::SearchDialog;
         self.unpin_places();
         let d = &self.search_dialog;
@@ -279,6 +283,22 @@ impl App {
         self.search_dialog_select(selected);
         self.reset_blink();
         self.request_redraw();
+    }
+
+    /// 对话框是否处于 Vim 的普通模式（见 [`SearchDialog::vim_normal`]）：Vim 模式关掉以后不算。
+    pub(crate) fn search_dialog_normal(&self) -> bool {
+        self.vim.is_some() && self.search_dialog.vim_normal
+    }
+
+    /// 对话框中按 `Esc`：关闭对话框。Vim 模式中先进入普通模式，在结果中移动（见
+    /// [`SearchDialog::vim_normal`]），普通模式中再按一次才关闭。
+    pub(in crate::app) fn search_dialog_escape(&mut self) {
+        if self.vim.is_some() && !self.search_dialog_normal() {
+            self.search_dialog.vim_normal = true;
+            self.request_redraw();
+        } else {
+            self.close_search_dialog();
+        }
     }
 
     /// 关闭对话框，焦点回到编辑区。
@@ -1021,10 +1041,12 @@ impl App {
                 }
             }
             DialogPart::Query => {
+                self.search_dialog.vim_normal = false;
                 self.focus = Focus::SearchDialog;
                 self.click_field(x, y);
             }
             DialogPart::Mask => {
+                self.search_dialog.vim_normal = false;
                 self.focus = Focus::SearchMask;
                 self.click_field(x, y);
                 return self.request_redraw();
