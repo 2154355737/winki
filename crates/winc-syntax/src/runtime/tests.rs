@@ -17,10 +17,10 @@ pub(crate) fn await_ready(
 ) {
     let until = Instant::now() + Duration::from_secs(4);
     loop {
-        highlighter.prepare(text, 0, 0);
+        highlighter.prepare(text, 0);
         match registry.status(id) {
             LanguageStatus::Ready => {
-                highlighter.prepare(text, 0, 0);
+                highlighter.prepare(text, 0);
                 return;
             }
             LanguageStatus::Error(error) => panic!("{error}"),
@@ -36,7 +36,7 @@ fn register(registry: &LanguageRegistry, source: &str) -> String {
 
 fn read(highlighter: &mut Highlighter, text: &Rope, line: usize) -> Vec<Token> {
     let mut tokens = Vec::new();
-    highlighter.tokens(text, line, 0, &mut tokens);
+    highlighter.tokens(text, line, &mut tokens);
     tokens
 }
 
@@ -85,9 +85,9 @@ fn runtime_is_plain_until_the_worker_wakes_the_editor() {
     let text = Rope::from_str("name\n");
     let mut highlighter = registry.highlighter(&id);
     assert_eq!(registry.status(&id), LanguageStatus::Registered);
-    assert!(!highlighter.prepare(&text, 0, 0));
+    assert!(!highlighter.prepare(&text, 0));
     let mut tokens = Vec::new();
-    highlighter.known_tokens(&text, 0, &mut tokens);
+    highlighter.known_tokens(0, &mut tokens);
     assert!(tokens.is_empty());
     rx.recv_timeout(Duration::from_secs(4)).unwrap();
     assert_eq!(
@@ -125,7 +125,7 @@ fn runtime_replaces_removes_and_inherits_only_in_its_window() {
     assert_eq!(read(&mut other, &text, 0)[0].kind, TokenKind::Number);
     register(&first, "language parent\nmode code\n  /name/ function");
     let mut stale = Vec::new();
-    local.known_tokens(&text, 0, &mut stale);
+    local.known_tokens(0, &mut stale);
     assert!(stale.is_empty());
     await_ready(&first, "child", &mut local, &text);
     assert_eq!(read(&mut local, &text, 0)[1].kind, TokenKind::Function);
@@ -232,11 +232,7 @@ fn invalid_definitions_return_a_location_and_reason() {
         registry.set_waker(move || {
             let _ = tx.send(());
         });
-        assert!(
-            !registry
-                .highlighter(&id)
-                .prepare(&Rope::from_str("x"), 0, 0)
-        );
+        assert!(!registry.highlighter(&id).prepare(&Rope::from_str("x"), 0));
         rx.recv_timeout(Duration::from_secs(4)).unwrap();
         let LanguageStatus::Error(error) = registry.status(&id) else {
             panic!("{source}")

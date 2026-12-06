@@ -456,7 +456,7 @@ impl App {
             .flatten();
         let rows: Vec<_> = hunk.old.clone().take(PREVIEW_LINES).collect();
         let block_tokens =
-            winc_editor::line_highlight_tokens(&Rope::from_str(&base), language, &rows, 20_000);
+            winc_editor::line_highlight_tokens(&Rope::from_str(&base), language, &rows);
         let mut lines = Vec::new();
         for (i, (line, tokens)) in old
             .split_inclusive('\n')

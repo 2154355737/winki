@@ -1321,15 +1321,15 @@ fn far_lines_get_an_approximate_highlight_state_before_the_exact_one() {
     let mut doc = Document::from_text(DocumentId(1), &text);
     doc.set_language("a.ets");
     let line = 50_005;
-    assert!(doc.prepare_highlight(line, 10));
+    assert!(doc.prepare_highlight(line));
     let window_context = doc.highlighter.token_context(line).unwrap();
     let mut approx = Vec::new();
-    doc.highlight_tokens(line, 0, &mut approx);
+    doc.highlight_tokens(line, &mut approx);
     assert_eq!(doc.highlighter.known_quoted(line), Some(true));
     assert_eq!(approx[0].kind, winc_syntax::TokenKind::Comment);
     // 精确分析完成后着色与近似结果一致。
-    assert!(doc.prepare_highlight(25_000, usize::MAX));
-    assert!(doc.prepare_highlight(line, usize::MAX));
+    assert!(doc.prepare_highlight(25_000));
+    assert!(doc.prepare_highlight(line));
     assert_ne!(doc.highlighter.token_context(line), Some(window_context));
     let mut exact = Vec::new();
     assert!(doc.known_highlight_tokens(line, &mut exact));

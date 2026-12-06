@@ -40,7 +40,7 @@ pub(crate) fn snapshot(highlighter: &mut Highlighter, text: &str, expected: &str
     let mut tokens = Vec::new();
     let exclusions = exclusions(expected);
     for (n, line) in text.lines().enumerate() {
-        highlighter.tokens(&rope, n, usize::MAX, &mut tokens);
+        highlighter.tokens(&rope, n, &mut tokens);
         let _ = writeln!(out, "{:>3} | {line}", n + 1);
         let excluded = exclusions.get(&(n + 1)).map_or(&[][..], Vec::as_slice);
         for t in &tokens {

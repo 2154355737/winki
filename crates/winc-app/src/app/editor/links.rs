@@ -77,7 +77,7 @@ impl App {
         let language = doc.highlighter.language();
         let range = language.name_range(&chars, col)?;
         let mut tokens = Vec::new();
-        if !doc.highlighter.known_code_tokens(text, line, &mut tokens) {
+        if !doc.highlighter.known_code_tokens(line, &mut tokens) {
             return None;
         }
         let kind = tokens

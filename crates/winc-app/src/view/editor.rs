@@ -76,11 +76,10 @@ pub(in crate::view) fn severity_color(p: &Palette, severity: Option<winc_lsp::Se
     }
 }
 
-/// 每帧最多向后推算高亮状态的行数（行）。
+/// 每帧最多解析括号对的行数（行）。
 ///
-/// 取自调参：跳到长文件靠后的位置时推算分多帧完成，该行数与粘滞滚动的推算合计约 16 ms
-/// （约一次屏幕刷新），期间界面保持响应。
-pub(super) const HIGHLIGHT_BUDGET: usize = 4_000;
+/// 取自调参：跳到长文件靠后的位置时解析分多帧完成，期间界面保持响应。
+pub(super) const BRACKET_BUDGET: usize = 4_000;
 
 /// 查找匹配括号时，向前或向后最多扫描的字符数（字符）。
 ///

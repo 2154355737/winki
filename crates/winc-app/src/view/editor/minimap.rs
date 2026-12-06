@@ -184,8 +184,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     if delimiter.is_none()
         && let (Some(start), Some(end)) = (segments.first(), segments.last())
     {
-        app.caches.highlight_pending |=
-            !doc.prepare_highlight_range(start.start..end.end, HIGHLIGHT_BUDGET);
+        app.caches.highlight_pending |= !doc.prepare_highlight_range(start.start..end.end);
     }
     let language = doc.highlighter.language();
 
@@ -331,13 +330,12 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             if delimiter.is_none() {
                 if clipped {
                     if context.is_none() {
-                        doc.prepare_highlight(line, 0);
+                        doc.prepare_highlight(line);
                         context = doc.highlighter.token_context(line);
                     }
-                    let prefix: String = chars.iter().take(columns).collect();
-                    doc.highlighter.prefix_tokens(line, &prefix, &mut tokens);
+                    doc.highlighter.known_tokens(line, &mut tokens);
                 } else if !doc.known_highlight_tokens(line, &mut tokens) {
-                    doc.highlight_tokens(line, 0, &mut tokens);
+                    doc.highlight_tokens(line, &mut tokens);
                     context = doc.highlighter.token_context(line);
                 }
             }

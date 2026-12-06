@@ -32,7 +32,7 @@ pub(crate) fn token_kinds(
     let mut tokens: Vec<Token> = Vec::new();
     let mut lexed = None;
     if let Some(&i) = order.last() {
-        highlighter.prepare_exact_range(text, 0..positions[i].0.saturating_add(1), usize::MAX);
+        highlighter.prepare_exact_range(text, 0..positions[i].0.saturating_add(1));
     }
 
     for i in order {
@@ -41,7 +41,7 @@ pub(crate) fn token_kinds(
             continue;
         }
         if lexed != Some(line) {
-            highlighter.code_tokens(text, line, usize::MAX, &mut tokens);
+            highlighter.code_tokens(text, line, &mut tokens);
             lexed = Some(line);
         }
         kinds[i] = tokens

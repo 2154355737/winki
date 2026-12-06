@@ -6,7 +6,7 @@ use crate::{Highlighter, Token, TokenKind, detect, highlight_block};
 
 fn read(highlighter: &mut Highlighter, text: &Rope, line: usize) -> Vec<Token> {
     let mut tokens = Vec::new();
-    highlighter.tokens(text, line, 0, &mut tokens);
+    highlighter.tokens(text, line, &mut tokens);
     tokens
 }
 

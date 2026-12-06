@@ -27,7 +27,7 @@ use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, SideRow};
 use winc_i18n::t;
 
 use super::editor::{
-    HIGHLIGHT_BUDGET, caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret, draw_text_caret,
+    caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret, draw_text_caret,
     draw_whitespace_mark, whitespace_boundary, whitespace_shown,
 };
 use super::*;
@@ -797,8 +797,7 @@ fn draw_body(
     }
     for (side, line) in [&mut view.old, &mut view.new].into_iter().zip(last) {
         if let Some(line) = line {
-            app.caches.highlight_pending |=
-                !side.highlighter.prepare(&side.text, line, HIGHLIGHT_BUDGET);
+            app.caches.highlight_pending |= !side.highlighter.prepare(&side.text, line);
         }
     }
     let foldable = code_fold::foldable_lines(app, view, parts, &drawn);
@@ -971,7 +970,7 @@ fn draw_body(
             prefix = std::cell::OnceCell::new();
             text_side
                 .highlighter
-                .tokens(&text_side.text, line, 0, &mut tokens);
+                .tokens(&text_side.text, line, &mut tokens);
         }
         // 本行各字符之前的格数在首次使用时计算一次，改动的字符、查找结果、选区、光标均按列查表。
         // 本段之外的列限制到本段的两端，绘制宽度为 0。

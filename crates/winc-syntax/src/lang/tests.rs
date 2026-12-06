@@ -7,12 +7,7 @@ use super::*;
 
 fn line_tokens(file: &str, source: &str) -> Vec<crate::Token> {
     let mut tokens = Vec::new();
-    crate::Highlighter::new(detect(file)).tokens(
-        &ropey::Rope::from_str(source),
-        0,
-        usize::MAX,
-        &mut tokens,
-    );
+    crate::Highlighter::new(detect(file)).tokens(&ropey::Rope::from_str(source), 0, &mut tokens);
     tokens
 }
 

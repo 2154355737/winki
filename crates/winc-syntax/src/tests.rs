@@ -48,10 +48,10 @@ fn limn_cache_matches_fresh_scan_after_edits() {
     let mut highlighter = Highlighter::new(language);
     let check = |source: &Rope, highlighter: &mut Highlighter| {
         let fresh = highlight_block(highlighter.language(), &source.to_string());
-        highlighter.prepare(source, source.len_lines() - 1, 0);
+        highlighter.prepare(source, source.len_lines() - 1);
         let mut tokens = Vec::new();
         for (line, expected) in fresh.iter().enumerate() {
-            assert!(highlighter.known_tokens(source, line, &mut tokens));
+            assert!(highlighter.known_tokens(line, &mut tokens));
             assert_eq!(&tokens, expected, "第 {line} 行");
         }
     };
@@ -98,7 +98,7 @@ fn limn_cache_matches_fresh_scan_after_edits() {
         let mut source = Rope::from_str(&prefix);
         let mut highlighter = Highlighter::new(language);
         let mut before = Vec::new();
-        highlighter.tokens(&source, 0, 0, &mut before);
+        highlighter.tokens(&source, 0, &mut before);
         let line = source.len_lines() - 1;
         source.insert(source.len_chars(), closing);
         highlighter.invalidate_from(line);
@@ -122,7 +122,7 @@ fn resumed_scan_reuses_shifted_rows_after_a_multiline_edit() {
     let language = detect("a.rs");
     let mut source = Rope::from_str(&"let value = compute(1);\n".repeat(700));
     let mut highlighter = Highlighter::new(language);
-    highlighter.prepare(&source, 700, 0);
+    highlighter.prepare(&source, 700);
     let first = 350;
     let start = source.line_to_char(first);
     let original = source
@@ -139,7 +139,7 @@ fn resumed_scan_reuses_shifted_rows_after_a_multiline_edit() {
         source.remove(start..source.line_to_char(old));
         source.insert(start, replacement);
         highlighter.invalidate_edit(&source, first, old, new);
-        highlighter.prepare(&source, new, 0);
+        highlighter.prepare(&source, new);
         let Some(cache) = &highlighter.cache else {
             unreachable!();
         };
@@ -148,7 +148,7 @@ fn resumed_scan_reuses_shifted_rows_after_a_multiline_edit() {
         let expected = highlight_block(language, &source.to_string());
         let mut tokens = Vec::new();
         for (line, row) in expected.iter().enumerate() {
-            assert!(highlighter.known_tokens(&source, line, &mut tokens));
+            assert!(highlighter.known_tokens(line, &mut tokens));
             assert_eq!(&tokens, row, "第 {line} 行");
         }
     }
@@ -170,7 +170,7 @@ fn first_block_literal_payload_starts_quoted() {
     ] {
         let text = Rope::from_str(source);
         let mut highlighter = Highlighter::new(detect(path));
-        assert!(highlighter.prepare(&text, next, 0));
+        assert!(highlighter.prepare(&text, next));
         assert_eq!(highlighter.known_quoted(0), Some(false), "{source}");
         assert_eq!(highlighter.known_quoted(payload), Some(true), "{source}");
         assert_eq!(highlighter.known_quoted(next), Some(false), "{source}");
@@ -183,12 +183,12 @@ fn limn_large_window_reuses_nearby_lines() {
     input.push_str("/* 注释\r\n\t第二行\r\n*/\nlet number = 4;\n");
     let source = Rope::from_str(&input);
     let mut highlighter = Highlighter::new(detect("a.rs"));
-    highlighter.prepare(&source, 40_001, 0);
+    highlighter.prepare(&source, 40_001);
     assert_eq!(highlighter.known_quoted(40_001), Some(true));
     assert_eq!(highlighter.known_quoted(40_003), Some(false));
     assert_eq!(highlighter.known_quoted(0), None);
     let mut tokens = Vec::new();
-    assert!(highlighter.known_tokens(&source, 40_003, &mut tokens));
+    assert!(highlighter.known_tokens(40_003, &mut tokens));
     assert!(tokens.iter().any(|t| t.kind == TokenKind::Number));
 }
 
@@ -203,7 +203,7 @@ fn a_long_comment_line_does_not_color_following_code() {
         let source = Rope::from_str(&input);
         let mut highlighter = Highlighter::new(detect("a.js"));
         let mut tokens = Vec::new();
-        highlighter.tokens(&source, 2, 0, &mut tokens);
+        highlighter.tokens(&source, 2, &mut tokens);
         assert_eq!(highlighter.known_quoted(2), Some(false), "{size}");
         assert!(
             tokens.iter().any(|t| t.kind == TokenKind::Keyword),
@@ -216,9 +216,9 @@ fn a_long_comment_line_does_not_color_following_code() {
 fn embedded_limn_region_carries_comments_across_lines() {
     let text = Rope::from_str("<style>.a { /* 注\r\n\t释 */ color: red; }</style><p>\n");
     let mut highlighter = Highlighter::new(detect("a.html"));
-    assert!(highlighter.prepare(&text, 1, 10));
+    assert!(highlighter.prepare(&text, 1));
     let mut tokens = Vec::new();
-    assert!(highlighter.known_tokens(&text, 1, &mut tokens));
+    assert!(highlighter.known_tokens(1, &mut tokens));
     assert!(
         tokens.contains(&Token {
             start: 0,
@@ -259,7 +259,7 @@ fn scan_sees_only_line_prefix() {
     for (line, quoted) in [(inside, true), (outside, false), (cut, false)] {
         let text = Rope::from_str(&format!("{line}\nx\n"));
         let mut highlighter = Highlighter::new(detect("a.py"));
-        assert!(highlighter.prepare(&text, 1, 10));
+        assert!(highlighter.prepare(&text, 1));
         assert_eq!(highlighter.known_quoted(1), Some(quoted));
     }
 }
@@ -270,10 +270,10 @@ fn unterminated_structures_carry_to_the_next_line() {
     let text = ropey::Rope::from_str("let s = r##\"a\nb\"# still\"## + 1\nx");
     let mut highlighter = crate::Highlighter::new(rust);
     let mut tokens = Vec::new();
-    highlighter.tokens(&text, 1, usize::MAX, &mut tokens);
+    highlighter.tokens(&text, 1, &mut tokens);
     assert_eq!(highlighter.known_quoted(1), Some(true));
     assert_eq!(tokens[0].end, 12, "{tokens:?}");
-    highlighter.tokens(&text, 2, usize::MAX, &mut tokens);
+    highlighter.tokens(&text, 2, &mut tokens);
     assert_eq!(highlighter.known_quoted(2), Some(false));
 }
 
@@ -299,7 +299,7 @@ mod measure {
             let start = std::time::Instant::now();
             let mut tokens = Vec::new();
             for line in 0..50_000 {
-                highlighter.tokens(&rope, line, usize::MAX, &mut tokens);
+                highlighter.tokens(&rope, line, &mut tokens);
                 std::hint::black_box(&tokens);
             }
             eprintln!("5 万行：{:?}", start.elapsed());

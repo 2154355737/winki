@@ -533,11 +533,7 @@ fn draw_side_pane(
     let tab_width = app.editor.tab_width;
     let end = (first + visible).min(total);
     if first < end {
-        app.caches.highlight_pending |= !source.highlighter.prepare(
-            &source.text,
-            end - 1,
-            crate::view::editor::HIGHLIGHT_BUDGET,
-        );
+        app.caches.highlight_pending |= !source.highlighter.prepare(&source.text, end - 1);
     }
     for line in first..end {
         let band = Rect::new(rect.x, row_y(line), rect.w, lh);
@@ -552,9 +548,7 @@ fn draw_side_pane(
             gutter,
         );
         crate::view::diff::line_chars(source, line, &mut chars);
-        source
-            .highlighter
-            .tokens(&source.text, line, 0, &mut tokens);
+        source.highlighter.tokens(&source.text, line, &mut tokens);
         crate::view::editor::draw_glyphs(
             app,
             frame,

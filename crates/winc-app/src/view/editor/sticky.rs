@@ -35,7 +35,7 @@ pub(super) fn draw_sticky(app: &mut App, frame: &mut Frame<'_>, index: usize) {
         .iter()
         .map(|row| {
             let mut tokens = Vec::new();
-            app.editor.documents[index].highlight_tokens(row.line, HIGHLIGHT_BUDGET, &mut tokens);
+            app.editor.documents[index].highlight_tokens(row.line, &mut tokens);
             tokens
         })
         .collect();

@@ -165,9 +165,7 @@ fn draw_side(
             }
             draw_line_number(app, frame, &pane, line, baseline, &mut number);
             line_chars(source, line, &mut chars);
-            source
-                .highlighter
-                .known_tokens(&source.text, line, &mut tokens);
+            source.highlighter.known_tokens(line, &mut tokens);
             draw_glyphs(
                 app, frame, &chars, &tokens, origin_x, baseline, tab_width, pane.text,
             );

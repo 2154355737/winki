@@ -217,11 +217,6 @@ struct Context {
     pending: Option<mpsc::Receiver<ContextLines>>,
 }
 
-/// 预览没有打开的文件时，从文件开头推算高亮状态的行数上限（行）：与编辑区每帧推算的上限相同，
-/// 约一次屏幕刷新的耗时。更靠后的行从上方几百行处推算
-/// （见 [`winc_editor::line_highlight_tokens`]）。
-pub(super) const CONTEXT_STATE_BUDGET: usize = 4_000;
-
 /// 辅助栏的「搜索」标签中各部件的位置。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DockParts {
@@ -1297,7 +1292,7 @@ fn context_lines(doc: &mut winc_editor::Document, first: usize, count: usize) ->
     let total = doc.text().line_count();
     let last_is_empty = doc.text().line_prefix(total - 1, 1).slice().len_chars() == 0;
     let end = (first + count).min(total - usize::from(last_is_empty));
-    let settled = first >= end || doc.prepare_highlight(end - 1, CONTEXT_STATE_BUDGET);
+    let settled = first >= end || doc.prepare_highlight(end - 1);
     let (lines, tokens) = (first..end)
         .map(|line| {
             let source = doc
@@ -1305,7 +1300,7 @@ fn context_lines(doc: &mut winc_editor::Document, first: usize, count: usize) ->
                 .line_prefix(line, winc_core::text::MAX_LINE_BYTES);
             let source = source.slice().to_string();
             let mut tokens = Vec::new();
-            doc.highlight_tokens(line, 0, &mut tokens);
+            doc.highlight_tokens(line, &mut tokens);
             (source, tokens)
         })
         .unzip();

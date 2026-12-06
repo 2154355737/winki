@@ -294,7 +294,7 @@ pub fn symbols(text: &Rope, language: &Language) -> Vec<Symbol> {
         let content = line.trim_end_matches(['\n', '\r']);
 
         if let Some(highlighter) = &mut jai {
-            highlighter.tokens(text, i, usize::MAX, &mut tokens);
+            highlighter.tokens(text, i, &mut tokens);
             if highlighter.known_quoted(i) == Some(true)
                 || tokens.first().is_some_and(|token| {
                     matches!(

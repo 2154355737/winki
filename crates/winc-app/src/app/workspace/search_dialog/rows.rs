@@ -8,7 +8,6 @@ use winc_core::Lines;
 use winc_editor::Document;
 use winc_syntax::Token;
 
-use super::CONTEXT_STATE_BUDGET;
 use crate::app::{App, PICKER_ROW, UserEvent};
 
 /// 后台已分析的文件及其查询代次。
@@ -115,7 +114,7 @@ impl App {
         for (path, line) in opened {
             let open =
                 (self.editor.documents.iter_mut()).find(|doc| doc.path.as_ref() == Some(&path));
-            if open.is_some_and(|doc| !doc.prepare_highlight(line, CONTEXT_STATE_BUDGET)) {
+            if open.is_some_and(|doc| !doc.prepare_highlight(line)) {
                 self.request_redraw();
                 break;
             }
@@ -144,7 +143,7 @@ fn row_states(path: &Path, lines: &[usize]) -> Option<Vec<(usize, RowTokens)>> {
     };
     let count = doc.text().line_count();
     if let Some(&line) = lines.first().filter(|&&line| line < count)
-        && !doc.prepare_highlight(line, CONTEXT_STATE_BUDGET)
+        && !doc.prepare_highlight(line)
     {
         return None;
     }
@@ -156,7 +155,7 @@ fn row_states(path: &Path, lines: &[usize]) -> Option<Vec<(usize, RowTokens)>> {
             .map(|line| {
                 let indent = indent(&doc, line);
                 let mut tokens = Vec::new();
-                doc.highlight_tokens(line, CONTEXT_STATE_BUDGET, &mut tokens);
+                doc.highlight_tokens(line, &mut tokens);
                 (line, RowTokens { indent, tokens })
             })
             .collect(),

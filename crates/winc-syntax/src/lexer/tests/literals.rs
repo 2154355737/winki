@@ -30,7 +30,7 @@ fn language_specific_strings_and_comments() {
     // Ruby 的百分号字面量可以跨行，内部括号配对。
     let source = ropey::Rope::from_str("re = %r{a{2}\n}x\nx");
     let mut highlighter = crate::Highlighter::new(detect("a.rb"));
-    assert!(highlighter.prepare(&source, 2, usize::MAX));
+    assert!(highlighter.prepare(&source, 2));
     assert_eq!(highlighter.known_quoted(1), Some(true));
     assert_eq!(highlighter.known_quoted(2), Some(false));
     // PHP 的 here 文档：结束行可以缩进，之后紧跟 `;`。

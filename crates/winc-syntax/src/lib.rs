@@ -132,8 +132,8 @@ impl Highlighter {
             .map_or(0, |runtime| runtime.registry.generation())
     }
 
-    /// 将词法分析推进到第 `line` 行，返回该行的行首信息是否可用。
-    pub fn prepare(&mut self, text: &impl Lines, line: usize, _budget: usize) -> bool {
+    /// 将词法分析推进到第 `line` 行。运行时语言仍在编译、高亮暂不可用时返回 `false`。
+    pub fn prepare(&mut self, text: &impl Lines, line: usize) -> bool {
         self.refresh_runtime();
         if let Some(cache) = &mut self.cache {
             cache.prepare(
@@ -185,12 +185,11 @@ impl Highlighter {
         quoted && !escaped
     }
 
-    /// 分析指定范围内可精确分析的行。
+    /// 分析指定范围内可精确分析的行，返回值同 [`Self::prepare`]。
     pub fn prepare_exact_range(
         &mut self,
         text: &impl Lines,
         range: std::ops::Range<usize>,
-        _budget: usize,
     ) -> bool {
         self.refresh_runtime();
         if let Some(cache) = &mut self.cache {
@@ -216,17 +215,12 @@ impl Highlighter {
     }
 
     /// 将已分析的行内着色范围写入 `out`，尚未分析时返回 `false`。
-    pub fn known_tokens(&self, _text: &impl Lines, line: usize, out: &mut Vec<Token>) -> bool {
+    pub fn known_tokens(&self, line: usize, out: &mut Vec<Token>) -> bool {
         self.known_tokens_for(line, out, limn_cache::Read::Color)
     }
 
-    /// 使用已读取的行首绘制受字节上限限制的预览，不再访问原文。
-    pub fn prefix_tokens(&self, line: usize, _prefix: &str, out: &mut Vec<Token>) {
-        self.known_tokens_for(line, out, limn_cache::Read::Color);
-    }
-
     /// 读取已分析的范围，正则字面量按字符串返回。
-    pub fn known_code_tokens(&self, _text: &impl Lines, line: usize, out: &mut Vec<Token>) -> bool {
+    pub fn known_code_tokens(&self, line: usize, out: &mut Vec<Token>) -> bool {
         self.known_tokens_for(line, out, limn_cache::Read::Code)
     }
 
@@ -237,26 +231,19 @@ impl Highlighter {
     }
 
     /// 按需分析第 `line` 行，将行内着色范围写入 `out`。
-    pub fn tokens(&mut self, text: &impl Lines, line: usize, budget: usize, out: &mut Vec<Token>) {
-        self.tokens_for(text, line, budget, out, limn_cache::Read::Color);
+    pub fn tokens(&mut self, text: &impl Lines, line: usize, out: &mut Vec<Token>) {
+        self.tokens_for(text, line, out, limn_cache::Read::Color);
     }
 
     /// 按需分析一行，正则字面量按字符串返回，供定义和用法识别使用。
-    pub fn code_tokens(
-        &mut self,
-        text: &impl Lines,
-        line: usize,
-        budget: usize,
-        out: &mut Vec<Token>,
-    ) {
-        self.tokens_for(text, line, budget, out, limn_cache::Read::Code);
+    pub fn code_tokens(&mut self, text: &impl Lines, line: usize, out: &mut Vec<Token>) {
+        self.tokens_for(text, line, out, limn_cache::Read::Code);
     }
 
     fn tokens_for(
         &mut self,
         text: &impl Lines,
         line: usize,
-        budget: usize,
         out: &mut Vec<Token>,
         read: limn_cache::Read,
     ) {
@@ -264,7 +251,7 @@ impl Highlighter {
             out.clear();
             return;
         }
-        self.prepare(text, line, budget);
+        self.prepare(text, line);
         self.known_tokens_for(line, out, read);
     }
 

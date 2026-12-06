@@ -67,9 +67,9 @@ fn lex_as(
             &rope,
         );
     }
-    highlighter.prepare(&rope, n + 1, usize::MAX);
+    highlighter.prepare(&rope, n + 1);
     let mut tokens = Vec::new();
-    highlighter.tokens(&rope, n, usize::MAX, &mut tokens);
+    highlighter.tokens(&rope, n, &mut tokens);
     state.quoted = highlighter.known_quoted(n + 1).unwrap();
     let selection = winc_core::Selection::point(rope.line_to_char(n + 1));
     let embedded = highlighter.comment_scope(&rope, selection, usize::MAX).1;
@@ -212,7 +212,6 @@ fn tokens_are_ordered() {
     crate::Highlighter::new(detect("a.py")).tokens(
         &ropey::Rope::from_str(&chars.iter().collect::<std::string::String>()),
         0,
-        usize::MAX,
         &mut tokens,
     );
     assert!(tokens.windows(2).all(|w| w[0].end <= w[1].start));

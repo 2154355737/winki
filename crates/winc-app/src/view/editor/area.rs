@@ -65,21 +65,21 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     let origin_x = layout.text.x + pad - doc.scroll_x;
     let span = (origin_x, layout.text.right(), app.metrics.cell);
     let read_cap = line_read_cap(doc, columns.is_some(), span, (layout.text.x, tab_width));
-    // 括号对解析只在需要绘制引导线时构建，每帧与高亮状态的推算一样最多分析
-    // `HIGHLIGHT_BUDGET` 行；大文件不解析，也不绘制引导线。
+    // 括号对解析只在需要绘制引导线时构建，每帧最多分析 `BRACKET_BUDGET` 行；大文件不解析，
+    // 也不绘制引导线。
     let vertical_guides = app.config.bracket_pair_guides.unwrap_or_default();
     if vertical_guides == BracketGuides::Off || doc.is_large() {
         doc.clear_brackets();
     } else {
-        app.caches.highlight_pending |= doc.update_brackets(tab_width, HIGHLIGHT_BUDGET);
+        app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
     let mut visible_tokens = Vec::new();
     for range in &segments {
         let last = range.end.saturating_sub(1);
-        app.caches.highlight_pending |= !doc.prepare_highlight(last, HIGHLIGHT_BUDGET);
+        app.caches.highlight_pending |= !doc.prepare_highlight(last);
         for line in range.clone() {
             let mut tokens = Vec::new();
-            doc.highlight_tokens(line, 0, &mut tokens);
+            doc.highlight_tokens(line, &mut tokens);
             visible_tokens.push(tokens);
         }
     }

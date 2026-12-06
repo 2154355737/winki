@@ -444,27 +444,21 @@ pub fn line_highlight_tokens(
     text: &ropey::Rope,
     language: &'static winc_syntax::Language,
     lines: &[usize],
-    budget: usize,
 ) -> Vec<Vec<Token>> {
     let mut highlighter = Highlighter::new(language);
     if let Some(&last) = lines.last() {
-        highlighter.prepare_exact_range(text, 0..last.saturating_add(1), budget);
+        highlighter.prepare_exact_range(text, 0..last.saturating_add(1));
     }
     lines
         .iter()
         .map(|&line| {
             let mut tokens = Vec::new();
-            highlighter.tokens(text, line, budget, &mut tokens);
+            highlighter.tokens(text, line, &mut tokens);
             tokens
         })
         .collect()
 }
 
-/// 粘滞滚动每帧最多向后推算的高亮行数（行，4000）。
-///
-/// 与编辑区绘制时的每帧预算取同一个值：推算不完时本次结果不缓存，下一帧重新计算。该值取自调参，
-/// 上限越大，跳到文件靠后位置时粘滞块能更早算出，单帧耗时也随之增长。
-pub(crate) const STICKY_HIGHLIGHT_BUDGET: usize = 4_000;
 pub(crate) use winc_search::BINARY_SNIFF;
 
 /// 一个打开的文档：文本、选区、撤销历史、高亮状态，以及对应的磁盘文件。
@@ -1193,33 +1187,32 @@ impl Document {
         !self.is_large() && self.text.byte_len(0, self.text.end_pos()) <= EDIT_LIMIT
     }
 
-    /// 将词法分析推进到第 `line` 行，返回该行的行首信息是否可用。
-    pub fn prepare_highlight(&mut self, line: usize, budget: usize) -> bool {
-        self.highlighter.prepare(&self.text, line, budget)
+    /// 将词法分析推进到第 `line` 行。运行时语言仍在编译、高亮暂不可用时返回 `false`。
+    pub fn prepare_highlight(&mut self, line: usize) -> bool {
+        self.highlighter.prepare(&self.text, line)
     }
 
-    /// 分析绘制范围内可以从文档开头精确推算的行。
-    pub fn prepare_highlight_range(&mut self, range: Range<usize>, budget: usize) -> bool {
-        self.highlighter
-            .prepare_exact_range(&self.text, range, budget)
+    /// 分析绘制范围内可以从文档开头精确推算的行，返回值同 [`Self::prepare_highlight`]。
+    pub fn prepare_highlight_range(&mut self, range: Range<usize>) -> bool {
+        self.highlighter.prepare_exact_range(&self.text, range)
     }
 
     /// 按需分析第 `line` 行，将行内着色范围写入 `out`。
-    pub fn highlight_tokens(&mut self, line: usize, budget: usize, out: &mut Vec<Token>) {
-        self.highlighter.tokens(&self.text, line, budget, out);
+    pub fn highlight_tokens(&mut self, line: usize, out: &mut Vec<Token>) {
+        self.highlighter.tokens(&self.text, line, out);
     }
 
     /// 将已分析的行内着色范围写入 `out`，尚未分析时返回 `false`。
     pub fn known_highlight_tokens(&self, line: usize, out: &mut Vec<Token>) -> bool {
-        self.highlighter.known_tokens(&self.text, line, out)
+        self.highlighter.known_tokens(line, out)
     }
 
     /// 返回编辑区显示 `rows` 各行时固定在顶部的块（粘滞滚动，从外层到内层，最多 `max` 个），
     /// 以及高亮是否已推算到位。
     ///
     /// `rows` 是编辑区从上到下显示的行号（从 0 起）；`partial` 表示滚动停在某一行的中间。
-    /// 第二个返回值为 `false` 时，高亮尚未推算到需要的位置，字符串中的行可能被当作代码，
-    /// 需要在下一帧重新计算。
+    /// 第二个返回值为 `false` 时，高亮尚不可用（例如运行时语言仍在编译），字符串中的行可能被当作
+    /// 代码，需要在下一帧重新计算。
     pub fn sticky_scopes(
         &mut self,
         rows: &[usize],
@@ -1228,10 +1221,10 @@ impl Document {
         tab_width: usize,
     ) -> (Vec<Scope>, bool) {
         // 判断块是否在字符串中，需要 `rows` 及其下方 `SCAN_DOWN` 行（查找块末尾的范围）的高亮状态，
-        // 因此先把高亮推算到那里；编辑区绘制时只推算到第一行。预算内推算不完时
-        // （例如刚跳到长文件靠后的位置）`settled` 为 `false`，下一帧重新计算。
+        // 因此先把高亮推算到那里；编辑区绘制时只推算到第一行。高亮尚不可用时 `settled` 为
+        // `false`，下一帧重新计算。
         let last = rows.last().copied().unwrap_or(0) + scopes::SCAN_DOWN;
-        let settled = self.prepare_highlight(last, STICKY_HIGHLIGHT_BUDGET);
+        let settled = self.prepare_highlight(last);
         let language = self.highlighter.language();
         let (text, highlighter) = (&self.text, &mut self.highlighter);
         let mut quoted = |line| starts_quoted(highlighter, text, line);
@@ -1486,7 +1479,7 @@ impl Document {
 /// 行首是否处于跨行结构中。
 pub(crate) fn starts_quoted(highlighter: &mut Highlighter, text: &Content, line: usize) -> bool {
     if highlighter.known_quoted(line).is_none() {
-        highlighter.prepare(text, line, 0);
+        highlighter.prepare(text, line);
     }
     highlighter.known_quoted(line).unwrap_or(false)
 }
@@ -1494,7 +1487,7 @@ pub(crate) fn starts_quoted(highlighter: &mut Highlighter, text: &Content, line:
 /// 同 [`starts_quoted`]，文本为整体载入内存的 `rope`。
 pub(crate) fn rope_starts_quoted(highlighter: &mut Highlighter, rope: &Rope, line: usize) -> bool {
     if highlighter.known_quoted(line).is_none() {
-        highlighter.prepare(rope, line, 0);
+        highlighter.prepare(rope, line);
     }
     highlighter.known_quoted(line).unwrap_or(false)
 }
