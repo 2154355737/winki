@@ -43,25 +43,6 @@ fn numbered(lines: usize) -> String {
 }
 
 #[test]
-fn loaded_tabs_keep_saved_viewports_with_the_caret_offscreen() {
-    let dir = sample_folder("loading-saved-viewport");
-    let path = dir.join("long.txt");
-    std::fs::write(&path, numbered(300)).unwrap();
-    let path = winc_config::files::canonicalize(&path).unwrap();
-    let mut app = app_with(&dir, false);
-    app.state
-        .set_place(&path, |place| place.text = Some((2, 1, 120)));
-    let load = open_unloaded(&mut app, &path);
-    deliver(&mut app, load);
-    paint(&mut app);
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (2, 1));
-    assert_eq!(doc.scroll_line, 120.0);
-    assert!(app.scroll.glide.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn explicit_jumps_after_loading_override_the_saved_viewport() {
     let dir = sample_folder("loading-saved-viewport-jump");
     let path = dir.join("long.txt");

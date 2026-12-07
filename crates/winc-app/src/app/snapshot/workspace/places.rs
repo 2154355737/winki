@@ -53,7 +53,7 @@ fn reopening_a_project_preserves_each_tabs_viewport_apart_from_its_caret() {
         paint(&mut next);
         assert_eq!(at(&next), ((2, 0), top));
     }
-    // 关闭后普通打开同样保留视口，显式跳转仍在它之后执行。
+    // 关闭后再普通打开同样保留视口。
     let path = &paths[1];
     let reopened = reopened(&next, path);
     assert_eq!(at(&reopened), ((2, 0), 180.0));
