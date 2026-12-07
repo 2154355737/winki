@@ -371,8 +371,12 @@ pub enum MenuCommand {
     TextWidth(usize),
     /// 分栏时预览所在的位置。
     SplitPreviewPosition(winc_config::SplitPosition),
-    /// 设置中「大纲位置」菜单的一项：`true` 为编辑区右侧，`false` 为侧栏。
-    OutlinePosition(bool),
+    /// 设置中「大纲位置」菜单的一项。
+    OutlinePosition(winc_config::OutlinePosition),
+    /// 大纲标题行、大纲标签菜单中的一项：把大纲移到文件树下方或某个辅助栏。
+    MoveOutline(winc_config::OutlinePosition),
+    /// 辅助标签菜单中的一项：把这个辅助标签移到右侧（`true`）或下方的辅助栏。
+    MoveAuxTabs(bool),
     /// 设置中终端「位置」菜单的一项：`true` 为右侧，`false` 为底部。
     TerminalPosition(bool),
     /// 设置中终端「标签位置」菜单的一项：`true` 为右侧，`false` 为顶部。
@@ -405,6 +409,8 @@ pub enum MenuCommand {
     LspDefault,
     /// 设置中某种语言的语言服务器：添加一个与主服务器同时运行的服务器。
     LspAddServer,
+    /// 设置中某种语言的语言服务器：在配置文件中编辑这个服务器的设置（`lsp.servers`）。
+    LspServerSettings,
     IndentUsingSpaces,
     IndentUsingTabs,
     /// 缩进宽度：空格缩进时为空格数，制表符缩进时为一个 Tab 占的列数。
@@ -807,7 +813,12 @@ impl MenuCommand {
             MenuCommand::SplitPreviewPosition(position) => {
                 crate::layout::split_preview_position_label(position)
             }
-            MenuCommand::OutlinePosition(right) => crate::layout::outline_position_label(right),
+            MenuCommand::OutlinePosition(position) => {
+                crate::layout::outline_position_label(position)
+            }
+            MenuCommand::MoveOutline(position) => crate::layout::outline_move_label(position),
+            MenuCommand::MoveAuxTabs(true) => t!("workspace-aux-move-right"),
+            MenuCommand::MoveAuxTabs(false) => t!("workspace-aux-move-bottom"),
             MenuCommand::TerminalPosition(false) => t!("settings-terminal-position-bottom"),
             MenuCommand::TerminalPosition(true) => t!("settings-terminal-position-right"),
             MenuCommand::TerminalTabPosition(false) => t!("settings-terminal-tab-position-top"),
@@ -1072,6 +1083,7 @@ impl MenuCommand {
             MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
             MenuCommand::LspDefault => t!("settings-reset"),
             MenuCommand::LspAddServer => t!("settings-lsp-add-server"),
+            MenuCommand::LspServerSettings => t!("settings-lsp-server-settings"),
             MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
             MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
             MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]
@@ -1239,6 +1251,10 @@ impl MarkdownMenuLink {
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
+    /// 辅助栏标签栏上的一个辅助标签。
+    AuxTab(crate::app::AuxTab),
+    /// 文件树下方大纲的标题行。
+    OutlineHeader,
     /// 文件树中的一项；`None` 表示空白处，即根目录。
     Tree(Option<PathBuf>),
     /// 标签栏中的一个标签。
@@ -1414,61 +1430,6 @@ pub enum MenuTarget {
     SearchResult(PathBuf, Option<usize>),
     /// 状态栏路径一段的目录菜单（没有系统菜单时，各行是文件和目录，见 `PopupRow::Entry`）。
     Folder,
-}
-
-/// 菜单中的一行：一条命令（带是否可用），分隔线，或悬停时展开的子菜单。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MenuEntry {
-    /// 一条命令，布尔值表示是否可用。
-    Item(MenuCommand, bool),
-    /// 按住 `⌥` 时代替前一项显示的命令（系统菜单的备选项），布尔值表示是否可用。
-    Alternate(MenuCommand, bool),
-    /// 分隔线。
-    Separator,
-    /// 子菜单，参数为标题和子项。
-    Submenu(String, Vec<MenuEntry>),
-}
-
-impl MenuEntry {
-    /// 菜单 `entries` 里第 `tag` 个命令：按显示顺序从 1 起数，子菜单里的也数进去，分隔线和子
-    /// 菜单的标题不算；0 和超出的编号是「没有」。
-    ///
-    /// 系统菜单上每一项的编号（`NSMenuItem` 的 tag）就是该序号（`App::prepare_menu` 按同样
-    /// 的顺序编）。选中以后按弹出时记下的这份菜单（[`ContextMenu`]）找回命令，编号只在这一个
-    /// 菜单里有意义。
-    pub fn command_at(entries: &[MenuEntry], tag: isize) -> Option<MenuCommand> {
-        fn walk(entries: &[MenuEntry], seen: &mut isize, tag: isize) -> Option<MenuCommand> {
-            for entry in entries {
-                match entry {
-                    MenuEntry::Item(command, _) | MenuEntry::Alternate(command, _) => {
-                        *seen += 1;
-                        if *seen == tag {
-                            return Some(*command);
-                        }
-                    }
-                    MenuEntry::Submenu(_, items) => {
-                        if let Some(command) = walk(items, seen, tag) {
-                            return Some(command);
-                        }
-                    }
-                    MenuEntry::Separator => {}
-                }
-            }
-            None
-        }
-        walk(entries, &mut 0, tag)
-    }
-
-    /// `entries`（含子菜单）中是否包含可用的 `command`。
-    fn offers(entries: &[MenuEntry], command: MenuCommand) -> bool {
-        entries.iter().any(|entry| match entry {
-            MenuEntry::Item(c, enabled) | MenuEntry::Alternate(c, enabled) => {
-                *c == command && *enabled
-            }
-            MenuEntry::Submenu(_, items) => MenuEntry::offers(items, command),
-            MenuEntry::Separator => false,
-        })
-    }
 }
 
 /// 当前弹出的菜单：作用的目标和菜单项。

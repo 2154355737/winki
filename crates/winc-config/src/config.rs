@@ -138,9 +138,9 @@ pub struct Config {
     pub cursor_blinking: Option<bool>,
     /// 显示大纲（当前文件的函数、类型、标题），默认为是。
     pub outline: Option<bool>,
-    /// 大纲放在编辑区右侧单独的一栏，而不是侧栏文件视图的底部，默认为否。配置中写作
-    /// `editor.outlinePosition`，取值为 `sidebar` 或 `right`。
-    pub outline_right: Option<bool>,
+    /// 大纲的位置：侧栏文件树的下方（默认），或编辑区下方、右侧的辅助栏中的一个标签。配置中
+    /// 写作 `editor.outlinePosition`，取值为 `sidebar`、`bottom` 或 `right`。
+    pub outline_position: Option<OutlinePosition>,
     /// 何时显示空格和制表符，默认为选中时。
     pub render_whitespace: Option<RenderWhitespace>,
     /// 在行尾标出该行的换行符（LF、CRLF 或 CR），默认为否。
@@ -171,6 +171,9 @@ pub struct Config {
     pub full_tab_names: Option<bool>,
     /// 双击编辑器的标签时关闭该标签，不再用于保留预览标签，默认为否。
     pub close_tab_on_double_click: Option<bool>,
+    /// 双击标签栏的空白处时新建未命名文件，默认为否；为否时与标题栏的其余空白处一样，按系统
+    /// 设置缩放或最小化窗口。
+    pub new_file_on_double_click: Option<bool>,
     /// 新窗口沿用上次关闭时的大小和位置，默认为是。
     pub restore_window: Option<bool>,
     /// 配色：`auto` 跟随系统，`dark` 或 `light` 强制指定。
@@ -433,6 +436,20 @@ pub struct Config {
     ///
     /// 第一项为主服务器：只能取一个结果的请求先交给它。
     pub lsp_commands: BTreeMap<String, Vec<String>>,
+    /// 各语言服务器的设置，键是服务器的程序名（不含扩展名，如 `rust-analyzer`）。
+    pub lsp_servers: BTreeMap<String, LspServer>,
+}
+
+/// 一个语言服务器的设置（`lsp.servers` 中的一项）。内容按服务器自己的文档书写，原样交给服务器。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LspServer {
+    /// 服务器查询的设置（`workspace/configuration`），按服务器文档中的完整结构书写，例如
+    /// `{"rust-analyzer": {"check": {"command": "clippy"}}}`。修改后通知运行中的服务器。
+    pub settings: Option<Json>,
+    /// 初始化请求中的 `initializationOptions`。修改后重新启动服务器。
+    pub initialization_options: Option<Json>,
+    /// 启动服务器时加上的环境变量。修改后重新启动服务器。
+    pub env: BTreeMap<String, String>,
 }
 
 /// 终端里哪一边的 ⌥ 当 Meta 用；另一边仍然输入 `å`、`∑` 这类字符。
@@ -547,6 +564,33 @@ pub enum FolderDrop {
 impl FolderDrop {
     /// 全部取值，按设置菜单中的顺序排列。
     pub const ALL: [Self; 3] = [Self::Ask, Self::Add, Self::Open];
+}
+
+/// 大纲的位置（`editor.outlinePosition`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OutlinePosition {
+    /// 侧栏文件树的下方。
+    #[default]
+    Sidebar,
+    /// 编辑区下方的辅助栏中的一个标签。
+    Bottom,
+    /// 编辑区右侧的辅助栏中的一个标签。早先的版本中这个取值是编辑区右侧单独的一栏，现在由
+    /// 右侧的辅助栏代替。
+    Right,
+}
+
+impl OutlinePosition {
+    /// 全部取值，按设置菜单中的顺序排列。
+    pub const ALL: [Self; 3] = [Self::Sidebar, Self::Bottom, Self::Right];
+
+    /// 配置中的写法。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Sidebar => "sidebar",
+            Self::Bottom => "bottom",
+            Self::Right => "right",
+        }
+    }
 }
 
 /// 文件树的排序方式。
@@ -988,6 +1032,15 @@ impl Config {
                 vec![t!("config-read-failed", error = e.to_string())],
             ),
         }
+    }
+
+    /// 重新读入配置文件 `path`（程序运行时用户改写了它），返回值含义同 [`Config::load_from`]。
+    ///
+    /// 读不了或不是 JSON 对象时返回 `None`：调用方保留现有的配置，不退回默认设置。
+    pub fn reload_from(path: &Path) -> Option<(Config, Vec<String>)> {
+        let text = std::fs::read_to_string(path).ok()?;
+        Json::parse_jsonc(&text)?.0.as_object()?;
+        Some(Config::parse(&text))
     }
 
     /// 解析配置文件内容，返回设置和所有无法理解的地方；任何输入都不会 panic。

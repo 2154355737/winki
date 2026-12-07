@@ -122,6 +122,9 @@ pub struct Setup {
     pub uri: String,
     /// 初始化请求中 `initializationOptions` 的 JSON 原文，调用方保证其为合法的 JSON。
     pub options: Option<String>,
+    /// 服务器查询的设置（`workspace/configuration`）的 JSON 原文，为对象；调用方保证其为合法的
+    /// JSON。运行中可以改用 [`crate::Client::configure`] 更新。
+    pub settings: Option<String>,
     /// 是否由客户端监视服务器登记的文件模式。服务器与文件不在同一台主机上时为假：客户端不声明
     /// 这项能力，由服务器自己监视。
     pub watch: bool,
@@ -135,6 +138,7 @@ impl Setup {
             root,
             uri,
             options,
+            settings: None,
             watch: true,
         })
     }

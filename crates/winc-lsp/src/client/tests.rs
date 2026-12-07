@@ -552,6 +552,42 @@ fn pipe_rpc_lifecycle_requests_timeout_and_cancel() {
     ));
 }
 
+/// 验证服务器的设置查询按各节应答，设置变化时通知服务器；初始化之前给出的设置在初始化之后通知。
+#[test]
+fn settings_answer_queries_and_announce_changes() {
+    let (client, mut server, _wakes) = Fake::start();
+    let settings = r#"{"rust-analyzer":{"check":{"command":"clippy"}}}"#;
+    client.configure(Some(settings.to_owned()));
+    server.initialize("{}");
+    let changed = server.receive("workspace/didChangeConfiguration");
+    assert_eq!(params(&changed).field("settings").unwrap().0, settings);
+    let query = |server: &mut Fake, items: &str| {
+        server.send(&format!(
+            r#"{{"jsonrpc":"2.0","id":3,"method":"workspace/configuration","params":{{"items":{items}}}}}"#
+        ));
+        let reply = server.response("3");
+        Value::parse(&reply)
+            .unwrap()
+            .field("result")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    let items = r#"[{"section":"rust-analyzer.check"},{"section":"python"},{}]"#;
+    assert_eq!(
+        query(&mut server, items),
+        format!(r#"[{{"command":"clippy"}},null,{settings}]"#)
+    );
+
+    client.configure(None);
+    let changed = server.receive("workspace/didChangeConfiguration");
+    assert!(params(&changed).field("settings").unwrap().is_null());
+    assert_eq!(
+        query(&mut server, r#"[{"section":"rust-analyzer"}]"#),
+        "[null]"
+    );
+}
+
 /// 验证同一 URI 只保留最新诊断，取走事件后可再次唤醒。
 #[test]
 fn diagnostics_coalesce_per_uri_and_rearm_the_wake() {

@@ -340,6 +340,40 @@ fn lsp_commands_accept_a_command_or_a_list() {
     assert_eq!(problems.len(), 2, "{problems:?}");
 }
 
+/// `lsp.servers` 的每一项中写错的部分逐项报告并略过，其余部分照常读入。
+#[test]
+fn lsp_servers_keep_the_parts_written_correctly() {
+    let (config, problems) = Config::parse(
+        r#"{"lsp": {"servers": {
+                "gopls": {"settings": [], "env": {"GOFLAGS": "-tags=dev"}, "trace": 1},
+                "clangd": {"initializationOptions": null, "env": {"A": 1}},
+                "ty": "server"
+            }}}"#,
+    );
+    let gopls = LspServer {
+        env: BTreeMap::from([("GOFLAGS".to_owned(), "-tags=dev".to_owned())]),
+        ..LspServer::default()
+    };
+    let clangd = LspServer {
+        initialization_options: Some(Json::Null),
+        ..LspServer::default()
+    };
+    let expected = BTreeMap::from([("clangd".to_owned(), clangd), ("gopls".to_owned(), gopls)]);
+    assert_eq!(config.lsp_servers, expected);
+    for expected in [
+        "lsp.servers.gopls.settings 应为对象",
+        "无法识别 lsp.servers.gopls.trace",
+        "lsp.servers.clangd.env 应为值为字符串的对象",
+        "lsp.servers.ty 应为对象",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.contains(expected)),
+            "{expected}：{problems:?}"
+        );
+    }
+    assert_eq!(problems.len(), 4, "{problems:?}");
+}
+
 /// `remote.localFolders`：键规范为 `目标:/路径`（空段、`.`、`..` 与远端位置的比较方式相同），
 /// 写法不对、目标无效、规范后重复的项逐项报告。
 #[test]
@@ -521,7 +555,7 @@ fn round_trips_through_json() {
         minimap: Some(true),
         mark_unsaved_changes: Some(true),
         outline: Some(false),
-        outline_right: Some(true),
+        outline_position: Some(OutlinePosition::Bottom),
         render_whitespace: Some(RenderWhitespace::Trailing),
         bracket_pair_guides: Some(BracketGuides::Active),
         bracket_pair_guides_horizontal: Some(BracketGuides::All),
@@ -532,6 +566,7 @@ fn round_trips_through_json() {
         status_bar: Some(false),
         full_tab_names: Some(false),
         close_tab_on_double_click: Some(true),
+        new_file_on_double_click: Some(true),
         restore_window: Some(false),
         theme: Some(ThemeChoice::Dark),
         light_theme: Some("paper".to_string()),
@@ -655,6 +690,17 @@ fn round_trips_through_json() {
                 vec!["ty server".to_owned(), "ruff server".to_owned()],
             ),
             ("rust".to_owned(), vec!["rust-analyzer".to_owned()]),
+        ]),
+        lsp_servers: BTreeMap::from([
+            (
+                "rust-analyzer".to_owned(),
+                LspServer {
+                    settings: Json::parse(r#"{"rust-analyzer":{"check":{"command":"clippy"}}}"#),
+                    initialization_options: Some(Json::Bool(true)),
+                    env: BTreeMap::from([("RA_LOG".to_owned(), "info".to_owned())]),
+                },
+            ),
+            ("clangd".to_owned(), LspServer::default()),
         ]),
     };
 

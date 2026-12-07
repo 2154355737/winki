@@ -435,7 +435,7 @@ impl App {
 
         self.place_git_panel();
         self.place_terminal();
-        self.place_outline_column();
+        self.place_docked_outline();
         self.place_window_controls();
         self.place_panes();
         // 编辑区宽度已定：合并提交的审阅按它决定显示三栏还是两栏差异，之后的排布按结果进行。
@@ -687,7 +687,6 @@ impl App {
                 Rect::default(),
             );
         }
-        let outline = self.outline_column_room();
         let l = &mut self.layout;
         let gap = if shown < 1.0 { 0.0 } else { ISLAND_GAP };
         let (card, divider) = if right {
@@ -699,9 +698,7 @@ impl App {
                 w if w > 0.0 => w,
                 _ => terminal::DEFAULT_WIDTH,
             };
-            // 编辑区右侧的大纲紧贴编辑区、排在面板里侧：面板先让出它的宽度，至少保留最小宽度。
-            let most = (room - outline).max(terminal::MIN_WIDTH);
-            let w = w.clamp(terminal::MIN_WIDTH, most);
+            let w = w.clamp(terminal::MIN_WIDTH, room);
             let shrink = ((w + ISLAND_GAP) * shown).round();
             for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
                 rect.w = (rect.w - shrink).max(0.0);
@@ -950,7 +947,7 @@ impl App {
         self.sync_window_input();
 
         // 高亮状态尚未推算完、大文件尚未搜完时，马上绘制下一帧，不按刷新率等：每帧本身有预算
-        // （高亮 `HIGHLIGHT_BUDGET` 行、查找一个 8 ms 的时间片），已经不比刷新间隔短，按刷新率
+        // （括号对 `BRACKET_BUDGET` 行、查找一个 8 ms 的时间片），已经不比刷新间隔短，按刷新率
         // 等反而常常错过一次刷新。
         let searching =
             self.bars.find.open || self.bars.find.pending_jump.is_some() || self.vim_highlights();

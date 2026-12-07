@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use winc_core::Lines;
 use winc_editor::shell::{LspCheck, VersionCheck};
 use winc_lsp::{SERVERS, Server};
 use winc_syntax::Language;
@@ -262,8 +263,10 @@ impl App {
         let removable = (self.settings.tool_row(setting)).is_some_and(|r| r.removable);
         let primary = slot == 0;
         // 两组之间用分隔线隔开：可选的内置服务器；自定义命令及恢复、添加、移除这一行的操作。
+        let editable = self.store.config_path.is_some() && self.lsp_server_name(id, slot).is_some();
         let actions: Vec<_> = [
             Some(MenuCommand::ToolCustom),
+            editable.then_some(MenuCommand::LspServerSettings),
             (primary && configured).then_some(MenuCommand::LspDefault),
             (primary && self.lsp_primary_known(id)).then_some(MenuCommand::LspAddServer),
             removable.then_some(MenuCommand::ToolRemove),
@@ -347,10 +350,56 @@ impl App {
                 self.settings_commit_lsp(id, slot, default);
             }
             MenuCommand::LspAddServer => self.settings_add_lsp_server(id),
+            MenuCommand::LspServerSettings => self.settings_edit_lsp_server(id, slot),
             MenuCommand::ToolRemove if slot > 0 => self.settings_remove_lsp_server(id, slot),
             MenuCommand::ToolRemove => self.settings_remove_lsp_language(id),
             _ => {}
         }
+    }
+
+    /// 返回语言 `id` 第 `slot` 个服务器在 `lsp.servers` 中的名字：找到的程序的名字，还没找到时为
+    /// 所用内置服务器的名字；都没有时返回 `None`。
+    fn lsp_server_name(&self, id: &'static str, slot: usize) -> Option<String> {
+        let configured = configured(&self.config.lsp_commands, id, slot);
+        let check = self.lsp.checks.get(id, configured);
+        let program = check.and_then(|check| check.program.as_ref().ok());
+        (program.map(|program| super::configured::server_name(program))).or_else(|| {
+            self.lsp_server_of(id, slot)
+                .map(|server| server.name.to_owned())
+        })
+    }
+
+    /// 在配置文件中编辑语言 `id` 第 `slot` 个服务器的设置：还没有这一项时先写入一个空的，再打开
+    /// 配置文件，选中这个服务器的名字。
+    fn settings_edit_lsp_server(&mut self, id: &'static str, slot: usize) {
+        let (Some(name), Some(path)) = (
+            self.lsp_server_name(id, slot),
+            self.store.config_path.clone(),
+        ) else {
+            return;
+        };
+        if !self.config.lsp_servers.contains_key(&name) {
+            self.config
+                .lsp_servers
+                .insert(name.clone(), Default::default());
+            self.save_config();
+        }
+        self.close_settings();
+        self.open_path_then(&path, move |app| {
+            let Some(doc) = app.editor.active() else {
+                return;
+            };
+            let text = doc.text().substring(0, doc.text().end_pos());
+            let key = format!("\"{name}\"");
+            let found = ["\"lsp\"", "\"servers\"", key.as_str()]
+                .iter()
+                .try_fold(0, |from, word| text[from..].find(word).map(|at| from + at));
+            if let Some(at) = found {
+                let start = text[..at].chars().count();
+                let (line, col) = doc.text().pos_to_line_col(start);
+                app.go_to(line, col, key.chars().count());
+            }
+        });
     }
 
     /// 提交语言 `id` 第 `slot` 个服务器的命令并写回配置；`command` 为 `None`（清空）时主服务器按

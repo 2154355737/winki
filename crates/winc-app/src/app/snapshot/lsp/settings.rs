@@ -287,3 +287,27 @@ fn clearing_a_custom_primary_keeps_the_other_servers() {
     assert_eq!(app.config.lsp_commands["json"], ["/opt/b-ls"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 验证「编辑服务器设置…」：按找到的程序命名，在配置文件中写入空的一项，打开配置文件并选中
+/// 这一项的名字。
+#[test]
+fn lsp_server_settings_open_in_the_settings_file() {
+    let (mut app, dir, _) = lsp_settings_app("lsp-settings-edit", &[("my-ls", "exit 0")]);
+    let path = dir.join("config.json");
+    app.store.config_path = Some(path.clone());
+    let command = vec!["my-ls --stdio".to_owned()];
+    app.config.lsp_commands.insert("python".into(), command);
+    show_page(&mut app);
+    app.settings.selected = Setting::LspCommand("python", 0);
+    app.settings_open_menu(Setting::LspCommand("python", 0));
+    shoot_if_asked(&mut app, "lsp-server-settings-menu");
+    app.run_menu_command(MenuCommand::LspServerSettings);
+    shoot_if_asked(&mut app, "lsp-server-settings-file");
+    assert_eq!(app.config.lsp_servers.keys().collect::<Vec<_>>(), ["my-ls"]);
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.path.as_deref(), Some(path.as_path()));
+    let (from, to) = (doc.selection.from(), doc.selection.to());
+    let rope = doc.text().rope().unwrap();
+    assert_eq!(rope.slice(from..to).to_string(), "\"my-ls\"");
+    std::fs::remove_dir_all(dir).unwrap();
+}

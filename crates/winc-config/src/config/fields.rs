@@ -370,15 +370,15 @@ const EDITOR: &[Field] = &[
     bool_field!("outline", outline),
     Field {
         key: "outlinePosition",
-        read: |config, value, name, problems| match value.as_str() {
-            Some("right") => config.outline_right = Some(true),
-            Some("sidebar") => config.outline_right = Some(false),
-            _ => problems.push(t!("config-outline-position-invalid", name = name)),
+        read: |config, value, name, problems| {
+            let found = (OutlinePosition::ALL.into_iter())
+                .find(|position| value.as_str() == Some(position.key()));
+            match found {
+                Some(position) => config.outline_position = Some(position),
+                None => problems.push(t!("config-outline-position-invalid", name = name)),
+            }
         },
-        write: |config| {
-            let right = config.outline_right?;
-            Some(Json::String(if right { "right" } else { "sidebar" }.into()))
-        },
+        write: |config| Some(Json::String(config.outline_position?.key().into())),
     },
     Field {
         key: "renderWhitespace",
@@ -414,6 +414,7 @@ const EDITOR: &[Field] = &[
     bool_field!("statusBar", status_bar),
     bool_field!("fullTabNames", full_tab_names),
     bool_field!("closeTabOnDoubleClick", close_tab_on_double_click),
+    bool_field!("newFileOnDoubleClick", new_file_on_double_click),
     bool_field!("restoreWindow", restore_window),
 ];
 
@@ -1029,6 +1030,8 @@ mod commands;
 use commands::{commands_json, read_commands, read_server_commands, server_commands_json};
 mod network;
 use network::NETWORK;
+mod servers;
+use servers::{read_servers, servers_json};
 
 /// 挪过位置的设置：（旧的节，旧的键，新的节，新的键）。旧的位置仍然读入，写回时只写新的位置。
 const MOVED: &[(&str, &str, &str, &str)] = &[("git", "systemProxy", "network", "systemProxy")];
@@ -1257,6 +1260,13 @@ const LSP: &[Field] = &[
             read_server_commands(value, name, &mut config.lsp_commands, problems)
         },
         write: |config| server_commands_json(&config.lsp_commands),
+    },
+    Field {
+        key: "servers",
+        read: |config, value, name, problems| {
+            read_servers(value, name, &mut config.lsp_servers, problems)
+        },
+        write: |config| servers_json(&config.lsp_servers),
     },
 ];
 
