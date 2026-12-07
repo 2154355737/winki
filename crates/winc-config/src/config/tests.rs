@@ -644,6 +644,7 @@ fn round_trips_through_json() {
         git_commit_history: Some(true),
         git_line_counts: Some(false),
         git_auto_fetch: Some(true),
+        git_forges: BTreeMap::from([("git.corp.com".into(), "gitlab".into())]),
         git_staging_area: Some(true),
         git_combined_diff: Some(true),
         repository_scan_depth: Some(4),

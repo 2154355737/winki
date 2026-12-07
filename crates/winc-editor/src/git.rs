@@ -20,6 +20,7 @@ mod pending;
 mod rebase;
 mod remote;
 mod sync;
+mod web;
 
 pub use branch::BranchDeleted;
 pub use commit::RecentHistory;
@@ -30,6 +31,7 @@ pub use pending::{FilePatch, PatchLimits, PendingPatch};
 pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo};
 pub use remote::{CloneProgress, Remote, TagTarget, repository_dir_name, valid_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, Synced};
+pub use web::{Forge, WebRepo};
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,

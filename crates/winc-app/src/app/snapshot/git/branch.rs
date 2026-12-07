@@ -68,6 +68,7 @@ fn branch_menu_creates_switches_pushes_and_deletes() {
             &[],
             false,
             !app.git.remotes.is_empty(),
+            false,
         )
         .iter()
         .filter(|entry| matches!(entry, MenuEntry::Item(..)))

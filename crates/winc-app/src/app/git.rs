@@ -26,6 +26,7 @@ mod repo_list;
 mod repository;
 pub(super) mod rewrite;
 mod stepping;
+mod web;
 pub(crate) mod worktree;
 
 use crate::app::NoticeAction;
