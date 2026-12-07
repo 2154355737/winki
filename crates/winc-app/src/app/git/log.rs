@@ -28,7 +28,7 @@ pub(in crate::app) use file_diff::{
 pub(crate) use frame::LogFrame;
 pub(crate) use tree::FILES_TITLE;
 
-pub(crate) use branches::{BRANCH_ROW, BranchRow, PanelFold};
+pub(crate) use branches::{BRANCH_ROW, BranchRow, PanelFold, name_matches};
 pub(crate) use columns::{AUTHOR_PAD, LogColumn, author_fit, log_author_width};
 pub(crate) use details::{FileFolds, LogFileRow, RowName, dirs_open, path_tree_rows};
 pub(crate) use filter::{LogPill, since_label};
