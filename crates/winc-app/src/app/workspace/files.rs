@@ -766,6 +766,16 @@ impl App {
     /// 未命名的文档和仍在读取的标准输入标签弹出「另存为」面板；开启了「保存时格式化」时先格式化
     /// 再保存。
     pub(in crate::app) fn save_active(&mut self) {
+        self.save_active_with(false);
+    }
+
+    /// 「保存但不格式化」：同 [`Self::save_active`]，这一次不做保存时的修复、格式化和整理（删除
+    /// 行尾空白、统一换行符等），设置不变；未命名的文档同「另存为」。
+    pub(in crate::app) fn save_active_as_is(&mut self) {
+        self.save_active_with(true);
+    }
+
+    fn save_active_with(&mut self, as_is: bool) {
         let Some(doc) = self.editor.active() else {
             return;
         };
@@ -780,8 +790,18 @@ impl App {
             }
         } else if doc.path.is_none() {
             self.pick(Pick::SaveAs(id));
-        } else if !self.confirm_overwrite(id) {
-            self.save_by_id(id);
+        } else if !self.confirm_overwrite(id, as_is) {
+            self.save_with(id, as_is);
+        }
+    }
+
+    /// 保存有路径的文档 `id`：`as_is` 为真时原样写出，否则同 [`Self::save_by_id`]。
+    pub(in crate::app) fn save_with(&mut self, id: DocumentId, as_is: bool) {
+        match as_is {
+            true => {
+                self.write_document_as(id, None, false, true, true);
+            }
+            false => self.save_by_id(id),
         }
     }
 
@@ -936,6 +956,19 @@ impl App {
         quiet: bool,
         background: bool,
     ) -> bool {
+        self.write_document_as(id, to, quiet, background, false)
+    }
+
+    /// 同 [`Self::write_document_with`]；`as_is` 为真时不做保存前的整理（见
+    /// `Document::tidy_for_save`），原样写出。
+    fn write_document_as(
+        &mut self,
+        id: DocumentId,
+        to: Option<PathBuf>,
+        quiet: bool,
+        background: bool,
+        as_is: bool,
+    ) -> bool {
         // 就地重命名尚未结束：文本中是临时修改，结束时撤回或由服务器的编辑替换。
         if self.editor.document(id).is_some_and(|d| d.in_provisional()) {
             if !quiet {
@@ -946,7 +979,8 @@ impl App {
         // 后台还在存上一次：需要在后台再存的，等这次存完再存一次；需要马上存的，先等这次保存完成，
         // 两次写入不会先后颠倒。
         if self.saving(id) {
-            if background && to.is_none() {
+            // 排队再存的一次按普通保存整理：原样写出的不排队，等这次存完马上写。
+            if background && to.is_none() && !as_is {
                 self.disk.saves.again.insert(id, quiet);
                 return true;
             }
@@ -992,19 +1026,23 @@ impl App {
             );
             return false;
         }
-        // 项目配置（`.winc/config.json`）写了的以它为准，其次是用户设置。
-        let project = self.project_format();
-        let pick = |get: fn(&winc_config::Config) -> Option<bool>| {
-            project.as_ref().and_then(get).or(get(&self.config)) == Some(true)
-        };
-        let defaults = winc_editor::editorconfig::SaveDefaults {
-            trim_trailing_whitespace: pick(|c| c.files_trim_trailing_whitespace),
-            insert_final_newline: pick(|c| c.files_insert_final_newline),
-        };
+        // 项目配置（`.winc/config.json`）写了的以它为准，其次是用户设置；原样写出时不整理。
+        let defaults = (!as_is).then(|| {
+            let project = self.project_format();
+            let pick = |get: fn(&winc_config::Config) -> Option<bool>| {
+                project.as_ref().and_then(get).or(get(&self.config)) == Some(true)
+            };
+            winc_editor::editorconfig::SaveDefaults {
+                trim_trailing_whitespace: pick(|c| c.files_trim_trailing_whitespace),
+                insert_final_newline: pick(|c| c.files_insert_final_newline),
+            }
+        });
         let Some(doc) = self.editor.document_mut(id) else {
             return false;
         };
-        doc.tidy_for_save(to.as_deref(), quiet, defaults);
+        if let Some(defaults) = defaults {
+            doc.tidy_for_save(to.as_deref(), quiet, defaults);
+        }
         // 远端主机上的文档总是由后台线程写出：界面线程不发出远端的请求。必须等写完的保存在此
         // 等待后台完成。
         let remote = doc.path.as_deref().is_some_and(winc_backend::is_remote);

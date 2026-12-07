@@ -37,6 +37,7 @@ impl Action {
             ClearRecent => "Clear Recent",
             OpenRecentFile => "Open Recent File",
             Save => "Save",
+            SaveWithoutFormatting => "Save Without Formatting",
             SaveAs => "Save As",
             SaveAll => "Save All",
             CloseTab => "Close Editor",
