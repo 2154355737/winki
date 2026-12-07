@@ -175,6 +175,8 @@ pub enum Setting {
     TreeSortOrder,
     /// 鼠标停在文件树的文件上时显示大小和修改时间（`tree.showDetails`）。
     TreeDetails,
+    /// 侧栏中放不下的名称悬停时是否展开（`ui.expandLongNames`）。
+    ExpandLongNames,
     /// 文件树、快速打开和全局搜索排除的条目（`files.exclude`）。
     FilesExclude,
     /// 切换、打开文件时在文件树中定位该文件。
@@ -510,6 +512,7 @@ impl Setting {
             S::CompactFolders => "tree.compactFolders",
             S::TreeSortOrder => "tree.sortOrder",
             S::TreeDetails => "tree.showDetails",
+            S::ExpandLongNames => "ui.expandLongNames",
             S::FilesExclude => "files.exclude",
             S::AutoReveal => "tree.autoReveal",
             S::PreviewOnClick => "tree.previewOnClick",
@@ -680,6 +683,7 @@ impl Setting {
             Setting::CompactFolders => t!("settings-compact-folders"),
             Setting::TreeSortOrder => t!("settings-tree-sort-order"),
             Setting::TreeDetails => t!("settings-tree-details"),
+            Setting::ExpandLongNames => t!("settings-expand-long-names"),
             Setting::FilesExclude => t!("settings-files-exclude"),
             Setting::AutoReveal => t!("settings-auto-reveal"),
             Setting::PreviewOnClick => t!("settings-preview-on-click"),
@@ -837,6 +841,7 @@ impl Setting {
             Setting::CompactFolders => Some(t!("settings-compact-folders-desc")),
             Setting::TreeSortOrder => Some(t!("settings-tree-sort-order-desc")),
             Setting::TreeDetails => Some(t!("settings-tree-details-desc")),
+            Setting::ExpandLongNames => Some(t!("settings-expand-long-names-desc")),
             Setting::FilesExclude => Some(t!("settings-files-exclude-desc")),
             Setting::AutoReveal => Some(t!("settings-auto-reveal-desc")),
             Setting::PreviewOnClick => Some(t!("settings-preview-on-click-desc")),

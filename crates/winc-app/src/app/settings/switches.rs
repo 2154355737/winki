@@ -51,6 +51,7 @@ impl App {
             Setting::SmoothScrolling => self.smooth_scrolling(),
             Setting::CompactFolders => self.config.compact_folders != Some(false),
             Setting::TreeDetails => self.tree_details(),
+            Setting::ExpandLongNames => !self.long_names_in_tooltip(),
             Setting::AutoReveal => self.auto_reveal(),
             Setting::PreviewOnClick => self.config.preview_on_click == Some(true),
             Setting::RemoteImages => self.config.markdown_remote_images != Some(false),
@@ -247,6 +248,7 @@ impl App {
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close = Some(on),
             Setting::TerminalRestoreOutput => self.config.terminal_restore_output = Some(on),
             Setting::TerminalPrompt => self.config.terminal_prompt = Some(on),
+            Setting::ExpandLongNames => self.config.ui_expand_long_names = Some(on),
             Setting::TerminalGitEditor => {
                 self.config.terminal_git_editor = Some(on);
                 self.settings.new_terminal_hint = on && self.terminal.tab_count() > 0;

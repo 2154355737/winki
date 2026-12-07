@@ -315,5 +315,18 @@ fn row_buttons_follow_a_full_file_name() {
         app.pointer.hover,
         Hover::Commit(CommitTarget::RevertFile(long))
     );
+
+    // 改用提示框时不展开：按钮留在行尾，完整路径记为提示。
+    app.config.ui_expand_long_names = Some(false);
+    app.on_mouse_move(row.x + 80.0, row.y + row.h / 2.0);
+    paint(&mut app);
+    paint(&mut app);
+    let revert = find(&app, CommitTarget::RevertFile(long)).expect("按钮仍在");
+    assert!(revert.right() <= list.right(), "{revert:?} {list:?}");
+    let tip = app.hits.name_tip.as_ref().map(|(_, text)| text.as_str());
+    assert_eq!(
+        tip,
+        Some("src/a_very_long_module_name_that_never_fits_the_sidebar.rs")
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

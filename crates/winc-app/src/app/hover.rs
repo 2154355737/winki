@@ -179,6 +179,12 @@ impl Hover {
                 | Hover::StatusMessage
                 | Hover::Start(StartAction::Recent(_) | StartAction::RecentFile(_))
                 | Hover::TreeMore
+                // 文件树、搜索结果和改动列表的行：文件详情，或放不下的完整路径。
+                | Hover::TreeRow(_)
+                | Hover::Result(_)
+                | Hover::Commit(
+                    CommitTarget::File(_) | CommitTarget::Dir(_) | CommitTarget::Sticky(..)
+                )
                 | Hover::GitPanel(
                     git::panel::PanelHit::ToEditor
                         | git::panel::PanelHit::ToPanel

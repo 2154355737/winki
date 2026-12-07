@@ -424,6 +424,7 @@ const EDITOR: &[Field] = &[
 const UI: &[Field] = &[
     string_field!("font", ui_font),
     bool_field!("animations", ui_animations),
+    bool_field!("expandLongNames", ui_expand_long_names),
     Field {
         key: "size",
         read: |config, value, name, problems| {

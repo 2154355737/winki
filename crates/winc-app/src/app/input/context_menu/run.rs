@@ -1069,7 +1069,7 @@ impl App {
 
     /// 返回 `path` 相对于它所在的目录（打开的目录或附加的目录）的路径；不在这些目录内或就是
     /// 目录本身时返回 `None`。
-    pub(in crate::app) fn relative_path(&self, path: &Path) -> Option<String> {
+    pub(crate) fn relative_path(&self, path: &Path) -> Option<String> {
         let folder = self.editor.workspace.as_ref()?.folder_of(path)?;
         let relative = winc_backend::relative_lossy(path, folder)?;
         (!relative.is_empty()).then_some(relative)

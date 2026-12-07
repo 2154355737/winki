@@ -73,6 +73,7 @@ impl Setting {
             | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::TreeDetails
+            | Setting::ExpandLongNames
             | Setting::AutoReveal
             | Setting::PreviewOnClick
             | Setting::StickyScroll
