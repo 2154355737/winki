@@ -225,9 +225,19 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
     })
 }
 
-/// 返回鼠标所在的 Markdown 预览中链接的提示；鼠标不在链接上时为 `None`。
+/// 返回鼠标所在的链接（Markdown 预览、终端）的提示；鼠标不在链接上时为 `None`。
 fn link_tip(app: &App) -> Option<(Rect, String)> {
+    let key = if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl"
+    };
     Some(match app.pointer.hover {
+        Hover::TerminalLink(..) => {
+            let (anchor, target) = app.terminal_link_tip()?;
+            let hint = t!("preview-markdown-link-hint", key = key);
+            (anchor, format!("{target}\n{hint}"))
+        }
         // Markdown 预览中的链接：提示地址，脚注的编号提示脚注的内容；可编辑的预览中另起一行
         // 说明怎样打开。
         Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i) if !app.markdown_link_is_control(i) => {
@@ -243,11 +253,6 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
             let text = match app.preview.markdown.links.get(url) {
                 Some(broken) => format!("{text}\n{}", broken.reason()),
                 None => text,
-            };
-            let key = if cfg!(target_os = "macos") {
-                "⌘"
-            } else {
-                "Ctrl"
             };
             match app.pointer.hover {
                 Hover::MarkdownLinkText(_) => {

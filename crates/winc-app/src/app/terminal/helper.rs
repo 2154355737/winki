@@ -238,6 +238,7 @@ impl App {
         t.find = None;
         t.errors = None;
         t.link = None;
+        t.pointed = None;
         t.requests.clear();
         t.resize_due = None;
         if self.focus == Focus::TerminalFind {

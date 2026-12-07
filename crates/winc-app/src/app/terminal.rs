@@ -249,6 +249,8 @@ pub(crate) struct TerminalPanel {
     pub python_declined: Vec<PathBuf>,
     /// 按住 ⌘ 时鼠标下的链接。
     pub link: Option<TermLink>,
+    /// 鼠标下的链接，不论是否按着 ⌘；悬停提示用。
+    pub pointed: Option<TermLink>,
     /// 有标签在等新尺寸的一帧、面板又变了时：什么时候不再等（见 [`App::sync_terminal`]）。
     pub resize_due: Option<Instant>,
     /// 启动不了时给用户看的原因，画在面板里。
@@ -965,6 +967,9 @@ impl App {
         }
         if t.link.as_ref().is_some_and(|l| l.tab == id) {
             t.link = None;
+        }
+        if t.pointed.as_ref().is_some_and(|l| l.tab == id) {
+            t.pointed = None;
         }
         if t.rename.as_ref().is_some_and(|(tab, _)| *tab == id) {
             t.rename = None;

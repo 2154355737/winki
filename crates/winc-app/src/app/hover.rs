@@ -43,6 +43,8 @@ pub enum Hover {
     SelectionTool(crate::app::preview::markdown::toolbar::Tool),
     /// 可编辑的 Markdown 预览中鼠标下的链接（单击放置光标，`⌘` 单击才打开）。
     MarkdownLinkText(usize),
+    /// 终端中鼠标下的链接：（绝对行号，起始格）。
+    TerminalLink(u64, usize),
     /// 可编辑的 Markdown 预览中图片的把手。
     ImageHandle,
     /// Markdown 预览中拖动把手上方或下方的插入块按钮。
@@ -196,6 +198,7 @@ impl Hover {
                 | Hover::MarkdownInsert(..)
                 | Hover::MarkdownLink(_)
                 | Hover::MarkdownLinkText(_)
+                | Hover::TerminalLink(..)
                 | Hover::Search(_)
                 | Hover::Panel(
                     PanelButton::OpenFolder
