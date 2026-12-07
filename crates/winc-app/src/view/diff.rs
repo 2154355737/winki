@@ -83,6 +83,7 @@ fn draw_fade(
     let shade = DiffShade {
         line: shade.line.alpha(alpha),
         word: shade.word.alpha(alpha),
+        head: shade.head.alpha(alpha),
         edge: shade.edge.alpha(alpha),
         mark: shade.mark.alpha(alpha),
     };
@@ -1123,7 +1124,8 @@ fn draw_body(
                     let mut near = selections[skip..].iter().take_while(|s| s.0.0 <= line);
                     near.any(|&(start, end)| start <= (line, col) && (line, col) < end)
                 };
-                if whitespace_shown(whitespace, col, boundary, in_selection) {
+                let outside = [None, None];
+                if whitespace_shown(whitespace, &chars, col, boundary, outside, in_selection) {
                     let x = origin_x + at(col) * app.metrics.cell;
                     if x > clip.right() {
                         break;
@@ -1268,6 +1270,7 @@ fn draw_body(
         let shade = DiffShade {
             line: fill,
             word: fill,
+            head: fill,
             edge: fill,
             mark: fill,
         };

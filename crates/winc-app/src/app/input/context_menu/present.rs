@@ -915,7 +915,8 @@ impl App {
                     return;
                 };
                 let docs = self.editor.tabs();
-                let path = docs[index].path.as_deref();
+                let doc = &docs[index];
+                let path = doc.path.as_deref();
                 let span = self.tab_span(*id, index);
                 let selection = self.tab_selection();
                 let targets = if selection.contains(id) {
@@ -925,6 +926,12 @@ impl App {
                 };
                 let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
                     .all(crate::app::workspace::tab_windows::movable);
+                let savable = |doc: &winc_editor::Document| {
+                    !doc.terminal
+                        && (self.reading_stdin(doc.id)
+                            || (doc.title.is_none() && doc.unwritable_reason().is_none()))
+                };
+                let save = (targets.iter().filter_map(|&t| self.editor.document(t))).any(savable);
                 // 差异标签没有自己的路径，复制和定位的是它所比较的文件。
                 let file = self.document_file_target(*id);
                 let mut menu = tab_menu(
@@ -932,6 +939,8 @@ impl App {
                     targets.len(),
                     docs.len(),
                     TabFileActions {
+                        save,
+                        save_as: savable(doc),
                         opened: path.is_some(),
                         copy: file.is_some(),
                         relative: file.is_some_and(|p| self.relative_path(p).is_some()),
@@ -940,7 +949,6 @@ impl App {
                     docs.iter().any(|d| !d.is_dirty()),
                     movable,
                 );
-                let doc = &docs[index];
                 // 与当前标签、其他标签比较：这个标签不能比较时都没有；右键的就是当前标签时前一项
                 // 不可用，其他标签列在子菜单中。
                 if crate::app::editor::compare::comparable(doc) {

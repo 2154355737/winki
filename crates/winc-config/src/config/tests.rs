@@ -3,12 +3,17 @@
 use super::*;
 
 #[test]
-fn leading_whitespace_round_trips() {
-    let input = r#"{"editor":{"renderWhitespace":"leading"}}"#;
-    let (config, problems) = Config::parse(input);
-    assert!(problems.is_empty());
-    assert_eq!(config.render_whitespace, Some(RenderWhitespace::Leading));
-    assert_eq!(Json::parse(&config.to_json()), Json::parse(input));
+fn whitespace_modes_round_trip() {
+    for (value, mode) in [
+        ("boundary", RenderWhitespace::Boundary),
+        ("leading", RenderWhitespace::Leading),
+    ] {
+        let input = format!(r#"{{"editor":{{"renderWhitespace":"{value}"}}}}"#);
+        let (config, problems) = Config::parse(&input);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.render_whitespace, Some(mode));
+        assert_eq!(Json::parse(&config.to_json()), Json::parse(&input));
+    }
 }
 
 #[test]
@@ -233,10 +238,10 @@ fn bad_values_are_reported_and_ignored() {
     assert_eq!(config.theme, None);
     assert_eq!(config.confirm_drag_and_drop, None);
     assert_eq!(problems.len(), 6, "{problems:?}");
-    let (whitespace, why) = Config::parse(r#"{"editor": {"renderWhitespace": "boundary"}}"#);
+    let (whitespace, why) = Config::parse(r#"{"editor": {"renderWhitespace": "invalid"}}"#);
     assert_eq!(whitespace.render_whitespace, None);
     assert!(
-        why[0].contains("none、selection、leading、trailing 或 all"),
+        why[0].contains("none、boundary、selection、leading、trailing 或 all"),
         "{why:?}"
     );
     let (fraction, why) = Config::parse(r#"{"editor": {"tabWidth": 2.5}}"#);

@@ -827,6 +827,10 @@ impl Screen<'_> {
             RenderWhitespace::Trailing if !row.ends => row.chars.len(),
             _ => whitespace_boundary(mode, row.chars),
         };
+        let text = self.doc.text();
+        let before = (row.line_start > row.origin).then(|| row.line_start - 1);
+        let after = (!row.ends || row.truncated).then_some(line_end);
+        let outside = [before, after].map(|pos| pos.and_then(|pos| text.char_at(pos)));
         // 断成多段时只处理可见段：按整行断开的长行可达数 MB。
         let shown = row.shown_cols();
         for (col, &c) in row
@@ -841,7 +845,7 @@ impl Screen<'_> {
             }
             let pos = row.line_start + col;
             let in_selection = || selected.iter().any(|&(from, to)| (from..to).contains(&pos));
-            if !whitespace_shown(mode, col, boundary, in_selection) {
+            if !whitespace_shown(mode, row.chars, col, boundary, outside, in_selection) {
                 continue;
             }
             let (part, x) = self.place(row, pos);

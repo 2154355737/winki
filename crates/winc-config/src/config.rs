@@ -770,6 +770,8 @@ pub struct VimMapping {
 pub enum RenderWhitespace {
     /// 不显示。
     None,
+    /// 显示制表符和空格，但省略行内孤立的空格。
+    Boundary,
     /// 只显示选中文字里的。
     #[default]
     Selection,
@@ -783,8 +785,9 @@ pub enum RenderWhitespace {
 
 impl RenderWhitespace {
     /// 全部选项，顺序与设置中菜单的顺序一致。
-    pub const ALL: [RenderWhitespace; 5] = [
+    pub const ALL: [RenderWhitespace; 6] = [
         RenderWhitespace::None,
+        RenderWhitespace::Boundary,
         RenderWhitespace::Selection,
         RenderWhitespace::Leading,
         RenderWhitespace::Trailing,

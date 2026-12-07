@@ -385,6 +385,7 @@ const EDITOR: &[Field] = &[
         read: |config, value, name, problems| {
             config.render_whitespace = match value.as_str() {
                 Some("none") => Some(RenderWhitespace::None),
+                Some("boundary") => Some(RenderWhitespace::Boundary),
                 Some("selection") => Some(RenderWhitespace::Selection),
                 Some("leading") => Some(RenderWhitespace::Leading),
                 Some("trailing") => Some(RenderWhitespace::Trailing),
@@ -398,6 +399,7 @@ const EDITOR: &[Field] = &[
         write: |config| {
             let value = match config.render_whitespace? {
                 RenderWhitespace::None => "none",
+                RenderWhitespace::Boundary => "boundary",
                 RenderWhitespace::Selection => "selection",
                 RenderWhitespace::Leading => "leading",
                 RenderWhitespace::Trailing => "trailing",
