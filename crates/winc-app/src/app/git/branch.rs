@@ -760,19 +760,23 @@ impl App {
         self.run_log_confirmed(super::log::LogConfirmed::DropStash(Box::new(stash)));
     }
 
-    /// 删除本地分支前先确认；该分支自己的上游仍在且在远程上时，可勾选一并删除远程（此时不显示
-    /// 「仅删除本地」的说明，以免和勾选框矛盾）。没有可删的远程上游时只说明仅删除本地。
+    /// 删除本地分支前先确认；它的上游是仍在的同名远程分支时，可勾选一并删除（此时不显示「仅删除
+    /// 本地」的说明，以免和勾选框矛盾）。
+    ///
+    /// 只配对同名分支：从远程的主分支新建的分支以主分支为上游，删它时不能提供删除主分支。
     fn confirm_delete_branch(&mut self, name: String) {
         let message = t!("git-branch-delete-confirm", name = name.as_str());
         let button = t!("git-branch-delete-confirm-button");
-        // 只认被操作分支自己的上游；本地上游（没有远程前缀）不提供「同时删除远程」。
+        // 本地上游（没有远程前缀）同样不提供「同时删除远程」。
         let upstream = self
             .git
             .branches
             .iter()
             .find(|b| !b.remote && b.name == name)
             .and_then(|b| if b.gone { None } else { b.upstream.clone() })
-            .filter(|u| split_upstream(u, &self.git.remotes).is_some());
+            .filter(|u| {
+                split_upstream(u, &self.git.remotes).is_some_and(|(_, branch)| branch == name)
+            });
         let Some(upstream) = upstream else {
             let detail = t!("git-branch-delete-confirm-detail");
             let op = super::log::LogConfirmed::DeleteBranch(name, false, false);
@@ -786,7 +790,7 @@ impl App {
             upstream = upstream.as_str()
         );
         let buttons = vec![
-            AlertButton::destructive(&button),
+            AlertButton::destructive(button),
             AlertButton::cancel(t!("common-cancel")),
         ];
         // 勾选框单独说明「同时删除远程」，主句下不再放「仅删除本地」的句子。
@@ -807,55 +811,44 @@ impl App {
         );
     }
 
-    /// 删除远程跟踪分支前先确认；有可删的本地跟踪分支时可勾选一并删除（此时不显示说明，以免
-    /// 再提勾选框）。没有可删的本地跟踪时只说明将从远程删除。
+    /// 删除远程跟踪分支前先确认；跟踪它的同名本地分支可以删除时，可勾选一并删除（此时不显示
+    /// 说明）。
     fn confirm_delete_remote_branch(&mut self, name: String) {
         let message = t!("git-branch-delete-remote-confirm", name = name.as_str());
         let button = t!("git-branch-delete-confirm-button");
-        let locals = self.locals_tracking_remote(&name);
-        let also_label = match locals.as_slice() {
-            [] => None,
-            [one] => Some(t!("git-branch-delete-also-local", name = one.as_str())),
-            many => {
-                let names = many.join(", ");
-                Some(t!("git-branch-delete-also-locals", names = names.as_str()))
-            }
-        };
+        let local = self.local_paired_with(&name);
+        let also =
+            (local.as_ref()).map(|local| t!("git-branch-delete-also-local", name = local.as_str()));
         let buttons = vec![
-            AlertButton::destructive(&button),
+            AlertButton::destructive(button),
             AlertButton::cancel(t!("common-cancel")),
         ];
-        let checkbox = also_label.as_deref().map(|l| (l, false));
-        // 有勾选框时由勾选框本身说明「同时删除本地」，不再用正文解释。
-        let detail = if checkbox.is_some() {
-            String::new()
-        } else {
-            t!("git-branch-delete-remote-confirm-detail").to_owned()
+        let checkbox = also.as_deref().map(|label| (label, false));
+        let detail = match checkbox {
+            Some(_) => "",
+            None => t!("git-branch-delete-remote-confirm-detail"),
         };
-        self.show_alert(&message, &detail, buttons, checkbox, move |i, checked| {
-            let locals = if checked { locals.clone() } else { Vec::new() };
+        self.show_alert(&message, detail, buttons, checkbox, move |i, checked| {
+            let local = local.clone().filter(|_| checked);
             (i == 0).then(|| {
                 UserEvent::GitLogConfirmed(super::log::LogConfirmed::DeleteRemoteBranch(
                     name.clone(),
-                    locals,
+                    local,
                 ))
             })
         });
     }
 
-    /// 跟踪远程分支 `remote`（如 `origin/feat`）的本地分支：排除当前分支，以及被其他工作树
-    /// 占用或目录已不在的（与本地删除的置灰规则一致）。
-    fn locals_tracking_remote(&self, remote: &str) -> Vec<String> {
-        let held = self.git.held_branches();
-        let stale = self.git.stale_branches();
-        self.git
-            .branches
-            .iter()
-            .filter(|b| !b.remote && !b.current)
-            .filter(|b| b.upstream.as_deref() == Some(remote))
-            .filter(|b| !held.contains(&b.name.as_str()) && !stale.contains(&b.name.as_str()))
+    /// 返回跟踪远程分支 `remote`（如 `origin/feat`）且同名的本地分支；它是当前分支，或被其他
+    /// 工作树占着时不返回（同本地删除的置灰规则）。
+    fn local_paired_with(&self, remote: &str) -> Option<String> {
+        let (_, name) = split_upstream(remote, &self.git.remotes)?;
+        let held = self.git.held_branches().contains(&name);
+        let stale = self.git.stale_branches().contains(&name);
+        (self.git.branches.iter())
+            .find(|b| !b.remote && !b.current && b.name == name)
+            .filter(|b| b.upstream.as_deref() == Some(remote) && !held && !stale)
             .map(|b| b.name.clone())
-            .collect()
     }
 
     /// 要删除的分支未完全合并：用提示框询问，确认后才强制删除；`also_remote` 是第一次确认时勾选
@@ -924,43 +917,36 @@ impl App {
         );
     }
 
-    /// 在后台删除远程跟踪分支 `name`（`origin/feat`）；`locals` 非空时远程删成功后再删这些本地分支
-    /// （先安全删除；未合并的不强制，改为警告）。
-    pub(in crate::app) fn run_delete_remote_branch(&mut self, name: String, locals: Vec<String>) {
+    /// 在后台删除远程跟踪分支 `name`（`origin/feat`）；给出 `local` 时远程删除成功后再删这个本地
+    /// 分支，未完全合并时不强制删除，改为提示。
+    pub(in crate::app) fn run_delete_remote_branch(&mut self, name: String, local: Option<String>) {
         self.git_operate_then(
             t!("git-op-delete-remote-branch", name = name.as_str()),
             move |git, root| {
-                // 按操作时仓库里的远程列表拆被操作的远程跟踪名，不沿用界面缓存、也不看当前分支。
+                // 按操作时仓库里的远程列表拆分名称，不沿用界面缓存。
                 let remotes = git.remotes(root, &winc_editor::format::Cancel::default())?;
                 let Some((remote, branch)) = split_upstream(&name, &remotes) else {
                     return Err(t!("git-no-remote").to_owned());
                 };
                 let summary = git.delete_remote_branch(root, remote, branch)?;
-                if locals.is_empty() {
+                let Some(local) = &local else {
                     return Ok((summary, Then::Nothing));
-                }
-                let mut warnings = Vec::new();
-                for local in &locals {
-                    match git.delete_branch(root, local, false) {
-                        Ok(BranchDeleted::Done(_)) => {}
-                        Ok(BranchDeleted::NeedsForce) => warnings.push(t!(
-                            "git-branch-delete-local-unmerged-after-remote",
-                            remote = name.as_str(),
-                            name = local.as_str()
-                        )),
-                        Err(error) => warnings.push(t!(
-                            "git-branch-delete-local-failed-after-remote",
-                            remote = name.as_str(),
-                            name = local.as_str(),
-                            error = error
-                        )),
-                    }
-                }
-                if let Some(warning) = warnings.into_iter().next() {
-                    Ok((String::new(), Then::Warn(warning)))
-                } else {
-                    Ok((summary, Then::Nothing))
-                }
+                };
+                let warning = match git.delete_branch(root, local, false) {
+                    Ok(BranchDeleted::Done(_)) => return Ok((summary, Then::Nothing)),
+                    Ok(BranchDeleted::NeedsForce) => t!(
+                        "git-branch-delete-local-unmerged-after-remote",
+                        remote = name.as_str(),
+                        name = local.as_str()
+                    ),
+                    Err(error) => t!(
+                        "git-branch-delete-local-failed-after-remote",
+                        remote = name.as_str(),
+                        name = local.as_str(),
+                        error = error
+                    ),
+                };
+                Ok((String::new(), Then::Warn(warning)))
             },
         );
     }

@@ -214,8 +214,8 @@ pub enum LogConfirmed {
     /// 删除一个本地分支；第二项为真时连同未合并的提交一并删除；第三项为真时一并删除该分支
     /// 自己的上游远程分支（[`App::run_delete_branch`]）。
     DeleteBranch(String, bool, bool),
-    /// 删除一个远程跟踪分支（`origin/dev`）；第二项是确认时勾选要一并删除的本地跟踪分支。
-    DeleteRemoteBranch(String, Vec<String>),
+    /// 删除一个远程跟踪分支（`origin/dev`）；第二项是确认时勾选要一并删除的同名本地分支。
+    DeleteRemoteBranch(String, Option<String>),
     /// 删除一个标签。
     DeleteTag(String, winc_editor::git::TagTarget),
     /// 移除一个远程仓库。

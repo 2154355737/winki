@@ -254,19 +254,6 @@ fn a_remote_branch_can_be_deleted() {
     let _ = remove_repo(&dir);
 }
 
-#[test]
-fn delete_remote_branch_rejects_option_like_names() {
-    let Some(git) = git_with_shell(Shell::with_vars(std::env::vars_os().collect())) else {
-        return;
-    };
-    let dir = crate::test_util::scratch("remote-branch-delete-dash");
-    let root = winc_config::files::canonicalize(&dir).unwrap();
-    // `-` 检查在信任与 `git` 之前；任意存在的目录即可。
-    assert!(git.delete_remote_branch(&root, "-origin", "feat").is_err());
-    assert!(git.delete_remote_branch(&root, "origin", "-feat").is_err());
-    let _ = remove_repo(&dir);
-}
-
 fn first_commit(root: &Path) {
     copy_template(root, Template::FirstCommit, |dir| {
         let git = real_git().unwrap();

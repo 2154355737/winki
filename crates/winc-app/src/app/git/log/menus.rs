@@ -449,8 +449,8 @@ impl App {
             LogConfirmed::DeleteBranch(name, force, also_remote) => {
                 self.run_delete_branch(name, force, also_remote)
             }
-            LogConfirmed::DeleteRemoteBranch(name, locals) => {
-                self.run_delete_remote_branch(name, locals)
+            LogConfirmed::DeleteRemoteBranch(name, local) => {
+                self.run_delete_remote_branch(name, local)
             }
             LogConfirmed::DeleteTag(name, target) => self.delete_tag(name, target),
             LogConfirmed::RemoveRemote(name) => self.remove_remote(name),
