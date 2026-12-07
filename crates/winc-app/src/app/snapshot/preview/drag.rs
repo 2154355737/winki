@@ -63,15 +63,47 @@ fn hover_block(app: &mut App, block: usize) -> (f32, f32) {
     hover_element(app, Element::Block(block))
 }
 
-/// 只点一下把手不改动文档，也不选中文字。
+/// 只点一下把手：按住期间不建立拖动会话，也不显示插入按钮或高亮；松开后不改动文档，
+/// 也不选中文字。
 #[test]
 fn clicking_the_handle_alone_does_not_edit_or_select() {
     let (mut app, dir) = drag_doc("md-block-click", "甲\n\n乙\n\n丙\n");
-    let (hx, hy) = hover_block(&mut app, 0);
-    super::click(&mut app, (hx, hy));
+    let revision = app.editor.active().unwrap().revision;
+    hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert!(app.preview.markdown.drag.drop_card.is_none());
+    assert!(app.preview.markdown.drag.gutter.is_none());
+    app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    assert_eq!(app.editor.active().unwrap().revision, revision);
     assert_eq!(doc_text(&app), "甲\n\n乙\n\n丙\n");
     assert!(app.editor.active().unwrap().selection.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 按住把手期间文档被修改：越过阈值时核对按下时的文档版本，放弃本次拖动。
+#[test]
+fn editing_while_pressed_cancels_the_press() {
+    let (mut app, dir) = drag_doc("md-block-press-edit", "甲\n\n乙\n");
+    let (hx, hy) = hover_block(&mut app, 0);
+    app.on_mouse_down(MouseButton::Left);
+    paint(&mut app);
+    assert!(app.preview.markdown.drag.press.is_some());
+    app.editor.active_mut().unwrap().selection = winc_core::Selection::point(0);
+    app.run(winc_editor::Command::Insert("丁".into()));
+    app.on_mouse_move(hx, hy + 5.0);
+    assert!(app.preview.markdown.drag.press.is_none());
+    assert!(app.preview.markdown.drag.session.is_none());
+    assert_eq!(app.pointer.drag, Drag::None);
+    app.on_mouse_up(MouseButton::Left);
+    settle(&mut app);
+    assert_eq!(doc_text(&app), "丁甲\n\n乙\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -377,5 +409,31 @@ fn a_document_change_mid_drag_cancels_the_drag() {
     app.on_mouse_up(MouseButton::Left);
     settle(&mut app);
     assert_eq!(doc_text(&app), "丁甲\n\n乙\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 正文窄于列表项浮层的最小宽度时悬停列表项不崩溃；终端最大化、编辑区零宽时预览不排版，
+/// 也不再接收鼠标。
+#[test]
+fn list_items_survive_a_narrow_or_hidden_preview() {
+    let (mut app, dir) = drag_doc("md-list-narrow", "- 甲\n- 乙\n");
+    app.panels.sidebar.visible = false;
+    app.panels.sidebar.motion = None;
+    app.frame.renderer = Some(offscreen(&app, (150.0, 400.0), SCALE));
+    app.relayout();
+    paint(&mut app);
+    assert!(app.preview.markdown.layout.as_ref().unwrap().width() < 64.0);
+    hover_element(&mut app, Element::Item { block: 0, item: 0 });
+
+    app.frame.renderer = Some(offscreen(&app, SIZE, SCALE));
+    app.relayout();
+    paint(&mut app);
+    hover_element(&mut app, Element::Item { block: 0, item: 0 });
+    app.config.terminal_enabled = Some(true);
+    app.run_action(crate::keymap::Action::MaximizeTerminal);
+    app.terminal.primary.grow = None;
+    paint(&mut app);
+    assert_eq!(app.layout.editor.w, 0.0);
+    assert_eq!(app.preview.markdown.area, Rect::default());
     let _ = std::fs::remove_dir_all(&dir);
 }
