@@ -8,6 +8,7 @@ use super::*;
 use crate::app::animation::CaretTarget;
 use crate::app::hits::{DiagnosticHit, InlayHit, InlaySpot};
 use crate::app::vim::CaretShape;
+use inline_diagnostics::Worst;
 use winc_lsp::Severity;
 
 /// 查找光标所在词的其他出现时，在可见列两侧额外检查的字符数（字符）。
@@ -23,8 +24,6 @@ const INLAY_SCALE: f32 = 0.86;
 /// 内联提示底色的上下内缩（逻辑像素），与折叠行的小块相同。
 const INLAY_INSET: f32 = 3.0;
 
-/// 当前行追溯与右侧滚动条（显示缩略图时为缩略图）之间的距离（逻辑像素），同查找条、提示卡片。
-const INLINE_BLAME_GAP: f32 = 8.0;
 /// 当前行追溯至少要有的宽度（逻辑像素，取自调参）：约能写下作者名的开头几个字；再窄时不写，
 /// 不只剩一个「…」。
 const INLINE_BLAME_MIN: f32 = 48.0;
@@ -189,13 +188,14 @@ impl Screen<'_> {
         let cells = self.draw_content(frame, &row, (tokens, faded));
         self.draw_inlays(frame, &row, inlay_hits);
         self.draw_line_ending(frame, &row);
-        if self.doc.has_diagnostics() {
-            self.draw_lsp_diagnostics(frame, (&row, tokens), lsp_hits);
-        }
+        let worst = (self.doc.has_diagnostics())
+            .then(|| self.draw_lsp_diagnostics(frame, (&row, tokens), lsp_hits))
+            .flatten();
+        let message_end = worst
+            .and_then(|worst| self.draw_inline_diagnostic(frame, (&row, cells), worst, lsp_hits));
         self.draw_tail(
             frame,
-            &row,
-            cells,
+            (&row, cells, message_end),
             (folded_hits, long_hits, inline_blame_hit),
         );
         self.draw_carets(frame, &row, ime_cursor, caret);
@@ -914,12 +914,12 @@ impl Screen<'_> {
     /// 在最后一段之后绘制截断说明和「显示整行」，以及折叠行的小块；两者的点击区域分别记录到
     /// `long_hits`、`folded_hits`。
     ///
-    /// `cells` 是最后一段绘制到的单元格数。
+    /// `cells` 是最后一段绘制到的单元格数，`message_end` 是行内诊断说明的右端，没有写时为
+    /// `None`。
     fn draw_tail(
         &self,
         frame: &mut Frame<'_>,
-        row: &Row<'_>,
-        cells: usize,
+        (row, cells, message_end): (&Row<'_>, usize, Option<f32>),
         (folded_hits, long_hits, inline_blame_hit): (
             &mut LineHits,
             &mut LineHits,
@@ -954,9 +954,9 @@ impl Screen<'_> {
             }
         }
 
-        // 当前行追溯：行尾隔开两个字符宽，用小号淡色字写最后修改这一行的提交，不伸到滚动条下面；
-        // 放不下时截短并以「…」结尾，行尾不在可视区内或余下不足 `INLINE_BLAME_MIN` 时不写。截断、
-        // 折叠的行行尾另有内容，不写。
+        // 当前行追溯：行尾（有行内诊断的说明时为说明之后）隔开两个字符宽，用小号淡色字写最后修改
+        // 这一行的提交，不伸到滚动条下面。放不下时截短并以「…」结尾，行尾不在可视区内或余下不足
+        // `INLINE_BLAME_MIN` 时不写。截断、折叠的行行尾另有内容，不写。
         if let Some((line, text)) = &self.line_blame
             && *line == row.line
             && row.ends
@@ -964,12 +964,8 @@ impl Screen<'_> {
             && !row.collapsed
         {
             let x = origin_x + (cells + 2) as f32 * self.cell;
-            let bar = if app.layout.minimap.w > 0.0 {
-                0.0
-            } else {
-                SCROLLBAR_HIT
-            };
-            let right = text_rect.right() - bar - INLINE_BLAME_GAP;
+            let x = message_end.map_or(x, |end| x.max(end + 2.0 * self.cell));
+            let right = self.tail_right();
             if x >= text_rect.x && right - x >= INLINE_BLAME_MIN {
                 let size = app.fonts.ui_small;
                 let shown = crate::view::truncate_end(frame, text, size, right - x);
@@ -1182,7 +1178,7 @@ pub(in crate::view::editor) fn active_guide(
 
 impl Screen<'_> {
     /// 只查询本行的诊断，沿当前断行和显示列绘制波浪下划线，在行号栏绘制最严重一条的问题圆点，并
-    /// 记录两者的命中区域。
+    /// 记录两者的命中区域。返回最严重的一条，供行尾的说明使用。
     ///
     /// 范围为空的诊断至少绘制一笔波浪线（[`CURLY_STEP`]）。标为弃用的范围加删除线（见
     /// [`Self::draw_strike`]）；标为未使用或弃用、级别低于警告的诊断不绘制波浪线（未使用的文字由
@@ -1193,16 +1189,18 @@ impl Screen<'_> {
         frame: &mut Frame<'_>,
         (row, tokens): (&Row<'_>, &[Token]),
         hits: &mut Vec<DiagnosticHit>,
-    ) {
+    ) -> Option<Worst<'_>> {
         let p = &*self.app.palette;
         let (doc, line) = (self.doc.id, row.line);
-        let mut gutter: Option<(u8, Color, usize)> = None;
+        let mut gutter: Option<(u8, Color, usize, &winc_lsp::Diagnostic)> = None;
+        let mut count = 0;
         let diagnostics = self.doc.diagnostics(line..line + 1).enumerate();
         for (nth, (range, diagnostic)) in diagnostics {
+            count = nth + 1;
             let priority = severity_rank(diagnostic.severity);
             let color = severity_color(p, diagnostic.severity);
-            if gutter.is_none_or(|(old, _, _)| priority > old) {
-                gutter = Some((priority, color, nth));
+            if gutter.is_none_or(|(old, ..)| priority > old) {
+                gutter = Some((priority, color, nth, diagnostic));
             }
             let start = range.start.max(row.line_start);
             let end = range.end.min(row.line_end);
@@ -1243,7 +1241,7 @@ impl Screen<'_> {
             });
         }
         // 灯泡占用同一位置，该行有可用操作时只显示灯泡，灯泡按圆点的颜色着色。
-        if let Some((_, color, nth)) = gutter
+        if let Some((_, color, nth, _)) = gutter
             && self.app.line_numbers_shown()
             && !self.doc.bookmarks().contains(row.line)
             && self.lsp_action != Some(row.line)
@@ -1257,6 +1255,11 @@ impl Screen<'_> {
                 gutter: true,
             });
         }
+        gutter.map(|(_, _, nth, diagnostic)| Worst {
+            nth,
+            diagnostic,
+            count,
+        })
     }
 }
 
