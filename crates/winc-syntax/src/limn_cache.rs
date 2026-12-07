@@ -1174,11 +1174,9 @@ pub(crate) fn clip_to_chars(
 pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Token>> {
     let text = ropey::Rope::from_str(source);
     let count = text.len_lines();
-    let (runtime, _) = if language.id == "ignore" {
-        crate::runtime::ignore().select(language.id)
-    } else {
-        (None, false)
-    };
+    let runtime = crate::runtime::has_builtin_rules(language.id)
+        .then(|| crate::runtime::builtin().select_now(language.id))
+        .flatten();
     if language.limn.is_some() || runtime.is_some() {
         BUFFER.with_borrow_mut(|buffer| {
             buffer.reset(0);

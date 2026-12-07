@@ -4,7 +4,9 @@
 `cargo xtask syntax` 将文件类型、注释符和编辑元数据写入 `src/lang/generated.rs`。
 内置定义用 `limn` 指令指定语法函数，首次分析时才初始化该语法。
 `cargo xtask syntax --check` 检查生成的元数据是否最新。
-Ignore 文件使用内嵌的运行时规则 `src/runtime/ignore.syntax`，文件类型仍由内置定义识别。
+limn 没有语法的语言（仓颉、Ignore 文件）写 `limn embedded`，用内嵌的运行时规则
+`src/runtime/<id>.syntax` 着色，并在 `src/runtime.rs` 的 `BUILTIN` 中列出；文件类型仍由内置定义
+识别。
 
 ## 增加一种内置语言
 

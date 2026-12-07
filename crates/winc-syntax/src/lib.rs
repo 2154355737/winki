@@ -59,9 +59,9 @@ impl Highlighter {
     /// 创建指定语言的文档词法缓存。
     pub fn new(language: &'static Language) -> Self {
         let cache = language.limn.map(|_| Box::default());
-        let runtime = (language.id == "ignore").then(|| {
+        let runtime = runtime::has_builtin_rules(language.id).then(|| {
             Box::new(Runtime {
-                registry: runtime::ignore().clone(),
+                registry: runtime::builtin().clone(),
                 id: language.id.to_owned(),
                 generation: None,
                 pending: false,

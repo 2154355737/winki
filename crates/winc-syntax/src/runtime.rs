@@ -17,7 +17,11 @@ use crate::{Highlighter, TokenKind};
 /// 单份语言或片段定义的最大字节数。
 pub const MAX_DEFINITION_BYTES: usize = 64 * 1024;
 const MAX_LANGUAGES: usize = 64;
-const BUILTIN_IGNORE: &str = include_str!("runtime/ignore.syntax");
+/// limn 没有语法、用内嵌规则着色的内置语言：id 与规则。
+const BUILTIN: [(&str, &str); 2] = [
+    ("cangjie", include_str!("runtime/cangjie.syntax")),
+    ("ignore", include_str!("runtime/ignore.syntax")),
+];
 
 /// 运行时语言的编译进度。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +217,27 @@ impl LanguageRegistry {
         self.0.pending.load(Ordering::Acquire) != 0
     }
 
+    /// 返回语言 `id` 的语法，尚未编译时就地编译。用于只着色一次、不会等后台编译完再重画的
+    /// 代码块，只对内嵌规则这样的小定义使用。
+    pub(crate) fn select_now(&self, id: &str) -> Option<Source> {
+        let entry = (self.0.data.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .entries
+            .get(id)
+            .cloned()?;
+        if entry.status() == LanguageStatus::Registered {
+            // 编译时不持有任务的锁：编译要读注册表，而查询状态在持有注册表时取任务的锁。
+            let compiled = self.0.compile(&entry);
+            let mut job = entry.job.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(*job, Job::Idle) {
+                *job = compiled;
+                drop(job);
+                self.0.changed();
+            }
+        }
+        self.select(id).0
+    }
+
     pub(crate) fn select(&self, id: &str) -> (Option<Source>, bool) {
         let mut data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(entry) = data.entries.get(id).cloned() else {
@@ -313,6 +338,26 @@ impl Inner {
         }
     }
 
+    /// 按当前注册的定义和片段编译 `entry`。
+    fn compile(&self, entry: &Entry) -> Job {
+        let (definitions, fragments) = {
+            let data = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+            let definitions = data
+                .entries
+                .iter()
+                .map(|(id, entry)| (id.clone(), entry.definition.clone()))
+                .collect();
+            (definitions, data.fragments.clone())
+        };
+        let compiled = definition::resolve(&entry.definition, &definitions)
+            .and_then(|def| Program::from_definition(&def, &fragments))
+            .and_then(scanner::Compiled::new);
+        match compiled {
+            Ok(compiled) => Job::Ready(Arc::new(compiled)),
+            Err(error) => Job::Failed(error),
+        }
+    }
+
     fn start(self: &Arc<Self>, entry: &Arc<Entry>) {
         let mut job = entry.job.lock().unwrap_or_else(PoisonError::into_inner);
         if !matches!(*job, Job::Idle) {
@@ -325,18 +370,7 @@ impl Inner {
         let result = std::thread::Builder::new()
             .name("winc-syntax".into())
             .spawn(move || {
-                let (definitions, fragments) = {
-                    let data = inner.data.lock().unwrap_or_else(PoisonError::into_inner);
-                    let definitions = data
-                        .entries
-                        .iter()
-                        .map(|(id, entry)| (id.clone(), entry.definition.clone()))
-                        .collect();
-                    (definitions, data.fragments.clone())
-                };
-                let compiled = definition::resolve(&worker_entry.definition, &definitions)
-                    .and_then(|def| Program::from_definition(&def, &fragments))
-                    .and_then(scanner::Compiled::new);
+                let compiled = inner.compile(&worker_entry);
                 let mut job = worker_entry
                     .job
                     .lock()
@@ -345,10 +379,7 @@ impl Inner {
                 if matches!(*job, Job::Removed) {
                     return;
                 }
-                *job = match compiled {
-                    Ok(compiled) => Job::Ready(Arc::new(compiled)),
-                    Err(error) => Job::Failed(error),
-                };
+                *job = compiled;
                 drop(job);
                 inner.changed();
             });
@@ -370,11 +401,19 @@ fn read_definition(path: &Path, source: &str) -> Result<Def, String> {
     definition::parse_text(path, source)
 }
 
-pub(crate) fn ignore() -> &'static LanguageRegistry {
-    static IGNORE: OnceLock<LanguageRegistry> = OnceLock::new();
-    IGNORE.get_or_init(|| {
+/// 内置语言 `id` 是否用内嵌规则着色。
+pub(crate) fn has_builtin_rules(id: &str) -> bool {
+    BUILTIN.iter().any(|(builtin, _)| *builtin == id)
+}
+
+/// 返回持有内嵌规则的注册表，各语言首次使用时才编译。
+pub(crate) fn builtin() -> &'static LanguageRegistry {
+    static REGISTRY: OnceLock<LanguageRegistry> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
         let registry = LanguageRegistry::new();
-        let _ = registry.register(Path::new("ignore.syntax"), BUILTIN_IGNORE);
+        for (id, source) in BUILTIN {
+            let _ = registry.register(Path::new(&format!("{id}.syntax")), source);
+        }
         registry
     })
 }

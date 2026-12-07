@@ -59,6 +59,21 @@ pub(super) static C: Language = Language {
     ..super::DEFAULT
 };
 
+/// `cangjie` 的元数据。
+pub(super) static CANGJIE: Language = Language {
+    id: "cangjie",
+    name: "Cangjie",
+    extensions: &["cj"],
+    line_comments: &["//"],
+    block_comments: &[("/*", "*/")],
+    nested_comments: true,
+    single_quote_string: true,
+    triple_quotes: true,
+    string_prefixes: &["r", "b"],
+    indent_after: &['{', '(', '['],
+    ..super::DEFAULT
+};
+
 /// `clojure` 的元数据。
 pub(super) static CLOJURE: Language = Language {
     id: "clojure",
@@ -1325,6 +1340,7 @@ pub(super) static LANGUAGES: &[&Language] = &[
     &JAVA,
     &KOTLIN,
     &SWIFT,
+    &CANGJIE,
     &SCALA,
     &GROOVY,
     &CSHARP,

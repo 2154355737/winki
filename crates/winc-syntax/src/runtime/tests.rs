@@ -9,12 +9,7 @@ use ropey::Rope;
 use super::*;
 use crate::Token;
 
-pub(crate) fn await_ready(
-    registry: &LanguageRegistry,
-    id: &str,
-    highlighter: &mut Highlighter,
-    text: &Rope,
-) {
+fn await_ready(registry: &LanguageRegistry, id: &str, highlighter: &mut Highlighter, text: &Rope) {
     let until = Instant::now() + Duration::from_secs(4);
     loop {
         highlighter.prepare(text, 0);
