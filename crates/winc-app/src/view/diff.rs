@@ -83,6 +83,7 @@ fn draw_fade(
     let shade = DiffShade {
         line: shade.line.alpha(alpha),
         word: shade.word.alpha(alpha),
+        head: shade.head.alpha(alpha),
         edge: shade.edge.alpha(alpha),
         mark: shade.mark.alpha(alpha),
     };
@@ -1269,6 +1270,7 @@ fn draw_body(
         let shade = DiffShade {
             line: fill,
             word: fill,
+            head: fill,
             edge: fill,
             mark: fill,
         };
