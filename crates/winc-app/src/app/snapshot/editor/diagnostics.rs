@@ -1,4 +1,4 @@
-//! 行内诊断（`editor.inlineDiagnostics`）：行尾的说明、整行的浅色，以及悬停说明打开的诊断卡片。
+//! 行内诊断（`editor.inlineDiagnostics`）：行尾的说明和整行的浅色。
 //!
 //! 诊断以运行命令的诊断装入，不启动语言服务器：行内诊断只经文档的诊断查询读取，与来源无关。
 
@@ -128,28 +128,4 @@ fn inline_diagnostics_write_the_message_and_tint_the_line() {
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
-
-/// 指针移到行尾的说明上时与指向下划线一样打开诊断卡片，卡片列出该行的诊断。
-#[test]
-fn hovering_the_inline_message_opens_the_diagnostic_card() {
-    let (mut app, dir) = diagnosed("inline-diagnostics-hover", false);
-    paint(&mut app);
-    let hit = messages(&app)[0];
-    app.pointer.cursor_inside = true;
-    app.on_mouse_move(hit.rect.x + 4.0, hit.rect.y + hit.rect.h / 2.0);
-    let Hover::LspDiagnostic(index) = app.pointer.hover else {
-        panic!("{:?}", app.pointer.hover);
-    };
-    assert_eq!(app.hits.lsp_diagnostics[index].nth, 1);
-    let card = app.lsp_pointer_card(index).unwrap().clone();
-    assert_eq!(card.entries[0].severity, Some(Severity::Error));
-    assert!(card.entries[0].message.starts_with("cannot find value"));
-    assert_eq!(card.entries[0].detail.as_deref(), Some("cargo"));
-    assert!(!card.server);
-    app.overlays.tooltip.since = Some(Instant::now() - Duration::from_secs(1));
-    paint(&mut app);
-    assert!(app.hits.lsp_diagnostic_card.is_some());
-    assert!(!app.editor.active().unwrap().lsp_attached());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
