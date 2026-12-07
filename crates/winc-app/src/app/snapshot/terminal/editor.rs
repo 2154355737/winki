@@ -661,6 +661,65 @@ fn bells_and_notifications_reach_the_user() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 程序报告的状态（#1234）：别的标签等用户处理时标签亮警示色的点并提示一句，完成了亮未读点，
+/// 切过去看到以后不再亮；状态清掉以后点也没有了。
+#[test]
+fn program_status_marks_the_tab() {
+    use super::add_tab;
+    use crate::app::terminal::TabMark;
+    use winc_pty::protocol::{Event, FromHelper, ProgramStatus, StatusKind, StatusState};
+
+    let dir = sample_folder("terminal-status");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    show_terminal(&mut app, "$ ");
+    add_tab(&mut app, "zsh", "$ ");
+    app.terminal.active = 0;
+    app.window.focused = true;
+    let second = app.terminal.tabs[1].id;
+    let report =
+        |app: &mut App, state: Option<StatusState>, kind: Option<StatusKind>, msg: Option<&str>| {
+            let status = state.map(|state| ProgramStatus {
+                state,
+                kind,
+                progress: None,
+                app: Some("agent".into()),
+                title: None,
+                msg: msg.map(str::to_owned),
+            });
+            let event = Event::Status(status);
+            app.terminal_message(FromHelper::Event { tab: second, event });
+        };
+
+    report(
+        &mut app,
+        Some(StatusState::Blocked),
+        Some(StatusKind::Permission),
+        None,
+    );
+    assert_eq!(app.terminal.tabs[1].group_mark(), Some(TabMark::Blocked));
+    assert_eq!(app.notices.text(), Some("agent：需要批准"));
+    report(&mut app, Some(StatusState::Done), None, Some("全部完成"));
+    assert_eq!(app.terminal.tabs[1].group_mark(), Some(TabMark::Finished));
+    assert_eq!(
+        app.terminal.tabs[1].status_text().as_deref(),
+        Some("agent：全部完成")
+    );
+    // 运行中报告了进度：提示里写百分比。
+    report(&mut app, Some(StatusState::Working), None, None);
+    app.terminal.tabs[1].status.as_mut().unwrap().progress = Some(40);
+    assert_eq!(
+        app.terminal.tabs[1].status_text().as_deref(),
+        Some("agent：40%")
+    );
+    report(&mut app, Some(StatusState::Done), None, None);
+    app.activate_terminal_tab(1);
+    assert_eq!(app.terminal.tabs[1].group_mark(), None);
+    report(&mut app, None, None, None);
+    assert_eq!(app.terminal.tabs[1].status, None);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_program_hears_when_the_terminal_loses_focus() {
     let dir = sample_folder("terminal-focus-out");
