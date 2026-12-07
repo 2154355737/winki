@@ -91,14 +91,15 @@ fn the_editor_sends_code_and_folders_to_the_terminal() {
     let mut app = app_with(&dir.join("short.rs"), false);
     app.config.terminal_enabled = Some(true);
 
-    // ⌃⇧↩ 没有终端时开一个，代码等它起来以后写进去；焦点留在编辑区。没有选区时发光标所在的行。
+    // ⌃⇧↩ 没有终端时开一个，代码等它起来以后写进去；焦点留在编辑区。没有选区时发光标所在的
+    // 一条语句：括号闭合为止。
     app.run_action(crate::keymap::Action::SendToTerminal);
     assert!(app.terminal.primary.open);
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(app.terminal.want, [Vec::<u8>::new()]);
     assert_eq!(
         app.terminal.pending_input.as_deref(),
-        Some(&b"fn main() {\r"[..])
+        Some(&b"fn main() {\r    println!(\"hello\");\r}\r"[..])
     );
 
     // 在终端中打开：模块开着时在那个目录新建一个终端标签，不开外部终端。
@@ -703,12 +704,15 @@ fn code_sent_to_an_exited_shell_starts_it_again() {
     app.terminal.tabs[0].ended = Some(TabEnd::Exited(0));
     app.focus = Focus::Editor;
 
-    // ⌃⇧↩：标签重开，光标那一行等新的 shell 启动后送出，不会丢弃。
+    // ⌃⇧↩：标签重开，光标所在的语句等新的 shell 启动后送出，不会丢弃。
     app.send_to_terminal();
     let tab = app.terminal.tab().unwrap();
     assert!(tab.ended.is_none());
     assert_ne!(tab.id, 1);
-    assert_eq!(app.input_sent_to(&log, tab.id), b"fn main() {\r");
+    assert_eq!(
+        app.input_sent_to(&log, tab.id),
+        b"fn main() {\r    println!(\"hello\");\r}\r"
+    );
     assert_eq!(app.focus, Focus::Editor);
 
     std::fs::remove_dir_all(&dir).unwrap();
