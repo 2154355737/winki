@@ -526,6 +526,7 @@ fn round_trips_through_json() {
         editor_italic_comments: Some(false),
         editor_rulers: vec![80, 120],
         render_line_endings: Some(true),
+        inline_diagnostics: Some(false),
         cursor_style: Some(CursorStyle::Underline),
         cursor_blinking: Some(false),
         ui_font: Some("「带引号」的字体".to_string()),

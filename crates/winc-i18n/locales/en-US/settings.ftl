@@ -155,6 +155,7 @@ settings-highlight-active-bracket-pair = Highlight Active Pair
 settings-bracket-guides-off = Off
 settings-bracket-guides-active = Active Pair
 settings-bracket-guides-all = All
+settings-inline-diagnostics = Inline Diagnostics
 settings-render-line-endings = Line Endings
 settings-whole-lines = Show Long Lines in Full
 settings-word-wrap = Word Wrap
@@ -363,6 +364,7 @@ settings-bracket-guides-horizontal-desc = Connect guides to brackets in other co
 settings-highlight-active-bracket-pair-desc = Draw the guides of the pair containing the cursor in a stronger color
 settings-editor-ligatures-desc = Show ->, === and similar as ligatures when the font has them
 settings-italic-comments-desc = Show code comments in italics
+settings-inline-diagnostics-desc = Show problem messages at the end of lines and tint those lines
 settings-render-line-endings-desc = Mark line endings: ↓ LF, ↵ CRLF, ← CR
 settings-whole-lines-desc = Don’t cut off lines over 10,000 characters; the rest isn’t highlighted
 settings-word-wrap-desc = Wrap long lines at the editor width

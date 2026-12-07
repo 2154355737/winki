@@ -86,6 +86,7 @@ impl Setting {
             | Setting::Minimap
             | Setting::UnsavedChanges
             | Setting::RenderLineEndings
+            | Setting::InlineDiagnostics
             | Setting::HighlightActiveBracketPair
             | Setting::CursorBlinking
             | Setting::EditorLigatures

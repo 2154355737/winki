@@ -333,6 +333,7 @@ const EDITOR: &[Field] = &[
     bool_field!("minimap", minimap),
     bool_field!("markUnsavedChanges", mark_unsaved_changes),
     bool_field!("renderLineEndings", render_line_endings),
+    bool_field!("inlineDiagnostics", inline_diagnostics),
     Field {
         key: "bracketPairGuides",
         read: |config, value, name, problems| {

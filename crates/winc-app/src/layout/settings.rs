@@ -123,6 +123,8 @@ pub enum Setting {
     EditorRulers,
     /// 在行尾标出换行符（`editor.renderLineEndings`）。
     RenderLineEndings,
+    /// 在有诊断的行尾显示说明并为整行着色（`editor.inlineDiagnostics`）。
+    InlineDiagnostics,
     /// CSV、TSV 按列对齐显示。
     AlignColumns,
     /// 超长行显示全部内容（`wholeLines`）。
@@ -472,6 +474,7 @@ impl Setting {
             S::Minimap => "editor.minimap",
             S::UnsavedChanges => "editor.markUnsavedChanges",
             S::RenderLineEndings => "editor.renderLineEndings",
+            S::InlineDiagnostics => "editor.inlineDiagnostics",
             S::Outline => "editor.outline",
             S::OutlinePosition => "editor.outlinePosition",
             S::LineNumbers => "editor.lineNumbers",
@@ -650,6 +653,7 @@ impl Setting {
             Setting::Minimap => t!("settings-minimap"),
             Setting::UnsavedChanges => t!("settings-unsaved-changes"),
             Setting::RenderLineEndings => t!("settings-render-line-endings"),
+            Setting::InlineDiagnostics => t!("settings-inline-diagnostics"),
             Setting::LineNumbers => t!("settings-line-numbers"),
             Setting::DiffInline => t!("settings-diff-inline"),
             Setting::DiffCollapse => t!("settings-diff-collapse"),
@@ -834,6 +838,7 @@ impl Setting {
             Setting::Minimap => Some(t!("settings-minimap-desc")),
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),
             Setting::RenderLineEndings => Some(t!("settings-render-line-endings-desc")),
+            Setting::InlineDiagnostics => Some(t!("settings-inline-diagnostics-desc")),
             Setting::EditorLigatures => Some(t!("settings-editor-ligatures-desc")),
             Setting::ItalicComments => Some(t!("settings-italic-comments-desc")),
             Setting::LineNumbers => Some(t!("settings-line-numbers-desc")),

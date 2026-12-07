@@ -155,6 +155,7 @@ settings-highlight-active-bracket-pair = 高亮当前括号对
 settings-bracket-guides-off = 关闭
 settings-bracket-guides-active = 当前括号对
 settings-bracket-guides-all = 全部
+settings-inline-diagnostics = 行内诊断
 settings-render-line-endings = 换行符
 settings-whole-lines = 完整显示超长行
 settings-word-wrap = 自动换行
@@ -363,6 +364,7 @@ settings-bracket-guides-horizontal-desc = 用横线连接竖线与不在同一�
 settings-highlight-active-bracket-pair-desc = 用更深的颜色绘制光标所在括号对的引导线
 settings-editor-ligatures-desc = 字体支持时把 ->、=== 等显示为连字
 settings-italic-comments-desc = 以斜体显示代码注释
+settings-inline-diagnostics-desc = 在有诊断的行尾显示说明，并为整行铺一层浅色
 settings-render-line-endings-desc = 在行尾标出换行符：↓ LF，↵ CRLF，← CR
 settings-whole-lines-desc = 超过 10000 字符的行不截断，超出部分不着色
 settings-word-wrap-desc = 长行按编辑区宽度折行显示
