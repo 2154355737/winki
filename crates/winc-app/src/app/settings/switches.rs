@@ -95,6 +95,7 @@ impl App {
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close != Some(false),
             Setting::TerminalRestoreOutput => self.config.terminal_restore_output != Some(false),
             Setting::TerminalPrompt => self.config.terminal_prompt != Some(false),
+            Setting::TerminalGitEditor => self.config.terminal_git_editor == Some(true),
             Setting::TerminalApplicationPriority => {
                 self.config.terminal_application_priority == Some(true)
             }
@@ -246,6 +247,10 @@ impl App {
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close = Some(on),
             Setting::TerminalRestoreOutput => self.config.terminal_restore_output = Some(on),
             Setting::TerminalPrompt => self.config.terminal_prompt = Some(on),
+            Setting::TerminalGitEditor => {
+                self.config.terminal_git_editor = Some(on);
+                self.settings.new_terminal_hint = on && self.terminal.tab_count() > 0;
+            }
             Setting::TerminalApplicationPriority => {
                 self.config.terminal_application_priority = Some(on)
             }

@@ -279,6 +279,7 @@ settings-git-staging-area = 暂存区布局
 settings-git-combined-diff = 合并差异视图
 settings-git-scan-depth = 查找仓库的层数
 settings-terminal-prompt = Winc 提示符
+settings-terminal-git-editor = 用 Winc 编辑提交信息
 settings-terminal-shell-integration = Shell 集成
 settings-terminal-application-priority = 终端应用优先
 settings-terminal-option-as-meta = Meta 键
@@ -486,6 +487,7 @@ settings-terminal-confirm-close-desc = 关闭仍有程序运行的标签页前�
 settings-terminal-restore-output-desc = 重新打开目录时显示各终端最近的输出，内容保存在本机
 settings-terminal-shell-desc = 新终端使用的 Shell，路径含空格时加双引号
 settings-terminal-prompt-desc = 替换默认提示符，显示目录、Git 分支和退出状态
+settings-terminal-git-editor-desc = git 需要填写时在编辑区打开，关闭标签后继续；对新终端生效
 settings-terminal-shell-integration-desc = { $platform ->
     [windows] 按命令分块显示 WSL 输出，自动加载 Python 环境
    *[other] 按命令分块显示输出，自动加载 Python 环境

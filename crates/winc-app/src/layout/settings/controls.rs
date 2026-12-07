@@ -142,6 +142,7 @@ impl Setting {
             | Setting::TerminalConfirmClose
             | Setting::TerminalRestoreOutput
             | Setting::TerminalPrompt
+            | Setting::TerminalGitEditor
             | Setting::TerminalShellIntegration
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
             Setting::FormatCommand(_)

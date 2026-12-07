@@ -54,6 +54,8 @@ pub struct SettingsState {
     pub open: bool,
     /// 是否在用自定义的提交信息提示词；打开浮层时读取一次，绘制时不读磁盘。
     pub(crate) custom_commit_prompt: bool,
+    /// 本次打开了只对新终端生效的设置、且已有终端：关闭浮层时提示。
+    pub(crate) new_terminal_hint: bool,
     /// 当前选中的设置项，由键盘上下键或鼠标点击选中；右侧显示的是该设置项所在的那一页。
     pub selected: Setting,
     /// 是否用键盘移动过选中项。
@@ -273,6 +275,10 @@ impl App {
             self.pointer.drag = Drag::None;
         }
         self.settings.open = false;
+        if std::mem::take(&mut self.settings.new_terminal_hint) {
+            let message = t!("terminal-git-editor-new-only");
+            self.notify_with(NoticeKind::Info, message, NoticeAction::NewTerminal);
+        }
         self.settings.theme_preview = None;
         self.settings.replace_theme = None;
         self.settings.theme_sources.clear();

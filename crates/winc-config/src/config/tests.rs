@@ -632,6 +632,7 @@ fn round_trips_through_json() {
         terminal_confirm_close: Some(false),
         terminal_restore_output: Some(false),
         terminal_prompt: Some(false),
+        terminal_git_editor: Some(true),
         terminal_copy_on_select: Some(true),
         terminal_right_click: Some(TerminalRightClick::CopyOrPaste),
         terminal_bold_is_bright: Some(true),

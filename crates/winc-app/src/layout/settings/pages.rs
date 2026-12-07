@@ -335,6 +335,7 @@ impl SettingsPage {
                             S::TerminalShell,
                             S::TerminalPrompt,
                             S::TerminalShellIntegration,
+                            S::TerminalGitEditor,
                         ],
                     ),
                     group(
@@ -590,9 +591,10 @@ impl Setting {
             S::TerminalRightClick | S::TerminalCursorStyle | S::TerminalCursorBlinking => {
                 SettingsPage::Terminal
             }
-            S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
-                SettingsPage::Terminal
-            }
+            S::TerminalConfirmClose
+            | S::TerminalPrompt
+            | S::TerminalShellIntegration
+            | S::TerminalGitEditor => SettingsPage::Terminal,
             S::TerminalRestoreOutput | S::TerminalApplicationPriority | S::TerminalOptionAsMeta => {
                 SettingsPage::Terminal
             }

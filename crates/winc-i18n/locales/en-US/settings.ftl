@@ -279,6 +279,7 @@ settings-git-staging-area = Staging Area Layout
 settings-git-combined-diff = Combined Diff View
 settings-git-scan-depth = Repository Search Depth
 settings-terminal-prompt = Winc Prompt
+settings-terminal-git-editor = Edit Commit Messages in Winc
 settings-terminal-shell-integration = Shell Integration
 settings-terminal-application-priority = Terminal Application Priority
 settings-terminal-option-as-meta = Meta Key
@@ -486,6 +487,7 @@ settings-terminal-confirm-close-desc = Ask before closing a tab that’s still r
 settings-terminal-restore-output-desc = Show each terminal’s recent output when a folder reopens; saved on this computer
 settings-terminal-shell-desc = Shell for new terminals; quote paths that contain spaces
 settings-terminal-prompt-desc = Replace the default prompt with the folder, Git branch and exit status
+settings-terminal-git-editor-desc = Open them in a tab when git asks, and continue once it closes; for new terminals
 settings-terminal-shell-integration-desc = { $platform ->
     [windows] Group WSL output by command and load Python environments automatically
    *[other] Group output by command and load Python environments automatically

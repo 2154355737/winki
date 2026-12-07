@@ -144,3 +144,4 @@ terminal-split-group = { $count ->
     [one] { $count } terminal
    *[other] { $count } terminals
 }
+terminal-git-editor-new-only = Open terminals keep their previous git editor

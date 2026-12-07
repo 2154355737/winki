@@ -825,6 +825,7 @@ const TERMINAL: &[Field] = &[
     bool_field!("confirmClose", terminal_confirm_close),
     bool_field!("restoreOutput", terminal_restore_output),
     bool_field!("prompt", terminal_prompt),
+    bool_field!("gitEditor", terminal_git_editor),
     bool_field!("copyOnSelect", terminal_copy_on_select),
     Field {
         key: "rightClick",

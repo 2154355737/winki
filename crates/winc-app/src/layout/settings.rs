@@ -309,6 +309,8 @@ pub enum Setting {
     TerminalRestoreOutput,
     /// 用户未设置提示符时使用 winc 的提示符。
     TerminalPrompt,
+    /// 内置终端中的 `git` 在本应用中编辑提交信息（`terminal.gitEditor`）。
+    TerminalGitEditor,
     /// 注入 shell 集成，按命令分块。
     TerminalShellIntegration,
     /// 暂停内容增强的快捷键，保留终端管理和复制、粘贴。
@@ -550,6 +552,7 @@ impl Setting {
             S::TerminalConfirmClose => "terminal.confirmClose",
             S::TerminalRestoreOutput => "terminal.restoreOutput",
             S::TerminalPrompt => "terminal.prompt",
+            S::TerminalGitEditor => "terminal.gitEditor",
             S::TerminalShellIntegration => "terminal.shellIntegration",
             S::TerminalApplicationPriority => "terminal.applicationPriority",
             S::TerminalOptionAsMeta => "terminal.optionAsMeta",
@@ -738,6 +741,7 @@ impl Setting {
             Setting::TerminalConfirmClose => t!("settings-terminal-confirm-close"),
             Setting::TerminalRestoreOutput => t!("settings-terminal-restore-output"),
             Setting::TerminalPrompt => t!("settings-terminal-prompt"),
+            Setting::TerminalGitEditor => t!("settings-terminal-git-editor"),
             Setting::TerminalShellIntegration => t!("settings-terminal-shell-integration"),
             Setting::TerminalApplicationPriority => t!("settings-terminal-application-priority"),
             Setting::TerminalOptionAsMeta => t!("settings-terminal-option-as-meta"),
@@ -935,6 +939,7 @@ impl Setting {
             Setting::TerminalConfirmClose => Some(t!("settings-terminal-confirm-close-desc")),
             Setting::TerminalRestoreOutput => Some(t!("settings-terminal-restore-output-desc")),
             Setting::TerminalPrompt => Some(t!("settings-terminal-prompt-desc")),
+            Setting::TerminalGitEditor => Some(t!("settings-terminal-git-editor-desc")),
             Setting::TerminalShellIntegration => {
                 Some(t!("settings-terminal-shell-integration-desc"))
             }
