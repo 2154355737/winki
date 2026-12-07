@@ -604,6 +604,7 @@ fn round_trips_through_json() {
         external_terminal: Some("test-terminal".to_string()),
         vim_enabled: Some(true),
         vim_clipboard: Some(VimClipboard::Always),
+        vim_find_bar: Some(true),
         vim_ignore_case: Some(true),
         vim_smart_case: Some(false),
         vim_scroll_off: Some(3),

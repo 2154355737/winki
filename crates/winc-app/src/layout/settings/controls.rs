@@ -77,6 +77,7 @@ impl Setting {
             | Setting::PreviewOnClick
             | Setting::StickyScroll
             | Setting::VimMode
+            | Setting::VimFindBar
             | Setting::VimRelativeNumber
             | Setting::VimYankHighlight
             | Setting::WordWrap

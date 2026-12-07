@@ -242,6 +242,7 @@ impl SettingsPage {
                     vec![
                         S::VimMode,
                         S::VimClipboard,
+                        S::VimFindBar,
                         S::VimRelativeNumber,
                         S::VimYankHighlight,
                     ],
@@ -545,7 +546,8 @@ impl Setting {
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor
             }
-            S::VimRelativeNumber | S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
+            S::VimFindBar | S::VimRelativeNumber => SettingsPage::Editor,
+            S::VimYankHighlight | S::VimKey(_) => SettingsPage::Editor,
             S::PreviewOnClick
             | S::DropFolder
             | S::TreeSortOrder
