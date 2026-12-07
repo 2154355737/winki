@@ -1076,6 +1076,9 @@ impl App {
             self.set_hover(hover);
             self.update_cursor_icon();
         }
+        if self.link_modifier() {
+            self.update_text_link();
+        }
         self.track_tree_segment();
     }
 
