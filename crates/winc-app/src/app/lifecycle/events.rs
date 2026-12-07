@@ -397,7 +397,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
                 if !state.difference(self.pointer.modifiers).is_empty() {
-                    self.dismiss_lsp_tooltip();
+                    self.dismiss_hover_card();
                 }
                 self.pointer.modifiers = state;
                 let pressed = winit::keyboard::ModifiersKeyState::Pressed;
@@ -412,6 +412,11 @@ impl ApplicationHandler<UserEvent> for App {
                     self.update_terminal_link();
                 }
                 self.update_text_link();
+                // 按住主修饰键时行尾追溯标注变为链接。
+                if matches!(self.pointer.hover, Hover::InlineBlame(_)) {
+                    self.update_cursor_icon();
+                    self.request_redraw();
+                }
                 self.tab_switch_modifiers();
                 // 拖动文字时按下、松开复制键，指针在移动与复制之间切换。
                 if self.text_drop().is_some() {
@@ -853,6 +858,7 @@ impl App {
 
             if show {
                 self.overlays.tooltip.shown = true;
+                self.request_inline_blame_preview(now);
                 self.request_redraw();
             } else {
                 earliest(&mut wake, tooltip_at);

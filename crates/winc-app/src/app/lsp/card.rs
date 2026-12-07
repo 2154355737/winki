@@ -337,7 +337,7 @@ impl App {
             return;
         };
         let found = self.card_actions(doc, revision, at).cloned();
-        self.dismiss_lsp_tooltip();
+        self.dismiss_hover_card();
         self.dismiss_lsp_hover();
         self.dismiss_hint();
         self.focus = crate::app::Focus::Editor;

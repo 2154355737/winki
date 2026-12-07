@@ -98,6 +98,8 @@ pub struct Hits {
     pub(crate) long_lines: Vec<(Rect, usize)>,
     /// 光标所在行末尾的当前行追溯标注的可点击区域和行号，绘制时记录。
     pub(crate) inline_blame: Option<(Rect, usize)>,
+    /// 行尾追溯的悬停卡片，绘制时记录。
+    pub(crate) blame_card: Option<crate::app::git::blame::BlameCardHit>,
     /// 提交视图中的可点击区域，绘制时更新。
     pub(crate) commit: Vec<(Rect, CommitTarget)>,
     /// 侧栏搜索空状态中「打开目录」按钮的位置。
@@ -238,6 +240,7 @@ impl Hits {
             folded,
             long_lines,
             inline_blame,
+            blame_card,
             commit,
             search_open_folder,
             conflict_card,
@@ -313,6 +316,7 @@ impl Hits {
         folded.clear();
         long_lines.clear();
         *inline_blame = None;
+        *blame_card = None;
         commit.clear();
         *search_open_folder = None;
         *conflict_card = None;

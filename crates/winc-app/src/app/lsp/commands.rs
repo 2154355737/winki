@@ -436,7 +436,7 @@ impl App {
         if problems {
             self.dismiss_popup();
         }
-        self.dismiss_lsp_tooltip();
+        self.dismiss_hover_card();
         self.forget_diagnostic_hint();
     }
 

@@ -544,7 +544,23 @@ fn marked_label(
     color: Color,
     clip: Rect,
 ) -> f32 {
-    let accent = app.palette.accent;
+    let inks = (color, app.palette.accent);
+    tinted_label(frame, app, size, (x, row), text, marked, inks, clip)
+}
+
+/// 同 [`marked_label`]，匹配与其余文字的颜色（`inks` 的第二、第一项）都由调用方给出，用于正在
+/// 淡入淡出的文字。
+#[allow(clippy::too_many_arguments)]
+fn tinted_label(
+    frame: &mut Frame<'_>,
+    app: &App,
+    size: f32,
+    (x, row): (f32, Rect),
+    text: &str,
+    marked: &[usize],
+    (color, accent): (Color, Color),
+    clip: Rect,
+) -> f32 {
     let (mut x, mut start, mut on) = (x, 0, false);
     for (i, (at, _)) in text.char_indices().enumerate() {
         let hit = marked.binary_search(&i).is_ok();

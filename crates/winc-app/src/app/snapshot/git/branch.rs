@@ -873,3 +873,82 @@ fn compare_file_with_branch_uses_open_buffer_and_handles_missing_file() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 本地与远程分支的删除：只有同名且跟踪它的一对可以勾选一并删除；从远程主分支新建的分支以主
+/// 分支为上游，删它时不提供删除主分支。未完全合并的二次确认沿用第一次的勾选。
+#[test]
+fn deleting_a_branch_can_take_its_same_named_pair() {
+    use crate::app::git::branch::BranchOp;
+    use crate::app::input::context_menu::MenuCommand;
+
+    let Some((mut app, root)) = git_app("git-delete-branch-pair", false) else {
+        return;
+    };
+    let remote = root.with_extension("remote.git");
+    let _ = std::fs::remove_dir_all(&remote);
+    git_in(
+        root.parent().unwrap(),
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    git_in(&root, &["add", "."]);
+    git_in(&root, &["commit", "-q", "-m", "second"]);
+    git_in(
+        &root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git_in(&root, &["push", "-q", "-u", "origin", "main"]);
+    git_in(&root, &["branch", "--track", "topic", "origin/main"]);
+    git_in(&root, &["switch", "-q", "-c", "side"]);
+    git_in(&root, &["push", "-q", "-u", "origin", "side"]);
+    git_in(
+        &root,
+        &["commit", "-q", "--allow-empty", "-m", "local only"],
+    );
+    git_in(&root, &["switch", "-q", "main"]);
+    app.git_refresh();
+
+    let delete = |app: &mut App, name: &str| {
+        let index = app
+            .git
+            .branches
+            .iter()
+            .position(|b| b.name == name)
+            .unwrap();
+        choose_in_branch_menu(app, MenuCommand::GitBranch(BranchOp::Delete, index));
+    };
+    let offers_pair = |app: &mut App| {
+        let offered = app.overlays.alert.as_ref().unwrap().suppression.is_some();
+        app.overlays.alert = None;
+        offered
+    };
+    delete(&mut app, "topic");
+    assert!(!offers_pair(&mut app));
+    delete(&mut app, "origin/main");
+    assert!(!offers_pair(&mut app));
+
+    // `side` 有只在本地的提交：勾选一并删除后进入二次确认，两边都删掉。
+    delete(&mut app, "side");
+    app.overlays.alert.as_mut().unwrap().checked = true;
+    press_alert(&mut app, 0);
+    press_alert(&mut app, 0);
+    let names: Vec<_> = app.git.branches.iter().map(|b| b.name.as_str()).collect();
+    assert!(
+        !names.contains(&"side") && !names.contains(&"origin/side"),
+        "{names:?}"
+    );
+
+    // 从远程一侧删除，不勾选时本地分支保留。
+    git_in(&root, &["branch", "feat"]);
+    git_in(&root, &["push", "-q", "-u", "origin", "feat"]);
+    app.git_refresh();
+    delete(&mut app, "origin/feat");
+    assert!(app.overlays.alert.as_ref().unwrap().suppression.is_some());
+    press_alert(&mut app, 0);
+    let names: Vec<_> = app.git.branches.iter().map(|b| b.name.as_str()).collect();
+    assert!(
+        names.contains(&"feat") && !names.contains(&"origin/feat"),
+        "{names:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&remote);
+}

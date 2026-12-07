@@ -15,7 +15,7 @@ use crate::app::editor::definition::{Place, PlacesKind, local_place, merge_lines
 impl App {
     /// 跳到下一处或上一处非提示级诊断，越过文档边界时从另一端继续。
     pub(in crate::app) fn step_lsp_problem(&mut self, forward: bool) {
-        self.dismiss_lsp_tooltip();
+        self.dismiss_hover_card();
         let Some(doc) = self.editor.active().filter(|doc| doc.lsp_attached()) else {
             return;
         };

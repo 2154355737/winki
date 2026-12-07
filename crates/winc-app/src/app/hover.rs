@@ -224,6 +224,7 @@ impl Hover {
                     git::log::LogTarget::CopyOid
                         | git::log::LogTarget::CompareTarget
                         | git::log::LogTarget::CompareSwap
+                        | git::log::LogTarget::ToggleMessage
                         | git::log::LogTarget::Refresh
                         | git::log::LogTarget::DetailsToggle
                         | git::log::LogTarget::FilesFoldAll

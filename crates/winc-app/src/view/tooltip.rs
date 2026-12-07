@@ -1,8 +1,13 @@
 //! 悬停提示：停留满 `TOOLTIP_DELAY` 后淡入，按目标放在按钮下方、旁边或从鼠标处开始。
 
+mod blame;
+
+use std::borrow::Cow;
+
 use super::popover::{EDGE, PAD_X, RULE_GAP, edge_above, edge_below, pad_y, rule_y, text_box};
 use super::popup_menu::SEPARATOR_INSET;
 use super::*;
+use crate::app::git::blame::BlameCardHit;
 use crate::app::lsp::hover::{HoverLine, TipKey, TipLayout, TipRow};
 use crate::app::lsp::tip::{TextMap, TipCard, TipHit, TipSection, TipSource, TipSpan};
 use crate::app::{CommitTarget, HistoryTarget};
@@ -90,12 +95,37 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         | Hover::TreeRow(_) => TipPlace::Pointer,
         _ => TipPlace::Below,
     };
-    let button = match place {
-        TipPlace::Pointer => Rect::new(app.overlays.tooltip.pointer_x, button.y, 0.0, button.h),
-        _ => button,
+    let blame = match app.pointer.hover {
+        Hover::InlineBlame(line) => Some(line),
+        _ => None,
     };
-    let tip = (button, label.as_str(), place);
-    draw_tip(app, frame, tip, app.tooltip_opacity());
+    // 追溯卡片与标注左对齐：指针从标注向下（上）移就能进入卡片。
+    let (button, place) = match (blame, place) {
+        (Some(_), _) => (button, TipPlace::Pointer),
+        (None, TipPlace::Pointer) => (
+            Rect::new(app.overlays.tooltip.pointer_x, button.y, 0.0, button.h),
+            place,
+        ),
+        (None, _) => (button, place),
+    };
+    let preview = blame.map(|line| app.inline_blame_preview(line));
+    let (card, open) = frame.with_opacity(app.tooltip_opacity(), |frame| {
+        draw_tip_card(app, frame, button, &label, place, preview)
+    });
+    if let (Some(line), Some(open)) = (blame, open) {
+        let (top, bottom) = match card.y >= button.bottom() {
+            true => (button.bottom(), card.y),
+            false => (card.bottom(), button.y),
+        };
+        let left = card.x.min(button.x);
+        let right = card.right().max(button.right());
+        app.hits.blame_card = Some(BlameCardHit {
+            line,
+            card,
+            bridge: Rect::new(left, top, right - left, (bottom - top).max(0.0)),
+            open,
+        });
+    }
     *app.overlays.tooltip.last.borrow_mut() = Some((button, label, place));
 }
 
@@ -391,7 +421,7 @@ fn draw_tip(
 ) {
     let (button, label, place) = tip;
     frame.with_opacity(opacity, |frame| {
-        draw_tip_card(app, frame, button, label, place)
+        draw_tip_card(app, frame, button, label, place, None);
     });
 }
 
@@ -402,7 +432,8 @@ fn draw_tip_card(
     button: Rect,
     label: &str,
     place: crate::app::animation::TipPlace,
-) {
+    blame: Option<Option<winc_editor::git::BlamePreview<'_>>>,
+) -> (Rect, Option<Rect>) {
     let p = &*app.palette;
     // 提示分「名称   快捷键」两栏，快捷键以淡色显示在右侧，两栏间距至少 16 逻辑像素。含 `\n` 时
     // 第一段为正文，其余各段为淡色说明（如标签的文件名和所在目录）。
@@ -410,6 +441,12 @@ fn draw_tip_card(
         Some((name, key)) => (name, Some(key)),
         None => (label, None),
     };
+    // 外部文字中的 Tab 按空格显示。
+    let name = match name.contains('\t') {
+        true => Cow::Owned(name.replace('\t', "    ")),
+        false => Cow::Borrowed(name),
+    };
+    let name = name.as_ref();
     let size = app.fonts.ui_small;
     let key_w = key.map_or(0.0, |k| 16.0 + frame.measure(Font::ui(size), k));
     // 提示宽度不超过 `TOOLTIP_MAX_WIDTH`，也不超出窗口（左右各留 4 逻辑像素边距）；
@@ -423,9 +460,12 @@ fn draw_tip_card(
         .iter()
         .map(|(line, _)| frame.measure(Font::ui(size), line))
         .fold(0.0, f32::max);
-    let width = (name_w + key_w + 20.0).min(max_width);
+    // 行尾追溯卡片在提交信息下面还有改动预览和「查看提交」。
+    let section = blame.map(|preview| blame::Section::new(app, frame, preview, room));
+    let (extra_w, extra_h) = section.as_ref().map_or((0.0, 0.0), |s| (s.width, s.height));
+    let width = ((name_w + key_w).max(extra_w) + 20.0).min(max_width);
     // 单行高 26 逻辑像素，每多一行增加 18。
-    let height = 8.0 + TIP_LINE * lines.len() as f32;
+    let height = 8.0 + TIP_LINE * lines.len() as f32 + extra_h;
     let rect = tip_rect(
         app,
         button,
@@ -440,6 +480,7 @@ fn draw_tip_card(
         let color = if body { p.text } else { p.text_dim };
         ui_text_small(frame, app, rect.x + 10.0, row, line, color, rect);
     }
+    let open = section.map(|s| s.draw(app, frame, rect, tip_row(rect, lines.len()).y));
     if let Some(key) = key {
         let w = frame.measure(Font::ui(size), key);
         ui_text_small(
@@ -452,6 +493,7 @@ fn draw_tip_card(
             rect,
         );
     }
+    (rect, open)
 }
 
 /// 悬停提示的行高（逻辑像素，18）。

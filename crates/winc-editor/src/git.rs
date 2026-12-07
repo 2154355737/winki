@@ -9,6 +9,7 @@ pub mod log;
 pub mod merge;
 pub mod recent;
 
+mod blame;
 mod branch;
 mod commit;
 mod contents;
@@ -22,6 +23,7 @@ mod remote;
 mod sync;
 mod web;
 
+pub use blame::{Blame, BlameCommit, BlameFile, BlameOrigin, BlamePatch, BlamePreview};
 pub use branch::BranchDeleted;
 pub use commit::RecentHistory;
 pub use contents::VersionContent;
@@ -238,32 +240,6 @@ impl Stash {
             (self.message.strip_prefix("WIP on ")).or_else(|| self.message.strip_prefix("On "))?;
         rest.split_once(": ").map(|(branch, _)| branch)
     }
-}
-
-/// 逐行追溯（`git blame`）的结果：每一行最后一次由哪次提交改动。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Blame {
-    /// 出现过的提交，按第一次出现的顺序。
-    pub commits: Vec<BlameCommit>,
-    /// 每一行（从 0 起）是 `commits` 里的第几个。
-    pub lines: Vec<u32>,
-}
-
-/// 逐行追溯里的一次提交。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BlameCommit {
-    /// 完整的提交号；尚未提交的行全是 0。
-    pub oid: String,
-    /// 作者的名字。
-    pub author: String,
-    /// 作者写下这次提交的时间（Unix 秒）。
-    pub time: i64,
-    /// 作者所在时区与 UTC 的差（秒），东八区是 28800。
-    pub offset: i64,
-    /// 说明的第一行。
-    pub summary: String,
-    /// 这些行还没有提交（在当前工作区里改过、尚未提交的行）。
-    pub uncommitted: bool,
 }
 
 /// 日志按分支筛选时的范围：全部分支、仅本地分支或仅远程分支。

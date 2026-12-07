@@ -864,6 +864,60 @@ fn branches_are_compared_from_the_fork_point() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `Shift` 选中一段相连的提交时详情是它们合起来改的文件；长的提交说明先折叠，点「展开」写全。
+#[test]
+fn a_selected_range_lists_its_combined_changes() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = git_app("git-log-range", false) else {
+        return;
+    };
+    let long = (1..=20).map(|i| format!("line {i}")).collect::<Vec<_>>();
+    for (name, body) in [
+        ("a.txt", ""),
+        ("b.txt", ""),
+        ("c.txt", long.join("\n").as_str()),
+    ] {
+        std::fs::write(root.join(name), name).unwrap();
+        git_in(&root, &["add", name]);
+        git_in(&root, &["commit", "-q", "-m", name, "-m", body]);
+    }
+    app.git_refresh();
+    app.run_action(Action::GitShowLog);
+    paint(&mut app);
+
+    app.press_log(LogTarget::Row(0));
+    paint(&mut app);
+    let toggle = |app: &App| {
+        let mut hits = app.hits.log.iter();
+        hits.find(|(_, target)| *target == LogTarget::ToggleMessage)
+            .map(|(rect, _)| rect.y)
+    };
+    let folded = toggle(&app).expect("长说明先折叠");
+    shoot_if_asked(&mut app, "git-log-folded-message");
+    app.press_log(LogTarget::ToggleMessage);
+    paint(&mut app);
+    assert!(toggle(&app).expect("展开后可以收起") > folded);
+    shoot_if_asked(&mut app, "git-log-expanded-message");
+    app.press_log(LogTarget::ToggleMessage);
+    paint(&mut app);
+    assert_eq!(toggle(&app), Some(folded));
+
+    app.pointer.modifiers = winit::keyboard::ModifiersState::SHIFT;
+    app.press_log(LogTarget::Row(1));
+    app.pointer.modifiers = Default::default();
+    paint(&mut app);
+    shoot_if_asked(&mut app, "git-log-range");
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    let compare = view.compare.as_ref().expect("合并查看这一段");
+    let files: Vec<_> = (compare.files.iter().flatten())
+        .map(|file| file.path.clone())
+        .collect();
+    assert_eq!(compare.commits, Some(2));
+    assert_eq!(files, [root.join("b.txt"), root.join("c.txt")]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn log_compares_with_a_revision_missing_from_the_list() {
     use crate::app::git::log::LogTarget;
