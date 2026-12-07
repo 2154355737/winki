@@ -642,6 +642,10 @@ git-next-file = 已切换到下一个文件：{ $name }（{ $index }/{ $total }�
 git-previous-file = 已切换到上一个文件：{ $name }（{ $index }/{ $total }）
 git-press-again-next-file = 已是最后一处更改。再次执行可切换到下一个文件：{ $name }
 git-press-again-previous-file = 已是第一处更改。再次执行可切换到上一个文件：{ $name }
+git-older-commit = 已切换到更早的提交：{ $name }
+git-newer-commit = 已切换到更新的提交：{ $name }
+git-press-again-older-commit = 已是最后一处更改。再次执行可查看更早的提交：{ $name }
+git-press-again-newer-commit = 已是第一处更改。再次执行可查看更新的提交：{ $name }
 git-diff-side-commit-missing = { $commit } · 文件不存在
 git-diff-side-before-root = 空 · 根提交之前
 

@@ -66,7 +66,7 @@ impl App {
             self.clear_log_compare();
             self.extend_log_selection(row);
         } else {
-            self.select_log_row(row);
+            self.browse_log_row(row);
         }
     }
 

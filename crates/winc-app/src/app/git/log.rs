@@ -11,6 +11,7 @@ mod compare;
 mod details;
 mod file_diff;
 mod filter;
+mod follow;
 mod frame;
 mod keys;
 pub(crate) mod menus;
@@ -373,7 +374,7 @@ pub(crate) struct LogState {
     ///
     /// 焦点位于提交列表时为 `None`。
     pub file: Option<usize>,
-    /// 双击时改动文件尚未读取完成的提交；读取完成后打开其第一个文件。
+    /// 双击（或文件历史中选中）时改动文件尚未读取完成的提交；读取完成后打开其第一个文件。
     open_first: Option<String>,
     /// 要选中但尚未读取到的提交：日志标签与目标（逐行追溯、父提交或提交图连线触发）。
     seek: Option<(DocumentId, arrive::SeekTarget)>,
@@ -1003,7 +1004,7 @@ impl App {
                     }
                     _ => {
                         self.clear_log_compare();
-                        self.select_log_row(row);
+                        self.browse_log_row(row);
                     }
                 }
             }

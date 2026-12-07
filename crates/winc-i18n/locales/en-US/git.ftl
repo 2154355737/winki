@@ -784,6 +784,10 @@ git-next-file = Switched to the next file: { $name } ({ $index }/{ $total })
 git-previous-file = Switched to the previous file: { $name } ({ $index }/{ $total })
 git-press-again-next-file = This is the last change. Repeat to switch to the next file: { $name }
 git-press-again-previous-file = This is the first change. Repeat to switch to the previous file: { $name }
+git-older-commit = Showing the older commit: { $name }
+git-newer-commit = Showing the newer commit: { $name }
+git-press-again-older-commit = Last change. Run again to see the older commit: { $name }
+git-press-again-newer-commit = First change. Run again to see the newer commit: { $name }
 git-diff-side-commit-missing = { $commit } · File Doesn’t Exist
 git-diff-side-before-root = Empty · Before Root Commit
 
