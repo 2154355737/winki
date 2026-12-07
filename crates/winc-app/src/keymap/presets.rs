@@ -780,6 +780,12 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(Save, Global, &["cmd+s"], &["ctrl+s"]),
     row(SaveAs, Global, &["shift+cmd+s"], &["ctrl+shift+s"]),
     row(SaveAll, Global, &["alt+cmd+s"], &["ctrl+k s"]),
+    row(
+        SaveWithoutFormatting,
+        Global,
+        &["cmd+k s"],
+        &["ctrl+k ctrl+shift+s"],
+    ),
     row(CloseTab, Global, &["cmd+w"], &["ctrl+f4", "ctrl+w"]),
     row(CloseWindow, Global, &["shift+cmd+w"], &["ctrl+shift+w"]),
     row(CloseOtherTabs, Global, &["alt+cmd+t"], &[]),

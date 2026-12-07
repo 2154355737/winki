@@ -39,6 +39,7 @@ impl Action {
             ClearRecent => t!("cmd-clear-recent"),
             OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
+            SaveWithoutFormatting => t!("cmd-save-without-formatting"),
             SaveAs => t!("cmd-save-as"),
             SaveAll => t!("cmd-save-all"),
             CloseTab => t!("cmd-close-tab"),
