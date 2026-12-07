@@ -396,7 +396,7 @@ impl SettingsPage {
                 vec![
                     group(
                         t!("settings-group-features"),
-                        vec![S::GitGenerateCommitMessage],
+                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
                     ),
                     group(
                         t!("settings-group-api"),
@@ -614,6 +614,7 @@ impl Setting {
             | S::AiApiKey
             | S::AiProtocol
             | S::AiModel
+            | S::AiCommitPrompt
             | S::AiTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)

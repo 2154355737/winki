@@ -368,6 +368,10 @@ pub enum MenuCommand {
     BackgroundChoose,
     /// 背景图片菜单：不使用背景图片。
     BackgroundNone,
+    /// 提交信息提示词菜单：在编辑区编辑。
+    CommitPromptEdit,
+    /// 提交信息提示词菜单：恢复内置的提示词。
+    CommitPromptReset,
     /// 设置中「背景显示方式」菜单的一项，参数为
     /// [`BackgroundFit::ALL`](winc_config::BackgroundFit::ALL) 中的序号（从 0 起）。
     BackgroundFit(usize),
@@ -1038,6 +1042,8 @@ impl MenuCommand {
             MenuCommand::MoreRecent => t!("workspace-recent-more"),
             MenuCommand::BackgroundChoose => t!("settings-background-choose"),
             MenuCommand::BackgroundNone => t!("settings-background-none"),
+            MenuCommand::CommitPromptEdit => t!("settings-ai-commit-prompt-edit"),
+            MenuCommand::CommitPromptReset => t!("settings-reset"),
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
@@ -1327,6 +1333,8 @@ pub enum MenuTarget {
     Zoom,
     /// 设置的外观页中的「背景图片」。
     BackgroundImage,
+    /// 设置的 AI 页中的「提交信息提示词」。
+    CommitPrompt,
     /// 设置的外观页中的「背景显示方式」。
     BackgroundFit,
     /// 设置中「Markdown 预览正文宽度」的选项菜单。

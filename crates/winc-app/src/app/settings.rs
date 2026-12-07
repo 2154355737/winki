@@ -52,6 +52,8 @@ pub struct SettingsState {
     ///
     /// 打开时覆盖整个窗口，键盘和鼠标都先交给浮层。
     pub open: bool,
+    /// 是否在用自定义的提交信息提示词；打开浮层时读取一次，绘制时不读磁盘。
+    pub(crate) custom_commit_prompt: bool,
     /// 当前选中的设置项，由键盘上下键或鼠标点击选中；右侧显示的是该设置项所在的那一页。
     pub selected: Setting,
     /// 是否用键盘移动过选中项。
@@ -218,6 +220,7 @@ impl App {
         self.finish_name_input();
 
         self.settings.open = true;
+        self.settings.custom_commit_prompt = !matches!(self.read_commit_prompt(), Ok(None));
         self.settings.motion = self
             .clock(super::animation::DIALOG_IN)
             .map(|clock| (true, clock));
