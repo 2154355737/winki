@@ -4,6 +4,7 @@
 //! 焦点和这些表找到目标。拖动包括标签排序、文件树拖动、滚动条和文本选区。
 
 mod click;
+mod cursor;
 mod drag;
 mod regions;
 mod shortcut;
