@@ -345,6 +345,9 @@ impl App {
             self.note_recent_file();
         }
         self.switch_terminal(session.as_ref().and_then(|s| s.terminal.as_ref()));
+        // 恢复的面板直接到位，没有打开动画。
+        self.terminal.primary.motion = None;
+        self.terminal.other.motion = None;
         self.restore_aux_session(session.as_ref().and_then(|s| s.aux.as_ref()));
         let run = session
             .as_ref()

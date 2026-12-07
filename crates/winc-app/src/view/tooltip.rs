@@ -308,6 +308,10 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 _ => return None,
             }
         }
+        Hover::Log(target @ crate::app::git::log::LogTarget::CompareSwap) => {
+            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
+            (hit.0, t!("git-compare-swap").to_owned())
+        }
         // 日志详情里改动的文件一行右端的「全部折叠」「全部展开」。
         Hover::Log(target @ crate::app::git::log::LogTarget::FilesFoldAll) => {
             let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;

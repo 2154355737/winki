@@ -101,6 +101,10 @@ pub enum LogTarget {
     Child(usize),
     /// 详情中的提交号，点击时复制完整的提交号。
     CopyOid,
+    /// 分支比较中另一方的名称，点击时换一个。
+    CompareTarget,
+    /// 分支比较中的「交换两方」。
+    CompareSwap,
     /// 列表标题栏右端的「刷新」。
     Refresh,
     /// 列表标题栏的提交筛选输入框。
@@ -1027,6 +1031,8 @@ impl App {
                 }
             }
             LogTarget::Child(i) => self.press_log_child(i),
+            LogTarget::CompareTarget => self.open_compare_target_picker(),
+            LogTarget::CompareSwap => self.swap_compared_branches(),
             LogTarget::CopyOid => {
                 let oid = self
                     .log_doc()
