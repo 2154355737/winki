@@ -38,7 +38,7 @@ impl SaveChoice {
     /// 提示框按钮的顺序，下标即按钮序号。
     ///
     /// `NSAlert` 的按钮按序号从右向左排列，因此从右向左依次为：保存（`↩`，默认按钮）、
-    /// 取消（`Esc`）、不保存（`⌘D`）。
+    /// 取消（`Esc`）、不保存（`⌘D`）。Windows 上的 Alt 助记键沿用这些序号。
     const BUTTONS: [SaveChoice; 3] = [SaveChoice::Save, SaveChoice::Cancel, SaveChoice::Discard];
 
     /// 返回按钮序号 `index` 对应的选择；序号超出范围时视为取消。
@@ -300,6 +300,13 @@ impl App {
     ///
     /// 没有窗口（测试中）时只保留 `Closing::prompt`，等待测试代码直接回答。
     fn show_save_prompt(&mut self) {
+        if self.window.handle.is_some() {
+            self.present_save_prompt();
+        }
+    }
+
+    /// 根据待保存的文件构造提示框，选中按钮后继续关闭流程。
+    fn present_save_prompt(&mut self) {
         let Some(prompt) = &self.closing.prompt else {
             return;
         };
@@ -314,7 +321,11 @@ impl App {
             (
                 t!("workspace-close-save-one", name = name.as_str()),
                 t!("workspace-close-save-detail").to_owned(),
-                t!("workspace-close-save"),
+                if cfg!(windows) {
+                    t!("workspace-close-save-mnemonic")
+                } else {
+                    t!("workspace-close-save")
+                },
             )
         } else {
             // 文件过多时只列出前 `SHOWN` 个，避免提示框高度超过屏幕。`SHOWN` 的单位为个，取自调参。
@@ -333,20 +344,29 @@ impl App {
                     list.join("\n"),
                     t!("workspace-close-save-detail")
                 ),
-                t!("workspace-close-save-all"),
+                if cfg!(windows) {
+                    t!("workspace-close-save-all-mnemonic")
+                } else {
+                    t!("workspace-close-save-all")
+                },
             )
         };
 
-        // 没有窗口（测试中）时不弹出，由测试直接回答（`answer_save_prompt`）。
-        if self.window.handle.is_none() {
-            return;
-        }
+        let discard = if cfg!(windows) {
+            t!("workspace-close-dont-save-mnemonic")
+        } else {
+            t!("workspace-close-dont-save")
+        };
         let buttons = vec![
-            AlertButton::new(save),
+            AlertButton {
+                mnemonic: cfg!(windows).then_some('s'),
+                ..AlertButton::new(save)
+            },
             AlertButton::cancel(t!("common-cancel")),
             AlertButton {
                 key: Some(AlertKey::Command('d')),
-                ..AlertButton::new(t!("workspace-close-dont-save"))
+                mnemonic: cfg!(windows).then_some('n'),
+                ..AlertButton::new(discard)
             },
         ];
         let shown = self.show_alert(&message, &detail, buttons, None, move |index, _| {
