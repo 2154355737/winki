@@ -444,7 +444,7 @@ impl App {
                 let warning = if names == [tool.as_str()] {
                     t!("format-tool-not-installed").to_owned()
                 } else {
-                    let names = names.join(t!("format-tool-list-separator"));
+                    let names = winc_editor::format::tool_list(&names);
                     t!("format-tool-not-installed-names", names = names)
                 };
                 (Some(warning), tools)
