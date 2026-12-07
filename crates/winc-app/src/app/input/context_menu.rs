@@ -315,7 +315,7 @@ pub enum MenuCommand {
     Locale(usize),
     /// 「首次设置」中「主题」菜单的一项：深色（`true`）或浅色主题列表中的序号（从 0 起）。
     NamedTheme(bool, usize),
-    /// 设置中「空白符」菜单的一项，参数为
+    /// 设置和编辑区中「空白字符」菜单的一项，参数为
     /// [`RenderWhitespace::ALL`](winc_config::RenderWhitespace::ALL) 中的序号（从 0 起）。
     Whitespace(usize),
     /// 括号对引导线的设置项，以及 [`BracketGuides::ALL`](winc_config::BracketGuides::ALL) 中的

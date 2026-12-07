@@ -244,6 +244,7 @@ impl Action {
             ToggleLineNumbers => "Toggle Line Numbers",
             ToggleStatusBar => "Toggle Status Bar",
             ToggleWhitespace => "Toggle Render Whitespace",
+            ShowBoundaryWhitespace => "Show Boundary Whitespace",
             LspStart => "Start Language Server",
             LspStop => "Stop Language Server",
             LspRestart => "Restart Language Server",

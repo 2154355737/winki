@@ -51,13 +51,20 @@ fn right_clicking_the_text_offers_format_cut_copy_paste() {
             (Copy, true),
             (Paste, true),
             (CopyReference, true),
+            (MenuCommand::Whitespace(0), true),
+            (MenuCommand::Whitespace(1), true),
+            (MenuCommand::Whitespace(2), true),
+            (MenuCommand::Whitespace(3), true),
+            (MenuCommand::Whitespace(4), true),
+            (MenuCommand::Whitespace(5), true),
         ]
     );
+    let standard_commands = menu_commands(&app).len();
     // 语言服务器模块开启后，菜单末尾加上启停服务器的命令。
     app.config.lsp_enabled = Some(true);
     right_click_text(&mut app, 1, 10);
     assert_eq!(
-        menu_commands(&app)[14..],
+        menu_commands(&app)[standard_commands..],
         [(LspStart, true), (LspStop, false), (LspRestart, false)]
     );
     app.config.lsp_enabled = None;
@@ -121,6 +128,12 @@ fn right_clicking_the_text_offers_format_cut_copy_paste() {
             (Copy, true),
             (Paste, false),
             (CopyReference, true),
+            (MenuCommand::Whitespace(0), true),
+            (MenuCommand::Whitespace(1), true),
+            (MenuCommand::Whitespace(2), true),
+            (MenuCommand::Whitespace(3), true),
+            (MenuCommand::Whitespace(4), true),
+            (MenuCommand::Whitespace(5), true),
         ]
     );
 

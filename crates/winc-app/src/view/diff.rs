@@ -28,8 +28,8 @@ use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT, SideRow};
 use winc_i18n::t;
 
 use super::editor::{
-    caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret, draw_text_caret,
-    draw_whitespace_mark, whitespace_boundary, whitespace_shown,
+    boundary_whitespace_shown, caret_bar, draw_extra_caret, draw_glyphs, draw_modal_caret,
+    draw_text_caret, draw_whitespace_mark, whitespace_boundary, whitespace_shown,
 };
 use super::*;
 use crate::app::diff::{DIFF_HSCROLL, DiffHScroll, DiffPane};
@@ -1123,7 +1123,22 @@ fn draw_body(
                     let mut near = selections[skip..].iter().take_while(|s| s.0.0 <= line);
                     near.any(|&(start, end)| start <= (line, col) && (line, col) < end)
                 };
-                if whitespace_shown(whitespace, col, boundary, in_selection) {
+                let at_boundary = || {
+                    let after = || {
+                        if chars.len() == MAX_LINE_CHARS {
+                            let text = if side == LEFT {
+                                &view.old.text
+                            } else {
+                                &view.new.text
+                            };
+                            text.line(line).get_char(chars.len())
+                        } else {
+                            None
+                        }
+                    };
+                    boundary_whitespace_shown(&chars, col, || None, after)
+                };
+                if whitespace_shown(whitespace, col, boundary, in_selection, at_boundary) {
                     let x = origin_x + at(col) * app.metrics.cell;
                     if x > clip.right() {
                         break;

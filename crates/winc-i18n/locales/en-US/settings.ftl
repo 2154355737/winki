@@ -143,6 +143,7 @@ settings-vim-relative-number = Relative Line Numbers
 settings-vim-yank-highlight = Highlight on Yank
 settings-render-whitespace = Whitespace
 settings-render-whitespace-none = None
+settings-render-whitespace-boundary = Boundary
 settings-render-whitespace-selection = Selection
 settings-render-whitespace-leading = Leading
 settings-render-whitespace-trailing = Trailing

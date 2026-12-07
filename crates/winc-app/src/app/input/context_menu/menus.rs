@@ -661,7 +661,14 @@ pub fn editor_menu(
     if markdown {
         menu.push(Item(PastePlain, editable));
     }
-    menu.push(Item(CopyReference, true));
+    menu.extend([
+        Item(CopyReference, true),
+        Separator,
+        MenuEntry::Submenu(
+            t!("settings-render-whitespace").to_owned(),
+            whitespace_menu(),
+        ),
+    ]);
     menu
 }
 

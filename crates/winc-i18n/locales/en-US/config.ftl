@@ -30,7 +30,7 @@ config-run-template-note = Each entry requires name and command; args, cwd, and 
 ## Problems with setting values.
 
 config-theme-invalid = { $name } must be auto, dark, or light; ignored
-config-render-whitespace-invalid = { $name } must be none, selection, leading, trailing, or all; ignored
+config-render-whitespace-invalid = { $name } must be none, boundary, selection, leading, trailing, or all; ignored
 config-bracket-guides-invalid = { $name } must be false, true, or "active"; ignored
 config-cursor-style-invalid = { $name } must be line, block, or underline; ignored
 config-right-click-invalid = { $name } must be menu or copyOrPaste; ignored

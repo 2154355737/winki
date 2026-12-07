@@ -536,6 +536,9 @@ impl App {
                 let all = self.config.render_whitespace == Some(All);
                 self.set_render_whitespace(if all { None } else { All });
             }
+            ShowBoundaryWhitespace => {
+                self.set_render_whitespace(winc_config::RenderWhitespace::Boundary);
+            }
             ToggleMinimap => self.settings_toggle(crate::layout::Setting::Minimap),
             // 差异标签里在两侧的改动之间跳；普通文件里在行号栏标出的改动之间跳。
             LspHover => self.show_lsp_hover(),

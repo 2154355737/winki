@@ -222,6 +222,7 @@ impl Action {
             | ToggleLineNumbers
             | ToggleStatusBar
             | ToggleWhitespace
+            | ShowBoundaryWhitespace
             | TogglePreview
             | ShowPreviewSource
             | ShowPreviewSplit

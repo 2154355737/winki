@@ -246,6 +246,7 @@ cmd-toggle-minimap = 切换缩略图
 cmd-toggle-line-numbers = 显示或隐藏行号
 cmd-toggle-status-bar = 显示或隐藏状态栏
 cmd-toggle-whitespace = 切换显示空白符
+cmd-show-boundary-whitespace = 显示边界空白字符
 cmd-lsp-start = 启动语言服务器
 cmd-lsp-stop = 停止语言服务器
 cmd-lsp-restart = 重新启动语言服务器

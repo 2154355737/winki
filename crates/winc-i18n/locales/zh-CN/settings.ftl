@@ -143,6 +143,7 @@ settings-vim-relative-number = 相对行号
 settings-vim-yank-highlight = 复制后高亮
 settings-render-whitespace = 空白字符
 settings-render-whitespace-none = 不显示
+settings-render-whitespace-boundary = 边界
 settings-render-whitespace-selection = 选中时
 settings-render-whitespace-leading = 行首
 settings-render-whitespace-trailing = 行尾

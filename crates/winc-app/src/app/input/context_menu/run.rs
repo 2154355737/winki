@@ -36,6 +36,14 @@ impl App {
             return;
         }
 
+        // 空白字符选项同时用于设置和编辑区的右键菜单。
+        if let MenuCommand::Whitespace(i) = command {
+            if let Some(&choice) = winc_config::RenderWhitespace::ALL.get(i) {
+                self.set_render_whitespace(choice);
+            }
+            return;
+        }
+
         // 选择器里的菜单选了一项：操作开始，选择器不再需要；取消时选择器留着。
         if matches!(
             menu.target,
@@ -322,13 +330,6 @@ impl App {
                     && let Some(&choice) = winc_config::BracketGuides::ALL.get(i)
                 {
                     self.set_bracket_guides(setting, choice);
-                }
-            }
-            MenuTarget::Whitespace => {
-                if let MenuCommand::Whitespace(i) = command
-                    && let Some(&choice) = winc_config::RenderWhitespace::ALL.get(i)
-                {
-                    self.set_render_whitespace(choice);
                 }
             }
             MenuTarget::SearchStyle => {
@@ -668,8 +669,8 @@ impl App {
                     self.run_tree_tool(tool);
                 }
             }
-            // 目录菜单没有命令，选中的文件直接打开（`PopupRow::Entry`）。
-            MenuTarget::Folder => {}
+            // 空白字符选项已处理；目录菜单的文件通过 `PopupRow::Entry` 打开。
+            MenuTarget::Whitespace | MenuTarget::Folder => {}
         }
 
         self.request_redraw();

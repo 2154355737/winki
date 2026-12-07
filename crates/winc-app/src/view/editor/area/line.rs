@@ -812,13 +812,17 @@ impl Screen<'_> {
         }
         let line_end = row.line_start + row.chars.len();
         // 多光标时选区可能很多，先筛选出与本行相交的选区。
-        let selected: Vec<(usize, usize)> = std::iter::once(&self.selection)
-            .chain(self.extra)
-            .filter(|s| !s.is_empty() && s.from() < line_end && s.to() > row.line_start)
-            .map(|s| (s.from(), s.to()))
-            .collect();
-        if mode == RenderWhitespace::Selection && selected.is_empty() {
-            return;
+        let mut selected = Vec::new();
+        if mode == RenderWhitespace::Selection {
+            selected.extend(
+                std::iter::once(&self.selection)
+                    .chain(self.extra)
+                    .filter(|s| !s.is_empty() && s.from() < line_end && s.to() > row.line_start)
+                    .map(|s| (s.from(), s.to())),
+            );
+            if selected.is_empty() {
+                return;
+            }
         }
         let boundary = match mode {
             RenderWhitespace::Leading if row.line_start != row.origin => {
@@ -841,7 +845,24 @@ impl Screen<'_> {
             }
             let pos = row.line_start + col;
             let in_selection = || selected.iter().any(|&(from, to)| (from..to).contains(&pos));
-            if !whitespace_shown(mode, col, boundary, in_selection) {
+            let at_boundary = || {
+                let before = || {
+                    if row.line_start > row.origin {
+                        self.doc.text().char_at(row.line_start - 1)
+                    } else {
+                        None
+                    }
+                };
+                let after = || {
+                    if !row.ends || row.truncated {
+                        self.doc.text().char_at(line_end)
+                    } else {
+                        None
+                    }
+                };
+                boundary_whitespace_shown(row.chars, col, before, after)
+            };
+            if !whitespace_shown(mode, col, boundary, in_selection, at_boundary) {
                 continue;
             }
             let (part, x) = self.place(row, pos);

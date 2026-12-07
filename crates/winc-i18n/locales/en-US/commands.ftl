@@ -246,6 +246,7 @@ cmd-toggle-minimap = Toggle Minimap
 cmd-toggle-line-numbers = Show or Hide Line Numbers
 cmd-toggle-status-bar = Show or Hide Status Bar
 cmd-toggle-whitespace = Toggle Render Whitespace
+cmd-show-boundary-whitespace = Show Boundary Whitespace
 cmd-lsp-start = Start Language Server
 cmd-lsp-stop = Stop Language Server
 cmd-lsp-restart = Restart Language Server
