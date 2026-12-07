@@ -268,76 +268,43 @@ fn collect(
     }
 }
 
-/// 方法内从外到内固定 impl 和方法名所在行，块尾取完整范围的结束行。越界符号略去。
+/// 固定行取符号名所在行，而非从文档注释开始的完整范围，`impl`（Object）作为外层保留；位置超出
+/// 当前文本的符号略去。
 #[cfg(test)]
 #[test]
-fn lsp_sticky_keeps_the_impl_and_documented_method() {
-    use winc_lsp::{Position, Range, SyncKind};
-    let range = |start_line, start_col, end_line, end_col| Range {
+fn blocks_start_at_the_name_and_keep_the_impl() {
+    use winc_lsp::{Position, Range};
+    let range = |from, to| Range {
         start: Position {
-            line: start_line,
-            character: start_col,
+            line: from,
+            character: 4,
         },
         end: Position {
-            line: end_line,
-            character: end_col,
+            line: to,
+            character: 5,
         },
     };
-    let mut editor = winc_editor::Editor::default();
-    let id = editor.allocate_id();
-    let mut doc = Document::from_text(
-        id,
-        "impl App {
-    /// Returns the answer.
-    fn alpha(&self) -> i32 {
-        let answer = 42;
-        answer
-    }
-}
-",
-    );
-    doc.path = Some(std::env::current_dir().unwrap().join("symbols.rs"));
-    let encoding = PositionEncoding::Utf16;
-    doc.attach_lsp(1, encoding, SyncKind::Full).unwrap();
-    let revision = doc.revision;
-    editor.insert_document(doc);
-    let mut app = App::for_test(editor, winc_config::Config::default());
-
-    let symbols = vec![
-        DocumentSymbol {
-            name: "impl App".into(),
-            kind: 19,
-            range: range(0, 0, 6, 1),
-            selection: range(0, 5, 0, 8),
-            children: vec![DocumentSymbol {
-                name: "alpha".into(),
-                kind: 6,
-                range: range(1, 4, 5, 5),
-                selection: range(2, 7, 2, 12),
-                children: Vec::new(),
-            }],
-        },
-        DocumentSymbol {
-            name: "stale".into(),
-            kind: 12,
-            range: range(39, 0, 40, 1),
-            selection: range(39, 3, 39, 8),
-            children: Vec::new(),
-        },
+    let symbol = |name: &str, kind, full, line, children| DocumentSymbol {
+        name: name.to_owned(),
+        kind,
+        range: full,
+        selection: range(line, line),
+        children,
+    };
+    let rope = Rope::from_str("impl App {\n    /// Doc.\n    fn alpha() {\n    }\n}\n");
+    let method = symbol("alpha", 6, range(1, 3), 2, Vec::new());
+    let items = vec![
+        symbol("App", 19, range(0, 4), 0, vec![method]),
+        symbol("stale", 12, range(39, 40), 39, Vec::new()),
     ];
-    app.accept_lsp_symbols(id, revision, encoding, symbols);
-    let doc = app.editor.active().unwrap();
-    let names: Vec<&str> = app
-        .lsp_symbols(doc)
-        .unwrap()
-        .iter()
-        .map(|symbol| symbol.name.as_str())
-        .collect();
-    assert_eq!(names, ["impl App", "alpha"]);
-    let scopes = app.lsp_sticky(doc, &[3, 4, 5, 6, 7], false, 5).unwrap();
-    let ranges: Vec<_> = scopes
-        .iter()
-        .map(|scope| (scope.start, scope.end))
-        .collect();
-    assert_eq!(ranges, [(0, Some(6)), (2, Some(5))]);
+    let mut entry = Entry {
+        revision: 0,
+        symbols: Vec::new(),
+        blocks: Vec::new(),
+    };
+    collect(&mut entry, &rope, PositionEncoding::Utf16, items, 0, None);
+    let names: Vec<&str> = entry.symbols.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["App", "alpha"]);
+    let blocks: Vec<_> = entry.blocks.iter().map(|b| (b.start, b.end)).collect();
+    assert_eq!(blocks, [(0, 4), (2, 3)]);
 }
