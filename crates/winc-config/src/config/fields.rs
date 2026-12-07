@@ -558,6 +558,7 @@ const MARKDOWN: &[Field] = &[
         write: |config| config.markdown_size.map(number),
     },
     bool_field!("lineNumbers", markdown_line_numbers),
+    bool_field!("strictLineBreaks", markdown_strict_breaks),
     bool_field!("outline", markdown_outline),
     bool_field!("drag", markdown_drag),
     bool_field!("shortcuts", markdown_shortcuts),

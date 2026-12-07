@@ -102,6 +102,7 @@ impl Setting {
             | Setting::SmoothScrolling
             | Setting::RemoteImages
             | Setting::MarkdownLineNumbers
+            | Setting::MarkdownStrictBreaks
             | Setting::MarkdownOutline
             | Setting::MarkdownDrag
             | Setting::MarkdownShortcuts

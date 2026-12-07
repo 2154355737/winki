@@ -96,6 +96,27 @@ fn lines(out: &Out) -> usize {
     baselines.len()
 }
 
+/// 伸缩箭头的箭身随上下标注中较宽的一个伸长。
+#[test]
+fn extensible_arrows_stretch_to_the_wider_label() {
+    let shaft = |src| {
+        let laid = lay(src, 800.0);
+        (laid[0].0.items.iter())
+            .find_map(|item| match item {
+                Item::Path { strokes, .. } => match strokes.first() {
+                    Some(Stroke::Line(x1, _, x2, _)) => Some(x2 - x1),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap()
+    };
+    let short = shaft(r"$$\xrightarrow{a}$$");
+    assert!(short > 0.0);
+    assert!(shaft(r"$$\xrightarrow{abcdefghij}$$") > short);
+    assert!(shaft(r"$$\xLeftarrow[abcdefghij]{a}$$") > short);
+}
+
 #[test]
 fn paragraphs_wrap_to_the_width() {
     let text = "word ".repeat(60);
