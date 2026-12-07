@@ -14,6 +14,7 @@ mod hub;
 mod inlays;
 mod navigation;
 mod prompt;
+mod pull;
 mod rename;
 mod semantic;
 mod settings;
@@ -172,6 +173,8 @@ pub(crate) struct Manager {
     semantic: semantic::Semantic,
     /// 内联提示的请求状态。
     inlays: inlays::InlayState,
+    /// 拉取诊断的请求状态和各文档的结果标识。
+    pull: pull::PullState,
     /// 供符号列表、大纲与粘滞滚动共用的缓存。
     symbols: symbols::Symbols,
     /// 用户从状态栏要求显示启用提示的服务器，提示不受本项目不再询问的限制。
@@ -735,6 +738,9 @@ impl App {
                     // 新接入的服务器同样要提供内联提示：作废按此前的服务器记下的请求。
                     self.lsp.inlays.forget(doc.id);
                     hub.open(&key, (owner, doc.id), uri.clone(), language, text);
+                    if caps.interactive.diagnostic.is_some() {
+                        self.lsp.pull.opened(wake, doc.id, doc.revision);
+                    }
                     let sent = Sent {
                         uri,
                         server: wake,
@@ -753,7 +759,8 @@ impl App {
         }
     }
 
-    /// 在保存通知之前同步该文档已捕获的改动，再通知各服务器。
+    /// 在保存通知之前同步该文档已捕获的改动，再通知各服务器。诊断依赖其他文件的服务器随后
+    /// 重新拉取其他文档的诊断。
     pub(in crate::app) fn lsp_saved(&mut self, id: DocumentId) {
         if !self.lsp_running() {
             return;
@@ -774,6 +781,8 @@ impl App {
                 client.did_save(sent.uri.clone(), text);
             }
         }
+        drop(hub);
+        self.lsp_pull_after_save(id);
     }
 
     /// 取出各服务器的协议事件并处理交给本窗口的部分；`wake` 为空时处理全部服务器。
@@ -883,6 +892,7 @@ impl App {
                         .unwrap_or_default();
                     self.refresh_lsp_inlays(&docs);
                 }
+                Delivery::DiagnosticRefresh(key) => self.refresh_lsp_pulls(&key),
                 Delivery::Failed(error) => self.notify(
                     crate::app::NoticeKind::Error,
                     t!("lsp-start-failed", error = error.as_str()),

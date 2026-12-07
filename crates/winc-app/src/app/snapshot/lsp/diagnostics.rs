@@ -106,3 +106,84 @@ fn diagnostic_card_merges_hover_and_opens_quick_fixes() {
     assert_eq!(app.lsp_action_group_label(0).title, t!("lsp-quick-fix"));
     finish_server_fixture(app, dir);
 }
+
+/// 启动声明拉取诊断的测试服务器（见 `SERVER` 的 `pull`），等到文档登记。
+fn pulling(name: &str) -> (App, PathBuf, PathBuf) {
+    let (mut app, dir, key, trace) = server_app(name, false);
+    let uri = key.args[0].to_string_lossy();
+    let program = key.program.display();
+    let command = format!("\"{program}\" \"{uri}\" \"{}\" pull", trace.display());
+    app.config.lsp_commands.insert("rust".into(), vec![command]);
+    app.config.lsp_auto_start = Some(true);
+    app.forget_lsp_probes();
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
+    (app, dir, trace)
+}
+
+/// 返回服务器收到的拉取诊断请求的原文，按收到的顺序排列。
+fn pulls(trace: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(trace).unwrap_or_default();
+    let lines = text
+        .lines()
+        .filter(|line| line.contains(r#""textDocument/diagnostic""#));
+    lines.map(str::to_owned).collect()
+}
+
+/// 推进防抖计时，等到拉取请求都已应答并处理。
+fn settle(app: &mut App) {
+    idle(app);
+    wait_for(app, |app| !app.lsp_pulls_waiting());
+}
+
+/// 返回当前文档的诊断范围和说明。
+fn pulled(app: &App) -> Vec<(std::ops::Range<usize>, String)> {
+    let doc = app.editor.active().unwrap();
+    let items = doc.lsp_diagnostics(0..usize::MAX);
+    items
+        .map(|(range, item)| (range, item.message.clone()))
+        .collect()
+}
+
+/// 声明拉取诊断的服务器在文档打开后收到请求，完整结果成为文档的诊断。编辑后的请求带上前次
+/// 结果的标识，服务器答复未变时诊断保留。
+#[test]
+fn pulled_diagnostics_show_and_survive_an_unchanged_report() {
+    let (mut app, dir, trace) = pulling("lsp-pull");
+    settle(&mut app);
+    assert_eq!(pulled(&app), [(3..7, "Pulled problem".to_owned())]);
+    let first = pulls(&trace);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].contains(r#""identifier":"fake""#));
+    assert!(!first[0].contains("previousResultId"));
+
+    app.jump_to(1, 0, 0);
+    app.run(winc_editor::Command::Insert("x".into()));
+    settle(&mut app);
+    let asked = pulls(&trace);
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].contains(r#""previousResultId":"r1""#));
+    assert_eq!(pulled(&app), [(3..7, "Pulled problem".to_owned())]);
+    paint(&mut app);
+    assert!(!app.hits.lsp_diagnostics.is_empty());
+    finish_server_fixture(app, dir);
+}
+
+/// 服务器要求刷新诊断时客户端答复空结果并重新请求，新的完整结果替换原来的诊断。
+#[test]
+fn a_diagnostic_refresh_pulls_again_and_replaces_the_report() {
+    let (mut app, dir, trace) = pulling("lsp-pull-refresh");
+    settle(&mut app);
+    let id = app.editor.active().unwrap().id;
+    app.lsp_saved(id);
+    wait_for(&mut app, |app| app.lsp_pulls_waiting());
+    settle(&mut app);
+    assert_eq!(pulled(&app), [(3..7, "Pulled again".to_owned())]);
+    let text = std::fs::read_to_string(&trace).unwrap();
+    assert!(text.contains(r#"{"jsonrpc":"2.0","id":"refresh-1","result":null}"#));
+    let asked = pulls(&trace);
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].contains(r#""previousResultId":"r1""#));
+    finish_server_fixture(app, dir);
+}
