@@ -189,7 +189,7 @@ impl Screen<'_> {
         let cells = self.draw_content(frame, &row, (tokens, faded));
         self.draw_inlays(frame, &row, inlay_hits);
         self.draw_line_ending(frame, &row);
-        if self.doc.lsp_attached() {
+        if self.doc.has_diagnostics() {
             self.draw_lsp_diagnostics(frame, (&row, tokens), lsp_hits);
         }
         self.draw_tail(
@@ -1197,7 +1197,7 @@ impl Screen<'_> {
         let p = &*self.app.palette;
         let (doc, line) = (self.doc.id, row.line);
         let mut gutter: Option<(u8, Color, usize)> = None;
-        let diagnostics = self.doc.lsp_diagnostics(line..line + 1).enumerate();
+        let diagnostics = self.doc.diagnostics(line..line + 1).enumerate();
         for (nth, (range, diagnostic)) in diagnostics {
             let priority = severity_rank(diagnostic.severity);
             let color = severity_color(p, diagnostic.severity);

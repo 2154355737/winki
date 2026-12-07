@@ -41,6 +41,7 @@ use winc_preview::table::Table;
 
 mod brackets;
 pub(crate) mod content;
+pub(crate) mod diagnostics;
 pub(crate) mod disk;
 pub mod editorconfig;
 mod edits;
@@ -548,6 +549,8 @@ pub struct Document {
     pub revision: u64,
     /// 接入语言服务器时的待同步改动、诊断与内联提示。未接入时为 `None`。
     pub(crate) lsp: Option<Box<lsp::Attached>>,
+    /// 运行命令得到的诊断，与语言服务器的状态分开保存。没有时为 `None`。
+    pub(crate) run: Option<Box<diagnostics::RunDiagnostics>>,
     /// 内联提示每变化一次加 1：提示改变行宽而不改变文本，按版本号缓存的行宽据此一并失效。
     inlay_epoch: u64,
     /// 滚动位置的首行（行，从 0 起，可以是小数，用于平滑滚动）。
@@ -682,6 +685,7 @@ impl Document {
             reading: None,
             revision: 0,
             lsp: None,
+            run: None,
             inlay_epoch: 0,
             scroll_line: 0.0,
             scroll_x: 0.0,
@@ -1415,6 +1419,7 @@ impl Document {
             marks: &mut self.marks,
             parked: &mut self.parked,
             lsp: &mut self.lsp,
+            run: &mut self.run,
         });
         self.selection = transaction.after.clamped(self.text.end_pos());
         let extra = transaction.extra_after.clone();

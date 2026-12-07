@@ -35,7 +35,7 @@ pub(crate) struct DiagnosticHit {
     pub(crate) doc: DocumentId,
     /// 诊断所在的行（从 0 起）。
     pub(crate) line: usize,
-    /// 诊断在 `Document::lsp_diagnostics` 给出的该行诊断中的序号（从 0 起）。
+    /// 诊断在 `Document::diagnostics` 给出的该行诊断中的序号（从 0 起）。
     pub(crate) nth: usize,
     /// 是否为行号栏的问题圆点：圆点代表整行的诊断，下划线只代表它所标的一条及与之重叠的诊断。
     pub(crate) gutter: bool,

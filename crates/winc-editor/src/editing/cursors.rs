@@ -709,6 +709,7 @@ impl Document {
                 marks: &mut self.marks,
                 parked: &mut self.parked,
                 lsp: &mut self.lsp,
+                run: &mut self.run,
             });
             typing &= transaction.kind == EditKind::Typing;
             first = first.min(transaction.first_offset());

@@ -58,6 +58,7 @@ impl Document {
             marks: &mut self.marks,
             parked: &mut self.parked,
             lsp: &mut self.lsp,
+            run: &mut self.run,
         };
         for &(from, to) in ranges.iter().rev() {
             text.replace(from, to - from, &inserted);

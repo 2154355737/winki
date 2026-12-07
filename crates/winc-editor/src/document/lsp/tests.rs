@@ -400,3 +400,33 @@ fn servers_sync_and_publish_diagnostics_independently() {
     doc.detach_lsp(SERVER);
     assert!(!doc.lsp_attached());
 }
+
+/// 验证运行命令的诊断不创建语言服务器的状态，随编辑移动，与服务器诊断按起点合并，解除服务器后
+/// 保留。
+#[test]
+fn run_diagnostics_stay_apart_from_language_servers() {
+    let mut doc = document("ab\ncd\nef");
+    let rev = doc.revision;
+    assert!(doc.set_run_diagnostics(7, vec![item(1, 1, 1, 2, "run")]));
+    assert!(!doc.lsp_attached() && doc.has_diagnostics());
+    let messages = |doc: &Document| {
+        let items = doc
+            .diagnostics(0..3)
+            .map(|(range, item)| (range, item.message.clone()));
+        items.collect::<Vec<_>>()
+    };
+    assert_eq!(messages(&doc), [(4..5, "run".into())]);
+
+    doc.attach_lsp(SERVER, PositionEncoding::Utf32, SyncKind::Full)
+        .unwrap();
+    assert!(doc.set_lsp_diagnostics(SERVER, rev, vec![item(2, 0, 2, 1, "lsp")]));
+    doc.selection = Selection::point(0);
+    doc.execute(Command::Insert("x".into()), 10, 4);
+    assert_eq!(messages(&doc), [(5..6, "run".into()), (7..8, "lsp".into())]);
+    assert_eq!(doc.lsp_diagnostics(0..3).count(), 1);
+
+    doc.detach_all_lsp();
+    assert_eq!(messages(&doc), [(5..6, "run".into())]);
+    doc.clear_run_diagnostics(7);
+    assert!(!doc.has_diagnostics() && doc.run.is_none());
+}
