@@ -73,6 +73,7 @@ impl Setting {
             | Setting::AutoPair(_)
             | Setting::CompactFolders
             | Setting::TreeDetails
+            | Setting::ExpandLongNames
             | Setting::AutoReveal
             | Setting::PreviewOnClick
             | Setting::StickyScroll
@@ -143,6 +144,7 @@ impl Setting {
             | Setting::TerminalConfirmClose
             | Setting::TerminalRestoreOutput
             | Setting::TerminalPrompt
+            | Setting::TerminalGitEditor
             | Setting::TerminalShellIntegration
             | Setting::TerminalMarkErrors
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
@@ -190,6 +192,7 @@ impl Setting {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::AiProtocol
+            | Setting::AiCommitPrompt
             | Setting::Keymap => SettingControl::Choice,
             Setting::AddLanguage
             | Setting::AddFixLanguage

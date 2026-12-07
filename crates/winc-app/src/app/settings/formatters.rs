@@ -546,6 +546,7 @@ impl App {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::AiProtocol
+            | Setting::AiCommitPrompt
             | Setting::DropFolder
             | Setting::TreeSortOrder
             | Setting::FindInFiles
@@ -590,6 +591,7 @@ impl App {
                     Setting::SmoothCaret => MenuTarget::SmoothCaret,
                     Setting::Zoom => MenuTarget::Zoom,
                     Setting::BackgroundImage => MenuTarget::BackgroundImage,
+                    Setting::AiCommitPrompt => MenuTarget::CommitPrompt,
                     Setting::BackgroundFit => MenuTarget::BackgroundFit,
                     Setting::TextWidth => MenuTarget::TextWidth,
                     Setting::SplitPreviewPosition => MenuTarget::SplitPreviewPosition,

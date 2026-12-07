@@ -525,6 +525,7 @@ impl App {
                 .collect(),
             MenuTarget::Zoom => zoom_menu(),
             MenuTarget::BackgroundImage => background_menu(),
+            MenuTarget::CommitPrompt => commit_prompt_menu(self.settings.custom_commit_prompt),
             MenuTarget::BackgroundFit => background_fit_menu(),
             MenuTarget::TextWidth => text_width_menu(),
             MenuTarget::SplitPreviewPosition => (winc_config::SplitPosition::ALL.into_iter())
@@ -1268,6 +1269,7 @@ impl App {
                 | MenuTarget::SmoothCaret
                 | MenuTarget::Zoom
                 | MenuTarget::BackgroundImage
+                | MenuTarget::CommitPrompt
                 | MenuTarget::BackgroundFit
                 | MenuTarget::TextWidth
                 | MenuTarget::SplitPreviewPosition

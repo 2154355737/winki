@@ -149,11 +149,12 @@ impl App {
         }
         self.drag_terminal_tab(self.terminal.strip.along((x, y)));
 
-        let hover = self.hover_here(x, y);
-        self.set_hover(hover);
-        if self.terminal.link.is_some() || self.terminal_group_focused_at(x, y) {
+        // 终端链接先于悬停更新：悬停目标按鼠标下的链接决定。
+        if self.terminal.pointed.is_some() || self.terminal_group_focused_at(x, y) {
             self.update_terminal_link();
         }
+        let hover = self.hover_here(x, y);
+        self.set_hover(hover);
         self.update_text_link();
         self.update_cursor_icon();
 

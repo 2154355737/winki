@@ -177,6 +177,8 @@ pub enum Setting {
     TreeSortOrder,
     /// 鼠标停在文件树的文件上时显示大小和修改时间（`tree.showDetails`）。
     TreeDetails,
+    /// 侧栏中放不下的名称悬停时是否展开（`ui.expandLongNames`）。
+    ExpandLongNames,
     /// 文件树、快速打开和全局搜索排除的条目（`files.exclude`）。
     FilesExclude,
     /// 切换、打开文件时在文件树中定位该文件。
@@ -311,6 +313,8 @@ pub enum Setting {
     TerminalRestoreOutput,
     /// 用户未设置提示符时使用 winc 的提示符。
     TerminalPrompt,
+    /// 内置终端中的 `git` 在本应用中编辑提交信息（`terminal.gitEditor`）。
+    TerminalGitEditor,
     /// 注入 shell 集成，按命令分块。
     TerminalShellIntegration,
     /// 命令失败时标出输出指向的代码行（`terminal.markErrors`）。
@@ -366,6 +370,8 @@ pub enum Setting {
     AiProtocol,
     /// 调用的模型（`ai.model`）；未设置时无法调用模型。
     AiModel,
+    /// 生成提交信息的提示词：内置的，或配置目录中的自定义文件。
+    AiCommitPrompt,
     /// 等待模型响应的最长时间（`ai.timeout`，秒）。
     AiTimeout,
     /// 验证模型服务的证书（`ai.verifyCertificate`）。
@@ -511,6 +517,7 @@ impl Setting {
             S::CompactFolders => "tree.compactFolders",
             S::TreeSortOrder => "tree.sortOrder",
             S::TreeDetails => "tree.showDetails",
+            S::ExpandLongNames => "ui.expandLongNames",
             S::FilesExclude => "files.exclude",
             S::AutoReveal => "tree.autoReveal",
             S::PreviewOnClick => "tree.previewOnClick",
@@ -553,6 +560,7 @@ impl Setting {
             S::TerminalConfirmClose => "terminal.confirmClose",
             S::TerminalRestoreOutput => "terminal.restoreOutput",
             S::TerminalPrompt => "terminal.prompt",
+            S::TerminalGitEditor => "terminal.gitEditor",
             S::TerminalShellIntegration => "terminal.shellIntegration",
             S::TerminalMarkErrors => "terminal.markErrors",
             S::TerminalApplicationPriority => "terminal.applicationPriority",
@@ -606,6 +614,8 @@ impl Setting {
             | S::CancelTheme => return None,
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
+            // 提示词保存在单独的文件中。
+            S::AiCommitPrompt => return None,
         })
     }
 
@@ -680,6 +690,7 @@ impl Setting {
             Setting::CompactFolders => t!("settings-compact-folders"),
             Setting::TreeSortOrder => t!("settings-tree-sort-order"),
             Setting::TreeDetails => t!("settings-tree-details"),
+            Setting::ExpandLongNames => t!("settings-expand-long-names"),
             Setting::FilesExclude => t!("settings-files-exclude"),
             Setting::AutoReveal => t!("settings-auto-reveal"),
             Setting::PreviewOnClick => t!("settings-preview-on-click"),
@@ -741,6 +752,7 @@ impl Setting {
             Setting::TerminalConfirmClose => t!("settings-terminal-confirm-close"),
             Setting::TerminalRestoreOutput => t!("settings-terminal-restore-output"),
             Setting::TerminalPrompt => t!("settings-terminal-prompt"),
+            Setting::TerminalGitEditor => t!("settings-terminal-git-editor"),
             Setting::TerminalShellIntegration => t!("settings-terminal-shell-integration"),
             Setting::TerminalMarkErrors => t!("settings-terminal-mark-errors"),
             Setting::TerminalApplicationPriority => t!("settings-terminal-application-priority"),
@@ -767,6 +779,7 @@ impl Setting {
             Setting::AiApiKey => t!("settings-ai-api-key"),
             Setting::AiProtocol => t!("settings-ai-protocol"),
             Setting::AiModel => t!("settings-ai-model"),
+            Setting::AiCommitPrompt => t!("settings-ai-commit-prompt"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
             Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
             Setting::LatexPath => t!("settings-latex-path"),
@@ -836,6 +849,7 @@ impl Setting {
             Setting::CompactFolders => Some(t!("settings-compact-folders-desc")),
             Setting::TreeSortOrder => Some(t!("settings-tree-sort-order-desc")),
             Setting::TreeDetails => Some(t!("settings-tree-details-desc")),
+            Setting::ExpandLongNames => Some(t!("settings-expand-long-names-desc")),
             Setting::FilesExclude => Some(t!("settings-files-exclude-desc")),
             Setting::AutoReveal => Some(t!("settings-auto-reveal-desc")),
             Setting::PreviewOnClick => Some(t!("settings-preview-on-click-desc")),
@@ -926,6 +940,7 @@ impl Setting {
             Setting::AiApiKey => Some(t!("settings-ai-api-key-desc")),
             Setting::AiProtocol => Some(t!("settings-ai-protocol-desc")),
             Setting::AiModel => Some(t!("settings-ai-model-desc")),
+            Setting::AiCommitPrompt => Some(t!("settings-ai-commit-prompt-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
@@ -938,6 +953,7 @@ impl Setting {
             Setting::TerminalConfirmClose => Some(t!("settings-terminal-confirm-close-desc")),
             Setting::TerminalRestoreOutput => Some(t!("settings-terminal-restore-output-desc")),
             Setting::TerminalPrompt => Some(t!("settings-terminal-prompt-desc")),
+            Setting::TerminalGitEditor => Some(t!("settings-terminal-git-editor-desc")),
             Setting::TerminalShellIntegration => {
                 Some(t!("settings-terminal-shell-integration-desc"))
             }

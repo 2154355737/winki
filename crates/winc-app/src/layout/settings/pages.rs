@@ -273,6 +273,7 @@ impl SettingsPage {
                     vec![
                         S::TreeSortOrder,
                         S::TreeDetails,
+                        S::ExpandLongNames,
                         S::FilesExclude,
                         S::CompactFolders,
                         S::AutoReveal,
@@ -337,6 +338,7 @@ impl SettingsPage {
                             S::TerminalPrompt,
                             S::TerminalShellIntegration,
                             S::TerminalMarkErrors,
+                            S::TerminalGitEditor,
                         ],
                     ),
                     group(
@@ -398,7 +400,7 @@ impl SettingsPage {
                 vec![
                     group(
                         t!("settings-group-features"),
-                        vec![S::GitGenerateCommitMessage],
+                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
                     ),
                     group(
                         t!("settings-group-api"),
@@ -554,6 +556,7 @@ impl Setting {
             | S::DropFolder
             | S::TreeSortOrder
             | S::TreeDetails
+            | S::ExpandLongNames
             | S::FilesExclude
             | S::CompactFolders
             | S::Outline
@@ -592,10 +595,11 @@ impl Setting {
             S::TerminalRightClick | S::TerminalCursorStyle | S::TerminalCursorBlinking => {
                 SettingsPage::Terminal
             }
-            S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
-                SettingsPage::Terminal
-            }
-            S::TerminalMarkErrors => SettingsPage::Terminal,
+            S::TerminalConfirmClose
+            | S::TerminalPrompt
+            | S::TerminalShellIntegration
+            | S::TerminalMarkErrors
+            | S::TerminalGitEditor => SettingsPage::Terminal,
             S::TerminalRestoreOutput | S::TerminalApplicationPriority | S::TerminalOptionAsMeta => {
                 SettingsPage::Terminal
             }
@@ -617,6 +621,7 @@ impl Setting {
             | S::AiApiKey
             | S::AiProtocol
             | S::AiModel
+            | S::AiCommitPrompt
             | S::AiTimeout
             | S::AiVerifyCertificate
             | S::AiHeader(_)

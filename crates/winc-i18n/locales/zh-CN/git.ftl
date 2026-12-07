@@ -801,3 +801,4 @@ git-combined-previous = 上一处更改
 git-combined-next = 下一处更改
 git-combined-collapse-files = 折叠所有文件
 git-combined-expand-files = 展开所有文件
+git-generate-prompt-failed = 无法访问提交信息提示词：{ $error }

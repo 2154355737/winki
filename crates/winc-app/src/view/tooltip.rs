@@ -10,7 +10,7 @@ use super::*;
 use crate::app::git::blame::BlameCardHit;
 use crate::app::lsp::hover::{HoverLine, TipKey, TipLayout, TipRow};
 use crate::app::lsp::tip::{TextMap, TipCard, TipHit, TipSection, TipSource, TipSpan};
-use crate::app::{CommitTarget, HistoryTarget};
+use crate::app::{COMMIT_ROW, CommitTarget, HistoryTarget, ResultRow};
 
 /// 绘制按钮的悬停提示。
 ///
@@ -82,6 +82,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         .or_else(|| button_tip(app))
         .or_else(|| link_tip(app))
         .or_else(|| log_tip(app))
+        .or_else(|| app.hits.name_tip.clone())
         .or_else(|| tree_tip(app));
     let Some((button, label)) = tip else {
         return;
@@ -92,7 +93,11 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         Hover::RulerChange(_) | Hover::MarkdownInsert(..) => TipPlace::Beside,
         // 列表的一行：提示从开始悬停时鼠标的位置开始。
         Hover::Log(LogTarget::Row(_) | LogTarget::BranchRow(_) | LogTarget::File(_))
-        | Hover::TreeRow(_) => TipPlace::Pointer,
+        | Hover::TreeRow(_)
+        | Hover::Result(_)
+        | Hover::Commit(CommitTarget::File(_) | CommitTarget::Dir(_) | CommitTarget::Sticky(..)) => {
+            TipPlace::Pointer
+        }
         _ => TipPlace::Below,
     };
     let blame = match app.pointer.hover {
@@ -127,6 +132,47 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         });
     }
     *app.overlays.tooltip.last.borrow_mut() = Some((button, label, place));
+}
+
+/// 用提示框显示长名称时，把本帧本应展开全名的行改记为提示，不再展开。
+///
+/// 合并显示的目录和拖动文件时的文件树照常展开：展开后才点得到、放得进其中各级。
+pub(super) fn keep_long_names_in_place(app: &mut App, frame: &mut Frame<'_>) {
+    if !app.long_names_in_tooltip() {
+        return;
+    }
+    let mut tip = None;
+    if let Some(index) = app.overflow_candidate()
+        && app.tree_dragging().is_none()
+        && let Some(ws) = &app.editor.workspace
+        && let Some(entry) = ws.rows().get(index)
+        && entry.chain().is_empty()
+    {
+        let row = workspace::sidebar::overflow_row(app, index);
+        if workspace::sidebar::tree_name_cut(app, frame, entry, row) {
+            let mut text = (app.relative_path(&entry.path)).unwrap_or_else(|| entry.name.clone());
+            if let Some(details) = app.tree_details_of(index) {
+                text = format!("{text}\n{details}");
+            }
+            tip = Some((row, text));
+        }
+        app.panels.tree.overflow = None;
+    }
+    if let Some(overflow) = app.panels.global.overflow.take()
+        && let Some(&ResultRow::File(f)) = app.panels.global.rows().get(overflow.index)
+        && let Some(file) = app.panels.global.engine.results.get(f)
+    {
+        let row = app.result_row_rect(overflow.index);
+        tip = Some((row, file.relative.clone()));
+    }
+    if let Some(overflow) = app.git.commit.overflow.take()
+        && let Some(path) = app.commit_row_path(overflow.row)
+    {
+        let list = app.commit_parts().list;
+        let row = Rect::new(list.x + 8.0, overflow.y, list.w - 16.0, COMMIT_ROW);
+        tip = Some((row, path));
+    }
+    app.hits.name_tip = tip;
 }
 
 /// 返回鼠标所在的文件树中文件的详情（设置 `tree.showDetails` 打开时）：对着这一行，文字是大小和
@@ -225,9 +271,19 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
     })
 }
 
-/// 返回鼠标所在的 Markdown 预览中链接的提示；鼠标不在链接上时为 `None`。
+/// 返回鼠标所在的链接（Markdown 预览、终端）的提示；鼠标不在链接上时为 `None`。
 fn link_tip(app: &App) -> Option<(Rect, String)> {
+    let key = if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl"
+    };
     Some(match app.pointer.hover {
+        Hover::TerminalLink(..) => {
+            let (anchor, target) = app.terminal_link_tip()?;
+            let hint = t!("preview-markdown-link-hint", key = key);
+            (anchor, format!("{target}\n{hint}"))
+        }
         // Markdown 预览中的链接：提示地址，脚注的编号提示脚注的内容；可编辑的预览中另起一行
         // 说明怎样打开。
         Hover::MarkdownLink(i) | Hover::MarkdownLinkText(i) if !app.markdown_link_is_control(i) => {
@@ -243,11 +299,6 @@ fn link_tip(app: &App) -> Option<(Rect, String)> {
             let text = match app.preview.markdown.links.get(url) {
                 Some(broken) => format!("{text}\n{}", broken.reason()),
                 None => text,
-            };
-            let key = if cfg!(target_os = "macos") {
-                "⌘"
-            } else {
-                "Ctrl"
             };
             match app.pointer.hover {
                 Hover::MarkdownLinkText(_) => {
