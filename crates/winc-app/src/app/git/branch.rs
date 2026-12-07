@@ -1,9 +1,9 @@
 //! Git 的分支操作：点提交视图的分支行、状态栏的分支名打开分支选择器（见 `picker`）。
 //!
 //! 提交视图标题行的「⋯」里有获取、拉取、推送、新建分支、新建工作树和储藏；每个分支另有操作菜单：
-//! 签出、在新工作树中签出、从这里新建分支、拉取、推送、合并到当前分支、变基、删除。操作都在后台运行，同一时刻
-//! 只做一件，运行期间状态栏的分支名后面显示在做什么；做完在状态栏说结论（失败时右上角说原因）、
-//! 刷新仓库状态，并重新读被改动过的文件。
+//! 签出、在新工作树中签出、从这里新建分支、拉取、推送、合并到当前分支、变基、删除。操作都在
+//! 后台运行，同一时刻只做一件，运行期间状态栏的分支名后面显示在做什么；做完在状态栏说结论（失败
+//! 时右上角说原因）、刷新仓库状态，并重新读被改动过的文件。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,18 +44,19 @@ pub enum BranchOp {
     Delete,
     /// 和当前分支比较：打开日志，列出从当前分支到它改了的文件。
     Compare,
-    /// 拉取该分支：当前分支按设置拉取；其他分支只快进本地引用。
-    Update,
-    /// 推送该分支到上游；没有上游时发布。
+    /// 拉取：当前分支按设置拉取，其他分支快进到上游。
+    Pull,
+    /// 推送到上游，没有上游时发布。
     Push,
 }
 
 impl BranchOp {
-    /// 操作菜单的各组，顺序就是菜单里的顺序：切换和新建、比较、拉取和推送、合到当前分支、重命名和复制、删除。
+    /// 操作菜单的各组，顺序就是菜单里的顺序：切换和新建、比较、拉取和推送、合到当前分支、
+    /// 重命名和复制、删除。
     const GROUPS: [&[BranchOp]; 5] = [
         &[BranchOp::Checkout, BranchOp::NewWorktree, BranchOp::NewFrom],
         &[BranchOp::Compare],
-        &[BranchOp::Update, BranchOp::Push],
+        &[BranchOp::Pull, BranchOp::Push],
         &[BranchOp::Merge, BranchOp::Rebase],
         &[BranchOp::Rename, BranchOp::CopyName, BranchOp::Delete],
     ];
@@ -72,7 +73,7 @@ impl BranchOp {
             BranchOp::CopyName => t!("git-branch-copy-name"),
             BranchOp::Delete => t!("git-branch-delete"),
             BranchOp::Compare => t!("git-branch-compare-with-current"),
-            BranchOp::Update => t!("menu-git-pull"),
+            BranchOp::Pull => t!("menu-git-pull"),
             BranchOp::Push => t!("menu-git-push"),
         }
     }
@@ -346,10 +347,10 @@ pub(crate) fn stash_menu(stashes: &[Stash], busy: bool) -> Vec<MenuEntry> {
 
 /// 分支选择器里第 `index` 个分支的操作菜单：按 `BranchOp::GROUPS` 分组，组之间有分隔线。
 ///
-/// `branches` 是本地分支在前、远程分支在后的列表，当前分支只能从它新建分支、重命名、复制
-/// 名字、拉取和推送；`held` 是被别的工作树签出的本地分支，它们的「签出」是切到那个工作树，
-/// 不能删除；`stale` 是被目录已经不在的工作树占着的分支，git 仍然不允许签出、删除，要先清理。
-/// `has_remotes` 为假时不显示「拉取」（仓库没有任何远程）。
+/// `branches` 是本地分支在前、远程分支在后的列表，当前分支只能从它新建分支、拉取、推送、
+/// 重命名和复制名字；`held` 是被别的工作树签出的本地分支，它们的「签出」是切到那个工作树，
+/// 不能删除、拉取；`stale` 是被目录已经不在的工作树占着的分支，git 仍然不允许签出、删除，要先
+/// 清理。仓库没有远程（`has_remotes` 为假）时没有「拉取」。
 pub(crate) fn branch_ops(
     index: usize,
     branches: &[Branch],
@@ -368,18 +369,18 @@ pub(crate) fn branch_ops(
             .iter()
             .copied()
             .filter(|op| match op {
-                // 当前分支：新建、重命名、复制名字、拉取、推送；不能签出、合并、变基、删除自己。
-                // 没有远程时不显示拉取（与非当前分支相同）。
-                _ if branch.current => match op {
-                    BranchOp::NewFrom | BranchOp::Rename | BranchOp::CopyName | BranchOp::Push => {
-                        true
-                    }
-                    BranchOp::Update => has_remotes,
-                    _ => false,
-                },
-                // 远程分支没有拉取、推送；没有远程时也不显示拉取。
-                BranchOp::Update | BranchOp::Push if branch.remote => false,
-                BranchOp::Update if !has_remotes => false,
+                BranchOp::Pull if !has_remotes => false,
+                // 当前分支不能签出、合并、变基、删除自己。
+                _ if branch.current => matches!(
+                    op,
+                    BranchOp::NewFrom
+                        | BranchOp::Pull
+                        | BranchOp::Push
+                        | BranchOp::Rename
+                        | BranchOp::CopyName
+                ),
+                // 远程分支不在这里拉取、推送。
+                BranchOp::Pull | BranchOp::Push => !branch.remote,
                 // 已经在其他工作树里签出着、又是当前分支（`origin/main` 在 `main` 上）：
                 // 不能再签出该分支。
                 BranchOp::NewWorktree => {
@@ -401,10 +402,8 @@ pub(crate) fn branch_ops(
                     BranchOp::CopyName => true,
                     BranchOp::Checkout if elsewhere => true,
                     BranchOp::Checkout if gone => false,
-                    // 拉取：有跟踪配置即可（上游引用已删掉也行），不看出领先或落后；被其他工作树占用或忙时置灰。
-                    BranchOp::Update => !busy && branch.upstream.is_some() && !elsewhere,
-                    // 推送：所有本地分支都可点（含无上游的发布），只在忙时置灰。
-                    BranchOp::Push => !busy,
+                    // 没有上游（含上游已被删除）时无从拉取；在其他工作树签出的分支 git 不允许更新。
+                    BranchOp::Pull => !busy && branch.upstream.is_some() && !elsewhere,
                     _ => !busy,
                 };
                 MenuEntry::Item(GitBranch(op, index), enabled)
@@ -626,33 +625,21 @@ impl App {
             }
             BranchOp::Delete => self.confirm_delete_branch(name),
             BranchOp::Compare => self.git_compare_branch(&name),
-            BranchOp::Update => self.update_branch(branch),
+            BranchOp::Pull => self.pull_branch(branch),
             BranchOp::Push => self.ask_push_branch(branch),
         }
     }
 
-    /// 拉取本地分支 `branch`：当前分支按设置拉取；其他分支只快进本地引用。
-    fn update_branch(&mut self, branch: Branch) {
+    /// 拉取本地分支 `branch`：当前分支与提交视图「⋯」里的「拉取」相同，其他分支快进到上游
+    /// （见 `Git::fast_forward`），不能快进时说明原因。
+    fn pull_branch(&mut self, branch: Branch) {
         if branch.current {
-            let rebase = self.pull_mode();
-            self.git_operate_then(t!("git-op-pull").into(), move |git, root| {
-                keep_changes(git, root, t!("git-op-pull"), |git| git.pull(root, rebase))
-            });
+            self.run_branch_command(MenuCommand::GitPull);
             return;
         }
-        let Some(upstream) = branch.upstream.clone() else {
-            return;
-        };
-        let Some((remote, upstream_branch)) = split_upstream(&upstream, &self.git.remotes) else {
-            self.notify(NoticeKind::Warning, t!("git-push-no-remote"));
-            return;
-        };
-        let (remote, upstream_branch) = (remote.to_owned(), upstream_branch.to_owned());
-        let local = branch.name.clone();
-        self.git_operate(
-            t!("git-op-update", name = local.as_str()),
-            move |git, root| git.fetch_into(root, &remote, &upstream_branch, &local),
-        );
+        let name = branch.name;
+        let what = t!("git-op-pull-branch", name = name.as_str());
+        self.git_operate(what, move |git, root| git.fast_forward(root, &name));
     }
 
     /// 储藏工作区和暂存区里的改动（含未跟踪的文件），再切换到 `branch`。

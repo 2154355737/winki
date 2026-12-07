@@ -647,63 +647,15 @@ fn publishing_asks_with_the_target_remote_until_told_not_to() {
 }
 
 /// 异步推送预览稍后打开对话框时仍带上选定的本地源分支，不会退回当前分支 / `HEAD`。
+/// 分支菜单里推送其他分支：确认框以该分支为源、目标是它的上游，确认后推的是它，不是 `HEAD`；
+/// 没有上游的分支发布到同名的分支并设为上游，即使没有新的提交。
 #[test]
-fn take_push_preview_keeps_a_selected_local_branch() {
-    use crate::app::git::PushPreview;
-    use crate::app::git::commit::PushIntent;
-    use crate::app::git::form::FormKind;
-    use std::sync::PoisonError;
-
-    let Some((mut app, root)) = git_app("git-push-preview-source", false) else {
-        return;
-    };
-    git_in(&root, &["add", "-A"]);
-    git_in(&root, &["commit", "-q", "-m", "one"]);
-    // 当前在 main：预览里写的是 feature，稍后打开对话框仍应以 feature 为源。
-    assert_eq!(head_name(&app).as_deref(), Some("main"));
-    let preview = PushPreview {
-        intent: PushIntent::Push,
-        subjects: vec!["on feature".into()],
-        total: 1,
-        destination: Some(("origin".into(), "feature".into())),
-        source: Some(("feature".into(), Some(("origin".into(), "feature".into())))),
-    };
-    *app.git
-        .push_preview
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some(preview);
-    app.take_push_preview();
-    let dialog = app.overlays.form_dialog.as_ref().unwrap();
-    let FormKind::Transfer(form) = &dialog.kind else {
-        panic!("{:?}", dialog.kind);
-    };
-    assert_eq!(form.branch, "feature");
-    assert_eq!(form.upto.as_deref(), Some("feature"));
-    assert_eq!(
-        (form.remote.as_str(), form.target.as_str()),
-        ("origin", "feature")
-    );
-    assert_eq!(form.subjects, ["on feature"]);
-    // 指定本地分支推送仍显示「不再询问」，不按「推送到此提交为止」处理。
-    paint(&mut app);
-    let layout = app.dialog_layout();
-    assert!(
-        layout
-            .options
-            .iter()
-            .any(|(part, _)| *part == crate::layout::DialogPart::NewWindow),
-        "{:?}",
-        layout.options
-    );
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 非当前分支的「推送」确认框以该分支为源；确认后推的是它，不是 `HEAD`。
-#[test]
-fn pushing_another_branch_confirms_and_pushes_that_branch() {
+fn pushing_another_branch_pushes_that_branch() {
     use crate::app::git::branch::BranchOp;
-    use crate::app::git::form::FormKind;
+    use crate::app::git::commit::PushIntent;
+    use crate::app::git::form::{Direction, FormKind, PushSource};
     use crate::app::input::context_menu::MenuCommand;
+    use crate::layout::DialogPart;
 
     let Some((mut app, root)) = git_app("git-push-other-branch", false) else {
         return;
@@ -721,62 +673,64 @@ fn pushing_another_branch_confirms_and_pushes_that_branch() {
         &["remote", "add", "origin", remote.to_str().unwrap()],
     );
     git_in(&root, &["push", "-u", "-q", "origin", "HEAD:main"]);
-    git_in(&root, &["switch", "-c", "feature"]);
-    git_in(
-        &root,
-        &["commit", "-q", "--allow-empty", "-m", "on feature"],
-    );
+    git_in(&root, &["branch", "fresh"]);
+    git_in(&root, &["switch", "-q", "-c", "feature"]);
     git_in(&root, &["push", "-u", "-q", "origin", "HEAD:feature"]);
-    git_in(&root, &["switch", "-q", "main"]);
-    git_in(&root, &["commit", "-q", "--allow-empty", "-m", "on main"]);
-    // feature 再超前一提交，确认推送后远程 feature 应跟本地 feature，不是 main。
-    git_in(&root, &["switch", "-q", "feature"]);
     git_in(
         &root,
         &["commit", "-q", "--allow-empty", "-m", "feature tip"],
     );
     git_in(&root, &["switch", "-q", "main"]);
-    app.git_refresh();
-    assert_eq!(head_name(&app).as_deref(), Some("main"));
-    let feature = app
-        .git
-        .branches
-        .iter()
-        .position(|b| b.name == "feature" && !b.remote)
-        .unwrap();
-    choose_in_branch_menu(&mut app, MenuCommand::GitBranch(BranchOp::Push, feature));
+    git_in(&root, &["commit", "-q", "--allow-empty", "-m", "on main"]);
+    let rev = |dir: &Path, name: &str| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["rev-parse", "--verify", "-q", name])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    let push = |app: &mut App, name: &str| {
+        app.git_refresh();
+        let index = (app.git.branches.iter())
+            .position(|b| b.name == name && !b.remote)
+            .unwrap();
+        choose_in_branch_menu(app, MenuCommand::GitBranch(BranchOp::Push, index));
+        paint(app);
+    };
+
+    push(&mut app, "feature");
     let dialog = app.overlays.form_dialog.as_ref().unwrap();
     let FormKind::Transfer(form) = &dialog.kind else {
         panic!("{:?}", dialog.kind);
     };
+    assert_eq!(form.source, PushSource::Branch("feature".into()));
     assert_eq!(form.branch, "feature");
-    assert_eq!(form.upto.as_deref(), Some("feature"));
-    assert_eq!(
-        (form.remote.as_str(), form.target.as_str()),
-        ("origin", "feature")
+    let target = (form.remote.as_str(), form.target.as_str());
+    assert_eq!(target, ("origin", "feature"));
+    assert_eq!(form.subjects, ["feature tip"]);
+    // 与推送当前分支相同，可以勾选「不再询问」。
+    let options = app.dialog_layout().options;
+    assert!(
+        options
+            .iter()
+            .any(|(part, _)| *part == DialogPart::NewWindow)
     );
     press_alert(&mut app, 0);
-    app.git_refresh();
-    let local = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["rev-parse", "feature"])
-        .output()
-        .unwrap();
-    let remote_tip = Command::new("git")
-        .arg("-C")
-        .arg(&remote)
-        .args(["rev-parse", "refs/heads/feature"])
-        .output()
-        .unwrap();
-    assert_eq!(local.stdout, remote_tip.stdout);
-    let main = Command::new("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["rev-parse", "main"])
-        .output()
-        .unwrap();
-    assert_ne!(main.stdout, remote_tip.stdout);
+    assert_eq!(rev(&remote, "refs/heads/feature"), rev(&root, "feature"));
+
+    push(&mut app, "fresh");
+    let dialog = app.overlays.form_dialog.as_ref().unwrap();
+    let FormKind::Transfer(form) = &dialog.kind else {
+        panic!("{:?}", dialog.kind);
+    };
+    let publish = Direction::Push(PushIntent::Publish("origin".into()));
+    assert_eq!(form.direction, publish);
+    assert_eq!(form.target, "fresh");
+    press_alert(&mut app, 0);
+    assert_eq!(rev(&remote, "refs/heads/fresh"), rev(&root, "fresh"));
+    assert_eq!(rev(&root, "fresh@{upstream}"), rev(&root, "fresh"));
     let _ = std::fs::remove_dir_all(&remote);
     let _ = std::fs::remove_dir_all(&root);
 }

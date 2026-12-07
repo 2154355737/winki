@@ -1,4 +1,5 @@
-//! 分支操作的测试：提交视图「⋯」里的拉取、被占用的分支不能签出到新工作树。
+//! 分支操作的测试：提交视图「⋯」里的拉取、分支菜单里的拉取和推送、被占用的分支不能签出到
+//! 新工作树。
 
 use super::*;
 
@@ -63,45 +64,47 @@ fn branches_held_by_another_worktree_cannot_go_into_a_new_one() {
     assert_eq!(offered, [1]);
 }
 
+/// 本地分支有「拉取」「推送」：没有上游（含上游已被删除）、在其他工作树签出时不能拉取，没有
+/// 远程时没有拉取；远程分支没有这两项。
 #[test]
-fn update_and_push_menu_rules() {
+fn local_branches_can_be_pulled_and_pushed() {
     use MenuCommand::GitBranch;
-    let flags = |b: Branch, held: &[&str], busy: bool, remotes: bool| {
+    let states = |b: Branch, held: &[&str], busy: bool, remotes: bool| {
         let entries = branch_ops(0, &[b], held, &[], busy, remotes);
-        let find = |op| {
+        let state = |op| {
             entries.iter().find_map(|e| match e {
                 MenuEntry::Item(GitBranch(o, _), on) if *o == op => Some(*on),
                 _ => None,
             })
         };
-        (find(BranchOp::Update), find(BranchOp::Push))
+        (state(BranchOp::Pull), state(BranchOp::Push))
     };
-    let tracked = branch("dev", false, false, Some("origin/dev"));
-    let mut gone = branch("old", false, false, Some("origin/old"));
+    let tracked = || branch("dev", false, false, Some("origin/dev"));
+    let mut gone = branch("old", false, false, None);
     gone.gone = true;
-    // 有跟踪（含上游已删）可拉可推；无上游/被占用只可推；忙都灰；远程不显示；无远程不显示拉。
+    let both = (Some(true), Some(true));
+    assert_eq!(states(tracked(), &[], false, true), both);
     assert_eq!(
-        flags(tracked.clone(), &[], false, true),
-        (Some(true), Some(true))
+        states(
+            branch("dev", false, true, Some("origin/dev")),
+            &[],
+            false,
+            true
+        ),
+        both
     );
-    assert_eq!(flags(gone, &[], false, true), (Some(true), Some(true)));
+    assert_eq!(states(gone, &[], false, true), (Some(false), Some(true)));
     assert_eq!(
-        flags(branch("topic", false, false, None), &[], false, true),
+        states(tracked(), &["dev"], false, true),
         (Some(false), Some(true))
     );
     assert_eq!(
-        flags(tracked.clone(), &["dev"], false, true),
-        (Some(false), Some(true))
+        states(tracked(), &[], true, true),
+        (Some(false), Some(false))
     );
-    assert_eq!(flags(tracked, &[], true, true), (Some(false), Some(false)));
-    assert_eq!(
-        flags(branch("origin/dev", true, false, None), &[], false, true),
-        (None, None)
-    );
-    assert_eq!(
-        flags(branch("topic", false, false, None), &[], false, false),
-        (None, Some(true))
-    );
+    assert_eq!(states(tracked(), &[], false, false), (None, Some(true)));
+    let remote = branch("origin/dev", true, false, None);
+    assert_eq!(states(remote, &[], false, true), (None, None));
 }
 
 #[test]

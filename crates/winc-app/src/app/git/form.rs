@@ -14,6 +14,7 @@ use winc_editor::git::unique_dir;
 use winc_i18n::t;
 
 use super::branch::{local_name, split_upstream};
+pub(crate) use super::commit::PushSource;
 use super::commit::{PUSH_PREVIEW, PushIntent};
 use super::log::short;
 use super::question::QuestionView;
@@ -74,7 +75,7 @@ pub(crate) enum Direction {
 pub(crate) struct TransferForm {
     /// 推送还是拉取。
     pub direction: Direction,
-    /// 源分支的名字（当前分支，或菜单里选定的本地分支）。
+    /// 源分支的名字：当前分支（游离时为 `HEAD`），或推送的本地分支。
     pub branch: String,
     /// 默认的远程：上游所在的远程，发布时是选出的远程。
     pub remote: String,
@@ -88,9 +89,8 @@ pub(crate) struct TransferForm {
     pub read_for: (String, String),
     /// 提交列表占的行数：打开以来最多的一次，改目标时对话框不忽高忽低。
     pub rows: usize,
-    /// 推送的源引用：完整的提交号（推送到此提交为止），或指定的本地分支名；`None` 时推送
-    /// `HEAD`。与 `branch` 同名时表示推送该本地分支，不是「截至某提交」。
-    pub upto: Option<String>,
+    /// 推送的源；拉取时是 [`PushSource::Head`]。
+    pub source: PushSource,
 }
 
 impl TransferForm {
@@ -204,29 +204,20 @@ impl App {
     /// 远程和目标先填实际推到的目标（远程配置了推送的引用时，例如代码评审的 `refs/for/<分支>`），
     /// 其次是上游，发布时是选出的远程和同名分支；键盘焦点在主按钮上，回车即推送。
     pub(in crate::app) fn open_push_dialog(&mut self, preview: PushPreview) {
-        let (branch, tracked) = self.current_tracking();
-        self.open_push_dialog_for(preview, branch, tracked, None);
-    }
-
-    /// 打开推送对话框：源分支是 `branch`，上游是 `tracked`；`upto` 有值时按该引用推送（指定本地
-    /// 分支或「推送到此提交为止」），为 `None` 时推送 `HEAD`。
-    pub(in crate::app) fn open_push_dialog_for(
-        &mut self,
-        preview: PushPreview,
-        branch: String,
-        tracked: Option<(String, String)>,
-        upto: Option<String>,
-    ) {
         if self.overlays.form_dialog.is_some() {
             return;
         }
         let PushPreview {
             intent,
+            source,
             subjects,
             total,
             destination,
-            source: _,
         } = preview;
+        let (branch, tracked) = match &source {
+            PushSource::Branch(name) => self.tracking(Some(name)),
+            PushSource::Head | PushSource::Commit(_) => self.tracking(None),
+        };
         let (remote, target) = match (&intent, destination, tracked) {
             (_, Some(destination), _) => destination,
             (PushIntent::Publish(remote), None, _) => (remote.clone(), branch.clone()),
@@ -234,13 +225,8 @@ impl App {
             (_, None, None) => (String::new(), branch.clone()),
         };
         let commits = Some((subjects, total));
-        self.show_transfer_dialog(Direction::Push(intent), branch, (remote, target), commits);
-        if let Some(upto) = upto
-            && let Some(dialog) = &mut self.overlays.form_dialog
-            && let FormKind::Transfer(form) = &mut dialog.kind
-        {
-            form.upto = Some(upto);
-        }
+        let direction = Direction::Push(intent);
+        self.show_transfer_dialog(direction, source, branch, (remote, target), commits);
     }
 
     /// 打开拉取对话框：远程和分支先填上游，没有上游时是发布用的远程和同名分支；提交列表随后
@@ -249,7 +235,7 @@ impl App {
         if self.overlays.form_dialog.is_some() {
             return;
         }
-        let (branch, tracked) = self.current_tracking();
+        let (branch, tracked) = self.tracking(None);
         let fallback = || {
             let origin = self.git.remotes.iter().find(|r| *r == "origin");
             let remote = (self.git.publish_remote.clone())
@@ -257,7 +243,7 @@ impl App {
             (remote.unwrap_or_default(), branch.clone())
         };
         let target = tracked.unwrap_or_else(fallback);
-        self.show_transfer_dialog(Direction::Pull, branch, target, None);
+        self.show_transfer_dialog(Direction::Pull, PushSource::Head, branch, target, None);
         // 「变基」默认按设置的拉取方式勾选，跟随 Git 配置时按仓库的配置。
         let rebase = self.pulls_with_rebase();
         if let Some(dialog) = &mut self.overlays.form_dialog {
@@ -266,22 +252,26 @@ impl App {
         self.refresh_transfer_list();
     }
 
-    /// 返回当前分支的名字（游离时为 `HEAD`）和它的上游（远程、分支）。
-    fn current_tracking(&self) -> (String, Option<(String, String)>) {
-        let current = self.git.branches.iter().find(|b| b.current && !b.remote);
-        let branch = current.map_or("HEAD", |b| b.name.as_str()).to_owned();
-        let tracked = current
+    /// 返回本地分支 `name`（`None` 时是当前分支，游离时为 `HEAD`）的名字和它的上游（远程、
+    /// 分支）。
+    fn tracking(&self, name: Option<&str>) -> (String, Option<(String, String)>) {
+        let found = (self.git.branches.iter())
+            .find(|b| !b.remote && name.map_or(b.current, |name| b.name == name));
+        let branch = found.map_or(name.unwrap_or("HEAD"), |b| b.name.as_str());
+        let branch = branch.to_owned();
+        let tracked = found
             .and_then(|b| b.upstream.as_deref())
             .and_then(|u| split_upstream(u, &self.git.remotes))
             .map(|(r, b)| (r.to_owned(), b.to_owned()));
         (branch, tracked)
     }
 
-    /// 显示推送或拉取对话框：默认的目标是 `(remote, target)`，`commits` 是已按它读到的提交
-    /// （标题、总数），`None` 时尚未读；键盘焦点在主按钮上，回车即执行。
+    /// 显示推送或拉取对话框：从 `source` 推送，默认的目标是 `(remote, target)`，`commits` 是
+    /// 已按它读到的提交（标题、总数），`None` 时尚未读；键盘焦点在主按钮上，回车即执行。
     fn show_transfer_dialog(
         &mut self,
         direction: Direction,
+        source: PushSource,
         branch: String,
         (remote, target): (String, String),
         commits: Option<(Vec<String>, usize)>,
@@ -303,7 +293,7 @@ impl App {
             total,
             read_for,
             rows: 0,
-            upto: None,
+            source,
         };
         let form = TransferForm {
             rows: form.lines(),
@@ -451,12 +441,10 @@ impl App {
                 DialogLayout::compute(window, false, &[DialogPart::Checkout])
             }
             // 勾选项借用已有的部件：推送时 `Copy` 是「推送标签」，`NewWindow` 是「不再询问」；
-            // 拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，没有「不再询问」；指定本地
-            // 分支推送（`upto` 与源分支同名）仍可「不再询问」。
+            // 拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，没有「不再询问」。
             Some(FormKind::Transfer(form)) => {
-                let branch_source = form.upto.as_deref() == Some(form.branch.as_str());
                 let options: &[DialogPart] = match form.direction {
-                    Direction::Push(_) if form.upto.is_none() || branch_source => {
+                    Direction::Push(_) if !matches!(form.source, PushSource::Commit(_)) => {
                         &[DialogPart::Copy, DialogPart::NewWindow]
                     }
                     Direction::Push(_) | Direction::Pull => &[DialogPart::Copy],
@@ -567,7 +555,7 @@ impl App {
             && !name.is_empty()
             && !(self.git.branches.iter()).any(|b| b.remote && b.name == tracking);
         let read = form.read_for.0 == remote && form.read_for.1 == name;
-        let nothing = form.upto.is_some() && read && form.total == 0;
+        let nothing = matches!(form.source, PushSource::Commit(_)) && read && form.total == 0;
         let problem = match (invalid, missing) {
             (true, _) => Some(t!("git-push-form-branch-invalid").to_owned()),
             (false, true) => Some(t!("git-pull-form-branch-missing").to_owned()),
@@ -787,7 +775,7 @@ impl App {
                     Direction::Push(intent) => {
                         let defaults = (form.remote, form.target);
                         let (tags, never) = (dialog.copy, dialog.new_window);
-                        let to = (form.upto, remote, target);
+                        let to = (form.source, remote, target);
                         self.submit_push(intent, defaults, to, tags, never);
                     }
                     Direction::Pull => self.submit_pull((remote, target), dialog.copy),
@@ -1105,9 +1093,9 @@ impl App {
         form.read_for = wanted.clone();
         let default = wanted.0 == form.remote && wanted.1 == form.target;
         let direction = form.direction.clone();
-        let head = form.upto.clone().unwrap_or_else(|| "HEAD".to_owned());
-        // 指定本地分支推送时默认目标是该分支的上游，不能用当前 `HEAD` 的 `@{upstream}`。
-        let branch_source = form.upto.as_deref() == Some(form.branch.as_str());
+        let head = form.source.rev();
+        // 推送其他分支时默认的目标是按该分支算出的，不是当前分支的上游。
+        let named = matches!(form.source, PushSource::Branch(_));
         let (Some(root), slot) = (
             self.git.root.clone(),
             Arc::clone(&self.git.transfer_commits),
@@ -1119,11 +1107,8 @@ impl App {
             let target = match (&direction, default) {
                 (Direction::Pull, _) => None,
                 (Direction::Push(PushIntent::Publish(_)), true) => Some(Outgoing::Publish),
-                (Direction::Push(_), true) if branch_source => {
-                    Some(Outgoing::To { remote, branch })
-                }
-                (Direction::Push(_), true) => Some(Outgoing::Upstream),
-                (Direction::Push(_), false) => Some(Outgoing::To { remote, branch }),
+                (Direction::Push(_), true) if !named => Some(Outgoing::Upstream),
+                (Direction::Push(_), _) => Some(Outgoing::To { remote, branch }),
             };
             let read = tool.ok().map(|git| match target {
                 Some(target) => git.outgoing(&root, target, &head, PUSH_PREVIEW),
