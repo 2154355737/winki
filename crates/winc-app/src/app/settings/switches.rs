@@ -25,6 +25,7 @@ impl App {
             Setting::AutoPair(pair) => self.config.auto_pairs.enabled(pair),
             Setting::StickyScroll => self.config.sticky_scroll != Some(false),
             Setting::VimMode => self.config.vim_enabled == Some(true),
+            Setting::VimFindBar => self.config.vim_find_bar == Some(true),
             Setting::VimRelativeNumber => self.config.vim_relative_number == Some(true),
             Setting::VimYankHighlight => self.config.vim_yank_highlight != Some(0),
             Setting::WordWrap => self.config.word_wrap == Some(true),
@@ -148,6 +149,7 @@ impl App {
                 self.config.vim_enabled = Some(on);
                 self.vim_apply_config();
             }
+            Setting::VimFindBar => self.config.vim_find_bar = Some(on),
             Setting::VimRelativeNumber => self.config.vim_relative_number = Some(on),
             // 关闭记为 0 毫秒，打开恢复默认的时长。
             Setting::VimYankHighlight => self.config.vim_yank_highlight = (!on).then_some(0),

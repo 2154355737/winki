@@ -252,6 +252,8 @@ pub struct Config {
     pub vim_enabled: Option<bool>,
     /// Vim 模式下无名寄存器与系统剪贴板的同步方式；未设置时只有 `"+`、`"*` 使用系统剪贴板。
     pub vim_clipboard: Option<VimClipboard>,
+    /// Vim 模式下 `/`、`?` 是否使用查找条，默认为否（使用 Vim 的查找输入条）。
+    pub vim_find_bar: Option<bool>,
     /// Vim 模式下查找是否忽略大小写，默认为否。
     pub vim_ignore_case: Option<bool>,
     /// Vim 模式下忽略大小写时，模式中有大写字母是否改为区分大小写，默认为否。

@@ -627,6 +627,7 @@ const VIM: &[Field] = &[
             Some(Json::String(value.to_owned()))
         },
     },
+    bool_field!("findBar", vim_find_bar),
     bool_field!("ignoreCase", vim_ignore_case),
     bool_field!("smartCase", vim_smart_case),
     Field {

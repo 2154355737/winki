@@ -108,6 +108,8 @@ pub enum Setting {
     VimMode,
     /// Vim 模式下无名寄存器与系统剪贴板的同步方式。
     VimClipboard,
+    /// Vim 模式下 `/`、`?` 使用查找条。
+    VimFindBar,
     /// Vim 模式下的相对行号。
     VimRelativeNumber,
     /// Vim 模式下复制之后高亮被复制的范围。
@@ -490,6 +492,7 @@ impl Setting {
             S::VimMode => "vim.enabled",
             S::VimClipboard => "vim.clipboard",
             S::VimRelativeNumber => "vim.relativeNumber",
+            S::VimFindBar => "vim.findBar",
             S::VimYankHighlight => "vim.yankHighlight",
             S::UiFont => "ui.font",
             S::UiSize => "ui.size",
@@ -639,6 +642,7 @@ impl Setting {
             Setting::VimMode => t!("settings-vim-mode"),
             Setting::VimClipboard => t!("settings-vim-clipboard"),
             Setting::VimRelativeNumber => t!("settings-vim-relative-number"),
+            Setting::VimFindBar => t!("settings-vim-find-bar"),
             Setting::VimYankHighlight => t!("settings-vim-yank-highlight"),
             Setting::WordWrap => t!("settings-word-wrap"),
             Setting::AlignColumns => t!("settings-align-columns"),
@@ -814,6 +818,7 @@ impl Setting {
             Setting::VimMode => Some(t!("settings-vim-mode-desc")),
             Setting::VimClipboard => Some(t!("settings-vim-clipboard-desc")),
             Setting::VimRelativeNumber => Some(t!("settings-vim-relative-number-desc")),
+            Setting::VimFindBar => Some(t!("settings-vim-find-bar-desc")),
             Setting::VimYankHighlight => Some(t!("settings-vim-yank-highlight-desc")),
             Setting::WordWrap => Some(t!("settings-word-wrap-desc")),
             Setting::AlignColumns => Some(t!("settings-align-columns-desc")),
