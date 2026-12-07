@@ -1,10 +1,13 @@
 //! 悬停提示：停留满 `TOOLTIP_DELAY` 后淡入，按目标放在按钮下方、旁边或从鼠标处开始。
 
+mod blame;
+
 use std::borrow::Cow;
 
 use super::popover::{EDGE, PAD_X, RULE_GAP, edge_above, edge_below, pad_y, rule_y, text_box};
 use super::popup_menu::SEPARATOR_INSET;
 use super::*;
+use crate::app::git::blame::BlameCardHit;
 use crate::app::lsp::hover::{HoverLine, TipKey, TipLayout, TipRow};
 use crate::app::lsp::tip::{TextMap, TipCard, TipHit, TipSection, TipSource, TipSpan};
 use crate::app::{CommitTarget, HistoryTarget};
@@ -92,17 +95,37 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         | Hover::TreeRow(_) => TipPlace::Pointer,
         _ => TipPlace::Below,
     };
-    let button = match place {
-        TipPlace::Pointer => Rect::new(app.overlays.tooltip.pointer_x, button.y, 0.0, button.h),
-        _ => button,
-    };
-    let preview = match app.pointer.hover {
-        Hover::InlineBlame(line) => app.inline_blame_preview(line),
+    let blame = match app.pointer.hover {
+        Hover::InlineBlame(line) => Some(line),
         _ => None,
     };
-    frame.with_opacity(app.tooltip_opacity(), |frame| {
-        draw_tip_card(app, frame, button, &label, place, preview);
+    // 追溯卡片与标注左对齐：指针从标注向下（上）移就能进入卡片。
+    let (button, place) = match (blame, place) {
+        (Some(_), _) => (button, TipPlace::Pointer),
+        (None, TipPlace::Pointer) => (
+            Rect::new(app.overlays.tooltip.pointer_x, button.y, 0.0, button.h),
+            place,
+        ),
+        (None, _) => (button, place),
+    };
+    let preview = blame.map(|line| app.inline_blame_preview(line));
+    let (card, open) = frame.with_opacity(app.tooltip_opacity(), |frame| {
+        draw_tip_card(app, frame, button, &label, place, preview)
     });
+    if let (Some(line), Some(open)) = (blame, open) {
+        let (top, bottom) = match card.y >= button.bottom() {
+            true => (button.bottom(), card.y),
+            false => (card.bottom(), button.y),
+        };
+        let left = card.x.min(button.x);
+        let right = card.right().max(button.right());
+        app.hits.blame_card = Some(BlameCardHit {
+            line,
+            card,
+            bridge: Rect::new(left, top, right - left, (bottom - top).max(0.0)),
+            open,
+        });
+    }
     *app.overlays.tooltip.last.borrow_mut() = Some((button, label, place));
 }
 
@@ -398,7 +421,7 @@ fn draw_tip(
 ) {
     let (button, label, place) = tip;
     frame.with_opacity(opacity, |frame| {
-        draw_tip_card(app, frame, button, label, place, None)
+        draw_tip_card(app, frame, button, label, place, None);
     });
 }
 
@@ -409,8 +432,8 @@ fn draw_tip_card(
     button: Rect,
     label: &str,
     place: crate::app::animation::TipPlace,
-    preview: Option<winc_editor::git::BlamePreview<'_>>,
-) {
+    blame: Option<Option<winc_editor::git::BlamePreview<'_>>>,
+) -> (Rect, Option<Rect>) {
     let p = &*app.palette;
     // 提示分「名称   快捷键」两栏，快捷键以淡色显示在右侧，两栏间距至少 16 逻辑像素。含 `\n` 时
     // 第一段为正文，其余各段为淡色说明（如标签的文件名和所在目录）。
@@ -437,43 +460,12 @@ fn draw_tip_card(
         .iter()
         .map(|(line, _)| frame.measure(Font::ui(size), line))
         .fold(0.0, f32::max);
-    let mono = Font::mono(size);
-    let preview = preview.map(|preview| {
-        let title = if preview.modified {
-            t!("git-blame-preview-modified")
-        } else {
-            t!("git-blame-preview-added")
-        };
-        let mut clipped = preview.truncated;
-        let code = preview
-            .lines
-            .into_iter()
-            .map(|line| {
-                let (line, shortened) = blame_code_line(frame, mono, line, room);
-                clipped |= shortened;
-                line
-            })
-            .collect::<Vec<_>>();
-        let hint = if clipped {
-            t!("git-blame-preview-truncated")
-        } else {
-            t!("git-blame-preview-open")
-        };
-        (title, code, hint)
-    });
-    let (preview_w, preview_h) = preview.as_ref().map_or((0.0, 0.0), |(title, code, hint)| {
-        let labels = frame
-            .measure(Font::ui(size), title)
-            .max(frame.measure(Font::ui(size), hint));
-        let width = code
-            .iter()
-            .map(|line| frame.measure(mono, line))
-            .fold(labels, f32::max);
-        (width, TIP_LINE * (code.len() + 2) as f32 + RULE_GAP)
-    });
-    let width = ((name_w + key_w).max(preview_w) + 20.0).min(max_width);
+    // 行尾追溯卡片在提交信息下面还有改动预览和「查看提交」。
+    let section = blame.map(|preview| blame::Section::new(app, frame, preview, room));
+    let (extra_w, extra_h) = section.as_ref().map_or((0.0, 0.0), |s| (s.width, s.height));
+    let width = ((name_w + key_w).max(extra_w) + 20.0).min(max_width);
     // 单行高 26 逻辑像素，每多一行增加 18。
-    let height = 8.0 + TIP_LINE * lines.len() as f32 + preview_h;
+    let height = 8.0 + TIP_LINE * lines.len() as f32 + extra_h;
     let rect = tip_rect(
         app,
         button,
@@ -488,53 +480,7 @@ fn draw_tip_card(
         let color = if body { p.text } else { p.text_dim };
         ui_text_small(frame, app, rect.x + 10.0, row, line, color, rect);
     }
-    if let Some((title, code, hint)) = preview {
-        let heading = tip_row(rect, lines.len());
-        let y = heading.y + RULE_GAP;
-        let x = rect.x + 10.0;
-        frame.rect_clipped(
-            Rect::new(x, heading.y + RULE_GAP / 2.0, rect.w - 20.0, 1.0),
-            0.0,
-            p.separator,
-            rect,
-        );
-        ui_text_small(
-            frame,
-            app,
-            x,
-            Rect::new(rect.x, y, rect.w, TIP_LINE),
-            title,
-            p.text_dim,
-            rect,
-        );
-        let metrics = frame.metrics(mono);
-        for (i, line) in code.iter().enumerate() {
-            let row = Rect::new(x, y + TIP_LINE * (i + 1) as f32, rect.w - 20.0, TIP_LINE);
-            let shade = match line.as_bytes().first() {
-                Some(b'+') => Some(p.diff_added),
-                Some(b'-') => Some(p.diff_deleted),
-                _ => None,
-            };
-            if let Some(shade) = shade {
-                frame.rect_clipped(row, 0.0, shade.line, rect);
-            }
-            frame.text(
-                mono,
-                (x, baseline_in(row, metrics.ascent, metrics.descent)),
-                line,
-                p.text,
-                row,
-            );
-        }
-        let footer = Rect::new(
-            x,
-            y + TIP_LINE * (code.len() + 1) as f32,
-            rect.w - 20.0,
-            TIP_LINE,
-        );
-        let hint = truncate_end(frame, hint, size, rect.w - 20.0);
-        ui_text_small(frame, app, x, footer, &hint, p.text_dim, footer);
-    }
+    let open = section.map(|s| s.draw(app, frame, rect, tip_row(rect, lines.len()).y));
     if let Some(key) = key {
         let w = frame.measure(Font::ui(size), key);
         ui_text_small(
@@ -547,30 +493,7 @@ fn draw_tip_card(
             rect,
         );
     }
-}
-
-/// 截去超出提示宽度的代码，保留统一差异的标记和行首缩进。
-fn blame_code_line(frame: &mut Frame<'_>, font: Font, text: &str, room: f32) -> (String, bool) {
-    let ellipsis = frame.measure(font, "…");
-    let mut out = String::new();
-    let mut width = 0.0;
-    let mut graphemes = text.graphemes(true).peekable();
-    while let Some(grapheme) = graphemes.next() {
-        let grapheme = if grapheme == "\t" { "    " } else { grapheme };
-        let next = width + frame.measure(font, grapheme);
-        let reserve = if graphemes.peek().is_some() {
-            ellipsis
-        } else {
-            0.0
-        };
-        if next + reserve > room && !out.is_empty() {
-            out.push('…');
-            return (out, true);
-        }
-        width = next;
-        out.push_str(grapheme);
-    }
-    (out, false)
+    (rect, open)
 }
 
 /// 悬停提示的行高（逻辑像素，18）。

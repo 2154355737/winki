@@ -22,11 +22,26 @@ impl App {
 
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
+        let moved = self.pointer.mouse != (x, y);
+        self.follow_pointer(x, y);
+        if moved {
+            self.restart_blame_hover();
+        }
+    }
+
+    /// [`Self::on_mouse_move`] 中更新悬停、指针样式和拖动的部分。
+    fn follow_pointer(&mut self, x: f32, y: f32) {
         if self.pointer.mouse != (x, y) {
             self.overlays.tooltip.lsp_dismissed = false;
         }
         // 诊断卡片中的「快速修复」在指针进出时改变底色。
         let (old_x, old_y) = self.pointer.mouse;
+        // 追溯卡片中的「查看提交」同样如此。
+        if let Some(card) = self.hits.blame_card
+            && card.open.contains(old_x, old_y) != card.open.contains(x, y)
+        {
+            self.request_redraw();
+        }
         if let Some(fix) = self.hits.lsp_diagnostic_card.and_then(|card| card.fix)
             && fix.contains(old_x, old_y) != fix.contains(x, y)
         {

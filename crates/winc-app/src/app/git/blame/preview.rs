@@ -1,10 +1,31 @@
-//! 行尾追溯悬停后按历史文件读取差异。同一文件的多行共享一次查询。
+//! 行尾追溯的悬停卡片：停住后按历史文件读取差异（同一文件的多行共享一次查询），指针可以移入
+//! 卡片查看提交。
 
 use std::collections::VecDeque;
 
 use super::*;
 use crate::theme::TOOLTIP_DELAY;
 use winc_editor::git::{BlameFile, BlamePatch, BlamePreview};
+
+/// 本帧画出的行尾追溯卡片，供指针命中测试使用。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BlameCardHit {
+    /// 卡片所属的行。
+    pub(crate) line: usize,
+    /// 卡片。
+    pub(crate) card: Rect,
+    /// 卡片与标注所在行之间的空隙；指针经过时卡片保持显示。
+    pub(crate) bridge: Rect,
+    /// 卡片中的「查看提交」。
+    pub(crate) open: Rect,
+}
+
+impl BlameCardHit {
+    /// (`x`, `y`) 是否在卡片或它与标注之间的空隙上。
+    pub(crate) fn holds(&self, x: f32, y: f32) -> bool {
+        self.card.contains(x, y) || self.bridge.contains(x, y)
+    }
+}
 
 /// 每份差异在编辑器层已有大小限制，这里限制缓存的文件数。
 const PATCH_CACHE: usize = 16;
@@ -96,6 +117,19 @@ impl App {
             .get(*entry.blame.lines.get(line)? as usize)?;
         let (file, original) = entry.blame.origin(line)?;
         (!commit.uncommitted).then_some((&entry.source.root, &commit.oid, file, original))
+    }
+
+    /// 鼠标在行尾追溯标注上移动：卡片还没出现时从现在起计时，指针停住才弹出，扫过时不弹。
+    pub(in crate::app) fn restart_blame_hover(&mut self) {
+        let tip = &mut self.overlays.tooltip;
+        if matches!(self.pointer.hover, Hover::InlineBlame(_))
+            && tip
+                .since
+                .is_none_or(|since| since.elapsed() < TOOLTIP_DELAY)
+        {
+            tip.since = Some(Instant::now());
+            tip.shown = false;
+        }
     }
 
     /// 鼠标在当前行标注上停留满延迟后才开始读取差异。

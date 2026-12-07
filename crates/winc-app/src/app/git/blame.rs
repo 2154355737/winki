@@ -813,6 +813,7 @@ fn shifted(blame: &Blame, old: &Rope, new: &Rope) -> Blame {
 mod diff;
 mod preview;
 
+pub(crate) use preview::BlameCardHit;
 use preview::PreviewCache;
 
 #[cfg(test)]

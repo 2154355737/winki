@@ -1157,6 +1157,9 @@ impl App {
         let dismissed =
             self.overlays.tooltip.lsp_dismissed && matches!(hover, Hover::LspDiagnostic(_));
         let recent_row = matches!(hover, Hover::PickerRow(_)) && self.overlays.picker.folders;
+        // 行尾追溯卡片只由鼠标移动开始计时（见 `App::restart_blame_hover`）：标注随光标移到静止的
+        // 指针下时不弹出。
+        let dismissed = dismissed || matches!(hover, Hover::InlineBlame(_));
         self.overlays.tooltip.since =
             ((hover.has_tooltip() || recent_row) && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;

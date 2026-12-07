@@ -339,6 +339,11 @@ impl App {
             Target::LongLine(line) => Hover::LongLine(line),
             Target::Blame(line) => Hover::Blame(line),
             Target::InlineBlame(line) => Hover::InlineBlame(line),
+            // 指针从标注移到追溯卡片上时仍指着该标注，卡片保持显示。
+            Target::BlameCard | Target::BlameOpen(_) => match self.pointer.hover {
+                hover @ Hover::InlineBlame(_) => hover,
+                _ => Hover::None,
+            },
             Target::ChangeMark(hunk) => Hover::ChangeMark(hunk),
             Target::Editor if let Some(hit) = self.inlay_hit(x, y) => Hover::Inlay(hit.spot),
             Target::Editor | Target::Gutter
@@ -468,6 +473,16 @@ impl App {
             && !under_panel
         {
             return Target::LspFix;
+        }
+        // 行尾追溯卡片：「查看提交」可点，其余部分遮挡下方的文字。
+        if let Some(card) = self.hits.blame_card
+            && card.holds(x, y)
+            && !under_panel
+        {
+            return match card.open.contains(x, y) {
+                true => Target::BlameOpen(card.line),
+                false => Target::BlameCard,
+            };
         }
         // 语言提示卡片：滚动、选择其中的文字和点击链接，遮挡下方的文字。
         if let Some(index) = self.lsp_tip_at(x, y)
@@ -1193,6 +1208,10 @@ pub(super) enum Target {
     Blame(usize),
     /// 行尾当前行追溯的标注，参数为行号（从 0 起）。
     InlineBlame(usize),
+    /// 行尾追溯卡片上按钮以外的部分。
+    BlameCard,
+    /// 行尾追溯卡片中的「查看提交」，参数为行号。
+    BlameOpen(usize),
     /// 行号栏上标出的改动，参数为改动块的序号。
     ChangeMark(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数为请求行的行号（从 0 起）。

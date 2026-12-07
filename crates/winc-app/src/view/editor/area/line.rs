@@ -970,7 +970,11 @@ impl Screen<'_> {
                 let size = app.fonts.ui_small;
                 let shown = crate::view::truncate_end(frame, text, size, right - x);
                 let hovered = app.pointer.hover == Hover::InlineBlame(row.line);
-                let color = if hovered { p.text_muted } else { p.text_dim };
+                let color = match hovered {
+                    true if app.command_held() => p.accent,
+                    true => p.text_muted,
+                    false => p.text_dim,
+                };
                 let clip = Rect::new(text_rect.x, text_rect.y, right - text_rect.x, text_rect.h);
                 let end = frame.text(Font::ui(size), (x, tail_baseline), &shown, color, clip);
                 let hit = Rect::new(x, tail_y, (end - x).max(0.0), self.lh).intersect(clip);

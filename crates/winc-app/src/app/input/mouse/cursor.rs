@@ -126,7 +126,7 @@ impl App {
         let in_text = (self.active_shows_text() && self.layout.text.contains(x, y)
             || self.over_diff_text(x, y))
             && x < self.layout.editor.right() - SCROLLBAR_HIT
-            && matches!(target, Target::Editor);
+            && matches!(target, Target::Editor | Target::InlineBlame(_));
         // 日志详情中可选择的文字上（不含可点击的提交号和文件）显示文本光标。
         let in_field = self.field_at(x, y).is_some()
             || matches!(
@@ -215,7 +215,6 @@ impl App {
         } else if matches!(
             self.pointer.hover,
             Hover::Log(crate::app::git::log::LogTarget::Line(..))
-                | Hover::InlineBlame(_)
                 | Hover::TerminalBlock(_)
                 | Hover::Diff(crate::app::DiffTarget::Sticky(..))
                 | Hover::MarkdownLink(_)
@@ -224,7 +223,9 @@ impl App {
                     crate::app::preview::markdown::TocTarget::Heading(_)
                         | crate::app::preview::markdown::TocTarget::Pin
                 )
-        ) || self.terminal.link.is_some()
+        ) || matches!(target, Target::BlameOpen(_))
+            || matches!(target, Target::InlineBlame(_)) && self.command_held()
+            || self.terminal.link.is_some()
             || self.pointer.link.is_some()
             || matches!(target, Target::Panel(Hover::Panel(PanelButton::OpenFolder)))
         {
