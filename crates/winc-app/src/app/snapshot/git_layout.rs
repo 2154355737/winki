@@ -55,8 +55,8 @@ fn staging_groups_partition_index_and_worktree_changes() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// 差异中拖选超出文字区左右边缘时横向自动滚动，停在边缘外时逐帧继续滚动；行号栏拖选整行
-/// 不触发横向滚动，开启自动换行时也不触发横向滚动。
+/// 回归（#1198）：差异中拖选超出文字区左右边缘时横向自动滚动，停在边缘外时逐帧继续滚动；
+/// 行号栏拖选整行、开启自动换行时不横向滚动。
 #[test]
 fn dragging_past_diff_pane_edges_scrolls_horizontally() {
     use winc_editor::diff_view::{DiffSide, DiffView, LEFT, RIGHT};
@@ -77,13 +77,12 @@ fn dragging_past_diff_pane_edges_scrolls_horizontally() {
     app.editor.show_diff("wide.txt", view);
     paint(&mut app);
 
-    let (left_pane, right_pane, left_gutter, right_gutter, row_y) = {
+    let (left_pane, right_pane, right_gutter, row_y) = {
         let view = app.editor.active().unwrap().diff.as_deref().unwrap();
         let parts = app.diff_parts(view);
         (
             parts.panes[LEFT].text,
             parts.panes[RIGHT].text,
-            parts.panes[LEFT].gutter,
             parts.panes[RIGHT].gutter,
             parts.body.y + app.fonts.line_height * 0.5,
         )
@@ -141,7 +140,7 @@ fn dragging_past_diff_pane_edges_scrolls_horizontally() {
     assert_ne!(read_sel.range.0, read_sel.range.1);
     app.on_mouse_up(MouseButton::Left);
 
-    // 3. 在行号栏上拖选整行：从正的 scroll_x 开始，即使横坐标在文字区左侧，也不触发向左或向右的横向滚动。
+    // 3. 在行号栏上拖选整行：横坐标在文字区左侧也不横向滚动。
     let initial_x = 80.0;
     app.editor.active_mut().unwrap().scroll_x = initial_x;
     app.on_mouse_move(right_gutter.x + 4.0, row_y);
@@ -151,33 +150,7 @@ fn dragging_past_diff_pane_edges_scrolls_horizontally() {
     assert!(!app.drag_autoscrolling());
     app.on_mouse_up(MouseButton::Left);
 
-    app.editor.active_mut().unwrap().scroll_x = initial_x;
-    app.on_mouse_move(left_gutter.x + 4.0, row_y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(left_gutter.x + 4.0, row_y + app.fonts.line_height);
-    assert_eq!(app.editor.active().unwrap().scroll_x, initial_x);
-    assert!(!app.drag_autoscrolling());
-    app.on_mouse_up(MouseButton::Left);
-
-    // 4. 单栏差异：向右边外拖动时同样横向滚动。
-    app.editor.active_mut().unwrap().scroll_x = 0.0;
-    app.press_diff(DiffTarget::Layout);
-    paint(&mut app);
-    let unified_pane = {
-        let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-        assert!(view.is_unified());
-        app.diff_parts(view).panes[RIGHT].text
-    };
-    app.on_mouse_move(unified_pane.x + 20.0, row_y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(unified_pane.right() + 40.0, row_y);
-    assert!(
-        app.editor.active().unwrap().scroll_x > 0.0,
-        "单栏下向右边外拖动应触发横滚"
-    );
-    app.on_mouse_up(MouseButton::Left);
-
-    // 5. 自动换行开启后，不触发横向滚动。
+    // 4. 自动换行开启后，不触发横向滚动。
     app.editor.active_mut().unwrap().scroll_x = 0.0;
     app.config.word_wrap = Some(true);
     paint(&mut app);

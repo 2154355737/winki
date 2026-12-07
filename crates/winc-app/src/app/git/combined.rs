@@ -1366,10 +1366,8 @@ impl App {
         self.combined_tab().is_some_and(|t| t.pressed.is_some())
     }
 
-    /// 正在按着鼠标拖动的合并差异段信息：区域、`DiffView`、能否向上/向下继续滚动、横滚位置。
-    pub(in crate::app) fn combined_drag_diff_view(
-        &self,
-    ) -> Option<(Rect, &DiffView, bool, bool, f32)> {
+    /// 正在按着鼠标拖选的合并差异段：所在的区域、差异，以及整页还能否上下滚动。
+    pub(in crate::app) fn combined_drag_diff_view(&self) -> Option<crate::app::diff::DragView<'_>> {
         if !self.combined_active() {
             return None;
         }
@@ -1386,36 +1384,13 @@ impl App {
             (area.h - crate::app::diff::diff_top(view)).max(0.0),
             self.fonts.line_height,
         );
-        let can_scroll_up = pos > 0.0 && page_scroll > 0.0;
-        let can_scroll_down = pos < section_max && page_scroll < page_max;
-        let scroll_x = self.editor.active()?.scroll_x;
-        Some((area, view, can_scroll_up, can_scroll_down, scroll_x))
-    }
-
-    #[cfg(test)]
-    pub(in crate::app) fn open_test_combined(&mut self, sections: Vec<(PathBuf, DiffView)>) {
-        let index = self.editor.show_output("combined", "");
-        self.start_combined_in(index);
-        if let Some(tab) = self.git.combined.as_mut() {
-            for (path, view) in sections {
-                let id = tab.next_id;
-                tab.next_id += 1;
-                tab.sections.push(Section {
-                    id,
-                    path,
-                    from: None,
-                    kind: DiffKind::Whole,
-                    change: Change::Modified,
-                    body: Body::Ready(Box::new(view)),
-                    folded: false,
-                    stale: false,
-                    running: false,
-                    revision: None,
-                    stamp: None,
-                });
-            }
-        }
-        self.relayout();
+        Some(crate::app::diff::DragView {
+            area,
+            view,
+            up: pos > 0.0 && page_scroll > 0.0,
+            down: pos < section_max && page_scroll < page_max,
+            scroll_x: self.editor.active()?.scroll_x,
+        })
     }
 
     /// 按下鼠标：落在某一段的差异正文里时交给那一段，它成为当前段；返回是否交了出去。
@@ -1520,3 +1495,6 @@ fn arrange(view: &mut DiffView, unified: bool, collapse: bool) {
     view.set_unified(unified);
     view.set_collapse(collapse, 0);
 }
+
+#[cfg(test)]
+mod tests;

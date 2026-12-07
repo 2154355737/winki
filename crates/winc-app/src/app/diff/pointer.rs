@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// 拖选中的差异：所在的区域、差异，能否继续上下滚动，以及横向滚动的位置（见
+/// [`App::diff_drag_autoscrolling`]）。
+pub(in crate::app) struct DragView<'a> {
+    pub area: Rect,
+    pub view: &'a DiffView,
+    /// 还能向上滚动。
+    pub up: bool,
+    /// 还能向下滚动。
+    pub down: bool,
+    pub scroll_x: f32,
+}
+
 impl App {
     /// 处理差异文字上的右键点击，返回差异标签以及是否为右侧；不在文字上时返回 `None`。
     ///
@@ -313,20 +325,22 @@ impl App {
             crate::app::Drag::DiffSelectRead { side, unit, .. } => (side, unit != SelectUnit::Line),
             _ => return false,
         };
-        let Some((area, view, can_scroll_up, can_scroll_down, scroll_x)) = self
-            .editor
-            .active()
-            .and_then(|doc| {
-                let view = doc.diff.as_deref()?;
-                Some((
-                    self.layout.editor,
-                    view,
-                    doc.scroll_line > 0.0,
-                    doc.scroll_line < self.max_scroll_line(),
-                    doc.scroll_x,
-                ))
+        let own = self.editor.active().and_then(|doc| {
+            Some(DragView {
+                area: self.layout.editor,
+                view: doc.diff.as_deref()?,
+                up: doc.scroll_line > 0.0,
+                down: doc.scroll_line < self.max_scroll_line(),
+                scroll_x: doc.scroll_x,
             })
-            .or_else(|| self.combined_drag_diff_view())
+        });
+        let Some(DragView {
+            area,
+            view,
+            up,
+            down,
+            scroll_x,
+        }) = own.or_else(|| self.combined_drag_diff_view())
         else {
             return false;
         };
@@ -339,8 +353,8 @@ impl App {
         );
         let track = bars.tracks[side].or(bars.tracks[RIGHT]);
         let (x, y) = self.pointer.mouse;
-        (y < parts.body.y && can_scroll_up)
-            || (y > parts.body.bottom() && can_scroll_down)
+        (y < parts.body.y && up)
+            || (y > parts.body.bottom() && down)
             || (sideways
                 && bars.max > 0.0
                 && track.is_some_and(|t| {
