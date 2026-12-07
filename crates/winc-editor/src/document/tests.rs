@@ -453,7 +453,7 @@ fn tidying_keeps_every_cursor_and_its_line() {
     doc.set_selections(cursors.clone(), 1);
 
     // 自动保存：两个光标所在的行都保留行尾空白，只清理中间一行；两个光标都保留。
-    assert!(doc.tidy_for_save(None, true));
+    assert!(doc.tidy_for_save(None, true, Default::default()));
     assert_eq!(doc.text_range(0, 100).unwrap(), "a = \nb =\nc = \n");
     assert_eq!(
         doc.selections(),
@@ -464,7 +464,7 @@ fn tidying_keeps_every_cursor_and_its_line() {
     assert_eq!(doc.selections(), (cursors, 1));
 
     // 手动保存：全部清理，光标随之移动。
-    assert!(doc.tidy_for_save(None, false));
+    assert!(doc.tidy_for_save(None, false, Default::default()));
     assert_eq!(doc.text_range(0, 100).unwrap(), "a =\nb =\nc =\n");
     assert_eq!(
         doc.selections(),

@@ -48,14 +48,22 @@ pub enum BranchOp {
     Pull,
     /// 推送到上游，没有上游时发布。
     Push,
+    /// 在浏览器中打开远程仓库里的这个分支（本地分支是它的上游）。
+    OpenInBrowser,
+    /// 复制远程仓库里这个分支的网页链接。
+    CopyWebLink,
 }
 
 impl BranchOp {
-    /// 操作菜单的各组，顺序就是菜单里的顺序：切换和新建、比较、拉取和推送、合到当前分支、
-    /// 重命名和复制、删除。
+    /// 操作菜单的各组，顺序就是菜单里的顺序：切换和新建、比较和网页、拉取和推送、合到当前
+    /// 分支、重命名和复制、删除。
     const GROUPS: [&[BranchOp]; 5] = [
         &[BranchOp::Checkout, BranchOp::NewWorktree, BranchOp::NewFrom],
-        &[BranchOp::Compare],
+        &[
+            BranchOp::Compare,
+            BranchOp::OpenInBrowser,
+            BranchOp::CopyWebLink,
+        ],
         &[BranchOp::Pull, BranchOp::Push],
         &[BranchOp::Merge, BranchOp::Rebase],
         &[BranchOp::Rename, BranchOp::CopyName, BranchOp::Delete],
@@ -75,6 +83,8 @@ impl BranchOp {
             BranchOp::Compare => t!("git-branch-compare-with-current"),
             BranchOp::Pull => t!("menu-git-pull"),
             BranchOp::Push => t!("menu-git-push"),
+            BranchOp::OpenInBrowser => t!("git-open-in-browser"),
+            BranchOp::CopyWebLink => t!("git-copy-web-link"),
         }
     }
 }
@@ -350,7 +360,8 @@ pub(crate) fn stash_menu(stashes: &[Stash], busy: bool) -> Vec<MenuEntry> {
 /// `branches` 是本地分支在前、远程分支在后的列表，当前分支只能从它新建分支、拉取、推送、
 /// 重命名和复制名字；`held` 是被别的工作树签出的本地分支，它们的「签出」是切到那个工作树，
 /// 不能删除、拉取；`stale` 是被目录已经不在的工作树占着的分支，git 仍然不允许签出、删除，要先
-/// 清理。仓库没有远程（`has_remotes` 为假）时没有「拉取」。
+/// 清理。仓库没有远程（`has_remotes` 为假）时没有「拉取」；远程仓库没有网页（`web` 为假）时
+/// 没有「在浏览器中打开」和「复制网页链接」。
 pub(crate) fn branch_ops(
     index: usize,
     branches: &[Branch],
@@ -358,6 +369,7 @@ pub(crate) fn branch_ops(
     stale: &[&str],
     busy: bool,
     has_remotes: bool,
+    web: bool,
 ) -> Vec<MenuEntry> {
     use MenuCommand::GitBranch;
     let Some(branch) = branches.get(index) else {
@@ -370,6 +382,10 @@ pub(crate) fn branch_ops(
             .copied()
             .filter(|op| match op {
                 BranchOp::Pull if !has_remotes => false,
+                // 远程仓库有网页、分支在远程仓库里（远程分支，或有上游的本地分支）时才有网页。
+                BranchOp::OpenInBrowser | BranchOp::CopyWebLink => {
+                    web && (branch.remote || branch.upstream.is_some())
+                }
                 // 当前分支不能签出、合并、变基、删除自己。
                 _ if branch.current => matches!(
                     op,
@@ -399,7 +415,7 @@ pub(crate) fn branch_ops(
                 let enabled = match op {
                     BranchOp::Delete => !busy && !elsewhere && !gone,
                     // 复制名字不改仓库，忙的时候也能点。
-                    BranchOp::CopyName => true,
+                    BranchOp::CopyName | BranchOp::OpenInBrowser | BranchOp::CopyWebLink => true,
                     BranchOp::Checkout if elsewhere => true,
                     BranchOp::Checkout if gone => false,
                     // 没有上游（含上游已被删除）时无从拉取；在其他工作树签出的分支 git 不允许更新。
@@ -625,6 +641,11 @@ impl App {
             }
             BranchOp::Delete => self.confirm_delete_branch(name),
             BranchOp::Compare => self.git_compare_branch(&name),
+            BranchOp::OpenInBrowser | BranchOp::CopyWebLink => {
+                if let Some(url) = self.branch_web_link(&branch) {
+                    self.open_web_link(url, op == BranchOp::CopyWebLink);
+                }
+            }
             BranchOp::Pull => self.pull_branch(branch),
             BranchOp::Push => self.ask_push_branch(branch),
         }

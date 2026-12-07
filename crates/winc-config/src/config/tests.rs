@@ -644,6 +644,7 @@ fn round_trips_through_json() {
         git_commit_history: Some(true),
         git_line_counts: Some(false),
         git_auto_fetch: Some(true),
+        git_forges: BTreeMap::from([("git.corp.com".into(), "gitlab".into())]),
         git_staging_area: Some(true),
         git_combined_diff: Some(true),
         repository_scan_depth: Some(4),
@@ -674,6 +675,8 @@ fn round_trips_through_json() {
         ai_verify_certificate: Some(false),
         ai_headers: BTreeMap::from([("x-opencode-session".into(), "winc".into())]),
         files_exclude: Some(vec![".git".to_string(), "!.github".to_string()]),
+        files_trim_trailing_whitespace: Some(true),
+        files_insert_final_newline: Some(false),
         format_on_save: Some(false),
         format_on_save_exclude: vec!["markdown".to_string(), "yaml".to_string()],
         format_commands: BTreeMap::from([(

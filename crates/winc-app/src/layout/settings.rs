@@ -243,6 +243,10 @@ pub enum Setting {
     Zoom,
     /// 用系统的标题栏和边框，而不是由应用在顶栏中绘制窗口按钮（macOS 以外的平台）。
     SystemTitleBar,
+    /// 保存时删除行尾空白（`files.trimTrailingWhitespace`）。
+    TrimTrailingWhitespace,
+    /// 保存时在文件末尾补换行（`files.insertFinalNewline`）。
+    InsertFinalNewline,
     /// 保存时格式化。
     FormatOnSave,
     /// 保存时修复问题。
@@ -521,6 +525,8 @@ impl Setting {
             S::LatexFocus => "latex.focusMode",
             S::CheckUpdates => "update.autoCheck",
             S::Proxy => "network.proxy",
+            S::TrimTrailingWhitespace => "files.trimTrailingWhitespace",
+            S::InsertFinalNewline => "files.insertFinalNewline",
             S::FormatOnSave => "format.onSave",
             S::LspAutoStart => "lsp.autoStart",
             S::LspInlayHints => "lsp.inlayHints",
@@ -690,6 +696,8 @@ impl Setting {
             Setting::License => t!("settings-license"),
             Setting::Updates => t!("settings-updates"),
             Setting::ReleaseNotes => t!("settings-release-notes"),
+            Setting::TrimTrailingWhitespace => t!("settings-trim-trailing-whitespace"),
+            Setting::InsertFinalNewline => t!("settings-insert-final-newline"),
             Setting::FormatOnSave => t!("settings-format-on-save"),
             Setting::FixOnSave => t!("settings-fix-on-save"),
             Setting::SkipOnSave => t!("settings-skip-on-save"),
@@ -866,6 +874,8 @@ impl Setting {
             Setting::Updates => Some(t!("settings-updates-off")),
             Setting::Keymap => Some(t!("settings-keys-keymap-description")),
             Setting::KeyMatches => Some(t!("settings-key-matches-desc")),
+            Setting::TrimTrailingWhitespace => Some(t!("settings-trim-trailing-whitespace-desc")),
+            Setting::InsertFinalNewline => Some(t!("settings-insert-final-newline-desc")),
             Setting::FormatOnSave => Some(t!("settings-format-on-save-desc")),
             Setting::FixOnSave => Some(t!("settings-fix-on-save-desc")),
             Setting::SkipOnSave => Some(t!("settings-skip-on-save-desc")),

@@ -46,7 +46,7 @@ fn branches_held_by_another_worktree_cannot_go_into_a_new_one() {
         branch("gone", false, false, None),
     ];
     let items: Vec<MenuEntry> = (0..branches.len())
-        .flat_map(|i| branch_ops(i, &branches, &["feat"], &["gone"], false, true))
+        .flat_map(|i| branch_ops(i, &branches, &["feat"], &["gone"], false, true, false))
         .collect();
     // 当前分支、被占用的（远程分支看同名的本地分支，`origin/main` 在 `main` 上）没有「在新
     // 工作树中签出」。
@@ -70,7 +70,7 @@ fn branches_held_by_another_worktree_cannot_go_into_a_new_one() {
 fn local_branches_can_be_pulled_and_pushed() {
     use MenuCommand::GitBranch;
     let states = |b: Branch, held: &[&str], busy: bool, remotes: bool| {
-        let entries = branch_ops(0, &[b], held, &[], busy, remotes);
+        let entries = branch_ops(0, &[b], held, &[], busy, remotes, false);
         let state = |op| {
             entries.iter().find_map(|e| match e {
                 MenuEntry::Item(GitBranch(o, _), on) if *o == op => Some(*on),
@@ -119,4 +119,27 @@ fn split_upstream_picks_the_longest_remote_prefix() {
         Some(("origin", "dev"))
     );
     assert_eq!(split_upstream("other/dev", &remotes), None);
+}
+
+/// 网页两项（#1226）：远程仓库有网页、分支在远程仓库里（远程分支，或有上游的本地分支）时才有。
+#[test]
+fn web_links_are_offered_for_branches_on_the_remote() {
+    use MenuCommand::GitBranch;
+    let offered = |b: Branch, web: bool| {
+        branch_ops(0, &[b], &[], &[], false, true, web)
+            .iter()
+            .any(|e| {
+                matches!(
+                    e,
+                    MenuEntry::Item(GitBranch(BranchOp::OpenInBrowser, _), true)
+                )
+            })
+    };
+    assert!(offered(
+        branch("dev", false, true, Some("origin/dev")),
+        true
+    ));
+    assert!(offered(branch("origin/dev", true, false, None), true));
+    assert!(!offered(branch("topic", false, false, None), true));
+    assert!(!offered(branch("origin/dev", true, false, None), false));
 }

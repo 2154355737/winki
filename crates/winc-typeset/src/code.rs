@@ -147,36 +147,37 @@ impl Cx<'_, '_> {
                 *c = color;
             }
         }
-        // 同一行同一颜色的字合成一段，`run` 是攒着的一段：文字、每个字的宽度、在块文字里的
-        // 起点、横坐标、颜色、在原文中的位置。代码行与原文逐字节相同（制表符换成的空格也是
-        // 一个字节），没有不连续之处。
+        // 同一行同一颜色的字合成一段（`run`）。代码行与原文逐字节相同（制表符换成的空格也是一个
+        // 字节），没有不连续之处。各段都从整行中截取：按整行整形，与量出的宽度一致（连续的全角
+        // 标点、emoji 之后的间距随上下文变化）。
+        let whole: Arc<str> = chars.iter().collect::<String>().into();
         let size = row.size;
         let baseline = |top: f32| top + (row.line_h - row.ascent - row.descent) / 2.0 + row.ascent;
-        let flush = |out: &mut Vec<Item>,
-                     run: &mut (String, Vec<f32>, usize, f32, Option<Color>, Option<u32>),
-                     top: f32| {
-            if !run.0.is_empty() {
+        let flush = |out: &mut Vec<Item>, run: &mut Run, top: f32| {
+            if !run.range.is_empty() {
                 out.push(Item::Text {
-                    x: run.3,
+                    x: run.x,
                     baseline: baseline(top),
-                    text: std::mem::take(&mut run.0).into(),
+                    text: TextSlice::new(Arc::clone(&whole), std::mem::take(&mut run.range)),
                     font: Font::mono(size),
-                    color: run.4.unwrap_or(text_color),
+                    color: run.color.unwrap_or(text_color),
                     span: Some(Span {
-                        start: run.2,
-                        advances: std::mem::take(&mut run.1).into(),
-                        source: run.5,
+                        start: run.start,
+                        advances: std::mem::take(&mut run.widths).into(),
+                        source: run.source,
                         jumps: None,
                     }),
                 });
             }
-            run.4 = None;
+            run.color = None;
         };
         let (mut top, mut pen) = (0.0, 0.0);
-        let mut run = (String::new(), Vec::new(), 0, 0.0, None, None);
+        let mut run = Run::default();
         let mut byte = 0;
         // emoji 序列的宽度记在第一个字符上，其余字符为 0，不会在序列中间折行。
-        let widths = self.frame.advances(Font::mono(size), &chars);
+        let widths = self
+            .frame
+            .advances_in(Font::mono(size), &whole, 0..whole.len());
         for (i, &c) in chars.iter().enumerate() {
             let w = widths[i];
             if pen + w > row.room && pen > 0.0 {
@@ -184,18 +185,19 @@ impl Cx<'_, '_> {
                 top += row.line_h;
                 pen = 0.0;
             }
-            if run.4.is_some_and(|rc| rc != colors[i]) {
+            if run.color.is_some_and(|rc| rc != colors[i]) {
                 flush(out, &mut run, top);
             }
-            if run.0.is_empty() {
-                run.2 = self.chars;
-                run.3 = pen;
-                run.5 = source.map(|s| s + byte);
+            if run.range.is_empty() {
+                run.range = byte as usize..byte as usize;
+                run.start = self.chars;
+                run.x = pen;
+                run.source = source.map(|s| s + byte);
             }
             byte += c.len_utf8() as u32;
-            run.4 = Some(colors[i]);
-            run.0.push(c);
-            run.1.push(w);
+            run.color = Some(colors[i]);
+            run.range.end = byte as usize;
+            run.widths.push(w);
             self.text.push(c);
             self.chars += 1;
             pen += w;
@@ -225,6 +227,23 @@ impl Cx<'_, '_> {
             first_baseline: Some(baseline(0.0)),
         }
     }
+}
+
+/// 代码行中攒着的同一颜色的一段。
+#[derive(Default)]
+struct Run {
+    /// 在整行中的字节范围。
+    range: std::ops::Range<usize>,
+    /// 每个字的宽度。
+    widths: Vec<f32>,
+    /// 在块文字里的起点（字符）。
+    start: usize,
+    /// 横坐标。
+    x: f32,
+    /// 颜色；还没有字时为 `None`。
+    color: Option<Color>,
+    /// 在原文中的位置。
+    source: Option<u32>,
 }
 
 /// 返回一行的着色范围。

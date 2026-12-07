@@ -991,10 +991,19 @@ impl App {
             );
             return false;
         }
+        // 项目配置（`.winc/config.json`）写了的以它为准，其次是用户设置。
+        let project = self.project_format();
+        let pick = |get: fn(&winc_config::Config) -> Option<bool>| {
+            project.as_ref().and_then(get).or(get(&self.config)) == Some(true)
+        };
+        let defaults = winc_editor::editorconfig::SaveDefaults {
+            trim_trailing_whitespace: pick(|c| c.files_trim_trailing_whitespace),
+            insert_final_newline: pick(|c| c.files_insert_final_newline),
+        };
         let Some(doc) = self.editor.document_mut(id) else {
             return false;
         };
-        doc.tidy_for_save(to.as_deref(), quiet);
+        doc.tidy_for_save(to.as_deref(), quiet, defaults);
         // 远端主机上的文档总是由后台线程写出：界面线程不发出远端的请求。必须等写完的保存在此
         // 等待后台完成。
         let remote = doc.path.as_deref().is_some_and(winc_backend::is_remote);
