@@ -25,14 +25,16 @@ fn item(line: usize, (from, to): (usize, usize), severity: Severity, message: &s
     }
 }
 
-/// 打开测试文件并装入诊断：第 0 行一条提示、一条错误（起点在后），第 1 行一条警告。
+/// 开启行内诊断，打开测试文件并装入诊断：第 0 行一条提示、一条错误（起点在后），第 1 行一条跨到
+/// 第 2 行的警告。
 fn diagnosed(name: &str, dark: bool) -> (App, PathBuf) {
     let dir = sample_folder(name);
     let file = dir.join("diag.rs");
     std::fs::write(&file, TEXT).unwrap();
     let mut app = app_with(&file, dark);
+    app.config.inline_diagnostics = Some(true);
     paint(&mut app);
-    let items = vec![
+    let mut items = vec![
         item(0, (0, 3), Severity::Hint, "a hint"),
         item(
             0,
@@ -42,6 +44,10 @@ fn diagnosed(name: &str, dark: bool) -> (App, PathBuf) {
         ),
         item(1, (4, 5), Severity::Warning, "unused variable `y`"),
     ];
+    items[2].range.end = Position {
+        line: 2,
+        character: 3,
+    };
     let doc = app.editor.active_mut().unwrap();
     assert!(doc.set_run_diagnostics(1, items));
     doc.selection = winc_core::Selection::point(TEXT.chars().count());
@@ -81,7 +87,7 @@ fn at((pixels, width): &(Vec<u32>, usize), (x, y): (f32, f32)) -> u32 {
     pixels[(y * SCALE) as usize * width + (x * SCALE) as usize]
 }
 
-/// 打开时说明写在行尾之后（只写首行，另有诊断时注明条数），整行铺上级别的浅色。关闭时与原来
+/// 打开时说明写在行尾之后（只写首行），整行铺上级别的浅色，跨行的诊断只标起始行。关闭时与原来
 /// 的画面相同：行尾之后只有底色，没有说明的命中区域。浅色和深色主题都检查。
 #[test]
 fn inline_diagnostics_write_the_message_and_tint_the_line() {
@@ -103,7 +109,7 @@ fn inline_diagnostics_write_the_message_and_tint_the_line() {
         let off = pixels(&app);
         assert!(messages(&app).is_empty());
 
-        // 说明的范围内画了文字，行尾与说明之间是浅色，没有诊断的一行不变。
+        // 说明的范围内画了文字，行尾与说明之间是浅色，没有诊断起点的一行不变。
         let rect = shown[0].rect;
         let inside = (0..rect.w as usize).filter(|&dx| {
             let point = (rect.x + dx as f32, rows[0]);

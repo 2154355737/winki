@@ -40,8 +40,6 @@ pub struct DiagnosticOptions {
     pub identifier: Option<String>,
     /// 一个文档的诊断是否受其他文档影响。为真时，其他文档保存后应重新请求。
     pub inter_file: bool,
-    /// 服务器是否也提供整个工作区的诊断（`workspace/diagnostic`）。
-    pub workspace: bool,
 }
 
 /// 一次文档诊断请求（`textDocument/diagnostic`）的参数。
@@ -346,7 +344,6 @@ pub(super) fn options(caps: Value<'_>, provider: impl Fn(&str) -> bool) -> Inter
             .map(|v| DiagnosticOptions {
                 identifier: v.field("identifier").and_then(Value::text),
                 inter_file: flag(v, "interFileDependencies"),
-                workspace: flag(v, "workspaceDiagnostics"),
             }),
         semantic: caps.field("semanticTokensProvider").and_then(|v| {
             let legend = v.field("legend")?;

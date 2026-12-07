@@ -296,6 +296,10 @@ impl App {
     pub(in crate::app) fn restart_terminal_tab(&mut self) {
         // 正在改的名字先定下来：重开以后标签换了编号，输入框找不到它了。
         self.finish_terminal_rename(true);
+        // 重开以后标签换了编号，原来的诊断没有归属。
+        if self.terminal.crashed {
+            self.clear_run_problems();
+        }
         let t = &mut self.terminal;
         if t.crashed {
             t.crashed = false;
@@ -377,6 +381,7 @@ impl App {
     ///
     /// 保留面板高度和检测到的 shell；后者与面板无关，设置中的「默认 Shell」菜单仍需列出。
     pub(crate) fn stop_terminal(&mut self) {
+        self.clear_run_problems();
         let documents: Vec<_> = self
             .terminal
             .groups
@@ -842,7 +847,6 @@ impl App {
                     }
                     tab.credit_due = true;
                 }
-                self.run_output_frame(id);
                 self.terminal_find_output(id);
                 let t = &mut self.terminal;
                 if resized {
@@ -888,7 +892,7 @@ impl App {
                             self.terminal_errors_loaded(id, from, lines);
                         }
                     }
-                    Request::Problems => self.run_history_loaded(id, start, lines),
+                    Request::Problems => self.run_output_arrived(id, lines),
                     Request::View | Request::Copy => {
                         if let Some(tab) = t.by_id(id) {
                             tab.store_history(start, lines);
@@ -968,7 +972,6 @@ impl App {
             }
             FromHelper::Exited { tab: id, code } => {
                 let mut again = None;
-                self.run_program_exited(id, code);
                 self.run_tab_exited(id, code);
                 let t = &mut self.terminal;
                 if let Some(tab) = t.by_id(id) {

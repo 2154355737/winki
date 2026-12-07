@@ -336,6 +336,7 @@ impl SettingsPage {
                             S::TerminalShell,
                             S::TerminalPrompt,
                             S::TerminalShellIntegration,
+                            S::TerminalMarkErrors,
                         ],
                     ),
                     group(
@@ -594,6 +595,7 @@ impl Setting {
             S::TerminalConfirmClose | S::TerminalPrompt | S::TerminalShellIntegration => {
                 SettingsPage::Terminal
             }
+            S::TerminalMarkErrors => SettingsPage::Terminal,
             S::TerminalRestoreOutput | S::TerminalApplicationPriority | S::TerminalOptionAsMeta => {
                 SettingsPage::Terminal
             }

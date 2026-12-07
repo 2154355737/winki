@@ -144,6 +144,7 @@ impl Setting {
             | Setting::TerminalRestoreOutput
             | Setting::TerminalPrompt
             | Setting::TerminalShellIntegration
+            | Setting::TerminalMarkErrors
             | Setting::TerminalApplicationPriority => SettingControl::Switch,
             Setting::FormatCommand(_)
             | Setting::FixCommand(_)

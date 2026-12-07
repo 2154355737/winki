@@ -70,6 +70,26 @@ impl Diagnostics {
         true
     }
 
+    /// 丢弃起点在字符范围 `span` 内的诊断，返回是否有变化。没有这样的诊断时不重建索引。
+    pub fn remove_starting_in(&mut self, span: Range<usize>) -> bool {
+        let found = (self.intersect(span.start, span.end, false))
+            .any(|(range, _)| span.contains(&range.start));
+        if !found {
+            return false;
+        }
+        let Self {
+            items,
+            starts,
+            ends,
+            ..
+        } = std::mem::take(self);
+        let kept = (items.into_iter().enumerate())
+            .map(|(index, (item, rank, from))| (starts.at(index)..ends.at(rank), item, from))
+            .filter(|(range, ..)| !span.contains(&range.start));
+        *self = Self::new(kept);
+        true
+    }
+
     /// 是否没有任何诊断。
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()

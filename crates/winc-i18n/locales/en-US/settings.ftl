@@ -281,6 +281,7 @@ settings-git-combined-diff = Combined Diff View
 settings-git-scan-depth = Repository Search Depth
 settings-terminal-prompt = Winc Prompt
 settings-terminal-shell-integration = Shell Integration
+settings-terminal-mark-errors = Mark Command Errors
 settings-terminal-application-priority = Terminal Application Priority
 settings-terminal-option-as-meta = Meta Key
 settings-key-search = Search Shortcuts
@@ -364,7 +365,7 @@ settings-bracket-guides-horizontal-desc = Connect guides to brackets in other co
 settings-highlight-active-bracket-pair-desc = Draw the guides of the pair containing the cursor in a stronger color
 settings-editor-ligatures-desc = Show ->, === and similar as ligatures when the font has them
 settings-italic-comments-desc = Show code comments in italics
-settings-inline-diagnostics-desc = Show problem messages at the end of lines and tint those lines
+settings-inline-diagnostics-desc = Show error and warning messages at the end of their lines and tint those lines
 settings-render-line-endings-desc = Mark line endings: ↓ LF, ↵ CRLF, ← CR
 settings-whole-lines-desc = Don’t cut off lines over 10,000 characters; the rest isn’t highlighted
 settings-word-wrap-desc = Wrap long lines at the editor width
@@ -483,6 +484,7 @@ settings-terminal-confirm-close-desc = Ask before closing a tab that’s still r
 settings-terminal-restore-output-desc = Show each terminal’s recent output when a folder reopens; saved on this computer
 settings-terminal-shell-desc = Shell for new terminals; quote paths that contain spaces
 settings-terminal-prompt-desc = Replace the default prompt with the folder, Git branch and exit status
+settings-terminal-mark-errors-desc = Mark the code lines that the output of a failed command points to
 settings-terminal-shell-integration-desc = { $platform ->
     [windows] Group WSL output by command and load Python environments automatically
    *[other] Group output by command and load Python environments automatically

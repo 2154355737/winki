@@ -1,10 +1,9 @@
-//! 行内诊断（`editor.inlineDiagnostics`）：有诊断的行铺一层最严重级别的浅色，行尾写出最严重一条
-//! 诊断的说明。
+//! 行内诊断（`editor.inlineDiagnostics`）：错误和警告起点所在的行铺一层最严重级别的浅色，行尾写出
+//! 其中最严重一条的说明。信息和提示级的诊断不在行内显示；跨行的诊断只标在起始行。
 //!
 //! 诊断经 `Document::diagnostics` 读取，与下划线相同，不区分来源。浅色在当前行底色和选区之前绘制，
 //! 位于两者和文字之下。说明写在行的最后一段之后，不计入行宽，不改变断行和横向滚动的范围。
 
-use unicode_segmentation::UnicodeSegmentation;
 use winc_lsp::Diagnostic;
 
 use super::*;
@@ -21,20 +20,20 @@ const MESSAGE_MIN: f32 = 4.0;
 /// 行尾的说明与右侧滚动条（显示缩略图时为缩略图）之间的距离（逻辑像素），同查找条、提示卡片。
 const TAIL_GAP: f32 = 8.0;
 
-/// 一行中最严重的一条诊断，级别相同时取起点在前的一条。
+/// 一行中起点在本行、最严重的一条错误或警告，级别相同时取起点在前的一条。
 pub(super) struct Worst<'d> {
     /// 在 `Document::diagnostics` 给出的该行诊断中的序号（从 0 起）。
     pub(super) nth: usize,
     /// 诊断内容。
     pub(super) diagnostic: &'d Diagnostic,
-    /// 该行诊断的总数。
+    /// 起点在本行的错误和警告数。
     pub(super) count: usize,
 }
 
 impl Screen<'_> {
-    /// 是否显示行内诊断（`editor.inlineDiagnostics`，默认为是）。
+    /// 是否显示行内诊断（`editor.inlineDiagnostics`，默认为否）。
     fn inline_diagnostics(&self) -> bool {
-        self.app.config.inline_diagnostics != Some(false)
+        self.app.config.inline_diagnostics == Some(true)
     }
 
     /// 行尾的说明（行内诊断、当前行追溯）可以写到的右端。
@@ -47,27 +46,29 @@ impl Screen<'_> {
         self.text_rect.right() - bar - TAIL_GAP
     }
 
-    /// 为可见的、有诊断的行铺一层最严重级别的浅色，覆盖整个文字区宽度和该行的每一段。
+    /// 为可见的、有错误或警告起点的行铺一层最严重级别的浅色，覆盖整个文字区宽度和该行的每一段。
     pub(super) fn draw_diagnostic_tints(&self, frame: &mut Frame<'_>) {
         if !self.inline_diagnostics() || !self.doc.has_diagnostics() {
             return;
         }
         let (p, text_rect, lh) = (&*self.app.palette, self.text_rect, f64::from(self.lh));
         for range in self.segments {
-            self.doc.diagnostic_lines(range.clone(), |line, severity| {
+            let problems = self.doc.problems_starting(range.clone());
+            let warnings = (problems.warnings.iter()).map(|&line| (line, p.warning));
+            let errors = (problems.errors.iter()).map(|&line| (line, p.error));
+            for (line, color) in warnings.chain(errors) {
                 let top = self.line_y(line);
                 let bottom = top + self.doc.rows_of(line) as f64 * lh;
                 // 断成很多段的行可从屏幕之外很远处开始，先截到文字区附近再转为 `f32`。
                 let top = top.max(f64::from(text_rect.y) - lh);
                 let bottom = bottom.min(f64::from(text_rect.bottom()) + lh);
                 if bottom <= top {
-                    return;
+                    continue;
                 }
                 let h = (bottom - top) as f32;
                 let band = Rect::new(text_rect.x, top as f32, text_rect.w, h);
-                let color = severity_color(p, Some(severity));
                 frame.rect_clipped(band, 0.0, color.alpha(color.a * TINT_ALPHA), text_rect);
-            });
+            }
         }
     }
 
@@ -105,28 +106,19 @@ impl Screen<'_> {
         {
             return None;
         }
-        let font = Font::ui(app.fonts.ui_small);
-        let mut digits = [0; 24];
-        let more = count_label(worst.count.saturating_sub(1), &mut digits);
-        let more_w = if more.is_empty() {
-            0.0
-        } else {
-            frame.measure(font, more)
+        let size = app.fonts.ui_small;
+        let font = Font::ui(size);
+        let more = match worst.count {
+            0 | 1 => String::new(),
+            n => format!(" +{}", n - 1),
         };
-        let (shown, cut) = fit_start(frame, font, message, right - x - more_w);
-        if shown.is_empty() {
-            return None;
-        }
+        let more_w = frame.measure(font, &more);
+        let shown = crate::view::truncate_end(frame, message, size, right - x - more_w);
         let color = severity_color(&app.palette, worst.diagnostic.severity);
         let color = color.alpha(color.a * MESSAGE_ALPHA);
         let clip = Rect::new(text_rect.x, text_rect.y, right - text_rect.x, text_rect.h);
-        let mut end = frame.text(font, (x, baseline), shown, color, clip);
-        if cut {
-            end = frame.text(font, (end, baseline), "…", color, clip);
-        }
-        if !more.is_empty() {
-            end = frame.text(font, (end, baseline), more, color, clip);
-        }
+        let end = frame.text(font, (x, baseline), &shown, color, clip);
+        let end = frame.text(font, (end, baseline), &more, color, clip);
         let hit = Rect::new(x, y, (end - x).max(0.0), self.lh).intersect(clip);
         if hit.w > 0.0 && hit.h > 0.0 {
             hits.push(DiagnosticHit {
@@ -139,41 +131,4 @@ impl Screen<'_> {
         }
         Some(end)
     }
-}
-
-/// 把 ` +n` 写入 `buf` 并返回这段文字，`n` 为 0 时返回空串。
-fn count_label(n: usize, buf: &mut [u8; 24]) -> &str {
-    if n == 0 {
-        return "";
-    }
-    let (mut at, mut rest) = (buf.len(), n);
-    loop {
-        at -= 1;
-        buf[at] = b'0' + (rest % 10) as u8;
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
-    }
-    at -= 2;
-    buf[at..at + 2].copy_from_slice(b" +");
-    std::str::from_utf8(&buf[at..]).unwrap_or_default()
-}
-
-/// 返回 `text` 中能放进 `max`（逻辑像素）宽的开头，以及是否截短。放不下时按字素截短并留出「…」
-/// 的宽度，截断处不留空白。返回 `text` 的一段，不复制文字。
-fn fit_start<'t>(frame: &mut Frame<'_>, font: Font, text: &'t str, max: f32) -> (&'t str, bool) {
-    if frame.measure(font, text) <= max {
-        return (text, false);
-    }
-    let room = max - frame.measure(font, "…");
-    let (mut width, mut end) = (0.0, 0);
-    for (at, grapheme) in text.grapheme_indices(true) {
-        width += frame.measure(font, grapheme);
-        if width > room {
-            break;
-        }
-        end = at + grapheme.len();
-    }
-    (text[..end].trim_end(), true)
 }

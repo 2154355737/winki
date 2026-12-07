@@ -123,7 +123,7 @@ pub enum Setting {
     EditorRulers,
     /// 在行尾标出换行符（`editor.renderLineEndings`）。
     RenderLineEndings,
-    /// 在有诊断的行尾显示说明并为整行着色（`editor.inlineDiagnostics`）。
+    /// 在错误和警告所在行的行尾显示说明并为该行着色（`editor.inlineDiagnostics`）。
     InlineDiagnostics,
     /// CSV、TSV 按列对齐显示。
     AlignColumns,
@@ -313,6 +313,8 @@ pub enum Setting {
     TerminalPrompt,
     /// 注入 shell 集成，按命令分块。
     TerminalShellIntegration,
+    /// 命令失败时标出输出指向的代码行（`terminal.markErrors`）。
+    TerminalMarkErrors,
     /// 暂停内容增强的快捷键，保留终端管理和复制、粘贴。
     TerminalApplicationPriority,
     /// 终端中用作 Meta 键的 ⌥（只在 macOS 上列出）。
@@ -552,6 +554,7 @@ impl Setting {
             S::TerminalRestoreOutput => "terminal.restoreOutput",
             S::TerminalPrompt => "terminal.prompt",
             S::TerminalShellIntegration => "terminal.shellIntegration",
+            S::TerminalMarkErrors => "terminal.markErrors",
             S::TerminalApplicationPriority => "terminal.applicationPriority",
             S::TerminalOptionAsMeta => "terminal.optionAsMeta",
             S::GitModule => "git.enabled",
@@ -739,6 +742,7 @@ impl Setting {
             Setting::TerminalRestoreOutput => t!("settings-terminal-restore-output"),
             Setting::TerminalPrompt => t!("settings-terminal-prompt"),
             Setting::TerminalShellIntegration => t!("settings-terminal-shell-integration"),
+            Setting::TerminalMarkErrors => t!("settings-terminal-mark-errors"),
             Setting::TerminalApplicationPriority => t!("settings-terminal-application-priority"),
             Setting::TerminalOptionAsMeta => t!("settings-terminal-option-as-meta"),
             Setting::GitModule => "Git",
@@ -937,6 +941,7 @@ impl Setting {
             Setting::TerminalShellIntegration => {
                 Some(t!("settings-terminal-shell-integration-desc"))
             }
+            Setting::TerminalMarkErrors => Some(t!("settings-terminal-mark-errors-desc")),
             Setting::TerminalOptionAsMeta => Some(t!("settings-terminal-option-as-meta-desc")),
             Setting::TerminalApplicationPriority => {
                 Some(t!("settings-terminal-application-priority-desc"))

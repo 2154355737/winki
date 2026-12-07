@@ -145,7 +145,7 @@ pub struct Config {
     pub render_whitespace: Option<RenderWhitespace>,
     /// 在行尾标出该行的换行符（LF、CRLF 或 CR），默认为否。
     pub render_line_endings: Option<bool>,
-    /// 在有诊断的行尾显示最严重一条的说明，并为整行铺一层该级别的浅色，默认为是。
+    /// 在错误和警告所在行的行尾显示说明，并为该行铺一层浅色，默认为否。
     pub inline_diagnostics: Option<bool>,
     /// 显示长行参考线的列：每一项 N 在第 N 列之后（距行首 N 个字符宽处）画一条竖线；为空时不显示。
     ///
@@ -313,6 +313,8 @@ pub struct Config {
     pub terminal_shell: Option<String>,
     /// 终端是否自动注入 shell 集成（命令块与项目内 Python 环境），默认为是。
     pub terminal_shell_integration: Option<bool>,
+    /// 命令失败时是否在输出指向的代码行上标出报错，默认为否。
+    pub terminal_mark_errors: Option<bool>,
     /// 关闭还有程序在运行的终端标签前是否先确认，默认为是。
     pub terminal_confirm_close: Option<bool>,
     /// 重新打开目录时，终端是否先显示上次最近的输出，默认为是。输出保存在状态文件旁。

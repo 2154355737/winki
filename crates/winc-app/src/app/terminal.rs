@@ -398,11 +398,21 @@ impl TerminalPanel {
             self.next_request = self.next_request.wrapping_add(1);
             let id = self.next_request;
             self.requests.push((id, tab, purpose));
-            client.send(&ToHelper::History {
-                tab,
-                id,
-                start: from,
-                end: to,
+            let (start, end) = (from, to);
+            client.send(&match purpose {
+                // 命令块先于含输出的一帧到达，屏幕上的行同样向辅助进程要。
+                Request::Problems => ToHelper::Output {
+                    tab,
+                    id,
+                    start,
+                    end,
+                },
+                _ => ToHelper::History {
+                    tab,
+                    id,
+                    start,
+                    end,
+                },
             });
             from = to;
         }

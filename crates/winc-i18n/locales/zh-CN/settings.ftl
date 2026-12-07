@@ -281,6 +281,7 @@ settings-git-combined-diff = 合并差异视图
 settings-git-scan-depth = 查找仓库的层数
 settings-terminal-prompt = Winc 提示符
 settings-terminal-shell-integration = Shell 集成
+settings-terminal-mark-errors = 标记命令报错
 settings-terminal-application-priority = 终端应用优先
 settings-terminal-option-as-meta = Meta 键
 settings-key-search = 搜索快捷键
@@ -364,7 +365,7 @@ settings-bracket-guides-horizontal-desc = 用横线连接竖线与不在同一�
 settings-highlight-active-bracket-pair-desc = 用更深的颜色绘制光标所在括号对的引导线
 settings-editor-ligatures-desc = 字体支持时把 ->、=== 等显示为连字
 settings-italic-comments-desc = 以斜体显示代码注释
-settings-inline-diagnostics-desc = 在有诊断的行尾显示说明，并为整行铺一层浅色
+settings-inline-diagnostics-desc = 在错误和警告所在行的行尾显示说明，并为该行铺一层浅色
 settings-render-line-endings-desc = 在行尾标出换行符：↓ LF，↵ CRLF，← CR
 settings-whole-lines-desc = 超过 10000 字符的行不截断，超出部分不着色
 settings-word-wrap-desc = 长行按编辑区宽度折行显示
@@ -483,6 +484,7 @@ settings-terminal-confirm-close-desc = 关闭仍有程序运行的标签页前�
 settings-terminal-restore-output-desc = 重新打开目录时显示各终端最近的输出，内容保存在本机
 settings-terminal-shell-desc = 新终端使用的 Shell，路径含空格时加双引号
 settings-terminal-prompt-desc = 替换默认提示符，显示目录、Git 分支和退出状态
+settings-terminal-mark-errors-desc = 命令失败时，在输出指向的代码行上标出错误和警告
 settings-terminal-shell-integration-desc = { $platform ->
     [windows] 按命令分块显示 WSL 输出，自动加载 Python 环境
    *[other] 按命令分块显示输出，自动加载 Python 环境

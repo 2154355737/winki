@@ -100,6 +100,7 @@ impl Document {
             return;
         };
         std::mem::swap(&mut self.text, saved);
+        self.run = None;
         self.reset_lsp_text();
         self.whole.forget();
         self.clear_folds();

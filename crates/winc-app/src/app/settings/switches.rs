@@ -34,7 +34,7 @@ impl App {
             Setting::Minimap => self.config.minimap == Some(true),
             Setting::UnsavedChanges => self.marks_unsaved_changes(),
             Setting::RenderLineEndings => self.config.render_line_endings == Some(true),
-            Setting::InlineDiagnostics => self.config.inline_diagnostics != Some(false),
+            Setting::InlineDiagnostics => self.config.inline_diagnostics == Some(true),
             Setting::HighlightActiveBracketPair => self.highlight_active_bracket_pair(),
             Setting::CursorBlinking => self.config.cursor_blinking != Some(false),
             Setting::EditorLigatures => self.config.editor_font_ligatures == Some(true),
@@ -99,6 +99,7 @@ impl App {
             Setting::TerminalApplicationPriority => {
                 self.config.terminal_application_priority == Some(true)
             }
+            Setting::TerminalMarkErrors => self.marks_terminal_errors(),
             Setting::TerminalShellIntegration => {
                 self.config.terminal_shell_integration != Some(false)
             }
@@ -252,6 +253,12 @@ impl App {
                 self.config.terminal_application_priority = Some(on)
             }
             Setting::TerminalShellIntegration => self.config.terminal_shell_integration = Some(on),
+            Setting::TerminalMarkErrors => {
+                self.config.terminal_mark_errors = Some(on);
+                if !on {
+                    self.clear_run_problems();
+                }
+            }
             _ => return,
         }
         // 由命令切换（如 ⌥Z 自动换行）时看不到开关，不必播放动画；开关在设置浮层和「首次设置」

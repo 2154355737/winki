@@ -16,6 +16,9 @@ use super::edits::ByteEdit;
 pub use inlays::Inlay;
 pub(crate) use inlays::Inlays;
 
+/// 拉取的诊断在索引中与同一服务器发布的诊断分开存放，其来源标识为服务器标识加上这一位。
+const PULLED: u64 = 1 << 63;
+
 /// 已接入语言服务器的文档状态：各服务器的同步进度与合并后的诊断。未接入的文档不分配此状态。
 pub(crate) struct Attached {
     /// 各服务器的同步状态，按接入顺序排列，至少有一项。
@@ -40,6 +43,8 @@ struct Link {
     pending: Vec<Change>,
     /// 下次取走改动时是否返回当前全文。
     full: bool,
+    /// 现有拉取诊断的结果标识（`resultId`）。与诊断一同清除。
+    result_id: Option<String>,
 }
 
 impl Link {
@@ -98,6 +103,15 @@ impl Attached {
         self.inlays.edit(start, removed, inserted.chars().count());
     }
 
+    /// 清除服务器 `server` 发布和拉取的诊断。
+    fn forget_diagnostics(&mut self, server: u64) {
+        let published = self.diagnostics.replace(server, Vec::new());
+        let pulled = self.diagnostics.replace(server | PULLED, Vec::new());
+        if published || pulled {
+            self.problems.take();
+        }
+    }
+
     /// 是否有任何服务器的诊断。
     pub(super) fn has_diagnostics(&self) -> bool {
         !self.diagnostics.is_empty()
@@ -148,14 +162,14 @@ impl Document {
             sync,
             pending: Vec::new(),
             full: false,
+            result_id: None,
         };
         match &mut self.lsp {
             Some(lsp) => {
                 lsp.links.retain(|link| link.server != server);
                 lsp.links.push(link);
-                if lsp.diagnostics.replace(server, Vec::new()) {
-                    lsp.problems.take();
-                }
+                lsp.forget_diagnostics(server);
+                self.recount_run_problems();
             }
             None => {
                 self.lsp = Some(Box::new(Attached {
@@ -177,18 +191,18 @@ impl Document {
             self.detach_all_lsp();
             return;
         }
-        if lsp.diagnostics.replace(server, Vec::new()) {
-            lsp.problems.take();
-        }
+        lsp.forget_diagnostics(server);
         let removed = (self.text.rope()).and_then(|rope| lsp.inlays.remove(rope, Some(server)));
         if let Some(lines) = removed {
             self.inlays_changed(lines);
         }
+        self.recount_run_problems();
     }
 
     /// 停止为全部服务器跟踪，清除待发送的修改、诊断与内联提示。
     pub fn detach_all_lsp(&mut self) {
         let Some(lsp) = self.lsp.take() else { return };
+        self.recount_run_problems();
         if let Some(lines) = (self.text.rope()).and_then(|rope| lsp.inlays.lines(rope)) {
             self.inlays_changed(lines);
         }
@@ -231,20 +245,65 @@ impl Document {
             for link in &mut lsp.links {
                 link.pending.clear();
                 link.full = link.sync != SyncKind::None;
+                link.result_id = None;
             }
             lsp.diagnostics = Diagnostics::default();
             lsp.problems.take();
             lsp.inlays = Inlays::default();
+            self.recount_run_problems();
         }
     }
 
-    /// 安装服务器 `server` 与指定编辑器版本对应的诊断，替换它此前的诊断，其他服务器的诊断保留。
-    /// 版本落后或该服务器未跟踪此文档时返回 `false`。
+    /// 安装服务器 `server` 发布的、与指定编辑器版本对应的诊断，替换它此前发布的诊断，拉取的诊断和
+    /// 其他服务器的诊断保留。版本落后或该服务器未跟踪此文档时返回 `false`。
     ///
     /// 调用方根据服务器的文档版本确定编辑器版本。未带版本的诊断以最近发送的文本版本为准。
     pub fn set_lsp_diagnostics(
         &mut self,
         server: u64,
+        revision: u64,
+        items: Vec<Diagnostic>,
+    ) -> bool {
+        self.install_diagnostics(server, server, revision, items)
+    }
+
+    /// 以服务器 `server` 的完整拉取结果替换它此前拉取的诊断并记下结果标识，发布的诊断保留。返回值
+    /// 同 [`Document::set_lsp_diagnostics`]。
+    ///
+    /// 两类结果分开保存：有的服务器同时使用两种方式，各自给出不同的一部分。
+    pub fn set_pulled_diagnostics(
+        &mut self,
+        server: u64,
+        revision: u64,
+        result_id: Option<String>,
+        items: Vec<Diagnostic>,
+    ) -> bool {
+        let installed = self.install_diagnostics(server, server | PULLED, revision, items);
+        if installed {
+            self.keep_pulled_diagnostics(server, result_id);
+        }
+        installed
+    }
+
+    /// 返回服务器 `server` 现有拉取诊断的结果标识。
+    pub fn pulled_result_id(&self, server: u64) -> Option<&str> {
+        let links = &self.lsp.as_ref()?.links;
+        let link = links.iter().find(|link| link.server == server)?;
+        link.result_id.as_deref()
+    }
+
+    /// 服务器 `server` 的拉取结果未变：保留现有诊断，记下新的结果标识。
+    pub fn keep_pulled_diagnostics(&mut self, server: u64, result_id: Option<String>) {
+        if let Some(link) = self.lsp.as_mut().and_then(|lsp| lsp.link_mut(server)) {
+            link.result_id = result_id;
+        }
+    }
+
+    /// 把服务器 `server` 按版本 `revision` 给出的 `items` 装入索引中的来源 `source`。
+    fn install_diagnostics(
+        &mut self,
+        server: u64,
+        source: u64,
         revision: u64,
         items: Vec<Diagnostic>,
     ) -> bool {
@@ -261,8 +320,9 @@ impl Document {
             let range = encoding.char_range(text, item.range)?;
             Some((range, item))
         });
-        lsp.diagnostics.replace(server, items.collect());
+        lsp.diagnostics.replace(source, items.collect());
         lsp.problems.take();
+        self.recount_run_problems();
         true
     }
 

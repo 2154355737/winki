@@ -1,5 +1,5 @@
-//! 拉取诊断（`textDocument/diagnostic`）：向声明了 `diagnosticProvider` 的服务器请求文档的诊断，
-//! 完整的结果与服务器发布的诊断走同一条路径放入文档，替换该服务器在文档中的诊断。
+//! 拉取诊断（`textDocument/diagnostic`）：向声明了 `diagnosticProvider` 的服务器请求文档的诊断。
+//! 完整的结果替换该服务器此前拉取的诊断，与它发布的诊断分开保存：有的服务器两种方式同时使用。
 //!
 //! 文档向服务器打开后随即请求，编辑后等待输入停顿（与内联提示相同的 [`EDIT_DELAY`]）再请求。
 //! 服务器要求刷新时重新请求它的全部文档，可见的文档在前。服务器声明诊断依赖其他文件时，一个文档
@@ -20,8 +20,6 @@ use super::*;
 struct Pulled {
     /// 服务器此次运行的唤醒标识。
     server: u64,
-    /// 最近一次完整结果的标识，作为下一次请求的 `previousResultId`。没有时为 `None`。
-    result_id: Option<String>,
     /// 最近一次发出请求时的文档版本。需要不论版本重新请求时为 `None`。
     asked: Option<u64>,
     /// 最近观察到的文档版本，变化时重新等待输入停顿。
@@ -30,7 +28,7 @@ struct Pulled {
     retried: bool,
 }
 
-/// 各文档的拉取状态和下一次发出请求的时间。
+/// 各文档的拉取状态和下一次发出请求的时间。结果标识与诊断一起保存在文档中。
 #[derive(Default)]
 pub(super) struct PullState {
     /// 与支持拉取诊断的服务器关联的文档，每台服务器一项。
@@ -40,13 +38,12 @@ pub(super) struct PullState {
 }
 
 impl PullState {
-    /// 文档 `id`（版本 `revision`）已向服务器 `server` 打开：丢弃此前的结果标识并尽快请求。
+    /// 文档 `id`（版本 `revision`）已向服务器 `server` 打开：尽快请求。
     pub(super) fn opened(&mut self, server: u64, id: DocumentId, revision: u64) {
         let list = self.docs.entry(id).or_default();
         list.retain(|pulled| pulled.server != server);
         list.push(Pulled {
             server,
-            result_id: None,
             asked: None,
             seen: revision,
             retried: false,
@@ -107,18 +104,18 @@ impl App {
                 continue;
             };
             let stale = list.iter().filter(|p| p.asked != Some(doc.revision));
-            wanted.extend(stale.map(|p| (doc.id, p.server, p.result_id.clone())));
+            wanted.extend(stale.map(|p| (doc.id, p.server)));
         }
         wanted.sort_by_key(|(id, ..)| !visible.contains(id));
-        for (id, server, previous) in wanted {
-            self.pull_lsp_diagnostics(id, server, previous);
+        for (id, server) in wanted {
+            self.pull_lsp_diagnostics(id, server);
         }
         None
     }
 
-    /// 向服务器（此次运行的唤醒标识为 `server`）请求文档 `id` 的诊断，带上前次完整结果的标识
-    /// `previous`。同一文档在该服务器上尚未应答的请求先取消。
-    fn pull_lsp_diagnostics(&mut self, id: DocumentId, server: u64, previous: Option<String>) {
+    /// 向服务器（此次运行的唤醒标识为 `server`）请求文档 `id` 的诊断，带上现有结果的标识。同一
+    /// 文档在该服务器上尚未应答的请求先取消。
+    fn pull_lsp_diagnostics(&mut self, id: DocumentId, server: u64) {
         let hub = self.lsp_hub();
         let Some(key) = hub.borrow().find(server).map(|(key, _)| key.clone()) else {
             return;
@@ -131,9 +128,11 @@ impl App {
                 hub.borrow_mut().cancel(&key, pending.id);
             }
         }
-        let Some(revision) = self.editor.document(id).map(|doc| doc.revision) else {
+        let Some(doc) = self.editor.document(id) else {
             return;
         };
+        let revision = doc.revision;
+        let previous = doc.pulled_result_id(server).map(str::to_owned);
         let sent = self.request_lsp_to(id, key, Feature::PullDiagnostics, move |_, caps| {
             let options = caps.interactive.diagnostic.as_ref()?;
             let query = DiagnosticQuery {
@@ -149,9 +148,9 @@ impl App {
 
     /// 处理服务器 `key`（此次运行的唤醒标识为 `wake`）对拉取请求 `pending` 的应答。
     ///
-    /// 完整结果在文档版本未变时替换该服务器的诊断，并记下结果标识。结果未变时只记下标识。服务器
-    /// 以 `ServerCancelled` 取消并要求重新发出时，等待输入停顿后重新请求一次。其他错误与其他
-    /// 请求的失败相同，不作处理。
+    /// 完整结果在文档版本未变时替换该服务器拉取的诊断。结果未变时只记下新的标识。服务器以
+    /// `ServerCancelled` 取消并要求重新发出时，等待输入停顿后重新请求一次。其他错误与其他请求的
+    /// 失败相同，不作处理。
     pub(super) fn lsp_pulled(
         &mut self,
         key: &ServerKey,
@@ -175,51 +174,55 @@ impl App {
             }
             _ => return,
         };
-        let result_id = match report {
-            DiagnosticReport::Unchanged { result_id } => Some(result_id),
+        match report {
+            DiagnosticReport::Unchanged { result_id } => {
+                if let Some(doc) = self.editor.document_mut(pending.doc) {
+                    doc.keep_pulled_diagnostics(wake, Some(result_id));
+                }
+            }
             DiagnosticReport::Full { result_id, items } => {
-                if !self.store_pulled(key, wake, pending, items) {
+                if !self.store_pulled(key, wake, pending, (result_id, items)) {
                     return;
                 }
-                result_id
             }
-        };
+        }
         if let Some(pulled) = self.lsp.pull.get_mut(pending.doc, wake) {
-            pulled.result_id = result_id;
             pulled.retried = false;
         }
     }
 
-    /// 以完整结果 `items` 替换服务器 `key` 在请求 `pending` 的文档中的诊断，与发布的诊断走同一
-    /// 路径。文档已修改、已解除关联或已改由服务器的另一次运行跟踪时丢弃结果，返回 `false`。
+    /// 以完整结果替换服务器 `key` 在请求 `pending` 的文档中拉取的诊断。文档已修改、已解除关联或
+    /// 已改由服务器的另一次运行跟踪时丢弃结果，返回 `false`。
     fn store_pulled(
         &mut self,
         key: &ServerKey,
         wake: u64,
         pending: &Pending,
-        items: Vec<winc_lsp::Diagnostic>,
+        (result_id, items): (Option<String>, Vec<winc_lsp::Diagnostic>),
     ) -> bool {
-        let Some(session) = self.lsp.sessions.get_mut(key) else {
-            return false;
-        };
-        let Some(sent) = (session.documents.get(&pending.doc))
+        let Some(sent) = (self.lsp.sessions.get_mut(key))
+            .and_then(|session| session.documents.get_mut(&pending.doc))
             .filter(|sent| sent.server == wake && sent.revision == pending.revision)
         else {
             return false;
         };
-        let diagnostics = Diagnostics {
-            uri: sent.uri.clone(),
-            version: None,
-            items,
+        let Some(doc) = self.editor.document_mut(pending.doc) else {
+            return false;
         };
-        if take_diagnostics(session, &mut self.editor, &diagnostics)
-            .0
-            .is_none()
-        {
+        let found = counts(&items);
+        if !doc.set_pulled_diagnostics(wake, sent.revision, result_id, items) {
             return false;
         }
+        sent.pulled = found;
+        // 问题列表按缓存中的地址找到打开的文档：只拉取、不发布的服务器在此登记地址，已发布的缓存
+        // 不改动。
+        let uri = sent.uri.clone();
         if let Some(server) = self.lsp_hub().borrow_mut().get_mut(key) {
-            (server.diagnostics).insert(diagnostics.uri.clone(), diagnostics);
+            (server.diagnostics.entry(uri.clone())).or_insert_with(|| Diagnostics {
+                uri,
+                version: None,
+                items: Vec::new(),
+            });
         }
         self.request_redraw();
         true

@@ -189,7 +189,7 @@ impl Screen<'_> {
         self.draw_inlays(frame, &row, inlay_hits);
         self.draw_line_ending(frame, &row);
         let worst = (self.doc.has_diagnostics())
-            .then(|| self.draw_lsp_diagnostics(frame, (&row, tokens), lsp_hits))
+            .then(|| self.draw_diagnostics(frame, (&row, tokens), lsp_hits))
             .flatten();
         let message_end = worst
             .and_then(|worst| self.draw_inline_diagnostic(frame, (&row, cells), worst, lsp_hits));
@@ -1178,13 +1178,13 @@ pub(in crate::view::editor) fn active_guide(
 
 impl Screen<'_> {
     /// 只查询本行的诊断，沿当前断行和显示列绘制波浪下划线，在行号栏绘制最严重一条的问题圆点，并
-    /// 记录两者的命中区域。返回最严重的一条，供行尾的说明使用。
+    /// 记录两者的命中区域。返回起点在本行、最严重的一条错误或警告，供行尾的说明使用。
     ///
     /// 范围为空的诊断至少绘制一笔波浪线（[`CURLY_STEP`]）。标为弃用的范围加删除线（见
     /// [`Self::draw_strike`]）；标为未使用或弃用、级别低于警告的诊断不绘制波浪线（未使用的文字由
     /// [`Self::faded_columns`] 变淡）。隐藏行号或本行有书签时不绘制圆点。`tokens` 为本行的词法
     /// 标记（相对 `row.chars`）。
-    fn draw_lsp_diagnostics(
+    fn draw_diagnostics(
         &self,
         frame: &mut Frame<'_>,
         (row, tokens): (&Row<'_>, &[Token]),
@@ -1192,15 +1192,22 @@ impl Screen<'_> {
     ) -> Option<Worst<'_>> {
         let p = &*self.app.palette;
         let (doc, line) = (self.doc.id, row.line);
-        let mut gutter: Option<(u8, Color, usize, &winc_lsp::Diagnostic)> = None;
+        let mut gutter: Option<(u8, Color, usize)> = None;
+        let mut inline: Option<(u8, usize, &winc_lsp::Diagnostic)> = None;
         let mut count = 0;
         let diagnostics = self.doc.diagnostics(line..line + 1).enumerate();
         for (nth, (range, diagnostic)) in diagnostics {
-            count = nth + 1;
             let priority = severity_rank(diagnostic.severity);
             let color = severity_color(p, diagnostic.severity);
             if gutter.is_none_or(|(old, ..)| priority > old) {
-                gutter = Some((priority, color, nth, diagnostic));
+                gutter = Some((priority, color, nth));
+            }
+            // 行尾只写起点在本行的错误和警告（未标明级别的按警告）。
+            if priority >= severity_rank(None) && range.start >= row.line_start {
+                count += 1;
+                if inline.is_none_or(|(old, ..)| priority > old) {
+                    inline = Some((priority, nth, diagnostic));
+                }
             }
             let start = range.start.max(row.line_start);
             let end = range.end.min(row.line_end);
@@ -1241,7 +1248,7 @@ impl Screen<'_> {
             });
         }
         // 灯泡占用同一位置，该行有可用操作时只显示灯泡，灯泡按圆点的颜色着色。
-        if let Some((_, color, nth, _)) = gutter
+        if let Some((_, color, nth)) = gutter
             && self.app.line_numbers_shown()
             && !self.doc.bookmarks().contains(row.line)
             && self.lsp_action != Some(row.line)
@@ -1255,7 +1262,7 @@ impl Screen<'_> {
                 gutter: true,
             });
         }
-        gutter.map(|(_, _, nth, diagnostic)| Worst {
+        inline.map(|(_, nth, diagnostic)| Worst {
             nth,
             diagnostic,
             count,

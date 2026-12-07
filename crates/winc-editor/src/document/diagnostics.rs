@@ -14,22 +14,9 @@ use winc_lsp::{Diagnostic, PositionEncoding, Severity};
 use super::Document;
 pub(crate) use index::Diagnostics;
 
-/// 按轻重排列的级别，下标即 [`rank`] 的结果。
-const SEVERITIES: [Severity; 4] = [
-    Severity::Hint,
-    Severity::Information,
-    Severity::Warning,
-    Severity::Error,
-];
-
-/// 返回诊断级别的轻重，数值越大越严重。未标明级别的诊断按警告处理。
-fn rank(severity: Option<Severity>) -> usize {
-    match severity {
-        Some(Severity::Error) => 3,
-        Some(Severity::Warning) | None => 2,
-        Some(Severity::Information) => 1,
-        Some(Severity::Hint) => 0,
-    }
+/// 是否为错误或警告。未标明级别的诊断按警告处理。
+fn is_problem(severity: Option<Severity>) -> bool {
+    matches!(severity, Some(Severity::Error | Severity::Warning) | None)
 }
 
 /// 错误和警告起点所在的行（从 0 起），每组升序且不重复。
@@ -87,12 +74,12 @@ impl ProblemLines {
 pub(crate) struct RunDiagnostics {
     /// 各次运行的诊断，按运行的标识整体替换。
     index: Diagnostics,
-    /// 错误和警告起点所在的行，首次查询时由 `index` 计算，诊断更新或行的划分改变时清空。
+    /// 错误和警告起点所在的行，首次查询时计算；诊断、服务器的诊断或行的划分改变时清空。
     problems: OnceCell<ProblemLines>,
 }
 
 impl RunDiagnostics {
-    /// 按修改前的文本移动诊断的端点。
+    /// 按修改前的文本移除被改动各行上的诊断（命令输出描述的已不是现在的文字），其余随修改移动。
     pub(crate) fn edit(
         &mut self,
         text: Option<&Rope>,
@@ -104,11 +91,39 @@ impl RunDiagnostics {
             return;
         }
         let end = start + removed;
-        if lines_changed(text, start, end, inserted) {
+        let edited = text.and_then(|text| edited_lines(text, start, end, inserted));
+        let dropped = edited.is_some_and(|span| self.index.remove_starting_in(span));
+        if dropped || lines_changed(text, start, end, inserted) {
             self.problems.take();
         }
         self.index.edit(start, end, inserted);
     }
+}
+
+/// 返回把 `start..end` 替换为 `inserted` 时内容改变的各行在修改前的字符范围。只增删整行时前后各行
+/// 的内容不变，没有行被改变时返回 `None`。
+fn edited_lines(text: &Rope, start: usize, end: usize, inserted: &str) -> Option<Range<usize>> {
+    let len = text.len_chars();
+    let (start, end) = (start.min(len), end.min(len));
+    // 在行尾换行另起新行，本行内容不变。
+    let line_end = || {
+        text.get_char(start)
+            .is_none_or(|c| matches!(c, '\n' | '\r'))
+    };
+    if start == end && inserted.starts_with(['\n', '\r']) && line_end() {
+        return None;
+    }
+    let line_start = |at: usize| text.line_to_char(text.char_to_line(at));
+    let from = line_start(start);
+    let whole_lines = start == from
+        && end == line_start(end)
+        && (inserted.is_empty() || inserted.ends_with('\n'));
+    let to = if whole_lines {
+        end
+    } else {
+        text.line_to_char((text.char_to_line(end) + 1).min(text.len_lines()))
+    };
+    (from < to).then_some(from..to)
 }
 
 /// 按修改前的文本 `text` 判断把 `start..end` 替换为 `inserted` 是否可能改变诊断起点所在的行。
@@ -168,66 +183,57 @@ impl Document {
         self.run.is_some() || (self.lsp.as_ref()).is_some_and(|lsp| lsp.has_diagnostics())
     }
 
-    /// 依次返回服务器诊断和运行命令诊断中错误和警告起点所在的行，供概览标尺绘制。两组分别统计
-    /// 和缓存，同一行可同时出现在两组中。
+    /// 依次返回服务器诊断和运行命令诊断中错误和警告起点所在的行，供概览标尺绘制。两组分别统计和
+    /// 缓存；服务器已报告的行不在运行命令一组中。
     pub fn problem_lines(&self) -> impl Iterator<Item = &ProblemLines> {
         let run = (self.run.as_ref().zip(self.text.rope())).map(|(run, text)| {
-            run.problems.get_or_init(|| {
-                ProblemLines::collect(text, run.index.intersect(0, text.len_chars(), true))
-            })
+            (run.problems)
+                .get_or_init(|| ProblemLines::collect(text, self.run_diagnostics(0..usize::MAX)))
         });
         self.lsp_problem_lines().into_iter().chain(run)
     }
 
-    /// 对行范围 `lines`（从 0 起，末端不含）中与诊断相交的各行，按行号升序调用
-    /// `f(行号, 该行最严重的级别)`，未标明级别的诊断按警告计。
-    ///
-    /// 对整个范围只查询一次诊断，耗时与范围内的诊断数和行数成正比，不分配内存。
-    pub fn diagnostic_lines(&self, lines: Range<usize>, mut f: impl FnMut(usize, Severity)) {
+    /// 返回行范围 `lines`（从 0 起，末端不含）中错误和警告起点所在的行，供行内诊断铺色。起点在
+    /// 范围之前的跨行诊断不计入。
+    pub fn problems_starting(&self, lines: Range<usize>) -> ProblemLines {
         let Some(text) = self.text.rope().filter(|_| self.has_diagnostics()) else {
-            return;
+            return ProblemLines::default();
         };
-        let len = text.len_chars();
-        let line_of = |at: usize| text.char_to_line(at.min(len));
-        // 已经过的诊断中，各级别覆盖到的最后一行，下标为级别的轻重。
-        let mut reach = [None::<usize>; 4];
-        let mut next = lines.start;
-        let mut emit = |until: usize, reach: &[Option<usize>; 4], next: &mut usize| {
-            while *next < until {
-                let line = *next;
-                let covered = |rank: &usize| reach[*rank].is_some_and(|last| last >= line);
-                let Some(worst) = (0..4).rev().find(covered) else {
-                    // 覆盖不到这一行的诊断同样覆盖不到其后各行。
-                    *next = until;
-                    break;
-                };
-                f(line, SEVERITIES[worst]);
-                *next += 1;
-            }
-        };
-        for (range, item) in self.diagnostics(lines.clone()) {
-            let first = line_of(range.start).max(lines.start);
-            emit(first.min(lines.end), &reach, &mut next);
-            let last = match range.end > range.start {
-                true => line_of(range.end - 1).max(first),
-                false => first,
-            };
-            let slot = &mut reach[rank(item.severity)];
-            *slot = Some(slot.map_or(last, |old| old.max(last)));
-        }
-        emit(lines.end, &reach, &mut next);
+        let first = text.line_to_char(lines.start.min(text.len_lines()));
+        let items = self.diagnostics(lines);
+        ProblemLines::collect(text, items.filter(|(range, _)| range.start >= first))
     }
 
-    /// 返回与行范围相交的运行命令诊断，按字符起点排序。行范围从 0 起，末端不含。
+    /// 返回与行范围相交的运行命令诊断，按字符起点排序。行范围从 0 起，末端不含。语言服务器已在
+    /// 同一行报告错误或警告时不列出，避免同一问题显示两次。
     fn run_diagnostics(
         &self,
         lines: Range<usize>,
     ) -> impl Iterator<Item = (Range<usize>, &Diagnostic)> {
         let visible =
             (self.run.as_ref().and(self.text.rope())).and_then(|text| char_span(text, &lines));
-        self.run.iter().flat_map(move |run| {
+        let found = self.run.iter().flat_map(move |run| {
             (visible.into_iter())
                 .flat_map(move |(start, end, eof)| run.index.intersect(start, end, eof))
+        });
+        found.filter(|(range, _)| !self.server_reports(range.start))
+    }
+
+    /// 服务器的诊断变化后，运行命令诊断的行需要重新统计：其中哪些让位随之改变。
+    pub(super) fn recount_run_problems(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.problems.take();
+        }
+    }
+
+    /// 语言服务器是否在字符位置 `at` 所在的行报告了错误或警告。
+    fn server_reports(&self, at: usize) -> bool {
+        let Some(text) = self.text.rope().filter(|_| self.lsp.is_some()) else {
+            return false;
+        };
+        let line = text.char_to_line(at.min(text.len_chars()));
+        self.lsp_diagnostics(line..line + 1).any(|(range, item)| {
+            is_problem(item.severity) && text.char_to_line(range.start) == line
         })
     }
 

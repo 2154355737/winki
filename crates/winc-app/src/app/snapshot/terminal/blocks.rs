@@ -32,7 +32,12 @@ fn cwd(dir: &std::path::Path) -> String {
 fn sync_blocks(app: &mut App, term: &mut winc_pty::Terminal) {
     let id = app.terminal.tab().unwrap().id;
     if let Some(blocks) = term.take_blocks() {
+        let last = blocks.iter().rev().find(|b| b.end.is_some()).cloned();
         app.terminal_blocks(id, blocks, false);
+        // 代替辅助进程回答认报错要的输出。
+        if let Some(block) = last {
+            app.answer_run_output(term, &block);
+        }
     }
 }
 
@@ -303,6 +308,7 @@ fn a_failed_command_marks_its_errors_in_the_open_file() {
     };
     let dir = sample_folder("terminal-run-diagnostics");
     let mut app = app_with(&dir.join("src/main.rs"), false);
+    app.config.terminal_mark_errors = Some(true);
     assert!(!app.lsp_enabled());
     let mut term = show_terminal(&mut app, &format!("{}{}", cwd(&dir), start("cargo build")));
     sync_blocks(&mut app, &mut term);
@@ -324,8 +330,45 @@ fn a_failed_command_marks_its_errors_in_the_open_file() {
     paint(&mut app);
     assert!(app.hits.lsp_diagnostics.iter().any(|hit| hit.line == 1));
 
+    // 其他命令成功不影响，同一条命令成功才清除。
+    step(&mut app, &mut term, &start("git diff"));
+    step(&mut app, &mut term, "ok\r\n\x1b]133;D;0\x07");
+    assert!(app.editor.active().unwrap().has_diagnostics());
     step(&mut app, &mut term, &start("cargo build"));
     step(&mut app, &mut term, "Finished\r\n\x1b]133;D;0\x07");
+    assert!(!app.editor.active().unwrap().has_diagnostics());
+
+    // 之后打开的文件同样标出；命令结束后改过的文件不再标。
+    app.close_tab(app.editor.active.unwrap());
+    step(&mut app, &mut term, &start("cargo build"));
+    step(&mut app, &mut term, &format!("{failed}\x1b]133;D;101\x07"));
+    let file = dir.join("src/main.rs");
+    app.open_path(&file);
+    assert!(app.editor.active().unwrap().has_diagnostics());
+    app.close_tab(app.editor.active.unwrap());
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}\n")).unwrap();
+    app.open_path(&file);
+    assert!(!app.editor.active().unwrap().has_diagnostics());
+
+    // 命令改写了打开的文件、编辑器还没重读时，重读后补标。
+    std::fs::write(&file, format!("\n{text}")).unwrap();
+    step(&mut app, &mut term, &start("cargo build"));
+    step(&mut app, &mut term, &format!("{failed}\x1b]133;D;101\x07"));
+    assert!(!app.editor.active().unwrap().has_diagnostics());
+    app.sync_documents(|_| true);
+    assert!(app.editor.active().unwrap().has_diagnostics());
+
+    // 中断不算结果；另一个标签报出同样的错误时不重复标出；关闭终端时清除。
+    step(&mut app, &mut term, &start("cargo build"));
+    step(&mut app, &mut term, "^C\r\n\x1b]133;D;130\x07");
+    assert!(app.editor.active().unwrap().has_diagnostics());
+    let screen = format!("{}{}", cwd(&dir), start("cargo test"));
+    let mut other = add_tab(&mut app, "zsh", &screen);
+    sync_blocks(&mut app, &mut other);
+    step(&mut app, &mut other, &format!("{failed}\x1b]133;D;101\x07"));
+    assert_eq!(app.editor.active().unwrap().diagnostics(0..9).count(), 1);
+    app.stop_terminal();
     assert!(!app.editor.active().unwrap().has_diagnostics());
 
     std::fs::remove_dir_all(&dir).unwrap();

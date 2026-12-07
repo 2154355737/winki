@@ -117,8 +117,10 @@ struct Sent {
     version: i32,
     /// 最后排入同步队列的文档版本。
     revision: u64,
-    /// 最近诊断中的错误和警告数。
+    /// 最近发布的诊断中的错误和警告数。
     counts: (usize, usize),
+    /// 最近拉取的诊断中的错误和警告数。
+    pulled: (usize, usize),
 }
 
 /// 本窗口与一个服务器之间的状态。
@@ -747,6 +749,7 @@ impl App {
                         version: 1,
                         revision: doc.revision,
                         counts: (0, 0),
+                        pulled: (0, 0),
                     };
                     session.documents.insert(doc.id, sent);
                 }
@@ -943,7 +946,7 @@ fn take_diagnostics(
     if !doc.set_lsp_diagnostics(sent.server, sent.revision, diagnostics.items.clone()) {
         return (None, false);
     }
-    sent.counts = counts(diagnostics);
+    sent.counts = counts(&diagnostics.items);
     (Some(id), true)
 }
 
@@ -985,10 +988,9 @@ fn track_progress(
 /// 日志窗口需要保留运行问题的上下文，限制条数避免反复输出时持续堆积。
 const LOG_LINES: usize = 100;
 
-/// 统计发布中的错误与警告，供状态栏直接读取。
-fn counts(diagnostics: &Diagnostics) -> (usize, usize) {
-    diagnostics
-        .items
+/// 统计一批诊断中的错误与警告，供状态栏直接读取。
+fn counts(items: &[winc_lsp::Diagnostic]) -> (usize, usize) {
+    items
         .iter()
         .fold((0, 0), |(errors, warnings), item| match item.severity {
             Some(winc_lsp::Severity::Error) => (errors + 1, warnings),
@@ -1001,10 +1003,10 @@ fn counts(diagnostics: &Diagnostics) -> (usize, usize) {
 fn send_changes(client: &Client, doc: &mut Document, sent: &mut Sent) {
     if let Some(changes) = doc.drain_lsp_changes(sent.server) {
         if matches!(&changes, winc_lsp::DocumentChanges::Full(_))
-            && sent.counts != (0, 0)
+            && (sent.counts, sent.pulled) != ((0, 0), (0, 0))
             && doc.lsp_diagnostics(0..usize::MAX).next().is_none()
         {
-            sent.counts = (0, 0);
+            (sent.counts, sent.pulled) = ((0, 0), (0, 0));
         }
         sent.version = sent.version.saturating_add(1);
         client.did_change(sent.uri.clone(), sent.version, changes);
