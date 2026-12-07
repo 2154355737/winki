@@ -286,6 +286,51 @@ fn f8_walks_the_errors_of_the_last_failed_command() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 失败的 `cargo build` 指向打开的文件：语言服务器关闭时该处成为诊断（行、说明、级别、来源）并
+/// 显示在编辑区，文档不因此带有语言服务器的状态。同一标签中下一条命令成功后诊断清除。
+#[test]
+fn a_failed_command_marks_its_errors_in_the_open_file() {
+    /// 送入输出，把这一帧和命令块交给标签。
+    fn step(app: &mut App, term: &mut winc_pty::Terminal, bytes: &str) {
+        term.feed(bytes.as_bytes());
+        let frame = term.take_frame().unwrap();
+        app.terminal.tab_mut().unwrap().apply(frame);
+        sync_blocks(app, term);
+    }
+    let start = |cmd: &str| {
+        let full = command(cmd, &[], 0);
+        full.strip_suffix("\x1b]133;D;0\x07").unwrap().to_owned()
+    };
+    let dir = sample_folder("terminal-run-diagnostics");
+    let mut app = app_with(&dir.join("src/main.rs"), false);
+    assert!(!app.lsp_enabled());
+    let mut term = show_terminal(&mut app, &format!("{}{}", cwd(&dir), start("cargo build")));
+    sync_blocks(&mut app, &mut term);
+    let failed = "error[E0425]: cannot find value `x` in this scope\r\n  --> src/main.rs:2:5\r\n";
+    step(&mut app, &mut term, &format!("{failed}\x1b]133;D;101\x07"));
+
+    let doc = app.editor.active().unwrap();
+    let found: Vec<_> = (doc.diagnostics(0..3))
+        .map(|(range, item)| (range, item.clone()))
+        .collect();
+    assert_eq!(found.len(), 1);
+    let (range, item) = &found[0];
+    let line = doc.text().line_start(1);
+    assert_eq!(*range, line + 4..line + 11);
+    assert_eq!(item.message, "cannot find value `x` in this scope");
+    assert_eq!(item.severity, Some(winc_lsp::Severity::Error));
+    assert_eq!(item.source.as_deref(), Some("cargo"));
+    assert!(!doc.lsp_attached());
+    paint(&mut app);
+    assert!(app.hits.lsp_diagnostics.iter().any(|hit| hit.line == 1));
+
+    step(&mut app, &mut term, &start("cargo build"));
+    step(&mut app, &mut term, "Finished\r\n\x1b]133;D;0\x07");
+    assert!(!app.editor.active().unwrap().has_diagnostics());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_long_command_finishing_in_the_background_is_noticed() {
     let dir = sample_folder("terminal-notice");

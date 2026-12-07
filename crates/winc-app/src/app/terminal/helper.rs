@@ -842,6 +842,7 @@ impl App {
                     }
                     tab.credit_due = true;
                 }
+                self.run_output_frame(id);
                 self.terminal_find_output(id);
                 let t = &mut self.terminal;
                 if resized {
@@ -887,6 +888,7 @@ impl App {
                             self.terminal_errors_loaded(id, from, lines);
                         }
                     }
+                    Request::Problems => self.run_history_loaded(id, start, lines),
                     Request::View | Request::Copy => {
                         if let Some(tab) = t.by_id(id) {
                             tab.store_history(start, lines);
@@ -966,6 +968,7 @@ impl App {
             }
             FromHelper::Exited { tab: id, code } => {
                 let mut again = None;
+                self.run_program_exited(id, code);
                 self.run_tab_exited(id, code);
                 let t = &mut self.terminal;
                 if let Some(tab) = t.by_id(id) {

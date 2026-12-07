@@ -133,6 +133,7 @@ impl App {
         }
         for block in finished {
             self.terminal_command_finished(index, &block);
+            self.run_block_finished(id, &block, early);
         }
         self.fetch_terminal_history();
     }
