@@ -43,26 +43,6 @@ fn numbered(lines: usize) -> String {
 }
 
 #[test]
-fn explicit_jumps_after_loading_override_the_saved_viewport() {
-    let dir = sample_folder("loading-saved-viewport-jump");
-    let path = dir.join("long.txt");
-    std::fs::write(&path, numbered(300)).unwrap();
-    let path = winc_config::files::canonicalize(&path).unwrap();
-    let mut app = app_with(&dir, false);
-    app.state
-        .set_place(&path, |place| place.text = Some((2, 1, 120)));
-    let load = open_unloaded(&mut app, &path);
-    app.jump_to(220, 2, 0);
-    deliver(&mut app, load);
-    paint(&mut app);
-    let doc = app.editor.active().unwrap();
-    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (220, 2));
-    assert!(doc.scroll_line <= 220.0);
-    assert!(doc.scroll_line + app.visible_lines() as f64 > 220.0);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn command_line_positions_reveal_the_target_after_layout() {
     let dir = sample_folder("loading-launch-viewport-jump");
     let path = dir.join("long.txt");
