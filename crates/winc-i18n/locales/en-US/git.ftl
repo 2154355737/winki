@@ -197,6 +197,7 @@ git-question-account = Account
 git-question-username = Username
 git-question-password = Password
 git-question-remember = Remember password
+git-question-remember-passphrase = Remember passphrase
 git-question-password-placeholder = Password or access token
 git-question-key = Key
 git-question-passphrase = Passphrase

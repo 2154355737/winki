@@ -1063,7 +1063,16 @@ impl App {
                     let listener =
                         wake.and_then(|proxy| question::listen(proxy, questions, id, remember));
                     let askpass = listener.as_ref().and_then(Listener::askpass);
-                    work(&git.with_askpass(askpass), &dir)
+                    let result = work(&git.with_askpass(askpass), &dir);
+                    if let Some(listener) = &listener {
+                        // 部分失败以提醒返回，其中带有失败原因，按失败处理。
+                        listener.finish(match &result {
+                            Err(error) => Some(error.as_str()),
+                            Ok((_, Then::Warn(warning))) => Some(warning.as_str()),
+                            Ok(_) => None,
+                        });
+                    }
+                    result
                 }
                 Err(e) => Err(unusable(&e)),
             };
