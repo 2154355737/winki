@@ -42,7 +42,7 @@ pub enum BranchOp {
     CopyName,
     /// 删除（先确认；未合并的再确认一次才强制删除）。
     Delete,
-    /// 和当前分支比较：打开日志，列出从当前分支到它改了的文件。
+    /// 和当前分支比较：打开日志，列出一方自分叉以来的改动（见 `App::git_compare_branch`）。
     Compare,
     /// 拉取：当前分支按设置拉取，其他分支快进到上游。
     Pull,
@@ -640,7 +640,10 @@ impl App {
                 self.set_clipboard(name, false);
             }
             BranchOp::Delete => self.confirm_delete_branch(name),
-            BranchOp::Compare => self.git_compare_branch(&name),
+            BranchOp::Compare => {
+                let kind = if branch.remote { "remotes" } else { "heads" };
+                self.git_compare_branch(format!("refs/{kind}/{name}"), name, false);
+            }
             BranchOp::OpenInBrowser | BranchOp::CopyWebLink => {
                 if let Some(url) = self.branch_web_link(&branch) {
                     self.open_web_link(url, op == BranchOp::CopyWebLink);

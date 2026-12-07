@@ -222,6 +222,8 @@ impl Hover {
                 | Hover::RulerChange(_)
                 | Hover::Log(
                     git::log::LogTarget::CopyOid
+                        | git::log::LogTarget::CompareTarget
+                        | git::log::LogTarget::CompareSwap
                         | git::log::LogTarget::Refresh
                         | git::log::LogTarget::DetailsToggle
                         | git::log::LogTarget::FilesFoldAll
