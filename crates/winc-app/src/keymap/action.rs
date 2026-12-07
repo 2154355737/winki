@@ -141,6 +141,8 @@ pub enum Action {
     MarkdownOrderedList,
     /// Markdown 中选中的各行改为无序列表，或去掉列表记号。
     MarkdownBulletList,
+    /// Markdown 中切换当前行或选中各行的任务勾选框，没有勾选框的行加上未勾选的勾选框。
+    MarkdownToggleTask,
     /// Markdown 中把选中的各行放进代码块，或插入一个空的代码块。
     MarkdownCodeBlock,
     /// Markdown 中把选中的各行放进公式块，或插入一个空的公式块。
@@ -591,6 +593,7 @@ impl Action {
                 | MarkdownQuote
                 | MarkdownOrderedList
                 | MarkdownBulletList
+                | MarkdownToggleTask
                 | MarkdownCodeBlock
                 | MarkdownMathBlock
                 | MarkdownTable
@@ -663,6 +666,7 @@ impl Action {
             | MarkdownQuote
             | MarkdownOrderedList
             | MarkdownBulletList
+            | MarkdownToggleTask
             | MarkdownCodeBlock
             | MarkdownMathBlock
             | MarkdownTable
