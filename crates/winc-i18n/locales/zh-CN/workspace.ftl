@@ -502,9 +502,6 @@ workspace-close-more-files = ……还有 { $count } 个文件
 workspace-close-save-many = 要保存对以下 { $count } 个文件的修改吗？
 workspace-close-save-all = 全部保存
 workspace-close-dont-save = 不保存
-workspace-close-save-mnemonic = 保存(S)
-workspace-close-save-all-mnemonic = 全部保存(S)
-workspace-close-dont-save-mnemonic = 不保存(N)
 workspace-reopen-tab-none = 无可重新打开的标签页
 
 ## 提示和窗口

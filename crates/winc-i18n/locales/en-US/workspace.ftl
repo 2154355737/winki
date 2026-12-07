@@ -599,9 +599,6 @@ workspace-close-save-many = { $count ->
     }
 workspace-close-save-all = Save All
 workspace-close-dont-save = Don’t Save
-workspace-close-save-mnemonic = Save (S)
-workspace-close-save-all-mnemonic = Save All (S)
-workspace-close-dont-save-mnemonic = Don’t Save (N)
 workspace-reopen-tab-none = No closed tabs to reopen
 
 ## Notices and window

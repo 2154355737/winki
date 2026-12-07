@@ -51,6 +51,20 @@ impl AlertButton {
         }
     }
 
+    /// Windows 上给按钮加 Alt 助记键 `key`，按系统对话框的习惯写在名称后；其他系统不变。
+    pub(crate) fn mnemonic(mut self, key: char) -> AlertButton {
+        if cfg!(windows) {
+            let letter = key.to_ascii_uppercase().to_string();
+            self.title = t!(
+                "common-button-mnemonic",
+                title = self.title.as_str(),
+                key = letter.as_str()
+            );
+            self.mnemonic = Some(key);
+        }
+        self
+    }
+
     /// 危险操作的按钮。
     pub(crate) fn destructive(title: &str) -> AlertButton {
         AlertButton {
@@ -315,4 +329,21 @@ impl App {
         }
         true
     }
+}
+
+/// 助记键只在按着 Alt 时按下对应的按钮。
+#[cfg(test)]
+#[test]
+fn a_mnemonic_letter_presses_its_button_only_with_alt() {
+    let mut app = App::for_test(winc_editor::Editor::default(), Default::default());
+    let discard = AlertButton {
+        mnemonic: Some('n'),
+        ..AlertButton::new("Don't Save")
+    };
+    let buttons = vec![AlertButton::new("Save"), discard];
+    app.show_alert("Save?", "", buttons, None, |_, _| None);
+    let alert = app.overlays.alert.as_ref().unwrap();
+    let letter = Key::Character("N".into());
+    assert_eq!(alert.button_for(&letter, false, true), Some(1));
+    assert_eq!(alert.button_for(&letter, false, false), None);
 }
