@@ -123,6 +123,8 @@ pub enum Setting {
     EditorRulers,
     /// 在行尾标出换行符（`editor.renderLineEndings`）。
     RenderLineEndings,
+    /// 在错误和警告所在行的行尾显示说明并为该行着色（`editor.inlineDiagnostics`）。
+    InlineDiagnostics,
     /// CSV、TSV 按列对齐显示。
     AlignColumns,
     /// 超长行显示全部内容（`wholeLines`）。
@@ -315,6 +317,8 @@ pub enum Setting {
     TerminalGitEditor,
     /// 注入 shell 集成，按命令分块。
     TerminalShellIntegration,
+    /// 命令失败时标出输出指向的代码行（`terminal.markErrors`）。
+    TerminalMarkErrors,
     /// 暂停内容增强的快捷键，保留终端管理和复制、粘贴。
     TerminalApplicationPriority,
     /// 终端中用作 Meta 键的 ⌥（只在 macOS 上列出）。
@@ -478,6 +482,7 @@ impl Setting {
             S::Minimap => "editor.minimap",
             S::UnsavedChanges => "editor.markUnsavedChanges",
             S::RenderLineEndings => "editor.renderLineEndings",
+            S::InlineDiagnostics => "editor.inlineDiagnostics",
             S::Outline => "editor.outline",
             S::OutlinePosition => "editor.outlinePosition",
             S::LineNumbers => "editor.lineNumbers",
@@ -557,6 +562,7 @@ impl Setting {
             S::TerminalPrompt => "terminal.prompt",
             S::TerminalGitEditor => "terminal.gitEditor",
             S::TerminalShellIntegration => "terminal.shellIntegration",
+            S::TerminalMarkErrors => "terminal.markErrors",
             S::TerminalApplicationPriority => "terminal.applicationPriority",
             S::TerminalOptionAsMeta => "terminal.optionAsMeta",
             S::GitModule => "git.enabled",
@@ -660,6 +666,7 @@ impl Setting {
             Setting::Minimap => t!("settings-minimap"),
             Setting::UnsavedChanges => t!("settings-unsaved-changes"),
             Setting::RenderLineEndings => t!("settings-render-line-endings"),
+            Setting::InlineDiagnostics => t!("settings-inline-diagnostics"),
             Setting::LineNumbers => t!("settings-line-numbers"),
             Setting::DiffInline => t!("settings-diff-inline"),
             Setting::DiffCollapse => t!("settings-diff-collapse"),
@@ -747,6 +754,7 @@ impl Setting {
             Setting::TerminalPrompt => t!("settings-terminal-prompt"),
             Setting::TerminalGitEditor => t!("settings-terminal-git-editor"),
             Setting::TerminalShellIntegration => t!("settings-terminal-shell-integration"),
+            Setting::TerminalMarkErrors => t!("settings-terminal-mark-errors"),
             Setting::TerminalApplicationPriority => t!("settings-terminal-application-priority"),
             Setting::TerminalOptionAsMeta => t!("settings-terminal-option-as-meta"),
             Setting::GitModule => "Git",
@@ -848,6 +856,7 @@ impl Setting {
             Setting::Minimap => Some(t!("settings-minimap-desc")),
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),
             Setting::RenderLineEndings => Some(t!("settings-render-line-endings-desc")),
+            Setting::InlineDiagnostics => Some(t!("settings-inline-diagnostics-desc")),
             Setting::EditorLigatures => Some(t!("settings-editor-ligatures-desc")),
             Setting::ItalicComments => Some(t!("settings-italic-comments-desc")),
             Setting::LineNumbers => Some(t!("settings-line-numbers-desc")),
@@ -948,6 +957,7 @@ impl Setting {
             Setting::TerminalShellIntegration => {
                 Some(t!("settings-terminal-shell-integration-desc"))
             }
+            Setting::TerminalMarkErrors => Some(t!("settings-terminal-mark-errors-desc")),
             Setting::TerminalOptionAsMeta => Some(t!("settings-terminal-option-as-meta-desc")),
             Setting::TerminalApplicationPriority => {
                 Some(t!("settings-terminal-application-priority-desc"))

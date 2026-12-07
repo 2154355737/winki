@@ -446,20 +446,13 @@ impl Helper {
                 id: request,
                 start,
                 end,
-            } => {
-                if let Some(tab) = self.tabs.get(&id) {
-                    let (start, lines) = tab.term.history(start, end);
-                    for (start, lines, more) in history_chunks(start, lines) {
-                        self.send(&FromHelper::History {
-                            tab: id,
-                            id: request,
-                            start,
-                            lines,
-                            more,
-                        });
-                    }
-                }
-            }
+            } => self.send_lines(id, request, |term| term.history(start, end)),
+            ToHelper::Output {
+                tab: id,
+                id: request,
+                start,
+                end,
+            } => self.send_lines(id, request, |term| term.lines_between(start, end)),
             ToHelper::Clear { tab } => {
                 if let Some(tab) = self.tabs.get_mut(&tab) {
                     tab.term.clear();
@@ -719,6 +712,28 @@ impl Helper {
                 }
                 tab.stopping = None;
             }
+        }
+    }
+
+    /// 回答取行的请求 `request`：`read` 从标签 `id` 的终端读出第一行的行号和各行。
+    fn send_lines(
+        &mut self,
+        id: u16,
+        request: u32,
+        read: impl FnOnce(&Terminal) -> (u64, Vec<Line>),
+    ) {
+        let Some(tab) = self.tabs.get(&id) else {
+            return;
+        };
+        let (start, lines) = read(&tab.term);
+        for (start, lines, more) in history_chunks(start, lines) {
+            self.send(&FromHelper::History {
+                tab: id,
+                id: request,
+                start,
+                lines,
+                more,
+            });
         }
     }
 

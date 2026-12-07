@@ -36,6 +36,7 @@ terminal-command-finished = { $name } finished ({ $duration })
 terminal-command-copied = Command copied
 terminal-output-restored = Output from the previous session
 terminal-no-failed-commands = No failed commands
+terminal-run-failed-diagnostic = Command failed: { $command }
 terminal-no-error-location = No file locations found in the last failed command’s output
 terminal-error-position = Error { $index }/{ $total }: { common-key-enter } Open
 terminal-folded-lines-unit = { $count ->

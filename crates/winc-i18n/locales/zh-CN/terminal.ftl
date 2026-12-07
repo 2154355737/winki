@@ -36,6 +36,7 @@ terminal-command-finished = { $name }已完成（{ $duration }）
 terminal-command-copied = 已复制命令
 terminal-output-restored = 以上是上次的输出
 terminal-no-failed-commands = 无失败的命令
+terminal-run-failed-diagnostic = 命令运行失败：{ $command }
 terminal-no-error-location = 最后一条失败命令的输出中未找到文件位置
 terminal-error-position = 错误 { $index }/{ $total }：{ common-key-enter } 打开
 terminal-folded-lines-unit = { $count ->

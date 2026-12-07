@@ -333,6 +333,7 @@ const EDITOR: &[Field] = &[
     bool_field!("minimap", minimap),
     bool_field!("markUnsavedChanges", mark_unsaved_changes),
     bool_field!("renderLineEndings", render_line_endings),
+    bool_field!("inlineDiagnostics", inline_diagnostics),
     Field {
         key: "bracketPairGuides",
         read: |config, value, name, problems| {
@@ -823,6 +824,7 @@ const TERMINAL: &[Field] = &[
     bool_field!("cursorBlinking", terminal_cursor_blinking),
     string_field!("shell", terminal_shell),
     bool_field!("shellIntegration", terminal_shell_integration),
+    bool_field!("markErrors", terminal_mark_errors),
     bool_field!("confirmClose", terminal_confirm_close),
     bool_field!("restoreOutput", terminal_restore_output),
     bool_field!("prompt", terminal_prompt),

@@ -1,8 +1,10 @@
-//! 文本区：当前行、选区、各行的内容（见 `line`、`gutter`）和合并冲突的标题。
+//! 文本区：当前行、选区、各行的内容（见 `line`、`gutter`）、行内诊断（见 `inline_diagnostics`）
+//! 和合并冲突的标题。
 //!
 //! 折叠或展开动画进行中按展开后的位置与高度绘制。
 
 mod gutter;
+mod inline_diagnostics;
 mod line;
 
 pub(in crate::view) use gutter::{blame_ages, draw_blame_cell};
@@ -256,6 +258,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         screen.draw_conflict_tints(frame, &conflicts);
         screen.draw_merge_tints(frame);
         screen.draw_open_hunk(frame);
+        screen.draw_diagnostic_tints(frame);
         screen.draw_current_lines(frame);
         screen.draw_selections(frame);
         screen.draw_rulers(frame);

@@ -198,6 +198,7 @@ impl SettingsPage {
                         S::Minimap,
                         S::StickyScroll,
                         S::UnsavedChanges,
+                        S::InlineDiagnostics,
                     ],
                 ),
                 group(
@@ -336,6 +337,7 @@ impl SettingsPage {
                             S::TerminalShell,
                             S::TerminalPrompt,
                             S::TerminalShellIntegration,
+                            S::TerminalMarkErrors,
                             S::TerminalGitEditor,
                         ],
                     ),
@@ -539,7 +541,7 @@ impl Setting {
             S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
                 SettingsPage::Editor
             }
-            S::UnsavedChanges => SettingsPage::Editor,
+            S::UnsavedChanges | S::InlineDiagnostics => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames | S::CloseTabOnDoubleClick | S::NewFileOnDoubleClick => {
@@ -596,6 +598,7 @@ impl Setting {
             S::TerminalConfirmClose
             | S::TerminalPrompt
             | S::TerminalShellIntegration
+            | S::TerminalMarkErrors
             | S::TerminalGitEditor => SettingsPage::Terminal,
             S::TerminalRestoreOutput | S::TerminalApplicationPriority | S::TerminalOptionAsMeta => {
                 SettingsPage::Terminal

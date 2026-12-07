@@ -20,6 +20,7 @@ pub(crate) mod local_paste;
 mod locate;
 pub(crate) mod output;
 mod pointer;
+mod problems;
 pub(crate) mod python;
 mod remote_open;
 pub(crate) mod run;
@@ -118,6 +119,8 @@ enum Request {
     Find,
     /// F8：失败命令的输出。
     Errors,
+    /// 失败命令的输出，认出的报错位置变成诊断。
+    Problems,
 }
 
 /// 标签栏上可以点的东西，画的时候记下位置（[`TerminalPanel::hits`]）。
@@ -272,6 +275,8 @@ pub(crate) struct TerminalPanel {
     last_mouse_cell: Option<(u16, u16)>,
     /// F8 在报错之间跳。
     pub errors: Option<ErrorNav>,
+    /// 失败命令的报错变成的诊断。
+    pub(crate) problems: problems::RunProblems,
     /// 窗口不在前台时结束的长命令，回到窗口时提示。
     pub pending_notice: Option<String>,
     /// 标签栏的动画和拖动。
@@ -396,11 +401,21 @@ impl TerminalPanel {
             self.next_request = self.next_request.wrapping_add(1);
             let id = self.next_request;
             self.requests.push((id, tab, purpose));
-            client.send(&ToHelper::History {
-                tab,
-                id,
-                start: from,
-                end: to,
+            let (start, end) = (from, to);
+            client.send(&match purpose {
+                // 命令块先于含输出的一帧到达，屏幕上的行同样向辅助进程要。
+                Request::Problems => ToHelper::Output {
+                    tab,
+                    id,
+                    start,
+                    end,
+                },
+                _ => ToHelper::History {
+                    tab,
+                    id,
+                    start,
+                    end,
+                },
             });
             from = to;
         }
@@ -952,8 +967,8 @@ impl App {
         self.request_redraw();
     }
 
-    /// 清理已删除标签的相关状态：还没回来的取行请求（辅助进程不会再答）、查找、F8、链接、
-    /// 改名字的输入框；焦点在它的输入框里时回到终端。
+    /// 清理已删除标签的相关状态：还没回来的取行请求（辅助进程不会再答）、查找、F8、报错变成的
+    /// 诊断、链接、改名字的输入框。焦点在它的输入框里时回到终端。
     pub(in crate::app::terminal) fn forget_terminal_tab(&mut self, id: u16) {
         let t = &mut self.terminal;
         t.requests.retain(|&(_, tab, _)| tab != id);
@@ -966,6 +981,8 @@ impl App {
         if t.errors.as_ref().is_some_and(|e| e.tab == id) {
             t.errors = None;
         }
+        self.forget_run_problems(id);
+        let t = &mut self.terminal;
         if t.link.as_ref().is_some_and(|l| l.tab == id) {
             t.link = None;
         }

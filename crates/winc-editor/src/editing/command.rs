@@ -305,6 +305,7 @@ impl Document {
                     marks: &mut self.marks,
                     parked: &mut self.parked,
                     lsp: &mut self.lsp,
+                    run: &mut self.run,
                 };
                 let result = if command == Command::Undo {
                     self.history.undo(&mut text)
