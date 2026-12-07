@@ -365,13 +365,15 @@ impl App {
             Target::TerminalGroupSplit(index) => Hover::TerminalGroupSplit(index),
             Target::TerminalHeader(hit) => Hover::TerminalHeader(hit),
             Target::TerminalBlock(hit) => Hover::TerminalBlock(hit),
+            Target::Terminal => (self.terminal.pointed.as_ref()).map_or(Hover::None, |link| {
+                Hover::TerminalLink(link.line, link.start)
+            }),
             // 遮挡下方但没有按钮的区域，以及没有悬停效果的部件：输入条、顶栏空白、编辑区文字。
             Target::Blocked
             | Target::Prompt
             | Target::TitleBar
             | Target::LogText
             | Target::Editor
-            | Target::Terminal
             | Target::None => Hover::None,
         }
     }
@@ -1073,6 +1075,9 @@ impl App {
         if hover != self.pointer.hover {
             self.set_hover(hover);
             self.update_cursor_icon();
+        }
+        if self.link_modifier() {
+            self.update_text_link();
         }
         self.track_tree_segment();
     }

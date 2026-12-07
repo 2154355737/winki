@@ -909,6 +909,14 @@ pub fn background_menu() -> Vec<MenuEntry> {
     ]
 }
 
+/// 返回提交信息提示词菜单的菜单项；`custom` 为假时没有可恢复的内容。
+pub fn commit_prompt_menu(custom: bool) -> Vec<MenuEntry> {
+    vec![
+        MenuEntry::Item(MenuCommand::CommitPromptEdit, true),
+        MenuEntry::Item(MenuCommand::CommitPromptReset, custom),
+    ]
+}
+
 /// 返回终端「位置」菜单的菜单项：底部、右侧，当前的选择打勾。
 pub fn terminal_position_menu() -> Vec<MenuEntry> {
     [false, true]

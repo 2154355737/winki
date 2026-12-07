@@ -120,6 +120,8 @@ pub struct Hits {
     pub(crate) tree_more: Option<Rect>,
     /// 鼠标所在的文件树行的位置，文件详情的悬停提示对着它；不在文件树的行上时为 `None`。
     pub(crate) tree_hovered: Option<Rect>,
+    /// 用提示框显示长名称时，鼠标所在、放不下名称的那一行和完整路径。
+    pub(crate) name_tip: Option<(Rect, String)>,
     /// 合并显示的目录在屏幕上的横向范围，绘制时测量。
     ///
     /// 各项依次为所在行的下标、左右边界（逻辑像素）和目录路径。
@@ -251,6 +253,7 @@ impl Hits {
             tree_tools,
             tree_more,
             tree_hovered,
+            name_tip,
             tree_segments,
             picker_parts,
             tabs,
@@ -327,6 +330,7 @@ impl Hits {
         tree_tools.clear();
         *tree_more = None;
         *tree_hovered = None;
+        *name_tip = None;
         tree_segments.clear();
         picker_parts.clear();
         tabs.clear();

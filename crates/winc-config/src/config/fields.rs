@@ -424,6 +424,7 @@ const EDITOR: &[Field] = &[
 const UI: &[Field] = &[
     string_field!("font", ui_font),
     bool_field!("animations", ui_animations),
+    bool_field!("expandLongNames", ui_expand_long_names),
     Field {
         key: "size",
         read: |config, value, name, problems| {
@@ -825,6 +826,7 @@ const TERMINAL: &[Field] = &[
     bool_field!("confirmClose", terminal_confirm_close),
     bool_field!("restoreOutput", terminal_restore_output),
     bool_field!("prompt", terminal_prompt),
+    bool_field!("gitEditor", terminal_git_editor),
     bool_field!("copyOnSelect", terminal_copy_on_select),
     Field {
         key: "rightClick",

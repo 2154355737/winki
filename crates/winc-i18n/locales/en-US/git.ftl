@@ -997,3 +997,4 @@ git-combined-previous = Previous Change
 git-combined-next = Next Change
 git-combined-collapse-files = Collapse All Files
 git-combined-expand-files = Expand All Files
+git-generate-prompt-failed = Cannot access the commit message prompt: { $error }

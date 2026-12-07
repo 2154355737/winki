@@ -238,6 +238,7 @@ impl App {
         t.find = None;
         t.errors = None;
         t.link = None;
+        t.pointed = None;
         t.requests.clear();
         t.resize_due = None;
         if self.focus == Focus::TerminalFind {
@@ -550,6 +551,7 @@ impl App {
         });
         let scrollback = self.config.terminal_scrollback.unwrap_or(SCROLLBACK);
         let prompt = self.config.terminal_prompt != Some(false);
+        let git_editor = self.config.terminal_git_editor == Some(true);
         let outputs_dir = self.terminal_outputs_dir();
         let t = &mut self.terminal;
         // 先拿出来：建标签时要改各栏，最后放回去。
@@ -625,7 +627,7 @@ impl App {
                     args: launch.args,
                     login: launch.login,
                     cwd: launch.cwd,
-                    env: environment(prompt, &python),
+                    env: environment(prompt, &python, git_editor),
                     scrollback,
                     size,
                     integration: integration.clone(),
@@ -1321,15 +1323,37 @@ fn terminal_ssh_args(at: &winc_backend::Location) -> Vec<String> {
     args
 }
 
+/// 内置终端中指明开出它的应用的变量：值是该应用监听的地址，带着它运行的 `winc --wait` 在该
+/// 应用里打开文件。
+pub(crate) const TERMINAL_ENV: &str = "WINC_TERMINAL";
+
 /// 返回给终端的环境变量；`prompt` 为假时加上 `WINC_PROMPT=0`，`python` 不加载环境时加上
 /// `WINC_PYTHON=0`，加载用户选择的环境时用 `WINC_PYTHON_ENV` 写明环境的目录；集成脚本据此决定
-/// 是否替换默认提示符、加载哪个 Python 环境。
-pub(super) fn environment(prompt: bool, python: &TermPython) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let ours = ["WINC_PROMPT", "WINC_PYTHON", "WINC_PYTHON_ENV"];
+/// 是否替换默认提示符、加载哪个 Python 环境。`git_editor` 为真时 `GIT_EDITOR` 指向本应用。
+pub(super) fn environment(
+    prompt: bool,
+    python: &TermPython,
+    git_editor: bool,
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let ours = [
+        "WINC_PROMPT",
+        "WINC_PYTHON",
+        "WINC_PYTHON_ENV",
+        TERMINAL_ENV,
+    ];
+    let editor = git_editor.then(editor_command).flatten();
     let mut env: Vec<_> = std::env::vars_os()
         .filter(|(k, _)| !ours.iter().any(|name| k == name))
+        .filter(|(k, _)| editor.is_none() || k != "GIT_EDITOR")
         .map(|(k, v)| (os_bytes(&k), os_bytes(&v)))
         .collect();
+    if let Some(address) = crate::instance::own_address() {
+        let address = os_bytes(address.as_os_str());
+        env.push((TERMINAL_ENV.as_bytes().to_vec(), address));
+    }
+    if let Some(editor) = editor {
+        env.push((b"GIT_EDITOR".to_vec(), editor.into_bytes()));
+    }
     if !prompt {
         env.push((b"WINC_PROMPT".to_vec(), b"0".to_vec()));
     }
@@ -1354,6 +1378,17 @@ pub(super) fn environment(prompt: bool, python: &TermPython) -> Vec<(Vec<u8>, Ve
         env.push((b"LANG".to_vec(), format!("{name}.UTF-8").into_bytes()));
     }
     env
+}
+
+/// 返回让 `git` 在本应用中编辑文件的命令；取不到本程序的路径时返回 `None`。
+fn editor_command() -> Option<String> {
+    let program = std::env::current_exe().ok()?;
+    // `git` 经 shell 运行编辑器：Windows 上改用正斜杠，再按 shell 的写法引用。
+    let program = match cfg!(windows) {
+        true => PathBuf::from(program.to_str()?.replace('\\', "/")),
+        false => program,
+    };
+    Some(format!("{} --wait", super::editor::shell_quote(&program)))
 }
 
 /// 路径、环境变量按原样的字节传给辅助进程（它们不一定是 UTF-8）。
