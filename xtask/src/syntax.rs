@@ -47,7 +47,7 @@ fn generated(defs: &[Def], order: &[String]) -> Result<String, String> {
     };
     for d in defs {
         let grammar = match d.limn.as_deref() {
-            Some("ignore") => "None".to_owned(),
+            Some("embedded") => "None".to_owned(),
             Some(grammar) => format!("Some(limn::lang::{grammar})"),
             None => return Err(format!("{}:1: missing limn grammar", d.file.display())),
         };

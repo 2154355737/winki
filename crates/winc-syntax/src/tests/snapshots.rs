@@ -92,16 +92,10 @@ fn languages_match_their_snapshots() {
         let id = dir.file_name().unwrap().to_string_lossy().into_owned();
         let language = lang::by_id(&id).unwrap_or_else(|| panic!("no language `{id}`"));
         assert!(language.has_highlighting(), "`{id}` has no rules");
-        let mut highlighter = Highlighter::new(language);
-        if language.id == "ignore" {
-            let source = Rope::from_str("# comment");
-            crate::runtime::tests::await_ready(
-                crate::runtime::ignore(),
-                "ignore",
-                &mut highlighter,
-                &source,
-            );
+        if crate::runtime::has_builtin_rules(language.id) {
+            crate::runtime::builtin().select_now(language.id);
         }
+        let mut highlighter = Highlighter::new(language);
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()

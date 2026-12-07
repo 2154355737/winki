@@ -58,15 +58,10 @@ fn lex_as(
         0
     };
     let rope = ropey::Rope::from_str(&format!("{}{}x", state.text, " ".repeat(indent)));
-    let mut highlighter = crate::Highlighter::new(language);
-    if language.id == "ignore" {
-        crate::runtime::tests::await_ready(
-            crate::runtime::ignore(),
-            "ignore",
-            &mut highlighter,
-            &rope,
-        );
+    if crate::runtime::has_builtin_rules(language.id) {
+        crate::runtime::builtin().select_now(language.id);
     }
+    let mut highlighter = crate::Highlighter::new(language);
     highlighter.prepare(&rope, n + 1);
     let mut tokens = Vec::new();
     highlighter.tokens(&rope, n, &mut tokens);
