@@ -831,25 +831,41 @@ impl App {
         }
     }
 
-    /// 测量用：开启 Vim 模式并执行第 `step` 个按键，依次为下移、按词移动、查找、删除一行、
-    /// 重复上一次修改、文本对象与替换。
+    /// 执行按键测量的第 `step` 个按键（见 [`crate::bench`]）：移动、查找、修改和命令行轮流进行。
     pub(in crate::app) fn vim_bench_key(&mut self, step: usize) {
-        const KEYS: [&str; 9] = ["j", "w", "/", "n", "dd", ".", "ciwx<Esc>", "yi(", ":"];
+        const KEYS: [&str; 11] = [
+            "j",
+            "w",
+            "/",
+            "let",
+            "<CR>",
+            "n",
+            "dd",
+            ".",
+            "ciwx<Esc>",
+            "yi(",
+            ":",
+        ];
         if self.vim.is_none() {
             self.config.vim_enabled = Some(true);
             self.vim_apply_config();
         }
-        self.focus = Focus::Editor;
         let keys = KEYS[step % KEYS.len()];
+        // `/` 打开的是查找条：之后的查找内容（样本中常见的词，匹配就在近处）和回车交给它。
+        if self.bars.find.vim.is_some() {
+            if keys == "<CR>" {
+                self.vim_find_key(&Key::Named(NamedKey::Enter), false);
+            } else {
+                self.edit_field(|field| field.insert(keys));
+            }
+            return;
+        }
+        self.focus = Focus::Editor;
         self.vim_feed(keys);
-        // 查找的是样本中常见的词：匹配就在近处。
-        let line = match keys {
-            ":" => "s/e/E/g",
-            "/" => "let",
-            _ => return,
-        };
-        self.edit_field(|field| field.insert(line));
-        self.submit_prompt();
+        if keys == ":" {
+            self.edit_field(|field| field.insert("s/e/E/g"));
+            self.submit_prompt();
+        }
     }
 
     /// 返回配置中的映射；`<Leader>` 换成配置的按键。
