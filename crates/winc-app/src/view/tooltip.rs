@@ -1,5 +1,7 @@
 //! 悬停提示：停留满 `TOOLTIP_DELAY` 后淡入，按目标放在按钮下方、旁边或从鼠标处开始。
 
+use std::borrow::Cow;
+
 use super::popover::{EDGE, PAD_X, RULE_GAP, edge_above, edge_below, pad_y, rule_y, text_box};
 use super::popup_menu::SEPARATOR_INSET;
 use super::*;
@@ -410,6 +412,12 @@ fn draw_tip_card(
         Some((name, key)) => (name, Some(key)),
         None => (label, None),
     };
+    // 外部文字中的 Tab 按空格显示。
+    let name = match name.contains('\t') {
+        true => Cow::Owned(name.replace('\t', "    ")),
+        false => Cow::Borrowed(name),
+    };
+    let name = name.as_ref();
     let size = app.fonts.ui_small;
     let key_w = key.map_or(0.0, |k| 16.0 + frame.measure(Font::ui(size), k));
     // 提示宽度不超过 `TOOLTIP_MAX_WIDTH`，也不超出窗口（左右各留 4 逻辑像素边距）；
