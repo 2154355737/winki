@@ -264,8 +264,10 @@ pub fn tree_selection_menu(files: usize, remote: bool) -> Vec<MenuEntry> {
 /// 标签栏菜单中与文件有关的各项是否可用。
 #[derive(Clone, Copy, Default)]
 pub struct TabFileActions {
-    /// 可以保存文档，也可以选择新的保存路径。
+    /// 菜单作用的标签中有可以保存的文档。
     pub save: bool,
+    /// 右键点击的文档可以选择新的保存路径。
+    pub save_as: bool,
     /// 标签就是磁盘上的文件：可以用默认应用打开、在文件树中显示。
     pub opened: bool,
     /// 有可复制的路径：文件本身，或差异所比较的文件。
@@ -293,15 +295,15 @@ pub fn tab_menu(
     use MenuEntry::{Item, Separator};
 
     vec![
-        Item(Save, file.save),
-        Item(SaveAs, file.save),
-        Separator,
         Item(Close, true),
         Item(CloseOthers, selected < count),
         Item(CloseLeft, first > 0),
         Item(CloseRight, last + 1 < count),
         Item(CloseSaved, any_saved),
         Item(CloseAll, true),
+        Separator,
+        Item(Save, file.save),
+        Item(SaveAs, file.save_as),
         Separator,
         Item(SplitRight, true),
         Item(SplitDown, true),

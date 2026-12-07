@@ -403,12 +403,19 @@ impl App {
     /// 与直接保存相同，开启了保存时格式化的文档先格式化；磁盘上已被其他程序修改的文档由冲突卡片
     /// 决定。某个文档保存失败或取消选择路径时停止，之后的文档保持未保存。
     pub(in crate::app) fn save_all(&mut self) {
+        let ids: Vec<DocumentId> = self.editor.documents.iter().map(|doc| doc.id).collect();
+        self.save_documents(&ids);
+    }
+
+    /// 依次保存 `ids` 中有未保存修改的文档，不切换活动标签：有路径的在前，未命名的随后逐个
+    /// 弹出「另存为」面板。
+    pub(in crate::app) fn save_documents(&mut self, ids: &[DocumentId]) {
         // 关闭流程正在依次保存时不再开始一轮，两轮会争用同一个另存为面板。
         if self.closing_pending() {
             return;
         }
         let (named, untitled): (Vec<&Document>, Vec<&Document>) = (self.editor.documents.iter())
-            .filter(|doc| doc.is_dirty() && doc.title.is_none())
+            .filter(|doc| ids.contains(&doc.id) && doc.is_dirty() && doc.title.is_none())
             .partition(|doc| doc.path.is_some());
         let dirty: Vec<DocumentId> = named
             .into_iter()

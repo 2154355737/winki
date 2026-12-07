@@ -867,7 +867,6 @@ impl App {
     fn run_tab_command(&mut self, command: MenuCommand, id: DocumentId) {
         if self.editor.document(id).is_some_and(|doc| doc.terminal) {
             match command {
-                MenuCommand::Save | MenuCommand::SaveAs => return,
                 MenuCommand::MoveTerminalToPanel => {
                     self.move_editor_terminal_to_panel(id);
                     return;
@@ -892,13 +891,14 @@ impl App {
         let docs = self.editor.tabs();
         let path = docs[index].path.clone();
 
-        // 右键点在多选的标签上：关闭、关闭其他作用于选中的各个标签，关闭左侧、右侧以选中的
+        // 右键点在多选的标签上：关闭、关闭其他、保存作用于选中的各个标签，关闭左侧、右侧以选中的
         // 最左、最右一个为界。
         let selection = self.tab_selection();
         let (first, last) = self.tab_span(id, index);
         if selection.len() > 1 && selection.contains(&id) {
             match command {
                 MenuCommand::Close => return self.close_tabs(selection),
+                MenuCommand::Save => return self.save_documents(&selection),
                 MenuCommand::MoveToNewWindow => return self.move_tabs_to_new_window(&selection),
                 MenuCommand::CloseOthers => {
                     let ids = docs

@@ -926,6 +926,12 @@ impl App {
                 };
                 let movable = (targets.iter().filter_map(|&t| self.editor.document(t)))
                     .all(crate::app::workspace::tab_windows::movable);
+                let savable = |doc: &winc_editor::Document| {
+                    !doc.terminal
+                        && (self.reading_stdin(doc.id)
+                            || (doc.title.is_none() && doc.unwritable_reason().is_none()))
+                };
+                let save = (targets.iter().filter_map(|&t| self.editor.document(t))).any(savable);
                 // 差异标签没有自己的路径，复制和定位的是它所比较的文件。
                 let file = self.document_file_target(*id);
                 let mut menu = tab_menu(
@@ -933,9 +939,8 @@ impl App {
                     targets.len(),
                     docs.len(),
                     TabFileActions {
-                        save: !doc.terminal
-                            && (self.reading_stdin(*id)
-                                || (doc.title.is_none() && doc.unwritable_reason().is_none())),
+                        save,
+                        save_as: savable(doc),
                         opened: path.is_some(),
                         copy: file.is_some(),
                         relative: file.is_some_and(|p| self.relative_path(p).is_some()),
