@@ -195,15 +195,13 @@ impl App {
     /// 查找条与 Vim 的查找共用一份状态：每次从空白的纯文本查找开始，是否区分大小写按 Vim 的
     /// 选项（`vim.ignoreCase`）。
     fn vim_open_find(&mut self, forward: bool) -> bool {
-        self.open_search(false);
+        self.open_find(false, false);
         if !self.bars.find.open || self.focus != Focus::Search {
             return false;
         }
         let case_sensitive = self.config.vim_ignore_case != Some(true);
         let search = &mut self.bars.search;
         (search.regex, search.whole_word, search.case_sensitive) = (false, false, case_sensitive);
-        search.query.clear();
-        self.bars.find.input.set_text("");
         self.bars.find.vim = Some(VimFind {
             forward,
             case_sensitive,
