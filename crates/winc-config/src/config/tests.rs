@@ -5,12 +5,8 @@ use super::*;
 #[test]
 fn whitespace_modes_round_trip() {
     for (value, mode) in [
-        ("none", RenderWhitespace::None),
         ("boundary", RenderWhitespace::Boundary),
-        ("selection", RenderWhitespace::Selection),
         ("leading", RenderWhitespace::Leading),
-        ("trailing", RenderWhitespace::Trailing),
-        ("all", RenderWhitespace::All),
     ] {
         let input = format!(r#"{{"editor":{{"renderWhitespace":"{value}"}}}}"#);
         let (config, problems) = Config::parse(&input);

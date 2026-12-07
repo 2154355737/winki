@@ -315,8 +315,6 @@ pub enum Action {
     ToggleStatusBar,
     /// 全部显示或不显示空白符。
     ToggleWhitespace,
-    /// 显示边界空白符。
-    ShowBoundaryWhitespace,
     TogglePreview,
     ShowPreviewSource,
     ShowPreviewSplit,

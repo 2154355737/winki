@@ -5,43 +5,6 @@ use super::*;
 use crate::keymap::Action;
 
 #[test]
-fn boundary_whitespace_can_be_selected_from_menus_and_command_palette() {
-    use winc_config::RenderWhitespace;
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("sample.txt");
-    std::fs::write(&path, "a b  c\n").unwrap();
-    let mut app = app_with(&path, false);
-    paint(&mut app);
-    let id = app.editor.active().unwrap().id;
-    let boundary = MenuCommand::Whitespace(1);
-
-    app.open_context_menu(MenuTarget::Editor(id), (120.0, 120.0));
-    assert!(menu_commands(&app).contains(&(boundary, true)));
-    assert!(!app.menu_checked(boundary));
-    app.run_menu_command(boundary);
-    assert_eq!(
-        app.config.render_whitespace,
-        Some(RenderWhitespace::Boundary)
-    );
-
-    app.open_context_menu(MenuTarget::Whitespace, (120.0, 120.0));
-    assert!(app.menu_checked(boundary));
-    app.run_menu_command(MenuCommand::Whitespace(0));
-    assert_eq!(app.config.render_whitespace, Some(RenderWhitespace::None));
-
-    app.open_palette();
-    app.overlays.picker.input.set_text(">boundary whitespace");
-    app.palette_refresh();
-    app.palette_accept();
-    assert!(!app.overlays.picker.open);
-    assert_eq!(
-        app.config.render_whitespace,
-        Some(RenderWhitespace::Boundary)
-    );
-}
-
-#[test]
 fn closing_unsaved_tabs_asks_save_discard_or_cancel() {
     let dir = search_folder("closing");
     let mut app = app_with(&dir, false);

@@ -252,7 +252,6 @@ impl Action {
             ToggleLineNumbers => t!("cmd-toggle-line-numbers"),
             ToggleStatusBar => t!("cmd-toggle-status-bar"),
             ToggleWhitespace => t!("cmd-toggle-whitespace"),
-            ShowBoundaryWhitespace => t!("cmd-show-boundary-whitespace"),
             LspStart => t!("cmd-lsp-start"),
             LspStop => t!("cmd-lsp-stop"),
             LspRestart => t!("cmd-lsp-restart"),
