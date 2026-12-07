@@ -435,7 +435,13 @@ impl SettingsPage {
                 vec![
                     group(
                         t!("settings-group-on-save"),
-                        vec![S::FormatOnSave, S::FixOnSave, S::SkipOnSave],
+                        vec![
+                            S::TrimTrailingWhitespace,
+                            S::InsertFinalNewline,
+                            S::FormatOnSave,
+                            S::FixOnSave,
+                            S::SkipOnSave,
+                        ],
                     ),
                     // 没有列出的语言时只有「添加语言…」，直接跟在组标题下面。
                     group(
@@ -565,6 +571,7 @@ impl Setting {
             | S::LatexFocus
             | S::SplitPreviewPosition => SettingsPage::Markdown,
             S::MarkdownImageFolder | S::MarkdownImageName => SettingsPage::Markdown,
+            S::TrimTrailingWhitespace | S::InsertFinalNewline => SettingsPage::Format,
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
                 SettingsPage::Format
             }

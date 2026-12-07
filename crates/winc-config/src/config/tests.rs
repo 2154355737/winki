@@ -674,6 +674,8 @@ fn round_trips_through_json() {
         ai_verify_certificate: Some(false),
         ai_headers: BTreeMap::from([("x-opencode-session".into(), "winc".into())]),
         files_exclude: Some(vec![".git".to_string(), "!.github".to_string()]),
+        files_trim_trailing_whitespace: Some(true),
+        files_insert_final_newline: Some(false),
         format_on_save: Some(false),
         format_on_save_exclude: vec!["markdown".to_string(), "yaml".to_string()],
         format_commands: BTreeMap::from([(

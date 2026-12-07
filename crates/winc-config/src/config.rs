@@ -414,6 +414,12 @@ pub struct Config {
     /// 的写法；为 `None` 时使用默认的名单（`winc_search::DEFAULT_EXCLUDE`）。项目配置中的规则
     /// 追加在用户配置之后。
     pub files_exclude: Option<Vec<String>>,
+    /// 保存时是否删除行尾空白（`files.trimTrailingWhitespace`），默认为否；Markdown 文件不删，
+    /// `.editorconfig` 写了的以它为准。
+    pub files_trim_trailing_whitespace: Option<bool>,
+    /// 保存时是否在文件末尾补一个换行（`files.insertFinalNewline`），默认为否；`.editorconfig`
+    /// 写了的以它为准。
+    pub files_insert_final_newline: Option<bool>,
     /// 保存时先格式化，默认为否。
     pub format_on_save: Option<bool>,
     /// 保存时不格式化的语言（语言的 id）；手动格式化（`⇧⌥F`）仍然生效。

@@ -112,6 +112,8 @@ impl Setting {
             | Setting::MarkdownSelectionToolbar
             | Setting::CheckUpdates
             | Setting::AiVerifyCertificate
+            | Setting::TrimTrailingWhitespace
+            | Setting::InsertFinalNewline
             | Setting::FormatOnSave
             | Setting::FixOnSave
             | Setting::LspAutoStart
