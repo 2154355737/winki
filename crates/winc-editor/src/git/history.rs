@@ -457,9 +457,7 @@ impl Git {
             .arg(relative)
             .stderr(Stdio::piped());
         match process::run(&mut command, input, LOG_TIMEOUT, cancel) {
-            Ok(output) if output.status.success() => {
-                Ok(parse_blame(&String::from_utf8_lossy(&output.stdout)))
-            }
+            Ok(output) if output.status.success() => Ok(parse_blame(&output.stdout)),
             Ok(output) => Err(failure(&output.stderr)),
             Err(e) => Err(describe(&e)),
         }

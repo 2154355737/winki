@@ -9,6 +9,7 @@ pub mod log;
 pub mod merge;
 pub mod recent;
 
+mod blame_patch;
 mod branch;
 mod commit;
 mod contents;
@@ -22,6 +23,7 @@ mod remote;
 mod sync;
 mod web;
 
+pub use blame_patch::{BlamePatch, BlamePreview};
 pub use branch::BranchDeleted;
 pub use commit::RecentHistory;
 pub use contents::VersionContent;
@@ -247,6 +249,39 @@ pub struct Blame {
     pub commits: Vec<BlameCommit>,
     /// 每一行（从 0 起）是 `commits` 里的第几个。
     pub lines: Vec<u32>,
+    /// 每行在历史文件中的位置，与 lines 对齐。
+    pub origins: Vec<BlameOrigin>,
+    /// 追溯涉及的历史文件，供 origins 索引。
+    pub files: Vec<BlameFile>,
+}
+
+impl Blame {
+    /// 返回该行在提交内的文件及行号（从 1 起）。
+    pub fn origin(&self, line: usize) -> Option<(&BlameFile, u32)> {
+        let at = self.origins.get(line)?;
+        if at.line == 0 {
+            return None;
+        }
+        Some((self.files.get(at.file as usize)?, at.line))
+    }
+}
+
+/// 一行在提交内的位置，line 为 0 表示没有可用的历史位置。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BlameOrigin {
+    /// 历史文件在 `Blame::files` 中的索引。
+    pub file: u32,
+    /// 提交时的行号（从 1 起）。
+    pub line: u32,
+}
+
+/// 逐行追溯使用的历史文件，路径均相对于仓库根目录。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BlameFile {
+    /// 该行最后修改时的路径。
+    pub path: PathBuf,
+    /// Git 找到的前一个版本及其路径。
+    pub previous: Option<(String, PathBuf)>,
 }
 
 /// 逐行追溯里的一次提交。

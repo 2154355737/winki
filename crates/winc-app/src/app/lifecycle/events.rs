@@ -853,6 +853,7 @@ impl App {
 
             if show {
                 self.overlays.tooltip.shown = true;
+                self.request_inline_blame_preview(now);
                 self.request_redraw();
             } else {
                 earliest(&mut wake, tooltip_at);
