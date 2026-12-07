@@ -51,6 +51,9 @@ fn wrapped(app: &App, frame: &mut Frame<'_>, message: &str, width: f32) -> Rc<Wr
     wrapped
 }
 
+/// 提交说明正文折叠时显示的行数；只多出一行时直接写全。
+const BODY_LINES: usize = 6;
+
 /// 绘制详情一栏：选中提交的说明、引用徽章、作者与时间、提交号与父提交、改动的文件。
 ///
 /// 返回内容底部的位置（逻辑像素）。
@@ -130,14 +133,36 @@ pub(super) fn draw_details(
     }
     if !body.is_empty() {
         y += 4.0;
-        for (paragraph, lines) in body.lines().zip(&wrapped.body) {
-            for (i, line) in lines.iter().enumerate() {
-                let row = Rect::new(x, y, width, 20.0);
-                let style = (app.fonts.ui_small, p.text_muted, i > 0, None);
-                let line = &paragraph[line.clone()];
-                selectable(app, frame, runs, (x, row), line, style, area);
-                y += 20.0;
-            }
+        // 长说明先折叠，改动的文件才不会被挤到屏幕之外；展开后写全，可以再收起。
+        let total: usize = wrapped.body.iter().map(Vec::len).sum();
+        let foldable = total > BODY_LINES + 1;
+        let expanded = app.git.log.expanded.as_deref() == Some(commit.oid.as_str());
+        let shown = match foldable && !expanded {
+            true => BODY_LINES,
+            false => total,
+        };
+        let lines = (body.lines().zip(&wrapped.body)).flat_map(|(paragraph, lines)| {
+            let pieces = lines.iter().enumerate();
+            pieces.map(move |(i, line)| (&paragraph[line.clone()], i > 0))
+        });
+        for (line, soft) in lines.take(shown) {
+            let row = Rect::new(x, y, width, 20.0);
+            let style = (app.fonts.ui_small, p.text_muted, soft, None);
+            selectable(app, frame, runs, (x, row), line, style, area);
+            y += 20.0;
+        }
+        if foldable {
+            let row = Rect::new(x, y, width, 20.0);
+            let label = match expanded {
+                true => t!("git-log-details-collapse").into(),
+                false => t!("git-log-details-expand", count = total - shown),
+            };
+            let hovered = app.pointer.hover == Hover::Log(LogTarget::ToggleMessage);
+            let color = link(p, hovered);
+            let end = ui_text_small(frame, app, x, row, &label, color, area);
+            let hit = Rect::new(x, y, end - x, 20.0).intersect(area);
+            hits.push((hit, LogTarget::ToggleMessage));
+            y += 20.0;
         }
     }
 
@@ -476,11 +501,18 @@ fn draw_compare(
             ui_text_small(frame, app, x, row, &forked, p.text_dim, area);
             y += 24.0;
         }
-        None => {
-            ui_text(frame, app, x, row, t!("git-compare-title"), p.text, area);
-            y += 30.0;
-            y = draw_compare_versions(app, frame, view, compare, (x, y, width), area);
-        }
+        None => match compare.commits {
+            Some(count) => {
+                let title = t!("git-compare-range-title", count = count);
+                ui_text(frame, app, x, row, &title, p.text, area);
+                y += 30.0;
+            }
+            None => {
+                ui_text(frame, app, x, row, t!("git-compare-title"), p.text, area);
+                y += 30.0;
+                y = draw_compare_versions(app, frame, view, compare, (x, y, width), area);
+            }
+        },
     }
     let row = Rect::new(x, y, width, 20.0);
     let items: [(String, &str); 3] = if app.git.log.file.is_some() {

@@ -153,6 +153,8 @@ pub struct Compare {
     pub to_name: Option<String>,
     /// 分支比较的两方：`from` 是两者的分叉点，`to` 是改动所属一方的提交。
     pub branches: Option<BranchSides>,
+    /// 合并查看选中的一段提交时的个数：`from` 是其中最早一个的父提交，`to` 是最新的。
+    pub commits: Option<usize>,
     /// 改了的文件；取回来之前为 `None`。
     pub files: Option<Vec<CommitFile>>,
     /// 取文件列表失败的原因。

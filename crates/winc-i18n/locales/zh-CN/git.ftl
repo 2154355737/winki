@@ -250,6 +250,8 @@ git-op-remove-worktree = 移除工作树「{ $name }」
 git-log-no-selection = 选择一个提交
 git-log-no-selection-detail = 在左侧选择提交以查看提交说明和更改的文件
 git-log-details-commit = 提交
+git-log-details-collapse = 收起
+git-log-details-expand = 展开其余 { $count } 行
 git-log-details-parents = { $count ->
    *[other] 父提交
 }
@@ -272,6 +274,7 @@ git-log-details-loading-files = 正在读取更改的文件…
 git-log-show-details = 显示提交详情
 git-log-hide-details = 隐藏提交详情
 git-compare-title = 比较两个版本
+git-compare-range-title = 所选 { $count } 个提交的改动
 git-log-path-title = 按路径筛选
 git-log-path-label = 路径
 git-log-path-placeholder = 相对仓库根目录，例如 src/app 或 *.rs

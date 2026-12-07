@@ -277,6 +277,8 @@ git-op-remove-worktree = removing worktree “{ $name }”
 git-log-no-selection = Select a Commit
 git-log-no-selection-detail = Select a commit on the left to see its message and changed files
 git-log-details-commit = Commit
+git-log-details-collapse = Show less
+git-log-details-expand = Show { $count } more lines
 git-log-details-parents = { $count ->
     [one] Parent
    *[other] Parents
@@ -301,6 +303,7 @@ git-log-details-loading-files = Loading changed files…
 git-log-show-details = Show Commit Details
 git-log-hide-details = Hide Commit Details
 git-compare-title = Compare Two Versions
+git-compare-range-title = Changes of { $count } Selected Commits
 git-log-path-title = Filter by Path
 git-log-path-label = Path
 git-log-path-placeholder = Relative to the repository root, e.g. src/app or *.rs

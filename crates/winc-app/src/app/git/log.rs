@@ -106,6 +106,8 @@ pub enum LogTarget {
     CompareTarget,
     /// 分支比较中的「交换两方」。
     CompareSwap,
+    /// 详情中折叠着的提交说明下面的「展开」。
+    ToggleMessage,
     /// 列表标题栏右端的「刷新」。
     Refresh,
     /// 列表标题栏的提交筛选输入框。
@@ -374,6 +376,8 @@ pub(crate) struct LogState {
     ///
     /// 焦点位于提交列表时为 `None`。
     pub file: Option<usize>,
+    /// 展开了完整说明的提交；其余提交的长说明折叠。
+    pub expanded: Option<String>,
     /// 双击（或文件历史中选中）时改动文件尚未读取完成的提交；读取完成后打开其第一个文件。
     open_first: Option<String>,
     /// 要选中但尚未读取到的提交：日志标签与目标（逐行追溯、父提交或提交图连线触发）。
@@ -552,6 +556,7 @@ impl Default for LogState {
             tree: None,
             diff_request: 0,
             file: None,
+            expanded: None,
             open_first: None,
             seek: None,
             clipped: None,
@@ -1037,6 +1042,14 @@ impl App {
             LogTarget::Child(i) => self.press_log_child(i),
             LogTarget::CompareTarget => self.open_compare_target_picker(),
             LogTarget::CompareSwap => self.swap_compared_branches(),
+            LogTarget::ToggleMessage => {
+                let oid = (self.log_view())
+                    .and_then(|view| view.selected_oid())
+                    .map(str::to_owned);
+                let expanded = &mut self.git.log.expanded;
+                *expanded = oid.filter(|oid| expanded.as_ref() != Some(oid));
+                self.request_redraw();
+            }
             LogTarget::CopyOid => {
                 let oid = self
                     .log_doc()
