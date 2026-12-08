@@ -548,7 +548,7 @@ impl App {
             .flatten();
         let spawn = python.map(|python| {
             (
-                self.terminal_cwd(),
+                self.terminal_start_dir(),
                 self.config.terminal_shell.clone(),
                 integration_dir(&self.config),
                 python,
@@ -759,7 +759,6 @@ impl App {
         t.request(id, range, Request::View);
     }
 
-    /// 新终端的工作目录：打开的目录，没有时是家目录（辅助进程按空路径处理）。
     /// 返回待建的标签所在的、尚未准备完集成脚本和 shell 列表的远端主机：有时这一批在
     /// [`UserEvent::RemoteShells`] 之后再建。
     pub(crate) fn terminal_awaited_host(&self) -> Option<winc_backend::Target> {
@@ -769,13 +768,6 @@ impl App {
             let host = winc_backend::locate(&bytes_path(dir))?.target;
             crate::app::remote::shell_pending(&host).then_some(host)
         })
-    }
-
-    pub(super) fn terminal_cwd(&self) -> Vec<u8> {
-        self.editor
-            .root()
-            .map(|root| os_bytes(root.as_os_str()))
-            .unwrap_or_default()
     }
 
     /// 读线程叫醒了事件循环：把收到的消息取完。

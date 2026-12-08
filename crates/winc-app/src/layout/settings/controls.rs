@@ -10,11 +10,17 @@ impl Setting {
             self,
             Setting::GitPath
                 | Setting::LatexPath
+                | Setting::TerminalStartFolder
                 | Setting::EditorRulers
                 | Setting::FilesExclude
                 | Setting::AiHeader(_)
         ) || self.is_ai_text()
             || self.is_markdown_image()
+    }
+
+    /// 是否为照原样保存在配置中、提交时不做检查的文本设置。
+    pub fn is_plain_text(self) -> bool {
+        self.is_ai_text() || self.is_markdown_image() || self == Setting::TerminalStartFolder
     }
 
     /// 是否为粘贴的图片在 Markdown 文件旁保存的位置：目录或文件名。
@@ -157,6 +163,7 @@ impl Setting {
             | Setting::LatexPath
             | Setting::MarkdownImageFolder
             | Setting::MarkdownImageName
+            | Setting::TerminalStartFolder
             | Setting::EditorRulers
             | Setting::FilesExclude
             | Setting::AiBaseUrl

@@ -630,6 +630,7 @@ fn round_trips_through_json() {
         option_as_meta: Some(OptionAsMeta::Both),
         terminal_minimum_contrast: Some(4.5),
         terminal_shell: Some("wsl.exe -d Ubuntu".to_owned()),
+        terminal_start_folder: Some("~/work".to_owned()),
         terminal_shell_integration: Some(false),
         terminal_mark_errors: Some(true),
         terminal_confirm_close: Some(false),

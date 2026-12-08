@@ -289,6 +289,8 @@ pub enum Setting {
     CancelTheme,
     /// 新建终端时运行的 shell（`terminal.shell`）。
     TerminalShell,
+    /// 没有打开目录时新终端的启动目录（`terminal.startFolder`）。
+    TerminalStartFolder,
     /// 终端面板的位置：编辑区下方或右侧。
     TerminalPosition,
     /// 终端标签的位置：顶部或右侧。
@@ -552,6 +554,7 @@ impl Setting {
             S::FixOnSave => "format.fixOnSave",
             S::SkipOnSave => "format.onSaveExclude",
             S::TerminalShell => "terminal.shell",
+            S::TerminalStartFolder => "terminal.startFolder",
             S::TerminalPosition => "terminal.position",
             S::TerminalTabPosition => "terminal.verticalTabs",
             S::TerminalFont => "terminal.font",
@@ -747,6 +750,7 @@ impl Setting {
             Setting::CancelTheme => t!("common-cancel"),
             Setting::NewTheme(_) => t!("settings-theme-new"),
             Setting::TerminalShell => t!("settings-terminal-shell"),
+            Setting::TerminalStartFolder => t!("settings-terminal-start-folder"),
             Setting::TerminalPosition => t!("settings-terminal-position"),
             Setting::TerminalTabPosition => t!("settings-terminal-tab-position"),
             Setting::TerminalFont => t!("settings-terminal-font"),
@@ -956,6 +960,7 @@ impl Setting {
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
+            Setting::TerminalStartFolder => Some(t!("settings-terminal-start-folder-desc")),
             Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),
             Setting::TerminalCursorBlinking => Some(t!("settings-terminal-cursor-blinking-desc")),
             Setting::TerminalCopyOnSelect => Some(t!("settings-terminal-copy-on-select-desc")),

@@ -335,6 +335,7 @@ impl SettingsPage {
                         t!("settings-group-shell"),
                         vec![
                             S::TerminalShell,
+                            S::TerminalStartFolder,
                             S::TerminalPrompt,
                             S::TerminalShellIntegration,
                             S::TerminalMarkErrors,
@@ -598,6 +599,7 @@ impl Setting {
                 SettingsPage::Terminal
             }
             S::TerminalConfirmClose
+            | S::TerminalStartFolder
             | S::TerminalPrompt
             | S::TerminalShellIntegration
             | S::TerminalMarkErrors
