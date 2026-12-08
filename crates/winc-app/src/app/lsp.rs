@@ -1046,6 +1046,8 @@ pub enum Background {
     Probe(Probe),
     /// 设置页中一条服务器命令的检查结果。
     Checked(settings::Checked),
+    /// 设置页在发行版或远端主机上查完了内置服务器是否安装。
+    Installed,
     /// 后台读取完毕的工作区编辑。
     Workspace(workspace::WorkspaceResult),
     /// 已从协议列换算为字符列的语义标记。

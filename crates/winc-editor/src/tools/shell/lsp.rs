@@ -36,6 +36,24 @@ pub struct LspCheck {
     pub version: VersionCheck,
 }
 
+impl LspCheck {
+    /// 解析命令失败时的检查结果，`error` 为失败的原因。
+    fn failed(language: &str, configured: Option<&str>, error: &Error) -> Self {
+        let server =
+            configured.and_then(|command| winc_lsp::server_with_command(language, command));
+        // 设置页的说明行已写出配置的命令，找不到程序时不在提醒中再写一遍。
+        let reason = match (error.kind(), configured) {
+            (ErrorKind::NotFound, Some(_)) => t!("lsp-command-missing").to_owned(),
+            _ => error.to_string(),
+        };
+        Self {
+            program: Err(reason),
+            server,
+            version: VersionCheck::Skipped,
+        }
+    }
+}
+
 /// 运行内置服务器的版本参数（[`Server::version`]）的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VersionCheck {
@@ -129,27 +147,21 @@ impl Shell {
         Ok(command)
     }
 
-    /// 检查 `language` 的服务器命令能否运行：解析方式与 [`Shell::lsp_command`] 相同，内置服务器
-    /// 另外运行其版本参数，配置的其他命令只检查程序是否存在。
+    /// 检查项目根目录 `root` 所在主机上 `language` 的服务器命令能否运行。
     ///
-    /// 版本查询在临时目录中运行，不读取项目中的工具链设置，最多等待 10 秒（`VERSION_TIMEOUT`），
-    /// 超时后终止整个进程组。会访问磁盘并等待进程结束，应在后台线程调用。
-    pub fn check_lsp(&self, language: &str, configured: Option<&str>) -> LspCheck {
+    /// 本机的解析方式与 [`Shell::lsp_command`] 相同，内置服务器另外运行其版本参数，配置的其他
+    /// 命令只检查程序是否存在。版本查询在临时目录中运行，不读取项目中的工具链设置，最多等待 10 秒
+    /// （`VERSION_TIMEOUT`），超时后终止整个进程组。发行版和远端主机见 [`LspPlace`]，在那台主机
+    /// 上查找程序，不查询版本。会访问磁盘并等待进程结束或远端应答，应在后台线程调用。
+    pub fn check_lsp(&self, language: &str, root: &Path, configured: Option<&str>) -> LspCheck {
+        let place = LspPlace::of(root);
+        if place != LspPlace::Local {
+            return place::check_at(&place, root, language, configured);
+        }
         let resolved = match self.resolve_lsp(language, configured) {
             Ok(resolved) => resolved,
             Err(error) => {
-                let server =
-                    configured.and_then(|command| winc_lsp::server_with_command(language, command));
-                // 设置页的说明行已写出配置的命令，找不到程序时不在提醒中再写一遍。
-                let reason = match (error.kind(), configured) {
-                    (ErrorKind::NotFound, Some(_)) => t!("lsp-command-missing").to_owned(),
-                    _ => error.to_string(),
-                };
-                return LspCheck {
-                    program: Err(reason),
-                    server,
-                    version: VersionCheck::Skipped,
-                };
+                return LspCheck::failed(language, configured, &error);
             }
         };
         let version = match resolved.server.and_then(|server| server.version) {

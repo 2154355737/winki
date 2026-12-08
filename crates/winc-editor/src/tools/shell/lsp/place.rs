@@ -14,7 +14,9 @@ use winc_backend::remote::{self, Exec, Running, Stopper};
 use winc_i18n::t;
 use winc_lsp::{Control, Exit, Launch, Spawned};
 
-use super::{Error, ErrorKind, Resolved, Shell, names_a_path, split_command};
+use super::{
+    Error, ErrorKind, LspCheck, Resolved, Shell, VersionCheck, names_a_path, split_command,
+};
 use crate::tools::{remote_env, wsl};
 
 /// 语言服务器所在的主机。
@@ -292,6 +294,64 @@ fn resolve_at(
         })
         .map(Some)
         .ok_or_else(|| missing(configured, first))
+}
+
+/// 检查发行版或远端主机 `place`（项目根目录 `root` 所在）上 `language` 的服务器命令，见
+/// [`Shell::check_lsp`]。
+///
+/// 程序在那台主机上查找。配置的命令写明绝对路径时，另外检查那里的程序存在并可以运行。那台主机
+/// 无法查询时说明安装状态未知，不报告找不到。不在那台主机上运行版本参数。要等待远端应答，应在
+/// 后台线程调用。
+pub(super) fn check_at(
+    place: &LspPlace,
+    root: &Path,
+    language: &str,
+    configured: Option<&str>,
+) -> LspCheck {
+    let unknown = |server| LspCheck {
+        program: Err(t!("format-tool-status-unknown").to_owned()),
+        server,
+        version: VersionCheck::Skipped,
+    };
+    let resolved = match resolve_at(place, root, language, configured) {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) => {
+            let server = configured.and_then(|c| winc_lsp::server_with_command(language, c));
+            return unknown(server);
+        }
+        Err(error) => return LspCheck::failed(language, configured, &error),
+    };
+    // 在 `PATH` 中找到的程序已确认存在。Windows 主机上的路径不以 `/` 开头，交给启动时检查。
+    let unix = resolved
+        .program
+        .as_os_str()
+        .as_encoded_bytes()
+        .starts_with(b"/");
+    if configured.is_some() && unix {
+        match runnable(root, &resolved.program) {
+            Some(true) => {}
+            Some(false) => {
+                let name = resolved.program.to_string_lossy();
+                let error = missing(configured, Some(&name));
+                return LspCheck::failed(language, configured, &error);
+            }
+            None => return unknown(resolved.server),
+        }
+    }
+    LspCheck {
+        program: Ok(resolved.program),
+        server: resolved.server,
+        version: VersionCheck::Skipped,
+    }
+}
+
+/// 根目录为 `root` 的服务器所在主机上的程序 `native` 是否存在并可以运行，无法查询时返回 `None`。
+fn runnable(root: &Path, native: &Path) -> Option<bool> {
+    match winc_backend::fs::metadata(lsp_local_path(root, native)) {
+        Ok(m) => Some(m.is_file() && m.unix.is_none_or(|u| u.mode & 0o111 != 0)),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// 找不到服务器程序时的错误：配置了命令 `configured` 时写明程序名 `name`（未给出时为整条命令），

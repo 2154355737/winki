@@ -6,8 +6,10 @@
 //! 页面显示的服务器即为启动时使用的服务器。
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use winc_core::Lines;
+use winc_editor::format::ToolPlace;
 use winc_editor::shell::{LspCheck, VersionCheck};
 use winc_lsp::{SERVERS, Server};
 use winc_syntax::Language;
@@ -153,6 +155,9 @@ impl App {
             return;
         }
         let round = checks.round;
+        // 与格式化页一样按所依据的目录所在的主机检查：远端和发行版中的服务器在那里查找。
+        let dir = self.format_dir();
+        self.probe_lsp_servers(&dir);
         let shell = self.format.formatter.shell().clone();
         // 共用同一组内置服务器的语言（例如 C 与 C++）解析结果相同，只检查一次：查询版本要启动进程。
         let mut known: HashMap<Same, LspCheck> = HashMap::new();
@@ -160,7 +165,7 @@ impl App {
             let same = same_check(&key);
             let result = known
                 .entry(same)
-                .or_insert_with(|| shell.check_lsp(key.0, key.1.as_deref()))
+                .or_insert_with(|| shell.check_lsp(key.0, &dir, key.1.as_deref()))
                 .clone();
             Background::Checked(Checked(round, key, result))
         };
@@ -179,6 +184,30 @@ impl App {
                     self.lsp_task(check(key));
                 }
             }
+        }
+    }
+
+    /// 在后台查找各内置服务器是否安装在目录 `dir` 所在的发行版或远端主机上，供服务器菜单注明，
+    /// 查完后重绘。本机的程序随用随查（见 [`App::program_installed`]），不需要预先查找。
+    fn probe_lsp_servers(&mut self, dir: &Path) {
+        let place = ToolPlace::of(dir);
+        if place == ToolPlace::Local {
+            return;
+        }
+        let Some(proxy) = self.link.proxy.clone() else {
+            return;
+        };
+        let names = SERVERS.iter().map(|server| server.name);
+        self.format.formatter.probe_tools(&place, names, move || {
+            let _ = proxy.send_event(UserEvent::LspTask(Box::new(Background::Installed)));
+        });
+    }
+
+    /// 内置服务器在发行版或远端主机上查找完毕：设置打开时重绘，服务器菜单按查到的结果注明。
+    pub(super) fn lsp_installed(&mut self) {
+        if self.settings.open {
+            self.settings.cache = None;
+            self.request_redraw();
         }
     }
 
@@ -307,13 +336,13 @@ impl App {
         }
     }
 
-    /// 返回服务器菜单中内置服务器 `i` 的文字：未安装的在名字后注明；带默认参数的，下方是选用后
-    /// 写入的命令。
+    /// 返回服务器菜单中内置服务器 `i` 的文字：在格式化页所依据的位置上确认未安装的在名字后注明，
+    /// 带默认参数的，下方是选用后写入的命令。
     pub(in crate::app) fn lsp_server_label(&self, i: usize) -> MenuLabel {
         let Some(server) = SERVERS.get(i) else {
             return MenuLabel::plain("");
         };
-        let title = match self.format.formatter.has(server.name) {
+        let title = match self.program_installed(server.name) {
             Some(false) => t!("menu-tool-not-installed", name = server.name),
             _ => server.name.to_owned(),
         };
