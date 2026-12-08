@@ -26,6 +26,7 @@ use winit::event::MouseButton;
 mod blame;
 mod commit;
 mod find;
+mod scroll;
 mod selection;
 
 use commit::Arrival;
