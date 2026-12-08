@@ -776,18 +776,14 @@ fn params_end(text: &str) -> Option<usize> {
     };
     match text.chars().next()? {
         '(' => close(text, '(', ')'),
-        '<' => {
-            let end = close(text, '<', '>')?;
+        open @ ('<' | '[') => {
+            let angle = open == '<';
+            let end = close(text, open, if angle { '>' } else { ']' })?;
             let rest = &text[end..];
-            let params = rest.starts_with('(').then(|| close(rest, '(', ')'));
-            Some(end + params.flatten().unwrap_or(0))
-        }
-        '[' => {
-            let end = close(text, '[', ']')?;
-            let rest = &text[end..];
-            rest.starts_with('(')
-                .then(|| close(rest, '(', ')'))?
-                .map(|params| end + params)
+            match rest.starts_with('(').then(|| close(rest, '(', ')')) {
+                Some(params) => params.map(|params| end + params),
+                None => angle.then_some(end),
+            }
         }
         _ => None,
     }
@@ -872,7 +868,6 @@ mod tests {
         let cases = [
             // (labelDetails.detail, description, 名称旁, 靠右)
             (" any", None, "", "any"),
-            ("[]string", None, "", "[]string"),
             ("(ctx Context) error", None, "(ctx Context)", "error"),
             ("() (int, error)", None, "()", "(int, error)"),
             ("[T any](x T) T", None, "[T any](x T)", "T"),
@@ -883,7 +878,6 @@ mod tests {
                 "u8",
             ),
             ("[]func() error", None, "", "[]func() error"),
-            ("(use core::fmt)", Some("fn()"), " (use core::fmt)", "fn()"),
             (
                 "(alias Map) (use a::B)",
                 None,

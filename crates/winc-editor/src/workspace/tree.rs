@@ -322,11 +322,11 @@ impl Workspace {
     pub fn reveal_matches(&mut self, files: &[PathBuf]) {
         let mut revealed = HashSet::new();
         for file in files {
-            let inside = |dir: &&Path| {
-                dir.starts_with(&self.root) || self.extra.iter().any(|f| dir.starts_with(f))
+            let Some(folder) = self.folder_of(file) else {
+                continue;
             };
-            let above = file.ancestors().skip(1).take_while(inside);
-            for dir in above {
+            let above = file.ancestors().skip(1);
+            for dir in above.take_while(|dir| dir.starts_with(folder)) {
                 if !revealed.insert(dir.to_path_buf()) {
                     break;
                 }

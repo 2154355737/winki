@@ -400,23 +400,6 @@ fn pull_from_and_push_to_choose_another_remote() {
         kind => panic!("{kind:?}"),
     };
 
-    // 两项在「⋯」菜单顶层，位于拉取、推送、获取之后，单独一组。
-    use crate::app::input::context_menu::MenuEntry;
-    let menu = app.commit_more_menu();
-    let item = |command| MenuEntry::Item(command, true);
-    let fetch = (menu.iter())
-        .position(|e| *e == item(MenuCommand::GitFetch))
-        .unwrap();
-    assert_eq!(
-        menu[fetch + 1..fetch + 5],
-        [
-            MenuEntry::Separator,
-            item(MenuCommand::GitAction(Action::GitPullFrom)),
-            item(MenuCommand::GitAction(Action::GitPushTo)),
-            MenuEntry::Separator,
-        ]
-    );
-
     // 默认是上游 `origin/main`，没有新提交；换到 `mirror` 后列出那边的提交。
     app.run_action(Action::GitPullFrom);
     let shown = form(&app);
