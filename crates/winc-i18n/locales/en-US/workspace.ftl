@@ -54,6 +54,7 @@ workspace-tree-empty = This folder is empty
 workspace-tree-empty-hint = Double-click here to create a file
 workspace-tree-filter-placeholder = Filter by name
 workspace-tree-filter = Filter the tree by name
+workspace-tree-filter-capped = Too many matches; opened the folders of the first { $count }
 workspace-tree-visual = Visual selection
 workspace-tree-no-match = No matching files
 workspace-tree-no-match-hint = Only expanded folders are searched

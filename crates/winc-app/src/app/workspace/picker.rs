@@ -616,6 +616,7 @@ impl App {
         if !changed {
             return;
         }
+        self.reveal_filtered();
 
         let files = !self.picker_lists_commands()
             && !self.picker_lists_symbols()
@@ -815,6 +816,16 @@ impl App {
 
         if self.overlays.picker.open {
             self.picker_refresh();
+        }
+    }
+
+    /// 打开的目录还没有文件表时建立一份（见 [`Self::build_index`]）。
+    pub(in crate::app) fn ensure_file_index(&mut self) {
+        let Some(root) = self.editor.root().map(Path::to_path_buf) else {
+            return;
+        };
+        if self.overlays.picker.index.root() != Some(root.as_path()) {
+            self.build_index(&root);
         }
     }
 

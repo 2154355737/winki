@@ -679,6 +679,19 @@ impl FileIndex {
         Some(self.files.position(&relative).is_some())
     }
 
+    /// 返回文件名中含有 `text`（小写，不区分大小写比较）的文件的完整路径，至多 `limit` 个，按
+    /// 索引中的顺序。耗时与索引中的文件数成正比。
+    pub fn named(&self, text: &str, limit: usize) -> Vec<PathBuf> {
+        (0..self.len())
+            .filter(|&i| {
+                self.file(i)
+                    .is_some_and(|file| file.name.to_lowercase().contains(text))
+            })
+            .take(limit)
+            .filter_map(|i| self.absolute(i))
+            .collect()
+    }
+
     /// 返回工作区文件在快速打开结果中使用的下标。
     pub fn position_of(&self, path: &Path) -> Option<usize> {
         let relative = self.relative(path)?;
