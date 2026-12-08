@@ -192,8 +192,23 @@ impl App {
                     self.request_close(request);
                 }
             }
+            // 没有打开目录时启动的终端不在该目录中：随打开目录一起关掉，有程序在运行时先确认。
+            None if self.terminal.tab_count() > 0 => {
+                let request = CloseRequest::Switch(target.clone());
+                if !self.confirm_terminal_quit(request) {
+                    self.open_first_folder(&target);
+                }
+            }
             None => self.open_folder_now(&target),
         }
+    }
+
+    /// 在没有打开目录的窗口中打开目录 `target`：先关掉没有目录时启动的终端，打开以后终端按
+    /// 该目录的现场重开，面板开着而没有现场时从该目录新开一个（见 `switch_terminal`）。
+    /// 编辑区中的标签保留。
+    pub(in crate::app) fn open_first_folder(&mut self, target: &Path) {
+        self.close_all_terminal_tabs();
+        self.open_folder_now(target);
     }
 
     /// 立即打开目录 `path` 并恢复该目录上次的标签，启动时新建的文件尚未修改时先关掉。

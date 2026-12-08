@@ -646,6 +646,9 @@ impl App {
             UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
+                Some(CloseRequest::Switch(folder)) if ok && self.editor.workspace.is_none() => {
+                    self.open_first_folder(&folder);
+                }
                 Some(request) if ok => self.request_close(request),
                 Some(CloseRequest::Quit) => super::closing::quit_abandoned(),
                 _ => {}
