@@ -170,6 +170,10 @@ pub(crate) struct TextRun {
     pub full: Option<String>,
     /// 是否为上一行自动折行后的续行；复制时与上一行直接连接，不加换行符。
     pub soft: bool,
+    /// 该行属于第几段原文，自上而下编号：说明的第一行、正文各段、作者、邮箱、时间。
+    pub block: usize,
+    /// 该行第一个字在本段中是第几个字（从 0 起）。
+    pub start: usize,
 }
 
 impl TextRun {
@@ -184,14 +188,27 @@ impl TextRun {
         }
         self.edges.len()
     }
+
+    /// 返回本行第 `index` 个字符之前的位置。截短显示的行（邮箱）末尾按完整内容的末尾记录，栏宽
+    /// 变化后整段仍然选中。
+    pub(crate) fn point(&self, index: usize) -> TextPoint {
+        let ch = match &self.full {
+            Some(full) if index == self.edges.len() => full.chars().count(),
+            _ => self.start + index,
+        };
+        TextPoint {
+            block: self.block,
+            ch,
+        }
+    }
 }
 
-/// 详情中文字选区的一端。
+/// 详情中文字选区的一端：按原文记录，与折行无关，栏宽、字号变化或展开说明后仍指向同一处。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TextPoint {
-    /// 所在行（`LogState::runs` 的下标）。
-    pub run: usize,
-    /// 行内位置：位于第几个字符之前（从 0 起）。
+    /// 所在的段（[`TextRun::block`]）。
+    pub block: usize,
+    /// 段内位置：位于第几个字符之前（从 0 起）。
     pub ch: usize,
 }
 

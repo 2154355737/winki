@@ -341,7 +341,7 @@ fn shoot_git_log() {
         // 在详情中选中正文的一段（可以选中并复制）。
         paint(&mut app);
         let body = app.git.log.runs[1].clone();
-        let point = |ch| crate::app::git::log::TextPoint { run: 1, ch };
+        let point = |ch| body.point(ch);
         app.git.log.text_sel = Some((point(2), point(body.edges.len() - 3)));
         shoot(&mut app, &format!("log-select-{theme}"));
         app.git.log.text_sel = None;

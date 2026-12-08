@@ -463,3 +463,43 @@ fn the_log_file_trees_fold_and_unfold_all_dirs() {
     assert_eq!(dirs_open(&app.log_file_layout()), Some(false));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 详情栏改变宽度使文字重新折行后，选中的仍是同一段文字，绘制不越界（#1341）。
+#[test]
+fn selection_in_the_log_details_survives_rewrapping() {
+    let Some((mut app, root)) = history_app("git-log-rewrap", 3, false) else {
+        return;
+    };
+    let body = "重试间隔按指数增长，超过上限后固定不变。".repeat(6);
+    let commit = [
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "调整重试",
+        "-m",
+        &body,
+    ];
+    git_in(&root, &commit);
+    app.git_refresh();
+    app.run_action(Action::GitShowLog);
+    paint(&mut app);
+    app.select_log_row(0);
+    // 详情栏先拖到最宽，之后拖到最窄。
+    app.git.log.details_w = Some(f32::MAX);
+    paint(&mut app);
+    // 双击正文的第一行（长段落折成几行）选中它。
+    let line = app.git.log.runs[1].clone();
+    double_click(&mut app, (line.x + 2.0, line.row.y + line.row.h / 2.0));
+    assert_eq!(app.log_selected_text().as_deref(), Some(line.text.as_str()));
+    paint(&mut app);
+
+    app.git.log.details_w = Some(0.0);
+    paint(&mut app);
+    assert!(
+        app.git.log.runs[1].text.len() < line.text.len(),
+        "已重新折行"
+    );
+    assert_eq!(app.log_selected_text().as_deref(), Some(line.text.as_str()));
+    let _ = std::fs::remove_dir_all(&root);
+}

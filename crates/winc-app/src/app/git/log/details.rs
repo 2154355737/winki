@@ -308,21 +308,15 @@ impl App {
             None if near => {
                 let first = runs.first()?;
                 if y < first.row.y {
-                    return Some(TextPoint { run: 0, ch: 0 });
+                    return Some(first.point(0));
                 }
-                let last = runs.len() - 1;
-                if y >= runs[last].row.bottom() {
-                    return Some(TextPoint {
-                        run: last,
-                        ch: runs[last].edges.len(),
-                    });
+                let last = runs.last()?;
+                if y >= last.row.bottom() {
+                    return Some(last.point(last.edges.len()));
                 }
-                // 两行之间的空隙：算上面那一行的行尾。
+                // 落在两段之间的空隙里：算到上一段的末尾。
                 let above = runs.iter().rposition(|r| r.row.bottom() <= y)?;
-                return Some(TextPoint {
-                    run: above,
-                    ch: runs[above].edges.len(),
-                });
+                return Some(runs[above].point(runs[above].edges.len()));
             }
             None => return None,
         };
@@ -332,21 +326,19 @@ impl App {
         if !near && (x < r.x - 2.0 || x > end + 4.0) {
             return None;
         }
-        Some(TextPoint {
-            run,
-            ch: r.index_at(x),
-        })
+        Some(r.point(r.index_at(x)))
     }
 
-    /// 第 `run` 行选中了第几个字到第几个字（`len` 是这一行的字数）；这一行没选中时为 `None`。
-    pub(crate) fn log_selected_chars(&self, run: usize, len: usize) -> Option<(usize, usize)> {
+    /// 返回行 `run` 中选中了第几个字到第几个字（均不超过该行的字数）；没有选中时为 `None`。
+    pub(crate) fn log_selected_chars(&self, run: &TextRun) -> Option<(usize, usize)> {
         let (a, b) = self.git.log.text_sel?;
-        let (from, to) = (a.min(b), a.max(b));
-        if run < from.run || run > to.run {
-            return None;
-        }
-        let start = if run == from.run { from.ch } else { 0 };
-        let end = if run == to.run { to.ch } else { len };
+        let len = run.edges.len();
+        let within = |at: TextPoint| match at.block.cmp(&run.block) {
+            std::cmp::Ordering::Less => 0,
+            std::cmp::Ordering::Equal => at.ch.saturating_sub(run.start).min(len),
+            std::cmp::Ordering::Greater => len,
+        };
+        let (start, end) = (within(a.min(b)), within(a.max(b)));
         (start < end).then_some((start, end))
     }
 
@@ -357,11 +349,13 @@ impl App {
         let (a, b) = self.git.log.text_sel?;
         let (from, to) = (a.min(b), a.max(b));
         let mut out = String::new();
-        for run in from.run..=to.run.min(self.git.log.runs.len().saturating_sub(1)) {
-            let r = self.git.log.runs.get(run)?;
+        // 选区首尾之间的各行，空行也算在内。
+        let covered = (self.git.log.runs.iter())
+            .filter(|r| r.point(r.edges.len()) >= from && r.point(0) <= to);
+        for (i, r) in covered.enumerate() {
             let len = r.edges.len();
-            let (start, end) = self.log_selected_chars(run, len).unwrap_or((0, 0));
-            if run > from.run && !r.soft {
+            let (start, end) = self.log_selected_chars(r).unwrap_or((0, 0));
+            if i > 0 && !r.soft {
                 out.push('\n');
             }
             match &r.full {
@@ -382,14 +376,9 @@ impl App {
             return false;
         };
         self.git.log.text_sel = Some(if count >= 2 {
-            let len = self.git.log.runs[at.run].edges.len();
-            (
-                TextPoint { run: at.run, ch: 0 },
-                TextPoint {
-                    run: at.run,
-                    ch: len,
-                },
-            )
+            let line =
+                (self.git.log.runs.iter()).rfind(|r| r.block == at.block && r.start <= at.ch);
+            line.map_or((at, at), |r| (r.point(0), r.point(r.edges.len())))
         } else {
             (at, at)
         });
