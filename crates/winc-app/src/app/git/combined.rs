@@ -999,6 +999,9 @@ impl App {
     /// 按设置给各段断行（`editor.wordWrap`），宽度按各段的文字区算；断行变了时视口顶边的内容
     /// 不动。
     fn sync_combined_wrap(&mut self) {
+        if self.editor_covered() {
+            return;
+        }
         let wrap = self.config.word_wrap == Some(true);
         let tab_width = self.editor.active_tab_width();
         let (body, cell) = (self.combined_parts().body, self.metrics.cell);

@@ -460,3 +460,16 @@ fn the_wheel_scrolls_an_editor_terminal_like_a_docked_one() {
     assert_eq!(app.wheel_step().1, app.fonts.terminal_line_height * 3.0);
     assert!(!app.wheel_glides(MouseScrollDelta::LineDelta(0.0, 1.0)));
 }
+
+/// 终端铺满编辑区时，背后的正文保持原来的换行宽度，露出时不会先按极窄的宽度显示（#1347）。
+#[test]
+fn a_covered_editor_keeps_its_wrap_width() {
+    let (mut app, _, _) = terminal_app("terminal-covers-wrap");
+    app.config.word_wrap = Some(true);
+    paint(&mut app);
+    let width = app.editor.active().unwrap().wrap_width();
+    app.run_action(crate::keymap::Action::MaximizeTerminal);
+    paint(&mut app);
+    assert_eq!(app.layout.editor.w, 0.0);
+    assert_eq!(app.editor.active().unwrap().wrap_width(), width);
+}
