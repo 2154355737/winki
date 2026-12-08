@@ -708,6 +708,9 @@ impl App {
                 }
             }
             UserEvent::TrafficLightsMoved => {
+                // 退出全屏时，最后一次大小改变发生在系统结束全屏状态之前，过渡结束时须再次读取。
+                self.sync_fullscreen();
+                self.sync_window_corners();
                 #[cfg(target_os = "macos")]
                 self.finish_hiding();
                 self.relayout();
