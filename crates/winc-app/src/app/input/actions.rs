@@ -237,6 +237,20 @@ impl App {
             }
             Copy => self.copy(false),
             Paste => self.paste(),
+            // 焦点在列表上时全选留在所在的面板，不切换到编辑区。
+            SelectAll if self.focus == Focus::CommitList => {
+                let files = self.commit_files();
+                self.select_commit_files(files);
+            }
+            SelectAll if self.focus == Focus::Results => {
+                self.focus = Focus::GlobalQuery;
+                self.run_field_action(SelectAll);
+            }
+            SelectAll if self.focus == Focus::SearchDock => {
+                self.focus = Focus::SearchDialog;
+                self.run_field_action(SelectAll);
+            }
+            SelectAll if matches!(self.focus, Focus::Outline | Focus::Settings) => {}
             SelectAll if self.markdown_focused() => self.markdown_select_all(),
             SelectAll if self.table_focused() => self.table_select_all(),
             SelectAll if self.focus == Focus::Tree => {
