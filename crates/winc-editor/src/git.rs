@@ -40,6 +40,7 @@ pub use discover::{
     scan_repositories,
 };
 mod history;
+mod identity;
 mod line_counts;
 pub use line_counts::{LineCounts, UntrackedLines};
 mod locate;
@@ -658,6 +659,8 @@ pub struct Git {
     trust: Arc<Mutex<Trust>>,
     /// 处理输入请求的 askpass 程序，见 [`Git::with_askpass`]。
     askpass: Option<Askpass>,
+    /// 远端的仓库没有提交者身份时是否借用本机的，见 [`Git::borrow_identity`]。各个副本共用。
+    identity: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// 运行中的 `git` 命令接受的控制（见 [`Git::run_controlled`]）。
