@@ -294,7 +294,8 @@ fn word_deletion_stops_at_cjk_latin_and_punctuation_boundaries() {
     let (out, _, _) = run(text, Selection::point(3), |t, s| {
         backspace(t, s, true, &OPTIONS)
     });
-    assert_eq!(out, "说明使用VSCode编辑  文本");
+    // 光标左侧是单个标点且其左侧紧邻词时，连同该词一起删除。
+    assert_eq!(out, "使用VSCode编辑  文本");
 }
 
 #[test]
