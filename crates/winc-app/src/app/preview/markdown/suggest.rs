@@ -72,6 +72,18 @@ pub(crate) struct Suggest {
     listed: folder::Listed,
 }
 
+impl Suggest {
+    /// 顶部是否展示 10 格快捷网格（2 行 × 6 列）：`/` 写作命令列表且尚未输入筛选词时激活。
+    pub(crate) fn quick_strip(&self) -> bool {
+        matches!(self.at, Some((_, _, Kind::Command)))
+            && self
+                .basis
+                .as_ref()
+                .is_some_and(|(query, _)| query.is_empty())
+            && self.hits.len() >= super::slash::QUICK_COUNT
+    }
+}
+
 impl App {
     /// 每帧绘制之前调用：光标在链接地址里输入时列出文件，离开地址时收起。
     pub(in crate::app) fn track_suggest(&mut self) {
@@ -252,7 +264,53 @@ impl App {
         if n == 0 {
             return false;
         }
+        let quick = suggest.quick_strip();
+        let quick_n = super::slash::QUICK_COUNT;
+        let cols = crate::app::GRID_COLS;
         match key {
+            Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
+                if quick && suggest.selected < quick_n =>
+            {
+                let right = matches!(key, Key::Named(NamedKey::ArrowRight));
+                let step = if right { 1 } else { quick_n - 1 };
+                suggest.selected = (suggest.selected + step) % quick_n;
+            }
+            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) if quick => {
+                let down = matches!(key, Key::Named(NamedKey::ArrowDown));
+                let list_len = n - quick_n;
+                let shown = SUGGEST_VISIBLE.min(list_len);
+                if down {
+                    if suggest.selected < quick_n {
+                        if suggest.selected + cols < quick_n {
+                            suggest.selected += cols;
+                        } else if list_len > 0 {
+                            suggest.selected = quick_n;
+                            suggest.first = 0;
+                        } else {
+                            suggest.selected = 0;
+                        }
+                    } else if suggest.selected + 1 < n {
+                        suggest.selected += 1;
+                        let row = suggest.selected - quick_n;
+                        suggest.first = suggest.first.min(row).max((row + 1).saturating_sub(shown));
+                    } else {
+                        suggest.selected = 0;
+                        suggest.first = 0;
+                    }
+                } else if suggest.selected < cols {
+                    suggest.selected = n - 1;
+                    suggest.first = list_len.saturating_sub(shown);
+                } else if suggest.selected < quick_n {
+                    suggest.selected -= cols;
+                } else if suggest.selected == quick_n {
+                    suggest.selected = ((quick_n - 1) / cols) * cols;
+                    suggest.first = 0;
+                } else {
+                    suggest.selected -= 1;
+                    let row = suggest.selected - quick_n;
+                    suggest.first = suggest.first.min(row).max((row + 1).saturating_sub(shown));
+                }
+            }
             Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp) => {
                 let down = matches!(key, Key::Named(NamedKey::ArrowDown));
                 let step = if down { 1 } else { n - 1 };
@@ -296,13 +354,18 @@ impl App {
         if !over {
             return false;
         }
-        if n <= SUGGEST_VISIBLE {
+        let list_len = if suggest.quick_strip() {
+            n - super::slash::QUICK_COUNT
+        } else {
+            n
+        };
+        if list_len <= SUGGEST_VISIBLE {
             return true;
         }
         let Some(row) = self
             .hits
             .suggest
-            .first()
+            .last()
             .map(|(r, _)| r.h)
             .filter(|h| *h > 0.0)
         else {
@@ -312,7 +375,7 @@ impl App {
         let steps = (suggest.wheel / row).trunc();
         suggest.wheel -= steps * row;
         let first = suggest.first as isize + steps as isize;
-        suggest.first = first.clamp(0, (n - SUGGEST_VISIBLE) as isize) as usize;
+        suggest.first = first.clamp(0, (list_len - SUGGEST_VISIBLE) as isize) as usize;
         self.request_redraw();
         true
     }

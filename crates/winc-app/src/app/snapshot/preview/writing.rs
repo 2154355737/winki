@@ -730,3 +730,224 @@ fn pasting_as_plain_text_skips_the_markdown_rewriting() {
     assert!(key.is_some_and(|k| !k.is_empty()), "菜单上没有写快捷键");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `/` 斜杠菜单在查询为空时顶部展示 10 个快捷图标网格（2 行 × 6 列：H1–H5、有序列表、无序列表、
+/// 任务列表、代码块、引用，不含正文段落），支持二维 `←`/`→`/`↑`/`↓`/`Enter` 导航、鼠标悬停即时提示
+/// 与点击执行；输入筛选词（含 `h4`/`h5`）后退化为扁平纵向列表。
+#[test]
+fn slash_menu_shows_horizontal_quick_strip_and_flattens_on_query() {
+    use crate::app::GRID_COLS;
+    use crate::app::preview::markdown::slash::{QUICK_COUNT, Slash};
+    use crate::app::preview::markdown::suggest::Hit;
+    use winit::keyboard::{Key, NamedKey};
+
+    let (mut app, dir) = source_doc("md-slash-quick-strip", "");
+    app.track_suggest();
+    app.run(winc_editor::Command::Insert("/".into()));
+    app.track_suggest();
+    paint(&mut app);
+
+    assert!(app.preview.markdown.suggest.quick_strip());
+    assert_eq!(app.preview.markdown.suggest.hits.len(), 27);
+    let card = app.hits.suggest_card.expect("应画出斜杠菜单卡片");
+    assert!(card.w >= 224.0, "含 2×6 快捷网格的卡片宽度至少为 224");
+
+    // 顶部 10 项按块把手菜单快捷顺序排列（不含正文段落），其后第一项为表格。
+    let first_ten: Vec<_> = app
+        .preview
+        .markdown
+        .suggest
+        .hits
+        .iter()
+        .take(QUICK_COUNT)
+        .cloned()
+        .collect();
+    assert_eq!(
+        first_ten,
+        vec![
+            Hit::Command(Slash::Heading(1)),
+            Hit::Command(Slash::Heading(2)),
+            Hit::Command(Slash::Heading(3)),
+            Hit::Command(Slash::Heading(4)),
+            Hit::Command(Slash::Heading(5)),
+            Hit::Command(Slash::Ordered),
+            Hit::Command(Slash::Bullet),
+            Hit::Command(Slash::Task),
+            Hit::Command(Slash::Code),
+            Hit::Command(Slash::Quote),
+        ]
+    );
+    assert_eq!(
+        app.preview.markdown.suggest.hits.get(QUICK_COUNT),
+        Some(&Hit::Command(Slash::Table))
+    );
+
+    // 2 行 × 6 列网格几何：每格 30×28、间距 4；第 0 行 0..6，第 1 行 6..10 与前 4 列对齐。
+    let quick_hits: Vec<_> = app
+        .hits
+        .suggest
+        .iter()
+        .filter(|(_, idx)| *idx < QUICK_COUNT)
+        .copied()
+        .collect();
+    assert_eq!(quick_hits.len(), QUICK_COUNT);
+    for (rect, _) in &quick_hits {
+        assert_eq!((rect.w, rect.h), (30.0, 28.0));
+    }
+    let row0_y = quick_hits[0].0.y;
+    let row1_y = quick_hits[GRID_COLS].0.y;
+    assert!((row1_y - (row0_y + 32.0)).abs() < 0.5, "行距应为 28 + 4");
+    for (i, (rect, idx)) in quick_hits.iter().enumerate() {
+        assert_eq!(*idx, i);
+        let expected_y = if i < GRID_COLS { row0_y } else { row1_y };
+        assert!((rect.y - expected_y).abs() < 0.5);
+        let col = i % GRID_COLS;
+        let expected_x = quick_hits[0].0.x + col as f32 * 34.0;
+        assert!(
+            (rect.x - expected_x).abs() < 0.5,
+            "第 {i} 格横坐标对齐第 {col} 列"
+        );
+    }
+    let first_list = app
+        .hits
+        .suggest
+        .iter()
+        .find(|(_, idx)| *idx == QUICK_COUNT)
+        .unwrap()
+        .0;
+    assert!(
+        first_list.y > row1_y + 28.0,
+        "纵向列表位于两行网格和分隔线下方"
+    );
+
+    // 悬停第 8 格（代码块）触发悬停状态并正常绘制即时 Tooltip。
+    let code_btn = quick_hits[8].0;
+    app.on_mouse_move(code_btn.x + code_btn.w / 2.0, code_btn.y + code_btn.h / 2.0);
+    assert_eq!(app.pointer.hover, crate::app::Hover::Suggest(8));
+    paint(&mut app);
+
+    // 二维键盘导航：
+    // → / ← 在 0..10 内循环；↓ 从第 0 行前 4 列进入第 1 行同列，从无下格的列或第 1 行进入纵向列表首项；
+    // ↑ 从纵向列表首项进入第 1 行首格（6），从第 1 行回到第 0 行同列，从第 0 行绕回最后一项。
+    assert_eq!(app.preview.markdown.suggest.selected, 0);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowRight)));
+    assert_eq!(app.preview.markdown.suggest.selected, 1);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowLeft)));
+    assert_eq!(app.preview.markdown.suggest.selected, 0);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowLeft)));
+    assert_eq!(app.preview.markdown.suggest.selected, QUICK_COUNT - 1);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowRight)));
+    assert_eq!(app.preview.markdown.suggest.selected, 0);
+    // Row 0 col 0 -> Row 1 col 0 (6) -> Row 0 col 0 (0)
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowDown)));
+    assert_eq!(app.preview.markdown.suggest.selected, GRID_COLS);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowUp)));
+    assert_eq!(app.preview.markdown.suggest.selected, 0);
+    // Row 0 col 4 (H5，下方无格) 按 ↓ 直接进入纵向列表首项（10）
+    for _ in 0..4 {
+        assert!(app.suggest_key(&Key::Named(NamedKey::ArrowRight)));
+    }
+    assert_eq!(app.preview.markdown.suggest.selected, 4);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowDown)));
+    assert_eq!(app.preview.markdown.suggest.selected, QUICK_COUNT);
+    // 处于纵向列表项时，→ / ← 不被快捷网格截获。
+    assert!(!app.suggest_key(&Key::Named(NamedKey::ArrowRight)));
+    assert!(!app.suggest_key(&Key::Named(NamedKey::ArrowLeft)));
+    // 纵向列表首项按 ↑ 回到第 1 行首格（6），再按 ↓ 回到纵向列表首项（10）
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowUp)));
+    assert_eq!(app.preview.markdown.suggest.selected, GRID_COLS);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowDown)));
+    assert_eq!(app.preview.markdown.suggest.selected, QUICK_COUNT);
+    // 第 1 行首格 -> 第 0 行首格 -> 绕回最后一项 -> 绕回第 0 格
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowUp)));
+    assert_eq!(app.preview.markdown.suggest.selected, GRID_COLS);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowUp)));
+    assert_eq!(app.preview.markdown.suggest.selected, 0);
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowUp)));
+    assert_eq!(
+        app.preview.markdown.suggest.selected,
+        app.preview.markdown.suggest.hits.len() - 1
+    );
+    assert!(app.suggest_key(&Key::Named(NamedKey::ArrowDown)));
+    assert_eq!(app.preview.markdown.suggest.selected, 0);
+
+    // 输入筛选词（h4、h5）后退化为扁平纵向列表。
+    app.run(winc_editor::Command::Insert("h4".into()));
+    app.track_suggest();
+    paint(&mut app);
+    assert!(!app.preview.markdown.suggest.quick_strip());
+    assert_eq!(
+        app.preview.markdown.suggest.hits.first(),
+        Some(&Hit::Command(Slash::Heading(4)))
+    );
+    app.run(winc_editor::Command::Backspace { word: false });
+    app.run(winc_editor::Command::Insert("5".into()));
+    app.track_suggest();
+    paint(&mut app);
+    assert!(!app.preview.markdown.suggest.quick_strip());
+    assert_eq!(
+        app.preview.markdown.suggest.hits.first(),
+        Some(&Hit::Command(Slash::Heading(5)))
+    );
+
+    // 清空筛选词回到快捷网格，点击第 3 格（H4）执行命令。
+    app.run(winc_editor::Command::Backspace { word: false });
+    app.run(winc_editor::Command::Backspace { word: false });
+    app.track_suggest();
+    paint(&mut app);
+    assert!(app.preview.markdown.suggest.quick_strip());
+    let h4_btn = app
+        .hits
+        .suggest
+        .iter()
+        .find(|(_, idx)| *idx == 3)
+        .unwrap()
+        .0;
+    super::click(
+        &mut app,
+        (h4_btn.x + h4_btn.w / 2.0, h4_btn.y + h4_btn.h / 2.0),
+    );
+    assert_eq!(doc_text(&app), "#### ");
+
+    // 新开一行，点击第 8 格（代码块）执行命令。
+    app.run(winc_editor::Command::SelectAll);
+    app.run(winc_editor::Command::Insert("/".into()));
+    app.track_suggest();
+    paint(&mut app);
+    assert!(app.preview.markdown.suggest.quick_strip());
+    let code_btn = app
+        .hits
+        .suggest
+        .iter()
+        .find(|(_, idx)| *idx == 8)
+        .unwrap()
+        .0;
+    super::click(
+        &mut app,
+        (code_btn.x + code_btn.w / 2.0, code_btn.y + code_btn.h / 2.0),
+    );
+    assert_eq!(doc_text(&app), "```\n\n```");
+
+    // 再次触发，点击第 9 格（引用）执行命令。
+    app.run(winc_editor::Command::SelectAll);
+    app.run(winc_editor::Command::Insert("/".into()));
+    app.track_suggest();
+    paint(&mut app);
+    assert!(app.preview.markdown.suggest.quick_strip());
+    let quote_btn = app
+        .hits
+        .suggest
+        .iter()
+        .find(|(_, idx)| *idx == 9)
+        .unwrap()
+        .0;
+    super::click(
+        &mut app,
+        (
+            quote_btn.x + quote_btn.w / 2.0,
+            quote_btn.y + quote_btn.h / 2.0,
+        ),
+    );
+    assert_eq!(doc_text(&app), "> ");
+    let _ = std::fs::remove_dir_all(&dir);
+}
