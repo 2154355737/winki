@@ -527,7 +527,8 @@ impl App {
                 change.inserted.chars().count() as isize - change.removed.chars().count() as isize
             })
             .sum();
-        let target = span.start + inserted.chars().count();
+        let (inserted, caret) = without_placeholder(inserted, doc.highlighter.language());
+        let target = span.start + caret;
         combined.push(protocol_edit(&rope, encoding, span.clone(), inserted)?);
         let changes = edits::changes(&rope, encoding, combined)?;
         let after = Selection::point(target.saturating_add_signed(shift));
@@ -627,6 +628,20 @@ fn converted(
         edit.range = convert(edit.range)?;
     }
     Some(item)
+}
+
+/// 返回实际插入的文字，以及插入后光标在其中的位置（字符数），通常是末尾。
+///
+/// 客户端声明不支持代码片段时，部分服务器的指令候选仍带属性值占位符：标记语言中以 `="$1"`
+/// 结尾的文字去掉占位符，光标放在引号中。其他语言中 `$1` 是普通内容。
+fn without_placeholder(mut text: String, language: &winc_syntax::Language) -> (String, usize) {
+    let quoted = language.tag_indent && text.ends_with("=\"$1\"");
+    if quoted {
+        text.truncate(text.len() - "$1\"".len());
+        text.push('"');
+    }
+    let caret = text.chars().count() - usize::from(quoted);
+    (text, caret)
 }
 
 /// 把文本中的字符范围换算为协议编辑。
@@ -895,6 +910,14 @@ mod tests {
             let shown = row_texts(Some(&details), None);
             assert_eq!((&*shown.0, &*shown.1), (left, right), "{sent:?}");
         }
+    }
+
+    /// 指令候选的属性值占位符只在标记语言中去掉，光标落在引号中。
+    #[test]
+    fn an_attribute_placeholder_is_dropped_only_in_markup() {
+        let insert = |file| without_placeholder("v-if=\"$1\"".into(), winc_syntax::detect(file));
+        assert_eq!(insert("a.vue"), ("v-if=\"\"".into(), 6));
+        assert_eq!(insert("a.sh"), ("v-if=\"$1\"".into(), 9));
     }
 
     #[test]
