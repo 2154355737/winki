@@ -414,6 +414,8 @@ pub struct Config {
     pub ai_base_url: Option<String>,
     /// 模型名；未设置时不调用模型。
     pub ai_model: Option<String>,
+    /// 随请求发送的推理强度，可用的值由模型决定；未设置时不发送。
+    pub ai_reasoning_effort: Option<String>,
     /// 接口的密钥；不需要认证的接口（如本地部署的模型）不设置。
     pub ai_api_key: Option<String>,
     /// 等待模型响应的最长时间（秒），默认 [`Config::AI_TIMEOUT`]，可用范围见
