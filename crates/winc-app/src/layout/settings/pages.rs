@@ -371,6 +371,7 @@ impl SettingsPage {
                     t!("settings-group-commit"),
                     vec![
                         S::GitStagingArea,
+                        S::GitConfirmCommitAll,
                         S::GitTree,
                         S::GitLineCounts,
                         S::GitCommitHistory,
@@ -608,6 +609,7 @@ impl Setting {
             | S::GitOpenWorktree
             | S::GitLogPlacement
             | S::GitStagingArea
+            | S::GitConfirmCommitAll
             | S::GitTree
             | S::DiffInline
             | S::DiffCollapse => SettingsPage::Git,

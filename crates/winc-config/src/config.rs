@@ -384,6 +384,8 @@ pub struct Config {
     /// 提交视图是否使用暂存区视图（按暂存区分组，提交暂存区的内容），默认为否，用勾选决定提交的
     /// 内容。
     pub git_staging_area: Option<bool>,
+    /// 暂存区视图中没有暂存任何内容时，提交前是否询问暂存全部更改，默认为是。
+    pub git_confirm_commit_all: Option<bool>,
     /// 点击提交视图中的文件时，是否在「未提交的更改」标签中连续显示所有更改并定位到该文件，默认
     /// 为否，打开这个文件的差异。
     pub git_combined_diff: Option<bool>,

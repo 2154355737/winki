@@ -484,10 +484,24 @@ git-pull-form-rebase = Rebase
 git-pull-form-rebase-hint = Put local commits after the pulled ones
 git-pull-form-pulling = Pulling…
 git-pull-form-branch-missing = This remote branch isn’t here yet; fetch first
+git-commit-stage-all-confirm = Stage all changes and commit?
+git-commit-stage-all-detail = { $count ->
+    [one] Nothing is staged. 1 file will be staged and committed.
+   *[other] Nothing is staged. { $count } files will be staged and committed.
+}
+git-commit-stage-all-detail-untracked = { $count ->
+    [one] Nothing is staged. 1 untracked file will be staged and committed.
+   *[other] Nothing is staged. { $count } files ({ $untracked } untracked) will be staged and committed.
+}
+git-commit-stage-all-button = Stage and Commit
 git-commit-push-confirm = Commit and push?
 git-commit-push-confirm-scope = { $count ->
     [one] 1 file will be committed to “{ $branch }” and pushed to upstream.
    *[other] { $count } files will be committed to “{ $branch }” and pushed to upstream.
+}
+git-commit-push-confirm-all = { $count ->
+    [one] Nothing is staged. 1 file will be staged, committed to “{ $branch }” and pushed to upstream.
+   *[other] Nothing is staged. All { $count } files will be staged, committed to “{ $branch }” and pushed to upstream.
 }
 git-commit-push-confirm-detail = The commit will be pushed to the upstream branch.
 git-commit-push-confirm-button = Commit and Push
@@ -495,6 +509,10 @@ git-commit-sync-confirm = Commit and sync?
 git-commit-sync-confirm-scope = { $count ->
     [one] 1 file will be committed to “{ $branch }”, then synced with the upstream: pull, then push.
    *[other] { $count } files will be committed to “{ $branch }”, then synced with the upstream: pull, then push.
+}
+git-commit-sync-confirm-all = { $count ->
+    [one] Nothing is staged. 1 file will be staged and committed to “{ $branch }”, then synced with the upstream: pull, then push.
+   *[other] Nothing is staged. All { $count } files will be staged and committed to “{ $branch }”, then synced with the upstream: pull, then push.
 }
 git-commit-sync-confirm-detail = After committing, sync with the upstream: pull, then push.
 git-commit-sync-confirm-button = Commit and Sync

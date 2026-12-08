@@ -343,6 +343,8 @@ pub enum Setting {
     GitTree,
     /// 提交视图显示暂存区（`git.stagingArea`）；关闭时用勾选决定提交的内容。
     GitStagingArea,
+    /// 暂存区为空时，提交全部更改前确认（`git.confirmCommitAll`）。
+    GitConfirmCommitAll,
     /// 点击提交视图中的文件时在「未提交的更改」标签中查看（`git.combinedDiff`）；与差异标题栏
     /// 和「未提交的更改」工具栏上的按钮是同一个开关。
     GitCombinedDiff,
@@ -576,6 +578,7 @@ impl Setting {
             S::GitLineCounts => "git.lineCounts",
             S::GitAutoFetch => "git.autoFetch",
             S::GitStagingArea => "git.stagingArea",
+            S::GitConfirmCommitAll => "git.confirmCommitAll",
             S::GitCombinedDiff => "git.combinedDiff",
             S::GitOpenWorktree => "git.openWorktree",
             S::GitLogPlacement => "git.logPlacement",
@@ -771,6 +774,7 @@ impl Setting {
             Setting::GitAutoFetch => t!("settings-git-auto-fetch"),
             Setting::GitTree => t!("settings-git-tree"),
             Setting::GitStagingArea => t!("settings-git-staging-area"),
+            Setting::GitConfirmCommitAll => t!("settings-git-confirm-commit-all"),
             Setting::GitCombinedDiff => t!("settings-git-combined-diff"),
             Setting::GitOpenWorktree => t!("settings-git-open-worktree"),
             Setting::GitLogPlacement => t!("settings-git-log-placement"),
@@ -931,6 +935,7 @@ impl Setting {
             Setting::GitAutoFetch => Some(t!("settings-git-auto-fetch-desc")),
             Setting::GitTree => Some(t!("settings-git-tree-desc")),
             Setting::GitStagingArea => Some(t!("settings-git-staging-area-desc")),
+            Setting::GitConfirmCommitAll => Some(t!("settings-git-confirm-commit-all-desc")),
             Setting::GitCombinedDiff => Some(t!("settings-git-combined-diff-desc")),
             Setting::GitOpenWorktree => Some(t!("settings-git-open-worktree-desc")),
             Setting::GitLogPlacement => Some(t!("settings-git-log-placement-desc")),

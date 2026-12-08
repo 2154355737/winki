@@ -130,6 +130,7 @@ impl Setting {
             | Setting::GitAutoFetch
             | Setting::GitTree
             | Setting::GitStagingArea
+            | Setting::GitConfirmCommitAll
             | Setting::GitCombinedDiff
             | Setting::GitGenerateCommitMessage
             | Setting::ExplorerMenu
