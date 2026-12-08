@@ -551,6 +551,7 @@ impl Workspace {
     pub fn collapse_all(&mut self) {
         let (root, extra) = (&self.root, &self.extra);
         self.expanded.retain(|p| p == root || extra.contains(p));
+        self.revealed.retain(|p| p == root || extra.contains(p));
         self.rebuild();
     }
 

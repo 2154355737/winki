@@ -512,6 +512,7 @@ fn find_in_the_tree_filters_it_by_name() {
     let text = app.layout.text;
     click(&mut app, (text.x + 40.0, text.y + 10.0));
     assert_eq!(app.editor.workspace.as_ref().unwrap().filter(), "main");
+    assert!(names(&app).contains(&"main.rs".to_owned()));
     app.open_path(&dir);
     app.open_path(&dir.join("src/main.rs"));
 

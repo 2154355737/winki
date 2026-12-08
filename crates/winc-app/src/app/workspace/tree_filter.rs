@@ -140,8 +140,11 @@ impl App {
             .map(|f| f.text().to_owned());
         if text.as_deref() == Some("") && self.focus != Focus::TreeFilter {
             self.close_tree_filter();
-        } else if let (Some(text), Some(ws)) = (text, &mut self.editor.workspace) {
+        } else if let (Some(text), Some(ws)) = (text, &mut self.editor.workspace)
+            && ws.filter() != text.to_lowercase()
+        {
             ws.set_filter(&text);
+            self.reveal_filtered();
         }
         if self.focus != Focus::Tree {
             self.end_tree_visual();
