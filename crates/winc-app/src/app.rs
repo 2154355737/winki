@@ -421,8 +421,8 @@ pub enum UserEvent {
     LatexRc(Box<(DocumentId, PathBuf, String)>),
     /// 后台读好了运行配置。
     RunConfigsLoaded,
-    /// 后台读好了远端目录项目配置中的排除规则。
-    ProjectExcludeRead,
+    /// 后台读好了远端目录的项目配置。
+    ProjectConfigRead,
     /// 后台读好了恢复标签要用的备份和文件信息。
     TabsPrepared,
     /// 后台读写完了状态文件：第几次请求，和文件里现在的状态。
@@ -810,8 +810,8 @@ pub struct App {
     pub(crate) terminal: terminal::TerminalPanel,
     /// 当前目录的运行配置。
     pub(crate) run: terminal::run::RunConfigs,
-    /// 远端目录项目配置中的排除规则。
-    pub(crate) remote_exclude: workspace::exclude::RemoteExclude,
+    /// 远端目录的项目配置（排除规则和格式化设置）。
+    pub(crate) remote_projects: workspace::exclude::RemoteProjects,
     /// 当前生效的配置。
     pub config: Config,
     /// 配置与状态文件的写回：文件的路径、配置文件当前的内容和配置的版本号。
@@ -1079,7 +1079,7 @@ impl App {
             UserEvent::Reread => self.poll_rereads(),
             UserEvent::TreeScanned => self.poll_tree_scans(),
             UserEvent::RunConfigsLoaded => self.poll_run_configs(),
-            UserEvent::ProjectExcludeRead => self.poll_remote_exclude(),
+            UserEvent::ProjectConfigRead => self.poll_remote_projects(),
             UserEvent::TabsPrepared => self.poll_prepared_tabs(),
             UserEvent::Saved => self.poll_saves(),
             UserEvent::Loaded => self.poll_loads(),

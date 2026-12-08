@@ -252,7 +252,7 @@ impl Plan {
         survey: Option<&mut Survey>,
     ) -> Result<Plan, FormatError> {
         let dir = file.parent().unwrap_or(Path::new("/"));
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = command_home(command, file);
         let args = command::split(command, home.as_deref()).map_err(FormatError::Failed)?;
         let Some(name) = args.first() else {
             return Err(FormatError::Failed(t!("format-command-empty").to_owned()));
@@ -473,6 +473,22 @@ impl Survey {
         plan.guesses = guesses;
         Ok(plan)
     }
+}
+
+/// 返回展开命令 `command` 中开头的 `~/` 所用的主目录：文件 `file` 在远端主机上时是那台主机上
+/// 用户的主目录（那台主机上的写法），否则是本机的 `HOME`。
+///
+/// 远端的主目录只在命令中有 `~` 时查询，第一次要等远端应答。不允许等待的线程上、Windows 主机
+/// 上或问不出来时返回 `None`，`~` 原样保留。
+fn command_home(command: &str, file: &Path) -> Option<PathBuf> {
+    if !winc_backend::is_remote(file) {
+        return std::env::var_os("HOME").map(PathBuf::from);
+    }
+    if !command.contains('~') || !winc_backend::remote::may_block() {
+        return None;
+    }
+    let home = winc_backend::locate(&crate::remote_env::home_dir(file)?)?;
+    String::from_utf8(home.path).ok().map(PathBuf::from)
 }
 
 /// 拆分后的命令 `args` 是否把 `{file}` 当成要处理的文件，见 [`Plan::reads_file_from_disk`]。
