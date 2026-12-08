@@ -1392,13 +1392,8 @@ impl Document {
         }
 
         let rope = Rope::from_str(text);
-        self.line_ending = LineEnding::detect(&rope);
-        self.text = Content::Rope(rope);
-        self.run = None;
-        self.reset_lsp_text();
-        self.whole.forget();
-        self.clear_folds();
-        self.detected_indent = indent::detect(&self.text);
+        let line_ending = LineEnding::detect(&rope);
+        self.replace_text(Content::Rope(rope), line_ending);
         self.history.clear();
         self.forget_replaced();
         if !text.is_empty() || self.path.is_some() {
