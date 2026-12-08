@@ -1,5 +1,6 @@
 //! 弹出菜单：按右键位置选择菜单、各项的文字和勾选、交给系统菜单显示。
 
+use winc_config::StartupView;
 use winc_editor::git::Ref;
 use winc_i18n::t;
 
@@ -274,6 +275,11 @@ impl App {
                 .map(|vim| MenuEntry::Item(MenuCommand::VimKeyOwner(vim), true))
                 .to_vec(),
             MenuTarget::OpenWorktree => open_worktree_menu(),
+            // 终端模块关闭时没有「新建终端」。
+            MenuTarget::StartupView => (winc_config::StartupView::ALL.iter().enumerate())
+                .filter(|(_, view)| **view != StartupView::Terminal || self.terminal_enabled())
+                .map(|(i, _)| MenuEntry::Item(MenuCommand::StartupView(i), true))
+                .collect(),
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
@@ -1041,6 +1047,7 @@ impl App {
                 | MenuTarget::VimKey(_)
                 | MenuTarget::OpenWorktree
                 | MenuTarget::PullMode
+                | MenuTarget::StartupView
                 | MenuTarget::AiProtocol
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
@@ -1075,6 +1082,7 @@ impl App {
             MenuTarget::VimKey(c) => Some(Setting::VimKey(c)),
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
             MenuTarget::PullMode => Some(Setting::GitPullMode),
+            MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),

@@ -1284,7 +1284,7 @@ impl Winc {
             if let Some(app) = self.by_key(key) {
                 match &folder {
                     Some(folder) => app.open_folder_now(folder),
-                    None => app.start_with_new_file(),
+                    None => app.show_startup_view(),
                 }
                 app.set_activation(token);
                 app.raise();
@@ -1342,7 +1342,7 @@ impl Winc {
         let app = self.by_key(key)?;
         match &folder {
             Some(folder) => app.open_folder_now(folder),
-            None => app.start_with_new_file(),
+            None => app.show_startup_view(),
         }
         app.set_activation(token);
         app.resumed(event_loop);

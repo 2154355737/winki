@@ -804,8 +804,12 @@ use network::NETWORK;
 mod servers;
 use servers::{read_servers, servers_json};
 
-/// 挪过位置的设置：（旧的节，旧的键，新的节，新的键）。旧的位置仍然读入，写回时只写新的位置。
-const MOVED: &[(&str, &str, &str, &str)] = &[("git", "systemProxy", "network", "systemProxy")];
+/// 挪过位置或改名的设置：（旧的节，旧的键，新的节，新的键）。旧的位置仍然读入，写回时只写新的
+/// 位置；同一节中的旧键须按字母顺序排在新键之前，两者都写了时以新键为准。
+const MOVED: &[(&str, &str, &str, &str)] = &[
+    ("editor", "newFileOnStartup", "editor", "startupView"),
+    ("git", "systemProxy", "network", "systemProxy"),
+];
 
 /// 节 `name` 中的 `key` 挪去的位置的那一项。
 fn moved_to(name: &str, key: &str) -> Option<&'static Field> {

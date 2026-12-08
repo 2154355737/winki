@@ -101,7 +101,31 @@ pub(super) const EDITOR: &[Field] = &[
     bool_field!("quitOnLastWindowClose", quit_on_last_window_close),
     bool_field!("closeWhenEmpty", close_when_empty),
     bool_field!("restoreFolder", restore_folder),
-    bool_field!("newFileOnStartup", new_file_on_startup),
+    Field {
+        key: "startupView",
+        read: |config, value, name, problems| {
+            config.startup_view = match value {
+                Json::String(view) if view == "startPage" => Some(StartupView::StartPage),
+                Json::String(view) if view == "newFile" => Some(StartupView::NewFile),
+                Json::String(view) if view == "terminal" => Some(StartupView::Terminal),
+                // 旧键 `newFileOnStartup` 的开关值。
+                Json::Bool(true) => Some(StartupView::NewFile),
+                Json::Bool(false) => Some(StartupView::StartPage),
+                _ => {
+                    problems.push(t!("config-startup-view-invalid", name = name));
+                    None
+                }
+            };
+        },
+        write: |config| {
+            let value = match config.startup_view? {
+                StartupView::StartPage => "startPage",
+                StartupView::NewFile => "newFile",
+                StartupView::Terminal => "terminal",
+            };
+            Some(Json::String(value.into()))
+        },
+    },
     string_field!("defaultLanguage", default_language),
     Field {
         key: "extensionLanguages",

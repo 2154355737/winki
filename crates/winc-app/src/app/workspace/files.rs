@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use winc_config::AutoSave;
+use winc_config::{AutoSave, StartupView};
 use winc_i18n::t;
 
 use super::*;
@@ -718,13 +718,48 @@ impl App {
             .find(|l| l.id == id)
     }
 
-    /// 启动或新建窗口时没有目录和标签的，按设置（`editor.newFileOnStartup`）新建一个未命名
-    /// 文件，代替开始页。之后打开的第一个文件或目录替换它（见 [`App::startup_file_index`]）。
-    pub(crate) fn start_with_new_file(&mut self) {
+    /// 返回实际生效的启动页面（`editor.startupView`）：终端模块关闭时「终端」按开始页处理。
+    pub(in crate::app) fn startup_view(&self) -> StartupView {
+        match self.config.startup_view.unwrap_or_default() {
+            StartupView::Terminal if !self.terminal_enabled() => StartupView::StartPage,
+            view => view,
+        }
+    }
+
+    /// 启动或新建窗口时没有目录和标签的，按 [`App::startup_view`] 代替开始页。
+    ///
+    /// 新建的未命名文件由之后打开的第一个文件或目录替换（见 [`App::startup_file_index`]）。终端
+    /// 要在窗口创建后启动，尚无窗口时记入 `opening`（见 [`App::open_startup_terminal`]）。
+    pub(crate) fn show_startup_view(&mut self) {
         let empty = self.editor.root().is_none() && self.editor.tab_count() == 0;
-        if self.config.new_file_on_startup == Some(true) && empty {
-            self.new_file();
-            self.startup_file = self.editor.active().map(|doc| doc.id);
+        if !empty {
+            return;
+        }
+        match self.startup_view() {
+            StartupView::StartPage => {}
+            StartupView::NewFile => {
+                self.new_file();
+                self.startup_file = self.editor.active().map(|doc| doc.id);
+            }
+            StartupView::Terminal => {
+                self.opening.terminal = true;
+                if self.window.handle.is_some() {
+                    self.open_startup_terminal();
+                }
+            }
+        }
+    }
+
+    /// 打开 [`App::show_startup_view`] 记下的启动终端；其间打开了内容或随现场恢复了终端时不再
+    /// 打开。
+    pub(in crate::app) fn open_startup_terminal(&mut self) {
+        if !std::mem::take(&mut self.opening.terminal) {
+            return;
+        }
+        let terminals = self.terminal.all_tabs().next().is_some() || !self.terminal.want.is_empty();
+        let empty = self.editor.root().is_none() && self.editor.tab_count() == 0;
+        if empty && !terminals && !self.frame.bench.silent() {
+            self.new_editor_terminal(None);
         }
     }
 

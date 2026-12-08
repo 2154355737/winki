@@ -394,6 +394,13 @@ impl App {
                     self.set_log_placement(choice);
                 }
             }
+            MenuTarget::StartupView => {
+                if let MenuCommand::StartupView(i) = command
+                    && let Some(&choice) = winc_config::StartupView::ALL.get(i)
+                {
+                    self.set_startup_view(choice);
+                }
+            }
             MenuTarget::PullMode => {
                 if let MenuCommand::PullMode(i) = command
                     && let Some(&choice) = winc_config::PullMode::ALL.get(i)

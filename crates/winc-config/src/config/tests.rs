@@ -547,7 +547,7 @@ fn round_trips_through_json() {
         quit_on_last_window_close: Some(true),
         close_when_empty: Some(true),
         restore_folder: Some(false),
-        new_file_on_startup: Some(true),
+        startup_view: Some(StartupView::Terminal),
         default_language: Some("markdown".to_string()),
         extension_languages: BTreeMap::from([("ux".to_string(), "vue".to_string())]),
         detect_language_on_paste: Some(false),
@@ -803,6 +803,14 @@ fn moved_settings_are_read_from_the_old_place_and_written_to_the_new_one() {
     // 两处都写了时以新的位置为准。
     let both = r#"{"git":{"systemProxy":false},"network":{"systemProxy":true}}"#;
     assert_eq!(Config::parse(both).0.system_proxy, Some(true));
+    // 改名的设置同样处理，旧的开关值换成对应的选项。
+    let renamed = Config::parse(r#"{"editor":{"newFileOnStartup":true}}"#).0;
+    assert_eq!(renamed.startup_view, Some(StartupView::NewFile));
+    let both = r#"{"editor":{"newFileOnStartup":true,"startupView":"terminal"}}"#;
+    assert_eq!(
+        Config::parse(both).0.startup_view,
+        Some(StartupView::Terminal)
+    );
 
     let dir = std::env::temp_dir().join(format!("winc-config-moved-{}", std::process::id()));
     let path = dir.join("config.json");

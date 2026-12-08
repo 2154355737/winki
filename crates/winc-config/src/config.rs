@@ -93,8 +93,8 @@ pub struct Config {
     ///
     /// 关闭后每次启动都显示开始页；命令行指定了目录或文件时仍然打开。
     pub restore_folder: Option<bool>,
-    /// 启动时没有可恢复的目录和标签时，是否新建一个未命名文件代替开始页，默认为否。
-    pub new_file_on_startup: Option<bool>,
+    /// 启动或新建窗口时没有可恢复的目录和标签时打开什么，默认为开始页。
+    pub startup_view: Option<StartupView>,
     /// 新建的未命名文件的语言（语言的标识，如 `markdown`）；未设置时为纯文本。
     pub default_language: Option<String>,
     /// 内置规则认不出的扩展名所用的语言（`editor.extensionLanguages`）：扩展名（小写，不带点）
@@ -628,6 +628,23 @@ pub enum TreeSortOrder {
 impl TreeSortOrder {
     /// 全部取值，按设置菜单中的顺序排列。
     pub const ALL: [Self; 2] = [Self::Name, Self::Modified];
+}
+
+/// 启动或新建窗口时没有可恢复的内容时打开什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StartupView {
+    /// 开始页。
+    #[default]
+    StartPage,
+    /// 一个未命名文件。
+    NewFile,
+    /// 编辑区中的一个终端。
+    Terminal,
+}
+
+impl StartupView {
+    /// 全部取值，按设置菜单中的顺序排列。
+    pub const ALL: [Self; 3] = [Self::StartPage, Self::NewFile, Self::Terminal];
 }
 
 /// 拉取当前分支时怎样并入上游的提交。
@@ -1171,10 +1188,11 @@ impl Config {
                 continue;
             }
             let old = old.and_then(Json::as_object);
-            // 没有修改、新位置上也没有的项沿用旧位置上的值。
+            // 没有修改、新位置上也没有的项按从旧位置读入的值写出。
             let moved = |field: &Field| {
                 let root = root.filter(|_| !changed(field))?;
-                moved_from(root, name, field.key).cloned()
+                moved_from(root, name, field.key)?;
+                (field.write)(self)
             };
             let mut items: Vec<(&str, Json)> = fields
                 .iter()
