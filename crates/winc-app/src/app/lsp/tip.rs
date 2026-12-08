@@ -12,7 +12,6 @@ use winc_core::movement::word_class;
 use winit::event::{MouseButton, MouseScrollDelta};
 
 use super::*;
-use crate::app::input::context_menu::MenuTarget;
 
 /// 滚轮转动一格时卡片滚动的距离（逻辑像素，54）：三行说明，每行 18 逻辑像素（`TIP_LINE`）。
 ///
@@ -552,10 +551,6 @@ impl App {
         let Some(hit) = self.hits.lsp_tips.get(index).copied() else {
             return;
         };
-        if button == MouseButton::Right {
-            self.open_lsp_tip_menu(&hit);
-            return;
-        }
         if button != MouseButton::Left {
             return;
         }
@@ -695,31 +690,6 @@ impl App {
     pub(in crate::app) fn lsp_tip_held(&self) -> bool {
         let (x, y) = self.mouse();
         self.lsp_tip_selected() || self.lsp_tip_at(x, y).is_some()
-    }
-
-    /// 弹出卡片 `hit` 的右键菜单：有选区时复制所选文字，否则复制卡片中的全部文字。
-    fn open_lsp_tip_menu(&mut self, hit: &TipHit) {
-        let selected = (self.lsp.tips.select)
-            .filter(|select| select.card == hit.card && select.stamp == hit.stamp)
-            .and_then(|_| self.lsp_tip_text())
-            .filter(|text| !text.is_empty());
-        let all = selected.is_none();
-        let text = selected.unwrap_or_else(|| {
-            let maps: Vec<Ref<'_, TextMap>> = (hit.sections.iter().flatten())
-                .map(|section| self.tip_map(section.source))
-                .collect();
-            let maps: Vec<&TextMap> = maps.iter().map(|map| &**map).collect();
-            let end = TipPos {
-                section: usize::MAX,
-                para: usize::MAX,
-                byte: usize::MAX,
-            };
-            selected_text(&maps, TipPos::default(), end)
-        });
-        if !text.is_empty() {
-            let at = self.mouse();
-            self.open_context_menu(MenuTarget::LspTip(text.into(), all), at);
-        }
     }
 
     /// 返回卡片中所选的源文字；没有选区时为 `None`。

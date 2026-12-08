@@ -15,6 +15,7 @@ use super::tip::{TextMap, TipCard};
 use super::*;
 use crate::app::Hover;
 use cpui_render::Rect;
+use winc_i18n::t;
 
 /// 一张卡片最多列出的诊断数（条，4）。
 ///
@@ -236,6 +237,20 @@ impl App {
     pub(super) fn lsp_in_pointer_card(&self) -> bool {
         let (x, y) = self.mouse();
         (self.lsp.card.zone.get()).is_some_and(|zone| zone.contains(x, y))
+    }
+
+    /// 复制第 `slot` 张诊断卡片中各条诊断的说明、来源与编号。
+    pub(in crate::app) fn copy_lsp_diagnostics(&mut self, slot: usize) {
+        let text = (self.lsp_entry_layout(slot).borrow().key.as_ref()).map(|(card, _)| {
+            let lines = card.entries.iter().flat_map(|entry| {
+                std::iter::once(entry.message.as_str()).chain(entry.detail.as_deref())
+            });
+            lines.collect::<Vec<_>>().join("\n")
+        });
+        if let Some(text) = text {
+            self.set_clipboard(text, false);
+            self.flash(t!("lsp-diagnostic-copied"));
+        }
     }
 
     /// 返回诊断的排版缓存：`slot` 为 0 时是指针所指的卡片，为 1 时是跳转后的卡片。

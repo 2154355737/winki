@@ -442,14 +442,6 @@ impl App {
                 menu
             }
             MenuTarget::Picture => vec![MenuEntry::Item(MenuCommand::CopyImage, true)],
-            MenuTarget::LspTip(_, all) => {
-                let copy = if *all {
-                    MenuCommand::CopyAll
-                } else {
-                    MenuCommand::Copy
-                };
-                vec![MenuEntry::Item(copy, true)]
-            }
             MenuTarget::Editor(id) => 'editor: {
                 let Some(doc) = self.editor.document(*id) else {
                     return;
