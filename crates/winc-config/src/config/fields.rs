@@ -679,6 +679,7 @@ const GIT: &[Field] = &[
         },
     },
     bool_field!("stagingArea", git_staging_area),
+    bool_field!("confirmCommitAll", git_confirm_commit_all),
     bool_field!("combinedDiff", git_combined_diff),
     bool_field!("generateCommitMessage", git_generate_commit_message),
     Field {
