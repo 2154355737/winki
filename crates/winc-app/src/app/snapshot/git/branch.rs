@@ -637,6 +637,10 @@ fn the_pull_button_on_a_branch_row_updates_that_branch() {
     assert!(!behind(&app, "two"));
     // 拉取后列表重新排序：同一处紧接着的第二下不签出分支，也不拉取换到该处的分支。
     paint(&mut app);
+    // 两下之间的刷新在当前线程上运行 `git`，耗时可能超过连击的间隔：仍按紧接着的第二下计。
+    if let Some(last) = &mut app.pointer.last_click {
+        last.at = std::time::Instant::now();
+    }
     click(&mut app, center(button));
     app.git_refresh();
     assert!(on_main(&app) && behind(&app, "three"));
