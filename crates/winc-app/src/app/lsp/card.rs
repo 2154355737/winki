@@ -34,7 +34,7 @@ const MESSAGE_CHARS: usize = 1_200;
 pub(crate) struct CardEntry {
     /// 诊断级别，服务器未标明时为 `None`。
     pub(crate) severity: Option<Severity>,
-    /// 诊断说明，最多 [`MESSAGE_CHARS`] 个字符。
+    /// 诊断说明全文；卡片中显示 [`CardEntry::shown`]。
     pub(crate) message: String,
     /// 来源与编号，写作 `rustc(E0425)`；两者都没有时为 `None`。
     pub(crate) detail: Option<String>,
@@ -51,9 +51,15 @@ impl CardEntry {
         };
         Self {
             severity: diagnostic.severity,
-            message: message.chars().take(MESSAGE_CHARS).collect(),
+            message: message.to_owned(),
             detail,
         }
+    }
+
+    /// 返回卡片中显示的说明：全文的前 [`MESSAGE_CHARS`] 个字符。
+    pub(crate) fn shown(&self) -> &str {
+        let end = self.message.char_indices().nth(MESSAGE_CHARS);
+        end.map_or(&self.message, |(end, _)| &self.message[..end])
     }
 }
 

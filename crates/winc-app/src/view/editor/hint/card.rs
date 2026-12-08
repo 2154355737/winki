@@ -371,7 +371,7 @@ fn lay_out_entries(
     };
     for (i, entry) in card.entries.iter().enumerate() {
         let gap = if i > 0 { ENTRY_GAP } else { 0.0 };
-        let rows = add(layout, &entry.message, (font, LINE_HEIGHT, gap));
+        let rows = add(layout, entry.shown(), (font, LINE_HEIGHT, gap));
         for (j, row) in rows.into_iter().enumerate() {
             let dot = (j == 0).then_some(entry.severity);
             layout.lines.push(EntryLine::Message(row, dot));
