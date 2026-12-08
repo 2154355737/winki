@@ -1,6 +1,5 @@
 //! 弹出菜单：按右键位置选择菜单、各项的文字和勾选、交给系统菜单显示。
 
-use winc_config::StartupView;
 use winc_editor::git::Ref;
 use winc_i18n::t;
 
@@ -277,7 +276,9 @@ impl App {
             MenuTarget::OpenWorktree => open_worktree_menu(),
             // 终端模块关闭时没有「新建终端」。
             MenuTarget::StartupView => (winc_config::StartupView::ALL.iter().enumerate())
-                .filter(|(_, view)| **view != StartupView::Terminal || self.terminal_enabled())
+                .filter(|(_, view)| {
+                    **view != winc_config::StartupView::Terminal || self.terminal_enabled()
+                })
                 .map(|(i, _)| MenuEntry::Item(MenuCommand::StartupView(i), true))
                 .collect(),
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())

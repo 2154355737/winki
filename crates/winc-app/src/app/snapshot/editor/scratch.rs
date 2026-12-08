@@ -1,4 +1,4 @@
-//! 临时文件的测试：启动时新建文件、新建文件的默认语言、粘贴时识别语言、最近选择的语言。
+//! 临时文件的测试：启动页面、新建文件的默认语言、粘贴时识别语言、最近选择的语言。
 
 use super::*;
 use winc_config::StartupView;
@@ -60,7 +60,7 @@ fn new_files_use_the_default_language() {
 }
 
 #[test]
-fn startup_opens_a_new_file_only_when_nothing_is_restored() {
+fn the_startup_view_applies_only_when_nothing_is_restored() {
     let mut app = blank_app(false);
     app.show_startup_view();
     assert_eq!(app.editor.tab_count(), 0);
@@ -81,7 +81,7 @@ fn startup_opens_a_new_file_only_when_nothing_is_restored() {
 
     #[cfg(unix)]
     {
-        // 终端在窗口创建后打开一次；终端模块关闭时按开始页处理。
+        // 终端开在编辑区；终端模块关闭时按开始页处理。
         let dir = sample_folder("scratch-startup-terminal");
         for enabled in [false, true] {
             let mut app = blank_app(false);
@@ -89,7 +89,6 @@ fn startup_opens_a_new_file_only_when_nothing_is_restored() {
             app.config.startup_view = Some(StartupView::Terminal);
             let _helper = app.attach_recording_helper(&dir);
             app.show_startup_view();
-            app.open_startup_terminal();
             app.open_startup_terminal();
             let opened = app.editor.documents.iter().filter(|doc| doc.terminal);
             assert_eq!(opened.count(), usize::from(enabled), "终端模块：{enabled}");
