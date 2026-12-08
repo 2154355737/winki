@@ -215,6 +215,24 @@ impl Git {
         Ok(history)
     }
 
+    /// 返回配置项 `commit.template` 所指文件的内容，即提交信息模板。没有配置、读不到文件或文件
+    /// 只有空白时为 `None`。
+    ///
+    /// 取值规则同 `git commit`：仓库的配置优先于全局配置，`~/` 展开为仓库所在主机上用户的主目录，
+    /// 相对路径相对于仓库的根目录。文件在仓库所在的主机上读取。
+    pub fn commit_template(&self, root: &Path, cancel: &Cancel) -> Option<String> {
+        let mut command = self.command(root);
+        command.args(["config", "--path", "--get", "commit.template"]);
+        let stdout = self.run(&mut command, STATUS_TIMEOUT, cancel).ok()?;
+        let text = String::from_utf8_lossy(&stdout);
+        let path = text.trim_end_matches(['\n', '\r']);
+        if path.is_empty() {
+            return None;
+        }
+        let template = winc_backend::fs::read_to_string(crate::host::resolve(root, path)).ok()?;
+        (!template.trim().is_empty()).then_some(template)
+    }
+
     /// 是否工作区里的文件 `path` 与暂存区中的内容相同；`git` 运行失败时按不同处理。
     pub fn matches_index(&self, root: &Path, path: &Path) -> bool {
         let mut command = self.command(root);
