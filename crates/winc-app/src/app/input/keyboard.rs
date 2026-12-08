@@ -473,6 +473,12 @@ impl App {
             self.log_key(event.key);
             return;
         }
+        let diff = self.combined_active() || self.editor.active().is_some_and(|d| d.diff.is_some());
+        // 差异中查找条开着时 `Esc` 先关查找条（同普通编辑区），之后才收起选区、结束编辑或回到日志。
+        if diff && self.bars.find.open && *event.key == Key::Named(NamedKey::Escape) {
+            self.close_search();
+            return;
+        }
         // 「未提交的更改」：当前段里有光标或选区时按键交给它，否则滚动整个标签。
         if self.combined_active() {
             if self.combined_caret()
