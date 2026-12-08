@@ -78,6 +78,8 @@ pub enum Setting {
     AutoSave,
     /// 热退出：退出时不逐个询问是否保存，下次打开时恢复未保存的修改。
     HotExit,
+    /// 关闭标签时不询问保存，直接放弃未保存的修改（`editor.closeWithoutSaving`）。
+    CloseWithoutSaving,
     /// 关闭窗口或退出前先确认。
     ConfirmClose,
     /// macOS 上关闭最后一个窗口时退出应用（`editor.quitOnLastWindowClose`）。
@@ -474,6 +476,7 @@ impl Setting {
             S::TabWidth => "editor.tabWidth",
             S::AutoSave => "editor.autoSave",
             S::HotExit => "editor.hotExit",
+            S::CloseWithoutSaving => "editor.closeWithoutSaving",
             S::ConfirmClose => "editor.confirmClose",
             S::QuitOnLastWindowClose => "editor.quitOnLastWindowClose",
             S::CloseWhenEmpty => "editor.closeWhenEmpty",
@@ -658,6 +661,7 @@ impl Setting {
             Setting::TabWidth => t!("settings-tab-width"),
             Setting::AutoSave => t!("settings-auto-save"),
             Setting::HotExit => t!("settings-hot-exit"),
+            Setting::CloseWithoutSaving => t!("settings-close-without-saving"),
             Setting::ConfirmClose => t!("settings-confirm-close"),
             Setting::QuitOnLastWindowClose => t!("settings-quit-on-last-window-close"),
             Setting::CloseWhenEmpty => t!("settings-close-when-empty"),
@@ -848,6 +852,7 @@ impl Setting {
             Setting::Zoom => Some(t!("settings-ui-zoom-desc")),
             Setting::AutoSave => Some(t!("settings-auto-save-desc")),
             Setting::HotExit => Some(t!("settings-hot-exit-desc")),
+            Setting::CloseWithoutSaving => Some(t!("settings-close-without-saving-desc")),
             Setting::ConfirmClose => Some(t!("settings-confirm-close-desc")),
             Setting::QuitOnLastWindowClose => Some(t!("settings-quit-on-last-window-close-desc")),
             Setting::CloseWhenEmpty => Some(t!("settings-close-when-empty-desc")),

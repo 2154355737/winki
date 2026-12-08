@@ -123,6 +123,7 @@ settings-auto-save-off = Off
 settings-auto-save-focus = On Focus Change
 settings-auto-save-delay = 1 Second After Typing
 settings-hot-exit = Hot Exit
+settings-close-without-saving = Close Tabs Without Saving
 settings-confirm-close = Confirm Before Closing
 settings-quit-on-last-window-close = Quit with Last Window
 settings-close-when-empty = Close Empty Windows
@@ -306,6 +307,7 @@ settings-key-matches-show = Show { $count }
 
 settings-auto-save-desc = Save changes when switching tabs, the terminal, or apps
 settings-hot-exit-desc = Quit without asking to save; restore unsaved changes on next launch
+settings-close-without-saving-desc = Close tabs right away and discard their unsaved changes
 settings-confirm-close-desc = Ask before closing a window or quitting Winc
 settings-quit-on-last-window-close-desc = Quit Winc when the last window closes instead of keeping it in the Dock
 settings-close-when-empty-desc = Close a window without a folder when its last tab is closed

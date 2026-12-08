@@ -123,6 +123,7 @@ settings-auto-save-off = 关闭
 settings-auto-save-focus = 切换时
 settings-auto-save-delay = 停止输入 1 秒后
 settings-hot-exit = 热退出
+settings-close-without-saving = 关闭标签时不保存
 settings-confirm-close = 关闭确认
 settings-quit-on-last-window-close = 随最后一个窗口退出
 settings-close-when-empty = 自动关闭空窗口
@@ -306,6 +307,7 @@ settings-key-matches-show = 查看 { $count } 个
 
 settings-auto-save-desc = 切换标签页、终端或应用时保存修改
 settings-hot-exit-desc = 退出时不询问保存，下次启动时恢复未保存的修改
+settings-close-without-saving-desc = 关闭标签时不询问保存，直接放弃未保存的修改
 settings-confirm-close-desc = 关闭窗口或退出 Winc 前请求确认
 settings-quit-on-last-window-close-desc = 最后一个窗口关闭后退出 Winc 而不保留在程序坞
 settings-close-when-empty-desc = 未打开目录的窗口在最后一个标签关闭后随之关闭

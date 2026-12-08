@@ -69,6 +69,7 @@ impl Setting {
             Setting::LightTheme | Setting::DarkTheme => SettingControl::ThemeList,
             Setting::SystemTitleBar
             | Setting::HotExit
+            | Setting::CloseWithoutSaving
             | Setting::ConfirmClose
             | Setting::QuitOnLastWindowClose
             | Setting::CloseWhenEmpty

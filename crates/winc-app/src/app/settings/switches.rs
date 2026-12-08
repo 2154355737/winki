@@ -15,6 +15,7 @@ impl App {
             Setting::LspAutoStart => self.config.lsp_auto_start == Some(true),
             Setting::LspInlayHints => self.lsp_inlays_enabled(),
             Setting::HotExit => self.config.hot_exit != Some(false),
+            Setting::CloseWithoutSaving => self.config.close_without_saving == Some(true),
             Setting::ConfirmClose => self.config.confirm_close == Some(true),
             Setting::QuitOnLastWindowClose => self.config.quit_on_last_window_close == Some(true),
             Setting::CloseWhenEmpty => self.config.close_when_empty == Some(true),
@@ -143,6 +144,7 @@ impl App {
                 self.lsp_inlays_changed();
             }
             Setting::HotExit => self.config.hot_exit = Some(on),
+            Setting::CloseWithoutSaving => self.config.close_without_saving = Some(on),
             Setting::ConfirmClose => self.config.confirm_close = Some(on),
             Setting::QuitOnLastWindowClose => self.config.quit_on_last_window_close = Some(on),
             Setting::CloseWhenEmpty => self.config.close_when_empty = Some(on),

@@ -108,7 +108,13 @@ impl SettingsPage {
         match self {
             SettingsPage::General => {
                 // 「随最后一个窗口退出」只在 macOS 上列出：其他平台上关闭最后一个窗口总是退出。
-                let mut saving = vec![S::AutoSave, S::HotExit, S::ConfirmClose, S::CloseWhenEmpty];
+                let mut saving = vec![
+                    S::AutoSave,
+                    S::HotExit,
+                    S::CloseWithoutSaving,
+                    S::ConfirmClose,
+                    S::CloseWhenEmpty,
+                ];
                 if cfg!(target_os = "macos") {
                     saving.push(S::QuitOnLastWindowClose);
                 }
@@ -521,6 +527,7 @@ impl Setting {
             | S::RecordRecentFolders => SettingsPage::General,
             S::AutoSave
             | S::HotExit
+            | S::CloseWithoutSaving
             | S::ConfirmClose
             | S::CloseWhenEmpty
             | S::QuitOnLastWindowClose => SettingsPage::General,

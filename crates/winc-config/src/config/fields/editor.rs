@@ -97,6 +97,7 @@ pub(super) const EDITOR: &[Field] = &[
         },
     },
     bool_field!("hotExit", hot_exit),
+    bool_field!("closeWithoutSaving", close_without_saving),
     bool_field!("confirmClose", confirm_close),
     bool_field!("quitOnLastWindowClose", quit_on_last_window_close),
     bool_field!("closeWhenEmpty", close_when_empty),

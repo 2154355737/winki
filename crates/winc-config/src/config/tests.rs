@@ -546,6 +546,7 @@ fn round_trips_through_json() {
         tab_width: Some(8),
         auto_save: Some(AutoSave::AfterDelay),
         hot_exit: Some(false),
+        close_without_saving: Some(true),
         confirm_close: Some(true),
         quit_on_last_window_close: Some(true),
         close_when_empty: Some(true),
