@@ -488,9 +488,10 @@ fn selection_in_the_log_details_survives_rewrapping() {
     // 详情栏先拖到最宽，之后拖到最窄。
     app.git.log.details_w = Some(f32::MAX);
     paint(&mut app);
-    // 双击正文的第一行（长段落折成几行）选中它。
+    // 双击正文的第一行（长段落折成几行）的末尾：选中这一行，而不是原文位置相同的下一行开头。
     let line = app.git.log.runs[1].clone();
-    double_click(&mut app, (line.x + 2.0, line.row.y + line.row.h / 2.0));
+    let end = line.edges.last().unwrap() - 1.0;
+    double_click(&mut app, (end, line.row.y + line.row.h / 2.0));
     assert_eq!(app.log_selected_text().as_deref(), Some(line.text.as_str()));
     paint(&mut app);
 
