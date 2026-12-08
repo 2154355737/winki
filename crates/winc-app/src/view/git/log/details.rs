@@ -428,8 +428,10 @@ fn draw_compare_versions(
     y
 }
 
-/// 绘制分支比较的一行「甲 相对 乙」和右端的「交换两方」，返回其下的位置。看的是甲自分叉以来的
+/// 绘制分支比较的「甲 相对 乙」和右端的「交换两方」，返回其下的位置。看的是甲自分叉以来的
 /// 改动；另一方的名称可以点击更换。
+///
+/// 名称写全：一行放不下时「相对 乙」换到下一行，单个名称仍放不下时在徽章内折行。
 fn draw_branch_sides(
     app: &App,
     frame: &mut Frame<'_>,
@@ -438,42 +440,58 @@ fn draw_branch_sides(
     area: Rect,
     hits: &mut Vec<(Rect, LogTarget)>,
 ) -> f32 {
+    /// 徽章中一行文字的高度（逻辑像素）。
+    const LINE: f32 = 18.0;
     let p = &*app.palette;
     let font = app.fonts.ui_small;
-    let row = Rect::new(x, y, width, 22.0);
     let swap = Rect::new(x + width - 22.0, y, 22.0, 22.0);
     let against = t!("git-compare-against");
-    // 两个名称平分余下的宽度，过长的从末尾截短。
-    let fixed = frame.measure(Font::ui(font), against) + 16.0 + 28.0 + 12.0 + swap.w + 8.0;
-    let room = ((width - fixed) / 2.0).max(0.0);
-    let mut at = x;
-    for (i, other) in [sides.reversed, !sides.reversed].into_iter().enumerate() {
+    // 另一方的徽章另有下拉箭头的位置。
+    let named = [sides.reversed, !sides.reversed].map(|other| {
         let name = if other { &sides.label } else { &sides.current };
-        let name = truncate_end(frame, name, font, room);
-        // 两个名称都画成徽章，可以更换的另一方带下拉箭头。
-        let w = frame.measure(Font::ui(font), &name) + if other { 28.0 } else { 12.0 };
-        let pill = Rect::new(at, y + 2.0, w, 18.0);
+        (name, other, if other { 28.0 } else { 12.0 })
+    });
+    let names: f32 = (named.iter())
+        .map(|(name, _, pad)| frame.measure(Font::ui(font), name) + pad)
+        .sum();
+    let one_line = names + frame.measure(Font::ui(font), against) + 16.0 <= swap.x - 8.0 - x;
+    let (mut at, mut top, mut bottom) = (x, y, y);
+    for (i, (name, other, pad)) in named.into_iter().enumerate() {
+        if i == 1 {
+            if !one_line {
+                (at, top) = (x, bottom + 2.0);
+            }
+            let row = Rect::new(x, top, width, 22.0);
+            at = ui_text_small(frame, app, at, row, against, p.text_dim, area) + 8.0;
+        }
+        // 与「交换两方」同一行时止于它的左侧。
+        let right = if top == y { swap.x - 8.0 } else { x + width };
+        let lines = wrap(frame, font, name, (right - at - pad).max(0.0));
+        let widest = (lines.iter())
+            .map(|line| frame.measure(Font::ui(font), line))
+            .fold(0.0, f32::max);
+        let pill = Rect::new(at, top + 2.0, widest + pad, LINE * lines.len() as f32);
         let hovered = other && app.pointer.hover == Hover::Log(LogTarget::CompareTarget);
         let fill = p
             .accent
             .alpha(p.accent.a * if hovered { 0.28 } else { 0.16 });
         frame.rect_clipped(pill, 4.0, fill, area);
-        ui_text_small(frame, app, at + 6.0, pill, &name, p.accent, area);
+        for (n, line) in lines.iter().enumerate() {
+            let row = Rect::new(at, pill.y + LINE * n as f32, pill.w, LINE);
+            ui_text_small(frame, app, at + 6.0, row, line, p.accent, area);
+        }
         if other {
             let chevron = (pill.right() - 10.0, pill.y + pill.h / 2.0);
             icons::chevron(frame, chevron, 6.0, Direction::Down, p.accent, area);
             hits.push((pill.intersect(area), LogTarget::CompareTarget));
         }
-        at = pill.right() + 8.0;
-        if i == 0 {
-            at = ui_text_small(frame, app, at, row, against, p.text_dim, area) + 8.0;
-        }
+        (at, bottom) = (pill.right() + 8.0, pill.bottom());
     }
     let hovered = app.pointer.hover == Hover::Log(LogTarget::CompareSwap);
     draw_button(frame, p, swap, area, hovered, false);
     icons::swap(frame, center(swap), p.text_muted, area);
     hits.push((swap.intersect(area), LogTarget::CompareSwap));
-    y + 24.0
+    bottom + 4.0
 }
 
 /// 绘制比较时的详情：比较两个版本时是旧、新两边，分支比较时是两方和分叉点；下面是改了的文件。

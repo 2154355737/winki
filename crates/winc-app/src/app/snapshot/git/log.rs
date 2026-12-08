@@ -868,6 +868,11 @@ fn branches_are_compared_from_the_fork_point() {
     app.picker_accept();
     let own = vec![root.join("feature.txt")];
     assert_eq!(compared(&app), ("dev".to_owned(), false, own));
+
+    // 默认选中的不是当前分支：直接回车不会和自己比较。
+    app.run_tree_command(MenuCommand::CompareWithBranch, None);
+    app.picker_accept();
+    assert_ne!(compared(&app).0, "feature");
     let _ = std::fs::remove_dir_all(&root);
 }
 

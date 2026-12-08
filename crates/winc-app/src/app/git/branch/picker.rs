@@ -928,11 +928,24 @@ impl App {
     ///
     /// 没有查询（只有空白字符同样视为没有）时：日志的分支筛选选中已应用的筛选；其余情况在没有
     /// 单列最近使用时选中当前分支，选中的行记为自动选中（`Picker::default`）。其他情况选中第一个
-    /// 分支，没有分支时选中第一个能选中的行。
+    /// 分支，没有分支时选中第一个能选中的行。为分支比较选另一方时不自动选中当前分支。
     pub(in crate::app) fn branch_picker_refresh(&mut self) {
         let rows = self.current_branch_rows();
         let plain = needle(self.overlays.picker.input.text()).is_empty();
-        let current = if !plain {
+        let is_current = |row: &BranchRow| {
+            matches!(row, BranchRow::Branch { index, .. }
+                if self.git.branches.get(*index).is_some_and(|b| b.current))
+        };
+        let selectable = |row: &BranchRow| {
+            matches!(
+                row,
+                BranchRow::Branch { .. } | BranchRow::Tag(_) | BranchRow::CurrentHead(_)
+            )
+        };
+        // 当前分支与自己比较没有结果；与单个文件比较时可以看出尚未提交的改动，照常选中。
+        let skips_current = self.picker_compares_branch()
+            && (self.overlays.picker.compare_file.as_ref()).is_none_or(|(root, path)| root == path);
+        let current = if !plain || skips_current {
             None
         } else if self.picker_chooses_form_base() {
             self.applied_form_base_row(&rows)
@@ -941,20 +954,14 @@ impl App {
         } else if matches!(rows.first(), Some(BranchRow::Locals { recent: true, .. })) {
             None
         } else {
-            rows.iter().position(|row| {
-                matches!(row, BranchRow::Branch { index, .. }
-                    if self.git.branches.get(*index).is_some_and(|b| b.current))
-            })
+            rows.iter().position(is_current)
         };
         self.overlays.picker.selected = current
             .or_else(|| {
-                rows.iter().position(|row| {
-                    matches!(
-                        row,
-                        BranchRow::Branch { .. } | BranchRow::Tag(_) | BranchRow::CurrentHead(_)
-                    )
-                })
+                let skipped = |row: &BranchRow| skips_current && is_current(row);
+                rows.iter().position(|row| selectable(row) && !skipped(row))
             })
+            .or_else(|| rows.iter().position(selectable))
             .or_else(|| (!rows.is_empty()).then_some(0))
             .unwrap_or(0);
         self.overlays.picker.default = plain.then_some(self.overlays.picker.selected);
