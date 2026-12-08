@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use winc_config::{AiProtocol, Config, Json};
 
-use super::http::{SendError, parse_response};
+use super::http::{RESPONSE_ARGS, SendError, parse_response};
 use super::shell::Cancel;
 use super::shell::process::{self, RunError};
 
@@ -95,7 +95,7 @@ pub fn complete(
 ) -> Result<String, AiError> {
     let config = curl_config(endpoint, system, input);
 
-    curl.args(["--silent", "--show-error", "--include"])
+    curl.args(RESPONSE_ARGS)
         .args(["--max-time", &endpoint.timeout.to_string()])
         .args(["--proto", "=http,https"])
         .args(["--config", "-"])
