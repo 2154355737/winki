@@ -374,7 +374,7 @@ fn languages_without_line_comments_toggle_a_block_comment() {
         toggle("  /* a {\n    b: 1; */  \n\n", Selection::new(0, 23)),
         "  a {\n    b: 1;  \n\n"
     );
-    // 没有空格的注释同样能去掉；只有空行时不做任何事。
+    // 没有空格的注释同样能去掉。只有一行空行时在行末插入一对注释符，光标落在中间。
     let html = EditOptions {
         block_comment: Some(("<!--", "-->")),
         ..css
@@ -383,8 +383,10 @@ fn languages_without_line_comments_toggle_a_block_comment() {
         toggle_comment(t, s, &html)
     });
     assert_eq!(out, "x");
-    let blank = Rope::from_str("   \n");
-    assert!(toggle_comment(&blank, Selection::point(0), &css).is_none());
+    let (out, sel, _) = run("   \n", Selection::point(0), |t, s| {
+        toggle_comment(t, s, &css)
+    });
+    assert_eq!((out.as_str(), sel), ("   /*  */\n", Selection::point(6)));
     let none = EditOptions {
         block_comment: None,
         ..css

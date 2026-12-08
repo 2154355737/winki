@@ -597,10 +597,11 @@ pub fn outdent(
     Some(Transaction::new(changes, selection, after, EditKind::Other))
 }
 
-/// 返回切换行注释的事务；语言没有注释，或覆盖的行都是空行时返回 `None`。
+/// 返回切换行注释的事务，语言没有注释时返回 `None`。
 ///
-/// 所有非空行都已注释时取消注释，否则在这些行的最小缩进处加上注释前缀。语言没有行注释、只有
-/// 块注释（CSS、HTML）时改为切换块注释：选中的各行整体包进块注释，已经整体包着时去掉。
+/// 所有非空行都已注释时取消注释，否则在这些行的最小缩进处加上注释前缀，空行不参与判断，也不加
+/// 注释。覆盖的行都是空行时，在这些行的最小长度处加上注释前缀。语言没有行注释、只有块注释（CSS、
+/// HTML）时改为切换块注释：选中的各行整体包进块注释，已经整体包着时去掉。
 pub fn toggle_comment(
     text: &impl Lines,
     selection: Selection,
@@ -612,19 +613,20 @@ pub fn toggle_comment(
     let (first, last) = selected_lines(text, selection);
     let trimmed = prefix.trim_end();
 
-    let lines: Vec<usize> = (first..=last)
+    let filled: Vec<usize> = (first..=last)
         .filter(|&l| !text::is_blank(text.line_content(l).slice()))
         .collect();
 
-    if lines.is_empty() {
-        return None;
-    }
-
-    let all_commented = lines.iter().all(|&l| {
-        let content = text.line_content(l);
-        let slice = content.slice();
-        text::starts_with(slice.slice(text::leading_whitespace(slice)..), trimmed)
-    });
+    let (lines, all_commented) = if filled.is_empty() {
+        ((first..=last).collect(), false)
+    } else {
+        let all = filled.iter().all(|&l| {
+            let content = text.line_content(l);
+            let slice = content.slice();
+            text::starts_with(slice.slice(text::leading_whitespace(slice)..), trimmed)
+        });
+        (filled, all)
+    };
 
     let mut changes = Vec::new();
     let mut delta: isize = 0;
@@ -671,8 +673,10 @@ pub fn toggle_comment(
 }
 
 /// 返回切换块注释 `(open, close)` 的事务：选中的各行从第一行的缩进之后到最后一个非空行的末尾
-/// （不含行尾空白）整体包进块注释，两端各隔一个空格；已经整体包着时去掉。覆盖的行都是空行时返回
-/// `None`。
+/// （不含行尾空白）整体包进块注释，两端各隔一个空格，已经整体包着时去掉。
+///
+/// 只覆盖一行空行时在行末插入一对注释符，中间隔两个空格，光标落在两个空格之间。覆盖多行且都是
+/// 空行时返回 `None`。
 fn toggle_block_comment(
     text: &impl Lines,
     selection: Selection,
@@ -680,7 +684,10 @@ fn toggle_block_comment(
 ) -> Option<Transaction> {
     let (first, last) = selected_lines(text, selection);
     let filled = |l: usize| !text::is_blank(text.line_content(l).slice());
-    let top = (first..=last).find(|&l| filled(l))?;
+    let Some(top) = (first..=last).find(|&l| filled(l)) else {
+        return (first == last)
+            .then(|| insert_block_comment(selection, text.line_end(first), open, close));
+    };
     let bottom = (first..=last).rev().find(|&l| filled(l))?;
     let start = text.line_start(top) + text::leading_whitespace(text.line_content(top).slice());
     let tail = text.line_content(bottom);
@@ -734,6 +741,17 @@ fn toggle_block_comment(
     };
     let after = shift_selection(selection, &changes);
     Some(Transaction::new(changes, selection, after, EditKind::Other))
+}
+
+/// 返回在 `at` 处插入 `open  close` 的事务，光标落在两个空格之间。
+fn insert_block_comment(selection: Selection, at: usize, open: &str, close: &str) -> Transaction {
+    let changes = vec![Change {
+        start: at,
+        removed: String::new(),
+        inserted: format!("{open}  {close}"),
+    }];
+    let after = Selection::point(at + open.chars().count() + 1);
+    Transaction::new(changes, selection, after, EditKind::Other)
 }
 
 /// 返回粘贴的事务；多行代码在满足条件时先调整缩进。
