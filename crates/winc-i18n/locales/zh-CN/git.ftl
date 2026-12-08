@@ -614,6 +614,7 @@ git-op-stash-drop-all = 删除储藏
 git-log-copied-oid = 已复制提交号 { $commit }
 git-log-copied-short-oid = 已复制短提交号 { $commit }
 git-log-copied-message = 已复制提交说明
+git-log-copied-ref = 已复制「{ $name }」
 git-log-detach-confirm = 要签出提交 { $commit } 吗？
 git-tag-checkout-confirm = 要签出标签「{ $name }」吗？
 git-branch-picker-tags = 标签

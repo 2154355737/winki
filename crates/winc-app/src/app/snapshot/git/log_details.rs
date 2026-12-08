@@ -91,7 +91,7 @@ fn refreshing_the_log_keeps_the_selection_and_its_details() {
 }
 
 #[test]
-fn the_log_shows_who_wrote_each_commit_and_copies_its_hash() {
+fn the_log_shows_who_wrote_each_commit_and_copies_its_hash_and_refs() {
     let Some((mut app, root)) = history_app("git-log-avatar", 40, false) else {
         return;
     };
@@ -118,6 +118,23 @@ fn the_log_shows_who_wrote_each_commit_and_copies_its_hash() {
     // ⌘C 复制选中提交的完整提交号。
     app.run_action(Action::Copy);
     assert_eq!(app.clipboard.copied.as_deref(), Some(oid.as_str()));
+    // 详情中点击分支名复制名称；已同步的远程分支并入本地分支，只有一个。
+    let view = app.editor.active_mut().unwrap().log.as_deref_mut().unwrap();
+    view.commits[0].refs = vec![
+        winc_editor::git::Ref::Branch("topic".into()),
+        winc_editor::git::Ref::Remote("origin/topic".into()),
+    ];
+    paint(&mut app);
+    let copies: Vec<_> = (app.hits.log.iter())
+        .filter(|(_, t)| matches!(t, LogTarget::CopyRef(_)))
+        .map(|&(rect, _)| rect)
+        .collect();
+    assert_eq!(copies.len(), 1);
+    click(
+        &mut app,
+        (copies[0].x + 4.0, copies[0].y + copies[0].h / 2.0),
+    );
+    assert_eq!(app.clipboard.copied.as_deref(), Some("topic"));
     let _ = std::fs::remove_dir_all(&root);
 }
 

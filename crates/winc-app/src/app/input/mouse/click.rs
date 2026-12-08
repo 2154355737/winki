@@ -481,7 +481,8 @@ impl App {
                 if let (
                     2,
                     crate::app::git::log::LogTarget::Row(row)
-                    | crate::app::git::log::LogTarget::Avatar(row),
+                    | crate::app::git::log::LogTarget::Avatar(row)
+                    | crate::app::git::log::LogTarget::Refs(row),
                 ) = (count, target)
                 {
                     self.open_log_row_first_file(row);

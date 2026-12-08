@@ -62,8 +62,12 @@ const GRAPH_FADED: f32 = 0.55;
 const MAX_LANES: usize = 10;
 /// 时间一列中时间左边的留白（逻辑像素），与作者一列隔开。
 const DATE_PAD: f32 = 12.0;
-/// 单个引用徽章的最大宽度（逻辑像素）；更长的名字从末尾截短，详情中显示全名。
+/// 一行徽章放不下全名时单个引用徽章的最大宽度（逻辑像素）；更长的名字从末尾截短，悬停时和
+/// 详情中显示全名。
 const BADGE_MAX: f32 = 140.0;
+/// 单个引用徽章在任何情况下的最大宽度（逻辑像素）：约 36 个字符，常见的分支名可以写全，
+/// 更长的名字不随列表变宽而占满一行。
+const BADGE_CAP: f32 = 260.0;
 /// 截短后徽章的最小宽度（逻辑像素）；更窄时无法辨认引用名，改为计入「+N」。
 const BADGE_MIN: f32 = 64.0;
 /// 一行中引用徽章占说明区宽度的最大比例（0 到 1）。
@@ -733,7 +737,7 @@ fn draw_list(
         let row = Rect::new(list.x, y, list.w, lh);
         let band = Rect::new(list.x + 4.0, y, list.w - 8.0, lh);
         let selected = is_selected(i);
-        let hovered = matches!(app.pointer.hover, Hover::Log(LogTarget::Row(r) | LogTarget::Avatar(r)) if r == i);
+        let hovered = matches!(app.pointer.hover, Hover::Log(LogTarget::Row(r) | LogTarget::Avatar(r) | LogTarget::Refs(r)) if r == i);
         let fill = row_color(p, selected, focused, hovered);
         if let Some(color) = fill {
             // 相邻的选中行连成一块：与上一行、下一行相接的一侧不留圆角。
@@ -764,10 +768,13 @@ fn draw_list(
         }
 
         // 说明从提交图右侧的同一列开始，引用徽章靠右排在说明区末尾，使各行说明对齐，便于逐行
-        // 浏览。徽章最多占说明区宽度的 `BADGE_SHARE`（45%），放不下的合并为「+N」。
+        // 浏览。徽章占说明右侧的空位，说明较长时仍可占说明区宽度的 `BADGE_SHARE`（45%）。
         let x = text_x;
-        let room = ((subject_end - text_x) * BADGE_SHARE).max(0.0);
-        let fitted = fit_badges(app, frame, &badges(p, commit), room);
+        let full = frame.measure(Font::ui(app.fonts.ui), &commit.subject);
+        let spare = subject_end - text_x - full - BADGE_GAP * 2.0;
+        let room = ((subject_end - text_x) * BADGE_SHARE).max(spare).max(0.0);
+        let refs = badges(p, commit);
+        let fitted = fit_badges(app, frame, &refs, room);
         let badges_w = badges_width(app, frame, &fitted);
         let gap = if fitted.is_empty() {
             0.0
@@ -778,7 +785,6 @@ fn draw_list(
         let color = if merge { p.text_muted } else { p.text };
         // 悬停的行说明放不下时，说明延伸到列表右边缘，覆盖该行的作者和时间（详情中仍可查看），
         // 徽章随之右移；仍放不下时，悬停片刻后提示整句（`clipped`）。
-        let full = frame.measure(Font::ui(app.fonts.ui), &commit.subject);
         let spill = hovered && x + full + gap + badges_w > subject_end;
         let row_end = if spill { spill_end } else { subject_end };
         let badges_x = row_end - badges_w;
@@ -788,6 +794,10 @@ fn draw_list(
         }
         let badge_clip = Rect::new(list.x, y, row_end - list.x, lh).intersect(list);
         draw_badges(app, frame, (badges_x, row), &fitted, badge_clip);
+        if fitted != refs {
+            let rect = Rect::new(badges_x, y, badges_w, lh).intersect(badge_clip);
+            hits.push((rect, LogTarget::Refs(i)));
+        }
         let clip = Rect::new(list.x, y, end - list.x, lh).intersect(list);
         let room = (end - x).max(0.0);
         let subject = truncate_end(frame, &commit.subject, app.fonts.ui, room);

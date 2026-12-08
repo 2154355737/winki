@@ -163,12 +163,13 @@ pub(super) fn draw_details(
         }
     }
 
-    // 指向这个提交的分支、标签：列表里放不下时截短、收成「+N」，这里写全名，放不下换行。
+    // 指向这个提交的分支、标签：列表里放不下时截短、收成「+N」，这里写全名，放不下换行；
+    // 点击复制名称。
     let refs = badges(p, commit);
     if !refs.is_empty() {
         y += 8.0;
         let mut bx = x;
-        for badge in &refs {
+        for (i, (badge, (r, _))) in refs.iter().zip(commit.labels()).enumerate() {
             let size = app.fonts.ui_small;
             let w = frame.measure(Font::ui(size), &badge.text) + badge.pad();
             if bx > x && bx + w > x + width {
@@ -181,7 +182,16 @@ pub(super) fn draw_details(
                 text,
                 ..badge.clone()
             };
-            bx = draw_badge(app, frame, (bx, row), &badge, area) + 6.0;
+            let end = draw_badge(app, frame, (bx, row), &badge, area);
+            if r.name().is_some() {
+                let rect = Rect::new(bx, y + 3.0, end - bx, 16.0);
+                // 以徽章自身的字色叠加，在实色和淡色的底上都能看出悬停。
+                if app.pointer.hover == Hover::Log(LogTarget::CopyRef(i)) {
+                    frame.rect_clipped(rect, 4.0, badge.ink.alpha(badge.ink.a * 0.16), area);
+                }
+                hits.push((rect.intersect(area), LogTarget::CopyRef(i)));
+            }
+            bx = end + 6.0;
         }
         y += 22.0;
     }

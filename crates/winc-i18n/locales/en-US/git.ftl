@@ -753,6 +753,7 @@ git-op-stash-drop-all = dropping stashes
 git-log-copied-oid = Copied commit hash { $commit }
 git-log-copied-short-oid = Copied short commit hash { $commit }
 git-log-copied-message = Copied commit message
+git-log-copied-ref = Copied “{ $name }”
 git-log-detach-confirm = Check out commit { $commit }?
 git-tag-checkout-confirm = Check out tag “{ $name }”?
 git-branch-picker-tags = Tags

@@ -11,6 +11,54 @@ use winc_core::graph::{Graph, GraphRow};
 
 use crate::git::{Commit, CommitFile, LogQuery, Ref};
 
+impl Ref {
+    /// 返回分支或标签的名称，远程分支带远程名；分离的 `HEAD` 为 `None`。
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Ref::Head(name) | Ref::Branch(name) | Ref::Remote(name) | Ref::Tag(name) => Some(name),
+            Ref::Detached => None,
+        }
+    }
+
+    /// 返回界面上显示的文字；`remote` 是并入本地分支的远程名（见 [`Commit::labels`]）。
+    pub fn label(&self, remote: Option<&str>) -> String {
+        let name = self.name().unwrap_or("HEAD");
+        match remote {
+            Some(remote) => format!("{name} · {remote}"),
+            None => name.to_owned(),
+        }
+    }
+}
+
+impl Commit {
+    /// 返回界面上逐个显示的引用。与本地分支同名且指向同一提交的远程分支并入本地分支，
+    /// 第二项是并入本地分支的远程名。
+    pub fn labels(&self) -> Vec<(&Ref, Option<&str>)> {
+        let local = |branch: &str| {
+            (self.refs.iter()).any(|r| matches!(r, Ref::Head(n) | Ref::Branch(n) if n == branch))
+        };
+        let remote_of = |branch: &str| {
+            self.refs.iter().find_map(|r| match r {
+                Ref::Remote(name) => name
+                    .split_once('/')
+                    .filter(|(_, b)| *b == branch)
+                    .map(|(remote, _)| remote),
+                _ => None,
+            })
+        };
+        (self.refs.iter())
+            .filter_map(|r| match r {
+                Ref::Head(name) | Ref::Branch(name) => Some((r, remote_of(name))),
+                Ref::Remote(name) => {
+                    let branch = name.split_once('/').map_or(name.as_str(), |(_, b)| b);
+                    (!local(branch)).then_some((r, None))
+                }
+                _ => Some((r, None)),
+            })
+            .collect()
+    }
+}
+
 /// 第一批取回的提交数（个）。
 ///
 /// 之后每批取已经取回的条数（最多 [`MAX_BATCH`] 个），各批从同一个开着的 `git log` 继续读
