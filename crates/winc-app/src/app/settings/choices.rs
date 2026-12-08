@@ -140,7 +140,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 设置启动时没有可恢复的内容时打开什么。
+    /// 设置启动且无可恢复的内容时打开的页面。
     pub(in crate::app) fn set_startup_view(&mut self, choice: winc_config::StartupView) {
         self.config.startup_view = Some(choice);
         self.save_config();

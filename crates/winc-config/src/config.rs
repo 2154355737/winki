@@ -93,7 +93,7 @@ pub struct Config {
     ///
     /// 关闭后每次启动都显示开始页；命令行指定了目录或文件时仍然打开。
     pub restore_folder: Option<bool>,
-    /// 启动或新建窗口时没有可恢复的目录和标签时打开什么，默认为开始页。
+    /// 启动或新建窗口且无可恢复的目录和标签时打开的页面，默认为开始页。
     pub startup_view: Option<StartupView>,
     /// 新建的未命名文件的语言（语言的标识，如 `markdown`）；未设置时为纯文本。
     pub default_language: Option<String>,
@@ -630,7 +630,7 @@ impl TreeSortOrder {
     pub const ALL: [Self; 2] = [Self::Name, Self::Modified];
 }
 
-/// 启动或新建窗口时没有可恢复的内容时打开什么。
+/// 启动或新建窗口且无可恢复的内容时打开的页面。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StartupView {
     /// 开始页。

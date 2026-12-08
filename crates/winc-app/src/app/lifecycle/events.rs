@@ -233,7 +233,6 @@ impl ApplicationHandler<UserEvent> for App {
         self.restore_terminal_for_window();
         self.restore_aux_for_window();
         self.restore_sidebar_for_window();
-        self.open_startup_terminal();
 
         // 开启「保存时格式化」时，启动后在后台预先读取用户 shell 的环境，避免第一次 `⌘S` 时等待；
         // 读取耗时取决于用户 shell 初始化脚本的速度。测量时不读取，避免干扰启动测量。
@@ -773,6 +772,10 @@ impl App {
     /// [`crate::winc`]）。窗口何时退出由应用层决定，本窗口只设置 `Closing::quit_requested`。
     pub(crate) fn tick(&mut self) -> Option<Instant> {
         let now = Instant::now();
+        // 启动时系统交来的文件和目录在首次空闲之前打开，之后才能确定窗口仍然为空。
+        if self.window.handle.is_some() {
+            self.open_startup_terminal();
+        }
         self.track_navigation();
         self.check_lsp_rename();
 

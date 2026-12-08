@@ -86,7 +86,7 @@ pub enum Setting {
     CloseWhenEmpty,
     /// 启动时打开上次退出时打开的目录和标签。
     RestoreFolder,
-    /// 启动时没有可恢复的内容时打开什么（`editor.startupView`）。
+    /// 启动且无可恢复的内容时打开的页面（`editor.startupView`）。
     StartupView,
     /// 新建文件的默认语言（`editor.defaultLanguage`）。
     DefaultLanguage,

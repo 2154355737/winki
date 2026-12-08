@@ -1,4 +1,4 @@
-//! 启动或新建窗口时没有可恢复内容时打开的页面：开始页、未命名文件或终端。
+//! 启动或新建窗口且无可恢复内容时打开的页面：开始页、未命名文件或终端。
 
 use winc_config::StartupView;
 
@@ -16,7 +16,7 @@ impl App {
     /// 启动或新建窗口时没有目录和标签的，按 [`App::startup_view`] 代替开始页。
     ///
     /// 新建的未命名文件由之后打开的第一个文件或目录替换（见 [`App::startup_file_index`]）。终端
-    /// 要在窗口创建后启动，尚无窗口时记入 `opening`（见 [`App::open_startup_terminal`]）。
+    /// 只记入 `opening`，窗口创建后首次空闲时打开（见 [`App::open_startup_terminal`]）。
     pub(crate) fn show_startup_view(&mut self) {
         let empty = self.editor.root().is_none() && self.editor.tab_count() == 0;
         if !empty {
@@ -28,12 +28,7 @@ impl App {
                 self.new_file();
                 self.startup_file = self.editor.active().map(|doc| doc.id);
             }
-            StartupView::Terminal => {
-                self.opening.terminal = true;
-                if self.window.handle.is_some() {
-                    self.open_startup_terminal();
-                }
-            }
+            StartupView::Terminal => self.opening.terminal = true,
         }
     }
 
