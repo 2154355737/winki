@@ -116,7 +116,7 @@ impl SettingsPage {
                     group(t!("settings-group-language"), vec![S::Language]),
                     group(
                         t!("settings-group-launch"),
-                        vec![S::RestoreFolder, S::NewFileOnStartup, S::RestoreWindow],
+                        vec![S::RestoreFolder, S::StartupView, S::RestoreWindow],
                     ),
                     group(t!("settings-group-saving"), saving),
                     group(
@@ -503,7 +503,7 @@ impl Setting {
     pub fn page(self) -> SettingsPage {
         use Setting as S;
         match self {
-            S::Language | S::RestoreFolder | S::NewFileOnStartup | S::RestoreWindow => {
+            S::Language | S::RestoreFolder | S::StartupView | S::RestoreWindow => {
                 SettingsPage::General
             }
             S::AutoSave

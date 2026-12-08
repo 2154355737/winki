@@ -86,8 +86,8 @@ pub enum Setting {
     CloseWhenEmpty,
     /// 启动时打开上次退出时打开的目录和标签。
     RestoreFolder,
-    /// 启动时没有可恢复的内容时新建文件（`editor.newFileOnStartup`）。
-    NewFileOnStartup,
+    /// 启动且无可恢复的内容时打开的页面（`editor.startupView`）。
+    StartupView,
     /// 新建文件的默认语言（`editor.defaultLanguage`）。
     DefaultLanguage,
     /// 粘贴时按内容识别语言（`editor.detectLanguageOnPaste`）。
@@ -466,7 +466,7 @@ impl Setting {
             S::QuitOnLastWindowClose => "editor.quitOnLastWindowClose",
             S::CloseWhenEmpty => "editor.closeWhenEmpty",
             S::RestoreFolder => "editor.restoreFolder",
-            S::NewFileOnStartup => "editor.newFileOnStartup",
+            S::StartupView => "editor.startupView",
             S::DefaultLanguage => "editor.defaultLanguage",
             S::DetectLanguageOnPaste => "editor.detectLanguageOnPaste",
             S::DragAndDrop => "editor.dragAndDrop",
@@ -644,7 +644,7 @@ impl Setting {
             Setting::QuitOnLastWindowClose => t!("settings-quit-on-last-window-close"),
             Setting::CloseWhenEmpty => t!("settings-close-when-empty"),
             Setting::RestoreFolder => t!("settings-restore-folder"),
-            Setting::NewFileOnStartup => t!("settings-new-file-on-startup"),
+            Setting::StartupView => t!("settings-startup-view"),
             Setting::DefaultLanguage => t!("settings-default-language"),
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
@@ -828,7 +828,7 @@ impl Setting {
             Setting::QuitOnLastWindowClose => Some(t!("settings-quit-on-last-window-close-desc")),
             Setting::CloseWhenEmpty => Some(t!("settings-close-when-empty-desc")),
             Setting::RestoreFolder => Some(t!("settings-restore-folder-desc")),
-            Setting::NewFileOnStartup => Some(t!("settings-new-file-on-startup-desc")),
+            Setting::StartupView => Some(t!("settings-startup-view-desc")),
             Setting::DefaultLanguage => Some(t!("settings-default-language-desc")),
             Setting::DetectLanguageOnPaste => Some(t!("settings-detect-language-on-paste-desc")),
             Setting::DragAndDrop => Some(t!("settings-drag-and-drop-desc")),

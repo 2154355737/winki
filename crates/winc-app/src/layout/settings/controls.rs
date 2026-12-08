@@ -67,7 +67,6 @@ impl Setting {
             | Setting::QuitOnLastWindowClose
             | Setting::CloseWhenEmpty
             | Setting::RestoreFolder
-            | Setting::NewFileOnStartup
             | Setting::DetectLanguageOnPaste
             | Setting::DragAndDrop
             | Setting::AutoPair(_)
@@ -191,6 +190,7 @@ impl Setting {
             | Setting::GitOpenWorktree
             | Setting::GitLogPlacement
             | Setting::GitPullMode
+            | Setting::StartupView
             | Setting::AiProtocol
             | Setting::AiCommitPrompt
             | Setting::Keymap => SettingControl::Choice,

@@ -708,6 +708,9 @@ impl App {
                 }
             }
             UserEvent::TrafficLightsMoved => {
+                // 退出全屏时，最后一次大小改变发生在系统结束全屏状态之前，过渡结束时须再次读取。
+                self.sync_fullscreen();
+                self.sync_window_corners();
                 #[cfg(target_os = "macos")]
                 self.finish_hiding();
                 self.relayout();
@@ -769,6 +772,10 @@ impl App {
     /// [`crate::winc`]）。窗口何时退出由应用层决定，本窗口只设置 `Closing::quit_requested`。
     pub(crate) fn tick(&mut self) -> Option<Instant> {
         let now = Instant::now();
+        // 启动时系统交来的文件和目录在首次空闲之前打开，之后才能确定窗口仍然为空。
+        if self.window.handle.is_some() {
+            self.open_startup_terminal();
+        }
         self.track_navigation();
         self.check_lsp_rename();
 
