@@ -1376,13 +1376,19 @@ impl Document {
         Some(changed && self.is_dirty())
     }
 
-    /// 恢复没有磁盘基线的备份内容（未命名文档或磁盘文件已删除的文档），无法恢复时返回 `false`。
+    /// 恢复没有磁盘基线的备份内容（未命名文档或磁盘文件已删除的文档），返回是否冲突。
     ///
     /// 直接将 `text` 设为当前内容并保持撤销栈为空，⌘Z 不会清空恢复出的内容；同时标记为未保存，
-    /// 直到用户手动保存（或清空未命名文档）。只读或大文件时不做改动并返回 `false`。
-    pub fn restore_draft(&mut self, text: &str, selection: Selection) -> bool {
+    /// 直到用户手动保存（或清空未命名文档）。`conflict` 表示备份时已处于冲突中，恢复后有未保存的
+    /// 修改时标记为冲突并返回 `Some(true)`。只读或大文件时不做改动并返回 `None`。
+    pub fn restore_draft(
+        &mut self,
+        text: &str,
+        selection: Selection,
+        conflict: bool,
+    ) -> Option<bool> {
         if self.readonly || self.is_large() {
-            return false;
+            return None;
         }
 
         let rope = Rope::from_str(text);
@@ -1401,7 +1407,11 @@ impl Document {
         self.selection = selection.clamped(self.text.end_pos());
         self.goal_cell = None;
         self.after_change(0);
-        true
+        let conflict = conflict && self.is_dirty();
+        if conflict {
+            self.conflict = true;
+        }
+        Some(conflict)
     }
 
     /// 应用一个事务并记入撤销栈。

@@ -478,22 +478,20 @@ impl Editor {
 
         if let Some(index) = index {
             let doc = &mut self.documents[index];
-            if has_disk_baseline {
-                if let Some(conflict) =
-                    doc.restore_unsaved(&text, backup.mtime, backup.selection, backup.conflict)
-                {
-                    restore_format(doc, backup);
-                    return (index, conflict);
-                }
-            } else if doc.restore_draft(&text, backup.selection) {
+            let restored = if has_disk_baseline {
+                doc.restore_unsaved(&text, backup.mtime, backup.selection, backup.conflict)
+            } else {
+                doc.restore_draft(&text, backup.selection, backup.conflict)
+            };
+            if let Some(conflict) = restored {
                 restore_format(doc, backup);
-                return (index, false);
+                return (index, conflict);
             }
         }
 
         let index = self.new_untitled();
         let doc = &mut self.documents[index];
-        doc.restore_draft(&text, backup.selection);
+        doc.restore_draft(&text, backup.selection, false);
         restore_format(doc, backup);
         (index, false)
     }

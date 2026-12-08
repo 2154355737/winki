@@ -1427,7 +1427,10 @@ fn an_empty_draft_is_clean_again_after_deleting_its_text() {
 #[test]
 fn restoring_an_untitled_backup_keeps_an_empty_baseline() {
     let mut doc = Document::empty(DocumentId(1));
-    assert!(doc.restore_draft("草稿", Selection::default()));
+    assert_eq!(
+        doc.restore_draft("草稿", Selection::default(), false),
+        Some(false)
+    );
     assert!(doc.is_dirty());
     // 刚恢复的未命名文档没有磁盘基线，⌘Z 不应清空内容。
     doc.execute(Command::Undo, 10, 4);
