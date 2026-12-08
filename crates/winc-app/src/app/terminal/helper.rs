@@ -1,5 +1,7 @@
 //! 辅助进程 `winc-pty`：启动、重启和停止，同步面板尺寸和配色，收它发来的帧和回滚缓冲。
 
+mod host_env;
+
 use super::*;
 use crate::app::NoticeKind;
 use crate::app::terminal::python::TermPython;
@@ -1202,6 +1204,7 @@ pub(super) fn launch(
 
 /// 返回在远端主机上的目录 `at` 新建终端时的启动方式：在本机的终端里运行 `ssh`，登录后进入该目录并换
 /// 成那台主机上用户的登录 shell；启用了 shell 集成时一并注入。
+/// 用户为那台主机设置的变量经 `env` 设置，见 [`host_env::with_posix_env`]。
 ///
 /// 编辑器的连接可以复用时，`ssh` 经它开会话，不再登录；否则是另一条连接，为该主机指定了密钥文件时也
 /// 用它。`RemoteCommand=none` 使配置中的登录命令不与这里的命令冲突。远端的命令先经用户的登录 shell
@@ -1225,6 +1228,7 @@ fn remote_launch(
         (_, Some(shell)) => format!("exec {} -l", winc_pty::scripts::single_quoted(shell)),
         (_, None) => "exec $SHELL -l".to_owned(),
     };
+    let start = host_env::with_posix_env(start, &at.target);
     // Windows 主机上用 Git Bash 等登录时，目录写成 `C:/…`：那里的 `cd` 接受这种写法。
     let dir = host
         .is_some_and(Host::is_windows)
@@ -1247,6 +1251,8 @@ fn remote_launch(
 /// `command` 是检测到的 shell 的启动命令（见 `shells::remote_windows_shells`），没有时启动登录
 /// shell 本身。远端的命令由登录 shell 解释：cmd 用 `cd /d` 进入目录、`&&` 连接，PowerShell 用
 /// `Set-Location` 和调用运算符 `&`；含空格的程序路径在两者中加不同的引号。
+/// 用户为那台主机设置的变量只在 PowerShell 中设置（见 [`host_env::powershell_env`]）。cmd 的
+/// 命令行会展开值中的 `%`，无法按字面传递，不设置。
 fn windows_launch(
     at: &winc_backend::Location,
     login: winc_backend::remote::Shell,
@@ -1281,9 +1287,10 @@ fn windows_launch(
             .map(|word| quote(word))
             .collect::<Vec<_>>()
             .join(" ");
+        let env = host_env::powershell_env(&at.target);
         match dir {
-            Some(dir) => format!("Set-Location -LiteralPath {}; & {run}", quote(&dir)),
-            None => format!("& {run}"),
+            Some(dir) => format!("{env}Set-Location -LiteralPath {}; & {run}", quote(&dir)),
+            None => format!("{env}& {run}"),
         }
     };
     let mut args = terminal_ssh_args(at);

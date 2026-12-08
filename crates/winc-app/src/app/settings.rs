@@ -796,6 +796,7 @@ impl App {
         self.vim_swap_options();
         self.write_config();
         self.vim_swap_options();
+        crate::app::remote::hosts::install(&self.config);
         if self.settings.open {
             self.refresh_changed_settings();
         }

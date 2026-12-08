@@ -797,13 +797,12 @@ impl Formatter {
                 command
             }
             // 远端的工具在那台主机上运行（工作目录在远端时由 `process::run` 交给远端）：不带
-            // 本机的环境，`PATH` 用那台主机上登录 shell 的，工具由此找到它依赖的程序。
+            // 本机的环境，`PATH` 用那台主机上登录 shell 的，工具由此找到它依赖的程序。用户为
+            // 那台主机设置的变量随后加上。
             None if remote => {
                 let mut command = std::process::Command::new(&program);
                 command.current_dir(cwd);
-                if let Some(path) = crate::remote_env::login_path(cwd) {
-                    command.env("PATH", path);
-                }
+                command.envs(crate::remote_env::tool_env(cwd, true));
                 command
             }
             None => {
