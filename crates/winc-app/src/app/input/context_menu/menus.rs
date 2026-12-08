@@ -1079,7 +1079,7 @@ pub fn skip_menu(listed: &[&str]) -> Vec<MenuEntry> {
 ///
 /// 没有可自动使用的预设（没有预设，或预设都不自动使用）时不列出「自动」，选了也不会生效。
 /// `install` 为 `true`（工具没装且知道安装方法）时有「安装方法…」；`removable` 为 `true`
-/// （用户自己加的语言）时最后一项是「移除」。
+/// （见 `FormatRow::removable`）时最后一项是「移除」。
 pub fn tool_menu(task: Task, language: &str, install: bool, removable: bool) -> Vec<MenuEntry> {
     use MenuEntry::{Item, Separator};
 

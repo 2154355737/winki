@@ -88,6 +88,7 @@ fn lsp_menu_writes_other_servers_and_drops_the_default() {
             MenuCommand::LspServerChoice(ruff),
             MenuCommand::ToolCustom,
             MenuCommand::LspAddServer,
+            MenuCommand::ToolRemove,
         ]
     );
     assert!(app.menu_checked(MenuCommand::LspServerChoice(pyright)));
@@ -246,7 +247,7 @@ fn lsp_additional_servers_are_added_and_removed() {
     show_page(&mut app);
     app.settings_choose_lsp("python", 0, MenuCommand::LspAddServer);
     assert_eq!(app.settings.listed.lsp, [("python", 0), ("python", 1)]);
-    assert!(lsp_row(&app, "python").removable.eq(&false));
+    assert!(lsp_row(&app, "python").removable);
     let extra = app
         .settings
         .tool_row(Setting::LspCommand("python", 1))

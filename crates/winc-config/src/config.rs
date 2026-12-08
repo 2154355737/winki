@@ -18,6 +18,10 @@ use winc_i18n::{LocaleChoice, t};
 pub use auto_pairs::{AutoPair, AutoPairs};
 pub use transfer::{Imported, export_config, import_config};
 
+/// [`Config::format_commands`]、[`Config::fix_commands`] 中表示这种语言不用工具的值，配置文件中
+/// 写作 `false`。
+pub const NO_TOOL: &str = "";
+
 /// 用户配置。
 ///
 /// 每一项都是可选的，`None`（集合类型为空）表示用户没写过，使用默认值。
@@ -450,13 +454,13 @@ pub struct Config {
     pub format_on_save_exclude: Vec<String>,
     /// 各语言的格式化命令，键是语言的 id。
     ///
-    /// 没写的语言自动选择工具。
+    /// 没写的语言自动选择工具，值为 [`NO_TOOL`] 的语言不格式化。
     pub format_commands: BTreeMap<String, String>,
     /// 保存时先修复（在格式化之前），默认为否。
     pub fix_on_save: Option<bool>,
     /// 各语言的修复命令，键是语言的 id。
     ///
-    /// 没写的语言自动选择工具。
+    /// 没写的语言自动选择工具，值为 [`NO_TOOL`] 的语言不修复。
     pub fix_commands: BTreeMap<String, String>,
     /// 是否启用语言服务器模块（为打开的文件提供语言服务器），默认为否。
     pub lsp_enabled: Option<bool>,
@@ -465,7 +469,8 @@ pub struct Config {
     pub lsp_auto_start: Option<bool>,
     /// 是否显示语言服务器的内联提示（类型、参数名等），默认为是。
     pub lsp_inlay_hints: Option<bool>,
-    /// 按语言标识指定的语言服务器命令，同时运行的多个服务器按顺序排列，至少有一项。
+    /// 按语言标识指定的语言服务器命令，同时运行的多个服务器按顺序排列。列表为空的语言不启动
+    /// 服务器，配置文件中写作 `false`。
     ///
     /// 第一项为主服务器：只能取一个结果的请求先交给它。
     pub lsp_commands: BTreeMap<String, Vec<String>>,

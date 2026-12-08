@@ -312,7 +312,8 @@ fn bad_format_settings_are_reported_one_by_one() {
     assert_eq!(problems.len(), 9, "{problems:?}");
 }
 
-/// `lsp.commands` 的值可以是一条命令或按顺序排列的多条命令；空白和重复的命令略过。
+/// `lsp.commands` 的值可以是一条命令或按顺序排列的多条命令。空白和重复的命令略过，空数组表示
+/// 不启动服务器。
 #[test]
 fn lsp_commands_accept_a_command_or_a_list() {
     let (config, problems) = Config::parse(
@@ -331,6 +332,7 @@ fn lsp_commands_accept_a_command_or_a_list() {
                 vec!["ty server".to_owned(), "ruff server".to_owned()]
             ),
             ("rust".to_owned(), vec!["rust-analyzer".to_owned()]),
+            ("lua".to_owned(), Vec::new()),
         ])
     );
     for expected in [
