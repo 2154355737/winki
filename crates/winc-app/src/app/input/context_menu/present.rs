@@ -425,17 +425,16 @@ impl App {
                     ]);
                     menu.extend(self.git_change_items(path));
                 }
-                let is_repo_root = path
-                    .as_deref()
-                    .is_some_and(|p| self.git_root_at(p).is_some());
-                if is_repo_root {
+                let whole_repo = self.tree_repository(path.as_deref()).is_some();
+                if whole_repo {
                     menu.extend([
                         MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::CompareWithBranch, true),
                         MenuEntry::Item(MenuCommand::GitAction(Action::GitShowLog), true),
                     ]);
                 }
                 let ignore = (path.as_deref()).map_or_else(Vec::new, |p| self.ignore_kinds(p));
-                if !ignore.is_empty() && file_in_repo.is_none() && !is_repo_root {
+                if !ignore.is_empty() && file_in_repo.is_none() && !whole_repo {
                     menu.push(MenuEntry::Separator);
                 }
                 menu.extend(ignore_menus(&ignore));

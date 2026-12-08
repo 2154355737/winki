@@ -1170,6 +1170,10 @@ impl App {
                 let target = self.overlays.picker.compare_file.take();
                 self.close_picker();
                 match target {
+                    // 目标是仓库根目录时比较整个分支，从当前分支的改动看起。
+                    Some((root, path)) if root == path => {
+                        self.git_compare_branch(rev, label, false);
+                    }
                     Some((root, path)) => self.compare_file_with_branch(root, path, rev, label),
                     None => self.change_compare_target(rev, label),
                 }

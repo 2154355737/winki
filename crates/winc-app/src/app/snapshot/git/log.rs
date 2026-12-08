@@ -861,6 +861,13 @@ fn branches_are_compared_from_the_fork_point() {
     app.picker_accept();
     paint(&mut app);
     assert_eq!(compared(&app), ("main".to_owned(), true, Vec::new()));
+
+    // 文件树空白处比较整个分支，从当前分支的改动看起，不沿用日志中交换过的方向。
+    app.run_tree_command(MenuCommand::CompareWithBranch, None);
+    app.edit_field(|f| f.insert("dev"));
+    app.picker_accept();
+    let own = vec![root.join("feature.txt")];
+    assert_eq!(compared(&app), ("dev".to_owned(), false, own));
     let _ = std::fs::remove_dir_all(&root);
 }
 
