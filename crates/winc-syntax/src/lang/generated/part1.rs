@@ -19,6 +19,17 @@ pub(in crate::lang) static ARKTS: Language = Language {
     ..crate::lang::DEFAULT
 };
 
+/// `assembly` 的元数据。
+pub(in crate::lang) static ASSEMBLY: Language = Language {
+    id: "assembly",
+    name: "Assembly",
+    extensions: &["asm", "s", "nasm"],
+    limn: Some(limn::lang::asm),
+    line_comments: &[";", "#"],
+    single_quote_string: true,
+    ..crate::lang::DEFAULT
+};
+
 /// `astro` 的元数据。
 pub(in crate::lang) static ASTRO: Language = Language {
     id: "astro",
@@ -341,6 +352,18 @@ pub(in crate::lang) static GITATTRIBUTES: Language = Language {
     ..crate::lang::DEFAULT
 };
 
+/// `glsl` 的元数据。
+pub(in crate::lang) static GLSL: Language = Language {
+    id: "glsl",
+    name: "GLSL",
+    extensions: &["glsl", "vert", "frag", "geom", "tesc", "tese", "comp"],
+    limn: Some(limn::lang::glsl),
+    line_comments: &["//"],
+    block_comments: &[("/*", "*/")],
+    indent_after: &['{', '(', '['],
+    ..crate::lang::DEFAULT
+};
+
 /// `go` 的元数据。
 pub(in crate::lang) static GO: Language = Language {
     id: "go",
@@ -417,48 +440,14 @@ pub(in crate::lang) static HCL: Language = Language {
     ..crate::lang::DEFAULT
 };
 
-/// `html` 的元数据。
-pub(in crate::lang) static HTML: Language = Language {
-    id: "html",
-    name: "HTML",
-    extensions: &["html", "htm", "xhtml"],
-    limn: Some(limn::lang::html),
-    block_comments: &[("<!--", "-->")],
-    names_in_strings: true,
-    name_chars: &['-'],
-    indent_after: &['{'],
-    tag_indent: true,
-    indent_unit: "  ",
-    ..crate::lang::DEFAULT
-};
-
-/// `http` 的元数据。
-pub(in crate::lang) static HTTP: Language = Language {
-    id: "http",
-    name: "HTTP",
-    extensions: &["http", "rest"],
-    limn: Some(limn::lang::http),
-    line_comments: &["#", "//"],
-    indent_after: &['{', '['],
-    indent_unit: "  ",
-    ..crate::lang::DEFAULT
-};
-
-/// `ignore` 的元数据。
-pub(in crate::lang) static IGNORE: Language = Language {
-    id: "ignore",
-    name: "Ignore",
-    file_names: &[
-        ".gitignore",
-        ".dockerignore",
-        ".npmignore",
-        ".prettierignore",
-        ".eslintignore",
-        ".stylelintignore",
-        ".hgignore",
-        ".containerignore",
-    ],
-    limn: Some(limn::lang::gitignore),
-    line_comments: &["#"],
+/// `hlsl` 的元数据。
+pub(in crate::lang) static HLSL: Language = Language {
+    id: "hlsl",
+    name: "HLSL",
+    extensions: &["hlsl", "hlsli", "fx", "fxh"],
+    limn: Some(limn::lang::hlsl),
+    line_comments: &["//"],
+    block_comments: &[("/*", "*/")],
+    indent_after: &['{', '(', '['],
     ..crate::lang::DEFAULT
 };
