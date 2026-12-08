@@ -671,11 +671,10 @@ fn draw_list(
     let date_x = hash_x - if date { date_w } else { 0.0 };
     // 作者一列最多占到给说明留下 `SUBJECT_MIN` 为止，放不下时只剩头像。
     *author_room = (date_x - text_x - SUBJECT_MIN).max(AVATAR_W);
-    let author_full = app.log_author_full().min(*author_room);
     let columns = Columns {
         author: app
             .log_column_shown(LogColumn::Author)
-            .then_some(author_full),
+            .then(|| app.log_author_full().min(*author_room)),
         date,
         hash,
     };
@@ -837,10 +836,9 @@ fn draw_list(
         let active =
             app.log_column_dragging() || app.pointer.hover == Hover::Log(LogTarget::AuthorEdge);
         if active {
-            let line = Rect::new(author_x - 1.0, list.y, 2.0, list.h);
-            frame.rect_clipped(line, 0.0, p.accent, list);
+            frame.rect(Rect::new(author_x - 1.0, list.y, 2.0, list.h), p.accent);
         }
-        hits.insert(0, (edge.intersect(list), LogTarget::AuthorEdge));
+        hits.insert(0, (edge, LogTarget::AuthorEdge));
     }
 }
 

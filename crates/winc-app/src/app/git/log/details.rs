@@ -313,7 +313,7 @@ impl App {
                 if y >= last.row.bottom() {
                     return Some(last.point(last.edges.len()));
                 }
-                // 落在两段之间的空隙里：算到上一段的末尾。
+                // 两行之间的空隙：算上面那一行的行尾。
                 let above = runs.iter().rposition(|r| r.row.bottom() <= y)?;
                 return Some(runs[above].point(runs[above].edges.len()));
             }
