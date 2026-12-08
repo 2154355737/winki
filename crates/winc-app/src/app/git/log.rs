@@ -172,7 +172,8 @@ pub(crate) struct TextRun {
     pub full: Option<String>,
     /// 是否为上一行自动折行后的续行；复制时与上一行直接连接，不加换行符。
     pub soft: bool,
-    /// 该行属于第几段原文，自上而下编号：说明的第一行、正文各段、作者、邮箱、时间。
+    /// 该行属于第几段原文，自上而下编号：说明的第一行为 0，正文各段从 1 起，作者、邮箱、时间固定
+    /// 在其后（[`AUTHOR_BLOCK`]），正文取回、展开前后编号不变。
     pub block: usize,
     /// 该行第一个字在本段中是第几个字（从 0 起）。
     pub start: usize,
@@ -204,6 +205,9 @@ impl TextRun {
         }
     }
 }
+
+/// 作者一段的编号（[`TextRun::block`]）；邮箱、时间依次加一、加二。取最大值附近，正文段数不会达到。
+pub(crate) const AUTHOR_BLOCK: usize = usize::MAX - 2;
 
 /// 详情中文字选区的一端：按原文记录，与折行无关，栏宽、字号变化或展开说明后仍指向同一处。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

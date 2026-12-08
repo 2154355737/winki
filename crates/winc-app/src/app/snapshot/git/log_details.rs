@@ -502,5 +502,29 @@ fn selection_in_the_log_details_survives_rewrapping() {
         "已重新折行"
     );
     assert_eq!(app.log_selected_text().as_deref(), Some(line.text.as_str()));
+
+    // 正文尚未取回时选中作者名：取回后选区仍是作者名，不跳到正文里。
+    let message = |app: &mut App, text: Option<String>| {
+        let view = app.editor.active_mut().unwrap().log.as_deref_mut().unwrap();
+        std::mem::replace(&mut view.details.as_mut().unwrap().message, text)
+    };
+    let full = message(&mut app, None);
+    paint(&mut app);
+    let author = app.git.log.runs[1].clone();
+    app.pointer.last_click = None;
+    double_click(
+        &mut app,
+        (author.x + 2.0, author.row.y + author.row.h / 2.0),
+    );
+    assert_eq!(
+        app.log_selected_text().as_deref(),
+        Some(author.text.as_str())
+    );
+    message(&mut app, full);
+    paint(&mut app);
+    assert_eq!(
+        app.log_selected_text().as_deref(),
+        Some(author.text.as_str())
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use winc_i18n::t;
 
 use super::*;
-use crate::app::git::log::{DETAILS_FOOTER, Wrapped};
+use crate::app::git::log::{AUTHOR_BLOCK, DETAILS_FOOTER, Wrapped};
 
 /// 提示中「单击比较」所按修饰键的写法（见 `App::command_held`）。
 const COMMAND: &str = if cfg!(target_os = "macos") {
@@ -191,16 +191,14 @@ pub(super) fn draw_details(
     let row = Rect::new(x, y, width, 24.0);
     draw_avatar(app, frame, commit, (x + 7.0, y + 12.0), area);
     let style = (app.fonts.ui_small, p.text, false, None);
-    // 正文各段之后依次是作者、邮箱、时间；折叠正文不改变它们的段号。
-    let after = body.lines().count() + 1;
-    let text = (commit.author.as_str(), after, 0);
+    let text = (commit.author.as_str(), AUTHOR_BLOCK, 0);
     let end = selectable(app, frame, runs, (x + 22.0, row), text, style, area);
     // 邮箱很长（自动生成的长地址）时从末尾截短，不伸出详情一栏。
     let room = (x + width - end - 6.0).max(0.0);
     let email = truncate_end(frame, &commit.email, app.fonts.ui_small, room);
     let full = (email != commit.email).then_some(commit.email.as_str());
     let style = (app.fonts.ui_small, p.text_dim, false, full);
-    let text = (&*email, after + 1, 0);
+    let text = (&*email, AUTHOR_BLOCK + 1, 0);
     selectable(app, frame, runs, (end + 6.0, row), text, style, area);
     y += 24.0;
     let row = Rect::new(x, y, width, 22.0);
@@ -208,7 +206,7 @@ pub(super) fn draw_details(
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let style = (app.fonts.ui_small, p.text_muted, false, None);
-    let text = (commit.local.as_str(), after + 2, 0);
+    let text = (commit.local.as_str(), AUTHOR_BLOCK + 2, 0);
     let end = selectable(app, frame, runs, (x, row), text, style, area);
     // 「今天」「昨天」「N 分钟前」比日期多给出信息时才写；只有日期就不重复。
     let relative = display_time(commit, now);
