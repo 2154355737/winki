@@ -15,25 +15,7 @@ impl App {
         if self.terminal_in_editor() {
             return None;
         }
-        let shown = self
-            .terminal
-            .strip
-            .position
-            .share(self.config.terminal_vertical_tabs == Some(true));
-        if shown <= 0.0 {
-            return None;
-        }
-        let top = card.y + header_height(card);
-        // 约容纳 8 个汉字和关闭按钮，窄面板最多使用三分之一的宽度。
-        let width = (card.w / 3.0).min(144.0).floor();
-        (width > 0.0 && card.bottom() > top).then(|| {
-            Rect::new(
-                card.right() - width * shown,
-                top,
-                width,
-                card.bottom() - top,
-            )
-        })
+        self.vertical_list_in(card)
     }
 
     /// 竖向列表中的终端条目区域，顶部留给新建入口。
@@ -419,6 +401,7 @@ impl App {
                 self.pointer.drag,
                 crate::app::Drag::TerminalSplit { .. }
                     | crate::app::Drag::TerminalGroupSplit { .. }
+                    | crate::app::Drag::TerminalListEdge { .. }
             )
     }
 
