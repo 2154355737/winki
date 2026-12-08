@@ -407,6 +407,7 @@ impl App {
     ///
     /// 只有一个服务器、且为不配置时就会使用的内置服务器时删除配置。命令无法解析（例如以相对路径
     /// 指定程序）时留在输入框中并说明原因，配置不变；找不到程序时同样保存，提醒显示在名称下方。
+    /// 程序的路径按格式化页所依据的目录（[`App::format_dir`]）所在的主机的写法判断。
     pub(in crate::app) fn settings_commit_lsp(
         &mut self,
         id: &'static str,
@@ -414,10 +415,9 @@ impl App {
         command: Option<String>,
     ) {
         let setting = Setting::LspCommand(id, slot);
-        if let Some(Err(error)) = command
-            .as_deref()
-            .map(winc_editor::shell::validate_lsp_command)
-        {
+        let dir = self.format_dir();
+        let valid = |command: &str| winc_editor::shell::validate_lsp_command(command, &dir);
+        if let Some(Err(error)) = command.as_deref().map(valid) {
             self.settings.error = Some((setting, error));
             self.request_redraw();
             return;

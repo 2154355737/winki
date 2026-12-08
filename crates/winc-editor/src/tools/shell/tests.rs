@@ -206,17 +206,23 @@ fn lsp_command_validation_only_reads_the_text() {
     } else {
         "/opt/server"
     };
-    assert_eq!(validate_lsp_command(&format!("{absolute} --stdio")), Ok(()));
-    assert_eq!(validate_lsp_command("winc-missing-server"), Ok(()));
     assert_eq!(
-        validate_lsp_command("tools/server"),
+        validate_lsp_command(&format!("{absolute} --stdio"), Path::new("/")),
+        Ok(())
+    );
+    assert_eq!(
+        validate_lsp_command("winc-missing-server", Path::new("/")),
+        Ok(())
+    );
+    assert_eq!(
+        validate_lsp_command("tools/server", Path::new("/")),
         Err(winc_i18n::t!("lsp-command-relative").to_owned())
     );
     assert_eq!(
-        validate_lsp_command("\"\""),
+        validate_lsp_command("\"\"", Path::new("/")),
         Err(winc_i18n::t!("lsp-command-empty").to_owned())
     );
-    assert!(validate_lsp_command("'").is_err());
+    assert!(validate_lsp_command("'", Path::new("/")).is_err());
 }
 
 /// 验证 Windows 上带盘符前缀的命令名按路径处理：`C:server` 相对于该盘的当前目录，不在 `PATH`

@@ -57,37 +57,51 @@ struct Resolved {
     server: Option<&'static Server>,
 }
 
-/// 检查配置的服务器命令能否解析，不访问磁盘，可以在界面线程上调用。
+/// 检查配置的服务器命令能否在项目根目录 `root` 所在的主机上解析，不访问磁盘，可以在界面线程上
+/// 调用。程序的路径按那台主机的写法判断（见 [`LspPlace`]）。
 ///
 /// # Errors
 ///
 /// 命令无法拆分、为空，或以相对路径指定程序时返回原因，按当前界面语言写出。
-pub fn validate_lsp_command(configured: &str) -> Result<(), String> {
-    split_command(configured)
+pub fn validate_lsp_command(configured: &str, root: &Path) -> Result<(), String> {
+    let place = LspPlace::of(root);
+    // 发行版和远端主机的主目录要等待查询，检查写法时保留 `~/`，按那台主机上的绝对路径接受。
+    let home = match place {
+        LspPlace::Local => local_home(),
+        _ => None,
+    };
+    split_command(configured, &place, home.as_deref())
         .map(drop)
         .map_err(|error| error.to_string())
 }
 
-/// 将配置的命令拆分为程序名和参数，并拒绝相对路径：相对路径会解析到各个项目自带的程序。
-fn split_command(configured: &str) -> std::io::Result<(String, Vec<String>)> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let args =
-        crate::tools::format::command::split(configured, home.as_deref()).map_err(|error| {
-            Error::new(
-                ErrorKind::InvalidInput,
-                t!("lsp-command-invalid", error = error.as_str()),
-            )
-        })?;
+/// 返回本机用户的主目录，用于展开本机命令中的 `~/`。
+fn local_home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// 将配置的命令拆分为程序名和参数，参数开头的 `~/` 替换为 `home`（为 `None` 时保留）。
+///
+/// 程序按服务器所在的主机 `place` 的写法换算（见 [`LspPlace::program_name`]），并拒绝相对路径：
+/// 相对路径会解析到各个项目自带的程序。
+fn split_command(
+    configured: &str,
+    place: &LspPlace,
+    home: Option<&Path>,
+) -> std::io::Result<(String, Vec<String>)> {
+    let args = crate::tools::format::command::split(configured, home).map_err(|error| {
+        Error::new(
+            ErrorKind::InvalidInput,
+            t!("lsp-command-invalid", error = error.as_str()),
+        )
+    })?;
     let mut args = args.into_iter();
     let name = (args.next())
         .filter(|name| !name.is_empty())
         .ok_or_else(|| Error::new(ErrorKind::InvalidInput, t!("lsp-command-empty")))?;
-    if names_a_path(&name, cfg!(windows)) && !Path::new(&name).is_absolute() {
-        return Err(Error::new(
-            ErrorKind::InvalidInput,
-            t!("lsp-command-relative"),
-        ));
-    }
+    let name = place
+        .program_name(name)
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, t!("lsp-command-relative")))?;
     Ok((name, args.collect()))
 }
 
@@ -167,7 +181,7 @@ impl Shell {
                 })
                 .ok_or_else(|| Error::new(ErrorKind::NotFound, t!("lsp-missing")));
         };
-        let (name, args) = split_command(configured)?;
+        let (name, args) = split_command(configured, &LspPlace::Local, local_home().as_deref())?;
         let path = Path::new(&name);
         let program = if names_a_path(&name, cfg!(windows)) {
             (!winc_backend::is_remote(path) && is_executable(path)).then(|| path.to_owned())
