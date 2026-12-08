@@ -474,6 +474,8 @@ fn single_clicks_preview_files_in_one_tab() {
 #[test]
 fn find_in_the_tree_filters_it_by_name() {
     let dir = search_folder("tree-filter");
+    std::fs::create_dir_all(dir.join("src/handlers")).unwrap();
+    std::fs::write(dir.join("src/handlers/mod.rs"), "").unwrap();
     let mut app = app_with(&dir, false);
     let names = |app: &App| -> Vec<String> {
         let rows = app.editor.workspace.as_ref().unwrap().rows();
@@ -488,6 +490,12 @@ fn find_in_the_tree_filters_it_by_name() {
         true
     });
     assert_eq!(names(&app), ["src", "main.rs"]);
+    // 收起部分中的目录同样按名称找到。
+    app.edit_field(|f| {
+        f.set_text("handler");
+        true
+    });
+    assert_eq!(names(&app), ["src", "handlers"]);
     app.close_tree_filter();
     assert_eq!(names(&app), collapsed);
     app.open_path(&dir.join("src/main.rs"));

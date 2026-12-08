@@ -181,7 +181,7 @@ pub struct Workspace {
     rows: Vec<Entry>,
     /// 按名字过滤文件树的文字（已转为小写）；为空时不过滤。见 [`Workspace::set_filter`]。
     filter: String,
-    /// 过滤时为展示匹配的文件临时展开的目录，不计入 `expanded`；不过滤时为空。
+    /// 过滤时为展示匹配项临时展开的目录，不计入 `expanded`；不过滤时为空。
     revealed: HashSet<PathBuf>,
 }
 
@@ -318,7 +318,7 @@ impl Workspace {
         }
     }
 
-    /// 过滤时临时展开各匹配文件 `files` 的上级目录，使收起部分中的匹配可见；展开状态不记入现场。
+    /// 过滤时临时展开各匹配项 `files` 的上级目录，使收起部分中的匹配可见；展开状态不记入现场。
     pub fn reveal_matches(&mut self, files: &[PathBuf]) {
         let mut revealed = HashSet::new();
         for file in files {
