@@ -241,7 +241,8 @@ fn banner(config: &RunConfig, kind: ShellKind) -> Vec<u8> {
 /// 返回运行 `config` 的启动方式和完整的环境变量；`env` 是继承的环境。
 ///
 /// 命令由用户的 shell 执行，和在终端里输入一样可以使用别名、管道和配置文件设置的 `PATH`。环境变量
-/// 不经 `wsl.exe` 传递，在发行版内的命令行中设置。
+/// 不经 `wsl.exe` 传递，在发行版内的命令行中设置。`root` 在远端主机上时命令在那台主机上运行，
+/// 环境变量也在那里设置（见 [`remote::remote_run`]），`env` 原样交给本机的 `ssh`。
 fn run_launch(
     config: &RunConfig,
     root: &Path,
@@ -249,6 +250,9 @@ fn run_launch(
     windows: bool,
     mut env: Env,
 ) -> (Launch, Env) {
+    if let Some(launch) = remote::remote_run(config, root) {
+        return (launch, env);
+    }
     let dir = config
         .cwd
         .as_ref()
@@ -538,7 +542,8 @@ impl App {
         let shell = self.config.terminal_shell.as_deref();
         let config = &entry.config;
         let (launch, env) = run_launch(config, &entry.folder, shell, cfg!(windows), env);
-        let banner = banner(config, launch_kind(&launch, cfg!(windows)));
+        let kind = remote::host_kind(&entry.folder);
+        let banner = banner(config, kind.unwrap_or(launch_kind(&launch, cfg!(windows))));
         let label = self.run.label(&entry);
         self.terminal.run_queue.push(RunStart {
             entry,
@@ -723,6 +728,7 @@ impl super::TerminalPanel {
     }
 }
 
+mod remote;
 mod script;
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! 辅助进程 `winc-pty`：启动、重启和停止，同步面板尺寸和配色，收它发来的帧和回滚缓冲。
 
-mod host_env;
+pub(super) mod host_env;
 
 use super::*;
 use crate::app::NoticeKind;
@@ -1233,21 +1233,27 @@ fn remote_launch(
         (_, None) => "exec $SHELL -l".to_owned(),
     };
     let start = host_env::with_posix_env(start, &at.target);
-    // Windows 主机上用 Git Bash 等登录时，目录写成 `C:/…`：那里的 `cd` 接受这种写法。
-    let dir = host
-        .is_some_and(Host::is_windows)
-        .then(|| winc_backend::host_path::windows_text(&at.path))
-        .flatten()
-        .unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned());
-    let dir = dir.replace('\'', r"'\''");
+    let dir = winc_pty::scripts::single_quoted(&posix_dir(at, host));
     let mut args = terminal_ssh_args(at);
-    args.push(format!("cd '{dir}' && {start}"));
+    args.push(format!("cd {dir} && {start}"));
     Launch {
         program: Some(b"ssh".to_vec()),
         args: args.into_iter().map(String::into_bytes).collect(),
         login: false,
         cwd: Vec::new(),
     }
+}
+
+/// 返回远端主机 `host` 上的目录 `at` 在 POSIX 写法的 shell 中的写法。Windows 主机上用 Git Bash
+/// 等登录时写成 `C:/…`：那里的 `cd` 接受这种写法。
+pub(super) fn posix_dir(
+    at: &winc_backend::Location,
+    host: Option<winc_backend::remote::Host>,
+) -> String {
+    let windows = host.is_some_and(winc_backend::remote::Host::is_windows);
+    let dir = windows.then(|| winc_backend::host_path::windows_text(&at.path));
+    dir.flatten()
+        .unwrap_or_else(|| String::from_utf8_lossy(&at.path).into_owned())
 }
 
 /// 返回在登录 shell 为 `login` 的 Windows 主机上的目录 `at` 新建终端时的启动方式。
@@ -1291,7 +1297,7 @@ fn windows_launch(
             .map(|word| quote(word))
             .collect::<Vec<_>>()
             .join(" ");
-        let env = host_env::powershell_env(&at.target);
+        let env = host_env::powershell_env(&at.target, &[]);
         match dir {
             Some(dir) => format!("{env}Set-Location -LiteralPath {}; & {run}", quote(&dir)),
             None => format!("{env}& {run}"),
@@ -1311,7 +1317,7 @@ fn windows_launch(
 ///
 /// 编辑器的连接可以复用时经它开会话；为该主机指定了密钥文件时用同一个；`RemoteCommand=none` 使
 /// 配置中的登录命令不与这里的命令冲突。
-fn terminal_ssh_args(at: &winc_backend::Location) -> Vec<String> {
+pub(super) fn terminal_ssh_args(at: &winc_backend::Location) -> Vec<String> {
     let mut args: Vec<String> = ["-t", "-o", "RemoteCommand=none"].map(str::to_owned).into();
     // 编辑器的连接可以复用时经它开会话，不再握手和认证；用不上时 `ssh` 自行单独登录。
     if let Some(options) = winc_backend::remote::shared(&at.target) {
