@@ -458,6 +458,19 @@ fn lsp_semantic_tokens_follow_edits_until_refreshed() {
     finish_server_fixture(app, dir);
 }
 
+/// 确认撤销之后、新结果到达之前，未改动的行仍用语义标记着色。
+#[test]
+fn lsp_semantic_tokens_survive_undo() {
+    let (mut app, dir, _) = ready("lsp-semantic-undo");
+    idle(&mut app);
+    wait_for(&mut app, |app| app.lsp_full_semantic_is_current());
+    app.jump_to(1, 0, 0);
+    app.run(Command::Insert("x".into()));
+    app.run(Command::Undo);
+    assert_eq!(token_at(&app, 0), Some(TokenKind::Variable));
+    finish_server_fixture(app, dir);
+}
+
 /// 确认符号列表和粘滞滚动共用同一份服务器符号缓存；编辑后、新结果到达之前固定行沿用平移后的
 /// 范围，标记语言不使用服务器符号。
 #[test]

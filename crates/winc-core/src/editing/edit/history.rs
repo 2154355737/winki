@@ -377,6 +377,11 @@ impl History {
         (self.undo.iter().chain(&self.redo)).any(|transaction| transaction.version == version)
     }
 
+    /// 返回撤销和重做下一步分别处理的事务，没有时为 `None`。
+    pub fn upcoming(&self) -> (Option<&Transaction>, Option<&Transaction>) {
+        (self.undo.last(), self.redo.last())
+    }
+
     /// 重做最近撤销的事务；返回值含义同 [`Self::undo`]，重做栈为空时返回 `None`。
     pub fn redo(&mut self, text: &mut impl EditBuffer) -> Option<Restored> {
         let transaction = self.redo.pop()?;
