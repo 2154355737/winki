@@ -67,6 +67,12 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
 
+        // 窗口按钮在顶栏两端的排布：Linux 上跟随桌面的设置（见 `crate::gnome`），其他平台都在右端。
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(controls) = crate::gnome::current() {
+            self.window.buttons = controls;
+        }
+
         // 由应用绘制标题栏时不使用系统的边框和标题栏（见 `App::sync_title_bar`）。
         self.sync_title_bar();
         attributes = attributes.with_decorations(!self.window.controls);
@@ -683,6 +689,7 @@ impl App {
             | UserEvent::UpdateTick
             | UserEvent::UpdateState(_)
             | UserEvent::SystemThemeChanged(_)
+            | UserEvent::WindowControlsChanged(_)
             | UserEvent::ThemesLoaded(..) => {}
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {

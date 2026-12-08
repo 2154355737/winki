@@ -152,31 +152,34 @@ impl SidebarView {
     }
 }
 
-/// 红绿灯右端距窗口左边缘的距离（逻辑像素），以 `f32` 的位存放；见 [`TRAFFIC_LIGHTS_END`]。
-static LIGHTS_END: AtomicU32 = AtomicU32::new(TRAFFIC_LIGHTS_END.to_bits());
+/// 窗口左端的窗口按钮（macOS 的红绿灯，或 Linux 上跟随桌面设置放在左边的最小化、最大化、关闭）
+/// 右端距窗口左边缘的距离（逻辑像素），以 `f32` 的位存放；见 [`LEFT_BUTTONS_END`]。
+static LEFT_END: AtomicU32 = AtomicU32::new(LEFT_BUTTONS_END.to_bits());
 
-/// 返回红绿灯右端距窗口左边缘的距离（逻辑像素）；没有红绿灯时为 0。
-pub fn traffic_lights_end() -> f32 {
-    f32::from_bits(LIGHTS_END.load(Ordering::Relaxed))
+/// 返回窗口左端的窗口按钮右端距窗口左边缘的距离（逻辑像素）；左端没有窗口按钮时为 0。
+pub fn left_buttons_end() -> f32 {
+    f32::from_bits(LEFT_END.load(Ordering::Relaxed))
 }
 
-/// 记录红绿灯右端的实际位置（窗口创建、摆放红绿灯后调用），返回位置是否有变化。
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn set_traffic_lights_end(end: f32) -> bool {
-    LIGHTS_END.swap(end.to_bits(), Ordering::Relaxed) != end.to_bits()
+/// 记录窗口左端窗口按钮的实际位置（窗口创建、摆放红绿灯或排布 Linux 的窗口按钮后调用），返回位置
+/// 是否有变化。
+pub fn set_left_buttons_end(end: f32) -> bool {
+    LEFT_END.swap(end.to_bits(), Ordering::Relaxed) != end.to_bits()
 }
 
 /// 总是有的两个侧栏视图。
 pub const BASE_VIEWS: [SidebarView; 2] = [SidebarView::Files, SidebarView::Search];
 
-/// 返回红绿灯右侧第一个按钮的左边缘：侧栏收起时是侧栏开关，展开时是侧栏顶部的「文件」切换。
+/// 返回窗口左端窗口按钮右侧第一个按钮的左边缘：侧栏收起时是侧栏开关，展开时是侧栏顶部的「文件」
+/// 切换。
 ///
 /// 两个按钮里的图标宽度不同（16 和 14），因此按图标可见的左边缘对齐，而不是按按钮对齐：侧栏
-/// 收起和展开时，红绿灯到第一个图标的距离都是 [`LIGHTS_GAP`]。没有红绿灯时按钮距卡片左边缘 8。
-pub(in crate::layout) fn first_button_x(icon_width: f32) -> f32 {
-    let end = traffic_lights_end();
+/// 收起和展开时，窗口按钮到第一个图标的距离都是 [`LEFT_BUTTONS_GAP`]。左端没有窗口按钮时按钮距
+/// 卡片左边缘 8。
+pub(crate) fn first_button_x(icon_width: f32) -> f32 {
+    let end = left_buttons_end();
     if end > 0.0 {
-        end + LIGHTS_GAP - (BUTTON - icon_width) / 2.0
+        end + LEFT_BUTTONS_GAP - (BUTTON - icon_width) / 2.0
     } else {
         ISLAND_MARGIN + 8.0
     }

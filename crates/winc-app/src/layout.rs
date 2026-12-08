@@ -53,8 +53,10 @@ pub struct Layout {
     pub sidebar_button: Rect,
     /// 编辑区卡片顶部的顶栏。
     pub top_bar: Rect,
-    /// 顶栏右端的窗口按钮（最小化、最大化、关闭），由应用绘制标题栏时才有，否则为空矩形；由
+    /// 顶栏左端的窗口按钮：跟随桌面设置放在左边时才有（见 `crate::gnome`），否则为空矩形；由
     /// `App::relayout` 放置。
+    pub controls_left: Rect,
+    /// 顶栏右端的窗口按钮，由应用绘制标题栏时才有，否则为空矩形；由 `App::relayout` 放置。
     pub controls: Rect,
     /// 顶栏中放置标签和新建按钮的区域。
     pub tabs: Rect,
@@ -228,6 +230,7 @@ impl Layout {
             sidebar_button,
             top_bar,
             controls: Rect::default(),
+            controls_left: Rect::default(),
             tabs,
             preview: Rect::default(),
             browser: Rect::default(),

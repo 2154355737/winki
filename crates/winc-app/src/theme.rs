@@ -715,11 +715,11 @@ pub const SIDEBAR_LIST_GAP: f32 = SIDEBAR_GAP / 2.0;
 pub const DEFAULT_PANEL_WIDTH: f32 = 300.0;
 /// 侧栏的最小宽度。
 ///
-/// macOS 上要恰好放下顶部的红绿灯（右端 80）、侧栏开关和靠右的视图切换（文件、搜索、提交三段
-/// 的分段控件，由 `layout::view_tabs` 计算）：开关右端 118，隔 `SEGMENT_GAP` 6，底槽
-/// 3 × `SEGMENT_W` + 2 × `SEGMENT_SPACING` + 4 = 92，离侧栏右边 8，再加 `ISLAND_GAP` / 2，
-/// 合计 227；取 230 留出余量。
-pub const MIN_PANEL_WIDTH: f32 = 230.0;
+/// 要恰好放下顶栏左端的一组窗口按钮、侧栏开关和靠右的视图切换（文件、搜索、提交三段的分段控件，
+/// 由 `layout::view_tabs` 计算）：三个按钮右端 100（macOS 的红绿灯为 80），开关右端 138（118），
+/// 隔 `SEGMENT_GAP` 6，底槽 3 × `SEGMENT_W` + 2 × `SEGMENT_SPACING` + 4 = 92，离侧栏右边 8，
+/// 再加 `ISLAND_GAP` / 2，合计 247（227）；取 250 留出余量。
+pub const MIN_PANEL_WIDTH: f32 = 250.0;
 /// 专注模式中光标所在段落以外的内容的不透明度：文字仍能看清，又明显淡于正在写的段落。
 pub const FOCUS_DIM: f32 = 0.35;
 /// 文件树一行的高度。
@@ -928,22 +928,21 @@ pub const PICKER_WIDTH: f32 = 560.0;
 /// 红绿灯第一个按钮距窗口左边缘的距离（逻辑像素）：卡片左侧的留白加 14，按钮到卡片左边缘的
 /// 距离与到顶栏上下边缘的距离相近。
 pub const TRAFFIC_LIGHT_LEFT: f32 = ISLAND_MARGIN + 14.0;
-/// 红绿灯右端（最后一个按钮的右边缘）距窗口左边缘的距离（逻辑像素）的默认值：macOS 26 的
-/// 按钮边长 14、间距 23，即 `TRAFFIC_LIGHT_LEFT + 23 × 2 + 14`。
+/// 窗口左端的窗口按钮右端（最后一个按钮的右边缘）距窗口左边缘的距离（逻辑像素）的默认值：macOS
+/// 26 的红绿灯按钮边长 14、间距 23，即 `TRAFFIC_LIGHT_LEFT + 23 × 2 + 14`。
 ///
-/// 窗口创建后按系统实际摆放的
-/// 位置更新（[`crate::layout::set_traffic_lights_end`]），macOS 15 及更早的间距是 20。非 macOS
-/// 没有红绿灯，为 0。
-pub const TRAFFIC_LIGHTS_END: f32 = if cfg!(target_os = "macos") {
+/// 窗口创建后按系统实际摆放的位置更新（[`crate::layout::set_left_buttons_end`]），macOS 15 及更早
+/// 的间距是 20。Linux 上按桌面设置排在左边的最小化、最大化、关闭也记在这里；其他平台为 0。
+pub const LEFT_BUTTONS_END: f32 = if cfg!(target_os = "macos") {
     TRAFFIC_LIGHT_LEFT + 23.0 * 2.0 + 14.0
 } else {
     0.0
 };
-/// 红绿灯与右侧第一个图标之间的距离（逻辑像素，按两者可见的边缘计算）。
+/// 窗口左端的窗口按钮与右侧第一个图标之间的距离（逻辑像素，按两者可见的边缘计算）。
 ///
 /// 与顶栏上并排的两个图标之间的距离相同：14 宽的图标在 `BUTTON` 宽的按钮里两侧各留 7，
 /// 加上按钮间的 `BUTTON_GAP`，共 16。
-pub const LIGHTS_GAP: f32 = (BUTTON - 14.0) + BUTTON_GAP;
+pub const LEFT_BUTTONS_GAP: f32 = (BUTTON - 14.0) + BUTTON_GAP;
 
 #[cfg(test)]
 mod tests;

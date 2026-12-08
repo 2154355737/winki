@@ -344,7 +344,7 @@ impl App {
         #[cfg(target_os = "macos")]
         if let (Some(window), Some(lights)) = (&self.window.handle, &self.link.traffic_lights)
             && let Some(end) = lights.place()
-            && crate::layout::set_traffic_lights_end(end as f32)
+            && crate::layout::set_left_buttons_end(end as f32)
         {
             // 每次重绘都会重新计算布局。
             window.request_redraw();
@@ -1108,6 +1108,10 @@ pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
+    /// 顶栏两端窗口按钮的排布：各按钮在哪一端、按什么顺序（见 `WindowControls`）。
+    ///
+    /// 建窗口时按桌面的设置确定（Linux 上见 `crate::gnome`），设置变化时更新。
+    pub(in crate::app) buttons: WindowControls,
     pub(crate) focused: bool,
     /// 窗口是否已关闭（隐藏）而应用仍在运行。
     ///
@@ -1155,6 +1159,7 @@ impl Default for WindowState {
         Self {
             handle: None,
             controls: false,
+            buttons: WindowControls::default(),
             focused: true,
             hidden: false,
             frame: None,

@@ -108,7 +108,7 @@ impl App {
         ];
         // 不由应用绘制标题栏时没有窗口按钮，`window_control_areas` 返回的矩形不对应任何控件。
         if self.window.controls {
-            client.extend(self.window_control_areas().map(|(r, _)| r));
+            client.extend(self.window_control_areas().into_iter().map(|(r, _)| r));
         }
         client.extend(self.tab_bar_controls());
         client.extend(self.background_tab_controls());
@@ -419,7 +419,7 @@ impl App {
         if self.modal_open() {
             return Target::Blocked;
         }
-        // 窗口最外圈的细边用于改变窗口大小，位于所有部件之上；窗口按钮位于顶栏右端。
+        // 窗口最外圈的细边用于改变窗口大小，位于所有部件之上；窗口按钮位于顶栏两端。
         if let Some(direction) = self.resize_edge_at(x, y) {
             return Target::ResizeEdge(direction);
         }
