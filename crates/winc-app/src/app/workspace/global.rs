@@ -1127,7 +1127,7 @@ impl App {
     }
 
     /// 打开第 `index` 个结果行所在的文件；是匹配行时选中该处（见 [`App::select_target`]）并滚动
-    /// 到中间。
+    /// 到中间，只看预览时预览同样滚动到该处（见 [`App::reveal_in_preview`]）。
     ///
     /// `focus_editor` 为 `false` 时焦点留在结果列表。`keep` 为 `false` 且启用了预览标签时在预览
     /// 标签中打开：逐条查看结果时复用同一个标签；双击、回车和菜单命令在普通标签中打开。
@@ -1159,7 +1159,9 @@ impl App {
                 let len = text.line_len(line);
                 // 跨行匹配的结尾超出所在行，因此结尾位置不按行长截断。
                 let end = (start + cols.end).min(text.end_pos());
-                app.select_target(start + cols.start.min(len), end);
+                let from = start + cols.start.min(len);
+                app.select_target(from, end);
+                app.reveal_in_preview(from);
             }
         };
         if untitled_id(&path).is_some() {
