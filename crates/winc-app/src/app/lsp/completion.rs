@@ -691,24 +691,27 @@ fn order(item: &CompletionItem) -> &str {
     item.sort_text.as_deref().unwrap_or(&item.label)
 }
 
-/// 返回列表行中紧随名称的补充和靠右的简短类型，均折叠为一行。
+/// 返回列表行中紧随名称的补充和靠右的类型，均折叠为一行。名称旁只放参数列表和附注，类型、
+/// 返回类型和来源一律靠右。
 ///
-/// 补充取 `labelDetails.detail`（见 [`name_suffix`]）。类型取
-/// `labelDetails.description`；没有时取 `detail` 中的返回类型（见 [`short_type`]），完整的签名只在
-/// 说明卡片中显示。类型与补充相同时不重复显示。
+/// 靠右依次取 `labelDetails.description`、`labelDetails.detail` 中的类型（见 [`split_suffix`]）和
+/// `detail` 中的返回类型（见 [`short_type`]）；完整的签名只在说明卡片中显示。与名称旁相同时
+/// 不重复显示。
 fn row_texts(
     label_details: Option<&CompletionLabelDetails>,
     detail: Option<&str>,
 ) -> (String, String) {
-    let suffix = label_details
+    let (suffix, kind) = label_details
         .and_then(|details| details.detail.as_deref())
-        .map(name_suffix)
+        .map(split_suffix)
         .unwrap_or_default();
     let description = label_details
         .and_then(|details| details.description.as_deref())
         .filter(|text| !text.trim().is_empty())
         .map(collapse);
+    let suffix = capped(suffix);
     let right = description
+        .or(Some(kind).filter(|text| !text.is_empty()))
         .or_else(|| detail.map(|text| short_type(&collapse(text)).to_owned()))
         .map(capped)
         .filter(|text| *text != suffix.trim())
@@ -716,17 +719,67 @@ fn row_texts(
     (suffix, right)
 }
 
-/// 返回紧随名称显示的补充 `text`：参数列表、类型实参等紧贴名称，类型、来源等与名称隔一个空格。
+/// 把 `labelDetails.detail` 分为留在名称旁的部分和类型，两者都可能为空。
 ///
-/// 协议要求紧贴名称显示、空格由服务器写在文字中；有的服务器只给出类型名，直接拼接无法区分。
-fn name_suffix(text: &str) -> String {
-    let body = capped(collapse(text));
-    let attached = !text.starts_with(char::is_whitespace)
-        && body.starts_with(['(', '<', '[', '!', ':', '.', '?']);
-    if attached || body.is_empty() {
-        body
-    } else {
-        format!(" {body}")
+/// 以参数列表开头时是签名：参数列表紧贴名称，其后是返回类型。以空格加圆括号开头的是附注（引入
+/// 路径等），原样留在名称旁。`!`、`?` 起首的记号紧贴名称。其余是类型：服务器按协议在名称后直接
+/// 拼接，有无前导空格不一，放在名称旁难以与名称区分。
+fn split_suffix(text: &str) -> (String, String) {
+    let body = collapse(text);
+    if text.starts_with(char::is_whitespace) && body.starts_with('(') {
+        return (format!(" {body}"), String::new());
+    }
+    if body.starts_with(['!', '?']) {
+        return (body, String::new());
+    }
+    match params_end(&body).filter(|_| !text.starts_with(char::is_whitespace)) {
+        Some(end) => {
+            let rest = body[end..].trim_start();
+            let rest = (["->", "=>", ":"].iter())
+                .find_map(|mark| rest.strip_prefix(mark))
+                .unwrap_or(rest);
+            (body[..end].to_owned(), rest.trim().to_owned())
+        }
+        None => {
+            let kind = body.strip_prefix(':').unwrap_or(&body);
+            (String::new(), kind.trim().to_owned())
+        }
+    }
+}
+
+/// 返回 `text` 开头的参数列表（连同其前的类型形参）的结束位置；不以参数列表开头时为 `None`。
+///
+/// `<…>` 单独出现时是类型实参，同样算作参数列表；`[…]` 之后紧接圆括号时才是类型形参，否则是
+/// 切片、数组等类型。
+fn params_end(text: &str) -> Option<usize> {
+    // 从开头的括号起找到与之配对的一个；`->`、`=>` 中的 `>` 不是括号。
+    let close = |text: &str, open: char, shut: char| {
+        let mut depth = 0usize;
+        let mut previous = ' ';
+        for (at, c) in text.char_indices() {
+            if c == open {
+                depth += 1;
+            } else if c == shut && !(shut == '>' && matches!(previous, '-' | '=')) {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at + 1);
+                }
+            }
+            previous = c;
+        }
+        None
+    };
+    match text.chars().next()? {
+        '(' => close(text, '(', ')'),
+        '<' => {
+            let end = close(text, '<', '>')?;
+            Some(end + close(&text[end..], '(', ')').unwrap_or(0))
+        }
+        '[' => {
+            let end = close(text, '[', ']')?;
+            Some(end + close(&text[end..], '(', ')')?)
+        }
+        _ => None,
     }
 }
 
@@ -805,15 +858,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_type_stands_apart_from_the_name_and_parameters_stay_attached() {
+    fn parameters_stay_by_the_name_and_types_go_to_the_right() {
         let cases = [
-            ("any", " any"),
-            (" (use core::fmt)", " (use core::fmt)"),
-            ("(ctx context.Context)", "(ctx context.Context)"),
-            ("<T>", "<T>"),
+            // (labelDetails.detail, description, 名称旁, 靠右)
+            (" any", None, "", "any"),
+            ("[]string", None, "", "[]string"),
+            ("(ctx Context) error", None, "(ctx Context)", "error"),
+            ("() (int, error)", None, "()", "(int, error)"),
+            ("[T any](x T) T", None, "[T any](x T)", "T"),
+            (
+                "<F: Fn() -> u8>(f: F): u8",
+                None,
+                "<F: Fn() -> u8>(f: F)",
+                "u8",
+            ),
+            (" (use core::fmt)", Some("fn()"), " (use core::fmt)", "fn()"),
+            (" *Logger", Some("go.uber.org/zap"), "", "go.uber.org/zap"),
         ];
-        for (sent, shown) in cases {
-            assert_eq!(name_suffix(sent), shown, "{sent:?}");
+        for (sent, description, left, right) in cases {
+            let details = CompletionLabelDetails {
+                detail: Some(sent.into()),
+                description: description.map(Into::into),
+            };
+            let shown = row_texts(Some(&details), None);
+            assert_eq!((&*shown.0, &*shown.1), (left, right), "{sent:?}");
         }
     }
 
