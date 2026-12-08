@@ -106,9 +106,9 @@ impl App {
             self.hits.project,
             self.outline_divider(),
         ];
-        // 不由应用绘制标题栏时没有窗口按钮，`window_control_rects` 返回的矩形不对应任何控件。
+        // 不由应用绘制标题栏时没有窗口按钮，`window_control_areas` 返回的矩形不对应任何控件。
         if self.window.controls {
-            client.extend(self.window_control_rects().map(|(r, _)| r));
+            client.extend(self.window_control_areas().map(|(r, _)| r));
         }
         client.extend(self.tab_bar_controls());
         client.extend(self.background_tab_controls());
