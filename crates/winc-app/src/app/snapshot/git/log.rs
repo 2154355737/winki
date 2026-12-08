@@ -341,7 +341,7 @@ fn shoot_git_log() {
         // 在详情中选中正文的一段（可以选中并复制）。
         paint(&mut app);
         let body = app.git.log.runs[1].clone();
-        let point = |ch| crate::app::git::log::TextPoint { run: 1, ch };
+        let point = |ch| body.point(ch);
         app.git.log.text_sel = Some((point(2), point(body.edges.len() - 3)));
         shoot(&mut app, &format!("log-select-{theme}"));
         app.git.log.text_sel = None;
@@ -1086,5 +1086,28 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
     });
     assert_eq!(names(&app), ["main", "origin/main"]);
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 作者一列拖宽后列表变窄：左边缘的拖动区域仍在列表内，不抢占分支面板（#1342）。
+#[test]
+fn a_wide_author_column_stays_inside_a_narrow_log_list() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = history_app("git-log-author-narrow", 3, false) else {
+        return;
+    };
+    app.run_action(Action::GitShowLog);
+    app.git.log.author_w = Some(300.0);
+    // 详情栏拖到最宽，列表只剩最小宽度。
+    app.git.log.details_w = Some(f32::MAX);
+    paint(&mut app);
+    let list = app.log_parts().list;
+    let mut hits = app.hits.log.iter();
+    let (edge, _) = hits.find(|(_, t)| *t == LogTarget::AuthorEdge).unwrap();
+    assert!(
+        edge.x >= list.x && edge.right() <= list.right(),
+        "{edge:?} {list:?}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

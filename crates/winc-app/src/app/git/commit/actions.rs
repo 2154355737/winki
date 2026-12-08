@@ -257,7 +257,7 @@ impl App {
             total,
             ..
         } = preview;
-        let (message, mut detail, button) = self.push_prompt(&intent);
+        let (message, mut detail, button) = self.sync_prompt();
         for subject in &subjects {
             detail.push_str("\n· ");
             detail.push_str(subject);
@@ -350,51 +350,37 @@ impl App {
         });
     }
 
-    /// 确认 `intent` 的提示框内容：（标题，说明，确认按钮的文字）。
-    pub(in crate::app) fn push_prompt(&self, intent: &PushIntent) -> (String, String, String) {
+    /// 同步的确认框内容：（标题，说明，确认按钮的文字）。
+    fn sync_prompt(&self) -> (String, String, String) {
         let current = self.git.branches.iter().find(|b| b.current && !b.remote);
-        let branch = current.map_or("HEAD", |b| b.name.as_str());
         let upstream = current.and_then(|b| b.upstream.as_deref()).unwrap_or("");
         let (ahead, behind) = (self.git.status.as_ref()).map_or((0, 0), |s| (s.ahead, s.behind));
-        let upstream_remote = split_upstream(upstream, &self.git.remotes).map(|(r, _)| r);
-        // 推送的目标写远程的地址；取不到地址时写远程名。
-        let target = |remote: &str| {
-            (self.git.remote_list.iter())
-                .find(|r| r.name == remote)
-                .map_or_else(|| remote.to_owned(), |r| r.url.clone())
-        };
-        let upstream_target = target(upstream_remote.unwrap_or(upstream));
-        let (message, detail, button) = match intent {
-            PushIntent::Publish(remote) => (
-                t!("git-push-confirm-publish", remote = remote.as_str()),
-                t!(
-                    "git-push-confirm-publish-detail",
-                    branch = branch,
-                    target = target(remote)
-                ),
-                t!("git-push-confirm-publish-button"),
+        // 拉取的来源写远程的地址；取不到地址时写远程名。
+        let remote = split_upstream(upstream, &self.git.remotes).map_or(upstream, |(r, _)| r);
+        let source = (self.git.remote_list.iter())
+            .find(|r| r.name == remote)
+            .map_or(remote, |r| r.url.as_str());
+        // 推送的去向不是上游时另外写明。
+        let detail = match (self.git.push_target.as_deref()).filter(|&to| to != upstream) {
+            Some(to) => t!(
+                "git-push-confirm-sync-detail-to",
+                ahead = ahead,
+                behind = behind,
+                target = source,
+                destination = to
             ),
-            PushIntent::Push => (
-                t!("git-push-confirm-push", upstream = upstream),
-                t!(
-                    "git-push-confirm-push-detail",
-                    count = ahead,
-                    target = upstream_target
-                ),
-                t!("git-push-confirm-push-button"),
-            ),
-            PushIntent::Sync => (
-                t!("git-push-confirm-sync", upstream = upstream),
-                t!(
-                    "git-push-confirm-sync-detail",
-                    ahead = ahead,
-                    behind = behind,
-                    target = upstream_target
-                ),
-                t!("git-push-confirm-sync-button"),
+            None => t!(
+                "git-push-confirm-sync-detail",
+                ahead = ahead,
+                behind = behind,
+                target = source
             ),
         };
-        (message.to_owned(), detail.to_owned(), button.to_owned())
+        (
+            t!("git-push-confirm-sync", upstream = upstream),
+            detail,
+            t!("git-push-confirm-sync-button").to_owned(),
+        )
     }
 
     /// 执行确认过的 `intent`：发布推到确认时写明的远程。

@@ -34,6 +34,7 @@ use content::Content;
 use editorconfig::FileConfig;
 pub use edits::ByteEdit;
 use edits::EditLog;
+pub(crate) use edits::Measured;
 use encoding::{self as charset, Encoding, UTF8_BOM, utf16_text, utf16_unmarked};
 use large::LargeText;
 use winc_preview::image::Picture;
@@ -1396,20 +1397,7 @@ impl Document {
         }
         let transaction = self.leave_provisional_for(transaction);
 
-        // 改动前的总字节数：改动之后按覆盖范围之后未变的后缀换算出旧文本中的结束位置。
-        let old_bytes = self.text.rope().map(|rope| rope.len_bytes());
-        let span = edits::chars_span(&transaction.changes);
-        let old_lines = span
-            .as_ref()
-            .zip(self.text.rope())
-            .filter(|(span, rope)| span.old.end <= rope.len_chars())
-            .map(|(span, rope)| {
-                (
-                    rope.char_to_line(span.old.start),
-                    rope.char_to_line(span.old.end) + 1,
-                )
-            });
-        let single = transaction.changes.len() == 1;
+        let measured = self.measure_change(&transaction.changes, false);
 
         transaction.apply(&mut Tracked {
             text: &mut self.text,
@@ -1432,27 +1420,7 @@ impl Document {
                 self.history.push(transaction);
             }
             self.forget_replaced();
-            let line = self.text.line_of(first);
-            if let Some(((old_first, old_end), span)) = old_lines.zip(span.as_ref()) {
-                let new_end = self.text.line_of(span.new.end) + 1;
-                self.highlighter
-                    .invalidate_edit(&self.text, line.min(old_first), old_end, new_end);
-                self.finish_change(first, line);
-            } else {
-                self.after_change(first);
-            }
-            if let (Some(old_bytes), Some(span), Some(rope)) = (old_bytes, span, self.text.rope()) {
-                let start = rope.char_to_byte(span.old.start.min(rope.len_chars()));
-                let new_end = rope.char_to_byte(span.new.end.min(rope.len_chars()));
-                let old_end = (new_end + old_bytes).checked_sub(rope.len_bytes());
-                if let Some(old_end) = old_end.filter(|&end| end >= start) {
-                    let bytes = ByteEdit {
-                        old: start..old_end,
-                        new: start..new_end,
-                    };
-                    self.edits.set_bytes(self.revision, bytes, single);
-                }
-            }
+            self.changed(first, measured);
         }
         // 事务不含其余选区时，文本改动后其余选区随版本号变化自动失效；含其余选区时按事务恢复。
         if !extra.is_empty() {

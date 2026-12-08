@@ -616,6 +616,7 @@ impl App {
         if !changed {
             return;
         }
+        self.reveal_filtered();
 
         let files = !self.picker_lists_commands()
             && !self.picker_lists_symbols()

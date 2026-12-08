@@ -25,7 +25,10 @@ impl App {
         if self.lsp_renaming() {
             self.lsp_rename_mouse_down(button, (x, y));
             if self.lsp_renaming()
-                && matches!(self.target_at(x, y), Target::LspFix | Target::LspTip(_))
+                && matches!(
+                    self.target_at(x, y),
+                    Target::LspCopy | Target::LspFix | Target::LspTip(_)
+                )
             {
                 return;
             }
@@ -40,7 +43,13 @@ impl App {
                 }
                 return;
             }
-            Target::LspFix => return,
+            Target::LspCopy if button == MouseButton::Left => {
+                if let Some(card) = self.hits.lsp_diagnostic_card {
+                    self.copy_lsp_diagnostics(card.slot);
+                }
+                return;
+            }
+            Target::LspFix | Target::LspCopy => return,
             Target::LspTip(index) => {
                 self.lsp_tip_mouse_down(index, button);
                 return;
@@ -291,6 +300,7 @@ impl App {
             Target::Blocked
             | Target::Notice(_)
             | Target::LspFix
+            | Target::LspCopy
             | Target::LspTip(_)
             | Target::BlameCard
             | Target::BlameOpen(_)

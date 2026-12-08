@@ -680,6 +680,7 @@ fn round_trips_through_json() {
         ai_protocol: Some(AiProtocol::Messages),
         ai_base_url: Some("http://localhost:11434/v1".to_string()),
         ai_model: Some("qwen3".to_string()),
+        ai_reasoning_effort: Some("low".to_string()),
         ai_api_key: Some("sk-test".to_string()),
         ai_timeout: Some(120),
         ai_verify_certificate: Some(false),

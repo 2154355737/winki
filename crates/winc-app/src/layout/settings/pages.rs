@@ -409,6 +409,7 @@ impl SettingsPage {
                             S::AiApiKey,
                             S::AiProtocol,
                             S::AiModel,
+                            S::AiReasoningEffort,
                             S::AiTimeout,
                             S::AiVerifyCertificate,
                         ],
@@ -621,6 +622,7 @@ impl Setting {
             | S::AiApiKey
             | S::AiProtocol
             | S::AiModel
+            | S::AiReasoningEffort
             | S::AiCommitPrompt
             | S::AiTimeout
             | S::AiVerifyCertificate

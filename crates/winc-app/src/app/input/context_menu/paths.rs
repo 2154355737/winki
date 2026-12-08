@@ -134,7 +134,7 @@ impl App {
         };
         let entry = &ws.rows()[index];
         let name = winc_editor::segment_name(path).into_owned();
-        let (kind, depth, expanded) = (entry.kind, entry.depth, entry.expanded);
+        let (kind, expanded) = (entry.kind, entry.expanded);
         ws.select_segment(index, Some(path));
 
         let mut field = TextField::default();
@@ -149,8 +149,6 @@ impl App {
         self.panels.name_input = Some(NameInput {
             dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             kind,
-            index,
-            depth,
             field,
             error: None,
             rename: Some((path.to_path_buf(), expanded)),
