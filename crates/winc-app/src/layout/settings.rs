@@ -370,6 +370,8 @@ pub enum Setting {
     AiProtocol,
     /// 调用的模型（`ai.model`）；未设置时无法调用模型。
     AiModel,
+    /// 推理强度（`ai.reasoningEffort`）；未设置时使用模型的默认值。
+    AiReasoningEffort,
     /// 生成提交信息的提示词：内置的，或配置目录中的自定义文件。
     AiCommitPrompt,
     /// 等待模型响应的最长时间（`ai.timeout`，秒）。
@@ -585,6 +587,7 @@ impl Setting {
             S::AiApiKey => "ai.apiKey",
             S::AiProtocol => "ai.protocol",
             S::AiModel => "ai.model",
+            S::AiReasoningEffort => "ai.reasoningEffort",
             S::AiTimeout => "ai.timeout",
             S::AiVerifyCertificate => "ai.verifyCertificate",
             S::TerminalModule => "terminal.enabled",
@@ -779,6 +782,7 @@ impl Setting {
             Setting::AiApiKey => t!("settings-ai-api-key"),
             Setting::AiProtocol => t!("settings-ai-protocol"),
             Setting::AiModel => t!("settings-ai-model"),
+            Setting::AiReasoningEffort => t!("settings-ai-effort"),
             Setting::AiCommitPrompt => t!("settings-ai-commit-prompt"),
             Setting::AiTimeout => t!("settings-ai-timeout"),
             Setting::AiVerifyCertificate => t!("settings-ai-verify-certificate"),
@@ -940,6 +944,7 @@ impl Setting {
             Setting::AiApiKey => Some(t!("settings-ai-api-key-desc")),
             Setting::AiProtocol => Some(t!("settings-ai-protocol-desc")),
             Setting::AiModel => Some(t!("settings-ai-model-desc")),
+            Setting::AiReasoningEffort => Some(t!("settings-ai-effort-desc")),
             Setting::AiCommitPrompt => Some(t!("settings-ai-commit-prompt-desc")),
             Setting::AiTimeout => Some(t!("settings-ai-timeout-desc")),
             Setting::AiVerifyCertificate => Some(t!("settings-ai-verify-certificate-desc")),
