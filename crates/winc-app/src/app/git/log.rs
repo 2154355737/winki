@@ -145,6 +145,8 @@ pub enum LogTarget {
     AuthorEdge,
     /// 分支面板的第几行（[`App::log_branch_rows`] 的下标）。
     BranchRow(usize),
+    /// 分支面板第几行分支的拉取按钮。
+    PullBranch(usize),
     /// 列表标题栏的「清除筛选」：只清除提交列表的筛选条件，不影响分支、标签搜索。
     ClearFilters,
     /// 列表与详情之间的分隔线：左右拖动改变详情一栏的宽度，双击恢复默认宽度。
@@ -1154,6 +1156,11 @@ impl App {
                 }
             }
             LogTarget::BranchRow(i) => self.press_log_branch_row(i),
+            LogTarget::PullBranch(i) => {
+                if let Some(index) = self.log_branch_index(i) {
+                    self.pull_listed_branch(index);
+                }
+            }
             LogTarget::Date | LogTarget::Path => {
                 let hit = self.hits.log.iter().find(|(_, t)| *t == target);
                 let Some(rect) = hit.map(|(r, _)| *r) else {

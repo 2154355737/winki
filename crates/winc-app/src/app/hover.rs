@@ -244,11 +244,13 @@ impl Hover {
                         | git::log::LogTarget::File(_)
                         | git::log::LogTarget::Line(..)
                         | git::log::LogTarget::BranchRow(_)
+                        | git::log::LogTarget::PullBranch(_)
                 )
                 | Hover::Blame(_)
                 | Hover::InlineBlame(_)
                 | Hover::PickerPart(
                     PickerPart::Pull
+                        | PickerPart::PullRow(_)
                         | PickerPart::Push
                         | PickerPart::Fetch
                         | PickerPart::DockPlaces

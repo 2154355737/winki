@@ -47,6 +47,8 @@ pub enum GitAnchor {
 pub enum PickerPart {
     /// 第几行行尾的「⋯」。
     More(usize),
+    /// 第几行分支的拉取按钮。
+    PullRow(usize),
     /// 搜索框下面的「拉取」；按住 ⌥ 时是拉取并变基。
     Pull,
     /// 搜索框下面的「推送」。
@@ -710,6 +712,12 @@ impl App {
     pub(in crate::app) fn press_picker_part(&mut self, part: PickerPart) {
         match part {
             PickerPart::More(row) => self.press_picker_more(row),
+            PickerPart::PullRow(row) => {
+                if let Some(index) = self.picker_branch_at(row) {
+                    self.close_picker();
+                    self.pull_listed_branch(index);
+                }
+            }
             PickerPart::Pull | PickerPart::Push | PickerPart::Fetch => {
                 if !self.picker_action_enabled(part) {
                     return;
@@ -735,15 +743,18 @@ impl App {
         self.request_redraw();
     }
 
+    /// 返回分支选择器第 `row` 行的分支在分支列表中的下标；该行不是分支时为 `None`。
+    pub(crate) fn picker_branch_at(&self, row: usize) -> Option<usize> {
+        match self.overlays.picker.branch_rows.as_ref()?.get(row)? {
+            BranchRow::Branch { index, .. } => Some(*index),
+            _ => None,
+        }
+    }
+
     /// 点击第 `row` 行行尾的「⋯」。
     fn press_picker_more(&mut self, row: usize) {
         self.overlays.picker.selected = row;
-        let branch =
-            (self.overlays.picker.branch_rows.as_ref()).and_then(|rows| match rows.get(row) {
-                Some(BranchRow::Branch { index, .. }) => Some(*index),
-                _ => None,
-            });
-        if let Some(index) = branch {
+        if let Some(index) = self.picker_branch_at(row) {
             self.open_branch_row_menu(MenuTarget::BranchOps(index));
             return;
         }
