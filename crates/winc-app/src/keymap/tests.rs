@@ -206,9 +206,10 @@ fn terminal_paste_binding_keeps_the_default_editor_paste() {
     );
 }
 
-/// 全局命令改用终端专用的键时，终端专用的命令让出该键，终端里也执行新命令。
+/// 全局命令改用终端专用的键时，终端专用的命令保留该键：终端里执行终端专用的命令，终端以外
+/// 执行新命令。
 #[test]
-fn a_global_binding_takes_the_terminal_key() {
+fn a_global_binding_keeps_the_terminal_key_in_the_terminal() {
     let os = Os::CURRENT;
     let base = Preset::VsCode.bindings(os);
     let terminal = base.iter().find(|b| b.action == Action::NewTerminal);
@@ -217,14 +218,14 @@ fn a_global_binding_takes_the_terminal_key() {
     custom.set(Action::Settings, vec![key]);
     let table = custom.apply(Preset::VsCode, os);
 
-    assert!(!table.iter().any(|b| b.action == Action::NewTerminal));
-    for context in [Context::Editor, Context::Terminal] {
-        assert_eq!(
-            lookup(&table, key.0, None, context),
-            Lookup::Run(vec![Action::Settings]),
-            "{context:?}"
-        );
-    }
+    assert_eq!(
+        lookup(&table, key.0, None, Context::Editor),
+        Lookup::Run(vec![Action::Settings])
+    );
+    assert_eq!(
+        lookup(&table, key.0, None, Context::Terminal),
+        Lookup::Run(vec![Action::NewTerminal])
+    );
 }
 
 /// 全局命令改用的键在终端里交给程序时，终端专用的命令保留该键。
