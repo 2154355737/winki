@@ -1088,3 +1088,26 @@ fn the_branch_tree_search_does_not_change_the_log_query() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// 作者一列拖宽后列表变窄：左边缘的拖动区域仍在列表内，不抢占分支面板（#1342）。
+#[test]
+fn a_wide_author_column_stays_inside_a_narrow_log_list() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = history_app("git-log-author-narrow", 3, false) else {
+        return;
+    };
+    app.run_action(Action::GitShowLog);
+    app.git.log.author_w = Some(300.0);
+    // 详情栏拖到最宽，列表只剩最小宽度。
+    app.git.log.details_w = Some(f32::MAX);
+    paint(&mut app);
+    let list = app.log_parts().list;
+    let mut hits = app.hits.log.iter();
+    let (edge, _) = hits.find(|(_, t)| *t == LogTarget::AuthorEdge).unwrap();
+    assert!(
+        edge.x >= list.x && edge.right() <= list.right(),
+        "{edge:?} {list:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

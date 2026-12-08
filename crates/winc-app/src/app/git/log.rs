@@ -30,7 +30,9 @@ pub(crate) use frame::LogFrame;
 pub(crate) use tree::FILES_TITLE;
 
 pub(crate) use branches::{BRANCH_ROW, BranchRow, PanelFold, name_matches};
-pub(crate) use columns::{AUTHOR_PAD, LogColumn, author_fit, log_author_width};
+pub(crate) use columns::{
+    AUTHOR_PAD, AVATAR_W, LogColumn, SUBJECT_MIN, author_fit, log_author_width,
+};
 pub(crate) use details::{FileFolds, LogFileRow, RowName, dirs_open, path_tree_rows};
 pub(crate) use filter::{LogPill, since_label};
 pub(crate) use parts::{
@@ -433,6 +435,9 @@ pub(crate) struct LogState {
     /// 按已读取的提交中最宽的作者名字算出的作者一列宽度，和算它时的依据（见
     /// [`AuthorFitKey`]）；绘制时更新。
     pub author_fit: Option<(AuthorFitKey, f32)>,
+    /// 列表当前放得下的作者一列最大宽度（逻辑像素）；绘制时更新。拖宽过的作者一列超出它时按它
+    /// 绘制，列表变宽后恢复。
+    pub author_room: f32,
     /// 时间一列的宽度，和算它时的字号、界面语言；绘制时更新。
     pub date_fit: Option<((u32, winc_i18n::Locale), f32)>,
     /// 分支面板里名字截短了的行（[`App::log_branch_rows`] 的下标）；悬停时提示全名。
@@ -590,6 +595,7 @@ impl Default for LogState {
             branches_w: None,
             author_w: None,
             author_fit: None,
+            author_room: 0.0,
             date_fit: None,
             long_branches: Vec::new(),
             files: tree::FilesPanel::default(),
