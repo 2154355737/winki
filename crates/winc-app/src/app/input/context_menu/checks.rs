@@ -166,9 +166,8 @@ impl App {
             }) => Some(*c),
             _ => None,
         };
-        let configured = tool.and_then(|(task, id)| {
-            crate::app::editor::format::task_commands(&self.config, task).get(id)
-        });
+        let configured = tool.and_then(|(task, id)| self.user_command(task, id));
+        let configured = configured.as_deref();
         Some(match command {
             MenuCommand::SkipOnSave(i) => winc_syntax::languages().get(i).is_some_and(|l| {
                 self.config

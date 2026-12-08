@@ -474,6 +474,12 @@ impl SettingsPage {
                 let tools = |ids: &[&'static str], make: fn(&'static str) -> Setting, add| {
                     ids.iter().map(|&id| make(id)).chain([add]).collect()
                 };
+                // 打开的目录在远端主机上时，格式化命令按主机编辑，组标题写明主机。修复命令只有
+                // 全局的设置。
+                let format_title = match listed.remote_host {
+                    Some(host) => kept(&t!("settings-section-format-tools-host", host = host)),
+                    None => t!("settings-section-format-tools"),
+                };
                 vec![
                     group(
                         t!("settings-group-on-save"),
@@ -487,7 +493,7 @@ impl SettingsPage {
                     ),
                     // 没有列出的语言时只有「添加语言…」，直接跟在组标题下面。
                     group(
-                        t!("settings-section-format-tools"),
+                        format_title,
                         tools(&listed.format, S::FormatCommand, S::AddLanguage),
                     ),
                     group(
@@ -498,13 +504,15 @@ impl SettingsPage {
             }
             SettingsPage::LanguageServices => {
                 let servers = listed.lsp.iter().map(|&(id, slot)| S::LspCommand(id, slot));
+                // 与格式化页相同：远端主机上按主机编辑，组标题写明主机。
+                let servers_title = match listed.remote_host {
+                    Some(host) => kept(&t!("settings-section-lsp-servers-host", host = host)),
+                    None => t!("settings-section-lsp-servers"),
+                };
                 vec![
                     plain(vec![S::LspAutoStart, S::LspInlayHints]),
                     // 与格式化页相同：没有列出的语言时只有「添加语言…」。
-                    group(
-                        t!("settings-section-lsp-servers"),
-                        servers.chain([S::AddLspLanguage]).collect(),
-                    ),
+                    group(servers_title, servers.chain([S::AddLspLanguage]).collect()),
                 ]
             }
             SettingsPage::Keys => Vec::new(),

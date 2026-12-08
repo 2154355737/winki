@@ -281,7 +281,8 @@ impl App {
     }
 
     /// 返回语言 `id` 第 `slot` 个服务器的菜单：内置服务器、「自定义命令…」。主服务器配置了命令或
-    /// 已关闭时有「恢复默认」，已确定且未关闭时有「添加服务器…」。可以移除时最后一项是「移除」。
+    /// 已关闭时有「恢复默认」，已确定且未关闭时有「添加服务器…」。打开的目录所在主机写了这种语言
+    /// 的命令时有「使用全局设置」。可以移除时最后一项是「移除」。
     pub(in crate::app) fn lsp_server_menu(&self, id: &'static str, slot: usize) -> Vec<MenuEntry> {
         let servers = (SERVERS.iter().enumerate())
             .filter(|(_, server)| server.languages.contains(&id))
@@ -297,6 +298,8 @@ impl App {
             editable.then_some(MenuCommand::LspServerSettings),
             (primary && (configured || off)).then_some(MenuCommand::LspDefault),
             (primary && !off && self.lsp_primary_known(id)).then_some(MenuCommand::LspAddServer),
+            self.host_overrides(true, id)
+                .then_some(MenuCommand::HostUseGlobal),
             removal,
         ]
         .into_iter()
@@ -380,6 +383,7 @@ impl App {
             }
             MenuCommand::LspAddServer => self.settings_add_lsp_server(id),
             MenuCommand::LspServerSettings => self.settings_edit_lsp_server(id, slot),
+            MenuCommand::HostUseGlobal => self.settings_use_global_lsp(id),
             MenuCommand::ToolRemove if slot > 0 => self.settings_remove_lsp_server(id, slot),
             MenuCommand::ToolRemove | MenuCommand::ToolDisable if self.lsp_primary_known(id) => {
                 self.settings_remove_lsp_primary(id);
@@ -462,7 +466,7 @@ impl App {
         self.settings.error = None;
         self.focus = Focus::Settings;
         let default = self.lsp_default_server(id).map(Server::command_line);
-        let mut list = match self.config.lsp_commands.get(id) {
+        let mut list = match self.lsp_commands_for(id) {
             Some(list) => list.clone(),
             None => default.iter().cloned().collect(),
         };
@@ -489,15 +493,9 @@ impl App {
                 kept.push(command);
             }
         }
-        let commands = &mut self.config.lsp_commands;
-        let changed = if kept.is_empty() || (kept.len() == 1 && kept.first() == default.as_ref()) {
-            commands.remove(id).is_some()
-        } else {
-            commands.insert(id.to_owned(), kept.clone()) != Some(kept)
-        };
-        if changed {
-            self.save_config();
-        }
+        let fallback = self.lsp_fallback(id, default);
+        let written = (!kept.is_empty() && Some(&kept) != fallback.as_ref()).then_some(kept);
+        self.write_lsp_commands(id, written);
         self.refresh_lsp_rows();
         self.request_redraw();
     }
@@ -528,7 +526,7 @@ impl App {
 
     /// 为语言 `id` 添加一个同时运行的服务器：在末尾加一行并弹出它的菜单。
     fn settings_add_lsp_server(&mut self, id: &'static str) {
-        let slot = self.config.lsp_commands.get(id).map_or(1, Vec::len);
+        let slot = self.lsp_commands_for(id).map_or(1, Vec::len);
         if !self.settings.listed.lsp.contains(&(id, slot)) {
             self.settings.listed.lsp.push((id, slot));
             self.refresh_lsp_rows();
@@ -553,7 +551,7 @@ impl App {
     /// （配置为空列表），这一行注明已关闭，在它的菜单中选择服务器或「恢复默认」即可恢复。
     fn settings_remove_lsp_primary(&mut self, id: &'static str) {
         let default = self.lsp_default_server(id).map(Server::command_line);
-        let list = match self.config.lsp_commands.get(id) {
+        let list = match self.lsp_commands_for(id) {
             Some(list) => list.clone(),
             None => default.iter().cloned().collect(),
         };
@@ -565,16 +563,11 @@ impl App {
             self.settings_forget_row(Setting::LspCommand(id, last));
             self.settings.listed.lsp.retain(|&row| row != (id, last));
         }
-        let commands = &mut self.config.lsp_commands;
-        // 剩下的只有不配置时就会使用的服务器时不写配置，与选择该服务器相同。
-        if rest.len() == 1 && rest.first() == default.as_ref() {
-            commands.remove(id);
-        } else {
-            commands.insert(id.to_owned(), rest);
-        }
+        // 剩下的与不写配置时所用的服务器相同时不写配置，与选择该服务器相同。
+        let fallback = self.lsp_fallback(id, default);
+        self.write_lsp_commands(id, (Some(&rest) != fallback.as_ref()).then_some(rest));
         self.settings.selected = Setting::LspCommand(id, 0);
         self.focus = Focus::Settings;
-        self.save_config();
         self.refresh_lsp_rows();
         // 已打开的这种语言的文件随即与不再使用的服务器解除关联。
         self.lsp_documents_changed();
@@ -600,6 +593,56 @@ impl App {
         self.refresh_lsp_rows();
         let max = self.settings_layout().max_scroll();
         self.settings.scroll = self.settings.scroll.min(max);
+        self.request_redraw();
+    }
+
+    /// 返回不写语言 `id` 的服务器命令时所用的命令：打开的目录在远端主机上时为全局的设置，否则
+    /// （或全局没有写时）为内置的服务器 `default`。没有时返回 `None`。
+    fn lsp_fallback(&self, id: &str, default: Option<String>) -> Option<Vec<String>> {
+        let global = (self.settings.listed.remote_host).and(self.config.lsp_commands.get(id));
+        global
+            .cloned()
+            .or_else(|| default.map(|default| vec![default]))
+    }
+
+    /// 把语言 `id` 的服务器命令写成 `commands`，`None` 表示去掉这一项，改变时写回配置。
+    ///
+    /// 打开的目录在远端主机上时写入这台主机的 `lspCommands`，去掉后改用全局的设置，否则写入
+    /// 全局的 `lsp.commands`。
+    fn write_lsp_commands(&mut self, id: &str, commands: Option<Vec<String>>) {
+        if self.settings.listed.remote_host.is_some() {
+            self.update_host(|host| {
+                match commands {
+                    Some(commands) => host.lsp_commands.insert(id.to_owned(), commands),
+                    None => host.lsp_commands.remove(id),
+                };
+            });
+            return;
+        }
+        let global = &mut self.config.lsp_commands;
+        let changed = match commands {
+            Some(commands) => global.insert(id.to_owned(), commands.clone()) != Some(commands),
+            None => global.remove(id).is_some(),
+        };
+        if changed {
+            self.save_config();
+        }
+    }
+
+    /// 去掉打开的目录所在主机为语言 `id` 写的服务器命令（服务器菜单中的「使用全局设置」），这种
+    /// 语言改用全局的设置。原来多出的各行不再列出。
+    fn settings_use_global_lsp(&mut self, id: &'static str) {
+        let count = self.lsp_commands_for(id).map_or(1, Vec::len);
+        self.write_lsp_commands(id, None);
+        let kept = self.lsp_commands_for(id).map_or(1, Vec::len).max(1);
+        for slot in kept..count.max(1) {
+            self.settings_forget_row(Setting::LspCommand(id, slot));
+        }
+        (self.settings.listed.lsp).retain(|&(row, slot)| row != id || slot < kept);
+        self.settings.selected = Setting::LspCommand(id, 0);
+        self.focus = Focus::Settings;
+        self.refresh_lsp_rows();
+        self.lsp_documents_changed();
         self.request_redraw();
     }
 

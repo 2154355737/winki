@@ -23,8 +23,10 @@ settings-page-modules = 模块
 settings-page-keys = 快捷键
 settings-page-about = 关于
 settings-section-format-tools = 格式化工具
+settings-section-format-tools-host = { $host } 上的格式化工具（只对这台主机生效）
 settings-section-fix-tools = 修复工具
 settings-section-lsp-servers = 服务器
+settings-section-lsp-servers-host = { $host } 上的服务器（只对这台主机生效）
 settings-group-cursor = 光标
 settings-group-font = 字体
 settings-group-background = 背景
@@ -549,6 +551,7 @@ settings-terminal-shell-placeholder = 输入命令
 settings-host-shell-default = 登录 Shell
 settings-host-env-placeholder = 名称=值
 settings-host-env-invalid = 请按「名称=值」填写变量
+settings-host-use-global = 使用全局设置
 settings-terminal-start-folder-default = 用户主目录
 settings-terminal-position-bottom = 底部
 settings-terminal-position-right = 右侧

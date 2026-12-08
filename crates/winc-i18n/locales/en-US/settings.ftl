@@ -23,8 +23,10 @@ settings-page-modules = Modules
 settings-page-keys = Shortcuts
 settings-page-about = About
 settings-section-format-tools = Formatters
+settings-section-format-tools-host = Formatters on { $host } (This Host Only)
 settings-section-fix-tools = Fixers
 settings-section-lsp-servers = Servers
+settings-section-lsp-servers-host = Servers on { $host } (This Host Only)
 settings-group-cursor = Cursor
 settings-group-font = Font
 settings-group-background = Background
@@ -549,6 +551,7 @@ settings-terminal-shell-placeholder = Enter a command
 settings-host-shell-default = Login Shell
 settings-host-env-placeholder = NAME=value
 settings-host-env-invalid = Enter a variable as NAME=value
+settings-host-use-global = Use Global Setting
 settings-terminal-start-folder-default = Home Folder
 settings-terminal-position-bottom = Bottom
 settings-terminal-position-right = Right

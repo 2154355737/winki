@@ -153,12 +153,13 @@ impl App {
         self.request_redraw();
     }
 
-    /// 用 `edit` 改写远程页列出的主机的设置并写回配置，各项都为空时去掉这台主机。
+    /// 用 `edit` 改写设置页列出的主机（打开的目录所在的主机）的设置并写回配置，各项都为空时
+    /// 去掉这台主机。返回配置是否改变，没有列出主机时不改变。
     ///
     /// 写回配置时登记到连接层（见 [`App::save_config`]），此后在这台主机上启动的进程随之生效。
-    fn update_host(&mut self, edit: impl FnOnce(&mut RemoteHost)) {
+    pub(in crate::app) fn update_host(&mut self, edit: impl FnOnce(&mut RemoteHost)) -> bool {
         let Some(host) = self.settings.listed.remote_host else {
-            return;
+            return false;
         };
         let mut hosts = self.config.remote_hosts.clone();
         let entry = hosts.entry(host.to_owned()).or_default();
@@ -166,10 +167,21 @@ impl App {
         if *entry == RemoteHost::default() {
             hosts.remove(host);
         }
-        if hosts != self.config.remote_hosts {
+        let changed = hosts != self.config.remote_hosts;
+        if changed {
             self.config.remote_hosts = hosts;
             self.save_config();
         }
         self.refresh_host_rows();
+        changed
+    }
+
+    /// 设置页列出的主机是否为语言 `id` 写了命令：`lsp` 为 `true` 时看 `lspCommands`，否则看
+    /// `formatCommands`。没有列出主机时为否。
+    pub(in crate::app) fn host_overrides(&self, lsp: bool, id: &str) -> bool {
+        self.listed_host().is_some_and(|host| match lsp {
+            true => host.lsp_commands.contains_key(id),
+            false => host.format_commands.contains_key(id),
+        })
     }
 }

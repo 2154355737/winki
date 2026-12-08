@@ -32,7 +32,7 @@ use winc_editor::format::{
 use winc_i18n::t;
 use winc_syntax::Language;
 
-use super::editor::format::{task_commands, task_commands_mut};
+use super::editor::format::{host_command, task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
 use crate::keymap::{self, Os, Stroke};

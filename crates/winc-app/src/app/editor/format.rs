@@ -39,6 +39,20 @@ pub(in crate::app) fn task_commands(config: &Config, task: Task) -> &BTreeMap<St
     }
 }
 
+/// 返回设置 `config` 中在主机 `host`（`None` 为本机）上运行时 `language` 的 `task` 命令。格式化
+/// 命令中主机的设置（`remote.hosts`）优先于全局的设置，修复命令只有全局的设置。
+pub(in crate::app) fn host_command<'a>(
+    config: &'a Config,
+    task: Task,
+    language: &str,
+    host: Option<&str>,
+) -> Option<&'a String> {
+    match task {
+        Task::Format => config.format_command(language, host),
+        Task::Fix => config.fix_commands.get(language),
+    }
+}
+
 /// 返回设置 `config` 中 `task`（格式化或修复）的各语言命令的可变引用。
 pub(in crate::app) fn task_commands_mut(
     config: &mut Config,
@@ -314,14 +328,9 @@ impl App {
     /// 返回用户设置中 `language` 的 `task` 命令。格式化命令按打开的目录所在的主机选用，主机的
     /// 设置（`remote.hosts`）优先于全局的设置。修复命令只有全局的设置。
     pub(in crate::app) fn user_command(&self, task: Task, language: &str) -> Option<String> {
-        match task {
-            Task::Format => {
-                let host = self.workspace_host();
-                let host = host.as_ref().map(winc_backend::Target::as_str);
-                self.config.format_command(language, host).cloned()
-            }
-            Task::Fix => self.config.fix_commands.get(language).cloned(),
-        }
+        let host = self.workspace_host();
+        let host = host.as_ref().map(winc_backend::Target::as_str);
+        host_command(&self.config, task, language, host).cloned()
     }
 
     /// 是否需要在保存（`⌘S`）前先修复或格式化文档 `id`。
