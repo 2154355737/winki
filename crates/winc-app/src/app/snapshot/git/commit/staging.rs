@@ -233,10 +233,14 @@ fn untracked_files_stay_out_of_the_commit_until_staged() {
     assert_eq!(status.entries[0].path, new);
     assert!(status.entries[0].untracked());
 
-    // 只剩未跟踪的文件时没有可以提交的内容；暂存以后随提交加入仓库。
+    // 只剩未跟踪的文件时没有可以提交的内容，提示先暂存（暂存区视图没有勾选框）；暂存以后随
+    // 提交加入仓库。
     assert_eq!(app.commit_scope(), None);
     app.git.commit.message.set_text("加入新文件");
-    assert!(app.commit_blocker(&status).is_some());
+    let hint = Some("请先暂存要提交的文件");
+    assert_eq!(app.commit_blocker(&status).as_deref(), hint);
+    app.git_commit();
+    assert_eq!(app.status.message.as_deref(), hint);
     app.press_commit(CommitTarget::GroupStage(CommitGroup::Changes));
     app.git_commit();
     assert!(app.git.status.as_ref().unwrap().entries.is_empty());

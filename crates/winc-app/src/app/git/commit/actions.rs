@@ -567,7 +567,7 @@ impl App {
         let conflicted = paths_of(&Entry::conflicted);
         let own = held || all || !conflicted.is_empty() || matches!(scope, CommitScope::Staged(_));
         if !own && others.is_empty() {
-            self.flash(t!("git-commit-nothing-checked"));
+            self.flash(t!("git-commit-nothing-staged"));
             return;
         }
         // 提交全部时按磁盘上的内容提交：这些文件在编辑器里未保存的修改先保存。冲突的文件同样

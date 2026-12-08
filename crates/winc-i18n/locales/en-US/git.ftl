@@ -394,6 +394,7 @@ git-commit-unresolved-conflicts = { $count ->
    *[other] { $count } files still have unresolved conflicts. Resolve them first
 }
 git-commit-nothing-checked = Select the files to commit first
+git-commit-nothing-staged = Stage the files to commit first
 git-commit-done = Committed { $oid }: { $subject }
 git-commit-failed = Couldn’t commit: { $error }
 git-commit-done-in = Committed { $oid } in “{ $name }”

@@ -47,7 +47,7 @@ impl CommitState {
             && !status.entries.iter().any(Entry::conflicted)
             && others == 0;
         if nothing && !self.amend && status.operation.is_none() {
-            return Some(t!("git-commit-nothing-checked").to_owned());
+            return Some(t!("git-commit-nothing-staged").to_owned());
         }
         if self.message.text().trim().is_empty() && !rebasing {
             return Some(t!("git-commit-message-required").to_owned());

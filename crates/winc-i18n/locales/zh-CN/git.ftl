@@ -333,6 +333,7 @@ git-time-date-year = { $year }年{ $month }月{ $day }日
 git-commit-message-required = 请先填写提交信息
 git-commit-unresolved-conflicts = { $count } 个文件仍有未解决的冲突，请先解决
 git-commit-nothing-checked = 请先勾选要提交的文件
+git-commit-nothing-staged = 请先暂存要提交的文件
 git-commit-done = 已提交 { $oid }：{ $subject }
 git-commit-failed = 无法提交：{ $error }
 git-commit-done-in = 已在「{ $name }」中提交 { $oid }
