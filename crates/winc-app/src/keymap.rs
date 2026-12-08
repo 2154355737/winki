@@ -701,6 +701,8 @@ fn kept_from_terminal(mods: Mods) -> bool {
 }
 
 /// 按上下文和当前输入状态查找按键；被 `allowed` 排除的绑定不占用组合键第一段。
+///
+/// 按键是 `context` 中某个组合键的第一段时等待第二段，同一个键的单键绑定不执行。
 pub fn lookup_allowed(
     table: &[Binding],
     stroke: Stroke,
@@ -730,22 +732,23 @@ pub fn lookup_allowed(
                 .collect(),
         ),
         None => {
+            if table
+                .iter()
+                .filter(|b| b.first == stroke && b.second.is_some())
+                .any(|b| applies(&b))
+            {
+                return Lookup::Chord;
+            }
             let run: Vec<Action> = table
                 .iter()
                 .filter(|b| b.first == stroke && b.second.is_none())
                 .filter(applies)
                 .map(|b| b.action)
                 .collect();
-            if !run.is_empty() {
-                Lookup::Run(run)
-            } else if table
-                .iter()
-                .filter(|b| b.first == stroke && b.second.is_some())
-                .any(|b| applies(&b))
-            {
-                Lookup::Chord
-            } else {
+            if run.is_empty() {
                 Lookup::None
+            } else {
+                Lookup::Run(run)
             }
         }
     }
