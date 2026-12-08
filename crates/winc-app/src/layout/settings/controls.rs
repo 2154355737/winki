@@ -106,6 +106,7 @@ impl Setting {
             | Setting::CloseTabOnDoubleClick
             | Setting::NewFileOnDoubleClick
             | Setting::RestoreWindow
+            | Setting::OpenFilesInNewWindow
             | Setting::Animations
             | Setting::SmoothScrolling
             | Setting::RemoteImages

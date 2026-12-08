@@ -554,6 +554,7 @@ fn round_trips_through_json() {
         drag_and_drop: Some(false),
         auto_pairs: AutoPairs::default(),
         open_folder_in_new_window: Some(true),
+        open_files_in_new_window: Some(true),
         sticky_scroll: Some(false),
         word_wrap: Some(true),
         align_columns: Some(false),

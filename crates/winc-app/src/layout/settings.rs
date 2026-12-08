@@ -161,6 +161,8 @@ pub enum Setting {
     NewFileOnDoubleClick,
     /// 记住窗口大小和位置。
     RestoreWindow,
+    /// 从窗口外打开的不在任何窗口目录中的文件不加入当前窗口（`editor.openFilesInNewWindow`）。
+    OpenFilesInNewWindow,
     /// 播放界面的过渡动画。
     Animations,
     /// 鼠标滚轮平滑滚动（`editor.smoothScrolling`）。
@@ -503,6 +505,7 @@ impl Setting {
             S::CloseTabOnDoubleClick => "editor.closeTabOnDoubleClick",
             S::NewFileOnDoubleClick => "editor.newFileOnDoubleClick",
             S::RestoreWindow => "editor.restoreWindow",
+            S::OpenFilesInNewWindow => "editor.openFilesInNewWindow",
             S::SmoothScrolling => "editor.smoothScrolling",
             S::DropFolder => "editor.dropFolder",
             S::FindInFiles => "editor.findInFiles",
@@ -689,6 +692,7 @@ impl Setting {
             Setting::CloseTabOnDoubleClick => t!("settings-close-tab-on-double-click"),
             Setting::NewFileOnDoubleClick => t!("settings-new-file-on-double-click"),
             Setting::RestoreWindow => t!("settings-restore-window"),
+            Setting::OpenFilesInNewWindow => t!("settings-open-files-in-new-window"),
             Setting::Animations => t!("settings-animations"),
             Setting::SmoothScrolling => t!("settings-smooth-scrolling"),
             Setting::BackgroundImage => t!("settings-background-image"),
@@ -886,6 +890,7 @@ impl Setting {
             Setting::CloseTabOnDoubleClick => Some(t!("settings-close-tab-on-double-click-desc")),
             Setting::NewFileOnDoubleClick => Some(t!("settings-new-file-on-double-click-desc")),
             Setting::RestoreWindow => Some(t!("settings-restore-window-desc")),
+            Setting::OpenFilesInNewWindow => Some(t!("settings-open-files-in-new-window-desc")),
             Setting::Animations => Some(t!("settings-animations-desc")),
             Setting::SmoothScrolling => Some(t!("settings-smooth-scrolling-desc")),
             Setting::BackgroundImage => Some(t!("settings-background-image-desc")),

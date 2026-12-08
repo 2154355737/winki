@@ -115,6 +115,10 @@ pub struct Config {
     ///
     /// 提示框上勾选「不再询问」后写入当时的选择。
     pub open_folder_in_new_window: Option<bool>,
+    /// 从窗口外（系统、命令行、「打开」面板）打开不在任何窗口目录中的文件时，是否不加入当前
+    /// 窗口，改在没有打开目录的窗口或新窗口中打开，默认为否。在某个窗口目录中的文件总是在该窗口
+    /// 打开。
+    pub open_files_in_new_window: Option<bool>,
     /// 滚动时，把已滚出可视区域的函数、类、标题的开头行固定在编辑区顶部，默认为开。
     pub sticky_scroll: Option<bool>,
     /// 自动换行：按编辑区宽度把长行断开显示（不修改文件），默认为否。

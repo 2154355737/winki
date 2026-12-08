@@ -140,6 +140,7 @@ pub(super) const EDITOR: &[Field] = &[
     },
     bool_field!("detectLanguageOnPaste", detect_language_on_paste),
     bool_field!("openFolderInNewWindow", open_folder_in_new_window),
+    bool_field!("openFilesInNewWindow", open_files_in_new_window),
     Field {
         key: "dropFolder",
         read: |config, value, name, problems| {
