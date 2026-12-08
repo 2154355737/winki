@@ -1028,19 +1028,18 @@ impl App {
         self.clamp_scroll();
     }
 
-    /// 在差异标签中执行查找 `f`，查找范围是右侧的工作区文件。
+    /// 在差异标签中执行替换 `f`：替换修改右侧的工作区文件，因此由右侧的文档执行，文件未打开时
+    /// 在后台打开。
     ///
-    /// 查找转给右侧文档执行，光标放到右侧，跳到的匹配即右侧的选区，差异随之滚动。光标原先不在
-    /// 右侧时从正在看的位置开始：右侧的只读光标处，没有时为右侧窗口顶部一行的行首。`f` 没有移动
-    /// 选区时（如查找内容为空）差异不滚动，折叠的内容不展开。
-    ///
-    /// 右侧不可编辑时（文件已删除，或比较的不是 Git 差异）返回 `None` 且不做任何改动。
-    pub(super) fn in_diff_search<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    /// 光标原先不在右侧时从正在看的位置开始：右侧的只读选区处，没有时为右侧窗口顶部一行的行首。
+    /// `f` 没有移动选区时差异不滚动，折叠的内容不展开。右侧不可编辑（文件已删除，或比较的不是
+    /// Git 差异）或文件尚未读好时返回 `None` 且不做任何改动。
+    pub(super) fn in_diff_replace<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> Option<R> {
         let index = self.editor.active?;
         let view = self.editor.documents[index].diff.as_deref()?;
         view.new.path.as_ref()?;
         if !view.editing {
-            if !matches!(view.read_caret(), Some((RIGHT, _))) {
+            if !matches!(view.read_selection, Some(ReadSelection { side: RIGHT, .. })) {
                 let line = self.diff_top_line(index, RIGHT);
                 if let Some(view) = self.editor.documents[index].diff.as_deref_mut() {
                     let pos = view.new.text.line_to_char(line);
@@ -1052,9 +1051,6 @@ impl App {
             }
             self.edit_at_read_caret();
         }
-        let view = self.editor.documents[index].diff.as_deref_mut()?;
-        view.editing = true;
-        view.read_selection = None;
         self.run_in_diff_source(f, false)
     }
 

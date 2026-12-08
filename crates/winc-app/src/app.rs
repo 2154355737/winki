@@ -1216,11 +1216,6 @@ impl App {
             self.follow_find_viewport();
             return;
         }
-        if searching && self.advance_editable_diff_find() {
-            self.apply_line_filter();
-            self.follow_find_viewport();
-            return;
-        }
         // 焦点在预览上时查找预览的文字。
         let preview = searching && self.markdown_focused() && self.markdown_find_doc().is_some();
         let doc = if preview {
