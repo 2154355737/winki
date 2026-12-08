@@ -101,7 +101,7 @@ fn unsaved_files_come_back_as_they_were() {
     }
     assert_eq!(next.documents[0].selection, Selection::new(2, 4));
 
-    // 撤销后回到磁盘上的内容。
+    // 有磁盘文件的文档：撤销后回到磁盘上的内容。
     let doc = &mut next.documents[0];
     let mut history = std::mem::take(&mut doc.history);
     if let Content::Rope(rope) = &mut doc.text {
@@ -109,6 +109,13 @@ fn unsaved_files_come_back_as_they_were() {
     }
     assert_eq!(doc.text().rope().unwrap().to_string(), "fn main() {}\n");
     assert!(!history.is_dirty());
+
+    // 未命名文档：撤销不会清空恢复出的内容，且仍为未保存状态并需要继续备份。
+    let untitled = &mut next.documents[1];
+    untitled.execute(crate::Command::Undo, 10, 4);
+    assert_eq!(untitled.text().rope().unwrap().to_string(), "草稿\n第二行");
+    assert!(untitled.is_dirty());
+    assert!(Backups::wanted(untitled));
 
     // 删除备份后，目录也随之删除。
     for backup in &read {
@@ -278,17 +285,25 @@ fn files_changed_or_gone_meanwhile_are_still_restored() {
     assert_eq!(doc.path.as_deref(), Some(gone.as_path()));
     assert_eq!(doc.text().rope().unwrap(), "kept x\n");
     assert!(doc.is_dirty());
+    // 磁盘文件已删除时没有磁盘基线，撤销不会清空恢复出的内容。
+    doc.execute(crate::Command::Undo, 10, 4);
+    assert_eq!(doc.text().rope().unwrap(), "kept x\n");
+    assert!(doc.is_dirty());
     // 已删除的文件（例如期间切换了分支）不由自动保存重建，用户手动保存时才写入。
     assert!(doc.deleted_on_disk() && !doc.can_save_quietly());
     doc.save().unwrap();
     assert!(!doc.deleted_on_disk() && doc.can_save_quietly());
+    assert!(!doc.is_dirty());
     assert_eq!(fs::read_to_string(&gone).unwrap(), "kept x\n");
 
-    // 文件被替换成二进制而无法打开：内容放进一个未命名的标签，不丢失。
+    // 文件被替换成二进制而无法打开：内容放进一个未命名的标签，不丢失且撤销不清空。
     fs::write(&file, b"\0\0\0").unwrap();
     let mut next = Editor::default();
     let (u, _) = next.restore_backup(&read[0]).unwrap();
     assert_eq!(next.documents[u].path, None);
+    assert_eq!(next.documents[u].text().rope().unwrap(), "mine one\n");
+    assert!(next.documents[u].is_dirty());
+    next.documents[u].execute(crate::Command::Undo, 10, 4);
     assert_eq!(next.documents[u].text().rope().unwrap(), "mine one\n");
     assert!(next.documents[u].is_dirty());
 

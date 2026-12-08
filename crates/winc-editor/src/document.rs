@@ -1376,6 +1376,34 @@ impl Document {
         Some(changed && self.is_dirty())
     }
 
+    /// 恢复没有磁盘基线的备份内容（未命名文档或磁盘文件已删除的文档），无法恢复时返回 `false`。
+    ///
+    /// 直接将 `text` 设为当前内容并保持撤销栈为空，⌘Z 不会清空恢复出的内容；同时标记为未保存，
+    /// 直到用户手动保存（或清空未命名文档）。只读或大文件时不做改动并返回 `false`。
+    pub fn restore_draft(&mut self, text: &str, selection: Selection) -> bool {
+        if self.readonly || self.is_large() {
+            return false;
+        }
+
+        let rope = Rope::from_str(text);
+        self.line_ending = LineEnding::detect(&rope);
+        self.text = Content::Rope(rope);
+        self.run = None;
+        self.reset_lsp_text();
+        self.whole.forget();
+        self.clear_folds();
+        self.detected_indent = indent::detect(&self.text);
+        self.history.clear();
+        self.forget_replaced();
+        if !text.is_empty() || self.path.is_some() {
+            self.history.mark_unsaved();
+        }
+        self.selection = selection.clamped(self.text.end_pos());
+        self.goal_cell = None;
+        self.after_change(0);
+        true
+    }
+
     /// 应用一个事务并记入撤销栈。
     ///
     /// 只读文档忽略。
