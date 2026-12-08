@@ -286,8 +286,6 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     let new_input = |dir: &Path, name: &str| crate::app::workspace::tree::NameInput {
         dir: dir.to_path_buf(),
         kind: winc_editor::EntryKind::File,
-        index: 0,
-        depth: 0,
         field: {
             let mut field = crate::app::TextField::default();
             field.set_text(name);

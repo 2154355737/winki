@@ -31,8 +31,9 @@ use winc_i18n::t;
 
 use crate::app::Focus;
 use crate::app::git::log::{
-    AUTHOR_PAD, LOG_FILTER_GAP, LOG_LIST_PAD, LogColumn, LogParts, LogPill, LogTarget, TextRun,
-    details_top, display_time, is_relative_time, list_time, log_author_width, short, since_label,
+    AUTHOR_PAD, AVATAR_W, LOG_FILTER_GAP, LOG_LIST_PAD, LogColumn, LogParts, LogPill, LogTarget,
+    SUBJECT_MIN, TextRun, details_top, display_time, is_relative_time, list_time, log_author_width,
+    short, since_label,
 };
 use crate::app::{StatusEntry, StatusRow};
 use crate::icons::Direction;
@@ -98,6 +99,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
 
     let mut hits = Vec::new();
     let mut clipped = None;
+    let mut author_room = 0.0;
     let mut long_files = Vec::new();
     let mut long_branches = Vec::new();
     let mut runs = Vec::new();
@@ -148,7 +150,8 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
         };
         draw_header(app, frame, view, &parts, (search, &pills), &mut hits);
         draw_branches_button(app, frame, &parts, &mut hits);
-        draw_list(app, frame, view, &parts, scroll, &mut hits, &mut clipped);
+        let measured = (&mut clipped, &mut author_room);
+        draw_list(app, frame, view, &parts, scroll, &mut hits, measured);
         // 分支面板放不下的名字可以伸到提交列表上面，后画。
         branches_max = draw_branches(app, frame, view, &parts, (&mut hits, &mut long_branches));
         // 切换到另一个提交时内容淡入（`App::note_log_details_shown`）。
@@ -198,6 +201,7 @@ pub(in crate::view) fn draw_log(app: &mut App, frame: &mut Frame<'_>, id: Docume
     }
     app.hits.log = hits;
     app.git.log.clipped = clipped;
+    app.git.log.author_room = author_room;
     app.git.log.long_files = long_files;
     app.git.log.runs = runs;
 
@@ -611,7 +615,7 @@ fn draw_list(
     parts: &LogParts,
     scroll: f64,
     hits: &mut Vec<(Rect, LogTarget)>,
-    clipped: &mut Option<usize>,
+    (clipped, author_room): (&mut Option<usize>, &mut f32),
 ) {
     let p = &*app.palette;
     let list = parts.list;
@@ -654,21 +658,26 @@ fn draw_list(
     // 作者一列随列表宽度从仅头像连续展宽为头像加名字（见 `App::log_author_show`）。
     let show = app.log_author_show(list.w);
     // 右边几列从右往左排：提交号、时间、作者，隐藏的列不占宽度（见 `LogColumn`）。
-    let author_full = app.log_author_full();
-    let columns = Columns {
-        author: app
-            .log_column_shown(LogColumn::Author)
-            .then_some(author_full),
-        date: app.log_column_shown(LogColumn::Date),
-        hash: app.log_column_shown(LogColumn::Hash),
-    };
-    let hash_w = match columns.hash {
+    let (date, hash) = (
+        app.log_column_shown(LogColumn::Date),
+        app.log_column_shown(LogColumn::Hash),
+    );
+    let hash_w = match hash {
         true => frame.measure(Font::mono(app.fonts.ui_small), "0000000") + 16.0,
         false => 0.0,
     };
     let hash_x = list.right() - SCROLLBAR_HIT - hash_w;
     let date_w = app.git.log.date_fit.map_or(0.0, |(_, w)| w);
-    let date_x = hash_x - if columns.date { date_w } else { 0.0 };
+    let date_x = hash_x - if date { date_w } else { 0.0 };
+    // 作者一列最多占到给说明留下 `SUBJECT_MIN` 为止，放不下时只剩头像。
+    *author_room = (date_x - text_x - SUBJECT_MIN).max(AVATAR_W);
+    let columns = Columns {
+        author: app
+            .log_column_shown(LogColumn::Author)
+            .then(|| app.log_author_full().min(*author_room)),
+        date,
+        hash,
+    };
     let author_w = columns.author.map_or(0.0, |w| log_author_width(w, show));
     let author_x = date_x - author_w;
     let subject_end = author_x - 12.0;
