@@ -75,6 +75,7 @@ impl Setting {
             | Setting::CloseWhenEmpty
             | Setting::RestoreFolder
             | Setting::RecordRecentFolders
+            | Setting::RecordRecentFiles
             | Setting::DetectLanguageOnPaste
             | Setting::DragAndDrop
             | Setting::AutoPair(_)

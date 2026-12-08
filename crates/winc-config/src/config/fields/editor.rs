@@ -128,6 +128,7 @@ pub(super) const EDITOR: &[Field] = &[
         },
     },
     bool_field!("recordRecentFolders", record_recent_folders),
+    bool_field!("recordRecentFiles", record_recent_files),
     string_field!("defaultLanguage", default_language),
     Field {
         key: "extensionLanguages",

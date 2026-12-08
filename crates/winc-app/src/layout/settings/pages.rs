@@ -129,7 +129,10 @@ impl SettingsPage {
                             S::OpenFilesInNewWindow,
                         ],
                     ),
-                    group(t!("settings-group-recent"), vec![S::RecordRecentFolders]),
+                    group(
+                        t!("settings-group-recent"),
+                        vec![S::RecordRecentFolders, S::RecordRecentFiles],
+                    ),
                     group(t!("settings-group-saving"), saving),
                     group(
                         t!("settings-group-network"),
@@ -524,7 +527,8 @@ impl Setting {
             | S::StartupView
             | S::RestoreWindow
             | S::OpenFilesInNewWindow
-            | S::RecordRecentFolders => SettingsPage::General,
+            | S::RecordRecentFolders
+            | S::RecordRecentFiles => SettingsPage::General,
             S::AutoSave
             | S::HotExit
             | S::CloseWithoutSaving

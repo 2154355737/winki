@@ -106,6 +106,8 @@ pub struct Config {
     /// 关闭后打开目录不再加入最近列表，已有的记录保留。上次的目录、现场和别名照常记下，
     /// 启动时的恢复不受影响。
     pub record_recent_folders: Option<bool>,
+    /// 打开的文件是否记入最近列表，默认为是。关闭后打开文件不再加入最近列表，已有的记录保留。
+    pub record_recent_files: Option<bool>,
     /// 新建的未命名文件的语言（语言的标识，如 `markdown`）；未设置时为纯文本。
     pub default_language: Option<String>,
     /// 内置规则认不出的扩展名所用的语言（`editor.extensionLanguages`）：扩展名（小写，不带点）
