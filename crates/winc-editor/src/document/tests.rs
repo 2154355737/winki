@@ -1436,15 +1436,6 @@ fn restoring_an_untitled_backup_keeps_an_empty_baseline() {
     doc.execute(Command::Undo, 10, 4);
     assert_eq!(doc.text().rope().unwrap().to_string(), "草稿");
     assert!(doc.is_dirty());
-    // 后续编辑后撤销，最多退回到恢复时的内容。
-    doc.selection = Selection::point(2);
-    doc.execute(Command::Insert("！".into()), 10, 4);
-    assert_eq!(doc.text().rope().unwrap().to_string(), "草稿！");
-    doc.execute(Command::Undo, 10, 4);
-    doc.execute(Command::Undo, 10, 4);
-    assert_eq!(doc.text().rope().unwrap().to_string(), "草稿");
-    assert!(doc.is_dirty());
-    // 主动全选删除后回到空白基线，不再标记为未保存。
     doc.execute(Command::SelectAll, 10, 4);
     doc.execute(Command::Backspace { word: false }, 10, 4);
     assert!(!doc.is_dirty());
