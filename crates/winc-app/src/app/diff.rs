@@ -1197,12 +1197,19 @@ impl App {
     }
 }
 
-/// 按键 `key` 是否修改文字；方向键、翻页键只移动光标，不为此打开文件。
-pub(crate) fn edits_text(key: &Key) -> bool {
-    matches!(
-        key,
-        Key::Named(NamedKey::Enter | NamedKey::Backspace | NamedKey::Delete | NamedKey::Tab)
-    )
+/// 按键 `event` 是否修改文字：删除键，以及不带 `⌘`、`Ctrl`（`control`）的回车、`Tab` 与键入的
+/// 字符。方向键、翻页键只移动光标，不为此打开文件。
+pub(in crate::app) fn edits_text(event: &super::input::keyboard::EditorKey, control: bool) -> bool {
+    match event.key {
+        Key::Named(NamedKey::Backspace | NamedKey::Delete) => true,
+        Key::Named(NamedKey::Enter | NamedKey::Tab) => !control,
+        _ => {
+            !control
+                && event
+                    .text
+                    .is_some_and(|t| !t.is_empty() && !t.contains(char::is_control))
+        }
+    }
 }
 
 /// 返回右侧（工作区）的标题。

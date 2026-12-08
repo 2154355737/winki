@@ -6,9 +6,9 @@ use super::*;
 impl App {
     /// 打开当前差异对应的工作区文件（见 [`DiffView::file_path`]）。
     ///
-    /// 光标在右侧时停在光标处，否则停在右侧屏幕上第一行显示出来的内容（折叠的未改动内容不算）；
-    /// 这一行在屏幕上的高度不变。历史版本的差异按右侧的行号定位。文件已不在工作区中时在状态栏
-    /// 说明。
+    /// 光标（含只读光标）在右侧时停在光标处，否则停在右侧屏幕上第一行显示出来的内容（折叠的
+    /// 未改动内容不算），这一行在屏幕上的高度不变。历史版本的差异按右侧的行号定位。文件已不在
+    /// 工作区中时在状态栏说明。
     pub(super) fn open_diff_file(&mut self) {
         let Some(index) = self.editor.active else {
             return;
@@ -74,14 +74,17 @@ impl App {
     fn diff_spot(&self, index: usize) -> Option<(usize, usize, f32)> {
         let doc = self.editor.documents.get(index)?;
         let view = doc.diff.as_deref()?;
-        // 光标在右侧：取右侧文档里的光标，屏幕高度按它所在的显示行算。
-        let caret = view.editing.then(|| {
-            let path = view.new.path.as_deref()?;
-            let source =
-                (self.editor.documents.iter()).find(|d| d.path.as_deref() == Some(path))?;
-            Some(source.text().pos_to_line_col(source.selection.head))
-        });
-        if let Some(Some((line, col))) = caret {
+        // 光标在右侧：取右侧文档里的光标或右侧的只读光标，屏幕高度按它所在的显示行算。
+        let caret = if view.editing {
+            let path = view.new.path.as_deref();
+            let mut documents = self.editor.documents.iter();
+            let source = path.and_then(|path| documents.find(|d| d.path.as_deref() == Some(path)));
+            source.map(|source| source.text().pos_to_line_col(source.selection.head))
+        } else {
+            let read = view.read_caret().filter(|(side, _)| *side == RIGHT);
+            read.map(|(_, pos)| view.new.text.pos_to_line_col(pos))
+        };
+        if let Some((line, col)) = caret {
             return Some((line, col, self.diff_line_height(index, line)?));
         }
         let (top, visible) = self.diff_screen(index)?;
