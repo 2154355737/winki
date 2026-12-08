@@ -412,8 +412,14 @@ impl App {
             DiffTarget::BannerBack => self.git_show_log(),
             DiffTarget::Layout => self.settings_toggle(crate::layout::Setting::DiffInline),
             DiffTarget::Combined => self.toggle_combined_diff(),
-            // 与设置中的「折叠未更改的内容」是同一项：所有差异一起折叠或展开。
-            DiffTarget::Collapse => self.settings_toggle(crate::layout::Setting::DiffCollapse),
+            // 与设置中的「折叠未更改的内容」是同一项：所有差异一起折叠或展开。各段已逐段全部
+            // 展开时开关显示「折叠」，只重新折叠本标签，设置本已是折叠。
+            DiffTarget::Collapse => match self.editor.active().and_then(|d| d.diff.as_deref()) {
+                Some(view) if view.collapses() && !view.shows_folds() => {
+                    self.refold_diff(DiffView::fold_all);
+                }
+                _ => self.settings_toggle(crate::layout::Setting::DiffCollapse),
+            },
             DiffTarget::Fold(gap) => {
                 self.finish_diff_fold(true);
                 if let Some(view) = self.editor.active_mut().and_then(|d| d.diff.as_deref_mut()) {
