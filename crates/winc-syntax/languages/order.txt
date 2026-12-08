@@ -50,6 +50,8 @@ ini
 properties
 dotenv
 ignore
+gitattributes
+codeowners
 json
 http
 html

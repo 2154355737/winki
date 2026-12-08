@@ -753,7 +753,7 @@ fn recognize(
             ));
         }
         "text" | "json" | "html" | "xml" | "svg" | "css" | "scss" | "sass" | "less" | "wxss"
-        | "dockerfile" | "dotenv" | "ignore" => return None,
+        | "dockerfile" | "dotenv" | "ignore" | "gitattributes" | "codeowners" => return None,
         _ => {}
     }
 

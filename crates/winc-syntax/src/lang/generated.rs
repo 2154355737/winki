@@ -102,6 +102,16 @@ pub(super) static CMAKE: Language = Language {
     ..super::DEFAULT
 };
 
+/// `codeowners` 的元数据。
+pub(super) static CODEOWNERS: Language = Language {
+    id: "codeowners",
+    name: "CODEOWNERS",
+    file_names: &["CODEOWNERS"],
+    limn: Some(limn::lang::codeowners),
+    line_comments: &["#"],
+    ..super::DEFAULT
+};
+
 /// `common-lisp` 的元数据。
 pub(super) static COMMON_LISP: Language = Language {
     id: "common-lisp",
@@ -321,6 +331,16 @@ pub(super) static GDSCRIPT: Language = Language {
     ..super::DEFAULT
 };
 
+/// `gitattributes` 的元数据。
+pub(super) static GITATTRIBUTES: Language = Language {
+    id: "gitattributes",
+    name: "Git Attributes",
+    file_names: &[".gitattributes"],
+    limn: Some(limn::lang::gitattributes),
+    line_comments: &["#"],
+    ..super::DEFAULT
+};
+
 /// `go` 的元数据。
 pub(super) static GO: Language = Language {
     id: "go",
@@ -437,9 +457,8 @@ pub(super) static IGNORE: Language = Language {
         ".stylelintignore",
         ".hgignore",
         ".containerignore",
-        ".gitattributes",
-        "CODEOWNERS",
     ],
+    limn: Some(limn::lang::gitignore),
     line_comments: &["#"],
     ..super::DEFAULT
 };
@@ -1377,6 +1396,8 @@ pub(super) static LANGUAGES: &[&Language] = &[
     &PROPERTIES,
     &DOTENV,
     &IGNORE,
+    &GITATTRIBUTES,
+    &CODEOWNERS,
     &JSON,
     &HTTP,
     &HTML,
