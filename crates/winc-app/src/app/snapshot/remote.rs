@@ -100,6 +100,8 @@ fn local_folders_are_chosen_in_the_folder_panel() {
 fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     let _connections = remote_test();
     let dir = sample_folder("remote-open").canonicalize().unwrap();
+    // 上次运行中途失败时链接仍然存在。
+    let _ = std::fs::remove_file(dir.with_extension("link"));
     std::os::unix::fs::symlink(&dir, dir.with_extension("link")).unwrap();
     let repository = std::process::Command::new("git")
         .args(["init", "-q"])
@@ -487,7 +489,10 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     assert_eq!(dialog.third.text(), key.to_str().unwrap());
     app.close_form_dialog();
     assert!(app.overlays.picker.open);
-    // 移除主机时一并移除它的最近目录和密钥。
+    // 移除主机时一并移除它的最近目录和密钥。并行的测试可能已登记新的连接，行号需重新查找。
+    let host = (titles(&app).iter())
+        .position(|title| title == "app-remote-open")
+        .unwrap();
     app.overlays.picker.selected = host;
     paint(&mut app);
     let forget = crate::app::PickerPart::ForgetRemote(host);
