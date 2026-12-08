@@ -400,17 +400,21 @@ fn pull_from_and_push_to_choose_another_remote() {
         kind => panic!("{kind:?}"),
     };
 
-    // 两项在「⋯」菜单的远程仓库子菜单最上面。
+    // 两项在「⋯」菜单中紧跟在拉取、推送之后。
     use crate::app::input::context_menu::MenuEntry;
-    let remotes = (app.commit_more_menu().into_iter())
-        .find_map(|entry| match entry {
-            MenuEntry::Submenu(title, items) if title == "远程仓库" => Some(items),
-            _ => None,
-        })
-        .unwrap();
-    let transfer = [Action::GitPullFrom, Action::GitPushTo]
-        .map(|action| MenuEntry::Item(MenuCommand::GitAction(action), true));
-    assert_eq!(remotes[..2], transfer);
+    let menu = app.commit_more_menu();
+    let item = |command| MenuEntry::Item(command, true);
+    for (before, action) in [
+        (MenuCommand::GitPull, Action::GitPullFrom),
+        (MenuCommand::GitPush, Action::GitPushTo),
+    ] {
+        let at = |entry| menu.iter().position(|e| *e == entry).unwrap();
+        let own = at(item(MenuCommand::GitAction(action)));
+        assert!(
+            own > at(item(before)) && own - at(item(before)) <= 2,
+            "{action:?}"
+        );
+    }
 
     // 默认是上游 `origin/main`，没有新提交；换到 `mirror` 后列出那边的提交。
     app.run_action(Action::GitPullFrom);
