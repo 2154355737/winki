@@ -65,14 +65,18 @@ impl App {
             1,
             MenuEntry::Alternate(other, enabled(MenuCommand::GitPull)),
         );
-        // 拉取自…、推送到…紧跟在拉取、推送之后，在分支上、有远程时可用。
+        quick.push(MenuEntry::Separator);
+        // 拉取自…、推送到…单独一组，在分支上、有远程时可用；不插在带说明的三项之间。
         if !self.git.remote_list.is_empty() {
             let transfer = self.picker_action_enabled(PickerPart::Push);
             let item = |action| MenuEntry::Item(MenuCommand::GitAction(action), transfer);
-            quick.insert(2, item(Action::GitPullFrom));
-            quick.insert(4, item(Action::GitPushTo));
+            quick.extend([
+                item(Action::GitPullFrom),
+                item(Action::GitPushTo),
+                MenuEntry::Separator,
+            ]);
         }
-        entries.splice(at..at, quick.into_iter().chain([MenuEntry::Separator]));
+        entries.splice(at..at, quick);
         // 分支、工作树、仓库各一个子菜单，里面是命令面板中已有的命令。
         let item = |action: Action| MenuEntry::Item(MenuCommand::GitAction(action), true);
         let branches = vec![
