@@ -170,7 +170,8 @@ fn double_clicking_below_the_tree_creates_a_file_in_the_root() {
     double_click(&mut app, blank);
     let input = app.panels.name_input.as_ref().unwrap();
     let root = app.editor.workspace.as_ref().unwrap().root.clone();
-    assert_eq!((&input.dir, input.index, input.depth), (&root, 0, 0));
+    assert_eq!(input.dir, root);
+    assert_eq!(app.name_input_row(), Some((0, 0)));
     assert_eq!(app.focus, Focus::Prompt);
     paint(&mut app);
     assert!(app.name_input_rect().is_some());
