@@ -648,7 +648,7 @@ fn draw_list(
     let around = first.saturating_sub(visible)..first + 2 * visible;
     let lanes = view.graph_width(around).min(MAX_LANES);
     let graph_x = list.x + 12.0;
-    // 按说明、作者、文件筛选时不绘制提交图（父提交大多不在列表中，图无法连通），说明从左侧开始。
+    // 画不出提交图时（见 `LogQuery::graphless`）说明从左侧开始。
     let graphless = view.query.graphless();
     let text_x = if graphless {
         list.x + 16.0

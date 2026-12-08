@@ -247,7 +247,7 @@ impl LogView {
         Arrival::Applied { first }
     }
 
-    /// 接上取回来的一批提交，算好它们的提交图（按说明、作者或文件筛选时不画图）。
+    /// 接上取回来的一批提交，算好它们的提交图（见 [`crate::git::LogQuery::graphless`]）。
     ///
     /// 取回的条数不满 `max` 个时说明已经取完了。
     fn append(&mut self, commits: Vec<Commit>, max: usize) {
@@ -265,10 +265,12 @@ impl LogView {
             {
                 self.head = Some(self.commits.len() + i);
             }
-            let row = if graphless {
-                GraphRow::default()
-            } else {
-                self.lanes.push(&commit.oid, &commit.parents)
+            let row = match &commit.links {
+                _ if graphless => GraphRow::default(),
+                Some(links) => self.lanes.push_links(&commit.oid, links),
+                // 有省略而没有连线（历史过长，或按提交号固定了提交）时不画图。
+                None if self.query.skips_commits() => GraphRow::default(),
+                None => self.lanes.push(&commit.oid, &commit.parents),
             };
             self.graph.push(row);
         }
@@ -369,7 +371,8 @@ impl LogView {
     /// 列表按 `--date-order` 排列，子提交都在父提交前面，`HEAD` 到 `oid` 之间的提交已经列出。
     pub fn on_head(&self, oid: &str) -> Option<bool> {
         let query = &self.query;
-        if query.graphless() || query.rewrites_parents() || query.since_days.is_some() {
+        let gaps = query.skips_commits() || query.rewrites_parents() || query.since_days.is_some();
+        if query.graphless() || gaps {
             return None;
         }
         let head = self

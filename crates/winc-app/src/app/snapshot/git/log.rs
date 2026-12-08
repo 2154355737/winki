@@ -481,7 +481,7 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
     assert_eq!(app.focus, Focus::LogFilter);
     assert_eq!(app.layout.search.h, 0.0);
 
-    // 按说明筛选：只剩两次「登录」，不绘制提交图。
+    // 按说明筛选：只剩两次「登录」，提交图仍然相连。
     app.press_log(LogTarget::Search);
     assert_eq!(app.focus, Focus::LogFilter);
     app.edit_field(|f| f.insert("登录"));
@@ -490,7 +490,7 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
         ["登录：失败三次后锁定", "登录：账号密码表单"]
     );
     let view = app.editor.active().unwrap().log.as_deref().unwrap();
-    assert!(view.query.graphless());
+    assert!(!view.graph[0].down.is_empty());
     app.edit_field(|f| {
         f.set_text("");
         true

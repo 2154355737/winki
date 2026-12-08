@@ -502,6 +502,65 @@ fn log_filter_also_finds_a_commit_by_its_hash() {
     let _ = remove_repo(&dir);
 }
 
+/// 默认范围只含分支、标签和 `HEAD`；按作者筛选时提交图跨过省略的提交连接，父提交不改写。
+#[test]
+fn the_log_leaves_out_other_refs_and_links_across_filtered_commits() {
+    let Some(git) = real_git() else {
+        return;
+    };
+    let dir = crate::test_util::scratch("git-log-refs-and-links");
+    let sh = |args: &[&str]| {
+        let output = fixture_command(&dir).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    init_repo(&dir);
+    set_identity(&dir, "t", "t@t");
+    let root = winc_config::files::canonicalize(&dir).unwrap();
+    let log = |authors: &[&str]| {
+        let query = LogQuery {
+            authors: authors.iter().map(|a| (*a).to_owned()).collect(),
+            ..LogQuery::default()
+        };
+        git.log_stream(&root, &query).unwrap().next(10).unwrap()
+    };
+    let subjects =
+        |commits: &[Commit]| -> Vec<String> { commits.iter().map(|c| c.subject.clone()).collect() };
+    // 尚无提交的仓库。
+    assert!(log(&[]).is_empty());
+
+    // `a` 的作者经 `.mailmap` 归到 `me`，按作者筛选时同样列出并相连。
+    std::fs::write(dir.join(".mailmap"), "me <me@x> <old@x>\n").unwrap();
+    for (subject, author) in [("a", "old <old@x>"), ("b", "it <it@x>"), ("c", "me <me@x>")] {
+        let author = format!("--author={author}");
+        sh(&["commit", "-q", "--allow-empty", &author, "-m", subject]);
+    }
+    // 其他工具记录在自身命名空间中的提交。
+    let hidden = sh(&[
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        "HEAD",
+        "-m",
+        "checkpoint",
+    ]);
+    sh(&["update-ref", "refs/tool/checkpoint", &hidden]);
+    assert_eq!(subjects(&log(&[])), ["c", "b", "a"]);
+    assert!(!git.in_log(&root, &hidden, &Cancel::default()).unwrap());
+
+    let mine = log(&["me"]);
+    assert_eq!(subjects(&mine), ["c", "a"]);
+    // 列出的作者是映射后的名字：作者菜单中选取它能筛出这些提交。
+    assert_eq!(mine[1].author, "me");
+    let link = winc_core::graph::Link {
+        oid: mine[1].oid.clone(),
+        skips: true,
+    };
+    assert_eq!(mine[0].links.as_deref(), Some([link].as_slice()));
+    assert_ne!(mine[0].parents, [mine[1].oid.clone()]);
+    let _ = remove_repo(&dir);
+}
+
 /// 日志从同一个运行中的 `git log` 分批读取，顺序与一次读取全部时相同；
 /// 中途丢弃日志时 `git log` 进程随之结束。
 #[test]
