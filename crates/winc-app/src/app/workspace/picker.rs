@@ -819,16 +819,6 @@ impl App {
         }
     }
 
-    /// 打开的目录还没有文件表时建立一份（见 [`Self::build_index`]）。
-    pub(in crate::app) fn ensure_file_index(&mut self) {
-        let Some(root) = self.editor.root().map(Path::to_path_buf) else {
-            return;
-        };
-        if self.overlays.picker.index.root() != Some(root.as_path()) {
-            self.build_index(&root);
-        }
-    }
-
     /// 在后台为 `root` 建立文件表，建好后发送 [`UserEvent::Indexed`]。
     ///
     /// 已有旧表时保留旧表，新表建好之前面板仍可使用，不会变空。测试中没有事件循环，同步建立。

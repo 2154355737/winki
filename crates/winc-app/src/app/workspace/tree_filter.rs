@@ -87,7 +87,7 @@ impl App {
         if filter.is_empty() {
             return;
         }
-        self.ensure_file_index();
+        self.prepare_index();
         let files = self.overlays.picker.index.named(&filter, MATCHES);
         if files.len() == MATCHES {
             self.flash(t!("workspace-tree-filter-capped", count = MATCHES));
