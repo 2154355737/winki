@@ -73,6 +73,7 @@ impl Setting {
             | Setting::QuitOnLastWindowClose
             | Setting::CloseWhenEmpty
             | Setting::RestoreFolder
+            | Setting::RecordRecentFolders
             | Setting::DetectLanguageOnPaste
             | Setting::DragAndDrop
             | Setting::AutoPair(_)

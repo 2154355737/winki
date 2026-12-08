@@ -126,6 +126,7 @@ pub(super) const EDITOR: &[Field] = &[
             Some(Json::String(value.into()))
         },
     },
+    bool_field!("recordRecentFolders", record_recent_folders),
     string_field!("defaultLanguage", default_language),
     Field {
         key: "extensionLanguages",

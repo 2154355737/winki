@@ -551,6 +551,7 @@ fn round_trips_through_json() {
         close_when_empty: Some(true),
         restore_folder: Some(false),
         startup_view: Some(StartupView::Terminal),
+        record_recent_folders: Some(false),
         default_language: Some("markdown".to_string()),
         extension_languages: BTreeMap::from([("ux".to_string(), "vue".to_string())]),
         detect_language_on_paste: Some(false),

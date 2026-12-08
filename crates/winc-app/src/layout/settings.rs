@@ -88,6 +88,8 @@ pub enum Setting {
     RestoreFolder,
     /// 启动且无可恢复的内容时打开的页面（`editor.startupView`）。
     StartupView,
+    /// 打开的目录记入最近列表（`editor.recordRecentFolders`）。
+    RecordRecentFolders,
     /// 新建文件的默认语言（`editor.defaultLanguage`）。
     DefaultLanguage,
     /// 粘贴时按内容识别语言（`editor.detectLanguageOnPaste`）。
@@ -477,6 +479,7 @@ impl Setting {
             S::CloseWhenEmpty => "editor.closeWhenEmpty",
             S::RestoreFolder => "editor.restoreFolder",
             S::StartupView => "editor.startupView",
+            S::RecordRecentFolders => "editor.recordRecentFolders",
             S::DefaultLanguage => "editor.defaultLanguage",
             S::DetectLanguageOnPaste => "editor.detectLanguageOnPaste",
             S::DragAndDrop => "editor.dragAndDrop",
@@ -660,6 +663,7 @@ impl Setting {
             Setting::CloseWhenEmpty => t!("settings-close-when-empty"),
             Setting::RestoreFolder => t!("settings-restore-folder"),
             Setting::StartupView => t!("settings-startup-view"),
+            Setting::RecordRecentFolders => t!("settings-record-recent-folders"),
             Setting::DefaultLanguage => t!("settings-default-language"),
             Setting::DetectLanguageOnPaste => t!("settings-detect-language-on-paste"),
             Setting::DragAndDrop => t!("settings-drag-and-drop"),
@@ -849,6 +853,7 @@ impl Setting {
             Setting::CloseWhenEmpty => Some(t!("settings-close-when-empty-desc")),
             Setting::RestoreFolder => Some(t!("settings-restore-folder-desc")),
             Setting::StartupView => Some(t!("settings-startup-view-desc")),
+            Setting::RecordRecentFolders => Some(t!("settings-record-recent-folders-desc")),
             Setting::DefaultLanguage => Some(t!("settings-default-language-desc")),
             Setting::DetectLanguageOnPaste => Some(t!("settings-detect-language-on-paste-desc")),
             Setting::DragAndDrop => Some(t!("settings-drag-and-drop-desc")),
