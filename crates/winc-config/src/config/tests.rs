@@ -678,6 +678,20 @@ fn round_trips_through_json() {
             ("devbox:2222:/home/me".to_string(), r"Z:\".to_string()),
             ("me@build:/".to_string(), "~/mnt/build".to_string()),
         ]),
+        remote_git_identity: Some(true),
+        remote_hosts: BTreeMap::from([
+            (
+                "me@build:2222".to_owned(),
+                RemoteHost {
+                    lsp_commands: BTreeMap::from([("rust".to_owned(), Vec::new())]),
+                    format_commands: BTreeMap::from([("python".to_owned(), NO_TOOL.to_owned())]),
+                    shell: Some("/bin/zsh".to_owned()),
+                    env: BTreeMap::from([("PATH".to_owned(), "/opt/x/bin:$PATH".to_owned())]),
+                    server_dir: Some("/scratch/winc".to_owned()),
+                },
+            ),
+            ("devbox".to_owned(), RemoteHost::default()),
+        ]),
         keymap: Some("eclipse".to_owned()),
         shortcuts: [
             ("quickOpen".to_owned(), vec!["cmd+p".to_owned()]),
