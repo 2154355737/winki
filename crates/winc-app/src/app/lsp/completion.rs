@@ -719,14 +719,19 @@ fn row_texts(
     (suffix, right)
 }
 
+/// `labelDetails.detail` 中附注的开头：别名、引入路径、所属 trait、将补充的内容和常量的值。有的
+/// 服务器不写前导空格，且几条附注连写。
+const NOTES: [&str; 5] = ["(alias ", "(use ", "(as ", "(adds ", "= "];
+
 /// 把 `labelDetails.detail` 分为留在名称旁的部分和类型，两者都可能为空。
 ///
-/// 以参数列表开头时是签名：参数列表紧贴名称，其后是返回类型。以空格加圆括号开头的是附注（引入
-/// 路径等），原样留在名称旁。`!`、`?` 起首的记号紧贴名称。其余是类型：服务器按协议在名称后直接
-/// 拼接，有无前导空格不一，放在名称旁难以与名称区分。
+/// 附注（见 [`NOTES`]，或空格加圆括号开头）整段留在名称旁，与名称隔一个空格。以参数列表开头
+/// 时是签名：参数列表紧贴名称，其后是返回类型。`!`、`?` 起首的记号紧贴名称。其余是类型：服务器
+/// 按协议在名称后直接拼接，有无前导空格不一，放在名称旁难以与名称区分。
 fn split_suffix(text: &str) -> (String, String) {
     let body = collapse(text);
-    if text.starts_with(char::is_whitespace) && body.starts_with('(') {
+    let spaced = text.starts_with(char::is_whitespace) && body.starts_with('(');
+    if spaced || NOTES.iter().any(|note| body.starts_with(note)) {
         return (format!(" {body}"), String::new());
     }
     if body.starts_with(['!', '?']) {
@@ -773,11 +778,16 @@ fn params_end(text: &str) -> Option<usize> {
         '(' => close(text, '(', ')'),
         '<' => {
             let end = close(text, '<', '>')?;
-            Some(end + close(&text[end..], '(', ')').unwrap_or(0))
+            let rest = &text[end..];
+            let params = rest.starts_with('(').then(|| close(rest, '(', ')'));
+            Some(end + params.flatten().unwrap_or(0))
         }
         '[' => {
             let end = close(text, '[', ']')?;
-            Some(end + close(&text[end..], '(', ')')?)
+            let rest = &text[end..];
+            rest.starts_with('(')
+                .then(|| close(rest, '(', ')'))?
+                .map(|params| end + params)
         }
         _ => None,
     }
@@ -872,7 +882,15 @@ mod tests {
                 "<F: Fn() -> u8>(f: F)",
                 "u8",
             ),
-            (" (use core::fmt)", Some("fn()"), " (use core::fmt)", "fn()"),
+            ("[]func() error", None, "", "[]func() error"),
+            ("(use core::fmt)", Some("fn()"), " (use core::fmt)", "fn()"),
+            (
+                "(alias Map) (use a::B)",
+                None,
+                " (alias Map) (use a::B)",
+                "",
+            ),
+            (" = 5", Some("u8"), " = 5", "u8"),
             (" *Logger", Some("go.uber.org/zap"), "", "go.uber.org/zap"),
         ];
         for (sent, description, left, right) in cases {
