@@ -311,5 +311,7 @@ pub(in crate::view) fn draw_blame_cell(
     let date_w = frame.measure(Font::ui(app.fonts.ui_small), "0000/00/00");
     ui_text_small(frame, app, x + 14.0, band, &date, color, clip);
     let author_x = x + 14.0 + date_w + 8.0;
-    ui_text_small(frame, app, author_x, band, &commit.author, color, clip);
+    let room = (clip.right() - author_x).max(0.0);
+    let author = crate::view::ellipsize(frame, &commit.author, app.fonts.ui_small, room);
+    ui_text_small(frame, app, author_x, band, &author, color, clip);
 }
