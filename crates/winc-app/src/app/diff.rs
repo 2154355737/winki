@@ -835,6 +835,12 @@ impl App {
     ///
     /// 光标不在右侧时返回 `None`，不做任何改动。
     fn in_diff_source<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> Option<R> {
+        self.run_in_diff_source(f, true)
+    }
+
+    /// 同 [`Self::in_diff_source`]。`always` 为 `false` 时，`f` 未改变右侧文档的选区和内容则
+    /// 不滚动差异，折叠的内容也不展开。
+    fn run_in_diff_source<R>(&mut self, f: impl FnOnce(&mut App) -> R, always: bool) -> Option<R> {
         let index = self.editor.active?;
         let view = self.editor.documents[index].diff.as_deref()?;
         if !view.editing {
@@ -843,6 +849,8 @@ impl App {
         let id = self.editor.documents[index].id;
         let path = view.new.path.clone()?;
         let source = self.diff_source(&path, true)?;
+        let doc = &self.editor.documents[source];
+        let (source_id, before) = (doc.id, (doc.selection, doc.revision));
         // 编辑后光标不一定仍在跳转到的那一段，因此清除当前段标记。
         if let Some(view) = self.editor.documents[index].diff.as_deref_mut() {
             view.focus = None;
@@ -851,10 +859,17 @@ impl App {
         let result = f(self);
         // `f` 可能关闭了标签：按标识找回差异标签。
         if let Some(index) = self.editor.index_of(id) {
+            let moved = always
+                || (self.editor.index_of(source_id)).is_none_or(|s| {
+                    let doc = &self.editor.documents[s];
+                    (doc.selection, doc.revision) != before
+                });
             self.editor.active = Some(index);
             self.relayout();
             self.sync_diff_source(index);
-            self.diff_caret_visible(index);
+            if moved {
+                self.diff_caret_visible(index);
+            }
         }
         self.reset_blink();
         self.request_redraw();
@@ -992,15 +1007,32 @@ impl App {
 
     /// 在差异标签中执行查找 `f`，查找范围是右侧的工作区文件。
     ///
-    /// 查找转给右侧文档执行，光标放到右侧，跳到的匹配即右侧的选区，差异随之滚动。
+    /// 查找转给右侧文档执行，光标放到右侧，跳到的匹配即右侧的选区，差异随之滚动。光标原先不在
+    /// 右侧时从正在看的位置开始：右侧的只读光标处，没有时为右侧窗口顶部一行的行首。`f` 没有移动
+    /// 选区时（如查找内容为空）差异不滚动，折叠的内容不展开。
     ///
     /// 右侧不可编辑时（文件已删除，或比较的不是 Git 差异）返回 `None` 且不做任何改动。
     pub(super) fn in_diff_search<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> Option<R> {
-        let view = self.editor.active_mut()?.diff.as_deref_mut()?;
+        let index = self.editor.active?;
+        let view = self.editor.documents[index].diff.as_deref()?;
         view.new.path.as_ref()?;
+        if !view.editing {
+            if !matches!(view.read_caret(), Some((RIGHT, _))) {
+                let line = self.diff_top_line(index, RIGHT);
+                if let Some(view) = self.editor.documents[index].diff.as_deref_mut() {
+                    let pos = view.new.text.line_to_char(line);
+                    view.read_selection = Some(ReadSelection {
+                        side: RIGHT,
+                        range: (pos, pos),
+                    });
+                }
+            }
+            self.edit_at_read_caret();
+        }
+        let view = self.editor.documents[index].diff.as_deref_mut()?;
         view.editing = true;
         view.read_selection = None;
-        self.in_diff_source(f)
+        self.run_in_diff_source(f, false)
     }
 
     /// 当前标签是否为差异。
