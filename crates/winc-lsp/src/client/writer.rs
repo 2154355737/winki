@@ -47,9 +47,10 @@ pub(super) fn process(
         options,
         settings: _,
         watch: watching,
+        process_id,
     } = setup;
     let folder = folder(&root, &uri);
-    let initialize = initialize(&uri, &folder, options.as_deref(), watching);
+    let initialize = initialize(&uri, &folder, options.as_deref(), watching, process_id);
     if lock(&shared.state).stopping {
         return Ok(());
     }
@@ -689,13 +690,25 @@ fn folder(root: &Path, uri: &str) -> String {
     out
 }
 
-/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能；`options` 是服务器的初始化
-/// 选项的 JSON 原文，`watch` 为是否由客户端监视文件。
-pub(super) fn initialize(uri: &str, folder: &str, options: Option<&str>, watch: bool) -> String {
-    let mut out = format!(
-        r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"processId":{},"rootUri":"#,
-        std::process::id()
-    );
+/// 构造初始化请求，声明客户端支持的位置编码、工作区请求和文档功能。`options` 是服务器的初始化
+/// 选项的 JSON 原文，`watch` 为是否由客户端监视文件，`process_id` 为告知服务器的客户端进程号，
+/// 为 `None` 时写为 `null`。
+pub(super) fn initialize(
+    uri: &str,
+    folder: &str,
+    options: Option<&str>,
+    watch: bool,
+    process_id: Option<u32>,
+) -> String {
+    let mut out =
+        String::from(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":"#);
+    match process_id {
+        Some(id) => {
+            let _ = write!(out, "{id}");
+        }
+        None => out.push_str("null"),
+    }
+    out.push_str(r#","rootUri":"#);
     json::string(&mut out, uri);
     let _ = write!(out, r#","workspaceFolders":[{folder}]"#);
     if let Some(options) = options {

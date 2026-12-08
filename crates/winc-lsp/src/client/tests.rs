@@ -59,7 +59,7 @@ impl Fake {
         std::thread::spawn(move || {
             let result = writer::run(
                 client_out,
-                &writer::initialize("file:///work", FOLDER, None, true),
+                &writer::initialize("file:///work", FOLDER, None, true, Some(1)),
                 &input,
                 &shared,
             );
@@ -195,7 +195,7 @@ fn reader_validates_the_whole_frame_and_keeps_first_rpc_fields() {
 #[test]
 fn initialize_declares_completion_documentation_and_highlights() {
     let options = r#"{"plugins":[{"name":"p","location":"/l"}]}"#;
-    let message = writer::initialize("file:///work", FOLDER, Some(options), true);
+    let message = writer::initialize("file:///work", FOLDER, Some(options), true, Some(1));
     let init = params(&message).field("initializationOptions");
     assert_eq!(init.map(|value| value.0), Some(options));
     let text = params(&message)
