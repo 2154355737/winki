@@ -2,8 +2,8 @@
 //!
 //! 菜单项只显示快捷键，按键由键位表处理：同一个键在编辑区、终端、文件树中可能是不同的命令。委托
 //! 在 `menuHasKeyEquivalent:forEvent:target:action:` 中回答没有，系统仍按菜单项匹配到按键时，动作
-//! 不执行命令，把按键交回 Winc 窗口（见 [`return_shortcut`]）。例外是 `⌃⌘空格`（表情与符号）和系统文字控件中的
-//! 编辑键（见 [`text_edit_action`]），由系统处理。选中菜单项时以它的编号调用
+//! 不执行命令，把按键交回 Winc 窗口（见 [`return_shortcut`]）。例外是 `⌃⌘空格`（表情与符号）和
+//! 系统文字控件中的编辑键（见 [`text_edit_action`]），由系统处理。选中菜单项时以它的编号调用
 //! [`on_command_menus`] 注册的回调。
 
 use objc2::Encode;
