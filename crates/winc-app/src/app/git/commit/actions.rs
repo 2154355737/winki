@@ -385,12 +385,22 @@ impl App {
             ),
             PushIntent::Sync => (
                 t!("git-push-confirm-sync", upstream = upstream),
-                t!(
-                    "git-push-confirm-sync-detail",
-                    ahead = ahead,
-                    behind = behind,
-                    target = upstream_target
-                ),
+                // 推送的去向不是上游时另外写明。
+                match (self.git.push_target.as_deref()).filter(|&to| to != upstream) {
+                    Some(to) => t!(
+                        "git-push-confirm-sync-detail-to",
+                        ahead = ahead,
+                        behind = behind,
+                        target = upstream_target,
+                        destination = to
+                    ),
+                    None => t!(
+                        "git-push-confirm-sync-detail",
+                        ahead = ahead,
+                        behind = behind,
+                        target = upstream_target
+                    ),
+                },
                 t!("git-push-confirm-sync-button"),
             ),
         };

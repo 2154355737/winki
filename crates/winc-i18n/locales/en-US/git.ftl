@@ -471,6 +471,7 @@ git-push-confirm-more = { $count ->
 git-push-confirm-push-button = Push
 git-push-confirm-sync = Sync with { $upstream }?
 git-push-confirm-sync-detail = Pulls { $behind } and pushes { $ahead } commits with { $target }.
+git-push-confirm-sync-detail-to = Pulls { $behind } commits from { $target } and pushes { $ahead } to { $destination }.
 git-push-confirm-sync-button = Sync
 git-push-form-title = Push { $branch }
 git-push-form-title-upto = Push { $branch } up to { $commit }
@@ -625,13 +626,15 @@ git-tip-in-sync = Fetch from remotes (in sync with { $upstream })
 git-tip-push = { $count ->
     [one] Push 1 commit
    *[other] Push { $count } commits
-} to { $upstream }
+} to { $target }
 git-tip-pull = { $count ->
     [one] Pull 1 commit
    *[other] Pull { $count } commits
 } from { $upstream }
 git-tip-both = Sync with { $upstream }: pull { $behind }, push { $ahead }
 git-tip-publish = Publish Branch: push to a remote and set the upstream
+git-tip-publish-to = Publish Branch: push to { $target }
+git-tip-both-to = Pull { $behind } from { $upstream }, push { $ahead } to { $target }
 git-switch-dirty = Check out “{ $branch }” with uncommitted changes?
 git-switch-dirty-detail = { $count ->
     [one] 1 file on “{ $current }” has uncommitted changes.

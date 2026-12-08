@@ -467,6 +467,19 @@ pub(crate) fn stash_title(stash: &Stash) -> String {
     title
 }
 
+/// 返回「推送」当前分支实际推到的地方（见 `Git::push_destination`）；取不到时为 `None`。会访问
+/// 磁盘，在后台调用。
+///
+/// 分支写作 `远程/分支`，与上游的写法相同；完整的引用名（代码评审的 `refs/for/<分支>` 等）本身
+/// 即可与分支区分，只写引用名，菜单中放得下。
+pub(super) fn push_target(git: &Git, root: &Path) -> Option<String> {
+    let (remote, target) = git.push_destination(root, None)?;
+    Some(match target.starts_with("refs/") {
+        true => target,
+        false => format!("{remote}/{target}"),
+    })
+}
+
 impl App {
     /// 推送当前分支要做的事：有上游时推送，没有时发布到 `publish_remote`（状态还没读到时按
     /// `origin`、第一个远程的顺序选择）；没有远程时提示原因并返回 `None`。
@@ -482,6 +495,14 @@ impl App {
             self.notify(NoticeKind::Warning, t!("git-push-no-remote"));
         }
         remote.map(PushIntent::Publish)
+    }
+
+    /// 发布分支 `branch` 去往的地方不是远程上的同名分支（配置了推送的引用，例如代码评审）时返回
+    /// 它；这时发布不设上游。
+    pub(crate) fn publish_elsewhere(&self, branch: &str) -> Option<&str> {
+        let target = self.git.push_target.as_deref()?;
+        let remote = self.git.publish_remote.as_deref()?;
+        (target != format!("{remote}/{branch}")).then_some(target)
     }
 
     /// 拉取、同步时是否变基（设置 `git.pull`）；按 Git 的配置时为 `None`。

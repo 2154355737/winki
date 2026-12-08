@@ -493,10 +493,10 @@ fn pull_from_and_push_to_choose_another_remote() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 远程配置了推到代码评审的规则（`remote.origin.push`）：推送对话框的目标填实际推到的
+/// 远程配置了推到代码评审的规则（`remote.origin.push`）：菜单和推送对话框写实际推到的
 /// `refs/for/main`，不是上游的分支。
 #[test]
-fn the_push_dialog_shows_the_configured_review_target() {
+fn the_push_menu_and_dialog_show_the_configured_review_target() {
     let dir = sample_folder("git-push-review");
     let Some(work) = repo_with_remote(&dir) else {
         return;
@@ -515,6 +515,9 @@ fn the_push_dialog_shows_the_configured_review_target() {
         return;
     };
     app.git_refresh();
+    let label = app.menu_label(crate::app::input::context_menu::MenuCommand::GitPush);
+    let note = label.subtitle.unwrap();
+    assert!(note.contains("refs/for/main"), "{note}");
     app.run_action(Action::GitPushTo);
     let dialog = app.overlays.form_dialog.as_ref().unwrap();
     let FormKind::Transfer(form) = &dialog.kind else {
