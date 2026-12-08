@@ -577,7 +577,15 @@ impl App {
             .position(|d| d.path.as_deref() == Some(path));
         let index = match found {
             Some(index) => index,
-            None if open => self.editor.open_pending(path),
+            None if open => {
+                let count = self.editor.documents.len();
+                let index = self.editor.open_pending(path);
+                // 以另一种写法找到已打开的文档时不建标签，该标签原有的滚动位置不变。
+                if self.editor.documents.len() > count {
+                    self.align_source_when_shown(index);
+                }
+                index
+            }
             None => return None,
         };
         if winc_backend::is_remote(path) {
@@ -870,6 +878,15 @@ impl App {
                     let doc = &self.editor.documents[s];
                     (doc.selection, doc.revision) != before
                 });
+            // 右侧文档在后台，它的平滑滚动不再需要。
+            if self
+                .scroll
+                .glide
+                .as_ref()
+                .is_some_and(|g| g.doc == source_id)
+            {
+                self.scroll.glide = None;
+            }
             self.editor.active = Some(index);
             self.relayout();
             self.sync_diff_source(index);
