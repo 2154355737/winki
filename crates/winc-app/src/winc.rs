@@ -453,9 +453,10 @@ impl Winc {
 
     /// 开始等待之后启动的 `winc`（见 `instance`）。
     ///
-    /// `shared` 为真且拿到锁时在整个应用的套接字上等；否则只在本进程自己的套接字上等本进程终端
-    /// 中的 `winc --wait`。不能新建窗口（临时打开、测量）或没有事件循环时不等。
-    pub fn listen_for_launches(&mut self, shared: bool) {
+    /// `lock` 是启动时已拿到的整个应用的锁（见 [`crate::instance::claim`]）。没有时，`shared`
+    /// 为真则再尝试获取。持有锁时在整个应用的套接字上等，否则只在本进程自己的套接字上等本进程
+    /// 终端中的 `winc --wait`。不能新建窗口（临时打开、测量）或没有事件循环时不等。
+    pub fn listen_for_launches(&mut self, shared: bool, lock: Option<AppLock>) {
         let (Some(_), Some(proxy)) = (&self.template, self.proxy.clone()) else {
             return;
         };
@@ -466,7 +467,7 @@ impl Winc {
                 event,
             });
         };
-        let lock = shared.then(AppLock::acquire).flatten();
+        let lock = lock.or_else(|| shared.then(AppLock::acquire).flatten());
         let listener = match lock {
             Some(_) => Listener::bind_app(open),
             None => Listener::bind_own(open),
