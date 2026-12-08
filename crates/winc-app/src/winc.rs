@@ -435,6 +435,8 @@ pub struct Winc {
     theme_problems: Vec<String>,
     /// 正在进行的退出：当前在问的窗口和还没问的窗口；没有在退出时为 `None`。
     quitting: Option<Quitting>,
+    /// 现场已经记下、窗口已经隐藏，进程只在等语言服务器退出（见 [`Winc::leave_screen`]）。
+    left_screen: bool,
     /// 等之后启动的 `winc` 交来的目录和文件（见 `instance`）；持有锁时在整个应用的套接字上
     /// 等，否则只等本进程终端中的 `winc --wait`。不能新建窗口时没有。
     launches: Option<(Listener, Option<AppLock>)>,
@@ -462,6 +464,7 @@ impl Winc {
             theme_watcher: None,
             theme_problems: Vec::new(),
             quitting: None,
+            left_screen: false,
             launches: None,
             dragged_over: None,
         }
@@ -725,6 +728,9 @@ impl Winc {
     /// 任一窗口在询问期间选择「取消」时终止整个退出流程，已经同意退出的窗口保持打开。窗口正在
     /// 进行其他询问（关闭标签时的保存确认）时，等该询问结束后再请求它退出。
     fn advance_quit(&mut self) -> bool {
+        if self.left_screen {
+            return !self.shared.lsp.borrow().running();
+        }
         if self.quitting.is_none() {
             if !self
                 .windows
@@ -789,7 +795,11 @@ impl Winc {
                     if let Some(slot) = self.windows.first_mut() {
                         slot.app.stop_all_lsp();
                     }
-                    return !self.shared.lsp.borrow().running();
+                    let running = self.shared.lsp.borrow().running();
+                    if running {
+                        self.leave_screen();
+                    }
+                    return !running;
                 };
                 let (key, _) = quitting.agreed.remove(edited);
                 if let Some(slot) = self.windows.iter_mut().find(|slot| slot.key == key) {
@@ -800,6 +810,34 @@ impl Winc {
             };
             self.ask_to_quit(key);
         }
+    }
+
+    /// 在语言服务器完成关闭握手之前结束界面：记下现场，隐藏各窗口，不再接收之后启动的 `winc`。
+    ///
+    /// 握手可能持续数秒。现场在释放应用锁之前写完，期间启动的 `winc` 作为新的应用读取到完整的
+    /// 现场。
+    fn leave_screen(&mut self) {
+        self.record_exit();
+        self.left_screen = true;
+        for slot in &self.windows {
+            if let Some(window) = slot.app.system_window() {
+                window.set_visible(false);
+            }
+        }
+        self.launches = None;
+    }
+
+    /// 记下各窗口退出时的现场并写入磁盘。
+    fn record_exit(&mut self) {
+        // 当前窗口最后记现场：下次启动打开的是它的目录（`State::last`）。
+        let active = self.active_key();
+        self.windows.sort_by_key(|slot| Some(slot.key) == active);
+        for slot in &mut self.windows {
+            slot.app.prepare_exit();
+        }
+        // 各窗口提交的现场先写完：进程结束前文件里是全的，下面的写入也排在它们之后。
+        winc_config::state_writer::flush();
+        self.remember_windows();
     }
 
     /// 请窗口 `key` 退出，记为正在问的窗口。
@@ -1459,16 +1497,11 @@ impl ApplicationHandler<Envelope> for Winc {
         event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
-    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
-        // 当前窗口最后记现场：下次启动打开的是它的目录（`State::last`）。
-        let active = self.active_key();
-        self.windows.sort_by_key(|slot| Some(slot.key) == active);
-        for slot in &mut self.windows {
-            slot.app.exiting(event_loop);
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // 隐藏窗口时已经记过现场的不再写入：其间启动的新进程可能已经更新状态文件。
+        if !self.left_screen {
+            self.record_exit();
         }
-        // 各窗口退出时提交的现场先写完：进程结束前文件里是全的，下面的写入也排在它们之后。
-        winc_config::state_writer::flush();
-        self.remember_windows();
         winc_backend::remote::stop_port_forwards();
     }
 }
