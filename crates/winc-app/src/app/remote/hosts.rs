@@ -8,6 +8,8 @@ use winc_backend::Target;
 use winc_backend::remote;
 use winc_config::{Config, RemoteHost};
 
+use crate::app::App;
+
 /// 各台主机的设置，由 [`install`] 登记。
 static HOSTS: Mutex<Option<HashMap<Target, RemoteHost>>> = Mutex::new(None);
 
@@ -41,4 +43,21 @@ pub(crate) fn shell(target: &Target) -> Option<String> {
 /// 返回为主机 `target` 设置的服务程序安装目录，没有设置时返回 `None`。
 pub(crate) fn server_dir(target: &Target) -> Option<String> {
     setting(target, |host| host.server_dir.clone())
+}
+
+impl App {
+    /// 返回打开的目录（没有时为当前文件所在的目录）所在的远端主机，在本机时返回 `None`。按主机
+    /// 选用的命令（见 [`Config::lsp_command`]）以它为准。
+    pub(in crate::app) fn workspace_host(&self) -> Option<Target> {
+        let active = || self.editor.active()?.path.as_deref()?.parent();
+        let dir = self.editor.root().or_else(active)?;
+        winc_backend::locate(dir).map(|at| at.target)
+    }
+
+    /// 返回 `language` 在打开的目录所在主机上的服务器命令：主机的设置优先于全局的设置。
+    pub(in crate::app) fn lsp_commands_for(&self, language: &str) -> Option<&Vec<String>> {
+        let host = self.workspace_host();
+        self.config
+            .lsp_command(language, host.as_ref().map(Target::as_str))
+    }
 }

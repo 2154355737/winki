@@ -311,6 +311,19 @@ impl App {
         })
     }
 
+    /// 返回用户设置中 `language` 的 `task` 命令。格式化命令按打开的目录所在的主机选用，主机的
+    /// 设置（`remote.hosts`）优先于全局的设置。修复命令只有全局的设置。
+    pub(in crate::app) fn user_command(&self, task: Task, language: &str) -> Option<String> {
+        match task {
+            Task::Format => {
+                let host = self.workspace_host();
+                let host = host.as_ref().map(winc_backend::Target::as_str);
+                self.config.format_command(language, host).cloned()
+            }
+            Task::Fix => self.config.fix_commands.get(language).cloned(),
+        }
+    }
+
     /// 是否需要在保存（`⌘S`）前先修复或格式化文档 `id`。
     pub(in crate::app) fn prepares_on_save(&self, id: DocumentId) -> bool {
         let project = self.project_format();
@@ -457,9 +470,11 @@ impl App {
         let language = doc.highlighter.language();
         let line_ending = doc.line_ending;
         let root = self.editor.root().map(Path::to_path_buf);
-        let command = |config: &Config| task_commands(config, task).get(language.id).cloned();
-        let project = project.as_ref().and_then(command);
-        let configured = project.clone().or_else(|| command(&self.config));
+        let project = (project.as_ref()).and_then(|p| task_commands(p, task).get(language.id));
+        let project = project.cloned();
+        let configured = project
+            .clone()
+            .or_else(|| self.user_command(task, language.id));
         let path = match doc.path.clone() {
             Some(path) => path,
             None if language.id == "text" => {
