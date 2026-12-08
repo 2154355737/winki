@@ -1138,7 +1138,8 @@ pub(super) struct Launch {
 
 /// 返回在目录 `cwd` 新建终端时的启动方式。
 ///
-/// `cwd` 在远端主机上时运行 `ssh` 登录那台主机并进入该目录，见 [`remote_launch`]。
+/// `cwd` 在远端主机上时运行 `ssh` 登录那台主机并进入该目录，见 [`remote_launch`]。没有给出
+/// `shell` 时用为那台主机设置的 shell（`remote.hosts`）。
 ///
 /// 设置了 `shell` 时运行该命令（分词见 [`super::shells::command_words`]）。在 Windows（`windows`）
 /// 上且 `cwd` 位于 WSL 发行版中时，进入对应的发行版和目录：目录由 `wsl.exe` 的参数指定，进程本身
@@ -1151,16 +1152,19 @@ pub(super) fn launch(
 ) -> Launch {
     if let Some(at) = winc_backend::locate(&bytes_path(&cwd)) {
         use winc_backend::remote::{Host, Shell};
+        // 用户为这台主机设置的 shell 在没有选定 shell 时使用。
+        let own = crate::app::remote::hosts::shell(&at.target);
         // 登录 shell 是 cmd 或 PowerShell 的 Windows 主机：`shell` 是检测到的整条启动命令。
         let host = winc_backend::remote::host(&at.target);
         if let Some(Host::Windows(login @ (Shell::Cmd | Shell::PowerShell))) = host {
-            return windows_launch(&at, login, shell);
+            return windows_launch(&at, login, shell.or(own.as_deref()));
         }
         let ready = crate::app::remote::shell_ready(&at.target);
         // 只接受那台主机上的绝对路径（由调用方按检测到的 shell 确认）；本机的命令不适用。
-        let shell = shell
-            .and_then(super::shells::program_path)
-            .filter(|path| path.starts_with('/'));
+        // 为这台主机设置的 shell 是用户写明的，也可以只写程序名，在那里的 `PATH` 中查找。
+        let shell = (shell.and_then(super::shells::program_path))
+            .filter(|path| path.starts_with('/'))
+            .or_else(|| own.as_deref().and_then(super::shells::program_path));
         return remote_launch(&at, integration, ready, shell.as_deref(), host);
     }
     // Windows 上 `/` 开头的目录来自 WSL 中的 shell，不是 Windows 程序可用的工作目录。

@@ -486,7 +486,7 @@ fn connect(
     report: &dyn Fn(Stage),
 ) -> Result<(), String> {
     let deploy = Deploy {
-        dir: String::new(),
+        dir: hosts::server_dir(target).unwrap_or_default(),
         programs: programs::programs(),
     };
     if deploy.programs.is_empty() {

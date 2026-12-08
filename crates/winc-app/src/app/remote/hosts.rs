@@ -1,19 +1,44 @@
 //! 各台远端主机的设置（`remote.hosts`）在本进程中的副本：启动、改动配置时登记，供不持有配置的
 //! 一方（连接、终端、在远端启动的工具）按主机取用。
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
 use winc_backend::Target;
 use winc_backend::remote;
-use winc_config::Config;
+use winc_config::{Config, RemoteHost};
+
+/// 各台主机的设置，由 [`install`] 登记。
+static HOSTS: Mutex<Option<HashMap<Target, RemoteHost>>> = Mutex::new(None);
 
 /// 按配置 `config` 登记各台主机的设置，此前的登记全部替换。
 ///
-/// 环境变量登记到连接层（见 `winc_backend::remote::set_envs`），由在远端启动工具和终端的一方
-/// 取用。键不是有效连接目标的主机在读入配置时已报告并略过。
+/// 环境变量另外登记到连接层（见 `winc_backend::remote::set_envs`），由在远端启动工具和终端的
+/// 一方取用。键不是有效连接目标的主机在读入配置时已报告并略过。
 pub(crate) fn install(config: &Config) {
-    let envs = (config.remote_hosts.iter()).filter_map(|(host, settings)| {
-        let target = Target::new(host)?;
+    let hosts: HashMap<Target, RemoteHost> = (config.remote_hosts.iter())
+        .filter_map(|(host, settings)| Some((Target::new(host)?, settings.clone())))
+        .collect();
+    let envs = (hosts.iter()).map(|(target, settings)| {
         let env = (settings.env.iter()).map(|(k, v)| (k.clone(), v.clone()));
-        Some((target, env.collect()))
+        (target.clone(), env.collect())
     });
     remote::set_envs(envs);
+    *HOSTS.lock().unwrap_or_else(PoisonError::into_inner) = Some(hosts);
+}
+
+/// 返回为主机 `target` 登记的设置中的一项，没有登记时返回 `None`。
+fn setting<T>(target: &Target, item: impl FnOnce(&RemoteHost) -> Option<T>) -> Option<T> {
+    let hosts = HOSTS.lock().unwrap_or_else(PoisonError::into_inner);
+    item(hosts.as_ref()?.get(target)?)
+}
+
+/// 返回为主机 `target` 设置的终端默认 shell，没有设置时返回 `None`。
+pub(crate) fn shell(target: &Target) -> Option<String> {
+    setting(target, |host| host.shell.clone())
+}
+
+/// 返回为主机 `target` 设置的服务程序安装目录，没有设置时返回 `None`。
+pub(crate) fn server_dir(target: &Target) -> Option<String> {
+    setting(target, |host| host.server_dir.clone())
 }
