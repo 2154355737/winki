@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::*;
 
 impl App {
-    /// 打开的目录；没有打开目录时为空，表示用户主目录（辅助进程按空路径处理）。
+    /// 打开的目录。没有打开目录时为空，表示用户主目录（辅助进程按空路径处理）。
     pub(super) fn terminal_cwd(&self) -> Vec<u8> {
         self.editor
             .root()
