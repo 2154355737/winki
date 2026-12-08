@@ -693,7 +693,7 @@ fn order(item: &CompletionItem) -> &str {
 
 /// 返回列表行中紧随名称的补充和靠右的简短类型，均折叠为一行。
 ///
-/// 补充取 `labelDetails.detail`，协议规定其为紧随名称的简短补充（通常是参数）。类型取
+/// 补充取 `labelDetails.detail`（见 [`name_suffix`]）。类型取
 /// `labelDetails.description`；没有时取 `detail` 中的返回类型（见 [`short_type`]），完整的签名只在
 /// 说明卡片中显示。类型与补充相同时不重复显示。
 fn row_texts(
@@ -702,7 +702,7 @@ fn row_texts(
 ) -> (String, String) {
     let suffix = label_details
         .and_then(|details| details.detail.as_deref())
-        .map(|text| capped(collapse(text)))
+        .map(name_suffix)
         .unwrap_or_default();
     let description = label_details
         .and_then(|details| details.description.as_deref())
@@ -714,6 +714,20 @@ fn row_texts(
         .filter(|text| *text != suffix.trim())
         .unwrap_or_default();
     (suffix, right)
+}
+
+/// 返回紧随名称显示的补充 `text`：参数列表、类型实参等紧贴名称，类型、来源等与名称隔一个空格。
+///
+/// 协议要求紧贴名称显示、空格由服务器写在文字中；有的服务器只给出类型名，直接拼接无法区分。
+fn name_suffix(text: &str) -> String {
+    let body = capped(collapse(text));
+    let attached = !text.starts_with(char::is_whitespace)
+        && body.starts_with(['(', '<', '[', '!', ':', '.', '?']);
+    if attached || body.is_empty() {
+        body
+    } else {
+        format!(" {body}")
+    }
 }
 
 /// 返回签名 `signature`（已折叠为一行）中的返回类型；不是签名时原样返回。
@@ -789,6 +803,19 @@ pub(crate) fn symbol_kind(kind: Option<u32>) -> SymbolKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_stands_apart_from_the_name_and_parameters_stay_attached() {
+        let cases = [
+            ("any", " any"),
+            (" (use core::fmt)", " (use core::fmt)"),
+            ("(ctx context.Context)", "(ctx context.Context)"),
+            ("<T>", "<T>"),
+        ];
+        for (sent, shown) in cases {
+            assert_eq!(name_suffix(sent), shown, "{sent:?}");
+        }
+    }
 
     #[test]
     fn map_through_keeps_moves_or_drops_ranges_around_later_edits() {
