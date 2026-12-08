@@ -25,9 +25,11 @@ mod checks;
 mod labels;
 mod menu_icon;
 mod menus;
+mod paths;
 mod popup;
 mod present;
 mod run;
+mod targets;
 #[cfg(test)]
 mod tests;
 
