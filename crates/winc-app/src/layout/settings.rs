@@ -36,6 +36,28 @@ pub struct Listed {
     pub vim_keys: Vec<char>,
     /// 「请求头」一组列出的请求头名称，即 `ai.headers` 中的各项，按名称排列。
     pub ai_headers: Vec<&'static str>,
+    /// 打开的目录所在的远端主机（连接时输入的写法），在本机时为 `None`。为 `Some` 时远程页列出
+    /// 这台主机的设置，格式化页和语言服务器页编辑这台主机的命令。
+    pub remote_host: Option<&'static str>,
+    /// 「环境变量」一组列出的变量名，即 `remote_host` 的 `env` 中的各项，按名称排列。
+    pub host_env: Vec<&'static str>,
+}
+
+/// 设置项和组标题只保存 `&'static str`，[`kept`] 交出的文字记在这里，同一文字只保留一份。
+static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// 返回与 `text` 相同、在程序运行期间一直有效的文字。用于随配置变化的名称（请求头、环境变量、
+/// 主机），数量以用户填写过的文字为限。
+pub(crate) fn kept(text: &str) -> &'static str {
+    let mut known = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(&found) = known.iter().find(|&&found| found == text) {
+        return found;
+    }
+    let found: &'static str = text.to_owned().leak();
+    known.push(found);
+    found
 }
 
 /// 一页中的一组设置项，共用一块底色，可以带标题。
@@ -403,6 +425,16 @@ pub enum Setting {
     LspModule,
     /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
     RemoteRememberPasswords,
+    /// 在远端主机上提交时，主机上没有的 Git 用户名和邮箱取本机的设置（`remote.gitIdentity`）。
+    RemoteGitIdentity,
+    /// 打开的目录所在主机上终端默认使用的 shell（`remote.hosts` 中这台主机的 `shell`）。
+    HostShell,
+    /// 打开的目录所在主机上服务程序的安装目录（这台主机的 `serverDir`）。
+    HostServerDir,
+    /// 「环境变量」一组中名为该值的变量（这台主机的 `env` 中的一项），右侧填写值。
+    HostEnv(&'static str),
+    /// 「环境变量」一组末尾的「添加变量…」：按「名称=值」填写一项。
+    AddHostEnv,
     /// 资源管理器的右键菜单（Windows），记在注册表里。
     ExplorerMenu,
     /// 把 Winc 列为各文件类型的候选程序（Windows 上由安装程序装在当前用户之下时）。
@@ -934,7 +966,8 @@ fn row_height(
             theme_grid_height(count, (row.w - SETTINGS_INSET * 2.0).max(0.0))
         }
         SettingControl::Command
-            if setting != Setting::TerminalShell && !setting.is_text_field() =>
+            if !matches!(setting, Setting::TerminalShell | Setting::HostShell)
+                && !setting.is_text_field() =>
         {
             SETTINGS_ROW_TALL
         }

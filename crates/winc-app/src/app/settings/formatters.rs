@@ -556,7 +556,9 @@ impl App {
             Setting::SaveTheme => return self.save_theme_import(false),
             Setting::ReplaceTheme => return self.save_theme_import(true),
             Setting::CancelTheme => return self.cancel_theme_import(),
-            Setting::AddAiHeader => return self.settings_start_editing(setting),
+            Setting::AddAiHeader | Setting::AddHostEnv => {
+                return self.settings_start_editing(setting);
+            }
             Setting::AddLanguage => (
                 MenuTarget::AddLanguage(Task::Format),
                 row.row.inset(4.0, 4.0),
@@ -653,6 +655,7 @@ impl App {
                 return self.open_context_menu(target, (row.control.right(), y));
             }
             Setting::TerminalShell => (MenuTarget::DefaultShell, row.control),
+            Setting::HostShell => (MenuTarget::HostShell, row.control),
             Setting::Proxy => {
                 self.settings.selected = setting;
                 let (_, y) = menu_below(row.control);

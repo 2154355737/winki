@@ -439,10 +439,28 @@ impl SettingsPage {
                     ),
                 ]
             }
-            SettingsPage::Remote => vec![group(
-                t!("settings-group-sign-in"),
-                vec![S::RemoteRememberPasswords],
-            )],
+            SettingsPage::Remote => {
+                let mut sections = vec![
+                    group(
+                        t!("settings-group-sign-in"),
+                        vec![S::RemoteRememberPasswords],
+                    ),
+                    group(t!("settings-page-git"), vec![S::RemoteGitIdentity]),
+                ];
+                // 打开的目录在远端主机上时列出这台主机的设置，标题中写明主机。
+                if let Some(host) = listed.remote_host {
+                    let title = kept(&t!("settings-group-host", host = host));
+                    let env = listed.host_env.iter().map(|&name| S::HostEnv(name));
+                    sections.extend([
+                        group(title, vec![S::HostShell, S::HostServerDir]),
+                        group(
+                            t!("settings-group-host-env"),
+                            env.chain([S::AddHostEnv]).collect(),
+                        ),
+                    ]);
+                }
+                sections
+            }
             SettingsPage::Modules => vec![group(
                 t!("settings-page-modules"),
                 vec![
@@ -658,7 +676,8 @@ impl Setting {
             S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule => {
                 SettingsPage::Modules
             }
-            S::RemoteRememberPasswords => SettingsPage::Remote,
+            S::RemoteRememberPasswords | S::RemoteGitIdentity => SettingsPage::Remote,
+            S::HostShell | S::HostServerDir | S::HostEnv(_) | S::AddHostEnv => SettingsPage::Remote,
             S::Version | S::Updates | S::ReleaseNotes | S::Website | S::Repository => {
                 SettingsPage::About
             }

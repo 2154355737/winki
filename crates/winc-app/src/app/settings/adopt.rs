@@ -143,6 +143,9 @@ impl App {
         if old.ai_headers != self.config.ai_headers {
             self.refresh_ai_header_rows();
         }
+        if old.remote_hosts != self.config.remote_hosts {
+            self.refresh_host_rows();
+        }
         if old.system_proxy != self.config.system_proxy
             || old.network_proxy != self.config.network_proxy
         {

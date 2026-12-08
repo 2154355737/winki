@@ -11,6 +11,7 @@ mod fields;
 mod fonts;
 mod formatters;
 mod headers;
+mod host;
 mod import_theme;
 mod lists;
 pub(super) mod shortcuts;
@@ -239,6 +240,7 @@ impl App {
         self.settings.listed = Listed::default();
         self.refresh_vim_key_rows();
         self.refresh_ai_header_rows();
+        self.refresh_host_rows();
         // 每次打开设置重新检查项目中的文件和工具的安装情况，新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_tools();
         self.settings.tool_plans.restart(self.format_dir());

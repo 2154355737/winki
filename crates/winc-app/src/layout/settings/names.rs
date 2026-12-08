@@ -162,6 +162,9 @@ impl Setting {
             S::RemoteModule => "remote.enabled",
             S::LspModule => "lsp.enabled",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
+            S::RemoteGitIdentity => "remote.gitIdentity",
+            // 各台主机的设置合在 `remote.hosts` 一项中，按主机逐项改写。
+            S::HostShell | S::HostServerDir | S::HostEnv(_) | S::AddHostEnv => return None,
             S::GitTree
             | S::FormatCommand(_)
             | S::FixCommand(_)
@@ -366,6 +369,11 @@ impl Setting {
             Setting::RemoteModule => t!("settings-remote-module"),
             Setting::LspModule => t!("settings-lsp-module"),
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
+            Setting::RemoteGitIdentity => t!("settings-remote-git-identity"),
+            Setting::HostShell => t!("settings-host-shell"),
+            Setting::HostServerDir => t!("settings-host-server-dir"),
+            Setting::HostEnv(name) => name,
+            Setting::AddHostEnv => t!("settings-host-env-add"),
             Setting::ExplorerMenu => t!("settings-explorer-menu"),
             Setting::FileAssociations => t!("settings-file-associations"),
             Setting::ExportSettings => t!("settings-export"),
@@ -497,6 +505,9 @@ impl Setting {
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),
             Setting::RemoteRememberPasswords => Some(t!("settings-remote-remember-passwords-desc")),
+            Setting::RemoteGitIdentity => Some(t!("settings-remote-git-identity-desc")),
+            Setting::HostShell => Some(t!("settings-host-shell-desc")),
+            Setting::HostServerDir => Some(t!("settings-host-server-dir-desc")),
             Setting::ExplorerMenu => Some(t!("settings-explorer-menu-desc")),
             Setting::FileAssociations => Some(t!("settings-file-associations-desc")),
             Setting::ExportSettings => Some(t!("settings-export-desc")),

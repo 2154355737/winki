@@ -67,10 +67,9 @@ fn read_env(value: &Json, name: &str, problems: &mut Vec<String>) -> BTreeMap<St
         problems.push(t!("config-not-string-map", name = name));
         return BTreeMap::new();
     };
-    let valid = |key: &str| !key.is_empty() && !key.contains(['=', '\0']);
     (env.into_iter())
         .filter(|(key, _)| {
-            let ok = valid(key);
+            let ok = RemoteHost::env_name_valid(key);
             if !ok {
                 problems.push(t!(
                     "config-env-name-invalid",

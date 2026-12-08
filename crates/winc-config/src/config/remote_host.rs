@@ -24,6 +24,13 @@ pub struct RemoteHost {
     pub server_dir: Option<String>,
 }
 
+impl RemoteHost {
+    /// 环境变量名 `name` 是否可用：不能为空，也不能含 `=` 或空字符。
+    pub fn env_name_valid(name: &str) -> bool {
+        !name.is_empty() && !name.contains(['=', '\0'])
+    }
+}
+
 impl Config {
     /// 返回主机 `host`（连接时输入的写法，首尾空白不计）的设置，没有为它写设置时返回 `None`。
     pub fn host(&self, host: &str) -> Option<&RemoteHost> {

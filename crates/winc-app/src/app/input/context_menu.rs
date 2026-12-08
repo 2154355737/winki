@@ -1363,6 +1363,8 @@ pub enum MenuTarget {
     DefaultLanguage,
     /// 设置的终端页中的「默认 Shell」。
     DefaultShell,
+    /// 设置的远程页中打开的目录所在主机的「默认 shell」，菜单项与 [`Self::DefaultShell`] 相同。
+    HostShell,
     /// 设置中的「代理」菜单。
     Proxy,
     /// 设置的终端页中的「位置」。

@@ -248,13 +248,14 @@ impl App {
             }
             MenuCommand::ProxyMode(mode) => self.proxy_mode() == mode,
             MenuCommand::DefaultShell(i) => {
-                let configured = self.configured_shell().map(|shell| shell.command);
-                let listed = i.and_then(|i| self.terminal.shells.get(i));
-                configured == listed.map(|shell| shell.command.clone())
+                let listed = i.and_then(|i| self.menu_shells().into_iter().nth(i));
+                self.menu_shell_command() == listed.map(|shell| shell.command)
             }
-            MenuCommand::DefaultShellCustom => self.configured_shell().is_some_and(|configured| {
-                (self.terminal.shells.iter()).all(|shell| shell.command != configured.command)
-            }),
+            MenuCommand::DefaultShellCustom => {
+                self.menu_shell_command().is_some_and(|configured| {
+                    (self.menu_shells().iter()).all(|shell| shell.command != configured)
+                })
+            }
             MenuCommand::SplitPreviewPosition(position) => self.split_position() == position,
             MenuCommand::OutlinePosition(position) => {
                 self.config.outline_position.unwrap_or_default() == position

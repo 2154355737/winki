@@ -28,6 +28,7 @@ impl App {
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
             None if setting.is_plain_text() => plain_text(&mut self.config, setting).clone(),
             None if setting.is_ai_header() => self.ai_header_value(setting),
+            None if setting.is_host_setting() => self.host_value(setting),
             None => self.font_setting(setting).clone(),
         };
         // 输入密钥时同样以圆点代替明文。
@@ -151,6 +152,7 @@ impl App {
             None if setting == Setting::EditorRulers => self.settings_commit_rulers(value),
             None if setting == Setting::FilesExclude => self.settings_commit_exclude(value),
             None if setting.is_ai_header() => self.settings_commit_ai_header(setting, value),
+            None if setting.is_host_setting() => self.settings_commit_host(setting, value),
             None if setting.is_plain_text() => {
                 self.settings.editing = None;
                 self.settings.editing_original = None;
