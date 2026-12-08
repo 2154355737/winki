@@ -711,6 +711,8 @@ pub enum MenuCommand {
     OpenImage,
     /// 把图片的像素复制到剪贴板：图片预览、Markdown 预览中的图片、文件树中的图片文件。
     CopyImage,
+    /// 复制语言提示卡片中的全部文字。
+    CopyAll,
     /// 复制预览链接的显示文字。
     CopyLinkText,
     /// 复制预览链接的地址。
@@ -1055,6 +1057,7 @@ impl MenuCommand {
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
+            MenuCommand::CopyAll => t!("menu-copy-all"),
             MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
             MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {
@@ -1319,6 +1322,8 @@ pub enum MenuTarget {
     VimKey(char),
     /// 设置的 Git 页中的「打开工作树」。
     OpenWorktree,
+    /// 语言提示卡片：要复制的文字，以及它是否为卡片的全部文字（没有选区时）。
+    LspTip(std::sync::Arc<str>, bool),
     /// 设置的「通用」页中的「启动页面」。
     StartupView,
     /// 设置的 Git 页中的「拉取方式」。

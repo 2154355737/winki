@@ -247,17 +247,18 @@ impl App {
 
     /// 处理交给语言提示卡片的按键 `key`（对应快捷键 `stroke`），返回是否已处理。
     ///
-    /// 卡片中有选区时，复制的快捷键复制所选的文字，卡片保持显示；单独按下修饰键不做处理，
-    /// 以便按下组合键；其余按键清除选区。`Esc` 收起悬停说明和诊断卡片。未处理的按键之后照常
-    /// 处理，没有选区时复制的快捷键仍作用于编辑区。
+    /// 卡片中有选区时，复制的快捷键复制所选的文字，卡片保持显示；其余按键清除选区。指针在卡片上
+    /// 或有选区时单独按下修饰键不做处理，以便按下组合键。`Esc` 收起悬停说明和诊断卡片。未处理的
+    /// 按键之后照常处理，没有选区时复制的快捷键仍作用于编辑区。
     pub(in crate::app) fn lsp_card_stroke(&mut self, key: &Key, stroke: Option<Stroke>) -> bool {
+        let modifier = matches!(
+            key,
+            Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super)
+        );
+        if modifier && self.lsp_tip_held() {
+            return true;
+        }
         if self.lsp_tip_selected() && self.pending_chord.is_none() {
-            if matches!(
-                key,
-                Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super)
-            ) {
-                return true;
-            }
             let copy = stroke.is_some_and(|stroke| {
                 matches!(self.lookup_shortcut(stroke, None), Lookup::Run(actions)
                     if actions.contains(&Action::Copy))

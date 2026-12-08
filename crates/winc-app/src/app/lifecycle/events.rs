@@ -395,11 +395,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.set_occluded(occluded);
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                let state = modifiers.state();
-                if !state.difference(self.pointer.modifiers).is_empty() {
-                    self.dismiss_hover_card();
-                }
-                self.pointer.modifiers = state;
+                self.modifiers_changed(modifiers.state());
                 let pressed = winit::keyboard::ModifiersKeyState::Pressed;
                 self.pointer.option_side = (
                     modifiers.lalt_state() == pressed,
@@ -492,6 +488,15 @@ impl ApplicationHandler<UserEvent> for App {
 }
 
 impl App {
+    /// 按下的修饰键变为 `state`：按下新的修饰键时收起悬停卡片，指针在语言提示卡片上或其中有
+    /// 选区时保留。
+    pub(in crate::app) fn modifiers_changed(&mut self, state: winit::keyboard::ModifiersState) {
+        if !state.difference(self.pointer.modifiers).is_empty() && !self.lsp_tip_held() {
+            self.dismiss_hover_card();
+        }
+        self.pointer.modifiers = state;
+    }
+
     /// 窗口获得或失去焦点时的处理：光标闪烁、检查磁盘上的改动、自动保存等。
     pub(in crate::app) fn focus_changed(&mut self, focused: bool) {
         self.window.focused = focused;

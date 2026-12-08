@@ -119,6 +119,8 @@ impl App {
                 }
             }
             MenuTarget::Editor(id) => self.run_editor_command(command, id),
+            // 菜单只有复制一项。
+            MenuTarget::LspTip(text, _) => self.set_clipboard(text.to_string(), false),
             MenuTarget::Picture => {
                 if command == MenuCommand::CopyImage {
                     self.copy_shown_picture();
