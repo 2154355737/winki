@@ -89,6 +89,7 @@ impl Action {
             Paste => "Paste",
             SelectAll => "Select All",
             ToggleComment => "Toggle Line Comment",
+            ToggleBlockComment => "Toggle Block Comment",
             MarkdownBold => "Markdown: Toggle Bold",
             MarkdownItalic => "Markdown: Toggle Italic",
             MarkdownCode => "Markdown: Toggle Inline Code",

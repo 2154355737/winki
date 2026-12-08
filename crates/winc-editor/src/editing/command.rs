@@ -121,6 +121,8 @@ pub enum Command {
     Outdent,
     /// 切换行注释：全部已注释时取消注释，否则加上注释前缀。
     ToggleComment,
+    /// 切换块注释：选区已包在块注释中时去掉注释符，否则用块注释包住选区。
+    ToggleBlockComment,
     /// 删除当前行（或选区覆盖的行），包括换行符。
     DeleteLine,
     /// 选中的行与上一行（`down` 为真时为下一行）交换位置（`⌥↑`、`⌥↓`）。
@@ -500,6 +502,7 @@ impl Document {
         }
         let (comment_target, code) = match command {
             Command::ToggleComment
+            | Command::ToggleBlockComment
             | Command::Newline
             | Command::LineBreakInsert
             | Command::OpenLine { .. } => self.highlighter.comment_scope(text, sel, STATE_SCAN),
@@ -545,6 +548,9 @@ impl Document {
                     transaction.after = edit::shift_selection(sel, &transaction.changes);
                 }
                 Some(transaction)
+            }
+            Command::ToggleBlockComment => {
+                edit::toggle_selection_block_comment(text, sel, options.block_comment)
             }
             Command::DeleteLine => edit::delete_lines(text, sel),
             &Command::MoveLines { down } => edit::move_lines(text, sel, down),
