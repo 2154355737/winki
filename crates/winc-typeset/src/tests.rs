@@ -71,6 +71,112 @@ fn lay_in(
     laid
 }
 
+/// 以宽 `width`（逻辑像素）、正文字号 16 排版光标位于围栏代码块 `source` 中（`caret` 为字节
+/// 偏移）的顶层块，`head` 是代码块左上角语言按钮展开的程度；返回排出的内容和高度。
+fn lay_raw(source: &str, caret: usize, head: f32, width: f32) -> (Out, f32) {
+    let parsed = winc_preview::markdown::parse(source);
+    let toggled = HashSet::new();
+    let mut memo = Memo::default();
+    let mut laid = None;
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    renderer.draw(|frame| {
+        let accent = Color::hex(0x3574f0);
+        let mut cx = Cx {
+            frame,
+            base: 16.0,
+            prose: FontKind::Ui,
+            token: &|_| TOKEN,
+            surface: Color::hex(0xffffff),
+            accent,
+            colors: Colors::new(TEXT, Color::hex(0x808080), accent, false),
+            dark: false,
+            images: &HashMap::new(),
+            image_path: &|_| None,
+            wanted: Vec::new(),
+            memo: &mut memo,
+            toggled: &toggled,
+            text: String::new(),
+            chars: 0,
+            raw: Some(Raw::new(
+                Arc::from(source),
+                0..source.len(),
+                source.len(),
+                Drift::NONE,
+                caret,
+                false,
+                None,
+                head,
+            )),
+            cell: None,
+            preedit: false,
+            line_numbers: false,
+            tall: f32::INFINITY,
+            repeat: 0,
+            toggles: HashMap::new(),
+            bleed: (0.0, 0.0),
+        };
+        let env = Env {
+            color: TEXT,
+            depth: 0,
+        };
+        let mut out = Out::default();
+        let flow = cx.block(&parsed.blocks[0], 0.0, 0.0, width, env, &mut out);
+        laid = Some((out, flow.height));
+    });
+    laid.expect("排版完成")
+}
+
+/// 光标在围栏代码块中时，左上角的语言按钮按展开的程度腾出位置：代码内容下移，按钮带语言名和
+/// 一个可点击的链接；收起时不显示按钮。
+#[test]
+fn a_live_code_block_makes_room_for_its_language_button() {
+    let source = "```rust\nfn main() {}\n```\n";
+    let (collapsed, closed) = lay_raw(source, 10, 0.0, 600.0);
+    let (expanded, open) = lay_raw(source, 10, 1.0, 600.0);
+    let (_, half) = lay_raw(source, 10, 0.5, 600.0);
+    assert!(open > closed, "{open} {closed}");
+    assert!(half > closed && half < open, "{half} {closed} {open}");
+
+    // 代码的第一行下移；语言名画在代码之上。
+    let first = |out: &Out| texts(out).first().map_or(0.0, |t| t.0);
+    assert!(first(&expanded) > first(&collapsed));
+    let button = |out: &Out| {
+        out.items.iter().find_map(|item| match item {
+            Item::Link { rect, url, .. } if &**url == CODE_LANGUAGE => Some(*rect),
+            _ => None,
+        })
+    };
+    assert!(button(&collapsed).is_none(), "收起时不显示语言按钮");
+    let rect = button(&expanded).expect("展开后有语言按钮");
+    assert!(rect.y < first(&expanded), "{rect:?}");
+    assert!(texts(&expanded).iter().any(|t| t.3 == "Rust"));
+    // 没有写语言的代码块显示「纯文本」。
+    let plain = lay_raw("```\nfn main() {}\n```\n", 5, 1.0, 600.0).0;
+    assert!(
+        texts(&plain)
+            .iter()
+            .any(|t| t.3 == winc_syntax::detect("").name)
+    );
+    // 放不下的语言标识截短并加省略号，按钮不超出代码框。
+    let long = lay_raw(
+        "```a-very-long-language-identifier\nfn main() {}\n```\n",
+        10,
+        1.0,
+        240.0,
+    )
+    .0;
+    let rect = button(&long).expect("展开后有语言按钮");
+    assert!(rect.right() <= 240.0, "{rect:?}");
+    assert!(texts(&long).iter().any(|t| t.3.ends_with('…')));
+    // 很窄的代码框：按钮同样不超出它；放不下文字时只留箭头，放不下箭头时不画。
+    for width in [120.0, 60.0, 30.0] {
+        let narrow = lay_raw("```rust\nfn main() {}\n```\n", 10, 1.0, width).0;
+        if let Some(rect) = button(&narrow) {
+            assert!(rect.right() <= width, "{rect:?} {width}");
+        }
+    }
+}
+
 /// 返回 `out` 中文字项的（基线，字号，颜色，文字）。
 fn texts(out: &Out) -> Vec<(f32, f32, Color, String)> {
     out.items

@@ -99,15 +99,22 @@ pub(super) fn resolve_layout(
                 .as_ref()
                 .filter(|l| l.source == source && l.live.as_ref() == live_key)
                 .and_then(|l| l.followed);
+            // 语言按钮的展开过渡中：除按钮占用的高度外排版依据都没有变，各块随排版一起移动，
+            // 不再另外滑动，光标所在的行也不因此滚动。
+            let head_only = match (old.as_ref().and_then(|l| l.live.as_ref()), live_key) {
+                (Some(old), Some(new)) => old.head_only(new),
+                _ => false,
+            };
             // 继续上一帧未完成的排版：排版条件和文字都未变，选区、查找结果和光标位置保留。
-            let resumed = old.as_ref().is_some_and(|l| {
-                l.key == key
-                    && l.source == source
-                    && l.live.as_ref() == live_key
-                    && loaded.is_empty()
-                    && toggled.is_none()
-                    && !refold
-            });
+            let resumed = head_only
+                || old.as_ref().is_some_and(|l| {
+                    l.key == key
+                        && l.source == source
+                        && l.live.as_ref() == live_key
+                        && loaded.is_empty()
+                        && toggled.is_none()
+                        && !refold
+                });
             // 文字变了：选区、查找用的文字作废。只是重排（宽度、图片变了）时选区留着。
             let source_changed = old.as_ref().is_none_or(|l| l.source != source);
             if source_changed {
@@ -132,7 +139,7 @@ pub(super) fn resolve_layout(
                 let revision = app.editor.active().map(|d| d.revision);
                 let typed = (old.as_ref())
                     .and_then(|l| l.live.as_ref())
-                    .is_some_and(|k| Some(k.2) != revision);
+                    .is_some_and(|k| Some(k.revision) != revision);
                 if typed && !slide && !refold && !reordered {
                     app.preview.markdown.motion = None;
                 } else {

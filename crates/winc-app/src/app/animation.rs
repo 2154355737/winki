@@ -611,6 +611,7 @@ impl App {
             || self.motion.tool_fold.moving()
             || self.scrollbars_animating()
             || self.preview.markdown.motion.is_some()
+            || self.preview.markdown.code_head.moving()
             || self.preview.markdown.drag.item_motion.is_some()
             || self
                 .preview

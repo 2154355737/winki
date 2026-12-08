@@ -1393,6 +1393,8 @@ pub enum MenuTarget {
     Keymap,
     /// 状态栏中一个文档的语言。
     Language(DocumentId),
+    /// 可编辑的预览中，光标所在代码块左上角的语言按钮。
+    CodeLanguage,
     /// 分支选择器里第几个分支（[`crate::app::git::GitState::branches`] 的下标）的操作。
     BranchOps(usize),
     /// 分支选择器中第几个标签（`GitState::tags` 的下标）行尾的「⋯」。

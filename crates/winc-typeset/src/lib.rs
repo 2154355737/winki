@@ -765,6 +765,11 @@ pub struct Raw {
     pub kind: RawKind,
     /// 输入法正在组合的文字（仅限正文），排入光标所在的行，见 `reveal`。
     pub preedit: Option<Arc<str>>,
+    /// 围栏代码块左上角语言按钮展开的程度：0 为收起（不显示按钮），1 为完全展开。
+    ///
+    /// 只对围栏代码块有效：代码内容按该比例下移，给按钮腾出位置（见 `Cx::raw_box`）。由调用方
+    /// 逐帧传入，用于光标进出代码块时的过渡。
+    pub head: f32,
 }
 
 /// 显示原文的叶子块的种类。
@@ -783,7 +788,9 @@ pub enum RawKind {
 
 impl Raw {
     /// 光标位于 `block` 的 `caret` 处，所在的叶子块为 `leaf`，不含其后空行时的终点为
-    /// `parsed_end`，解析之后的改动为 `drift`；`prose` 表示正文。
+    /// `parsed_end`，解析之后的改动为 `drift`；`prose` 表示正文。`head` 是围栏代码块左上角语言
+    /// 按钮展开的程度（见 [`Raw::head`]）。
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         block: Arc<str>,
         leaf: std::ops::Range<usize>,
@@ -792,6 +799,7 @@ impl Raw {
         caret: usize,
         prose: bool,
         preedit: Option<Arc<str>>,
+        head: f32,
     ) -> Raw {
         let mut raw = Raw {
             block,
@@ -802,6 +810,7 @@ impl Raw {
             caret,
             kind: RawKind::Plain,
             preedit,
+            head,
         };
         raw.kind = if prose { RawKind::Prose } else { raw.guess() };
         raw
@@ -810,15 +819,13 @@ impl Raw {
     /// 按叶子块原文的第一行识别其种类（仅用于非正文的块）。
     pub fn guess(&self) -> RawKind {
         let text = self.block.get(self.leaf.clone()).unwrap_or_default();
+        if let Some(lang) = code_language(text) {
+            return RawKind::Fenced(lang.into());
+        }
         let first = text.split('\n').next().unwrap_or_default();
         let line = first.trim_start_matches(' ');
         if first.len() - line.len() > 3 {
             return RawKind::Plain;
-        }
-        if let Some(info) = ["```", "~~~"].iter().find_map(|f| line.strip_prefix(f)) {
-            let info = info.trim_start_matches(['`', '~']).trim();
-            let lang = info.split_whitespace().next().unwrap_or_default();
-            return RawKind::Fenced(lang.into());
         }
         if line.starts_with("$$") {
             return RawKind::Fenced("latex".into());
@@ -828,6 +835,43 @@ impl Raw {
         }
         RawKind::Plain
     }
+}
+
+/// 叶子块原文 `text` 的第一行是否为代码块的围栏（行首至多三个空格，其后以三个以上的反引号或
+/// 波浪号开头）；是时返回围栏之后的信息字符串（到行尾为止，不含行尾空白）在 `text` 中的字节
+/// 范围。
+///
+/// 没有信息字符串时返回空范围。公式的 `$$` 不算代码块的围栏。
+pub fn code_info_at(text: &str) -> Option<std::ops::Range<usize>> {
+    let first = text.split('\n').next().unwrap_or_default();
+    let line = first.trim_start_matches(' ');
+    let indent = first.len() - line.len();
+    if indent > 3 {
+        return None;
+    }
+    let rest = ["```", "~~~"].iter().find_map(|f| line.strip_prefix(f))?;
+    let fence = line.len() - rest.len();
+    let rest = rest.trim_start_matches(['`', '~']);
+    let marks = line.len() - fence - rest.len();
+    let start = indent + fence + marks;
+    Some(start..first.trim_end().len().max(start))
+}
+
+/// 围栏信息字符串（见 [`code_info_at`]）里第一个词（语言标识）在 `text` 中的字节范围。
+///
+/// 没有信息字符串或没有词时返回空范围。
+pub fn code_language_at(text: &str) -> Option<std::ops::Range<usize>> {
+    let info = code_info_at(text)?;
+    let rest = &text[info.clone()];
+    let trimmed = rest.trim_start();
+    let blanks = rest.len() - trimmed.len();
+    let word = trimmed.split_whitespace().next().unwrap_or_default();
+    Some(info.start + blanks..info.start + blanks + word.len())
+}
+
+/// 同 [`code_language_at`]，返回语言标识本身；没有语言标识时为空串。
+pub fn code_language(text: &str) -> Option<&str> {
+    code_language_at(text).map(|range| &text[range])
 }
 
 /// 可编辑的预览中光标所在的单元格：第几行（解析出的行，不含表头下面那一行）、第几列，和这一格
@@ -1324,6 +1368,15 @@ pub fn margins(block: &Block, base: f32, tight: bool) -> (f32, f32) {
 
 /// 折叠块标题的「链接」地址的开头，后面接 `details_id`：点击不是打开链接，而是展开、收起。
 pub const DETAILS: &str = "\u{1}details:";
+
+/// 可编辑的预览中，光标所在代码块左上角语言按钮的「链接」地址：点击后弹出语言菜单。
+pub const CODE_LANGUAGE: &str = "\u{1}code-language";
+
+/// 代码块左上角语言按钮占用的高度与正文字号之比（逻辑像素）。
+///
+/// 按钮本身高约 1.4 倍字号，离代码框上边缘约 0.4 倍字号；下移后的代码内容与按钮之间留出约
+/// 0.6 倍字号的空隙，比代码框四周的留白略窄，按钮与代码连成一体。
+const CODE_HEAD: f32 = 1.35;
 
 /// 返回折叠块的内容哈希（见 [`Cx::toggle_id`]）。
 fn details_id(block: &Block) -> u64 {

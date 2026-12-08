@@ -1,6 +1,173 @@
 //! Markdown 预览中实时编辑的测试：光标、按键和围栏代码块。
 
 use super::*;
+use crate::app::input::context_menu::MenuCommand;
+
+/// 返回代码块左上角语言按钮的位置；没有显示时为 `None`。
+fn language_button(app: &App) -> Option<cpui_render::Rect> {
+    app.hits
+        .markdown_links
+        .iter()
+        .find(|(_, url, _)| *url == winc_typeset::CODE_LANGUAGE)
+        .map(|(rect, ..)| *rect)
+}
+
+/// 返回语言 `id` 在 `winc_syntax::languages()` 中的下标。
+fn language_index(id: &str) -> usize {
+    (winc_syntax::languages().iter())
+        .position(|language| language.id == id)
+        .unwrap_or_else(|| panic!("没有语言 {id}"))
+}
+
+/// 光标在围栏代码块中时，左上角显示语言按钮：点击弹出与状态栏相同的语言菜单（没有「按文件名
+/// 识别」），当前的语言打勾；选中后改写开围栏上的语言标识，光标留在原处；光标离开后按钮消失。
+#[test]
+fn a_fenced_code_block_offers_its_language() {
+    let (mut app, dir) = live_doc(
+        "md-code-language",
+        "前文\n\n```rust\nfn x() {}\n```\n\n后文\n",
+    );
+    // 光标在代码块之外：不显示语言按钮。
+    put_caret(&mut app, "前文", true);
+    assert!(language_button(&app).is_none(), "代码块之外不显示语言按钮");
+    // 光标进入代码块：代码内容下移，左上角出现语言按钮。
+    put_caret(&mut app, "fn x", false);
+    let rect = language_button(&app).expect("光标在代码块中时显示语言按钮");
+    let block = app.hits.markdown_codes[0];
+    assert!(
+        rect.x >= block.x && rect.bottom() <= block.bottom(),
+        "{rect:?} {block:?}"
+    );
+    // 点击按钮弹出语言菜单：与状态栏相同的选项，当前语言打勾。
+    super::click(&mut app, (rect.x + 4.0, rect.y + 4.0));
+    let commands = menu_commands(&app);
+    assert!(
+        !commands
+            .iter()
+            .any(|(command, _)| *command == MenuCommand::DetectLanguage),
+        "代码块没有文件名"
+    );
+    let (rust, python) = (language_index("rust"), language_index("python"));
+    assert!(commands.contains(&(MenuCommand::UseLanguage(python), true)));
+    assert!(app.menu_checked(MenuCommand::UseLanguage(rust)));
+    assert!(!app.menu_checked(MenuCommand::UseLanguage(python)));
+    assert!(!app.menu_checked(MenuCommand::UsePlainText));
+    // 选中另一种语言：只改写开围栏上的语言标识，光标留在原处。
+    app.run_menu_command(MenuCommand::UseLanguage(python));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "前文\n\n```python\nfn x() {}\n```\n\n后文\n"
+    );
+    assert_eq!(
+        with_caret(&app),
+        "前文\n\n```python\n|fn x() {}\n```\n\n后文\n"
+    );
+    // 再选「纯文本」：去掉语言标识。
+    let rect = language_button(&app).expect("改写后仍显示语言按钮");
+    super::click(&mut app, (rect.x + 4.0, rect.y + 4.0));
+    assert!(app.menu_checked(MenuCommand::UseLanguage(python)));
+    assert!(!app.menu_checked(MenuCommand::UsePlainText));
+    app.run_menu_command(MenuCommand::UsePlainText);
+    settle(&mut app);
+    assert_eq!(doc_text(&app), "前文\n\n```\nfn x() {}\n```\n\n后文\n");
+    // 光标离开代码块：按钮消失。
+    put_caret(&mut app, "后文", false);
+    assert!(
+        language_button(&app).is_none(),
+        "离开代码块后不显示语言按钮"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 光标进入代码块时语言按钮逐渐展开：代码框和其中的代码内容下移；离开后按钮收起，再次进入时
+/// 动画从头开始，时钟走完后停在完全展开的位置。
+#[test]
+fn the_language_button_expands_as_the_caret_enters_a_code_block() {
+    let (mut app, dir) = live_doc(
+        "md-code-language-motion",
+        "```rust\nfn x() {}\n```\n\n后文\n",
+    );
+    let enter = |app: &mut App| {
+        let at = doc_text(app).find("fn x").unwrap();
+        let pos = app
+            .editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .byte_to_char(at);
+        app.editor.active_mut().unwrap().selection = winc_core::Selection::point(pos);
+        paint(app);
+    };
+    put_caret(&mut app, "后文", false);
+    let collapsed = app.hits.markdown_codes[0].h;
+    // 光标进入代码块，动画停在三分之一处：按钮已显示，代码框介于收起和完全展开之间。
+    app.preview.markdown.frozen = Some(std::time::Duration::from_millis(53));
+    enter(&mut app);
+    let partial = app.hits.markdown_codes[0].h;
+    assert!(language_button(&app).is_some(), "展开途中已显示语言按钮");
+    assert!(partial > collapsed, "{partial} {collapsed}");
+    assert!(app.preview.markdown.code_head.moving());
+    // 离开代码块：按钮收起，代码框回到原来的高度。
+    put_caret(&mut app, "后文", false);
+    assert!(language_button(&app).is_none());
+    assert_eq!(app.hits.markdown_codes[0].h, collapsed);
+    // 再次进入，时钟已走完：直接停在完全展开的位置，代码框比途中更高。
+    app.preview.markdown.frozen = Some(std::time::Duration::from_millis(400));
+    enter(&mut app);
+    let open = app.hits.markdown_codes[0].h;
+    assert!(open > partial, "{open} {partial}");
+    assert!(!app.preview.markdown.code_head.moving());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 切换语言只改写语言标识本身：信息字符串里其后的属性（`,ignore`、`{.python}` 的花括号）保持
+/// 不变，代码内容不动。
+#[test]
+fn switching_the_language_keeps_the_rest_of_the_info_string() {
+    let (mut app, dir) = live_doc(
+        "md-code-language-attrs",
+        "```rust,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n",
+    );
+    put_caret(&mut app, "fn x", false);
+    assert_eq!(app.live_code_info().as_deref(), Some("rust,ignore"));
+    assert!(app.live_code_language(Some("python")));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "```python,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n"
+    );
+    // 花括号写法的属性同样保留。
+    put_caret(&mut app, "print", false);
+    assert!(app.live_code_language(Some("rust")));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "```python,ignore\nfn x() {}\n```\n\n```{.rust}\nprint(1)\n```\n"
+    );
+    // 选中「纯文本」：清空整个信息字符串，不留下分隔符（`,ignore` 会被认成 `Ignore` 语言）。
+    put_caret(&mut app, "fn x", false);
+    assert!(app.live_code_language(None));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "```\nfn x() {}\n```\n\n```{.rust}\nprint(1)\n```\n"
+    );
+    assert_eq!(app.live_code_info().as_deref(), Some(""));
+    put_caret(&mut app, "print", false);
+    assert!(app.live_code_language(None));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "```\nfn x() {}\n```\n\n```\nprint(1)\n```\n"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 #[test]
 fn split_preview_follows_edits() {

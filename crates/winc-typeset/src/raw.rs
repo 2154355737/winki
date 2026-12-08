@@ -300,6 +300,9 @@ impl Cx<'_, '_> {
         let blanks = blanks(raw);
         let text = block.get(leaf.clone()).unwrap_or_default();
         let text = &text[..text.trim_end().len()];
+        // 围栏代码块在左上角显示语言按钮：代码内容按展开的程度下移，给按钮腾出位置。
+        let button = code_language(text).map(|lang| (lang, raw.head.clamp(0.0, 1.0)));
+        let band = button.map_or(0.0, |(_, head)| head * self.base * CODE_HEAD);
         let pad = self.base;
         let size = self.base * 0.85;
         let m = self.frame.metrics(Font::mono(size));
@@ -315,7 +318,7 @@ impl Cx<'_, '_> {
         let body = if fenced { fenced_code(text) } else { text };
         let tokens = language.map_or_else(Vec::new, |l| winc_syntax::highlight_block(l, body));
         let bg_at = out.len();
-        let (mut top, mut first_baseline) = (y + pad, None);
+        let (mut top, mut first_baseline) = (y + pad + band, None);
         let mut start = leaf.start;
         let count = text.split('\n').count();
         let caret = raw.caret;
@@ -364,6 +367,10 @@ impl Cx<'_, '_> {
                 radius: 6.0,
             },
         );
+        // 语言按钮画在代码之上，随展开的程度淡入。
+        if let Some((lang, head)) = button.filter(|(_, head)| *head > 0.0) {
+            self.language_button(lang, head, x, y, width, out);
+        }
         // 代码块在编辑时同样显示复制按钮，复制围栏之间的代码。
         if fenced && !matches!(lang, "mermaid" | "latex") {
             out.push(Item::Code {
@@ -380,5 +387,100 @@ impl Cx<'_, '_> {
             height: height + extra,
             first_baseline,
         }
+    }
+
+    /// 在代码框左上角 `(x, y)` 处绘制语言按钮：当前的语言和朝下的箭头，点击弹出语言菜单。
+    ///
+    /// `lang` 是开围栏上写的语言标识；`head` 是按钮展开的程度（0 到 1），按钮随它淡入；`width`
+    /// 是代码框的宽度，按钮不超出它。文字不属于块文字：不能选中，也不随复制带出。
+    fn language_button(
+        &mut self,
+        lang: &str,
+        head: f32,
+        x: f32,
+        y: f32,
+        width: f32,
+        out: &mut Vec<Item>,
+    ) {
+        let name = match winc_syntax::fence(lang) {
+            Some(language) => language.name,
+            None if lang.is_empty() => winc_syntax::detect("").name,
+            None => lang,
+        };
+        let size = self.base * 0.8125;
+        let font = Font::new(self.prose, size);
+        let (arrow, gap, pad) = (size * 0.32, size * 0.4, size * 0.9);
+        // 右侧给代码框右上角的复制按钮留出位置：它边长 28、离右边 6，再留一点空隙。
+        let left = (x + self.base * 0.55).round();
+        let room = (width - (left - x) - (28.0 + 6.0 + 8.0)).max(0.0);
+        // 连箭头都放不下时不画按钮。
+        if room < pad * 2.0 + arrow * 2.0 {
+            return;
+        }
+        let label = self.fit_label(
+            name,
+            font,
+            (room - (pad * 2.0 + gap + arrow * 2.0)).max(0.0),
+        );
+        let text_w = self.frame.measure(font, &label);
+        // 放不下文字时只保留箭头。
+        let gap = if label.is_empty() { 0.0 } else { gap };
+        let pill_w = (pad * 2.0 + text_w + gap + arrow * 2.0).min(room);
+        let pill_h = (size * 1.7).round();
+        let pill = Rect::new(left, (y + self.base * 0.4).round(), pill_w, pill_h);
+        out.push(Item::Fill {
+            rect: pill,
+            color: self.colors.text.alpha(self.colors.text.a * 0.08 * head),
+            radius: pill_h / 2.0,
+        });
+        let color = self.colors.muted.alpha(self.colors.muted.a * head);
+        if !label.is_empty() {
+            out.push(Item::Text {
+                x: pill.x + pad,
+                baseline: pill.y + pill_h / 2.0 + size * 0.35,
+                text: label.as_str().into(),
+                font,
+                color,
+                span: None,
+            });
+        }
+        let (ax, ay) = (pill.x + pad + text_w + gap + arrow, pill.y + pill_h / 2.0);
+        out.push(Item::Path {
+            rect: Rect::new(ax - arrow, ay - arrow, arrow * 2.0, arrow * 2.0),
+            strokes: Arc::from([
+                Stroke::Line(ax - arrow, ay - arrow * 0.5, ax, ay + arrow * 0.5),
+                Stroke::Line(ax, ay + arrow * 0.5, ax + arrow, ay - arrow * 0.5),
+            ]),
+            width: 1.3,
+            color,
+        });
+        out.push(Item::Link {
+            rect: pill,
+            url: CODE_LANGUAGE.into(),
+            text: None,
+        });
+    }
+
+    /// 返回不超过 `room` 宽度的 `name`：放不下时逐字截短，并在末尾加省略号。
+    fn fit_label(&mut self, name: &str, font: Font, room: f32) -> String {
+        if self.frame.measure(font, name) <= room {
+            return name.to_owned();
+        }
+        const ELLIPSIS: &str = "…";
+        let ellipsis = self.frame.measure(font, ELLIPSIS);
+        if room < ellipsis {
+            return String::new();
+        }
+        let mut kept = String::new();
+        for c in name.chars() {
+            let mut next = kept.clone();
+            next.push(c);
+            if self.frame.measure(font, &next) + ellipsis > room {
+                break;
+            }
+            kept = next;
+        }
+        kept.push_str(ELLIPSIS);
+        kept
     }
 }

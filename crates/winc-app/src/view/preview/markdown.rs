@@ -193,7 +193,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     };
     let source = app.preview.markdown.parse_serial;
     let live = app.live_editing().then(|| app.live_leaf()).flatten();
-    let live_key = (live.as_ref()).map(|l| live_key(l, app.preedit_at(Focus::Editor)));
+    // 光标进出围栏代码块时，左上角的语言按钮展开、收起：它占用的高度计入本帧的排版。
+    let head = app.code_head(live.as_ref());
+    let live_key = (live.as_ref()).map(|l| live_key(l, app.preedit_at(Focus::Editor), head));
     let blank = live.as_ref().is_some_and(|l| l.blank);
     let loaded = std::mem::take(&mut app.preview.markdown.loaded);
     let toggled = app.preview.markdown.toggled_now.take();

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::app::NoticeKind;
+use crate::app::input::context_menu::MenuTarget;
 use winc_preview::markdown::syntax::WIKI;
 
 /// 正文链接无法打开的原因。
@@ -106,17 +107,31 @@ impl App {
             .markdown_links
             .get(index)
             .is_some_and(|(_, url, _)| {
-                [COPY, DETAILS, EXPAND, FOLD, RUN, TABLE, TASK]
-                    .iter()
-                    .any(|prefix| url.starts_with(prefix))
+                [
+                    COPY,
+                    DETAILS,
+                    EXPAND,
+                    FOLD,
+                    RUN,
+                    TABLE,
+                    TASK,
+                    winc_typeset::CODE_LANGUAGE,
+                ]
+                .iter()
+                .any(|prefix| url.starts_with(prefix))
             })
     }
 
     /// 处理预览中链接的点击：网址交给浏览器，`#标题` 滚动到该标题，本地文件在编辑器中打开。
     pub(crate) fn open_markdown_link(&mut self, index: usize) {
-        let Some((_, url, _)) = self.hits.markdown_links.get(index).cloned() else {
+        let Some((rect, url, _)) = self.hits.markdown_links.get(index).cloned() else {
             return;
         };
+        if url == winc_typeset::CODE_LANGUAGE {
+            // 代码块左上角的语言按钮：弹出与状态栏相同的语言菜单，作用于光标所在的代码块。
+            self.open_context_menu(MenuTarget::CodeLanguage, (rect.x, rect.bottom()));
+            return;
+        }
         if url == crate::app::preview::markdown::laid::EXPAND {
             self.open_diagram_view();
             return;

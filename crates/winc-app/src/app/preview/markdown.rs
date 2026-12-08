@@ -32,6 +32,7 @@ use crate::app::{App, Focus, UserEvent};
 use crate::system;
 
 mod book;
+mod code;
 pub(crate) mod drag;
 mod folds;
 mod images;
@@ -256,6 +257,8 @@ pub(crate) struct MarkdownPreview {
     pub diagram: Option<DiagramView>,
     /// 鼠标所在代码块在 `codes` 中的序号。
     pub code_hover: Option<usize>,
+    /// 光标所在代码块左上角语言按钮的展开程度，见 [`code::CodeHead`]。
+    pub(crate) code_head: code::CodeHead,
     /// 鼠标所在图片的范围（窗口坐标）。
     pub(crate) image_hover: Option<cpui_render::Rect>,
     /// 上一帧排版的总高度（逻辑像素），滚动时据此限制范围。
@@ -447,6 +450,7 @@ impl Default for MarkdownPreview {
             anchor_flash: None,
             diagram: None,
             code_hover: None,
+            code_head: Default::default(),
             image_hover: None,
             area: cpui_render::Rect::default(),
             height: 0.0,

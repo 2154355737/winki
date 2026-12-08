@@ -26,6 +26,20 @@ impl App {
         if let Some(&MenuTarget::LspServer(id, slot)) = target {
             return Some(self.lsp_menu_checked(id, slot, command));
         }
+        if let Some(MenuTarget::CodeLanguage) = target {
+            // 可编辑的预览中光标所在的代码块：开围栏上写的那一种语言打勾。
+            let info = self.live_code_info();
+            let current = info.as_deref().and_then(winc_syntax::fence);
+            return Some(match command {
+                MenuCommand::UsePlainText => info.as_deref().is_some_and(str::is_empty),
+                MenuCommand::UseLanguage(i) => current.is_some_and(|language| {
+                    winc_syntax::languages()
+                        .get(i)
+                        .is_some_and(|l| std::ptr::eq(*l, language))
+                }),
+                _ => false,
+            });
+        }
         if let Some(MenuTarget::DefaultLanguage) = target {
             let chosen = self.default_language().map(|language| language.id);
             return Some(match command {
