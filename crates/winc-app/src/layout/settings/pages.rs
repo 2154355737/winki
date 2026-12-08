@@ -216,6 +216,7 @@ impl SettingsPage {
                         S::ItalicComments,
                         S::RenderWhitespace,
                         S::RenderLineEndings,
+                        S::ColorDecorators,
                     ],
                 ),
                 group(
@@ -551,7 +552,7 @@ impl Setting {
             S::BracketGuides | S::BracketGuidesHorizontal | S::HighlightActiveBracketPair => {
                 SettingsPage::Editor
             }
-            S::UnsavedChanges | S::InlineDiagnostics => SettingsPage::Editor,
+            S::UnsavedChanges | S::InlineDiagnostics | S::ColorDecorators => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames | S::CloseTabOnDoubleClick | S::NewFileOnDoubleClick => {

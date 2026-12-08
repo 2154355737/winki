@@ -92,6 +92,7 @@ impl Setting {
             | Setting::Minimap
             | Setting::UnsavedChanges
             | Setting::RenderLineEndings
+            | Setting::ColorDecorators
             | Setting::InlineDiagnostics
             | Setting::HighlightActiveBracketPair
             | Setting::CursorBlinking

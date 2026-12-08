@@ -160,6 +160,7 @@ settings-bracket-guides-active = Active Pair
 settings-bracket-guides-all = All
 settings-inline-diagnostics = Inline Diagnostics
 settings-render-line-endings = Line Endings
+settings-color-decorators = Color Swatches
 settings-whole-lines = Show Long Lines in Full
 settings-word-wrap = Word Wrap
 settings-editor-rulers = Rulers
@@ -385,6 +386,7 @@ settings-editor-ligatures-desc = Show ->, === and similar as ligatures when the 
 settings-italic-comments-desc = Show code comments in italics
 settings-inline-diagnostics-desc = Show error and warning messages at the end of their lines and tint those lines
 settings-render-line-endings-desc = Mark line endings: ↓ LF, ↵ CRLF, ← CR
+settings-color-decorators-desc = Show a small square of the color before color values such as #ff8800, rgb() and hsl()
 settings-whole-lines-desc = Don’t cut off lines over 10,000 characters; the rest isn’t highlighted
 settings-word-wrap-desc = Wrap long lines at the editor width
 settings-editor-rulers-desc = Show lines after the given columns, separated by commas, e.g. 80, 120

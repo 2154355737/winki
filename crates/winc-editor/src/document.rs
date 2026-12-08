@@ -56,6 +56,7 @@ mod preview;
 pub(crate) mod progress;
 mod provisional;
 mod replaced;
+pub(crate) mod swatches;
 #[cfg(test)]
 mod tests;
 
@@ -548,8 +549,12 @@ pub struct Document {
     pub reading: Option<Reading>,
     /// 文本每变化一次加 1，搜索结果等缓存据此判断是否失效。
     pub revision: u64,
-    /// 接入语言服务器时的待同步改动、诊断与内联提示。未接入时为 `None`。
+    /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
     pub(crate) lsp: Option<Box<lsp::Attached>>,
+    /// 语言服务器的内联提示与颜色色块，随修改移动。
+    pub(crate) inlays: lsp::Inlays,
+    /// 颜色色块已扫描的行及当时的版本号。
+    pub(crate) swatch_scan: swatches::SwatchScan,
     /// 运行命令得到的诊断，与语言服务器的状态分开保存。没有时为 `None`。
     pub(crate) run: Option<Box<diagnostics::RunDiagnostics>>,
     /// 内联提示每变化一次加 1：提示改变行宽而不改变文本，按版本号缓存的行宽据此一并失效。
@@ -686,6 +691,8 @@ impl Document {
             reading: None,
             revision: 0,
             lsp: None,
+            inlays: Default::default(),
+            swatch_scan: Default::default(),
             run: None,
             inlay_epoch: 0,
             scroll_line: 0.0,
@@ -1407,6 +1414,7 @@ impl Document {
             marks: &mut self.marks,
             parked: &mut self.parked,
             lsp: &mut self.lsp,
+            inlays: &mut self.inlays,
             run: &mut self.run,
         });
         self.selection = transaction.after.clamped(self.text.end_pos());

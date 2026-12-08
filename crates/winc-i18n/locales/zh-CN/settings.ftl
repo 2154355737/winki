@@ -160,6 +160,7 @@ settings-bracket-guides-active = 当前括号对
 settings-bracket-guides-all = 全部
 settings-inline-diagnostics = 行内诊断
 settings-render-line-endings = 换行符
+settings-color-decorators = 颜色预览
 settings-whole-lines = 完整显示超长行
 settings-word-wrap = 自动换行
 settings-editor-rulers = 长行参考线
@@ -385,6 +386,7 @@ settings-editor-ligatures-desc = 字体支持时把 ->、=== 等显示为连字
 settings-italic-comments-desc = 以斜体显示代码注释
 settings-inline-diagnostics-desc = 在错误和警告所在行的行尾显示说明，并为该行铺一层浅色
 settings-render-line-endings-desc = 在行尾标出换行符：↓ LF，↵ CRLF，← CR
+settings-color-decorators-desc = 在 #ff8800、rgb()、hsl() 等颜色值之前显示该颜色的小方块
 settings-whole-lines-desc = 超过 10000 字符的行不截断，超出部分不着色
 settings-word-wrap-desc = 长行按编辑区宽度折行显示
 settings-editor-rulers-desc = 在指定列后显示竖线，多个列号以逗号分隔，如 80, 120

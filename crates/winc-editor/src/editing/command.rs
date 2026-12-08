@@ -312,6 +312,7 @@ impl Document {
                     marks: &mut self.marks,
                     parked: &mut self.parked,
                     lsp: &mut self.lsp,
+                    inlays: &mut self.inlays,
                     run: &mut self.run,
                 };
                 let result = if undo {
@@ -372,10 +373,8 @@ impl Document {
                     tab_width,
                 },
             ),
-            // 内联提示的宽度因行而异，按各行自己的显示列换算。
-            None if self.lsp.as_ref().is_some_and(|lsp| !lsp.inlays.is_empty()) => {
-                self.inlay_vertical(delta, tab_width)
-            }
+            // 内联提示和色块的宽度因行而异，按各行自己的显示列换算。
+            None if !self.inlays.is_empty() => self.inlay_vertical(delta, tab_width),
             None => movement::vertical(
                 &self.text,
                 self.selection.head,

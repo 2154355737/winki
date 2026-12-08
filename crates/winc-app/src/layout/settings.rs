@@ -123,6 +123,8 @@ pub enum Setting {
     EditorRulers,
     /// 在行尾标出换行符（`editor.renderLineEndings`）。
     RenderLineEndings,
+    /// 在颜色字面量之前显示色块（`editor.colorDecorators`）。
+    ColorDecorators,
     /// 在错误和警告所在行的行尾显示说明并为该行着色（`editor.inlineDiagnostics`）。
     InlineDiagnostics,
     /// CSV、TSV 按列对齐显示。
@@ -490,6 +492,7 @@ impl Setting {
             S::Minimap => "editor.minimap",
             S::UnsavedChanges => "editor.markUnsavedChanges",
             S::RenderLineEndings => "editor.renderLineEndings",
+            S::ColorDecorators => "editor.colorDecorators",
             S::InlineDiagnostics => "editor.inlineDiagnostics",
             S::Outline => "editor.outline",
             S::OutlinePosition => "editor.outlinePosition",
@@ -678,6 +681,7 @@ impl Setting {
             Setting::Minimap => t!("settings-minimap"),
             Setting::UnsavedChanges => t!("settings-unsaved-changes"),
             Setting::RenderLineEndings => t!("settings-render-line-endings"),
+            Setting::ColorDecorators => t!("settings-color-decorators"),
             Setting::InlineDiagnostics => t!("settings-inline-diagnostics"),
             Setting::LineNumbers => t!("settings-line-numbers"),
             Setting::DiffInline => t!("settings-diff-inline"),
@@ -872,6 +876,7 @@ impl Setting {
             Setting::Minimap => Some(t!("settings-minimap-desc")),
             Setting::UnsavedChanges => Some(t!("settings-unsaved-changes-desc")),
             Setting::RenderLineEndings => Some(t!("settings-render-line-endings-desc")),
+            Setting::ColorDecorators => Some(t!("settings-color-decorators-desc")),
             Setting::InlineDiagnostics => Some(t!("settings-inline-diagnostics-desc")),
             Setting::EditorLigatures => Some(t!("settings-editor-ligatures-desc")),
             Setting::ItalicComments => Some(t!("settings-italic-comments-desc")),
