@@ -139,5 +139,5 @@ impl Document {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, not(windows)))]
 mod tests;

@@ -77,19 +77,25 @@ impl Document {
     /// 用 `pdfinfo` 读出 `doc` 的各页大小。
     fn read(mut doc: Document) -> Result<(Document, Vec<PageSize>), String> {
         let invalid = || t!("preview-pdf-invalid").to_owned();
+        // 标准错误和标准输出走同一条管道：打不开文件时由其中的提示认出需要密码的文件。
+        let (output, writer) = std::io::pipe().map_err(|_| invalid())?;
         let mut command = tool("pdfinfo");
-        command.args(["-f", "1", "-l", LAST_PAGE]).arg(&doc.path);
+        command
+            .args(["-f", "1", "-l", LAST_PAGE])
+            .arg(&doc.path)
+            .stdout(writer.try_clone().map_err(|_| invalid())?)
+            .stderr(writer);
         let mut running = Running::spawn(command, invalid)?;
         let mut out = Vec::new();
-        let stdout = running.0.stdout.take().ok_or_else(invalid)?;
-        stdout
+        output
             .take(MAX_INFO + 1)
             .read_to_end(&mut out)
             .map_err(|_| invalid())?;
+        let text = String::from_utf8_lossy(&out);
         if out.len() as u64 > MAX_INFO || !running.success() {
-            return Err(invalid());
+            return Err(open_error(&text));
         }
-        let pages = parse_info(&String::from_utf8_lossy(&out)).ok_or_else(invalid)?;
+        let pages = parse_info(&text).ok_or_else(invalid)?;
         doc.pages.clone_from(&pages);
         Ok((doc, pages))
     }
@@ -126,10 +132,10 @@ impl Document {
     }
 }
 
-/// 运行 poppler-utils 中的工具 `program` 的命令：只读标准输出，不读标准错误。
+/// 运行 poppler-utils 中的工具 `program` 的命令：只读标准输出，标准错误默认丢弃。
 ///
-/// 标准错误丢弃：损坏的文件会让工具输出大量警告，不读的管道写满后工具会一直阻塞。数字按 C 区域
-/// 设置输出，便于解析。
+/// 标准错误不读时要丢弃：损坏的文件会让工具输出大量警告，不读的管道写满后工具会一直阻塞。数字
+/// 按 C 区域设置输出，便于解析。
 fn tool(program: &str) -> Command {
     let mut command = Command::new(program);
     command
@@ -166,6 +172,15 @@ impl Drop for Running {
         // 已经回收过的子进程不会再收到信号，`wait` 返回保存的结果。
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+/// `pdfinfo` 打不开文件时给用户的原因：输出里有需要密码的提示是加密的文件，其他是无效的 PDF。
+fn open_error(output: &str) -> String {
+    if output.contains("Incorrect password") {
+        t!("preview-pdf-encrypted").to_owned()
+    } else {
+        t!("preview-pdf-invalid").to_owned()
     }
 }
 
@@ -285,3 +300,6 @@ fn number(out: &mut impl Read) -> Option<u32> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
