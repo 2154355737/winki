@@ -308,6 +308,18 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &[],
         &["cursorLineEnd", "cursorLineEndSelect"],
     ),
+    (CursorParagraphUp, &["EditorBackwardParagraph"], &[]),
+    (CursorParagraphDown, &["EditorForwardParagraph"], &[]),
+    (
+        SelectParagraphUp,
+        &["EditorBackwardParagraphWithSelection"],
+        &[],
+    ),
+    (
+        SelectParagraphDown,
+        &["EditorForwardParagraphWithSelection"],
+        &[],
+    ),
     (
         DeleteAllRight,
         &["EditorDeleteToLineEnd"],

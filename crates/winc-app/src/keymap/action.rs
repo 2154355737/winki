@@ -177,6 +177,11 @@ pub enum Action {
     /// 光标移到这一行的第 0 列、末尾：不按折行分段，也不停在首个非空白字符处。
     CursorLineStart,
     CursorLineEnd,
+    /// 光标移到上一个、下一个段落边界（空行或只含空白的行），以及扩展选区的两个方向。
+    CursorParagraphUp,
+    CursorParagraphDown,
+    SelectParagraphUp,
+    SelectParagraphDown,
     DeleteLeft,
     DeleteRight,
     DeleteAllRight,
