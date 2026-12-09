@@ -294,6 +294,12 @@ enum Loaded {
         result: Result<Vec<Commit>, String>,
         stream: Option<LogStream>,
     },
+    /// 从头读取时按提交号找到的提交（[`LogStream::take_pinned`]），先于第一批交回。
+    Pinned {
+        doc: DocumentId,
+        generation: u64,
+        commit: Box<Commit>,
+    },
     /// 一个提交的详情。
     Details {
         doc: DocumentId,
@@ -818,10 +824,24 @@ impl App {
                 let mut stream = match held {
                     Some(stream) => stream,
                     None => {
-                        // 继续读取的流通常总会保留；缺失时新建流并跳过已读取的部分。
                         let mut stream = git.log_stream(&root, &query)?;
-                        if request.skip > 0 {
-                            stream.next(request.skip)?;
+                        let pinned = stream.take_pinned();
+                        match (request.skip, pinned) {
+                            // 按提交号找到的提交先交回：按说明筛选的 `git log` 可能要走完整段历史
+                            // 才凑满第一批。
+                            (0, Some(commit)) => {
+                                let _ = sender.send(Loaded::Pinned {
+                                    doc: id,
+                                    generation: request.generation,
+                                    commit: Box::new(commit),
+                                });
+                            }
+                            (0, None) => {}
+                            // 继续读取的流通常总会保留，缺失时新建流并跳过已读取的部分，其中
+                            // 第一个是按提交号找到的提交。
+                            (skip, pinned) => {
+                                stream.next(skip - usize::from(pinned.is_some()))?;
+                            }
                         }
                         stream
                     }
