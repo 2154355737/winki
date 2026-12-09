@@ -20,6 +20,7 @@ mod list_edge;
 pub(crate) mod local_paste;
 mod locate;
 pub(crate) mod output;
+mod paste;
 mod pointer;
 mod problems;
 pub(crate) mod python;
