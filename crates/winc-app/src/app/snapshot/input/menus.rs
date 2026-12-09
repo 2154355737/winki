@@ -601,6 +601,65 @@ fn menus_and_alerts_drawn_in_the_window_cover_what_is_below() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 提示框的卡片随按钮加宽，按钮不超出卡片；窗口放不下一行按钮时分成几行，默认按钮仍在右下角。
+#[test]
+fn alert_buttons_stay_inside_the_card_and_wrap_in_a_narrow_window() {
+    use crate::app::AlertButton;
+    use winit::keyboard::{Key, NamedKey};
+
+    let dir = sample_folder("alert-buttons");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    paint(&mut app);
+    let window = app.layout.window;
+    let centre = window.x + window.w / 2.0;
+    let mut show = |titles: &[&str]| {
+        let buttons = titles.iter().map(|title| AlertButton::new(title)).collect();
+        assert!(app.show_alert("在哪里打开？", "", buttons, None, |_, _| None));
+        paint(&mut app);
+        let rects = app.overlays.alert.as_ref().unwrap().parts.buttons.clone();
+        assert!(app.alert_key(&Key::Named(NamedKey::Enter), false));
+        rects
+    };
+
+    // 一行放得下：卡片居中，按钮都在卡片里（卡片的右边就是默认按钮的右边加边距）。
+    let titles = [
+        "在当前窗口中打开此目录并保留标签",
+        "在新窗口中打开此目录并关闭当前窗口",
+        "添加到当前工作区并同步设置",
+        "取消",
+    ];
+    let rects = show(&titles);
+    let right = rects.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
+    assert!(
+        rects
+            .iter()
+            .all(|r| r.y == rects[0].y && r.x >= 2.0 * centre - right)
+    );
+    assert_eq!(right, rects[0].right());
+
+    // 放不下一行：分成几行，默认按钮在最下面一行的最右边，按钮互不重叠，也不超出窗口。
+    let many = ["在新窗口中打开这个目录并关闭当前窗口"; 12];
+    let rects = show(&many);
+    let bottom = rects.iter().map(|r| r.y).fold(f32::MIN, f32::max);
+    assert!(rects.iter().any(|r| r.y < bottom));
+    assert_eq!((rects[0].y, rects[0].right()), (bottom, right_edge(&rects)));
+    assert!(
+        rects
+            .iter()
+            .all(|r| r.x >= window.x && r.right() <= window.right())
+    );
+    for (i, a) in rects.iter().enumerate() {
+        let overlap = |b: &Rect| a.intersect(*b).w > 0.0 && a.intersect(*b).h > 0.0;
+        assert!(!rects[i + 1..].iter().any(overlap), "{a:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 一组矩形中最靠右的边。
+fn right_edge(rects: &[Rect]) -> f32 {
+    rects.iter().map(|r| r.right()).fold(f32::MIN, f32::max)
+}
+
 /// 命令「更改文件的语言」在面板中列出语言，键入文字筛选：查询恰好是扩展名的语言排在最前，名字
 /// 中分散出现的也能找到；没有匹配时列表为空。
 #[test]
