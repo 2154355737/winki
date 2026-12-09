@@ -180,6 +180,10 @@ fn pastes_below_a_block() {
     assert_eq!(paste("甲\n\n乙\n", "丙"), "甲\n\n丙\n\n乙\n");
     assert_eq!(paste("甲\n\n乙\n", "丙\n\n丁"), "甲\n\n丙\n\n丁\n\n乙\n");
     assert_eq!(paste("甲\n", "丙"), "甲\n\n丙\n");
+    // 代码块中的空行留在块内，粘贴后仍是一块。
+    let code = "```\n丙\n\n\n丁\n```";
+    assert_eq!(paste("甲\n", code), "甲\n\n```\n丙\n\n\n丁\n```\n");
+    assert_eq!(edit::pasted_block_count(&edit::paste_blocks(code)), 1);
     assert!(
         plan_paste(
             "甲\n",
@@ -208,6 +212,11 @@ fn pastes_below_a_list_item() {
     assert_eq!(
         paste_item("- 甲\n- 乙\n", 0, "丙\n丁"),
         "- 甲\n- 丙\n  丁\n- 乙\n"
+    );
+    // 复制来的列表项粘贴成同级项，不嵌套。
+    assert_eq!(
+        paste_item("1. 甲\n2. 乙\n", 0, "- 丙\n- 丁\n"),
+        "1. 甲\n2. 丙\n3. 丁\n4. 乙\n"
     );
 }
 
