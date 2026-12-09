@@ -157,8 +157,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     }
     app.hits.markdown_numbers = numbers;
     // 比正文宽的表格占用两侧留白，左侧让出行号、拖动把手和钉住的标题列表；标题指示条浮在
-    // 表格之上。
-    let bleed = match has_tables(&parsed) {
+    // 表格之上。设置为限制在正文宽度以内时不占用留白。
+    let fit = app.config.markdown_fit_tables == Some(true);
+    let bleed = match !fit && has_tables(&parsed) {
         true => {
             let floor = match (numbers > 0.0 || handles, pinned) {
                 (true, _) => left,

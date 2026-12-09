@@ -220,6 +220,8 @@ pub enum Setting {
     RemoteImages,
     /// Markdown 预览正文的最大宽度（`markdown.textWidth`）。
     TextWidth,
+    /// Markdown 预览中比正文宽的表格限制在正文宽度以内（`markdown.fitTablesToTextWidth`）。
+    MarkdownFitTables,
     /// 分栏模式下预览所在的一侧。
     SplitPreviewPosition,
     /// Markdown 预览正文的字体（`markdown.font`）。

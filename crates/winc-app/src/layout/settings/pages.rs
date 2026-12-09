@@ -308,6 +308,7 @@ impl SettingsPage {
                     t!("settings-group-preview"),
                     vec![
                         S::TextWidth,
+                        S::MarkdownFitTables,
                         S::SplitPreviewPosition,
                         S::MarkdownLineNumbers,
                         S::MarkdownStrictBreaks,
@@ -616,6 +617,7 @@ impl Setting {
             S::MarkdownFont
             | S::MarkdownSize
             | S::TextWidth
+            | S::MarkdownFitTables
             | S::MarkdownLineNumbers
             | S::MarkdownStrictBreaks
             | S::MarkdownOutline

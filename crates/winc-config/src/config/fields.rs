@@ -338,6 +338,7 @@ const MARKDOWN: &[Field] = &[
             Some(Json::String(value.into()))
         },
     },
+    bool_field!("fitTablesToTextWidth", markdown_fit_tables),
 ];
 
 /// `latex` 一节。

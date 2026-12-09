@@ -125,6 +125,7 @@ impl Setting {
             | Setting::Animations
             | Setting::SmoothScrolling
             | Setting::RemoteImages
+            | Setting::MarkdownFitTables
             | Setting::MarkdownLineNumbers
             | Setting::MarkdownStrictBreaks
             | Setting::MarkdownOutline
