@@ -71,6 +71,45 @@ fn the_keymap_menu_switches_presets() {
 }
 
 #[test]
+fn double_shift_can_be_recorded_and_used_as_a_shortcut() {
+    use winit::event::ElementState::{Pressed, Released};
+    use winit::keyboard::{Key, NamedKey};
+
+    let mut app = keys_page();
+    app.start_key_edit(Action::Format, false);
+    let shift = Key::Named(NamedKey::Shift);
+    let tap_shift = |app: &mut App| {
+        app.track_tap(&shift, Pressed, false);
+        app.track_tap(&shift, Released, false);
+    };
+    tap_shift(&mut app);
+    app.start_key_edit(Action::ToggleBookmark, false);
+    tap_shift(&mut app);
+    assert_eq!(app.settings.key_edit.as_ref().unwrap().recorded, None);
+
+    app.track_tap(&shift, Pressed, false);
+    app.track_tap(&Key::Named(NamedKey::ArrowRight), Pressed, false);
+    app.track_tap(&shift, Released, false);
+    tap_shift(&mut app);
+    assert_eq!(app.settings.key_edit.as_ref().unwrap().recorded, None);
+
+    tap_shift(&mut app);
+    let stroke = key(KeyCode::Tap, Mods::SHIFT);
+    assert_eq!(
+        app.settings.key_edit.as_ref().unwrap().recorded,
+        Some((stroke, Some(stroke)))
+    );
+    assert!(!app.overlays.picker.open);
+    app.key_edit_stroke(key(KeyCode::Enter, Mods::NONE));
+    app.close_settings();
+    assert_eq!(app.config.shortcuts["toggleBookmark"], ["shift shift"]);
+    app.new_file();
+    tap_shift(&mut app);
+    tap_shift(&mut app);
+    assert_eq!(app.editor.active().unwrap().bookmark_lines(), [0]);
+}
+
+#[test]
 fn shortcuts_are_edited_in_place() {
     let mut app = keys_page();
 
