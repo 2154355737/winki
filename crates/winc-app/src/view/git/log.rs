@@ -745,7 +745,7 @@ fn draw_list(
             let down = selected && is_selected(i + 1);
             let upper = if up { 0.0 } else { RADIUS_ROW };
             let lower = if down { 0.0 } else { RADIUS_ROW };
-            frame.rect_corners(band, [upper, upper, lower, lower], color, list);
+            frame.rect_clipped(band, [upper, upper, lower, lower], color, list);
         }
 
         if let Some(graph) = view.graph.get(i).filter(|_| !graphless) {
