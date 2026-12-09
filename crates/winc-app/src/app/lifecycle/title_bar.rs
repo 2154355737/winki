@@ -192,7 +192,9 @@ impl App {
                 if maximized {
                     area.h = area.bottom() - window.y;
                     area.y = window.y;
-                    if control == WindowControl::Close {
+                    // 关闭按钮不在这一组的最外侧时不向外延伸，否则会盖住外侧的按钮。
+                    let outermost = if on_left { i == 0 } else { i + 1 == controls.len() };
+                    if control == WindowControl::Close && outermost {
                         let right = area.right();
                         if on_left {
                             area.x = window.x;
