@@ -140,8 +140,10 @@ impl Layout {
 
         // 取整：拖动分隔条时宽度来自鼠标位置，可能是小数。`visible_w` 已取整；若 `full_w` 不取整，
         // 两者的小数差会计入侧栏起点，拖动时整个侧栏随鼠标左右抖动。
+        let min_w = min_panel_width(left_end);
         let full_w = panel_width
-            .min((width - 320.0).max(MIN_PANEL_WIDTH))
+            .max(min_w)
+            .min((width - 320.0).max(min_w))
             .round();
         let visible_w = (full_w * shown.clamp(0.0, 1.0)).round();
         let side_x = visible_w - full_w;

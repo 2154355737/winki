@@ -144,6 +144,12 @@ impl App {
         ISLAND_MARGIN + 6.0 + controls_width(left.len())
     }
 
+    /// 本窗口侧栏的最小宽度：左端有窗口按钮时比 [`MIN_PANEL_WIDTH`] 宽，见
+    /// [`crate::layout::min_panel_width`]。
+    pub(in crate::app) fn min_panel_width(&self) -> f32 {
+        crate::layout::min_panel_width(self.left_controls_end())
+    }
+
     /// 顶栏两端各一组窗口按钮及其位置：左端一组在前。不绘制标题栏、全屏或那一端没有按钮时，该组的
     /// 矩形宽度为 0。
     fn control_groups(&self) -> [(Rect, &[WindowControl], bool); 2] {

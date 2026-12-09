@@ -187,6 +187,20 @@ pub(in crate::layout) fn first_button_x(icon_width: f32, left_end: f32) -> f32 {
     }
 }
 
+/// 本窗口侧栏的最小宽度，`left_end` 同 [`first_button_x`]。
+///
+/// 左端没有应用绘制的窗口按钮时为 [`MIN_PANEL_WIDTH`]。有时要放下这组按钮、其后的侧栏开关和
+/// 三段视图切换（见 [`view_tabs`]），与 [`MIN_PANEL_WIDTH`] 一样另留 3 的余量，取两者中较大的。
+pub fn min_panel_width(left_end: f32) -> f32 {
+    if left_end <= 0.0 {
+        return MIN_PANEL_WIDTH;
+    }
+    let toggle = first_button_x(icons::SIDEBAR_WIDTH, left_end) + BUTTON;
+    let track = 3.0 * SEGMENT_W + 2.0 * SEGMENT_SPACING + 4.0;
+    let needed = toggle + SEGMENT_GAP + track + 8.0 + ISLAND_GAP / 2.0 + 3.0;
+    needed.ceil().max(MIN_PANEL_WIDTH)
+}
+
 /// 视图切换（分段控件）里一段的宽度（逻辑像素）：图标左右宽松，段与段之间隔
 /// [`SEGMENT_SPACING`]，外面的底槽每边再宽 2。
 pub const SEGMENT_W: f32 = 28.0;
