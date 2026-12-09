@@ -82,12 +82,6 @@ terminal-switch-folder-confirm-many = { $count ->
     }
 terminal-switch-folder-confirm-detail = Programs are still running in the terminal. Opening another folder in this window closes the current folder’s terminals and ends them.
 terminal-switch-folder-confirm-button = Open
-terminal-open-folder-confirm-one = Open the folder and end “{ $name }”?
-terminal-open-folder-confirm-many = { $count ->
-        [one] Open the folder and end { $count } running program?
-       *[other] Open the folder and end { $count } running programs?
-    }
-terminal-open-folder-confirm-detail = Programs are still running in the terminal. Opening a folder in this window closes the terminals opened without a folder and ends them, so that new terminals start in the folder.
 terminal-close-folder-confirm-one = Close the folder and end “{ $name }”?
 terminal-close-folder-confirm-many = { $count ->
         [one] Close the folder and end { $count } running program?

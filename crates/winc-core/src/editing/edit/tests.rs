@@ -1047,3 +1047,21 @@ fn kept_provisional_edits_become_ordinary_undo_units() {
     history.undo(&mut rope).unwrap();
     assert_eq!(rope.to_string(), "foo\n");
 }
+
+/// 切换选区块注释；每个用例为（原文，选区两端，结果）。
+#[test]
+fn block_comment_wraps_and_unwraps_the_selection() {
+    for (text, from, to, expected) in [
+        ("a bc d", 2, 4, "a /* bc */ d"),
+        ("a /* bc */ d", 5, 7, "a bc d"),
+        ("ab", 1, 1, "a/*  */b"),
+        ("x\ny", 0, 3, "/* x\ny */"),
+        // 两端分属两段注释时不拆开已有的注释。
+        ("/* a */ b /* c */", 3, 14, "/* /* a */ b /* c */ */"),
+    ] {
+        let (out, _, _) = run(text, Selection::new(from, to), |t, s| {
+            toggle_selection_block_comment(t, s, Some(("/*", "*/")))
+        });
+        assert_eq!(out, expected, "{text:?} {from}..{to}");
+    }
+}

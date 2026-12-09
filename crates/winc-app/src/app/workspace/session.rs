@@ -192,23 +192,14 @@ impl App {
                     self.request_close(request);
                 }
             }
-            // 没有打开目录时启动的终端不在该目录中：随打开目录一起关掉，有程序在运行时先确认。
-            None if self.terminal.tab_count() > 0 => {
-                let request = CloseRequest::Switch(target.clone());
-                if !self.confirm_terminal_quit(request) {
-                    self.open_first_folder(&target);
+            // 没有打开目录时启动、尚未输入过内容的终端由该目录的终端替换，用过的保留。
+            None => {
+                if self.terminals_untouched() {
+                    self.close_all_terminal_tabs();
                 }
+                self.open_folder_now(&target);
             }
-            None => self.open_folder_now(&target),
         }
-    }
-
-    /// 在没有打开目录的窗口中打开目录 `target`：先关掉没有目录时启动的终端，打开以后终端按
-    /// 该目录的现场重开，面板开着而没有现场时从该目录新开一个（见 `switch_terminal`）。
-    /// 编辑区中的标签保留。
-    pub(in crate::app) fn open_first_folder(&mut self, target: &Path) {
-        self.close_all_terminal_tabs();
-        self.open_folder_now(target);
     }
 
     /// 立即打开目录 `path` 并恢复该目录上次的标签，启动时新建的文件尚未修改时先关掉。
@@ -460,8 +451,8 @@ impl App {
     /// 把当前项目（见 [`App::session_key`]）记为上次的目录，移到最近列表的最前面，并立即写入
     /// 状态文件，避免进程异常中止后丢失。
     ///
-    /// 设置中关掉了记录最近打开的目录（`editor.recordRecentFolders`）时不动最近列表，上次的
-    /// 目录和现场照常记下，启动时仍能恢复。
+    /// 设置中停用了记录最近打开的目录（`editor.recordRecentFolders`）时不动最近列表，上次的
+    /// 目录和现场仍然记下，启动时仍能恢复。
     pub(crate) fn remember_workspace(&mut self) {
         let Some(root) = self.session_key() else {
             return;

@@ -291,7 +291,6 @@ fn the_inline_layout_can_be_toggled_and_edits_only_new_lines() {
 
 #[test]
 fn typing_at_the_read_caret_opens_the_file_and_edits_there() {
-    use crate::app::diff::edits_text;
     use winit::keyboard::{Key, NamedKey};
 
     let dir = search_folder("git-diff-type");
@@ -314,21 +313,17 @@ fn typing_at_the_read_caret_opens_the_file_and_edits_there() {
     assert!(!view.editing);
     assert!(view.read_caret().is_some());
 
-    // 修改文字的键才打开文件，方向键只移动。
-    let edits = |key: NamedKey, control: bool| {
+    // 方向键只移动只读光标，不打开文件。
+    for key in [NamedKey::ArrowDown, NamedKey::ArrowUp] {
         let key = Key::Named(key);
         let event = crate::app::input::keyboard::EditorKey {
             key: &key,
             text: None,
             repeat: false,
         };
-        edits_text(&event, control)
-    };
-    assert!(edits(NamedKey::Backspace, false));
-    assert!(edits(NamedKey::Enter, false));
-    assert!(!edits(NamedKey::Enter, true));
-    assert!(!edits(NamedKey::ArrowDown, false));
-    assert!(!edits(NamedKey::PageDown, false));
+        app.on_key_editor(&event, false);
+    }
+    assert_eq!(app.editor.documents.len(), tabs);
 
     // 输入文字：打开文件但不切换标签，文字写入右侧文档中光标所在的行。
     assert!(app.diff_edit_text("X"));

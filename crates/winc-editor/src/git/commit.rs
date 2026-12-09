@@ -6,6 +6,9 @@
 
 use super::*;
 
+/// 提交信息模板的大小上限（字节）。取自调参：远大于常见的模板，限制的是读入提交信息框的内容。
+const TEMPLATE_LIMIT: u64 = 64 * 1024;
+
 impl Git {
     /// 把已跟踪的 `paths` 在工作区中恢复为暂存区中的版本（`git restore --worktree`）。
     ///
@@ -229,7 +232,13 @@ impl Git {
         if path.is_empty() {
             return None;
         }
-        let template = winc_backend::fs::read_to_string(crate::host::resolve(root, path)).ok()?;
+        // 路径由仓库配置指定：只读大小有限的普通文件。
+        let path = crate::host::resolve(root, path);
+        let found = winc_backend::fs::metadata(&path).ok()?;
+        if !found.is_file() || found.len > TEMPLATE_LIMIT {
+            return None;
+        }
+        let template = winc_backend::fs::read_to_string(path).ok()?;
         (!template.trim().is_empty()).then_some(template)
     }
 

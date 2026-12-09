@@ -1458,7 +1458,7 @@ impl App {
             self.git.commit.prefilled = false;
             return;
         }
-        if self.git.commit.prefilled || !self.git.commit.message.text().trim().is_empty() {
+        if self.git.commit.prefilled || !self.git.commit.message_unwritten() {
             return;
         }
         let (Some(root), Some(git)) = (self.git.root.as_deref(), self.git.tool.get()) else {

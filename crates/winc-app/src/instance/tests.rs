@@ -234,6 +234,9 @@ fn paths_keep_symlinks_when_handed_over() {
 fn only_one_winc_waits_for_launches_and_gets_them() {
     let lock = AppLock::acquire().expect("拿到整个应用的锁");
     assert!(AppLock::acquire().is_none(), "同时只有一个 winc 拿得到");
+    // 锁被持有时把目标交给持有者，对方拒绝时自己打开。
+    assert!(matches!(claim(|| Handoff::Accepted), Claim::Forwarded));
+    assert!(matches!(claim(|| Handoff::Refused), Claim::Own(None)));
 
     let (tx, rx) = std::sync::mpsc::channel();
     let listener = Listener::bind_app(move |launch, answer| {

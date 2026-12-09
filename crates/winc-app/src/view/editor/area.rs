@@ -61,7 +61,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     let mut segments = doc
         .folds()
         .segments(first_row, rows, doc.text().line_count());
-    // 颜色色块改变所在行的宽度：有变化时按新的断行重新确定可见的行，新露出的行再扫描一次。折叠
+    // 颜色色块改变所在行的宽度：有变化时按新的断行重新确定可见的行，新进入视口的行再扫描一次。折叠
     // 动画中的折叠状态是临时换入的，不在其上重新断行，动画结束后再扫描。
     let swatches = app.config.color_decorators != Some(false);
     let passes = if motion_ref.is_none() { 2 } else { 0 };

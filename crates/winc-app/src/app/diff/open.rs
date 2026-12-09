@@ -75,14 +75,10 @@ impl App {
         let doc = self.editor.documents.get(index)?;
         let view = doc.diff.as_deref()?;
         // 光标在右侧：取右侧文档里的光标或右侧的只读光标，屏幕高度按它所在的显示行算。
-        let caret = if view.editing {
-            let path = view.new.path.as_deref();
-            let mut documents = self.editor.documents.iter();
-            let source = path.and_then(|path| documents.find(|d| d.path.as_deref() == Some(path)));
-            source.map(|source| source.text().pos_to_line_col(source.selection.head))
-        } else {
-            let read = view.read_caret().filter(|(side, _)| *side == RIGHT);
-            read.map(|(_, pos)| view.new.text.pos_to_line_col(pos))
+        let caret = match self.diff_editing_doc(view) {
+            Some(source) => Some(source.text().pos_to_line_col(source.selection.head)),
+            None => (view.read_caret().filter(|(side, _)| *side == RIGHT))
+                .map(|(_, pos)| view.new.text.pos_to_line_col(pos)),
         };
         if let Some((line, col)) = caret {
             return Some((line, col, self.diff_line_height(index, line)?));

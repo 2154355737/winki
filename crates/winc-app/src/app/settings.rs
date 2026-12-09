@@ -166,9 +166,9 @@ pub struct FormatRow {
     pub warning: Option<String>,
     /// 没装但知道安装方法的工具，菜单中有「安装方法…」。
     pub install: Vec<String>,
-    /// 菜单中是否有「移除」：会用上工具或服务器的一行移除时改为关闭，用户自己加的、用不上工具
-    /// 或服务器的语言从列表中去掉。只有格式化工具和语言服务器的行有这一项。
-    pub removable: bool,
+    /// 菜单最后一项：会用上工具或服务器的一行为「停用」，其余可去掉的行为「移除」。只有格式化
+    /// 工具和语言服务器的行有这一项。
+    pub removal: Option<crate::app::input::context_menu::MenuCommand>,
 }
 
 impl Listed {

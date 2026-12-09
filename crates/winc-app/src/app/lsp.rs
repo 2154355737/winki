@@ -209,7 +209,7 @@ impl App {
         self.config.lsp_enabled.unwrap_or(false)
     }
 
-    /// 用户是否关掉了语言 `language` 的服务器（`lsp.commands` 中为空列表）。
+    /// 用户是否停用了语言 `language` 的服务器（`lsp.commands` 中为空列表）。
     pub(in crate::app) fn lsp_off(&self, language: &str) -> bool {
         self.config
             .lsp_commands
@@ -226,7 +226,7 @@ impl App {
             return;
         };
         let language = doc.highlighter.language().id;
-        // 关掉了服务器的语言：丢掉此前的查找结果，文档随之与服务器解除关联。
+        // 停用了服务器的语言：丢弃此前的查找结果，文档随之与服务器解除关联。
         if self.lsp_off(language) {
             self.lsp.probes.remove(&id);
             self.lsp.pending.remove(&id);

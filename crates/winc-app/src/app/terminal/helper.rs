@@ -623,9 +623,11 @@ impl App {
                     replay,
                     record,
                 });
+                let mut typed = false;
                 if t.tab_count() == target
                     && let Some(bytes) = t.pending_input.take()
                 {
+                    typed = true;
                     client.send(&ToHelper::Input {
                         tab: id,
                         bytes,
@@ -636,6 +638,7 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
+                tab.typed = typed;
                 tab.output = output;
                 tab.remote_target = host;
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，

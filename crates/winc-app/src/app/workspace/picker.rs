@@ -135,7 +135,7 @@ impl App {
     }
 
     /// 返回快速打开预填的查询：焦点在编辑区且有选区时取选区的文字，Markdown 预览和差异视图中的
-    /// 选区也算，长度与单行的限制同 [`App::search_seed`]。只有光标时不取光标所在的词：面板照旧
+    /// 选区也算，长度与单行的限制同 [`App::search_seed`]。只有光标时不取光标所在的词：面板仍然
     /// 列出最近打开的文件。
     fn picker_seed(&self) -> Option<String> {
         if self.focus != Focus::Editor {

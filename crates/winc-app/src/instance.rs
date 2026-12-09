@@ -1112,7 +1112,7 @@ const CLAIM_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
 /// [`claim`] 等持有 [`AppLock`] 的进程开始等待的最长时间（秒）。
 ///
 /// 取值由持有者从获取凭据到开始等待的耗时决定：这段时间包括读入文件、加载字体和建立事件循环，
-/// 正常远短于该值。持有者卡在启动中时，超过该值后本进程自己打开目标，不会一直没有窗口。
+/// 正常远短于该值。持有者长时间停在启动阶段时，超过该值后本进程自己打开目标，仍能出现窗口。
 const CLAIM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// [`claim`] 的结果。
@@ -1125,11 +1125,9 @@ pub enum Claim {
 
 /// 第一次转交没有连上任何 winc（[`Handoff::Unreachable`]）之后，争当整个应用。
 ///
-/// 文件管理器一次打开多个文件时为每个文件各启动一个进程，它们几乎同时启动，都连不上。拿到
-/// [`AppLock`] 的进程成为整个应用。没拿到的说明持有者正在启动、还没开始等待，或者等待连接的管道
-/// 实例暂时都被占用：每隔 [`CLAIM_RETRY`] 经 `handoff` 再交一次，直到对方收下、对方拒绝、持有者
-/// 退出放开凭据（本进程随即拿到）或超过 [`CLAIM_TIMEOUT`]，后三种情形本进程自己打开目标。
-/// 无法打开锁文件时没有进程能持有凭据，直接自己打开。
+/// 文件管理器一次打开多个文件时为每个文件各启动一个进程。拿到 [`AppLock`] 的进程成为整个应用，
+/// 其余进程每隔 [`CLAIM_RETRY`] 经 `handoff` 再交一次：对方收下即退出，对方拒绝、超过
+/// [`CLAIM_TIMEOUT`] 或无法使用锁文件时自己打开；持有者退出后由本进程拿到凭据。
 pub fn claim(handoff: impl Fn() -> Handoff) -> Claim {
     let Some(file) = lock_file() else {
         return Claim::Own(None);

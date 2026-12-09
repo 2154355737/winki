@@ -702,16 +702,8 @@ impl App {
             &[one] => (Some(one), 1),
             many => (None, many.len()),
         };
-        // 没有打开目录时打开目录：关掉的是不属于任何目录的终端。
-        let first = self.editor.workspace.is_none();
         let message = match (&request, name) {
             (CloseRequest::Tabs(_), _) => t!("terminal-close-confirm", name = busy.join(", ")),
-            (CloseRequest::Switch(_), Some(name)) if first => {
-                t!("terminal-open-folder-confirm-one", name = name)
-            }
-            (CloseRequest::Switch(_), None) if first => {
-                t!("terminal-open-folder-confirm-many", count = count)
-            }
             (CloseRequest::Quit, Some(name)) => t!("terminal-quit-confirm-one", name = name),
             (CloseRequest::Quit, None) => t!("terminal-quit-confirm-many", count = count),
             (CloseRequest::Switch(_), Some(name)) => {
@@ -731,10 +723,6 @@ impl App {
         };
         let (detail, button) = match request {
             CloseRequest::Quit => (t!("terminal-quit-confirm-detail"), t!("cmd-quit")),
-            CloseRequest::Switch(_) if first => (
-                t!("terminal-open-folder-confirm-detail"),
-                t!("terminal-switch-folder-confirm-button"),
-            ),
             CloseRequest::Switch(_) => (
                 t!("terminal-switch-folder-confirm-detail"),
                 t!("terminal-switch-folder-confirm-button"),

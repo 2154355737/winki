@@ -236,7 +236,7 @@ impl App {
                 project: None,
                 warning: None,
                 install: Vec::new(),
-                removable: false,
+                removal: None,
             };
         }
         let configured = configured(&self.config.lsp_commands, id, slot);
@@ -262,8 +262,16 @@ impl App {
             project: None,
             warning,
             install: Vec::new(),
-            // 主服务器移除时由下一个服务器接替或改为关闭，用不上服务器的语言从列表中去掉。
-            removable: true,
+            removal: Some(self.lsp_removal(id, slot)),
+        }
+    }
+
+    /// 返回语言 `id` 第 `slot` 个服务器菜单的最后一项：唯一的服务器为「停用」，其余为「移除」。
+    fn lsp_removal(&self, id: &'static str, slot: usize) -> MenuCommand {
+        let alone = (self.config.lsp_commands.get(id)).is_none_or(|list| list.len() <= 1);
+        match slot == 0 && alone && self.lsp_primary_known(id) {
+            true => MenuCommand::ToolDisable,
+            false => MenuCommand::ToolRemove,
         }
     }
 
@@ -275,7 +283,7 @@ impl App {
             .map(|(i, _)| MenuEntry::Item(MenuCommand::LspServerChoice(i), true));
         let configured = configured(&self.config.lsp_commands, id, slot).is_some();
         let setting = Setting::LspCommand(id, slot);
-        let removable = (self.settings.tool_row(setting)).is_some_and(|r| r.removable);
+        let removal = (self.settings.tool_row(setting)).and_then(|r| r.removal);
         let (primary, off) = (slot == 0, self.lsp_off(id));
         // 两组之间用分隔线隔开：可选的内置服务器；自定义命令及恢复、添加、移除这一行的操作。
         let editable = self.store.config_path.is_some() && self.lsp_server_name(id, slot).is_some();
@@ -284,7 +292,7 @@ impl App {
             editable.then_some(MenuCommand::LspServerSettings),
             (primary && (configured || off)).then_some(MenuCommand::LspDefault),
             (primary && !off && self.lsp_primary_known(id)).then_some(MenuCommand::LspAddServer),
-            removable.then_some(MenuCommand::ToolRemove),
+            removal,
         ]
         .into_iter()
         .flatten()
@@ -368,7 +376,7 @@ impl App {
             MenuCommand::LspAddServer => self.settings_add_lsp_server(id),
             MenuCommand::LspServerSettings => self.settings_edit_lsp_server(id, slot),
             MenuCommand::ToolRemove if slot > 0 => self.settings_remove_lsp_server(id, slot),
-            MenuCommand::ToolRemove if self.lsp_primary_known(id) => {
+            MenuCommand::ToolRemove | MenuCommand::ToolDisable if self.lsp_primary_known(id) => {
                 self.settings_remove_lsp_primary(id);
             }
             MenuCommand::ToolRemove => self.settings_remove_lsp_language(id),
