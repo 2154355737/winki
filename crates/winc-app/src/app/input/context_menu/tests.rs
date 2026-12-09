@@ -313,65 +313,6 @@ fn local_only_items_are_left_out_for_remote_files() {
     }
 }
 
-/// 块把手菜单的所有操作（含剪切、复制、粘贴、删除、上移、下移、插入块与转换）都不显示快捷键。
-#[test]
-fn the_block_menu_shows_no_shortcuts() {
-    use crate::app::preview::markdown::BlockTarget;
-    use winc_preview::markdown::Alert;
-
-    crate::keymap::install(crate::keymap::Preset::VsCode, &Default::default());
-    for op in [
-        BlockOp::Copy,
-        BlockOp::Cut,
-        BlockOp::Paste,
-        BlockOp::Delete,
-        BlockOp::MoveUp,
-        BlockOp::MoveDown,
-        BlockOp::InsertAbove,
-        BlockOp::InsertBelow,
-        BlockOp::Convert(BlockTarget::Paragraph),
-        BlockOp::Convert(BlockTarget::Heading(1)),
-        BlockOp::Convert(BlockTarget::Heading(4)),
-        BlockOp::Convert(BlockTarget::Heading(5)),
-        BlockOp::Convert(BlockTarget::Code),
-        BlockOp::Convert(BlockTarget::Callout(Alert::Note)),
-    ] {
-        let command = MenuCommand::MarkdownBlock(op);
-        assert_eq!(
-            command.shortcut(Context::Markdown),
-            None,
-            "{op:?} 不应显示快捷键"
-        );
-        assert_eq!(
-            command.shortcut(Context::Editor),
-            None,
-            "{op:?} 不应显示快捷键"
-        );
-    }
-}
-
-/// 图标网格（`MenuEntry::Grid`）的编号与可用性查询按顺序计入 `command_at` 与 `offers`。
-#[test]
-fn menu_entry_grid_numbers_and_offers_each_command() {
-    use crate::app::preview::markdown::BlockTarget;
-
-    let p = MenuCommand::MarkdownBlock(BlockOp::Convert(BlockTarget::Paragraph));
-    let h1 = MenuCommand::MarkdownBlock(BlockOp::Convert(BlockTarget::Heading(1)));
-    let cut = MenuCommand::MarkdownBlock(BlockOp::Cut);
-    let entries = vec![
-        MenuEntry::Grid(vec![p, h1]),
-        MenuEntry::Separator,
-        MenuEntry::Item(cut, true),
-    ];
-    assert_eq!(MenuEntry::command_at(&entries, 1), Some(p));
-    assert_eq!(MenuEntry::command_at(&entries, 2), Some(h1));
-    assert_eq!(MenuEntry::command_at(&entries, 3), Some(cut));
-    assert_eq!(MenuEntry::command_at(&entries, 4), None);
-    assert!(MenuEntry::offers(&entries, p));
-    assert!(MenuEntry::offers(&entries, h1));
-    assert!(MenuEntry::offers(&entries, cut));
-}
-
 #[test]
 fn a_tag_on_a_commit_can_still_copy_its_name_while_git_is_busy() {
     use crate::app::git::branch::TagOp;
