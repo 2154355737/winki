@@ -153,6 +153,8 @@ impl App {
             return;
         }
         let round = checks.round;
+        // 与格式化页一样按所依据的目录所在的主机检查：远端和发行版中的服务器在那里查找。
+        let dir = self.format_dir();
         let shell = self.format.formatter.shell().clone();
         // 共用同一组内置服务器的语言（例如 C 与 C++）解析结果相同，只检查一次：查询版本要启动进程。
         let mut known: HashMap<Same, LspCheck> = HashMap::new();
@@ -160,7 +162,7 @@ impl App {
             let same = same_check(&key);
             let result = known
                 .entry(same)
-                .or_insert_with(|| shell.check_lsp(key.0, key.1.as_deref()))
+                .or_insert_with(|| shell.check_lsp(key.0, &dir, key.1.as_deref()))
                 .clone();
             Background::Checked(Checked(round, key, result))
         };
@@ -307,13 +309,13 @@ impl App {
         }
     }
 
-    /// 返回服务器菜单中内置服务器 `i` 的文字：未安装的在名字后注明；带默认参数的，下方是选用后
-    /// 写入的命令。
+    /// 返回服务器菜单中内置服务器 `i` 的文字：在格式化页所依据的位置上确认未安装的在名字后注明，
+    /// 带默认参数的，下方是选用后写入的命令。
     pub(in crate::app) fn lsp_server_label(&self, i: usize) -> MenuLabel {
         let Some(server) = SERVERS.get(i) else {
             return MenuLabel::plain("");
         };
-        let title = match self.format.formatter.has(server.name) {
+        let title = match self.program_installed(server.name) {
             Some(false) => t!("menu-tool-not-installed", name = server.name),
             _ => server.name.to_owned(),
         };
@@ -407,6 +409,7 @@ impl App {
     ///
     /// 只有一个服务器、且为不配置时就会使用的内置服务器时删除配置。命令无法解析（例如以相对路径
     /// 指定程序）时留在输入框中并说明原因，配置不变；找不到程序时同样保存，提醒显示在名称下方。
+    /// 程序的路径按格式化页所依据的目录（[`App::format_dir`]）所在的主机的写法判断。
     pub(in crate::app) fn settings_commit_lsp(
         &mut self,
         id: &'static str,
@@ -414,10 +417,9 @@ impl App {
         command: Option<String>,
     ) {
         let setting = Setting::LspCommand(id, slot);
-        if let Some(Err(error)) = command
-            .as_deref()
-            .map(winc_editor::shell::validate_lsp_command)
-        {
+        let dir = self.format_dir();
+        let valid = |command: &str| winc_editor::shell::validate_lsp_command(command, &dir);
+        if let Some(Err(error)) = command.as_deref().map(valid) {
             self.settings.error = Some((setting, error));
             self.request_redraw();
             return;

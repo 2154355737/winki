@@ -428,6 +428,17 @@ impl App {
             Find if matches!(self.focus, Focus::Tree | Focus::TreeFilter) => {
                 self.open_tree_filter()
             }
+            // 焦点在终端、终端查找框或终端标签的改名框中时，查找命令作用于终端，改名先提交。
+            Find | FindNext | FindPrevious
+                if self.key_context() == Context::Terminal && self.terminal.tab().is_some() =>
+            {
+                self.finish_terminal_rename(true);
+                if action == Find || self.terminal.find.is_none() {
+                    self.open_terminal_find();
+                } else {
+                    self.terminal_find_step(action == FindPrevious);
+                }
+            }
             Find => self.open_search(false),
             Replace => self.open_search(true),
             FindNext => self.find_again(false),

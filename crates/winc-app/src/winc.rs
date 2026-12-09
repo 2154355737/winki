@@ -595,10 +595,15 @@ impl Winc {
         }
         let exit = self.advance_quit();
         self.refresh_shared();
-        // 菜单栏的命令菜单随当前窗口的键位、语言和模块开关变化。
+        // 菜单栏的命令菜单随当前窗口的键位、语言和模块开关变化，菜单项的快捷键让出当前窗口
+        // 中组合键即将按下的按键。
         #[cfg(target_os = "macos")]
-        if let Some(app) = self.active_key().and_then(|key| self.by_key(key)) {
-            app.sync_command_menus();
+        match self.active_key().and_then(|key| self.by_key(key)) {
+            Some(app) => {
+                app.sync_command_menus();
+                app.sync_chord_menu_keys();
+            }
+            None => App::clear_chord_menu_keys(),
         }
         let mut requests = std::mem::take(&mut *self.shared.requests.borrow_mut());
         // 移动、拖动不用事件循环，在这里就告诉各窗口；发起移动的窗口已经更新过，再做一次没有

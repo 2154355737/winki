@@ -156,6 +156,7 @@ impl App {
         };
         let parts = self.diff_parts(view);
         let editable = view.new.path.is_some();
+        let (unified, has_new) = (view.is_unified(), view.new.text.len_chars() > 0);
         self.focus = Focus::Editor;
         // 点击后光标不再停在跳转到的那一段，因此清除当前段标记。
         if let Some(view) = self.editor.documents[index].diff.as_deref_mut() {
@@ -177,6 +178,12 @@ impl App {
                 ((side == LEFT || !editable).then_some(side), true)
             }
             Some(_) => (None, false),
+            // 单栏最后一行下方的空白属于右侧（同右键菜单），右侧没有内容时才属于左侧。
+            None if unified && (on_left || on_right) => match (editable, has_new) {
+                (true, _) => (None, true),
+                (false, true) => (Some(RIGHT), true),
+                (false, false) => (Some(LEFT), true),
+            },
             None if on_left => (Some(LEFT), on_right),
             None => ((!editable && on_right).then_some(RIGHT), on_right),
         };

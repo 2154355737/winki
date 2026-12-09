@@ -3,6 +3,7 @@
 //! 查找条的状态由 [`Search`] 保存；本模块负责打开、更新和关闭它，并把当前匹配滚动到可见
 //! 区域。跳转条只解析行号和列号。
 
+use winc_editor::diff_view::RIGHT;
 use winc_editor::goto::{self, TargetPos};
 use winc_i18n::t;
 
@@ -29,9 +30,16 @@ impl App {
     /// 打开查找条：`seed` 为真时预填选中的文字或光标下的词（见 [`Self::search_seed`]），否则
     /// 清空查找内容，打开时不查找。
     pub(in crate::app) fn open_find(&mut self, replace: bool, seed: bool) {
+        self.show_find(replace, seed, true);
+    }
+
+    /// 同 [`Self::open_find`]。`at_caret` 为假时光标位置不是用户放置的，不从该处取预填内容。
+    fn show_find(&mut self, replace: bool, seed: bool, at_caret: bool) {
         // 可编辑的差异标签中查找右侧的文件。
         if self.editable_diff_active() {
-            self.in_diff_search(|app| app.open_find(replace, seed));
+            let placed = (self.editor.active().and_then(|d| d.diff.as_deref()))
+                .is_some_and(|v| v.editing || matches!(v.read_caret(), Some((RIGHT, _))));
+            self.in_diff_search(|app| app.show_find(replace, seed, placed));
             return;
         }
         // 只读的差异快照不能替换，按只查找打开。
@@ -46,7 +54,7 @@ impl App {
         if !seed {
             self.bars.find.input.set_text("");
             self.bars.search.query.clear();
-        } else if let Some(seed) = self.search_seed() {
+        } else if let Some(seed) = at_caret.then(|| self.search_seed()).flatten() {
             // 被替换的旧查找内容记入历史，按 `↑` 可以恢复。
             self.bars.find.input.remember();
             self.bars.find.input.set_text(&seed);
@@ -742,6 +750,7 @@ impl App {
         let line = doc.text().line_of(start);
         self.scroll_to_line(line, 1.0 / 3.0, false);
         self.select(end, start);
+        self.reveal_in_preview(start);
     }
 
     /// 选中第 `line` 行第 `col` 列起的 `len` 个字符（行号、列号都从 0 起；见
