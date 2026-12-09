@@ -160,54 +160,58 @@ impl App {
     }
 
     /// 每个窗口按钮的绘制位置：左端一组在前、右端一组在后，各组从左到右。
-    pub(crate) fn window_control_rects(&self) -> Vec<(Rect, WindowControl)> {
-        let mut rects = Vec::with_capacity(3);
-        for (group, controls, _) in self.control_groups() {
-            if group.w <= 0.0 {
-                continue;
-            }
-            for (i, &control) in controls.iter().enumerate() {
-                let x = group.x + i as f32 * (BUTTON + BUTTON_GAP);
-                rects.push((Rect::new(x, group.y, BUTTON, BUTTON), control));
-            }
-        }
-        rects
+    ///
+    /// 每帧绘制时调用，逐个产出而不分配内存。
+    pub(crate) fn window_control_rects(&self) -> impl Iterator<Item = (Rect, WindowControl)> + '_ {
+        self.control_groups()
+            .into_iter()
+            .filter(|(group, _, _)| group.w > 0.0)
+            .flat_map(|(group, controls, _)| {
+                controls.iter().enumerate().map(move |(i, &control)| {
+                    let x = group.x + i as f32 * (BUTTON + BUTTON_GAP);
+                    (Rect::new(x, group.y, BUTTON, BUTTON), control)
+                })
+            })
     }
 
     /// 每个窗口按钮的可点击范围。
     ///
     /// 窗口最大化时各按钮向上延伸到窗口顶部，关闭按钮另向所在的那一端延伸到窗口边缘：指针移到
     /// 屏幕的右上角（按钮在右端时）或左上角即可关闭窗口。
-    pub(in crate::app) fn window_control_areas(&self) -> Vec<(Rect, WindowControl)> {
+    pub(in crate::app) fn window_control_areas(
+        &self,
+    ) -> impl Iterator<Item = (Rect, WindowControl)> + '_ {
         let maximized = self.window_maximized();
         let window = self.layout.window;
-        let mut areas = Vec::with_capacity(3);
-        for (group, controls, on_left) in self.control_groups() {
-            if group.w <= 0.0 {
-                continue;
-            }
-            for (i, &control) in controls.iter().enumerate() {
-                let x = group.x + i as f32 * (BUTTON + BUTTON_GAP);
-                let mut area = Rect::new(x, group.y, BUTTON, BUTTON);
-                if maximized {
-                    area.h = area.bottom() - window.y;
-                    area.y = window.y;
-                    // 关闭按钮不在这一组的最外侧时不向外延伸，否则会盖住外侧的按钮。
-                    let outermost = if on_left { i == 0 } else { i + 1 == controls.len() };
-                    if control == WindowControl::Close && outermost {
-                        let right = area.right();
-                        if on_left {
-                            area.x = window.x;
-                            area.w = right - window.x;
+        self.control_groups()
+            .into_iter()
+            .filter(|(group, _, _)| group.w > 0.0)
+            .flat_map(move |(group, controls, on_left)| {
+                controls.iter().enumerate().map(move |(i, &control)| {
+                    let x = group.x + i as f32 * (BUTTON + BUTTON_GAP);
+                    let mut area = Rect::new(x, group.y, BUTTON, BUTTON);
+                    if maximized {
+                        area.h = area.bottom() - window.y;
+                        area.y = window.y;
+                        // 关闭按钮不在这一组的最外侧时不向外延伸，否则会盖住外侧的按钮。
+                        let outermost = if on_left {
+                            i == 0
                         } else {
-                            area.w = window.right() - area.x;
+                            i + 1 == controls.len()
+                        };
+                        if control == WindowControl::Close && outermost {
+                            let right = area.right();
+                            if on_left {
+                                area.x = window.x;
+                                area.w = right - window.x;
+                            } else {
+                                area.w = window.right() - area.x;
+                            }
                         }
                     }
-                }
-                areas.push((area, control));
-            }
-        }
-        areas
+                    (area, control)
+                })
+            })
     }
 
     /// `(x, y)` 处的窗口按钮。
@@ -221,7 +225,9 @@ impl App {
         if !inside {
             return None;
         }
-        crate::layout::hit(&self.window_control_areas(), x, y)
+        self.window_control_areas()
+            .find(|(area, _)| area.contains(x, y))
+            .map(|(_, control)| control)
     }
 
     /// `(x, y)` 处可以拖动改变窗口大小的方向：只在应用绘制标题栏、窗口没有最大化或全屏时有。
