@@ -252,13 +252,6 @@ pub(in crate::lang) static DOTENV: Language = Language {
     id: "dotenv",
     name: "Dotenv",
     extensions: &["env"],
-    file_names: &[
-        "Cargo.lock",
-        "Pipfile",
-        "poetry.lock",
-        "uv.lock",
-        "pdm.lock",
-    ],
     name_prefixes: &[".env."],
     limn: Some(limn::lang::dotenv),
     line_comments: &["#"],

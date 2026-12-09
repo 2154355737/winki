@@ -1,6 +1,6 @@
 language restructuredtext
 name reStructuredText
-extensions rst rest
+extensions rst
 comment line ".."
 surround "*`"
 indent-unit "   "

@@ -20,13 +20,6 @@ pub(in crate::lang) static PROPERTIES: Language = Language {
     id: "properties",
     name: "Properties",
     extensions: &["properties"],
-    file_names: &[
-        "Cargo.lock",
-        "Pipfile",
-        "poetry.lock",
-        "uv.lock",
-        "pdm.lock",
-    ],
     limn: Some(limn::lang::ini),
     line_comments: &["#", "!"],
     single_quote_string: true,
@@ -95,7 +88,7 @@ pub(in crate::lang) static R: Language = Language {
 pub(in crate::lang) static RESTRUCTUREDTEXT: Language = Language {
     id: "restructuredtext",
     name: "reStructuredText",
-    extensions: &["rst", "rest"],
+    extensions: &["rst"],
     limn: Some(limn::lang::rst),
     line_comments: &[".."],
     cjk_pairs: true,
