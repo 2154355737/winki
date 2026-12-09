@@ -819,9 +819,9 @@ impl Default for FindBar {
             filter_lines: false,
             filter_key: None,
             pending_jump: None,
-            // 查找、替换文字可以含换行符：粘贴的多行文字保留换行，跨行查找和替换。
-            input: TextField::multiline(),
-            replace_input: TextField::multiline(),
+            // 查找、替换文字可以含换行符和制表符：粘贴的多行代码保留换行和缩进，跨行查找和替换。
+            input: TextField::multiline().keeping_tabs(),
+            replace_input: TextField::multiline().keeping_tabs(),
             field_lines: (1, 1),
             vim: None,
         }
