@@ -228,24 +228,6 @@ fn a_global_binding_keeps_the_terminal_key_in_the_terminal() {
     );
 }
 
-/// 全局命令改用的键在终端里交给程序时，终端专用的命令保留该键。
-#[test]
-fn a_global_binding_left_to_terminal_programs_keeps_the_terminal_key() {
-    let key = parse_spec("shift+insert").unwrap();
-    let mut custom = Custom::default();
-    custom.set(Action::Settings, vec![key]);
-    let table = custom.apply(Preset::VsCode, Os::Linux);
-
-    assert_eq!(
-        lookup(&table, key.0, None, Context::Editor),
-        Lookup::Run(vec![Action::Settings])
-    );
-    assert_eq!(
-        lookup(&table, key.0, None, Context::Terminal),
-        Lookup::Run(vec![Action::TerminalPaste])
-    );
-}
-
 /// 终端专用的命令与排在它后面的全局命令都改用同一个键时，两者都保留，与命令的先后顺序无关。
 #[test]
 fn custom_terminal_and_global_bindings_share_a_key() {

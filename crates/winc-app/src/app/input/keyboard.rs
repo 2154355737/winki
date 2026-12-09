@@ -337,11 +337,16 @@ impl App {
         }
     }
 
+    /// 返回等待第二段的组合键中已按下的第一段；没有在等待时返回 `None`。
+    pub(in crate::app) fn pending_stroke(&self) -> Option<Stroke> {
+        self.pending_chord.map(|chord| chord.first)
+    }
+
     /// 等待第二段时状态栏显示的提示；没有在等待时返回 `None`。
     ///
     /// 提示由等待状态决定，不占用临时消息，等待期间的其他消息不会将其覆盖。
     pub(crate) fn chord_hint(&self) -> Option<String> {
-        let key = self.pending_chord?.first.label(Os::CURRENT);
+        let key = self.pending_stroke()?.label(Os::CURRENT);
         Some(winc_i18n::t!("cmd-chord-pending", key = key))
     }
 

@@ -428,11 +428,16 @@ impl App {
             Find if matches!(self.focus, Focus::Tree | Focus::TreeFilter) => {
                 self.open_tree_filter()
             }
-            // 焦点在终端、它的查找框或标签上改名字的输入框中时打开终端的查找条，与终端右键菜单
-            // 中的「查找」相同。正在改的名字照输入的算。
-            Find if self.key_context() == Context::Terminal && self.terminal.tab().is_some() => {
+            // 焦点在终端、终端查找框或终端标签的改名框中时，查找命令作用于终端，改名先提交。
+            Find | FindNext | FindPrevious
+                if self.key_context() == Context::Terminal && self.terminal.tab().is_some() =>
+            {
                 self.finish_terminal_rename(true);
-                self.open_terminal_find();
+                if action == Find || self.terminal.find.is_none() {
+                    self.open_terminal_find();
+                } else {
+                    self.terminal_find_step(action == FindPrevious);
+                }
             }
             Find => self.open_search(false),
             Replace => self.open_search(true),

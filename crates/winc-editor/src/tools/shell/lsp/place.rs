@@ -83,7 +83,7 @@ impl LspPlace {
         (!path || absolute).then_some(name)
     }
 
-    /// 返回这台主机上用户的主目录（那台主机上的写法），问不出来时返回 `None`。发行版和远端主机
+    /// 返回这台主机上用户的主目录（那台主机上的写法），无法查询时返回 `None`。发行版和远端主机
     /// 第一次查询要等待应答，在后台线程上调用。`root` 是位于这台主机上的项目根目录。
     fn home(&self, root: &Path) -> Option<PathBuf> {
         match self {
@@ -174,8 +174,8 @@ impl Shell {
                 .map(|arg| arg.to_string_lossy().into_owned());
             return Ok((PathBuf::from(command.get_program()), args.collect()));
         }
-        let resolved = resolve_at(&place, root, language, configured)?;
-        let resolved = resolved.ok_or_else(|| missing(configured, None))?;
+        let resolved = resolve_at(&place, root, language, configured)?
+            .ok_or_else(|| io::Error::other(t!("lsp-host-unavailable")))?;
         Ok((resolved.program, resolved.args))
     }
 
@@ -284,7 +284,7 @@ fn resolve_at(
     let Some(found) = found else {
         return Ok(None);
     };
-    let first = names.first().map(String::as_str);
+    let first = names.first().map(String::as_str).unwrap_or_default();
     (found.into_iter().zip(candidates))
         .find_map(|(program, candidate)| {
             Some(Resolved {
@@ -321,7 +321,7 @@ pub(super) fn check_at(
         }
         Err(error) => return LspCheck::failed(language, configured, &error),
     };
-    // 在 `PATH` 中找到的程序已确认存在。Windows 主机上的路径不以 `/` 开头，交给启动时检查。
+    // 经查找得到的程序已确认存在；以 `/` 开头的路径可能未经查找，另行检查。
     let unix = resolved
         .program
         .as_os_str()
@@ -332,7 +332,7 @@ pub(super) fn check_at(
             Some(true) => {}
             Some(false) => {
                 let name = resolved.program.to_string_lossy();
-                let error = missing(configured, Some(&name));
+                let error = missing(configured, &name);
                 return LspCheck::failed(language, configured, &error);
             }
             None => return unknown(resolved.server),
@@ -354,19 +354,13 @@ fn runnable(root: &Path, native: &Path) -> Option<bool> {
     }
 }
 
-/// 找不到服务器程序时的错误：配置了命令 `configured` 时写明程序名 `name`（未给出时为整条命令），
-/// 否则说明没有找到内置服务器。
-fn missing(configured: Option<&str>, name: Option<&str>) -> Error {
-    match configured {
-        Some(configured) => {
-            let name = name.unwrap_or(configured);
-            Error::new(
-                ErrorKind::NotFound,
-                t!("lsp-command-not-found", command = name),
-            )
-        }
-        None => Error::new(ErrorKind::NotFound, t!("lsp-missing")),
-    }
+/// 找不到服务器程序时的错误：配置了命令时写明程序名 `name`，否则说明未找到内置服务器。
+fn missing(configured: Option<&str>, name: &str) -> Error {
+    let reason = match configured {
+        Some(_) => t!("lsp-command-not-found", command = name),
+        None => t!("lsp-missing").to_owned(),
+    };
+    Error::new(ErrorKind::NotFound, reason)
 }
 
 /// 在 `root` 所在的远端主机上启动保持标准输入打开的 `exec`，作为语言服务器的进程。

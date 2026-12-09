@@ -240,9 +240,12 @@ impl App {
             .filter(|((_, _, command), _)| command.is_none())
             .filter_map(|(_, chosen)| chosen.plan.as_ref().ok())
             .flat_map(Plan::guess_programs);
+        // 语言服务器菜单同样按此注明内置服务器是否安装。
+        let lsp = self.lsp_enabled();
+        let servers = (winc_lsp::SERVERS.iter().filter(|_| lsp)).map(|server| server.name);
         self.settings.probing = self.format.formatter.probe_tools(
             &plans.place,
-            configured.chain(presets).chain(guesses),
+            configured.chain(presets).chain(guesses).chain(servers),
             move || {
                 let _ = proxy.send_event(UserEvent::ToolsProbed);
             },
