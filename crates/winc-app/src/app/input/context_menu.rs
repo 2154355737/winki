@@ -274,6 +274,10 @@ pub enum MenuCommand {
     PortCopy(usize),
     /// 转发菜单中第几个转发：停止转发，连接保留。
     PortStop(usize),
+    /// 转发菜单中第几个没能恢复的转发：重新转发。
+    PortRetry(usize),
+    /// 转发菜单中第几个没能恢复的转发：不再为这台主机记住它。
+    PortForget(usize),
     CloseFolder,
     /// 提交视图「⋯」：新建工作树（输入新分支的名字）。
     NewWorktree,
@@ -1068,9 +1072,13 @@ pub enum MenuTarget {
     StashList,
     /// 状态栏的位置菜单：弹出时的各个位置，菜单项按下标对应。
     StatusPlaces(Vec<Place>),
-    /// 状态栏远程按钮的转发菜单：打开的目录所在的主机，以及弹出时的各个转发，菜单项按下标
-    /// 对应。
-    Ports(winc_backend::Target, Vec<winc_backend::remote::PortForward>),
+    /// 状态栏远程按钮的转发菜单：打开的目录所在的主机，弹出时的各个转发，以及没能恢复的转发，
+    /// 菜单项按下标对应。
+    Ports(
+        winc_backend::Target,
+        Vec<winc_backend::remote::PortForward>,
+        Vec<winc_config::ForwardPort>,
+    ),
     /// 日志标题栏的「作者」下拉。
     LogAuthor,
     /// 日志标题栏的「⋯」：显示哪几列。

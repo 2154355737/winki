@@ -85,8 +85,8 @@ impl App {
                 MenuCommand::NewWorktree => self.open_worktree_dialog(),
                 _ => {}
             },
-            MenuTarget::Ports(target, forwards) => {
-                self.run_ports_command(command, &target, &forwards);
+            MenuTarget::Ports(target, forwards, pending) => {
+                self.run_ports_command(command, &target, (&forwards, &pending));
             }
             MenuTarget::LogColumns => {
                 if let MenuCommand::LogColumn(column) = command {

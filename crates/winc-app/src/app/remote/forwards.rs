@@ -155,6 +155,10 @@ impl App {
         local: std::io::Result<u16>,
     ) {
         let remote = remote_text(&port.host, port.port);
+        // 同一个转发此前没能恢复的记录：这次的结果取代它。
+        self.remote
+            .unrestored
+            .retain(|(t, p)| *t != target || p.host != port.host || p.port != port.port);
         let waiting = (self.overlays.form_dialog.as_ref()).is_some_and(|dialog| {
             matches!(dialog.kind, FormKind::ForwardPort(_)) && dialog.running == Some(FORWARDING)
         });
@@ -182,6 +186,9 @@ impl App {
             }
             Ok(_) => {}
             Err(error) => {
+                if !manual {
+                    self.remote.unrestored.push((target.clone(), port.clone()));
+                }
                 let error = match (error.kind(), port.local) {
                     (std::io::ErrorKind::AddrInUse, Some(local)) => {
                         t!("workspace-port-local-busy", local = local.to_string())
@@ -212,6 +219,7 @@ impl App {
         let ports = (self.config.host(target.as_str()))
             .map(|host| host.forward_ports.clone())
             .unwrap_or_default();
+        self.remote.unrestored.retain(|(t, _)| t != target);
         for port in ports {
             self.start_forward(target.clone(), PortJob::Restore(port));
         }
@@ -246,10 +254,14 @@ impl App {
             return;
         };
         let forwards = remote::port_forwards(&target);
+        let pending = (self.remote.unrestored.iter())
+            .filter(|(t, _)| *t == target)
+            .map(|(_, port)| port.clone())
+            .collect();
         let at = (rect.x - MENU_TITLE_INSET, rect.y);
         self.open_button_menu(
             MenuButton::Status(item),
-            MenuTarget::Ports(target, forwards),
+            MenuTarget::Ports(target, forwards, pending),
             at,
         );
         // 窗口内的菜单附在状态栏上方，不遮挡状态栏。
@@ -257,8 +269,12 @@ impl App {
         self.align_popup(rect.x, Some((bar.y, bar.bottom())));
     }
 
-    /// 转发菜单的菜单项：每个转发一个子菜单，其后是「转发端口…」、连接别的主机和断开连接。
-    pub(in crate::app) fn ports_menu(forwards: &[PortForward]) -> Vec<MenuEntry> {
+    /// 转发菜单的菜单项：每个转发一个子菜单，之后是没能恢复的转发（可以重试或不再记住），其后是
+    /// 「转发端口…」、连接别的主机和断开连接。
+    pub(in crate::app) fn ports_menu(
+        forwards: &[PortForward],
+        pending: &[ForwardPort],
+    ) -> Vec<MenuEntry> {
         use MenuEntry::{Item, Separator, Submenu};
         let mut menu: Vec<MenuEntry> = (forwards.iter().enumerate())
             .map(|(i, forward)| {
@@ -281,6 +297,17 @@ impl App {
                 Submenu(title, items)
             })
             .collect();
+        menu.extend(pending.iter().enumerate().map(|(i, port)| {
+            let title = t!(
+                "workspace-port-entry-failed",
+                remote = remote_text(&port.host, port.port)
+            );
+            let items = vec![
+                Item(MenuCommand::PortRetry(i), true),
+                Item(MenuCommand::PortForget(i), true),
+            ];
+            Submenu(title, items)
+        }));
         if !menu.is_empty() {
             menu.push(Separator);
         }
@@ -293,12 +320,13 @@ impl App {
         menu
     }
 
-    /// 执行转发菜单中选中的 `command`：`target` 和 `forwards` 是弹出菜单时的主机和转发。
+    /// 执行转发菜单中选中的 `command`：`target` 是弹出菜单时的主机，`forwards` 和 `pending` 是
+    /// 弹出时的各个转发和没能恢复的转发。
     pub(in crate::app) fn run_ports_command(
         &mut self,
         command: MenuCommand,
         target: &Target,
-        forwards: &[PortForward],
+        (forwards, pending): (&[PortForward], &[ForwardPort]),
     ) {
         let found = |i: usize| forwards.get(i);
         match command {
@@ -334,6 +362,28 @@ impl App {
                 }
                 let remote = remote_text(host, port);
                 self.flash(t!("workspace-port-stopped", remote = remote));
+            }
+            MenuCommand::PortRetry(i) => {
+                if let Some(port) = pending.get(i) {
+                    self.start_forward(target.clone(), PortJob::Restore(port.clone()));
+                }
+            }
+            MenuCommand::PortForget(i) => {
+                let Some(port) = pending.get(i) else {
+                    return;
+                };
+                let (host, number) = (port.host.as_str(), port.port);
+                self.update_forward_ports(target, |ports| {
+                    ports.retain(|p| p.host != host || p.port != number);
+                });
+                (self.remote.unrestored)
+                    .retain(|(t, p)| t != target || p.host != host || p.port != number);
+                let remote = remote_text(host, number);
+                self.flash(t!(
+                    "workspace-port-forgotten",
+                    remote = remote,
+                    host = target.as_str()
+                ));
             }
             _ => {}
         }

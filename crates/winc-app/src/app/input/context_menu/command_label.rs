@@ -368,6 +368,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::PortOpen(_) => t!("workspace-port-open"),
         MenuCommand::PortCopy(_) => t!("workspace-port-copy"),
         MenuCommand::PortStop(_) => t!("workspace-port-stop"),
+        MenuCommand::PortRetry(_) => t!("workspace-port-retry"),
+        MenuCommand::PortForget(_) => t!("workspace-port-forget"),
         MenuCommand::GoToDefinition => t!("cmd-go-to-definition"),
         MenuCommand::GoToImplementation => t!("cmd-go-to-implementation"),
         MenuCommand::OpenLink => t!("cmd-open-link"),

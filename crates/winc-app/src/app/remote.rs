@@ -147,6 +147,9 @@ pub(crate) struct RemoteState {
     files: Option<(PathBuf, Vec<crate::cli::Target>)>,
     /// 连接成功后要打开的项目文件，其第一个目录在远端（见 [`App::open_folder`]）。
     pub(in crate::app) project: Option<PathBuf>,
+    /// 连上主机后没能恢复的、为它记住的转发：留在转发菜单里，由用户重试或不再记住。再次连上
+    /// 同一台主机、转发成功或不再记住时移除。
+    pub(in crate::app) unrestored: Vec<(Target, winc_config::ForwardPort)>,
 }
 
 impl Default for RemoteState {
@@ -168,6 +171,7 @@ impl Default for RemoteState {
             visited: HashMap::new(),
             files: None,
             project: None,
+            unrestored: Vec::new(),
         }
     }
 }
