@@ -731,6 +731,7 @@ fn draw_language_tip(
     card: TipCard,
 ) -> Option<(Rect, TipHit)> {
     let signature = card == TipCard::Signature;
+    let above = signature || hover_above(app);
     let area = app.layout.text;
     let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
     let pad_y = pad_y(TIP_LINE);
@@ -750,7 +751,7 @@ fn draw_language_tip(
     }
     let view_h = layout.height.min(max_h);
     let width = (layout.width + 2.0 * PAD_X).min(max_width).ceil();
-    let rect = language_rect(app, anchor, signature, (width, 2.0 * pad_y + view_h));
+    let rect = language_rect(app, anchor, above, (width, 2.0 * pad_y + view_h));
     let view = Rect::new(rect.x, rect.y + pad_y, rect.w, view_h);
     let hit = TipHit {
         card,
@@ -834,6 +835,11 @@ pub(in crate::view) fn draw_tip_selection(
         let band = Rect::new(x + x0, y, x1 - x0, row.height);
         frame.rect_clipped(band, 0.0, p.selection, clip);
     }
+}
+
+/// 悬停说明和诊断卡片是否优先放在所在行的上方（`editor.hoverAbove`，默认为否）。
+pub(in crate::view) fn hover_above(app: &App) -> bool {
+    app.config.hover_above == Some(true)
 }
 
 /// 返回附在字符区域 `anchor`（一行高）旁、宽高为 `size` 的说明卡片。
