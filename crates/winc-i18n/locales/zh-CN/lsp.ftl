@@ -54,6 +54,7 @@ lsp-host-unavailable = 无法查询语言服务器所在的主机
 lsp-start-failed = 无法启动语言服务器：{ $error }
 lsp-typescript-no-tsserver = TypeScript 7 不再提供「typescript-language-server」所需的 tsserver.js。请在项目中或全局安装 typescript 7 以使用它自带的语言服务器（「tsc --lsp --stdio」），或安装 5.x 或 6.x 版本的 typescript
 lsp-vue-typescript-missing = Vue 的脚本功能需要「typescript-language-server」，请先安装
+lsp-vue-typescript-7 = Vue 的脚本功能需要「typescript-language-server」与 5.x 或 6.x 版本的 typescript，TypeScript 7 的语言服务器无法加载 Vue 插件
 lsp-vue-plugin-missing = 未找到「@vue/typescript-plugin」，请重新安装「@vue/language-server」
 
 ## 设置页中的命令状态。
