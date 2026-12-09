@@ -8,8 +8,7 @@ use super::*;
 ///
 /// 键去掉首尾空白后须是有效的连接目标（见 `winc_backend::Target`），去掉空白后相同的两个键只取
 /// 第一个。每一项可以写 `lspCommands`、`formatCommands`（读法同 `lsp.commands`、
-/// `format.commands`）、`shell`、`env` 和 `serverDir`。写错的部分略过，其余部分照常生效。空对象
-/// 也保留，表示用户为这台主机留了位置。
+/// `format.commands`）、`shell`、`env` 和 `serverDir`。写错的部分略过，其余仍然生效。
 pub(super) fn read_hosts(
     value: &Json,
     name: &str,

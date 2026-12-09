@@ -1333,3 +1333,20 @@ fn bracket_guides_read_their_values() {
     assert_eq!(config.bracket_pair_guides, None);
     assert!(!problems.is_empty());
 }
+
+/// `remote.hosts` 中写错的主机、重复的主机、不认识的键和不可用的变量名各报告一次，其余仍然读入。
+#[test]
+fn remote_hosts_report_each_mistake_and_keep_the_rest() {
+    let (config, problems) = Config::parse(
+        r#"{"remote":{"hosts":{
+            "me@build:2222":{"shell":" /bin/zsh ","env":{"JAVA_HOME":"/opt/jdk","A=B":"x"},"color":1},
+            "me@build:2222 ":{},
+            "not a host":{}
+        }}}"#,
+    );
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    let host = config.host("me@build:2222").unwrap();
+    assert_eq!(host.shell.as_deref(), Some("/bin/zsh"));
+    assert_eq!(host.env.keys().collect::<Vec<_>>(), ["JAVA_HOME"]);
+    assert_eq!(config.remote_hosts.len(), 1);
+}

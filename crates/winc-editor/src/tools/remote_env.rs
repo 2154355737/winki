@@ -77,14 +77,11 @@ pub fn login_path(dir: &Path) -> Option<String> {
     path
 }
 
-/// 返回在 `dir` 所在的远端主机上启动用户的工具时要设置的环境变量，按顺序设置，同名时以后面的
-/// 为准。`dir` 不在远端时为空。
+/// 返回在 `dir` 所在的远端主机上启动用户的工具时要设置的环境变量，不在远端时为空。
 ///
 /// `login` 为真时先放登录 shell 的 `PATH`（见 [`login_path`]），再放用户为那台主机设置的变量
-/// （见 `winc_backend::remote::env`）。只有 `PATH` 的值中的 `$PATH` 换成那台主机上原有的
-/// `PATH`：Unix 主机上是登录 shell 的，Windows 主机上是服务进程的。原有的 `PATH` 问不出来时
-/// 不设置这一项，沿用服务进程的 `PATH`。第一次查询要等远端应答，在后台线程上调用。不允许等待
-/// 的线程上不查询，需要查询的 `PATH` 都不设置。
+/// （见 `winc_backend::remote::env`），同名时后者生效。`PATH` 的值中的 `$PATH` 换成那台主机上
+/// 原有的 `PATH`，查不到时不设置这一项。查询要等远端应答，在后台线程上调用。
 pub fn tool_env(dir: &Path, login: bool) -> Vec<(String, String)> {
     let Some(at) = winc_backend::locate(dir) else {
         return Vec::new();

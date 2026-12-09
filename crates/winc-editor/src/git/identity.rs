@@ -11,7 +11,7 @@ const EMAIL_VARS: [&str; 2] = ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"];
 
 impl Git {
     /// 设置远端主机上的仓库没有提交者的姓名或邮箱时，提交是否借用本机 Git 配置中的，各个副本
-    /// 共用该设置。仓库或那台主机自己设置了的项照常使用。
+    /// 共用该设置。仓库或那台主机自己设置了的项仍然使用。
     pub fn borrow_identity(&self, on: bool) {
         self.identity.store(on, Ordering::Relaxed);
     }

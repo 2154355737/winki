@@ -25,8 +25,16 @@ pub(in crate::app::terminal) fn posix_env_words(
     target: &Target,
     extra: &[(String, String)],
 ) -> String {
+    posix_words(&remote::env(target), extra)
+}
+
+/// 同 [`posix_env_words`]，主机的变量由 `host` 给出。
+pub(in crate::app::terminal) fn posix_words(
+    host: &[(String, String)],
+    extra: &[(String, String)],
+) -> String {
     let mut words = String::new();
-    for (name, value) in remote::env(target) {
+    for (name, value) in host {
         if name.starts_with('-') {
             continue;
         }
@@ -45,13 +53,12 @@ pub(in crate::app::terminal) fn posix_env_words(
     words
 }
 
-/// 返回在登录 shell 为 PowerShell 的 Windows 主机 `target` 上设置变量的语句，接在远端命令的
-/// 开头：先是主机的变量，再是 `extra` 中的变量（每项是变量名和值），同名时后者生效。没有变量时
-/// 为空。
+/// 返回在登录 shell 为 PowerShell 的 Windows 主机 `target` 上设置变量的语句，接在远端命令之前：
+/// 先是主机的变量，再是 `extra` 中的变量（变量名和值），同名时后者生效。没有变量时为空。
 ///
-/// 值包在单引号里，其中的单引号写成两个。主机的 `PATH`（不分大小写）的值中的 `$PATH` 换成
-/// `$env:PATH`，由 PowerShell 展开，主机的变量名只接受字母、数字和 `_`，其余的略过。`extra` 的
-/// 值按字面传递，变量名写成 `${env:名}`，其中的 `{`、`}` 和反引号前加反引号，任意名字都能设置。
+/// 值包在单引号里，其中的单引号写成两个。主机的 `PATH` 中的 `$PATH` 换成 `$env:PATH`，主机的
+/// 变量名只接受字母、数字和 `_`。`extra` 的变量名写成 `${env:名}`，其中的 `{`、`}` 和反引号前
+/// 加反引号。
 pub(in crate::app::terminal) fn powershell_env(
     target: &Target,
     extra: &[(String, String)],
