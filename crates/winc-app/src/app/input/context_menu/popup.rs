@@ -20,6 +20,24 @@ use crate::app::status::breadcrumb::{FolderEntry, folder_entries};
 /// 顶部横排图标网格每行的列数。
 pub(crate) const GRID_COLS: usize = 6;
 
+/// 共 `count` 格的网格中，在第 `cell` 格按 ↓ 到达的格：正下方有格时为那一格，正下方没有但还有
+/// 下一行时为最后一格。已在最后一行时为 `None`，由调用方离开网格。
+pub(crate) fn grid_below(cell: usize, count: usize) -> Option<usize> {
+    if cell + GRID_COLS < count {
+        Some(cell + GRID_COLS)
+    } else if cell / GRID_COLS < (count - 1) / GRID_COLS {
+        Some(count - 1)
+    } else {
+        None
+    }
+}
+
+/// 从网格下方按 ↑ 回到共 `count` 格的网格时停的格：最后一行的第 `column` 列，这一行没有该列时
+/// 为最后一格。
+pub(crate) fn grid_from_below(column: usize, count: usize) -> usize {
+    ((count - 1) / GRID_COLS * GRID_COLS + column).min(count - 1)
+}
+
 /// 图标网格中的一个按钮。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PopupCell {
@@ -103,6 +121,8 @@ pub(crate) struct PopupLevel {
     pub hover: Option<usize>,
     /// 停在 [`PopupRow::Grid`] 行时，具体悬停或选中的格下标。
     pub hover_cell: Option<usize>,
+    /// 按 ↓ 离开网格时所在的列，按 ↑ 回到网格时回到这一列。
+    pub grid_column: usize,
     /// 内容比菜单高时向下滚动的距离（逻辑像素）。
     pub scroll: f32,
     /// 绘制时记下的外框；还没有绘制过时为空。
@@ -331,7 +351,7 @@ impl PopupMenu {
                     if down {
                         Some(0)
                     } else {
-                        Some(((cells.len() - 1) / GRID_COLS) * GRID_COLS)
+                        Some(grid_from_below(current.grid_column, cells.len()))
                     }
                 }
                 _ => None,
@@ -743,9 +763,10 @@ impl App {
                     Outcome::Redraw
                 }
                 Key::Named(NamedKey::ArrowDown) => {
-                    if ci + GRID_COLS < count {
-                        popup.levels[level].hover_cell = Some(ci + GRID_COLS);
+                    if let Some(below) = grid_below(ci, count) {
+                        popup.levels[level].hover_cell = Some(below);
                     } else {
+                        popup.levels[level].grid_column = ci % GRID_COLS;
                         popup.step(true);
                     }
                     Outcome::Redraw

@@ -54,6 +54,8 @@ pub(crate) struct Suggest {
     pub(crate) hits: Vec<Hit>,
     /// 选中的一项。
     pub(crate) selected: usize,
+    /// 按 ↓ 离开快捷网格时所在的列，按 ↑ 回到网格时回到这一列。
+    grid_column: usize,
     /// 算出 `hits` 时的依据：已输入的地址和文件表的文件数；变了才重新筛选。
     basis: Option<(String, usize)>,
     /// 按 Esc 关掉的地址：光标离开这个地址之前不再列出。
@@ -281,9 +283,10 @@ impl App {
                 let shown = SUGGEST_VISIBLE.min(list_len);
                 if down {
                     if suggest.selected < quick_n {
-                        if suggest.selected + cols < quick_n {
-                            suggest.selected += cols;
+                        if let Some(below) = crate::app::grid_below(suggest.selected, quick_n) {
+                            suggest.selected = below;
                         } else if list_len > 0 {
+                            suggest.grid_column = suggest.selected % cols;
                             suggest.selected = quick_n;
                             suggest.first = 0;
                         } else {
@@ -303,7 +306,7 @@ impl App {
                 } else if suggest.selected < quick_n {
                     suggest.selected -= cols;
                 } else if suggest.selected == quick_n {
-                    suggest.selected = ((quick_n - 1) / cols) * cols;
+                    suggest.selected = crate::app::grid_from_below(suggest.grid_column, quick_n);
                     suggest.first = 0;
                 } else {
                     suggest.selected -= 1;
