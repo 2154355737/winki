@@ -167,6 +167,7 @@ settings-bracket-guides-off = Off
 settings-bracket-guides-active = Active Pair
 settings-bracket-guides-all = All
 settings-inline-diagnostics = Inline Diagnostics
+settings-hover-above = Show Hover Cards Above
 settings-render-line-endings = Line Endings
 settings-color-decorators = Color Swatches
 settings-whole-lines = Show Long Lines in Full
@@ -402,6 +403,7 @@ settings-highlight-active-bracket-pair-desc = Draw the guides of the pair contai
 settings-editor-ligatures-desc = Show ->, === and similar as ligatures when the font has them
 settings-italic-comments-desc = Show code comments in italics
 settings-inline-diagnostics-desc = Show error and warning messages at the end of their lines and tint those lines
+settings-hover-above-desc = Place symbol info and problem cards above the line when they fit there
 settings-render-line-endings-desc = Mark line endings: ↓ LF, ↵ CRLF, ← CR
 settings-color-decorators-desc = Show a color swatch before color values
 settings-whole-lines-desc = Don’t cut off lines over 10,000 characters; the rest isn’t highlighted

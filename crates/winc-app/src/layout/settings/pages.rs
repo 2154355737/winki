@@ -214,6 +214,7 @@ impl SettingsPage {
                         S::StickyScroll,
                         S::UnsavedChanges,
                         S::InlineDiagnostics,
+                        S::HoverAbove,
                     ],
                 ),
                 group(
@@ -594,6 +595,7 @@ impl Setting {
                 SettingsPage::Editor
             }
             S::UnsavedChanges | S::InlineDiagnostics | S::ColorDecorators => SettingsPage::Editor,
+            S::HoverAbove => SettingsPage::Editor,
             S::WholeLines | S::CursorStyle | S::SmoothCaret => SettingsPage::Editor,
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames | S::CloseTabOnDoubleClick | S::NewFileOnDoubleClick => {

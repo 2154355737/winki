@@ -529,6 +529,7 @@ fn round_trips_through_json() {
         editor_rulers: vec![80, 120],
         render_line_endings: Some(true),
         inline_diagnostics: Some(true),
+        hover_above: Some(true),
         color_decorators: Some(false),
         cursor_style: Some(CursorStyle::Underline),
         cursor_blinking: Some(false),

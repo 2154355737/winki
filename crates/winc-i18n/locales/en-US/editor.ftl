@@ -56,6 +56,7 @@ editor-large-whole-file = The file is too large for this operation on the whole 
 editor-bookmark-added = Bookmark added
 editor-bookmark-removed = Bookmark removed
 editor-bookmark-none = No bookmarks in this file
+editor-bookmark-none-workspace = No bookmarks in this workspace
 editor-bookmark-cleared = Cleared { $count ->
         [one] { $count } bookmark
        *[other] { $count } bookmarks

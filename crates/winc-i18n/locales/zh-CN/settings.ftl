@@ -167,6 +167,7 @@ settings-bracket-guides-off = 关闭
 settings-bracket-guides-active = 当前括号对
 settings-bracket-guides-all = 全部
 settings-inline-diagnostics = 行内诊断
+settings-hover-above = 悬停卡片显示在上方
 settings-render-line-endings = 换行符
 settings-color-decorators = 颜色预览
 settings-whole-lines = 完整显示超长行
@@ -402,6 +403,7 @@ settings-highlight-active-bracket-pair-desc = 用更深的颜色绘制光标所�
 settings-editor-ligatures-desc = 字体支持时把 ->、=== 等显示为连字
 settings-italic-comments-desc = 以斜体显示代码注释
 settings-inline-diagnostics-desc = 在错误和警告所在行的行尾显示说明，并为该行铺一层浅色
+settings-hover-above-desc = 悬停说明和诊断卡片优先显示在所在行的上方，放不下时显示在下方
 settings-render-line-endings-desc = 在行尾标出换行符：↓ LF，↵ CRLF，← CR
 settings-color-decorators-desc = 在颜色值前显示对应的色块
 settings-whole-lines-desc = 超过 10000 字符的行不截断，超出部分不着色

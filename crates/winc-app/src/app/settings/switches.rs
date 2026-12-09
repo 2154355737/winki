@@ -38,6 +38,7 @@ impl App {
             Setting::RenderLineEndings => self.config.render_line_endings == Some(true),
             Setting::ColorDecorators => self.config.color_decorators != Some(false),
             Setting::InlineDiagnostics => self.config.inline_diagnostics == Some(true),
+            Setting::HoverAbove => self.config.hover_above == Some(true),
             Setting::HighlightActiveBracketPair => self.highlight_active_bracket_pair(),
             Setting::CursorBlinking => self.config.cursor_blinking != Some(false),
             Setting::EditorLigatures => self.config.editor_font_ligatures == Some(true),
@@ -179,6 +180,7 @@ impl App {
             Setting::RenderLineEndings => self.config.render_line_endings = Some(on),
             Setting::ColorDecorators => self.config.color_decorators = Some(on),
             Setting::InlineDiagnostics => self.config.inline_diagnostics = Some(on),
+            Setting::HoverAbove => self.config.hover_above = Some(on),
             Setting::HighlightActiveBracketPair => {
                 self.config.highlight_active_bracket_pair = Some(on)
             }

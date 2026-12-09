@@ -108,6 +108,7 @@ impl Setting {
             | Setting::RenderLineEndings
             | Setting::ColorDecorators
             | Setting::InlineDiagnostics
+            | Setting::HoverAbove
             | Setting::HighlightActiveBracketPair
             | Setting::CursorBlinking
             | Setting::EditorLigatures
