@@ -16,6 +16,7 @@ use winc_i18n::t;
 use winc_search::{JoinedCursor, MatchCursor};
 
 use crate::document::{Document, DocumentId};
+use crate::editing::command::normalize_newlines;
 
 /// 匹配窗口最多保存的范围数（处），也用于限制多选和全部替换。
 pub const MAX_MATCHES: usize = 10_000;
@@ -83,7 +84,8 @@ pub struct Search {
     ///
     /// 正则模式下，`$1`、`${name}` 和 `\1` 至 `\9` 引用分组，`\0` 引用整个匹配。
     /// 反斜杠引用只读取一位数字，分组不存在时保留原文。`\\` 表示单个反斜杠。
-    /// `\n` 换成文档的换行符，`\t` 换成制表符。纯文本模式按字面替换。
+    /// `\n` 换成文档的换行符，`\t` 换成制表符。纯文本模式按字面替换。两种模式下文字中的换行符
+    /// 都按文档的换行符写入。
     pub replacement: String,
     /// 是否区分大小写。
     pub case_sensitive: bool,
@@ -806,8 +808,11 @@ impl Search {
         let Some(matcher) = &self.matcher else {
             return Vec::new();
         };
+        let line_ending = doc.line_ending.as_str();
         let regex = matcher.template_regex();
-        let template = regex.map(|_| Replacement::new(&self.replacement, doc.line_ending.as_str()));
+        let template = regex.map(|_| Replacement::new(&self.replacement, line_ending));
+        // 替换文字中的换行符按文档的换行符写入。
+        let plain = normalize_newlines(&self.replacement, line_ending);
         let text = doc.text();
         let mut edits = Vec::new();
 
@@ -833,9 +838,10 @@ impl Search {
                         let Some(replaced) = regex.expand_at(&joined, (s, e), template) else {
                             continue;
                         };
-                        replaced
+                        // 连接文本中的换行都是 `\n`，分组引用的跨行文字同样换成文档的换行符。
+                        with_line_ending(replaced, line_ending)
                     }
-                    _ => self.replacement.clone(),
+                    _ => plain.to_string(),
                 };
                 edits.push((range, inserted));
             }
@@ -876,9 +882,9 @@ impl Search {
                         let Some(replaced) = regex.expand_at(&content, found[i].1, template) else {
                             continue;
                         };
-                        replaced
+                        with_line_ending(replaced, line_ending)
                     }
-                    _ => self.replacement.clone(),
+                    _ => plain.to_string(),
                 };
                 edits.push((range, inserted));
             }
@@ -1002,6 +1008,14 @@ impl SliceBudget {
         self.matches = 0;
         self.byte = byte;
         self.started.elapsed() >= self.slice
+    }
+}
+
+/// 把 `text` 中的换行符换成文档的换行符 `line_ending`，无需改动时原样返回，不另行分配。
+fn with_line_ending(text: String, line_ending: &str) -> String {
+    match normalize_newlines(&text, line_ending) {
+        std::borrow::Cow::Borrowed(_) => text,
+        std::borrow::Cow::Owned(normalized) => normalized,
     }
 }
 
