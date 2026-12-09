@@ -11,6 +11,7 @@ mod fields;
 mod fonts;
 mod formatters;
 mod headers;
+mod host;
 mod import_theme;
 mod lists;
 pub(super) mod shortcuts;
@@ -31,7 +32,7 @@ use winc_editor::format::{
 use winc_i18n::t;
 use winc_syntax::Language;
 
-use super::editor::format::{task_commands, task_commands_mut};
+use super::editor::format::{host_command, task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
 use crate::keymap::{self, Os, Stroke};
@@ -239,6 +240,7 @@ impl App {
         self.settings.listed = Listed::default();
         self.refresh_vim_key_rows();
         self.refresh_ai_header_rows();
+        self.refresh_host_rows();
         // 每次打开设置重新检查项目中的文件和工具的安装情况，新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_tools();
         self.settings.tool_plans.restart(self.format_dir());
@@ -796,6 +798,7 @@ impl App {
         self.vim_swap_options();
         self.write_config();
         self.vim_swap_options();
+        crate::app::remote::hosts::install(&self.config);
         if self.settings.open {
             self.refresh_changed_settings();
         }

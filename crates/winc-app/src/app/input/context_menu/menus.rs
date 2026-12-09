@@ -1077,12 +1077,15 @@ pub fn skip_menu(listed: &[&str]) -> Vec<MenuEntry> {
 
 /// 返回一种语言的格式化（修复）工具菜单的菜单项：自动、该语言的预设、自定义命令。
 ///
-/// 没有可自动使用的预设（没有预设，或预设都不自动使用）时不列出「自动」，选了也不会生效。
-/// `install` 为 `true`（工具没装且知道安装方法）时有「安装方法…」；`removal` 是最后一项（见
-/// `FormatRow::removal`）。
+/// 没有可自动使用的预设（没有预设，或预设都不自动使用）或 `auto` 为 `false` 时不列出「自动」，
+/// 选了也不会生效。`global` 为 `true`（打开的目录所在主机写了这种语言的命令）时有「使用全局
+/// 设置」。`install` 为 `true`（工具没装且知道安装方法）时有「安装方法…」。`removal` 是最后一项
+/// （见 `FormatRow::removal`）。
 pub fn tool_menu(
     task: Task,
     language: &str,
+    auto: bool,
+    global: bool,
     install: bool,
     removal: Option<MenuCommand>,
 ) -> Vec<MenuEntry> {
@@ -1106,7 +1109,7 @@ pub fn tool_menu(
             .enumerate()
             .filter(|(_, p)| p.task == task && p.languages.contains(&language))
     };
-    if presets().any(|(_, p)| !matches!(p.auto, Auto::Never)) {
+    if auto && presets().any(|(_, p)| !matches!(p.auto, Auto::Never)) {
         group(&mut menu, vec![Item(MenuCommand::ToolAuto, true)]);
     }
     let items = presets()
@@ -1114,6 +1117,9 @@ pub fn tool_menu(
         .collect();
     group(&mut menu, items);
     group(&mut menu, vec![Item(MenuCommand::ToolCustom, true)]);
+    if global {
+        group(&mut menu, vec![Item(MenuCommand::HostUseGlobal, true)]);
+    }
     if install {
         group(&mut menu, vec![Item(MenuCommand::ToolInstall, true)]);
     }
