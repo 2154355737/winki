@@ -53,6 +53,7 @@ editor-large-whole-file = 文件过大，无法对整个文件执行此操作
 editor-bookmark-added = 已添加书签
 editor-bookmark-removed = 已移除书签
 editor-bookmark-none = 此文件中暂无书签
+editor-bookmark-none-workspace = 此工作区中暂无书签
 editor-bookmark-cleared = 已清除 { $count } 个书签
 editor-no-open-file = 未打开文件
 editor-symbol-function = 函数

@@ -26,8 +26,8 @@ impl App {
                 .find(|(kind, _)| *kind == PlacesKind::Bookmarks)
                 .and_then(|(_, list)| list.bookmarks.as_ref()),
         };
-        let (id, ..) = listed?;
-        self.editor.document(*id)?.path.clone()
+        let id = listed?.first?;
+        self.editor.document(id)?.path.clone()
     }
 
     /// 「搜索」标签的查询和选项；没有这个标签时为 `None`。
@@ -47,7 +47,7 @@ impl App {
 
     /// 换成现场 `session` 中的结果标签（没有记录时全部关掉），各标签回到原来的一侧，都不显示。
     ///
-    /// 「搜索」标签第一次显示时才重新搜索；书签标签的文件已打开时恢复，显示时按文档的书签列出。
+    /// 「搜索」标签第一次显示时才重新搜索；书签标签的文件已打开时恢复，显示时按工作区的书签列出。
     pub(in crate::app) fn restore_result_tabs(&mut self, session: Option<&AuxSession>) {
         self.list_results();
         let bookmarks = session
@@ -77,11 +77,15 @@ impl App {
             let tab = match kind {
                 AuxKind::Search if session.search.is_some() => None,
                 AuxKind::Bookmarks => match &bookmarks {
-                    // 版本号不会对上：显示时按文档的书签重新列出。
+                    // 没有摘要：显示时按工作区的书签重新列出。
                     Some(id) => {
+                        let bookmarks = PinnedBookmarks {
+                            first: Some(*id),
+                            digest: None,
+                        };
                         let list = Listed {
                             places: Some(Places::bookmarks()),
-                            bookmarks: Some((*id, u64::MAX, Vec::new())),
+                            bookmarks: Some(bookmarks),
                             ..Listed::default()
                         };
                         d.pins.push((PlacesKind::Bookmarks, list));
