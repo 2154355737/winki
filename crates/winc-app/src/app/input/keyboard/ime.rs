@@ -26,6 +26,13 @@ impl App {
             self.ime.field_preedit.clear();
             return;
         }
+        // 项目名菜单打开时，输入法的文字用于搜索，不交给菜单下面的编辑区和输入框。
+        if self.recent_search_ime(&ime) {
+            self.ime.preedit.clear();
+            self.ime.field_preedit.clear();
+            self.request_redraw();
+            return;
+        }
         match ime {
             // 组字文字只属于焦点所在的一处，另一处的清空。
             Ime::Preedit(text, cursor) => {
@@ -90,8 +97,11 @@ impl App {
     /// 位于差异中）。输入法只在这些位置生效。
     ///
     /// Vim 模式下只有插入模式可以输入文字：其余模式停用输入法，按键以字符送达。查找对话框处于
-    /// 普通模式时同样如此。
+    /// 普通模式时同样如此。打开着项目名菜单时可以输入文字，用于搜索最近目录。
     pub(in crate::app) fn takes_text(&self) -> bool {
+        if self.recent_search_open() {
+            return true;
+        }
         match self.focus {
             Focus::SearchDialog | Focus::SearchMask if self.search_dialog_normal() => false,
             Focus::Terminal => self.terminal.tab().is_some_and(|t| t.ended.is_none()),

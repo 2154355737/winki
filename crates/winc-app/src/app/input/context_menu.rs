@@ -29,6 +29,7 @@ mod menus;
 mod paths;
 mod popup;
 mod present;
+mod project_search;
 mod run;
 mod targets;
 #[cfg(test)]
