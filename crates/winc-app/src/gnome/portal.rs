@@ -27,7 +27,11 @@ pub fn watch(changed: impl Fn(WindowControls) + Send + 'static) {
         let Ok((settings, changes)) = subscribe() else {
             return;
         };
-        if let Some(layout) = read(&settings) {
+        // 读取失败说明门户不可用或没有该设置，此后也不会有变化通知，线程连同连接一起结束。
+        let Ok(layout) = read(&settings) else {
+            return;
+        };
+        if let Some(layout) = layout {
             publish(layout.clone());
             changed(layout);
         }
@@ -72,10 +76,10 @@ fn subscribe() -> zbus::Result<(Proxy<'static>, SignalIterator<'static>)> {
     Ok((settings, changes))
 }
 
-/// 读取门户当前的排布；门户不可用或没有该设置时返回 `None`。
-fn read(settings: &Proxy<'_>) -> Option<WindowControls> {
-    let value: OwnedValue = settings.call("Read", &(NAMESPACE, KEY)).ok()?;
-    layout_of(&value)
+/// 读取门户当前的排布：门户不可用或没有该设置时返回错误，设置值认不出按钮时返回 `Ok(None)`。
+fn read(settings: &Proxy<'_>) -> zbus::Result<Option<WindowControls>> {
+    let value: OwnedValue = settings.call("Read", &(NAMESPACE, KEY))?;
+    Ok(layout_of(&value))
 }
 
 /// 门户的回答 `value`（可以套着变体）对应的排布；不是字符串时返回 `None`。
