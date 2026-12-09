@@ -50,14 +50,12 @@ impl Loopback {
             port => port.parse().ok().filter(|&p| p > 0)?,
         };
         let host = host.to_ascii_lowercase();
-        ["localhost", "127.0.0.1", "0.0.0.0", "::1", "::"]
-            .contains(&host.as_str())
-            .then(|| Loopback {
-                scheme,
-                host,
-                port,
-                rest: rest.to_owned(),
-            })
+        remote::is_loopback(&host).then(|| Loopback {
+            scheme,
+            host,
+            port,
+            rest: rest.to_owned(),
+        })
     }
 
     /// 转发到本机端口 `local` 之后，浏览器打开的地址：主机不变，监听所有地址的写成

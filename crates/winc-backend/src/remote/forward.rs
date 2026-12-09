@@ -38,6 +38,11 @@ const STDERR_KEEP: usize = 4096;
 /// 网址中可以写的回环地址：远端一侧是这些主机时，先查出有程序监听的地址。
 const LOOPBACK: [&str; 5] = ["localhost", "127.0.0.1", "0.0.0.0", "::1", "::"];
 
+/// `host` 是否是网址中可以写的回环地址（不带方括号）。
+pub fn is_loopback(host: &str) -> bool {
+    LOOPBACK.contains(&host)
+}
+
 /// 转发从哪里来。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
@@ -165,7 +170,7 @@ fn forward(
     }
     let address = match origin {
         Origin::Link => listening(target, host, port)?,
-        Origin::Manual if !LOOPBACK.contains(&host) => host.to_owned(),
+        Origin::Manual if !is_loopback(host) => host.to_owned(),
         // 暂时没有程序监听，或查不出来：交给远端的 `sshd` 在连接时解析。
         Origin::Manual => listening(target, host, port).unwrap_or_else(|_| match host {
             "0.0.0.0" | "::" => "localhost".to_owned(),

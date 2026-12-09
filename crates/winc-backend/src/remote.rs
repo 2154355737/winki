@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 
 pub use deploy::{Abort, ConnectError, Deploy, Program, Stage};
 pub use forward::{
-    Origin, PortForward, forward_manual, forward_port, port_forwards, stop_port_forward,
-    stop_port_forwards,
+    Origin, PortForward, forward_manual, forward_port, is_loopback, port_forwards,
+    stop_port_forward, stop_port_forwards,
 };
 pub use host::{Host, Shell, host};
 pub use running::{Feed, Running, Stopper, spawn};
