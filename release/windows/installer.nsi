@@ -74,7 +74,9 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} ATOM markup
   !insertmacro ${Action} AXAML markup
   !insertmacro ${Action} BASH script
+  !insertmacro ${Action} BAZEL python
   !insertmacro ${Action} BB code
+  !insertmacro ${Action} BIB markup
   !insertmacro ${Action} BZL python
   !insertmacro ${Action} C c
   !insertmacro ${Action} CC c
@@ -101,6 +103,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} CU c
   !insertmacro ${Action} CUH c
   !insertmacro ${Action} CXX c
+  !insertmacro ${Action} D code
   !insertmacro ${Action} DART code
   !insertmacro ${Action} DESKTOP config
   !insertmacro ${Action} DIFF text
@@ -109,6 +112,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} DTSI code
   !insertmacro ${Action} DTX markup
   !insertmacro ${Action} EDN code
+  !insertmacro ${Action} EL code
   !insertmacro ${Action} ENV config
   !insertmacro ${Action} EPUB text
   !insertmacro ${Action} ERL code
@@ -137,6 +141,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} GRAPHQLS code
   !insertmacro ${Action} GROOVY code
   !insertmacro ${Action} H c
+  !insertmacro ${Action} HAML markup
   !insertmacro ${Action} HCL code
   !insertmacro ${Action} HH c
   !insertmacro ${Action} HLSL code
@@ -231,8 +236,10 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} PSD1 script
   !insertmacro ${Action} PSGI code
   !insertmacro ${Action} PSM1 script
+  !insertmacro ${Action} PXD python
   !insertmacro ${Action} PY python
   !insertmacro ${Action} PYI python
+  !insertmacro ${Action} PYX python
   !insertmacro ${Action} R code
   !insertmacro ${Action} RAKE code
   !insertmacro ${Action} RB code
@@ -246,6 +253,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} RST text
   !insertmacro ${Action} S code
   !insertmacro ${Action} SASS style
+  !insertmacro ${Action} SBT code
   !insertmacro ${Action} SC code
   !insertmacro ${Action} SCALA code
   !insertmacro ${Action} SCSS style
@@ -265,9 +273,11 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} T code
   !insertmacro ${Action} TAB table
   !insertmacro ${Action} TARGETS markup
+  !insertmacro ${Action} TCL code
   !insertmacro ${Action} TESC code
   !insertmacro ${Action} TESE code
   !insertmacro ${Action} TEX markup
+  !insertmacro ${Action} TEXTILE markup
   !insertmacro ${Action} TF code
   !insertmacro ${Action} TFTEST code
   !insertmacro ${Action} TFVARS code
