@@ -92,6 +92,8 @@ pub enum LogTarget {
     /// 提交行中的作者头像：悬停时提示作者的名字和邮箱（列表较窄、只绘制头像时用于辨认作者），
     /// 点击头像等同于点击该行。
     Avatar(usize),
+    /// 提交行中截短或合并显示的引用：悬停时提示全部名称，点击等同于点击该行。
+    Refs(usize),
     /// 详情中改动的一个文件（`files` 的下标），点击时打开该文件在该提交中的差异。
     File(usize),
     /// 详情中的父提交，点击时选中该提交。
@@ -104,6 +106,8 @@ pub enum LogTarget {
     Child(usize),
     /// 详情中的提交号，点击时复制完整的提交号。
     CopyOid,
+    /// 提交详情中指向该提交的第几个引用（见 `Commit::labels`），点击复制名称。
+    CopyRef(usize),
     /// 分支比较中另一方的名称，点击时换一个。
     CompareTarget,
     /// 分支比较中的「交换两方」。
@@ -141,6 +145,8 @@ pub enum LogTarget {
     AuthorEdge,
     /// 分支面板的第几行（[`App::log_branch_rows`] 的下标）。
     BranchRow(usize),
+    /// 分支面板第几行分支的拉取按钮。
+    PullBranch(usize),
     /// 列表标题栏的「清除筛选」：只清除提交列表的筛选条件，不影响分支、标签搜索。
     ClearFilters,
     /// 列表与详情之间的分隔线：左右拖动改变详情一栏的宽度，双击恢复默认宽度。
@@ -1020,7 +1026,7 @@ impl App {
     pub(in crate::app) fn press_log(&mut self, target: LogTarget) {
         match target {
             LogTarget::Uncommitted => self.show_commit(),
-            LogTarget::Row(row) | LogTarget::Avatar(row) => {
+            LogTarget::Row(row) | LogTarget::Avatar(row) | LogTarget::Refs(row) => {
                 self.cancel_log_seek();
                 self.focus = self.log_focus();
                 // `⌘` 点击另一个提交时，比较选中的提交与被点击的提交；`Shift` 点击时选中两者之间
@@ -1086,6 +1092,17 @@ impl App {
                     self.set_clipboard(oid, false);
                 }
             }
+            LogTarget::CopyRef(i) => {
+                let name = self.log_doc().and_then(|d| {
+                    let view = d.log.as_deref()?;
+                    let commit = view.commits.get(view.selected?)?;
+                    commit.labels().get(i)?.0.name().map(str::to_owned)
+                });
+                if let Some(name) = name {
+                    self.flash(t!("git-log-copied-ref", name = name.as_str()));
+                    self.set_clipboard(name, false);
+                }
+            }
             LogTarget::Refresh => {
                 if let Some(id) = self.log_doc().map(|d| d.id) {
                     self.git.log.refreshing = Some(id);
@@ -1139,6 +1156,11 @@ impl App {
                 }
             }
             LogTarget::BranchRow(i) => self.press_log_branch_row(i),
+            LogTarget::PullBranch(i) => {
+                if let Some(index) = self.log_branch_index(i) {
+                    self.pull_listed_branch(index);
+                }
+            }
             LogTarget::Date | LogTarget::Path => {
                 let hit = self.hits.log.iter().find(|(_, t)| *t == target);
                 let Some(rect) = hit.map(|(r, _)| *r) else {

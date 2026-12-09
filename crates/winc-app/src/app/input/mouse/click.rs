@@ -465,6 +465,16 @@ impl App {
                     };
                 }
             }
+            // 拉取之后列表重新排序，同一处可能换成别的分支行或按钮：连击只执行第一下，其后的按下
+            // 算第三击，不签出也不拉取指针下的分支。
+            Target::Log(target @ crate::app::git::log::LogTarget::PullBranch(_)) => {
+                if self.click_count(x, y) == 1 {
+                    self.press_log(target);
+                }
+                if let Some(click) = &mut self.pointer.last_click {
+                    click.count = 2;
+                }
+            }
             // 分支面板里的分支：单击筛选，双击签出（第一次点击已经按它筛选了），
             // 再连续点击不做别的。
             Target::Log(target @ crate::app::git::log::LogTarget::BranchRow(i)) => {
@@ -481,7 +491,8 @@ impl App {
                 if let (
                     2,
                     crate::app::git::log::LogTarget::Row(row)
-                    | crate::app::git::log::LogTarget::Avatar(row),
+                    | crate::app::git::log::LogTarget::Avatar(row)
+                    | crate::app::git::log::LogTarget::Refs(row),
                 ) = (count, target)
                 {
                     self.open_log_row_first_file(row);
@@ -616,6 +627,11 @@ impl App {
             Target::TerminalGroupSplit(index) => {
                 self.pointer.drag = Drag::TerminalGroupSplit { index };
             }
+            // 双击竖向终端列表的左边缘恢复默认宽度，单击按住开始拖动。
+            Target::TerminalListEdge(_) if self.click_count(x, y) >= 2 => {
+                self.reset_terminal_list_width();
+            }
+            Target::TerminalListEdge(group) => self.press_terminal_list_edge(group, x),
             Target::TerminalSplit(index) if self.click_count(x, y) >= 2 => {
                 self.reset_terminal_split(index);
             }

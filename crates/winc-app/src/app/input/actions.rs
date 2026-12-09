@@ -237,6 +237,20 @@ impl App {
             }
             Copy => self.copy(false),
             Paste => self.paste(),
+            // 焦点在列表上时全选留在所在的面板，不切换到编辑区。
+            SelectAll if self.focus == Focus::CommitList => {
+                let files = self.commit_files();
+                self.select_commit_files(files);
+            }
+            SelectAll if self.focus == Focus::Results => {
+                self.focus = Focus::GlobalQuery;
+                self.run_field_action(SelectAll);
+            }
+            SelectAll if self.focus == Focus::SearchDock => {
+                self.focus = Focus::SearchDialog;
+                self.run_field_action(SelectAll);
+            }
+            SelectAll if matches!(self.focus, Focus::Outline | Focus::Settings) => {}
             SelectAll if self.markdown_focused() => self.markdown_select_all(),
             SelectAll if self.table_focused() => self.table_select_all(),
             SelectAll if self.focus == Focus::Tree => {
@@ -260,6 +274,7 @@ impl App {
                 ));
             }
             ToggleComment => editing(self, Command::ToggleComment),
+            ToggleBlockComment => editing(self, Command::ToggleBlockComment),
             MarkdownBold => self.live_format("**"),
             MarkdownItalic => self.live_format("*"),
             MarkdownCode => self.live_format("`"),
@@ -413,6 +428,17 @@ impl App {
             // 文件树中 `⌘F` 是文件树的过滤框。
             Find if matches!(self.focus, Focus::Tree | Focus::TreeFilter) => {
                 self.open_tree_filter()
+            }
+            // 焦点在终端、终端查找框或终端标签的改名框中时，查找命令作用于终端，改名先提交。
+            Find | FindNext | FindPrevious
+                if self.key_context() == Context::Terminal && self.terminal.tab().is_some() =>
+            {
+                self.finish_terminal_rename(true);
+                if action == Find || self.terminal.find.is_none() {
+                    self.open_terminal_find();
+                } else {
+                    self.terminal_find_step(action == FindPrevious);
+                }
             }
             Find => self.open_search(false),
             Replace => self.open_search(true),

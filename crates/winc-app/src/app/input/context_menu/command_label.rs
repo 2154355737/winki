@@ -385,10 +385,12 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ToolCustom => t!("format-tool-custom-command"),
         MenuCommand::ToolInstall => t!("format-install-link"),
         MenuCommand::ToolRemove => t!("format-tool-remove"),
+        MenuCommand::ToolDisable => t!("format-tool-disable"),
         MenuCommand::LspServerChoice(i) => winc_lsp::SERVERS.get(i).map_or("", |s| s.name),
         MenuCommand::LspDefault => t!("settings-reset"),
         MenuCommand::LspAddServer => t!("settings-lsp-add-server"),
         MenuCommand::LspServerSettings => t!("settings-lsp-server-settings"),
+        MenuCommand::HostUseGlobal => t!("settings-host-use-global"),
         MenuCommand::IndentUsingSpaces => t!("cmd-indent-using-spaces"),
         MenuCommand::IndentUsingTabs => t!("cmd-indent-using-tabs"),
         MenuCommand::IndentSize(n) => ["1", "2", "3", "4", "5", "6", "7", "8"]

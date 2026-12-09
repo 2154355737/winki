@@ -454,6 +454,16 @@ impl App {
                 }
                 _ => {}
             },
+            MenuTarget::HostShell => match command {
+                MenuCommand::DefaultShell(None) => self.set_host_shell(None),
+                MenuCommand::DefaultShell(Some(i)) => {
+                    if let Some(shell) = self.host_shells().into_iter().nth(i) {
+                        self.set_host_shell(Some(shell.command));
+                    }
+                }
+                MenuCommand::DefaultShellCustom => self.settings_start_editing(Setting::HostShell),
+                _ => {}
+            },
             MenuTarget::DefaultLanguage => {
                 let language = match command {
                     MenuCommand::UseLanguage(i) => winc_syntax::languages().get(i).copied(),
@@ -690,6 +700,15 @@ impl App {
         self.request_redraw();
     }
 
+    /// 返回文件树的菜单中代表整个仓库的目标：`path` 是仓库根目录的行时是它；`None`（空白处，
+    /// 代表打开的目录）时是打开的目录所在的仓库。
+    pub(super) fn tree_repository(&self, path: Option<&Path>) -> Option<PathBuf> {
+        match path {
+            Some(path) => self.git_root_at(path),
+            None => self.repo_of(self.editor.root()?).map(|(root, _)| root),
+        }
+    }
+
     /// 执行文件树菜单中的命令 `command`；`path` 为右键点中的项，`None` 表示根目录。
     pub(in crate::app) fn run_tree_command(&mut self, command: MenuCommand, path: Option<PathBuf>) {
         let Some(root) = self.editor.root().map(Path::to_path_buf) else {
@@ -731,7 +750,7 @@ impl App {
 
         match command {
             MenuCommand::GitAction(Action::GitShowLog) => {
-                if let Some(root) = path.as_deref().and_then(|path| self.git_root_at(path)) {
+                if let Some(root) = self.tree_repository(path.as_deref()) {
                     self.git_show_log_for(root);
                 }
             }
@@ -742,7 +761,8 @@ impl App {
             }
             MenuCommand::GitIgnore(file, kind) => self.git_ignore(&target, file, kind),
             MenuCommand::CompareWithBranch => {
-                if let Some(path) = path {
+                // 仓库根目录和空白处比较整个仓库，文件比较单个文件。
+                if let Some(path) = self.tree_repository(path.as_deref()).or(path) {
                     self.open_compare_branch_picker(path);
                 }
             }
