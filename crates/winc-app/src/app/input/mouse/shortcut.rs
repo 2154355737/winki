@@ -10,7 +10,8 @@ impl App {
     ///
     /// 在编辑区的文字上按下时按编辑区的键位查找，先把光标放到按下处，命令作用于该处（如转到
     /// 定义）。在差异标签、「未提交的更改」的差异上同样按编辑区的键位查找，与焦点在其中时按键
-    /// 相同（如上一处、下一处更改）。在终端里按下时按终端的键位查找，其余位置只有全局的绑定。
+    /// 相同（如上一处、下一处更改），「未提交的更改」中按下处的那一段成为当前段。在终端里按下
+    /// 时按终端的键位查找，其余位置只有全局的绑定。
     pub(super) fn mouse_shortcut(&mut self, button: MouseButton, x: f32, y: f32) -> bool {
         let Some(stroke) = Stroke::from_mouse(button, self.pointer.modifiers) else {
             return false;
@@ -42,6 +43,7 @@ impl App {
             self.select(pos, pos);
         } else if diff {
             self.focus = Focus::Editor;
+            self.select_combined_section_at(x, y);
         }
         actions
             .iter()
