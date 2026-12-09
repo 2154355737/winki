@@ -110,6 +110,15 @@ fn folder_rank(needle: &[char], name: &str, parent: &str) -> Option<u8> {
         .or_else(|| rate(needle, parent).map(|score| 2 + tier(score)))
 }
 
+/// 返回非空查询 `needle` 与最近列表中一项的匹配等级（见 [`folder_rank`]）：按显示的名字 `title`
+/// 和上级目录 `parent` 查找，目录还可以按它本身的名字 `own` 查找。不匹配时为 `None`。
+pub(crate) fn entry_rank(needle: &[char], title: &str, own: &str, parent: &str) -> Option<u8> {
+    folder_rank(needle, title, parent)
+        .into_iter()
+        .chain(folder_rank(needle, own, parent))
+        .min()
+}
+
 /// 「打开最近的项目」面板里的一项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Recent<'a> {
@@ -316,6 +325,17 @@ impl App {
         }
     }
 
+    /// 面板中第 `index` 项查找时用到的文字：显示的名字、本身的名字和上级目录（见
+    /// [`entry_rank`]）。文件本身的名字就是显示的名字。
+    pub(crate) fn recent_entry_keys(&self, index: usize) -> Option<(String, String, String)> {
+        let (title, parent) = self.recent_entry_label(index)?;
+        let own = match self.recent_entry(index)? {
+            Recent::Folder(folder) => folder_label(folder).0,
+            Recent::File(_) => title.clone(),
+        };
+        Some((title, own, parent))
+    }
+
     /// 命令「打开最近的项目」（`⌃R`）：在面板中列出最近列表中的目录（当前目录除外）和文件。
     ///
     /// 第一条是上一次打开的目录，按 `⌃R` 再按回车即可切回；列表已经打开时，再按一次选中下一条。
@@ -358,7 +378,7 @@ impl App {
         self.open_file_picker(true);
     }
 
-    /// 按查询筛选最近的目录和文件，按 [`folder_rank`] 排列，同一等级内目录在前、保持最近列表的
+    /// 按查询筛选最近的目录和文件，按 [`entry_rank`] 排列，同一等级内目录在前、保持最近列表的
     /// 顺序；没有查询时按最近列表的顺序全部列出。
     pub(in crate::app) fn folder_picker_refresh(&mut self) {
         let needle = needle(self.overlays.picker.input.text());
@@ -373,16 +393,8 @@ impl App {
                     return Some((0, i));
                 }
                 // 按显示的名字（目录的组名）查找，目录也可以按它本身的名字查找。
-                let (title, parent) = self.recent_entry_label(i)?;
-                let own = match self.recent_entry(i)? {
-                    Recent::Folder(folder) => folder_label(folder).0,
-                    Recent::File(_) => title.clone(),
-                };
-                folder_rank(&needle, &title, &parent)
-                    .into_iter()
-                    .chain(folder_rank(&needle, &own, &parent))
-                    .min()
-                    .map(|rank| (rank, i))
+                let (title, own, parent) = self.recent_entry_keys(i)?;
+                entry_rank(&needle, &title, &own, &parent).map(|rank| (rank, i))
             })
             .collect();
         ranked.sort_unstable();
