@@ -191,22 +191,13 @@ impl App {
         line: usize,
     ) {
         if !path.as_os_str().is_empty() {
-            self.open_path_then(path, move |app| app.jump_to_bookmark(line));
+            self.open_path_then(path, move |app| app.jump_to(line, 0, 0));
             return;
         }
         let Some(index) = first.and_then(|id| self.editor.index_of(id)) else {
             return;
         };
         self.activate_tab(index);
-        self.jump_to_bookmark(line);
-    }
-
-    /// 在当前文档中跳转到第 `line` 行（从 0 起）的开头，超出末尾时停在最后一行。
-    fn jump_to_bookmark(&mut self, line: usize) {
-        if self.editor.active().is_none() {
-            return;
-        }
-        self.focus = Focus::Editor;
-        self.when_loaded(move |app| app.go_to(line, 0, 0));
+        self.jump_to(line, 0, 0);
     }
 }

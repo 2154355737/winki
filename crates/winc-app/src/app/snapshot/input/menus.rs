@@ -601,9 +601,10 @@ fn menus_and_alerts_drawn_in_the_window_cover_what_is_below() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 提示框的卡片随按钮加宽，按钮不超出卡片；窗口放不下一行按钮时分成几行，默认按钮仍在右下角。
+/// 提示框的按钮一行比卡片的常规宽度宽一点时，卡片加宽到放下这一行，按钮仍排成一行；再宽就纵向
+/// 排列，按钮占满内容区的宽度，默认按钮在最上面，都不超出卡片。
 #[test]
-fn alert_buttons_stay_inside_the_card_and_wrap_in_a_narrow_window() {
+fn alert_widens_for_a_slightly_wide_button_row_and_stacks_beyond() {
     use crate::app::AlertButton;
     use winit::keyboard::{Key, NamedKey};
 
@@ -621,43 +622,22 @@ fn alert_buttons_stay_inside_the_card_and_wrap_in_a_narrow_window() {
         rects
     };
 
-    // 一行放得下：卡片居中，按钮都在卡片里（卡片的右边就是默认按钮的右边加边距）。
-    let titles = [
+    let row = show(&["This Window", "New Window", "Add to This Project", "Cancel"]);
+    let (left, right) = (row[3].x, row[0].right());
+    assert!(row.iter().all(|r| r.y == row[0].y));
+    // 按钮都在卡片里：左右对称地看，最左边的按钮没有越过卡片的左边。
+    assert!(left >= 2.0 * centre - right);
+
+    let stack = show(&[
         "在当前窗口中打开此目录并保留标签",
         "在新窗口中打开此目录并关闭当前窗口",
         "添加到当前工作区并同步设置",
         "取消",
-    ];
-    let rects = show(&titles);
-    let right = rects.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
-    assert!(
-        rects
-            .iter()
-            .all(|r| r.y == rects[0].y && r.x >= 2.0 * centre - right)
-    );
-    assert_eq!(right, rects[0].right());
-
-    // 放不下一行：分成几行，默认按钮在最下面一行的最右边，按钮互不重叠，也不超出窗口。
-    let many = ["在新窗口中打开这个目录并关闭当前窗口"; 12];
-    let rects = show(&many);
-    let bottom = rects.iter().map(|r| r.y).fold(f32::MIN, f32::max);
-    assert!(rects.iter().any(|r| r.y < bottom));
-    assert_eq!((rects[0].y, rects[0].right()), (bottom, right_edge(&rects)));
-    assert!(
-        rects
-            .iter()
-            .all(|r| r.x >= window.x && r.right() <= window.right())
-    );
-    for (i, a) in rects.iter().enumerate() {
-        let overlap = |b: &Rect| a.intersect(*b).w > 0.0 && a.intersect(*b).h > 0.0;
-        assert!(!rects[i + 1..].iter().any(overlap), "{a:?}");
-    }
+    ]);
+    assert!(stack.windows(2).all(|w| w[0].bottom() < w[1].y));
+    assert!(stack.iter().all(|r| (r.x, r.w) == (stack[0].x, stack[0].w)));
+    assert!(stack[0].w <= crate::theme::DIALOG_W);
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 一组矩形中最靠右的边。
-fn right_edge(rects: &[Rect]) -> f32 {
-    rects.iter().map(|r| r.right()).fold(f32::MIN, f32::max)
 }
 
 /// 命令「更改文件的语言」在面板中列出语言，键入文字筛选：查询恰好是扩展名的语言排在最前，名字
