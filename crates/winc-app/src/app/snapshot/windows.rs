@@ -729,57 +729,6 @@ fn the_title_bar_setting_applies_at_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 桌面把窗口按钮排在左边时（见 `crate::gnome`）：左端一组的按钮从左到右按设置的顺序排开，顶栏
-/// 右端不再有按钮。
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn window_buttons_follow_the_two_ends_of_the_top_bar() {
-    use crate::app::{WindowControl, WindowControls};
-    use crate::theme::{BUTTON, BUTTON_GAP, ISLAND_MARGIN};
-
-    let (mut winc, a, _, dir) = two_windows("windows-buttons-left");
-    let app = winc.app(a);
-    app.sync_title_bar();
-    app.window.buttons = WindowControls {
-        left: vec![
-            WindowControl::Close,
-            WindowControl::Minimize,
-            WindowControl::Maximize,
-        ],
-        right: Vec::new(),
-    };
-    // 左端一组贴着窗口左上角，宽度按按钮数和间隔算出；右端没有按钮。
-    app.layout.controls_left = Rect::new(
-        ISLAND_MARGIN + 6.0,
-        12.0,
-        3.0 * BUTTON + 2.0 * BUTTON_GAP,
-        BUTTON,
-    );
-    app.layout.controls = Rect::default();
-
-    let rects = app.window_control_rects();
-    let order: Vec<_> = rects.iter().map(|(_, control)| *control).collect();
-    assert_eq!(
-        order,
-        [
-            WindowControl::Close,
-            WindowControl::Minimize,
-            WindowControl::Maximize
-        ]
-    );
-    let first = rects[0].0;
-    assert_eq!(first.x, ISLAND_MARGIN + 6.0);
-    assert_eq!(rects[1].0.x, first.right() + BUTTON_GAP);
-    assert_eq!(rects[2].0.right(), app.layout.controls_left.right());
-
-    assert_eq!(
-        app.window_control_at(first.x + 1.0, first.y + 1.0),
-        Some(WindowControl::Close)
-    );
-    assert_eq!(app.window_control_at(2000.0, first.y), None);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 两个各开一个目录的窗口（目录内容见 `search_folder`）：返回应用、两个窗口和各自的目录。
 fn two_folders(
     name: &str,

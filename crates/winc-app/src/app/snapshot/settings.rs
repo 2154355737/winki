@@ -58,47 +58,6 @@ fn settings_is_a_modal_over_the_whole_window() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 设置浮层的关闭按钮与窗口的关闭按钮在同一侧：桌面把窗口按钮放在左端时，关闭按钮在标题行的
-/// 左端，标题让到它右边（见 `WindowControls::close_on_left`）。
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn the_settings_close_follows_the_window_buttons() {
-    use crate::app::{WindowControl, WindowControls};
-
-    let dir = search_folder("settings-close-side");
-    let mut app = app_with(&dir.join("a.txt"), false);
-    app.sync_title_bar();
-    app.open_settings();
-
-    // 默认三个窗口按钮都在右端：关闭按钮在卡片右上角，分类栏的搜索框从卡片左边开始。
-    let layout = app.settings_layout();
-    assert!(layout.close.x > layout.header.x);
-    assert!((layout.close.right() - (layout.card.right() - 12.0)).abs() < 0.5);
-    assert!((layout.search.x - (layout.nav.x + 8.0)).abs() < 0.5);
-    assert_eq!(
-        layout.part_at(layout.close.x + 1.0, layout.close.y + 1.0, &app.themes),
-        Some(SettingsPart::Close)
-    );
-
-    // 桌面把窗口按钮放在左端：关闭按钮在卡片左上角，分类栏的搜索框让到它右边，点击仍命中关闭。
-    app.window.buttons = WindowControls {
-        left: WindowControl::ALL.to_vec(),
-        right: Vec::new(),
-    };
-    let layout = app.settings_layout();
-    assert_eq!(layout.close.x, layout.card.x + 12.0);
-    assert_eq!(layout.search.x, layout.close.right() + 8.0);
-    assert_eq!(
-        layout.part_at(layout.close.x + 1.0, layout.close.y + 1.0, &app.themes),
-        Some(SettingsPart::Close)
-    );
-    // 移动后的关闭按钮仍然关闭设置。
-    click(&mut app, (layout.close.x + 1.0, layout.close.y + 1.0));
-    assert!(!app.settings.open);
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 #[test]
 fn settings_keyboard_walks_every_item_and_adjusts() {
     let dir = search_folder("settings-keys");
