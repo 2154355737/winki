@@ -77,6 +77,7 @@ config-remote-folder-duplicate = { $name }：与前面的一项是同一个远�
 config-remote-host-invalid = { $name }：键应写成连接时输入的主机，如 devbox 或 me@build:2222，已忽略
 config-remote-host-duplicate = { $name }：与前面的一项是同一台主机，已忽略
 config-env-name-invalid = { $name }：变量名不能为空，也不能含有等号，已忽略
+config-forward-port-invalid = { $name }：应写成端口（如 5432）、主机和端口（如 db.internal:5432），或带有 remote 和 local 的对象，已忽略
 config-duplicate-language = { $name } 中「{ $language }」与另一项指向同一种语言，已使用「{ $language }」
 config-unknown-language = { $name } 中有无法识别的语言「{ $language }」，已忽略
 config-invalid-extension = { $name } 中的「{ $extension }」不是扩展名，已忽略

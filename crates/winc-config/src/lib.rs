@@ -15,7 +15,7 @@ mod version;
 
 pub use config::{
     AiProtocol, AutoPair, AutoPairs, AutoSave, BackgroundFit, Backup, BracketGuides, Config,
-    CursorStyle, FolderDrop, Imported, LogPlacement, LspServer, NO_TOOL, OptionAsMeta,
+    CursorStyle, FolderDrop, ForwardPort, Imported, LogPlacement, LspServer, NO_TOOL, OptionAsMeta,
     OutlinePosition, PullMode, RemoteHost, RenderWhitespace, Saved, SearchStyle, SmoothCaret,
     SplitPosition, StartupView, TerminalRightClick, TextWidth, ThemeChoice, TreeSortOrder,
     VimClipboard, VimMapMode, VimMapping, WorktreeOpen, config_path, export_config, import_config,

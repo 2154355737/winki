@@ -77,6 +77,7 @@ config-remote-folder-duplicate = { $name } names the same remote folder as an ea
 config-remote-host-invalid = { $name }: the key should be a host as typed when connecting, such as devbox or me@build:2222; ignored
 config-remote-host-duplicate = { $name } names the same host as an earlier entry; ignored
 config-env-name-invalid = { $name }: a variable name cannot be empty or contain an equals sign; ignored
+config-forward-port-invalid = { $name } should be a port such as 5432, a host and port such as db.internal:5432, or an object with remote and local, so it was ignored
 config-duplicate-language = “{ $language }” in { $name } refers to the same language as another entry; using “{ $language }”
 config-unknown-language = Unknown language “{ $language }” in { $name }; ignored
 config-invalid-extension = “{ $extension }” in { $name } is not a file extension; ignored

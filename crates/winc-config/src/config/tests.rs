@@ -689,6 +689,11 @@ fn round_trips_through_json() {
                     shell: Some("/bin/zsh".to_owned()),
                     env: BTreeMap::from([("PATH".to_owned(), "/opt/x/bin:$PATH".to_owned())]),
                     server_dir: Some("/scratch/winc".to_owned()),
+                    forward_ports: vec![ForwardPort {
+                        host: "db.internal".to_owned(),
+                        port: 5432,
+                        local: Some(15432),
+                    }],
                 },
             ),
             ("devbox".to_owned(), RemoteHost::default()),
