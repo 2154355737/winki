@@ -19,6 +19,10 @@ pub struct Server {
     /// 未配置命令时是否参与自动选择。只提供部分功能（例如只检查代码）的服务器为 `false`，
     /// 只在用户选用时与主服务器同时运行。
     pub auto: bool,
+    /// 服务器自身选项所在的设置节，即这些选项在设置（`settings`）中的键。服务器以
+    /// `workspace/configuration` 请求这一节，或从 `workspace/didChangeConfiguration` 的设置中
+    /// 取出这一节。没有已知设置节的服务器为 `None`。
+    pub section: Option<&'static str>,
 }
 
 impl Server {
@@ -38,6 +42,10 @@ impl Server {
 /// 格式化代码、Oxlint 只检查代码，不参与自动选择。basedpyright、pyright 与 Vue 的服务器入口没有
 /// 版本参数（前两者未指定通信方式时以非零状态退出，后者直接启动服务），因此不查询版本，只检查
 /// 程序是否存在。
+///
+/// 设置节取自各服务器请求或读取设置时使用的名称。Pyright 的选项大多在 `python.analysis` 下，
+/// 设置节为 `python`，basedpyright 改用 `basedpyright`。Ruff 在初始化选项中读取设置，clangd 从
+/// 自身的配置文件读取选项，TypeScript 的服务器把选项分在多个顶层的键中，它们没有设置节。
 pub const SERVERS: &[Server] = &[
     Server {
         name: "rust-analyzer",
@@ -45,6 +53,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["rust"],
         version: Some(&["--version"]),
         auto: true,
+        section: Some("rust-analyzer"),
     },
     Server {
         name: "basedpyright-langserver",
@@ -52,6 +61,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["python"],
         version: None,
         auto: true,
+        section: Some("basedpyright"),
     },
     Server {
         name: "pyright-langserver",
@@ -59,6 +69,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["python"],
         version: None,
         auto: true,
+        section: Some("python"),
     },
     Server {
         name: "ty",
@@ -66,6 +77,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["python"],
         version: Some(&["--version"]),
         auto: true,
+        section: Some("ty"),
     },
     Server {
         name: "pylsp",
@@ -73,6 +85,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["python"],
         version: Some(&["--version"]),
         auto: true,
+        section: Some("pylsp"),
     },
     Server {
         name: "ruff",
@@ -80,6 +93,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["python"],
         version: Some(&["--version"]),
         auto: false,
+        section: None,
     },
     Server {
         name: "clangd",
@@ -87,6 +101,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["c", "cpp"],
         version: Some(&["--version"]),
         auto: true,
+        section: None,
     },
     Server {
         name: "gopls",
@@ -94,6 +109,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["go"],
         version: Some(&["version"]),
         auto: true,
+        section: Some("gopls"),
     },
     Server {
         name: "typescript-language-server",
@@ -101,6 +117,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["typescript", "tsx", "javascript"],
         version: Some(&["--version"]),
         auto: true,
+        section: None,
     },
     Server {
         name: "oxlint",
@@ -108,6 +125,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["typescript", "tsx", "javascript"],
         version: Some(&["--version"]),
         auto: false,
+        section: Some("oxc_language_server"),
     },
     Server {
         name: "vue-language-server",
@@ -115,6 +133,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["vue"],
         version: None,
         auto: true,
+        section: None,
     },
     Server {
         name: "texlab",
@@ -122,6 +141,7 @@ pub const SERVERS: &[Server] = &[
         languages: &["latex"],
         version: Some(&["--version"]),
         auto: true,
+        section: Some("texlab"),
     },
     Server {
         name: "lua-language-server",
@@ -129,8 +149,15 @@ pub const SERVERS: &[Server] = &[
         languages: &["lua"],
         version: Some(&["--version"]),
         auto: true,
+        section: Some("Lua"),
     },
 ];
+
+/// 返回名为 `server` 的内置服务器的设置节（见 [`Server::section`]）。不是内置服务器或没有已知
+/// 设置节时返回 `None`。
+pub fn settings_section(server: &str) -> Option<&'static str> {
+    SERVERS.iter().find(|s| s.name == server)?.section
+}
 
 /// 按表中顺序返回支持该语言的内置服务器，包括不参与自动选择的。
 pub fn servers_for(language: &str) -> impl Iterator<Item = &'static Server> {
