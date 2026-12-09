@@ -467,6 +467,14 @@ impl App {
                     doc.path.is_some(),
                     in_repo,
                 );
+                // 当前文档有支持查找实现的服务器时，「转到实现」紧随「转到定义」。
+                let active = self.editor.active().is_some_and(|doc| doc.id == *id);
+                if active && self.lsp_implementation_available() {
+                    let definition = (menu.iter())
+                        .position(|e| matches!(e, MenuEntry::Item(MenuCommand::GoToDefinition, _)));
+                    let at = definition.map_or(0, |i| i + 1);
+                    menu.insert(at, MenuEntry::Item(MenuCommand::GoToImplementation, true));
+                }
                 // 光标在链接上时第一项是「打开链接」。
                 if self.link_at_caret().is_some() {
                     menu.insert(0, MenuEntry::Item(MenuCommand::OpenLink, true));

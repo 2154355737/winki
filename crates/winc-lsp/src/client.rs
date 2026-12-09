@@ -54,6 +54,8 @@ pub enum Request {
     Hover(Position),
     /// 查找位置处符号的定义。
     Definition(Position),
+    /// 查找位置处符号（接口、抽象方法等）的实现。
+    Implementation(Position),
     /// 查找位置处符号的引用。
     References {
         /// 查询位置。
@@ -81,6 +83,8 @@ pub enum Response {
     Hover(Option<Hover>),
     /// 定义位置。
     Definition(Vec<Location>),
+    /// 实现位置。
+    Implementation(Vec<Location>),
     /// 引用位置。
     References(Vec<Location>),
     /// 补全候选，服务器没有候选时为空。
@@ -392,6 +396,8 @@ enum ResponseKind {
     Hover,
     /// 定义位置。
     Definition,
+    /// 实现位置。
+    Implementation,
     /// 引用位置。
     References,
     /// 补全列表。
@@ -408,6 +414,7 @@ impl Request {
         match self {
             Self::Hover(_) => ResponseKind::Hover,
             Self::Definition(_) => ResponseKind::Definition,
+            Self::Implementation(_) => ResponseKind::Implementation,
             Self::References { .. } => ResponseKind::References,
             Self::Completion { .. } => ResponseKind::Completion,
             Self::Resolve(_) => ResponseKind::Resolved,

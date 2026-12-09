@@ -47,6 +47,8 @@ pub struct Place {
 pub enum PlacesKind {
     /// 多处定义。
     Definitions,
+    /// 多处实现（语言服务器查找的接口、抽象方法等的实现）。
+    Implementations,
     /// 一个名字的多处用法（在定义上转到定义时）。
     Usages,
     /// 一个文件中的书签。
@@ -60,6 +62,7 @@ impl PlacesKind {
     pub fn title(self) -> &'static str {
         match self {
             PlacesKind::Definitions => t!("editor-places-definitions"),
+            PlacesKind::Implementations => t!("editor-places-implementations"),
             PlacesKind::Usages => t!("editor-places-usages"),
             PlacesKind::Bookmarks => t!("editor-places-bookmarks"),
             PlacesKind::Search => t!("workspace-search-dock-tab"),
@@ -70,6 +73,7 @@ impl PlacesKind {
     pub fn count(self, n: usize) -> String {
         match self {
             PlacesKind::Definitions => t!("editor-places-definitions-count", count = n),
+            PlacesKind::Implementations => t!("editor-places-implementations-count", count = n),
             PlacesKind::Usages => t!("editor-places-usages-count", count = n),
             PlacesKind::Bookmarks => t!("editor-places-bookmarks-count", count = n),
             PlacesKind::Search => t!("editor-places-search-count", count = n),

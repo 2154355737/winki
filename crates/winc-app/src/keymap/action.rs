@@ -19,6 +19,8 @@ pub enum Action {
     GoToSymbol,
     GoToLine,
     GoToDefinition,
+    /// 转到光标处符号的实现，只由语言服务器查找。
+    GoToImplementation,
     OpenLink,
     FindReferences,
     GoBack,

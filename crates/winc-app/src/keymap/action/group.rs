@@ -12,6 +12,7 @@ impl Action {
             | GoToSymbol
             | GoToLine
             | GoToDefinition
+            | GoToImplementation
             | OpenLink
             | FindReferences
             | GoBack
@@ -433,7 +434,8 @@ impl Action {
             | Action::PreviousError
             | Action::SendToTerminal => Some(Module::Terminal),
             Action::RemoteConnect | Action::RemoteDisconnect => Some(Module::Remote),
-            Action::LspStart
+            Action::GoToImplementation
+            | Action::LspStart
             | Action::LspStop
             | Action::LspRestart
             | Action::LspNextProblem

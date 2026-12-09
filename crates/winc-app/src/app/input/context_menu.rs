@@ -283,6 +283,8 @@ pub enum MenuCommand {
     /// 远端的文件树：把这一项（多选时选中的各项）下载到本机的一个目录。
     Download,
     GoToDefinition,
+    /// 转到光标处符号的实现，只在当前文档有支持查找实现的语言服务器时列出。
+    GoToImplementation,
     /// 打开光标处的链接。
     OpenLink,
     FindReferences,

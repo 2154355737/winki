@@ -166,6 +166,8 @@ pub struct Capabilities {
     pub definition: bool,
     /// 是否支持查找引用。
     pub references: bool,
+    /// 是否支持查找实现（`implementationProvider`）。
+    pub implementation: bool,
     /// 补全能力。
     pub completion: Option<CompletionOptions>,
     /// 格式化、重命名、语义标记及其他交互功能。
@@ -517,6 +519,7 @@ pub(crate) fn capabilities(value: Value<'_>) -> Option<Capabilities> {
         hover: provider("hoverProvider"),
         definition: provider("definitionProvider"),
         references: provider("referencesProvider"),
+        implementation: provider("implementationProvider"),
         completion: caps
             .field("completionProvider")
             .filter(|p| p.0.starts_with('{'))
@@ -573,7 +576,7 @@ fn hover_markup(value: Value<'_>) -> Option<Markup> {
     markup(value)
 }
 
-/// 解码定义或引用的位置列表。单个位置包装成列表，`null` 表示没有位置。
+/// 解码定义、实现或引用的位置列表。单个位置包装成列表，`null` 表示没有位置。
 pub(crate) fn locations(value: Value<'_>) -> Option<Vec<Location>> {
     if value.is_null() {
         Some(Vec::new())

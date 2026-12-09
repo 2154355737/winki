@@ -12,6 +12,7 @@ pub const ACTIONS: &[Action] = {
         GoToSymbol,
         GoToLine,
         GoToDefinition,
+        GoToImplementation,
         OpenLink,
         FindReferences,
         GoBack,
