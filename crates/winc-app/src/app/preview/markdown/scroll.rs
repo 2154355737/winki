@@ -283,23 +283,20 @@ impl App {
     }
 
     /// 将预览滚动到待跳转的位置（见 [`App::reveal_in_preview`]），只执行一次：该处已在屏幕内
-    /// 时不滚动，否则滚动使其位于预览中间。待跳转的位置不属于当前文档时丢弃。
+    /// 时不滚动，否则滚动使其位于预览中间。排版结果属于其他文档时保留，待目标文档排版后执行。
     ///
     /// 原文与预览按字对应的 Markdown 按字定位，由 LaTeX、Mermaid 转换得到的预览按行定位，
     /// 两者均与分栏同步滚动的映射一致。
     ///
     /// 排版完成之后、绘制之前调用。
     pub(crate) fn scroll_to_pending_target(&mut self) {
-        let Some((id, pos)) = self.preview.markdown.target.take() else {
+        let md = &mut self.preview.markdown;
+        let Some((_, pos)) = md.target.take_if(|(id, _)| md.doc == Some(*id)) else {
             return;
         };
-        let md = &self.preview.markdown;
         let (Some(laid), Some(doc)) = (md.layout.as_ref(), self.editor.active()) else {
             return;
         };
-        if doc.id != id {
-            return;
-        }
         let text = doc.text();
         let pos = pos.min(text.end_pos());
         let current = md.checked == Some(doc.revision);
@@ -310,13 +307,9 @@ impl App {
             .map(|(_, y, h)| (y, h));
         // 块的排版结果已释放、或预览由转换得到时，按原文的行在两侧的对应位置估算。
         let (y, h) = exact.unwrap_or_else(|| {
-            let y_of = |line: f32| match md.lines.as_deref() {
-                Some(map) => laid.y_of_line(map.line_of(f64::from(line)) as f32, map.count),
-                None => laid.y_of_line(line, text.line_count()),
-            };
-            let line = text.line_of(pos) as f32;
-            let y = y_of(line);
-            (y, (y_of(line + 1.0) - y).max(0.0))
+            let row = doc.row_of(text.line_of(pos)) as f64;
+            let (line, total) = preview_line(doc, md.lines.as_deref(), row);
+            (laid.y_of_line(line, total), 0.0)
         });
         let md = &mut self.preview.markdown;
         let (scroll, view) = (md.scroll(), md.area.h);

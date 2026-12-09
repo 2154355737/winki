@@ -35,7 +35,6 @@ impl App {
             Background::Semantic(result) => self.accept_lsp_semantic(result),
             Background::Workspace(result) => self.finish_lsp_workspace(result),
             Background::Checked(checked) => self.lsp_checked(checked),
-            Background::Installed => self.lsp_installed(),
         }
     }
 

@@ -223,6 +223,17 @@ fn lsp_command_validation_only_reads_the_text() {
         Err(winc_i18n::t!("lsp-command-empty").to_owned())
     );
     assert!(validate_lsp_command("'", Path::new("/")).is_err());
+    // 远端主机按那里的写法判断，与本机的路径规则无关。
+    let target = winc_backend::Target::new("host").unwrap();
+    let remote = winc_backend::virtual_path(&target, b"/work");
+    for (command, valid) in [
+        ("/opt/server serve", true),
+        ("~/bin/server", true),
+        ("a/b", false),
+    ] {
+        let result = validate_lsp_command(command, &remote);
+        assert_eq!(result.is_ok(), valid, "{command}");
+    }
 }
 
 /// 验证 Windows 上带盘符前缀的命令名按路径处理：`C:server` 相对于该盘的当前目录，不在 `PATH`

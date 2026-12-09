@@ -878,15 +878,6 @@ impl App {
                     let doc = &self.editor.documents[s];
                     (doc.selection, doc.revision) != before
                 });
-            // 右侧文档在后台，它的平滑滚动不再需要。
-            if self
-                .scroll
-                .glide
-                .as_ref()
-                .is_some_and(|g| g.doc == source_id)
-            {
-                self.scroll.glide = None;
-            }
             self.editor.active = Some(index);
             self.relayout();
             self.sync_diff_source(index);

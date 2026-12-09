@@ -1,5 +1,7 @@
 //! 按宽度折行：对话框、提示、提交信息和设置说明共用。
 
+use winc_core::wrap::{no_line_end, no_line_start};
+
 /// 把一段文字按宽度 `width`（逻辑像素）折成几行，返回各行的文字。
 ///
 /// 中英文都按字符折：连着的英文字母、数字和符号算一个词，行与行之间从词边界断开，一个词
@@ -92,20 +94,4 @@ fn earlier_break(text: &str, start: usize, mut at: usize) -> Option<usize> {
         }
         moved = true;
     }
-}
-
-/// 不能放在行首的字符：中日韩文的句读、结束括号、结束引号、省略号和间隔号等。
-const NO_LINE_START: &str = "、。，．：\u{ff1b}？！）］｝〕〉》」』】〗〙〟’”…‥·・％｡､｣";
-
-/// 不能放在行尾的字符：中日韩文的开始括号和开始引号。
-const NO_LINE_END: &str = "（［｛〔〈《「『【〖〘〝‘“｢";
-
-/// `c` 是否不能放在行首。ASCII 字符不查表。
-fn no_line_start(c: char) -> bool {
-    !c.is_ascii() && NO_LINE_START.contains(c)
-}
-
-/// `c` 是否不能放在行尾。ASCII 字符不查表。
-fn no_line_end(c: char) -> bool {
-    !c.is_ascii() && NO_LINE_END.contains(c)
 }

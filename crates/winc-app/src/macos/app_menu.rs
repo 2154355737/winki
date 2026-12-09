@@ -676,7 +676,7 @@ thread_local! {
 /// 暂停（`suspend` 为 `true`）或恢复菜单栏中各菜单项的快捷键。
 ///
 /// 菜单项的快捷键（如「设置…」的 ⌘,、「退出」的 ⌘Q）先于窗口收到按键，不会作为键盘事件送到
-/// 窗口。录制按键时暂停这些快捷键，按键仍然送到窗口。恢复时按原样放回，再按组合键的第一段去掉
+/// 窗口。录制按键时暂停这些快捷键，按键仍然送到窗口。结束时恢复原样，再按组合键的按键去掉
 /// 相应的快捷键（见 [`release_chord_keys`]）。重复暂停或恢复不做任何事。只能在主线程调用。
 pub fn suspend_menu_shortcuts(suspend: bool) {
     let resumed = SUSPENDED.with_borrow_mut(|saved| {
@@ -752,19 +752,17 @@ unsafe fn clear_shortcuts(menu: &AnyObject, empty: &AnyObject, saved: &mut Short
 }
 
 thread_local! {
-    /// 键位表中组合键的第一段（`AppKit` 的键字符和修饰键位），以及因此去掉了快捷键的菜单项：
+    /// 组合键中即将按下的按键（`AppKit` 的键字符和修饰键位），以及因此去掉了快捷键的菜单项：
     /// 菜单项、原来的按键和修饰键。只在主线程上使用。
     static CHORD_KEYS: std::cell::RefCell<(Vec<(String, usize)>, Shortcuts)> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
-/// 让组合键的第一段 `keys`（`AppKit` 的键字符和修饰键位，见 [`dialogs::key_equivalent`]）送到窗口，
-/// 由键位表等待第二段。
+/// 使组合键的按键 `keys`（见 [`dialogs::key_equivalent`]）送到窗口，由键位表处理。
 ///
-/// 菜单项的快捷键先于窗口收到按键，「退出」的 ⌘Q 这类系统动作会在第二段之前执行。按键与 `keys`
-/// 之一相同的菜单项去掉快捷键，之前去掉的、不再在 `keys` 中的按原样放回。命令菜单的项不变：它们
-/// 本来就把按键交回窗口。录制按键期间（见 [`suspend_menu_shortcuts`]）只记下 `keys`，恢复时再
-/// 处理。`keys` 与上次相同时不做任何事。只能在主线程调用。
+/// 按键与 `keys` 之一相同的菜单项去掉快捷键，否则「退出」等系统动作会在组合键完成之前执行；
+/// 不再属于 `keys` 的恢复原样。命令菜单的项已将按键交回窗口，保持不变。录制按键期间（见
+/// [`suspend_menu_shortcuts`]）只记录 `keys`，结束录制时处理。只能在主线程调用。
 pub fn release_chord_keys(keys: &[(String, usize)]) {
     let changed = CHORD_KEYS.with_borrow_mut(|(wanted, _)| {
         if wanted.as_slice() == keys {
@@ -778,7 +776,7 @@ pub fn release_chord_keys(keys: &[(String, usize)]) {
     }
 }
 
-/// 按记下的组合键第一段重新处理菜单项的快捷键：先放回之前去掉的，再去掉按键相同的。
+/// 按记录的组合键按键重新处理菜单项的快捷键：先恢复之前去掉的，再去掉按键相同的。
 fn apply_chord_keys() {
     CHORD_KEYS.with_borrow_mut(|(keys, released)| {
         for (item, key, mask) in released.drain(..) {

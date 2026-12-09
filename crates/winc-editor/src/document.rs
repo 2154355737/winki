@@ -1318,6 +1318,39 @@ impl Document {
         Some(changed && self.is_dirty())
     }
 
+    /// 恢复没有磁盘基线的备份内容（未命名文档或磁盘文件已删除的文档），返回是否冲突。
+    ///
+    /// 直接将 `text` 设为当前内容并保持撤销栈为空，撤销不会清空恢复出的内容，同时标记为未保存，
+    /// 直到用户手动保存（或清空未命名文档）。`conflict` 表示备份时已处于冲突中，恢复后有未保存的
+    /// 修改时标记为冲突并返回 `Some(true)`。只读或大文件时不做改动并返回 `None`。
+    pub fn restore_draft(
+        &mut self,
+        text: &str,
+        selection: Selection,
+        conflict: bool,
+    ) -> Option<bool> {
+        if self.readonly || self.is_large() {
+            return None;
+        }
+
+        let rope = Rope::from_str(text);
+        let line_ending = LineEnding::detect(&rope);
+        self.replace_text(Content::Rope(rope), line_ending);
+        self.history.clear();
+        self.forget_replaced();
+        if !text.is_empty() || self.path.is_some() {
+            self.history.mark_unsaved();
+        }
+        self.selection = selection.clamped(self.text.end_pos());
+        self.goal_cell = None;
+        self.after_change(0);
+        let conflict = conflict && self.is_dirty();
+        if conflict {
+            self.conflict = true;
+        }
+        Some(conflict)
+    }
+
     /// 应用一个事务并记入撤销栈。
     ///
     /// 只读文档忽略。

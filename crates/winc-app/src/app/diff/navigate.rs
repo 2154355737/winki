@@ -68,15 +68,6 @@ impl App {
         if self.editor.active().map(|d| d.id) == Some(source_id)
             && let Some(index) = self.editor.index_of(id)
         {
-            // 右侧文档在后台，它的平滑滚动不再需要。
-            if self
-                .scroll
-                .glide
-                .as_ref()
-                .is_some_and(|g| g.doc == source_id)
-            {
-                self.scroll.glide = None;
-            }
             self.editor.active = Some(index);
             // 列出的定义、用法属于差异：面板随差异留着，不当作换了标签而关闭。
             if self.overlays.picker.doc == Some(source_id) {

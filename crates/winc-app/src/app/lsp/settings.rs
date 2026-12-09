@@ -6,10 +6,8 @@
 //! 页面显示的服务器即为启动时使用的服务器。
 
 use std::collections::HashSet;
-use std::path::Path;
 
 use winc_core::Lines;
-use winc_editor::format::ToolPlace;
 use winc_editor::shell::{LspCheck, VersionCheck};
 use winc_lsp::{SERVERS, Server};
 use winc_syntax::Language;
@@ -158,7 +156,6 @@ impl App {
         let round = checks.round;
         // 与格式化页一样按所依据的目录所在的主机检查：远端和发行版中的服务器在那里查找。
         let dir = self.format_dir();
-        self.probe_lsp_servers(&dir);
         let shell = self.format.formatter.shell().clone();
         // 共用同一组内置服务器的语言（例如 C 与 C++）解析结果相同，只检查一次：查询版本要启动进程。
         let mut known: HashMap<Same, LspCheck> = HashMap::new();
@@ -185,30 +182,6 @@ impl App {
                     self.lsp_task(check(key));
                 }
             }
-        }
-    }
-
-    /// 在后台查找各内置服务器是否安装在目录 `dir` 所在的发行版或远端主机上，供服务器菜单注明，
-    /// 查完后重绘。本机的程序随用随查（见 [`App::program_installed`]），不需要预先查找。
-    fn probe_lsp_servers(&mut self, dir: &Path) {
-        let place = ToolPlace::of(dir);
-        if place == ToolPlace::Local {
-            return;
-        }
-        let Some(proxy) = self.link.proxy.clone() else {
-            return;
-        };
-        let names = SERVERS.iter().map(|server| server.name);
-        self.format.formatter.probe_tools(&place, names, move || {
-            let _ = proxy.send_event(UserEvent::LspTask(Box::new(Background::Installed)));
-        });
-    }
-
-    /// 内置服务器在发行版或远端主机上查找完毕：设置打开时重绘，服务器菜单按查到的结果注明。
-    pub(super) fn lsp_installed(&mut self) {
-        if self.settings.open {
-            self.settings.cache = None;
-            self.request_redraw();
         }
     }
 

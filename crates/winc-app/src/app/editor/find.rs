@@ -733,6 +733,7 @@ impl App {
         let line = doc.text().line_of(start);
         self.scroll_to_line(line, 1.0 / 3.0, false);
         self.select(end, start);
+        self.reveal_in_preview(start);
     }
 
     /// 选中第 `line` 行第 `col` 列起的 `len` 个字符（行号、列号都从 0 起；见

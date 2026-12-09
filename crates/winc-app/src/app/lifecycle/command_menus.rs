@@ -7,7 +7,7 @@ use std::cell::Cell;
 use winc_i18n::{Locale, t};
 
 use super::*;
-use crate::keymap::{self, Action, Context, Lookup, Module};
+use crate::keymap::{self, Action, Context, Lookup, Module, Stroke};
 use crate::macos::{CommandItem, CommandMenu, CommandMenuKind};
 
 /// 各命令菜单和其中的命令，`None` 是分隔线；关掉的模块的命令不列出。
@@ -105,9 +105,9 @@ type Built = (usize, Locale, [bool; 4]);
 thread_local! {
     /// 上次建菜单时的状态；还没建过时为 `None`。只在主线程上使用。
     static BUILT: Cell<Option<Built>> = const { Cell::new(None) };
-    /// 上次交给菜单栏组合键第一段时的键位表和焦点所在的区域，还没交过时为 `None`。只在主线程上
-    /// 使用。
-    static CHORDS: Cell<Option<(usize, Context)>> = const { Cell::new(None) };
+    /// 上次计算组合键按键时的键位表、焦点所在的区域和已按下的第一段；尚未计算时为 `None`。
+    /// 只在主线程上使用。
+    static CHORDS: Cell<Option<(usize, Context, Option<Stroke>)>> = const { Cell::new(None) };
 }
 
 impl App {
@@ -128,27 +128,42 @@ impl App {
         crate::macos::set_command_menus(&self.command_menus());
     }
 
-    /// 把焦点所在区域中组合键的第一段交给菜单栏（见 `crate::macos::release_chord_keys`）：这些
-    /// 按键不再由菜单项先处理，按下后等待第二段。键位表和区域都与上次相同时不做任何事。没有窗口
-    /// 时（测试中）不做。
+    /// 让菜单项让出组合键中即将按下的按键（见 `crate::macos::release_chord_keys`）：未按下第一段
+    /// 时为焦点所在区域中各组合键的第一段，等待第二段时为可与第一段组合的第二段。
+    ///
+    /// 键位表、区域和等待状态与上次相同时不做任何事。没有窗口时（测试中）不做。
     pub(crate) fn sync_chord_menu_keys(&self) {
         if self.window.handle.is_none() {
             return;
         }
         let table = keymap::current();
         let context = self.key_context();
+        let pending = self.pending_stroke();
         let state = (
             std::sync::Arc::as_ptr(&table).cast::<()>() as usize,
             context,
+            pending,
         );
         if CHORDS.get() == Some(state) {
             return;
         }
         CHORDS.set(Some(state));
         let mut keys: Vec<(String, usize)> = Vec::new();
-        for b in table.iter().filter(|b| b.second.is_some()) {
-            if keymap::lookup(&table, b.first, None, context) == Lookup::Chord
-                && let Some(key) = crate::macos::key_equivalent(b.first)
+        for b in table.iter() {
+            let Some(second) = b.second else {
+                continue;
+            };
+            let next = match pending {
+                None => (keymap::lookup(&table, b.first, None, context) == Lookup::Chord)
+                    .then_some(b.first),
+                Some(first) => (b.first == first
+                    && matches!(
+                        keymap::lookup(&table, second, pending, context),
+                        Lookup::Run(run) if !run.is_empty()
+                    ))
+                .then_some(second),
+            };
+            if let Some(key) = next.and_then(crate::macos::key_equivalent)
                 && !keys.contains(&key)
             {
                 keys.push(key);
@@ -157,8 +172,8 @@ impl App {
         crate::macos::release_chord_keys(&keys);
     }
 
-    /// 没有窗口时放回为组合键第一段去掉的菜单项快捷键：按键没有窗口可送，「退出」等菜单项照常
-    /// 处理。之后有了窗口，[`Self::sync_chord_menu_keys`] 重新计算。
+    /// 没有窗口时恢复为组合键去掉的菜单项快捷键：按键没有可送达的窗口，「退出」等菜单项仍须
+    /// 处理。之后出现窗口时由 [`Self::sync_chord_menu_keys`] 重新计算。
     pub(crate) fn clear_chord_menu_keys() {
         CHORDS.set(None);
         crate::macos::release_chord_keys(&[]);
