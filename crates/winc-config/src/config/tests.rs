@@ -1357,3 +1357,31 @@ fn remote_hosts_report_each_mistake_and_keep_the_rest() {
     assert_eq!(host.env.keys().collect::<Vec<_>>(), ["JAVA_HOME"]);
     assert_eq!(config.remote_hosts.len(), 1);
 }
+
+/// 转发的端口写法：端口、主机加端口、方括号中的 IPv6 地址；不合法的写法认不出，且不能含可以
+/// 改变 `-L` 参数的字符。
+#[test]
+fn forwarded_ports_are_parsed_from_their_remote_side() {
+    let parsed = |text: &str| ForwardPort::parse(text).map(|p| (p.host, p.port));
+    assert_eq!(parsed("5173"), Some(("localhost".into(), 5173)));
+    assert_eq!(
+        parsed(" db.internal:5432 "),
+        Some(("db.internal".into(), 5432))
+    );
+    assert_eq!(parsed("[::1]:80"), Some(("::1".into(), 80)));
+    for bad in [
+        "",
+        "0",
+        "65536",
+        "::1:80",
+        "a b:1",
+        "a/b:1",
+        "me@host:1",
+        "host:",
+        ":80",
+    ] {
+        assert_eq!(parsed(bad), None, "{bad:?}");
+    }
+    assert_eq!(ForwardPort::parse("[::1]:80").unwrap().remote(), "[::1]:80");
+    assert_eq!(ForwardPort::parse("localhost:80").unwrap().remote(), "80");
+}
