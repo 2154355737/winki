@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use winc_preview::markdown::{ListItems, OrderedList};
+use winc_preview::markdown::{ListItems, OrderedList, split_list_items};
 
 use super::BlockTarget;
 use super::convert::{self, Kind, ListItem, Marker};
@@ -277,6 +277,50 @@ pub(super) fn pasted_block_count(blocks: &[Vec<String>]) -> usize {
         .count()
 }
 
+/// 粘贴到列表项之后的一个新项。
+pub(super) struct PastedItem {
+    /// 内容行：已去掉原有的列表记号与续行的缩进。
+    pub(super) lines: Vec<String>,
+    /// 原项的任务框：`Some(true)` 已勾选，`Some(false)` 未勾选，不是任务项时为 `None`。
+    pub(super) task: Option<bool>,
+}
+
+/// 剪贴板文字 → 若干新列表项：每块一项，列表块按项拆开。
+///
+/// 各项去掉原有的列表记号和续行的缩进，粘贴后与目标项同级，不会成为目标项里的嵌套列表。
+pub(super) fn paste_items(text: &str) -> Vec<PastedItem> {
+    let mut items = Vec::new();
+    for lines in paste_blocks(text) {
+        if lines
+            .first()
+            .and_then(|line| convert::item_info(line))
+            .is_none()
+        {
+            items.push(PastedItem { lines, task: None });
+            continue;
+        }
+        let joined = lines.join("\n");
+        let whole = || std::iter::once(0..joined.len()).collect();
+        let ranges: Vec<Range<usize>> = split_list_items(&joined).map_or_else(whole, |l| l.ranges);
+        for range in ranges {
+            let chunk = &joined[range];
+            let lines: Vec<String> = chunk[..body_end(chunk)]
+                .split('\n')
+                .map(str::to_owned)
+                .collect();
+            let Some(marker) = lines.first().and_then(|line| convert::item_info(line)) else {
+                continue;
+            };
+            let item = ListItem { lines, blank: 0 };
+            items.push(PastedItem {
+                lines: convert::item_content_lines(&item, &marker),
+                task: marker.task,
+            });
+        }
+    }
+    items
+}
+
 /// 粘贴的原文：各块之间空一行，每块以行尾结束。
 fn pasted_text(blocks: &[Vec<String>], eol: &str) -> String {
     let mut out = String::new();
@@ -325,37 +369,38 @@ pub(super) fn paste_block<S: super::Source + ?Sized>(
 
 /// 粘贴到列表项之后的改动。
 ///
-/// 剪贴板的每一块变成一个同级新项（首行加记号，有序列表按位置编号，任务列表加 `[ ] `，续行
-/// 按记号宽度缩进），之后有序列表按新的位置重新编号。
+/// 每个新项（见 [`paste_items`]）首行加上与原项同级的记号，有序列表按位置编号，任务框沿用
+/// 粘贴的项，目标是任务列表时补上 `[ ] `，续行按记号宽度缩进。之后有序列表按新的位置重新编号。
 pub(super) fn paste_item<S: super::Source + ?Sized>(
     source: &S,
     ranges: &[Range<usize>],
     block: usize,
     list: &ListItems,
     item: usize,
-    blocks: &[Vec<String>],
+    items: &[PastedItem],
     eol: &str,
 ) -> Option<Edit> {
     let range = ranges.get(block)?.clone();
     let rel = list.ranges.get(item)?.clone();
-    if blocks.is_empty() {
+    if items.is_empty() {
         return None;
     }
     let chunk = source.get(range.start + rel.start..range.start + rel.end)?;
     let marker = convert::item_info(chunk.split('\n').next()?)?;
-    // 新项与原项同级：同样的缩进与记号，任务列表同样是任务项。
-    let head = format!(
-        "{}{} {}",
-        " ".repeat(marker.indent),
-        marker.marker,
-        if marker.task.is_some() { "[ ] " } else { "" }
-    );
     let mut added = String::new();
     let mut index = item + 1;
-    for lines in blocks {
+    for pasted in items {
+        let lines = &pasted.lines;
         let Some(first) = lines.first() else {
             continue;
         };
+        // 新项与原项同级：同样的缩进与记号，任务列表里的新项同样是任务项。
+        let task = match pasted.task.or(marker.task.map(|_| false)) {
+            Some(true) => "[x] ",
+            Some(false) => "[ ] ",
+            None => "",
+        };
+        let head = format!("{}{} {task}", " ".repeat(marker.indent), marker.marker);
         let mut text = format!("{head}{first}");
         text.push_str(eol);
         for line in lines.iter().skip(1) {
@@ -381,7 +426,7 @@ pub(super) fn paste_item<S: super::Source + ?Sized>(
     // 插在当前项之后，其后的各项按新的位置重新编号。
     let at = range.start + rel.end;
     let mut text = added.clone();
-    let mut index = item + 1 + blocks.len();
+    let mut index = item + 1 + items.len();
     for (other_index, other) in list.ranges.iter().enumerate() {
         if other_index <= item {
             continue;

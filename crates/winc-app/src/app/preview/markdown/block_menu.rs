@@ -186,7 +186,7 @@ pub(super) fn plan_delete<S: Source + ?Sized>(
 /// 在 `element` 下方插入 `text`（剪贴板内容，按空行切块）的原文改动。
 ///
 /// 顶层块在该块之后插入，块间各留一个空行，文末不留多余尾随空行；列表项每块变成一个同级
-/// 新项，之后有序列表重新编号。剪贴板为空或只有空白时不改动。
+/// 新项（列表块按项拆开），之后有序列表重新编号。剪贴板为空或只有空白时不改动。
 pub(super) fn plan_paste<S: Source + ?Sized>(
     source: &S,
     ranges: &[Range<usize>],
@@ -195,15 +195,15 @@ pub(super) fn plan_paste<S: Source + ?Sized>(
     text: &str,
     eol: &str,
 ) -> Option<TextMove> {
-    let blocks = edit::paste_blocks(text);
-    if blocks.is_empty() {
-        return None;
-    }
     let edit = match element {
-        Element::Block(block) => edit::paste_block(source, ranges, block, &blocks, eol)?,
+        Element::Block(block) => {
+            let blocks = edit::paste_blocks(text);
+            edit::paste_block(source, ranges, block, &blocks, eol)?
+        }
         Element::Item { block, item } => {
             let list = list?;
-            edit::paste_item(source, ranges, block, list, item, &blocks, eol)?
+            let items = edit::paste_items(text);
+            edit::paste_item(source, ranges, block, list, item, &items, eol)?
         }
     };
     Some(move_of(edit, matches!(element, Element::Item { .. })))
@@ -557,14 +557,13 @@ impl App {
             text,
             eol,
         )?;
-        let blocks = edit::paste_blocks(text);
         let expect = match element {
             Element::Block(_) => Expect::PasteBlocks {
-                count: edit::pasted_block_count(&blocks),
+                count: edit::pasted_block_count(&edit::paste_blocks(text)),
             },
             Element::Item { block, .. } => Expect::PasteItems {
                 block,
-                count: blocks.len(),
+                count: edit::paste_items(text).len(),
             },
         };
         Some((moved, expect))
