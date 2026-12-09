@@ -810,7 +810,7 @@ pub fn bookmark(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip:
     let (w, h, notch) = (7.0, 11.0, 3.0);
     let (x, y) = (cx - w / 2.0, cy - h / 2.0);
     let tail = (w - 2.0) / 2.0;
-    frame.rect_corners(
+    frame.rect_clipped(
         Rect::new(x, y, w, h - notch),
         [1.5, 1.5, 0.0, 0.0],
         color,
@@ -831,7 +831,7 @@ pub fn bookmark(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip:
 pub fn pin(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
     // 实心的图钉，和行号栏的书签一致，因此不用图标集。
     let head = Rect::new(cx - 2.5, cy - 6.0, 5.0, 5.0);
-    frame.rect_corners(head, [1.5, 1.5, 0.0, 0.0], color, clip);
+    frame.rect_clipped(head, [1.5, 1.5, 0.0, 0.0], color, clip);
     frame.rect_clipped(Rect::new(cx - 4.5, cy - 1.0, 9.0, 1.5), 0.75, color, clip);
     frame.rect_clipped(Rect::new(cx - 0.6, cy + 0.5, 1.2, 5.5), 0.6, color, clip);
 }
