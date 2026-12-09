@@ -557,10 +557,15 @@ impl App {
             text,
             eol,
         )?;
-        let count = edit::paste_blocks(text).len();
+        let blocks = edit::paste_blocks(text);
         let expect = match element {
-            Element::Block(_) => Expect::PasteBlocks { count },
-            Element::Item { block, .. } => Expect::PasteItems { block, count },
+            Element::Block(_) => Expect::PasteBlocks {
+                count: edit::pasted_block_count(&blocks),
+            },
+            Element::Item { block, .. } => Expect::PasteItems {
+                block,
+                count: blocks.len(),
+            },
         };
         Some((moved, expect))
     }

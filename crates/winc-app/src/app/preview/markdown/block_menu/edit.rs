@@ -222,24 +222,59 @@ pub(super) fn delete_item<S: super::Source + ?Sized>(
     })
 }
 
-/// 剪贴板文字 → 若干块：行尾统一成换行，去掉首尾的空行，空行之间分块。
+/// 剪贴板文字 → 若干块：行尾统一成换行，去掉首尾的空行，在空行处分块。
+///
+/// 空行之后的一行不是新顶层块的开头时（围栏代码块中的空行、松散列表的项间空行），空行属于
+/// 前一块，原样保留在块内，不拆开也不合并。
 pub(super) fn paste_blocks(text: &str) -> Vec<Vec<String>> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let parsed = winc_preview::markdown::parse(&text);
+    let starts: Vec<usize> = (parsed.ranges.iter())
+        .filter(|range| !range.is_empty())
+        .map(|range| range.start)
+        .collect();
     let mut blocks: Vec<Vec<String>> = Vec::new();
     let mut current: Vec<String> = Vec::new();
+    let mut blank = 0;
+    let mut offset = 0;
     for line in text.split('\n') {
+        let start = offset;
+        offset += line.len() + 1;
         if line.trim().is_empty() {
             if !current.is_empty() {
-                blocks.push(std::mem::take(&mut current));
+                blank += 1;
             }
-        } else {
-            current.push(line.to_owned());
+            continue;
         }
+        if blank > 0 {
+            let begins = starts
+                .iter()
+                .any(|&at| (start..=start + line.len()).contains(&at));
+            if begins {
+                blocks.push(std::mem::take(&mut current));
+            } else {
+                current.extend(std::iter::repeat_n(String::new(), blank));
+            }
+            blank = 0;
+        }
+        current.push(line.to_owned());
     }
     if !current.is_empty() {
         blocks.push(current);
     }
     blocks
+}
+
+/// 粘贴 `blocks` 后应当多出的顶层块数：按粘贴的原文重新解析，一块中没有空行隔开的几个顶层块
+/// （如段落后紧跟的标题）各算一块。
+pub(super) fn pasted_block_count(blocks: &[Vec<String>]) -> usize {
+    let text = pasted_text(blocks, "\n");
+    let parsed = winc_preview::markdown::parse(&text);
+    parsed
+        .ranges
+        .iter()
+        .filter(|range| !range.is_empty())
+        .count()
 }
 
 /// 粘贴的原文：各块之间空一行，每块以行尾结束。
