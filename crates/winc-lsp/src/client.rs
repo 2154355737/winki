@@ -143,6 +143,13 @@ pub enum Event {
         /// 已解码的工作区编辑。
         edit: crate::WorkspaceEdit,
     },
+    /// 服务器请求显示文档或网址，须以 [`Client::reply_show_document`] 回复。
+    ShowDocument {
+        /// 必须在回应中使用的协议标识。
+        id: crate::ServerRequestId,
+        /// 已解码的请求参数。
+        request: crate::ShowDocument,
+    },
     /// 连接已结束。
     Stopped {
         /// 发生启动、通信或关闭错误时的说明。
@@ -328,6 +335,11 @@ impl Client {
     /// 向服务器报告工作区修改的处理结果。
     pub fn reply_edit(&self, id: crate::ServerRequestId, result: Result<(), String>) {
         let _ = self.send.send(Input::EditReply(id, result));
+    }
+
+    /// 向服务器报告是否已显示请求的文档。
+    pub fn reply_show_document(&self, id: crate::ServerRequestId, success: bool) {
+        let _ = self.send.send(Input::Reply(show_reply(&id, success)));
     }
 
     /// 以 `request` 的序号回复 Vue 服务器的 tsserver 请求；`body` 为应答体的 JSON 原文，执行失败时
@@ -592,6 +604,14 @@ enum Input {
     Configure,
     /// 读取结束或收集线程发现连接无法继续。
     Closed(io::Result<()>),
+}
+
+/// 编码显示文档请求的应答 `ShowDocumentResult`。
+fn show_reply(id: &crate::ServerRequestId, success: bool) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{{"success":{success}}}}}"#,
+        id.0
+    )
 }
 
 /// 取得互斥锁。锁中毒时仍取出受保护的状态，以便继续清理。

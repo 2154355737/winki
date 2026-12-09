@@ -723,7 +723,7 @@ pub(super) fn initialize(
     out.push_str(concat!(
         r#","relativePatternSupport":true},"#,
         r#""semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},"diagnostics":{"refreshSupport":true}},"#,
-        r#""window":{"workDoneProgress":true},"#,
+        r#""window":{"workDoneProgress":true,"showDocument":{"support":true}},"#,
         r#""textDocument":{"publishDiagnostics":{"versionSupport":true,"tagSupport":{"valueSet":[1,2]}},"#,
         r#""diagnostic":{"dynamicRegistration":false,"relatedDocumentSupport":false},"#,
         r#""definition":{"linkSupport":true},"#,

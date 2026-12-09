@@ -104,6 +104,14 @@ pub(super) fn run(
                                 Err("Invalid workspace edit".to_owned()),
                             ));
                         }
+                    } else if method == "window/showDocument" {
+                        let id = crate::ServerRequestId(id.0.to_owned());
+                        match protocol::show_document(params) {
+                            Some(request) => shared.push(Event::ShowDocument { id, request }),
+                            None => {
+                                let _ = send.send(Input::Reply(show_reply(&id, false)));
+                            }
+                        }
                     } else {
                         let settings = lock(&shared.settings);
                         let reply = answer(id, &method, params, folder, settings.as_deref());

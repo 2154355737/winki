@@ -12,8 +12,8 @@ use winc_editor::DocumentId;
 use winc_i18n::t;
 use winc_lsp::{
     Capabilities, Client, Diagnostics, Event, InteractiveRequest, InteractiveResponse,
-    ProgressToken, Request, RequestError, RequestId, Response, ServerRequestId, TsserverRequest,
-    WorkspaceEdit,
+    ProgressToken, Request, RequestError, RequestId, Response, ServerRequestId, ShowDocument,
+    TsserverRequest, WorkspaceEdit,
 };
 
 use super::{LOG_LINES, ServerKey, track_progress, vue};
@@ -101,6 +101,15 @@ pub(super) enum Delivery {
         ticket: u64,
         /// 已解码的编辑。
         edit: WorkspaceEdit,
+    },
+    /// 服务器请求显示文档或网址，窗口处理后以 [`Hub::reply_show`] 回复。
+    ShowDocument {
+        /// 服务器此次运行的唤醒标识。
+        wake: u64,
+        /// 回复所用的协议标识。
+        id: ServerRequestId,
+        /// 请求的参数。
+        request: ShowDocument,
     },
     /// 服务器要求重新请求语义标记：窗口作废该服务器文档的标记。
     SemanticRefresh(ServerKey),
@@ -413,6 +422,15 @@ impl Hub {
         }
     }
 
+    /// 向此次运行的唤醒标识为 `wake` 的服务器回复显示文档请求 `id` 的结果。
+    pub(super) fn reply_show(&self, wake: u64, id: ServerRequestId, success: bool) {
+        if let Some((_, server)) = self.find(wake)
+            && let Some(client) = &server.client
+        {
+            client.reply_show_document(id, success);
+        }
+    }
+
     /// 移除已经退出的服务器记录，之后重新查找时可以再次给出启用提示。
     pub(super) fn forget_exited(&mut self) {
         self.servers.retain(|_, server| server.client.is_some());
@@ -669,6 +687,21 @@ impl Hub {
                             mail.push((owner, Delivery::ApplyEdit { wake, ticket, edit }));
                         }
                         None => client.reply_edit(id, Err(t!("lsp-edit-failed").to_owned())),
+                    }
+                }
+                // 打开该文件的窗口优先，其次是当前窗口。
+                Event::ShowDocument { id, request } if !server.stopping => {
+                    let users = &server.users;
+                    let owner = (server.owners.get(&request.uri).map(|&(owner, _)| owner))
+                        .filter(|owner| users.contains(owner))
+                        .or_else(|| users.contains(&self.focused).then_some(self.focused))
+                        .or_else(|| users.first().copied());
+                    match owner {
+                        Some(owner) => {
+                            let wake = server.wake;
+                            mail.push((owner, Delivery::ShowDocument { wake, id, request }));
+                        }
+                        None => client.reply_show_document(id, false),
                     }
                 }
                 _ => {}

@@ -115,6 +115,19 @@ pub struct LogMessage {
     pub show: bool,
 }
 
+/// 服务器请求客户端显示的文档或网址（`window/showDocument`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowDocument {
+    /// 要显示的 URI。在编辑器中打开的文件 URI 已按 [`crate::file_uri`] 的写法规范化。
+    pub uri: String,
+    /// 是否交给系统的默认应用打开，例如网页。
+    pub external: bool,
+    /// 是否把编辑器窗口切到前台。
+    pub take_focus: bool,
+    /// 打开后选中的范围，按协商的位置编码计算。
+    pub selection: Option<Range>,
+}
+
 /// 服务器取消请求时使用的协议错误码（`ServerCancelled`）。
 pub const SERVER_CANCELLED: i32 = -32802;
 
@@ -426,6 +439,22 @@ pub(crate) fn log(value: Value<'_>, show: bool) -> Option<LogMessage> {
         kind: value.field("type")?.number()?,
         message: value.field("message")?.text()?,
         show,
+    })
+}
+
+/// 解码显示文档请求的参数。缺少 URI 时返回 `None`，无法解码的选区按没有选区处理。
+pub(crate) fn show_document(value: Value<'_>) -> Option<ShowDocument> {
+    let uri = value.field("uri")?.text()?;
+    let external = value.field("external").is_some_and(Value::is_true);
+    Some(ShowDocument {
+        uri: if external {
+            uri
+        } else {
+            crate::server::canonical_uri(&uri)
+        },
+        external,
+        take_focus: value.field("takeFocus").is_some_and(Value::is_true),
+        selection: value.field("selection").and_then(range),
     })
 }
 
