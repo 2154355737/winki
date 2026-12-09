@@ -1035,6 +1035,9 @@ impl App {
             other => other,
         };
         self.settle_remote_password(target.as_str(), outcome.is_ok());
+        if outcome.is_ok() && self.remote_enabled() {
+            self.restore_port_forwards(&target);
+        }
         // 连接的提示到此为止；它的按钮已经没有可取消的对象。
         self.dismiss_notice(NoticeKey::Connect);
         // 经对话框连接：失败的原因写在对话框里（用户取消了询问时不写），改了可以再连。

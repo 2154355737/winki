@@ -79,6 +79,8 @@ pub(crate) enum PortJob {
     Open(Loopback),
     /// 用户要求转发：远端的主机、端口和指定的本机端口。
     Manual(ForwardPort),
+    /// 连上主机后恢复记住的转发。
+    Restore(ForwardPort),
 }
 
 /// 一次转发的结果，交回界面线程处理。
@@ -129,7 +131,7 @@ impl App {
                 PortJob::Open(url) => {
                     remote::forward_port(&target, &url.host, url.port, options, &prepare)
                 }
-                PortJob::Manual(port) => {
+                PortJob::Manual(port) | PortJob::Restore(port) => {
                     let (host, local) = (&port.host, port.local);
                     remote::forward_manual(&target, host, port.port, local, options, &prepare)
                 }
@@ -153,7 +155,8 @@ impl App {
         let Forwarded { target, job, local } = done;
         let url = match job {
             PortJob::Open(url) => url,
-            PortJob::Manual(port) => return self.manual_forwarded(target, port, local),
+            PortJob::Manual(port) => return self.manual_forwarded(target, port, true, local),
+            PortJob::Restore(port) => return self.manual_forwarded(target, port, false, local),
         };
         let (host, remote) = (target.as_str(), url.port.to_string());
         match local {

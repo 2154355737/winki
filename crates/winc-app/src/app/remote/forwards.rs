@@ -1,11 +1,12 @@
-//! 远端目录的端口转发：命令「转发端口…」及其对话框，以及状态栏远程按钮的菜单中列出的转发。
+//! 远端目录的端口转发：命令「转发端口…」及其对话框，状态栏远程按钮的菜单中列出的转发，以及
+//! 按主机记住的转发（`remote.hosts` 中这台主机的 `forwardPorts`），连上主机后重新建立。
 //!
 //! 转发由后台的连接层建立和记录（见 `winc_backend::remote::port_forwards`），各窗口看到的是
-//! 同一份。终端里打开网址时建立的转发同样列出。
+//! 同一份。终端里打开网址时建立的转发同样列出，但不记住。
 
 use winc_backend::Target;
 use winc_backend::remote::{self, Origin, PortForward};
-use winc_config::ForwardPort;
+use winc_config::{ForwardPort, RemoteHost};
 use winc_i18n::t;
 
 use super::ports::PortJob;
@@ -142,22 +143,31 @@ impl App {
         self.request_redraw();
     }
 
-    /// 用户要求的转发完成。
+    /// 用户要求的转发（`manual` 为真）或恢复的转发完成。
     ///
-    /// 成功时说明本机的地址，转发对话框还在等待时关闭它。失败时原因写在等待中的对话框里，
-    /// 对话框已关闭时提示。
+    /// 用户要求的转发成功时记入这台主机的设置并说明本机的地址，转发对话框还在等待时关闭它。
+    /// 失败时原因写在等待中的对话框里，对话框已关闭或是恢复的转发时提示。
     pub(in crate::app) fn manual_forwarded(
         &mut self,
         target: Target,
         port: ForwardPort,
+        manual: bool,
         local: std::io::Result<u16>,
     ) {
         let remote = remote_text(&port.host, port.port);
         let waiting = (self.overlays.form_dialog.as_ref()).is_some_and(|dialog| {
             matches!(dialog.kind, FormKind::ForwardPort(_)) && dialog.running == Some(FORWARDING)
         });
+        let waiting = waiting && manual;
         match local {
-            Ok(local) => {
+            Ok(local) if manual => {
+                let kept = port.clone();
+                self.update_forward_ports(&target, |ports| {
+                    match (ports.iter_mut()).find(|p| p.host == kept.host && p.port == kept.port) {
+                        Some(found) => *found = kept,
+                        None => ports.push(kept),
+                    }
+                });
                 if waiting {
                     self.close_form_dialog();
                 }
@@ -170,6 +180,7 @@ impl App {
                     local = local
                 ));
             }
+            Ok(_) => {}
             Err(error) => {
                 let error = match (error.kind(), port.local) {
                     (std::io::ErrorKind::AddrInUse, Some(local)) => {
@@ -193,6 +204,36 @@ impl App {
             }
         }
         self.request_redraw();
+    }
+
+    /// 连上 `target` 后在后台重新建立为它记住的转发。已经建立的转发沿用，没有记住的转发时
+    /// 什么也不做。
+    pub(in crate::app) fn restore_port_forwards(&mut self, target: &Target) {
+        let ports = (self.config.host(target.as_str()))
+            .map(|host| host.forward_ports.clone())
+            .unwrap_or_default();
+        for port in ports {
+            self.start_forward(target.clone(), PortJob::Restore(port));
+        }
+    }
+
+    /// 用 `edit` 改写为 `target` 记住的转发并写回配置。这台主机的各项设置都为空时去掉它。
+    fn update_forward_ports(&mut self, target: &Target, edit: impl FnOnce(&mut Vec<ForwardPort>)) {
+        let mut hosts = self.config.remote_hosts.clone();
+        // 配置中的键可能带着首尾空白，按读入时的规则找到同一台主机。
+        let key = (hosts.keys())
+            .find(|key| key.trim() == target.as_str())
+            .map_or_else(|| target.as_str().to_owned(), String::clone);
+        let entry = hosts.entry(key.clone()).or_default();
+        edit(&mut entry.forward_ports);
+        if *entry == RemoteHost::default() {
+            hosts.remove(&key);
+        }
+        if hosts != self.config.remote_hosts {
+            self.config.remote_hosts = hosts;
+            self.save_config();
+            self.refresh_host_rows();
+        }
     }
 
     /// 点击状态栏的远程按钮：打开着远端目录且连接可用时弹出转发的菜单，否则打开主机面板。
@@ -286,6 +327,11 @@ impl App {
                 };
                 let (host, port) = (forward.host.as_str(), forward.port);
                 remote::stop_port_forward(target, host, port);
+                if forward.origin == Origin::Manual {
+                    self.update_forward_ports(target, |ports| {
+                        ports.retain(|p| p.host != host || p.port != port);
+                    });
+                }
                 let remote = remote_text(host, port);
                 self.flash(t!("workspace-port-stopped", remote = remote));
             }
