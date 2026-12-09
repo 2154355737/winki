@@ -245,9 +245,15 @@ fn draw_nav_row(
 fn draw_header(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
     let p = &*app.palette;
     let header = layout.header;
-    let x = header.x + SETTINGS_PAD;
-    let title = t!("settings-title");
-    let x = ui_text(frame, app, x, header, title, p.text_muted, header);
+    let x = ui_text(
+        frame,
+        app,
+        header.x + SETTINGS_PAD,
+        header,
+        t!("settings-title"),
+        p.text_muted,
+        header,
+    );
     let arrow = (x + 10.0, header.y + header.h / 2.0);
     icons::chevron(frame, arrow, 6.5, Direction::Right, p.text_dim, header);
     let page = if layout.searching {
