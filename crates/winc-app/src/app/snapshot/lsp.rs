@@ -707,6 +707,52 @@ fn lsp_auto_start_skips_a_server_that_failed_to_start() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 验证自动选择的服务器没来得及就绪就退出时，文档改选后面的候选并说明原因；失败的程序不再被选中，
+/// 也不再重试。
+#[test]
+fn a_failed_automatic_server_gives_way_to_the_next_candidate() {
+    let dir = sample_folder("lsp-fall-back");
+    let bin = dir.join("bin");
+    let failing = "#!/bin/sh\necho 'env: node: No such file or directory' >&2\nexit 1\n";
+    std::fs::create_dir_all(&bin).unwrap();
+    let first = bin.join("basedpyright-langserver");
+    let second = bin.join("pyright-langserver");
+    winc_backend::testing::write_script(&first, failing);
+    winc_backend::testing::write_script(&second, "#!/bin/sh\ncat\n");
+    std::fs::write(dir.join("pyproject.toml"), "").unwrap();
+    let file = dir.join("a.py");
+    std::fs::write(&file, "x = 1\n").unwrap();
+    let mut app = app_with(&file, false);
+    app.config.lsp_enabled = Some(true);
+    app.format.formatter = winc_editor::format::Formatter::with_vars(vec![(
+        std::ffi::OsString::from("PATH"),
+        bin.into_os_string(),
+    )]);
+    let id = app.editor.active().unwrap().id;
+    app.probe_lsp(id, false);
+    let key = app.lsp_probed_server(id).unwrap().clone();
+    assert_eq!(key.program, first);
+
+    app.enable_lsp(key);
+    wait_for(&mut app, |app| {
+        app.lsp_probed_server(id)
+            .is_some_and(|key| key.program == second)
+    });
+    // 先说明原来的服务器为什么不能用，再问是否启用新的候选。
+    let mut notices = Vec::new();
+    while let Some(text) = app.notices.take_text() {
+        notices.push(text);
+    }
+    let fell_back = notices.iter().find(|text| text.contains("No such file"));
+    let fell_back = fell_back.unwrap_or_else(|| panic!("{notices:?}"));
+    assert!(fell_back.contains("basedpyright-langserver"), "{fell_back}");
+    assert!(
+        fell_back.contains("可改用「pyright-langserver」"),
+        "{fell_back}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 验证 IDEA 方案中 `⌥↩` 只在服务器支持代码操作时打开代码操作，否则仍选中全部匹配。
 #[test]
 fn lsp_code_actions_key_falls_back_to_selecting_all_matches() {

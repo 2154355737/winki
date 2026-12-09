@@ -61,7 +61,7 @@ pub(super) fn companion(shell: &Shell, root: &Path, vue: &Path) -> Result<Server
     let options = plugin_options(root, vue)?;
     let typescript7 = || t!("lsp-vue-typescript-7").to_owned();
     let (program, args) =
-        (shell.lsp_program("typescript", root, None)).map_err(|error| match error.kind() {
+        (shell.lsp_program("typescript", root, None, &[])).map_err(|error| match error.kind() {
             ErrorKind::Unsupported => typescript7(),
             _ => t!("lsp-vue-typescript-missing").to_owned(),
         })?;
@@ -90,7 +90,7 @@ pub(super) fn with_plugin(shell: &Shell, mut key: ServerKey) -> ServerKey {
     if key.options.is_some() || !depends_on_vue(&key.root) {
         return key;
     }
-    let vue = shell.lsp_program("vue", &key.root, None).ok();
+    let vue = shell.lsp_program("vue", &key.root, None, &[]).ok();
     let options = vue.and_then(|(program, _)| plugin_options(&key.root, &program).ok());
     key.options = options;
     key

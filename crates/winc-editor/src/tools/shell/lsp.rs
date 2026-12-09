@@ -141,10 +141,26 @@ impl Shell {
         root: &Path,
         configured: Option<&str>,
     ) -> std::io::Result<Command> {
+        self.lsp_command_skipping(language, root, configured, &[])
+    }
+
+    /// 同 [`Shell::lsp_command`]，自动选择时不选 `failed` 中的程序（此前启动失败的），改选后面的
+    /// 候选；没有别的候选时仍选它们，让失败的原因保持可见。配置的命令不受影响。
+    ///
+    /// # Errors
+    ///
+    /// 同 [`Shell::lsp_command`]。
+    pub fn lsp_command_skipping(
+        &self,
+        language: &str,
+        root: &Path,
+        configured: Option<&str>,
+        failed: &[PathBuf],
+    ) -> std::io::Result<Command> {
         if !root.is_absolute() || winc_backend::is_remote(root) {
             return Err(Error::new(ErrorKind::InvalidInput, t!("lsp-unavailable")));
         }
-        let resolved = self.resolve_lsp(language, root, configured)?;
+        let resolved = self.resolve_lsp(language, root, configured, failed)?;
         let mut command = self.command(&resolved.program);
         command.args(resolved.args);
         Ok(command)
@@ -161,7 +177,7 @@ impl Shell {
         if place != LspPlace::Local {
             return place::check_at(&place, root, language, configured);
         }
-        let resolved = match self.resolve_lsp(language, root, configured) {
+        let resolved = match self.resolve_lsp(language, root, configured, &[]) {
             Ok(resolved) => resolved,
             Err(error) => {
                 return LspCheck::failed(language, configured, &error);
@@ -187,9 +203,10 @@ impl Shell {
         language: &str,
         root: &Path,
         configured: Option<&str>,
+        failed: &[PathBuf],
     ) -> std::io::Result<Resolved> {
         let Some(configured) = configured else {
-            return self.resolve_auto(language, root);
+            return self.resolve_auto(language, root, failed);
         };
         let (name, args) = split_command(configured, &LspPlace::Local, local_home().as_deref())?;
         let path = Path::new(&name);
@@ -215,19 +232,25 @@ impl Shell {
     ///
     /// typescript-language-server 找不到 `tsserver.js`（TypeScript 7 不再提供）时跳过。没有可用的
     /// 服务器时改用 TypeScript 7 的原生服务器（[`winc_lsp::TYPESCRIPT_NATIVE`]），只适用于它支持的
-    /// 语言，也只接受确认属于 TypeScript 7 的程序。
+    /// 语言，也只接受确认属于 TypeScript 7 的程序。`failed` 中的程序（此前启动失败的）排在其他
+    /// 候选之后，只在没有别的候选时选用。
     ///
     /// # Errors
     ///
     /// 都找不到时返回 [`ErrorKind::NotFound`]。跳过了 typescript-language-server 且没有原生服务器
     /// 时返回 [`ErrorKind::Unsupported`]，说明 TypeScript 7 没有 `tsserver.js` 及解决办法。
-    fn resolve_auto(&self, language: &str, root: &Path) -> std::io::Result<Resolved> {
+    fn resolve_auto(
+        &self,
+        language: &str,
+        root: &Path,
+        failed: &[PathBuf],
+    ) -> std::io::Result<Resolved> {
         let resolved = |program, server: &'static Server| Resolved {
             program,
             args: server.args.iter().map(|&arg| arg.to_owned()).collect(),
             server: Some(server),
         };
-        let mut skipped = false;
+        let (mut skipped, mut first_failed) = (false, None);
         let found = winc_lsp::auto_servers(language).find_map(|server| {
             let program = self.find(server.name)?;
             if server.name == winc_lsp::TYPESCRIPT_SERVER
@@ -236,15 +259,21 @@ impl Shell {
                 skipped = true;
                 return None;
             }
-            Some(resolved(program, server))
+            let candidate = resolved(program, server);
+            if failed.contains(&candidate.program) {
+                first_failed.get_or_insert(candidate);
+                return None;
+            }
+            Some(candidate)
         });
         if let Some(found) = found {
             return Ok(found);
         }
         let native = winc_lsp::servers_for(language)
             .find(|server| server.name == winc_lsp::TYPESCRIPT_NATIVE)
-            .and_then(|server| Some(resolved(typescript::native_program(self, root)?, server)));
-        native.ok_or_else(|| match skipped {
+            .and_then(|server| Some(resolved(typescript::native_program(self, root)?, server)))
+            .filter(|native| !failed.contains(&native.program));
+        native.or(first_failed).ok_or_else(|| match skipped {
             true => Error::new(ErrorKind::Unsupported, t!("lsp-typescript-no-tsserver")),
             false => Error::new(ErrorKind::NotFound, t!("lsp-missing")),
         })
