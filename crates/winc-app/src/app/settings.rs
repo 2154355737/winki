@@ -421,7 +421,13 @@ impl App {
             scroll: self.settings.scroll,
             offset: self.settings.offset,
         };
-        SettingsLayout::compute(self.layout.window, &view, &self.themes, measure)
+        SettingsLayout::compute(
+            self.layout.window,
+            self.window.controls && !self.window.fullscreen && self.window.buttons.close_on_left(),
+            &view,
+            &self.themes,
+            measure,
+        )
     }
 
     /// 是否在显示搜索结果：分类栏顶部的搜索框不为空白。

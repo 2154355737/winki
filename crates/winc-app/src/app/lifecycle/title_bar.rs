@@ -50,6 +50,13 @@ impl Default for WindowControls {
     }
 }
 
+impl WindowControls {
+    /// 关闭按钮是否在顶栏左端：浮层自带的关闭按钮与它放在同一侧。
+    pub fn close_on_left(&self) -> bool {
+        self.left.contains(&WindowControl::Close)
+    }
+}
+
 /// 一组窗口按钮占据的宽度（逻辑像素）：`count` 个按钮，彼此相隔 `BUTTON_GAP`；没有按钮时为 0。
 fn controls_width(count: usize) -> f32 {
     match count {

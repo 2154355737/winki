@@ -8,6 +8,7 @@ use winc_i18n::t;
 mod about;
 mod choices;
 mod controls;
+mod header;
 mod keys;
 mod names;
 mod nav;
@@ -709,12 +710,14 @@ pub struct SettingRow {
 }
 
 impl SettingsLayout {
-    /// 计算设置浮层的几何。
+    /// 计算设置浮层的几何。`close_on_left` 为真时关闭按钮放在卡片的左上角（桌面把窗口的关闭按钮
+    /// 放在左边时），分类栏的搜索框让到它右边。
     ///
     /// `measure` 按文字的种类返回其宽度（逻辑像素）：说明放不下一行时折行，该行随之加高；
     /// 文字按钮随标签加宽。
     pub fn compute(
         window: Rect,
+        close_on_left: bool,
         view: &SettingsView<'_>,
         themes: &Themes,
         measure: &mut dyn FnMut(&str, SettingsText) -> f32,
@@ -736,6 +739,8 @@ impl SettingsLayout {
         let card = settings_card(window, offset);
 
         let nav = Rect::new(card.x, card.y, SETTINGS_NAV_W.min(card.w), card.h);
+        let right = Rect::new(nav.right(), card.y, (card.w - nav.w).max(0.0), card.h);
+        let (header, close, search_x) = header::parts(card, right, close_on_left);
         // 「语言服务器」「Git」「终端」「远程」四项的高度按显示比例收放，下方各项随之滑动。
         let nav::NavParts {
             search,
@@ -743,22 +748,13 @@ impl SettingsLayout {
             scroll: nav_scroll,
             max_scroll: nav_max_scroll,
             pages,
-        } = nav::NavParts::compute(nav, nav_scroll, |page| match page {
+        } = nav::NavParts::compute(nav, search_x, nav_scroll, |page| match page {
             SettingsPage::Terminal => terminal,
             SettingsPage::Git => git,
             SettingsPage::Remote => remote,
             SettingsPage::LanguageServices => lsp,
             _ => 1.0,
         });
-
-        let right = Rect::new(nav.right(), card.y, (card.w - nav.w).max(0.0), card.h);
-        let header = Rect::new(right.x, right.y, right.w, SETTINGS_HEADER.min(right.h));
-        let close = Rect::new(
-            header.right() - 12.0 - BUTTON,
-            header.y + (header.h - BUTTON) / 2.0,
-            BUTTON,
-            BUTTON,
-        );
         let body = Rect::new(
             right.x,
             header.bottom(),
