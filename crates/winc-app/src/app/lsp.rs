@@ -209,12 +209,10 @@ impl App {
         self.config.lsp_enabled.unwrap_or(false)
     }
 
-    /// 用户是否停用了语言 `language` 的服务器（`lsp.commands` 中为空列表）。
+    /// 用户是否停用了语言 `language` 的服务器（`lsp.commands` 或打开的目录所在主机的
+    /// `lspCommands` 中为空列表）。
     pub(in crate::app) fn lsp_off(&self, language: &str) -> bool {
-        self.config
-            .lsp_commands
-            .get(language)
-            .is_some_and(Vec::is_empty)
+        self.lsp_commands_for(language).is_some_and(Vec::is_empty)
     }
 
     /// 按语言和配置查找命令，并在后台探测项目根目录。
@@ -232,7 +230,7 @@ impl App {
             self.lsp.pending.remove(&id);
             return;
         }
-        let configured = self.config.lsp_commands.get(language);
+        let configured = self.lsp_commands_for(language);
         if configured.is_none() && winc_lsp::auto_servers(language).next().is_none() {
             return;
         }
@@ -360,7 +358,7 @@ impl App {
         if !matches
             || !self.lsp_enabled()
             || probe.folder.as_deref() != self.editor.root()
-            || probe.configured.as_ref() != self.config.lsp_commands.get(probe.language)
+            || probe.configured.as_ref() != self.lsp_commands_for(probe.language)
             || !probe
                 .keys()
                 .all(|key| key.launches_with(&self.config.lsp_servers))
@@ -688,7 +686,9 @@ impl App {
         let mut elsewhere = std::collections::HashSet::new();
         let mut detached = Vec::new();
         let probes = &self.lsp.probes;
-        let config = &self.config.lsp_commands;
+        let host = self.workspace_host();
+        let host = host.as_ref().map(winc_backend::Target::as_str);
+        let config = &self.config;
         let folder = self.editor.root().map(PathBuf::from);
         let keys: Vec<_> = (hub.servers())
             .filter(|(_, server)| server.live() && server.caps.is_some())
@@ -703,7 +703,7 @@ impl App {
                 probe.keys().any(|k| *k == key)
                     && doc.path.as_ref() == Some(&probe.path)
                     && doc.highlighter.language().id == probe.language
-                    && probe.configured.as_ref() == config.get(probe.language)
+                    && probe.configured.as_ref() == config.lsp_command(probe.language, host)
                     && probe.folder == folder
                     && doc.supports_lsp()
             };
