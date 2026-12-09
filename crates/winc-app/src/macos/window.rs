@@ -273,7 +273,7 @@ impl Lights {
             }
         };
         if let Some(end) = end {
-            crate::layout::set_left_buttons_end(end as f32);
+            crate::layout::set_traffic_lights_end(end as f32);
         }
         (self.moved)();
     }

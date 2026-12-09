@@ -121,6 +121,7 @@ impl Layout {
     /// - `picker_rows`：快速打开面板的结果行数，0 为关闭。
     /// - `gutter_width`：行号栏的宽度。
     /// - `status_height`：窗口底部留给状态栏的高度。
+    /// - `left_end`：应用在顶栏左端绘制的窗口按钮的右端，左端没有按钮时为 0。
     #[allow(clippy::too_many_arguments)]
     pub fn compute(
         width: f32,
@@ -131,6 +132,7 @@ impl Layout {
         picker_rows: usize,
         gutter_width: f32,
         status_height: f32,
+        left_end: f32,
     ) -> Layout {
         let window = Rect::new(0.0, 0.0, width, height);
         let status = Rect::new(0.0, height - status_height, width, status_height);
@@ -174,7 +176,7 @@ impl Layout {
         // 侧栏展开时开关右边是视图切换图标（`view_tabs`）。
         let button_y = m + (TOP_BAR - BUTTON) / 2.0;
         let sidebar_button = Rect::new(
-            first_button_x(icons::SIDEBAR_WIDTH),
+            first_button_x(icons::SIDEBAR_WIDTH, left_end),
             button_y,
             BUTTON,
             BUTTON,

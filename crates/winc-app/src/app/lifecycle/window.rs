@@ -344,7 +344,7 @@ impl App {
         #[cfg(target_os = "macos")]
         if let (Some(window), Some(lights)) = (&self.window.handle, &self.link.traffic_lights)
             && let Some(end) = lights.place()
-            && crate::layout::set_left_buttons_end(end as f32)
+            && crate::layout::set_traffic_lights_end(end as f32)
         {
             // 每次重绘都会重新计算布局。
             window.request_redraw();
@@ -428,6 +428,7 @@ impl App {
             picker_rows,
             self.gutter_width(),
             status_height,
+            self.left_controls_end(),
         );
         // 缩略图的行高取整到物理像素，行与行之间不出现半个像素的接缝；至少两个物理像素，微缩
         // 字形才有笔画可见。

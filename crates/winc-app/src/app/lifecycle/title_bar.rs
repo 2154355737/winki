@@ -130,19 +130,18 @@ impl App {
                 l.tabs.w = (end - l.tabs.x).max(0.0);
             }
         }
+    }
 
-        // 左端的按钮占住卡片左上角：侧栏开关和标签本帧就让到它们右边，下一帧 `Layout::compute`
-        // 按记下的位置算出同一个结果（见 `crate::layout::set_left_buttons_end`）。
-        #[cfg(not(target_os = "macos"))]
-        if crate::layout::set_left_buttons_end(l.controls_left.right()) {
-            let sidebar_button = crate::layout::first_button_x(crate::icons::SIDEBAR_WIDTH);
-            if sidebar_button > l.sidebar_button.x {
-                l.sidebar_button.x = sidebar_button;
-                let start = (l.sidebar_button.right() + TAB_GAP).max(l.tabs.x);
-                l.tabs.w = (l.tabs.right() - start).max(0.0);
-                l.tabs.x = start;
-            }
+    /// 顶栏左端一组窗口按钮的右端距窗口左边缘的距离（逻辑像素），与 `place_window_controls`
+    /// 放置的位置一致。左端没有按钮、不由应用绘制标题栏或窗口全屏时为 0。
+    ///
+    /// 只取决于本窗口的状态，`Layout::compute` 据此让出侧栏开关和标签的位置。
+    pub(in crate::app) fn left_controls_end(&self) -> f32 {
+        let left = &self.window.buttons.left;
+        if !self.window.controls || self.window.fullscreen || left.is_empty() {
+            return 0.0;
         }
+        ISLAND_MARGIN + 6.0 + controls_width(left.len())
     }
 
     /// 顶栏两端各一组窗口按钮及其位置：左端一组在前。不绘制标题栏、全屏或那一端没有按钮时，该组的
