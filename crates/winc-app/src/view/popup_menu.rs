@@ -281,7 +281,7 @@ fn separator_y(app: &App, frame: &Frame<'_>, level: &PopupLevel, i: usize, rect:
     rule_y(above, below, frame.scale())
 }
 
-/// 绘制一级菜单：卡片、图标网格、各行的悬停底色、勾、文字、快捷键和子菜单箭头；`(check, icons)`
+/// 绘制一级菜单：卡片、图标网格、各行的悬停底色、勾、文字、快捷键和子菜单箭头。`(check, icons)`
 /// 为文字左侧打勾一列和图标一列的宽度。悬停在图标网格按钮上时返回其提示锚点与标题。
 fn draw_level(
     app: &App,

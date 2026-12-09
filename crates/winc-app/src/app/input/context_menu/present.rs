@@ -981,7 +981,7 @@ impl App {
         // 编辑 Markdown 时取 Markdown 的键位（「粘贴为纯文本」只在这里有键）。
         let context = match &target {
             MenuTarget::Tree(_) => Context::Tree,
-            // 块把手菜单在可编辑的预览里弹出，键位按 Markdown 的算；写作命令的快捷键被关掉时
+            // 块把手菜单在可编辑的预览里弹出，键位按 Markdown 的算，写作命令的快捷键被关掉时
             // （分栏模式下 `markdown.shortcuts = false`）这些键不生效，菜单右侧也就不显示它们。
             MenuTarget::MarkdownBlock(..) if self.markdown_keys() => Context::Markdown,
             MenuTarget::Editor(_) | MenuTarget::Markdown(_) if self.markdown_keys() => {

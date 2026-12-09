@@ -15,8 +15,8 @@ use crate::app::preview::markdown::{BlockTarget, CALLOUT_ALERTS};
 /// 顶部横排快捷转换网格 ｜ 转换为提示块子菜单 ｜ 剪切、复制、粘贴、删除 ｜ 上移、下移 ｜
 /// 在上方 / 下方插入块。
 ///
-/// 转换按钮的显示与隐藏遵循 `ArcMD` 规则；「粘贴」在剪贴板为空时置灰；上移/下移与插入块在
-/// 不可操作时置灰。
+/// 转换按钮的显示与隐藏按块的类型决定（见 `block_menu::turn_options`）。
+/// 「粘贴」在剪贴板为空时置灰，上移、下移与插入块在不可操作时置灰。
 pub fn block_menu(app: &mut App, element: Element) -> Vec<MenuEntry> {
     use MenuCommand::MarkdownBlock;
     use MenuEntry::{Grid, Item, Separator, Submenu};
@@ -1229,7 +1229,7 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     /// 菜单 `entries` 里第 `tag` 个命令：按显示顺序从 1 起数，子菜单与网格里的也数进去，分隔线和
-    /// 子菜单的标题不算；0 和超出的编号是「没有」。
+    /// 子菜单的标题不算，0 和超出的编号是「没有」。
     ///
     /// 系统菜单上每一项的编号（`NSMenuItem` 的 tag）就是该序号（`App::prepare_menu` 按同样
     /// 的顺序编）。选中以后按弹出时记下的这份菜单（[`ContextMenu`]）找回命令，编号只在这一个

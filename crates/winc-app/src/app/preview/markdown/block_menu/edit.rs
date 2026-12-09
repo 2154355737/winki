@@ -31,7 +31,7 @@ fn eol_len<S: super::Source + ?Sized>(source: &S, at: usize) -> usize {
     }
 }
 
-/// `at` 处的空行（只有空白）连同行尾的字节数；该行不是空行时为 0。
+/// `at` 处的空行（只有空白）连同行尾的字节数，该行不是空行时为 0。
 fn blank_line_len<S: super::Source + ?Sized>(source: &S, at: usize) -> usize {
     let len = source.len_bytes();
     if at >= len {
@@ -55,7 +55,7 @@ fn blank_line_len<S: super::Source + ?Sized>(source: &S, at: usize) -> usize {
     if blank { end - at } else { 0 }
 }
 
-/// `at` 之前紧邻的空行的行首字节偏移；没有空行时为 `at`。
+/// `at` 之前紧邻的空行的行首字节偏移，没有空行时为 `at`。
 fn blank_line_before<S: super::Source + ?Sized>(source: &S, at: usize) -> usize {
     if at == 0 || source.bytes_before(at).next() != Some(b'\n') {
         return at;
@@ -121,7 +121,7 @@ fn item_lines<S: super::Source + ?Sized>(
     Some((lines, marker))
 }
 
-/// 列表项的正文按新的位置重新编号；不是有序列表时原样返回。
+/// 列表项的正文按新的位置重新编号，不是有序列表时原样返回。
 fn renumber_chunk(chunk: &str, ordered: &Option<OrderedList>, index: usize) -> Option<String> {
     let Some(ordered) = ordered else {
         return Some(chunk.to_owned());
@@ -147,7 +147,7 @@ fn block_range<S: super::Source + ?Sized>(
 
 /// 删除一个顶层块的改动。
 ///
-/// 删掉块的正文各行和紧跟其后的一个空行；块是最后一个时改为删掉紧邻其前的一个空行，文首的
+/// 删掉块的正文各行和紧跟其后的一个空行，块是最后一个时改为删掉紧邻其前的一个空行，文首的
 /// 空行不动。
 pub(super) fn delete_block<S: super::Source + ?Sized>(
     source: &S,
@@ -159,7 +159,7 @@ pub(super) fn delete_block<S: super::Source + ?Sized>(
         .iter()
         .enumerate()
         .any(|(i, other)| i != block && !other.is_empty() && other.start > range.start);
-    // 前面还有块时，删掉的是块之间的空行；文首的空行不动。
+    // 前面还有块时，删掉的是块之间的空行，文首的空行不动。
     let first = !ranges
         .iter()
         .enumerate()
@@ -184,7 +184,7 @@ pub(super) fn delete_block<S: super::Source + ?Sized>(
 
 /// 删除一个列表项的改动。
 ///
-/// 删掉该项的各行和它之后、下一项之前的空行；该项是最后一项时删掉它前面的空行。有序列表按
+/// 删掉该项的各行和它之后、下一项之前的空行，该项是最后一项时删掉它前面的空行。有序列表按
 /// 新的位置重新编号。
 pub(super) fn delete_item<S: super::Source + ?Sized>(
     source: &S,
@@ -200,13 +200,13 @@ pub(super) fn delete_item<S: super::Source + ?Sized>(
         return None;
     }
     let start = range.start + rel.start;
-    // 最后一项把它前面的空行一起删掉；空行属于列表内的分隔，不动列表之前的分隔。
+    // 最后一项把它前面的空行一起删掉，空行属于列表内的分隔，不动列表之前的分隔。
     let del_start = if item + 1 == count {
         blank_line_before(source, start)
     } else {
         start
     };
-    // 删除位置之前的各项不动；之后的各项按新的位置重新编号。
+    // 删除位置之前的各项不动，之后的各项按新的位置重新编号。
     let mut kept = String::new();
     for (other_index, other) in list.ranges.iter().enumerate() {
         if other_index <= item {
@@ -336,7 +336,7 @@ fn pasted_text(blocks: &[Vec<String>], eol: &str) -> String {
 
 /// 粘贴到顶层块之后的改动。
 ///
-/// 新的块插在该块之后，块之间各留一个空行；文末不留多余的尾随空行。
+/// 新的块插在该块之后，块之间各留一个空行，文末不留多余的尾随空行。
 pub(super) fn paste_block<S: super::Source + ?Sized>(
     source: &S,
     ranges: &[Range<usize>],
@@ -463,7 +463,7 @@ pub(super) fn block_source<S: super::Source + ?Sized>(
 /// 转换后光标在新块正文内的字节偏移（相对新块起点）。
 ///
 /// 光标落在新块正文内容的末尾：段落/标题/列表/引用/提示块落在最后一行正文末尾，代码块落在
-/// 闭合围栏之前最后一行代码末尾；绝不落在 `# `、`- `、`> `、`> [!NOTE]` 或起始围栏上。
+/// 闭合围栏之前最后一行代码末尾，绝不落在 `# `、`- `、`> `、`> [!NOTE]` 或起始围栏上。
 fn converted_caret_offset(new_lines: &[String], target: BlockTarget, eol: &str) -> usize {
     if target == BlockTarget::Code && new_lines.len() >= 2 {
         return new_lines[..new_lines.len() - 1].join(eol).len();
@@ -498,7 +498,7 @@ pub(super) fn convert_block_edit<S: super::Source + ?Sized>(
 
 /// 转换列表项的改动。
 ///
-/// 无序列表项在普通项与任务项之间切换时原位改写首行记号；其余转换在当前项原位替换为目标块，
+/// 无序列表项在普通项与任务项之间切换时原位改写首行记号，其余转换在当前项原位替换为目标块，
 /// 与前后剩余的列表项之间以空行隔开，并将剩余有序列表重新编号。
 pub(super) fn convert_item_edit<S: super::Source + ?Sized>(
     source: &S,

@@ -15,7 +15,7 @@ pub(crate) enum MoveDir {
     Down,
 }
 
-/// 计算 `element` 沿 `dir` 方向移动一格的目标边界；不可移动时返回 `None`。
+/// 计算 `element` 沿 `dir` 方向移动一格的目标边界，不可移动时返回 `None`。
 fn move_target(app: &App, element: Element, dir: MoveDir) -> Option<Boundary> {
     if !drag_ready(app) || !element_movable(app, element) {
         return None;
@@ -65,7 +65,7 @@ pub(crate) fn can_move_markdown_block(app: &App, element: Element, dir: MoveDir)
 }
 
 impl App {
-    /// 将 `element` 沿 `dir` 方向移动一格；返回是否改动了文档。
+    /// 将 `element` 沿 `dir` 方向移动一格，返回是否改动了文档。
     pub(in crate::app) fn move_markdown_block(&mut self, element: Element, dir: MoveDir) -> bool {
         if !self.check_markdown_editable() {
             return false;

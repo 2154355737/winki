@@ -1,10 +1,8 @@
 //! 块把手菜单的块操作：复制、剪切、粘贴、删除、转换为，以及光标所在的块。
 //!
-//! 菜单本身的接线在第二阶段；这里只做「做什么」：规划原文的改动（纯函数，风格照
-//! `drag/insert.rs`）与提交改动（一次事务，撤销一次恢复）。改动按操作分三种：
+//! 这里规划原文的改动（纯函数）并提交改动（一次事务，撤销一次恢复）。改动按操作分三种：
 //!
-//! - 删除：删掉单元的正文各行和紧跟其后的一个空行；列表项删除后有序列表重新编号，列表空了
-//!   按顶层块规则删掉整个列表。
+//! - 删除：删掉单元的正文各行和紧跟其后的一个空行，列表项删除后有序列表重新编号。
 //! - 粘贴：顶层块插在该块之后（块间各留一个空行），列表项变成同级新项。
 //! - 转换为：按目标类型改写单元的原文行，周围的空行不动。
 //!
@@ -70,10 +68,10 @@ pub(crate) use convert::ALERTS as CALLOUT_ALERTS;
 
 /// 块把手菜单里的转换选项：顶部快捷转换网格和是否展示「转换为提示块」子菜单。
 ///
-/// 规则严格对齐 `ArcMD` `turnItems`：
-/// - 表格、分隔线、折叠块、公式块、含图段落、脚注不可转换，两者都隐藏；
-/// - 代码块展示全部 11 个快捷按钮，隐藏「转换为提示块」子菜单；
-/// - 提示块在快捷按钮中隐藏「代码块」与「引用」（展示其余 9 个），并展示「转换为提示块」子菜单；
+/// 规则如下：
+/// - 表格、分隔线、折叠块、公式块、含图段落、脚注不可转换，两者都隐藏。
+/// - 代码块展示全部 11 个快捷按钮，隐藏「转换为提示块」子菜单。
+/// - 提示块在快捷按钮中隐藏「代码块」与「引用」（展示其余 9 个），并展示「转换为提示块」子菜单。
 /// - 正文、标题、无序/有序/任务列表、引用（以及多项列表中的单项）展示全部 11 个快捷按钮和
 ///   「转换为提示块」子菜单。
 pub(crate) fn turn_options(current: Option<BlockTarget>) -> (Vec<BlockTarget>, bool) {
@@ -93,7 +91,7 @@ pub(crate) fn turn_options(current: Option<BlockTarget>) -> (Vec<BlockTarget>, b
     }
 }
 
-/// 解析结果中单元当前的类型；不可转换的类型返回 `None`。
+/// 解析结果中单元当前的类型，不可转换的类型返回 `None`。
 pub(crate) fn current_target(block: &Block, item: Option<&Item>) -> Option<BlockTarget> {
     if let Some(item) = item {
         return match block {
@@ -163,7 +161,7 @@ pub(super) fn element_source(
 /// 删除 `element` 的原文改动。
 ///
 /// 顶层块删掉正文各行和紧跟其后的一个空行，是最后一个块时改为删掉紧邻其前的一个空行，文首
-/// 空行不动；列表项删掉该项各行和它之后、下一项之前的空行，是最后一项时删它前面的空行，
+/// 空行不动。列表项删掉该项各行和它之后、下一项之前的空行，是最后一项时删它前面的空行，
 /// 有序列表重新编号。
 pub(super) fn plan_delete<S: Source + ?Sized>(
     source: &S,
@@ -185,7 +183,7 @@ pub(super) fn plan_delete<S: Source + ?Sized>(
 
 /// 在 `element` 下方插入 `text`（剪贴板内容，按空行切块）的原文改动。
 ///
-/// 顶层块在该块之后插入，块间各留一个空行，文末不留多余尾随空行；列表项每块变成一个同级
+/// 顶层块在该块之后插入，块间各留一个空行，文末不留多余尾随空行。列表项每块变成一个同级
 /// 新项（列表块按项拆开），之后有序列表重新编号。剪贴板为空或只有空白时不改动。
 pub(super) fn plan_paste<S: Source + ?Sized>(
     source: &S,
@@ -209,7 +207,7 @@ pub(super) fn plan_paste<S: Source + ?Sized>(
     Some(move_of(edit, matches!(element, Element::Item { .. })))
 }
 
-/// 把 `element` 转换成 `target` 的原文改动；已经是该类型时返回 `None`。
+/// 把 `element` 转换成 `target` 的原文改动，已经是该类型时返回 `None`。
 pub(super) fn plan_convert<S: Source + ?Sized>(
     source: &S,
     ranges: &[Range<usize>],
@@ -312,7 +310,7 @@ fn nth_non_empty(parsed: &Markdown, index: usize) -> Option<&Block> {
         .map(|(block, _)| block)
 }
 
-/// 解析结果中第 `block` 个顶层块的列表项数；不是列表时为 0。
+/// 解析结果中第 `block` 个顶层块的列表项数，不是列表时为 0。
 fn item_count(parsed: &Markdown, block: usize) -> usize {
     match parsed.blocks.get(block) {
         Some(Block::List(_, items)) => items.len(),
@@ -398,7 +396,7 @@ impl Expect {
 type BlockContext = (String, Vec<Range<usize>>, Option<Rc<ListItems>>);
 
 impl App {
-    /// 复制 `element` 的 Markdown 原文到系统剪贴板；返回是否写了剪贴板。
+    /// 复制 `element` 的 Markdown 原文到系统剪贴板，返回是否写了剪贴板。
     ///
     /// 单元不可操作、文档不可编辑或排版与当前文字不一致时什么都不做。
     pub(in crate::app) fn markdown_block_copy(&mut self, element: Element) -> bool {
@@ -412,7 +410,7 @@ impl App {
         true
     }
 
-    /// `element` 当前的块类型；排版与当前文字不一致或不可转换时返回 `None`。
+    /// `element` 当前的块类型，排版与当前文字不一致或不可转换时返回 `None`。
     pub(in crate::app) fn markdown_block_current(&self, element: Element) -> Option<BlockTarget> {
         let md = &self.preview.markdown;
         let doc = self.editor.active()?;
@@ -440,7 +438,7 @@ impl App {
         turn_options(self.markdown_block_current(element))
     }
 
-    /// 剪切 `element`：复制它的 Markdown 原文并删掉它；返回是否改动了文档。
+    /// 剪切 `element`：复制它的 Markdown 原文并删掉它，返回是否改动了文档。
     ///
     /// 先删后写剪贴板：删除没有成功时不留下「已复制」的状态。
     pub(in crate::app) fn markdown_block_cut(&mut self, element: Element) -> bool {
@@ -460,7 +458,7 @@ impl App {
         true
     }
 
-    /// 删除 `element` 的原文；返回是否改动了文档。
+    /// 删除 `element` 的原文，返回是否改动了文档。
     pub(in crate::app) fn markdown_block_delete(&mut self, element: Element) -> bool {
         if !self.block_menu_ready(element) {
             return false;
@@ -471,7 +469,7 @@ impl App {
         self.commit_block_move(&moved, &expect)
     }
 
-    /// 把剪贴板的内容粘贴到 `element` 下方；返回是否改动了文档。
+    /// 把剪贴板的内容粘贴到 `element` 下方，返回是否改动了文档。
     pub(in crate::app) fn markdown_block_paste(&mut self, element: Element) -> bool {
         if !self.block_menu_ready(element) {
             return false;
@@ -485,7 +483,7 @@ impl App {
         self.commit_block_move(&moved, &expect)
     }
 
-    /// 把 `element` 转换成 `target`；返回是否改动了文档。
+    /// 把 `element` 转换成 `target`，返回是否改动了文档。
     pub(in crate::app) fn markdown_block_convert(
         &mut self,
         element: Element,
@@ -511,13 +509,13 @@ impl App {
         element_movable(self, element)
     }
 
-    /// `element` 的 Markdown 原文；排版与当前文档不一致时没有。
+    /// `element` 的 Markdown 原文，排版与当前文档不一致时没有。
     fn block_source(&self, element: Element) -> Option<String> {
         let (text, ranges, list) = self.block_context(element)?;
         element_source(&text, &ranges, element, list.as_deref())
     }
 
-    /// 原文、各顶层块的字节范围与列表拆分结果；排版与当前文档不一致时没有。
+    /// 原文、各顶层块的字节范围与列表拆分结果，排版与当前文档不一致时没有。
     fn block_context(&self, element: Element) -> Option<BlockContext> {
         let md = &self.preview.markdown;
         let doc = self.editor.active()?;
@@ -610,7 +608,7 @@ impl App {
         Some((moved, expect))
     }
 
-    /// 把块操作的改动作为一次编辑应用到文档，并把光标放到指定位置；返回是否已应用。
+    /// 把块操作的改动作为一次编辑应用到文档，并把光标放到指定位置，返回是否已应用。
     ///
     /// 文档只读或超过编辑上限，或改写后的原文不再符合预期的块结构时，不改动原文，并在状态栏
     /// 说明原因。块结构的核对需要重新解析全文，上一次解析超过 [`INLINE_PARSE`] 的文档不核对，
@@ -667,7 +665,7 @@ impl App {
         if doc.text().line_count() != lines {
             self.relayout();
         }
-        // 块菜单改写后立即以渲染态显示目标效果，不展开原文标记；同时同步 `followed`，
+        // 块菜单改写后立即以渲染态显示目标效果，不展开原文标记，同时同步 `followed`，
         // 避免下一帧 `live_editing` 把版本号变化当成用户正在键入。
         self.preview.markdown.editing = None;
         self.preview.markdown.goal = None;

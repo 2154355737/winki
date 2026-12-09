@@ -27,7 +27,7 @@ fn delete(text: &str, block: usize) -> String {
     apply(text, &moved)
 }
 
-/// 删除列表项后的原文；列表是文档的第一个块。
+/// 删除列表项后的原文，列表是文档的第一个块。
 fn delete_item(text: &str, item: usize) -> String {
     let list = split_list_items(text).expect("应拆出列表项");
     let moved = plan_delete(

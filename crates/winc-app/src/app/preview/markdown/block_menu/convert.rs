@@ -1,6 +1,6 @@
 //! 原文里的块模型：判断块的种类、取出内容行、按目标类型重新拼出原文行。
 //!
-//! 判定规则与 `pulldown-cmark` 的 `CommonMark` / GFM 解析保持一致：缩进代码块、围栏代码块、
+//! 判定规则与预览所用的 `CommonMark` / GFM 解析保持一致：缩进代码块、围栏代码块、
 //! 公式块、折叠块、ATX/Setext 标题、单行分隔线、表格、引用与提示块、列表（含 0–3 格前导
 //! 空格与 ATX 闭合 `#`），以及段落、标题、引用、提示块、列表、代码块各自的拼法。
 
@@ -39,7 +39,7 @@ pub(super) enum Kind {
     SetextHeading(u8),
     /// 围栏代码块：围栏后写的语言。
     Code {
-        /// 围栏后写的语言；没有写语言时为空。
+        /// 围栏后写的语言，没有写语言时为空。
         lang: String,
     },
     /// 缩进代码块（4 格空格或制表符缩进）。
@@ -60,7 +60,7 @@ pub(super) enum Kind {
     List,
 }
 
-/// 一行开头的列表记号；不是列表项时没有。
+/// 一行开头的列表记号，不是列表项时没有。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Marker {
     /// 记号前的缩进（字节数）。
@@ -69,9 +69,9 @@ pub(super) struct Marker {
     pub(super) marker: String,
     /// 是否是有序列表。
     pub(super) ordered: bool,
-    /// 有序列表的编号；无序列表为 `None`。
+    /// 有序列表的编号，无序列表为 `None`。
     pub(super) number: Option<u64>,
-    /// 任务框：`Some(true)` 已勾选，`Some(false)` 未勾选；不是任务项时为 `None`。
+    /// 任务框：`Some(true)` 已勾选，`Some(false)` 未勾选，不是任务项时为 `None`。
     pub(super) task: Option<bool>,
     /// 记号与任务框之后的文字。
     pub(super) content: String,
@@ -79,9 +79,9 @@ pub(super) struct Marker {
     pub(super) prefix: usize,
 }
 
-/// 解析一行开头的列表记号；不是列表项时返回 `None`。
+/// 解析一行开头的列表记号，不是列表项时返回 `None`。
 ///
-/// 记号之后是空白或行尾才是列表项；记号后的空白与任务框都算进记号的长度。
+/// 记号之后是空白或行尾才是列表项，记号后的空白与任务框都算进记号的长度。
 pub(super) fn item_info(line: &str) -> Option<Marker> {
     let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
     let rest = &line[indent..];
@@ -153,7 +153,7 @@ fn leading_columns(line: &str) -> usize {
     col
 }
 
-/// 去掉行首 0–3 个空格；缩进达到 4 列（4 个及以上空格，或行首有制表符）时返回 `None`。
+/// 去掉行首 0–3 个空格，缩进达到 4 列（4 个及以上空格，或行首有制表符）时返回 `None`。
 fn strip_indent3(line: &str) -> Option<&str> {
     if leading_columns(line) > 3 {
         return None;
@@ -187,7 +187,7 @@ fn strip_indent_columns(line: &str, limit: usize) -> String {
     String::new()
 }
 
-/// 围栏的字符与长度；不是围栏时为 `None`。
+/// 围栏的字符与长度，不是围栏时为 `None`。
 ///
 /// 依照 `CommonMark` 规则，反引号围栏的语言信息串中不能再出现反引号。
 fn fence_open(body: &str) -> Option<(u8, usize)> {
@@ -263,7 +263,7 @@ fn is_delimiter(line: &str) -> bool {
     })
 }
 
-/// 引用里的提示块种类（允许行首 0–3 个空格）；不是提示块时为 `None`。
+/// 引用里的提示块种类（允许行首 0–3 个空格），不是提示块时为 `None`。
 fn alert_of(line: &str) -> Option<Alert> {
     let rest = strip_indent3(line)?.strip_prefix('>')?.trim_start();
     let rest = rest.strip_prefix("[!")?;
@@ -345,7 +345,7 @@ pub(super) fn classify(lines: &[&str]) -> Kind {
     Kind::Paragraph
 }
 
-/// 块当前的目标类型；按原文判定，列表看第一项的记号，不可转换的类型返回 `None`。
+/// 块当前的目标类型，按原文判定，列表看第一项的记号，不可转换的类型返回 `None`。
 pub(super) fn current_of(kind: &Kind, items: &[ListItem]) -> Option<BlockTarget> {
     Some(match kind {
         Kind::Paragraph => BlockTarget::Paragraph,
@@ -460,7 +460,7 @@ pub(super) fn item_content_lines(item: &ListItem, marker: &Marker) -> Vec<String
     out
 }
 
-/// 块去掉标记后的内容行；列表的内容由各项的内容行拼成。
+/// 块去掉标记后的内容行，列表的内容由各项的内容行拼成。
 pub(super) fn content_of(kind: &Kind, lines: &[String], items: &[ListItem]) -> Vec<String> {
     match kind {
         Kind::Heading(_) => lines
@@ -587,7 +587,7 @@ pub(super) fn build_callout(lines: &[String], alert: Alert) -> Vec<String> {
 
 /// 内容行 → 列表：首行加记号，续行按记号宽度缩进。
 ///
-/// 内容为空时也产出首行（记号后面没有文字），与原型一致。
+/// 内容为空时也产出首行（记号后面没有文字）。
 pub(super) fn build_list(lines: &[String], marker: &str, indent: usize) -> Vec<String> {
     let mut out = Vec::with_capacity(lines.len().max(1));
     out.push(format!(
@@ -629,9 +629,9 @@ pub(super) fn build_code(lines: &[String], lang: &str) -> Vec<String> {
     out
 }
 
-/// 顶层块转换成目标类型的原文行；不能转换时返回 `None`。
+/// 顶层块转换成目标类型的原文行，不能转换时返回 `None`。
 ///
-/// 列表转成另一种列表时逐项换记号（各项之间的空行不再保留）；其余按内容行重新拼出。
+/// 列表转成另一种列表时逐项换记号（各项之间的空行不再保留），其余按内容行重新拼出。
 pub(super) fn convert_block(
     kind: &Kind,
     lines: &[String],
@@ -664,7 +664,7 @@ pub(super) fn build_target(content: &[String], target: BlockTarget) -> Vec<Strin
     }
 }
 
-/// 列表逐项换成目标列表的记号；有序列表按位置重新编号。
+/// 列表逐项换成目标列表的记号，有序列表按位置重新编号。
 fn convert_list(items: &[ListItem], target: BlockTarget) -> Vec<String> {
     let mut out = Vec::new();
     for (index, item) in items.iter().enumerate() {

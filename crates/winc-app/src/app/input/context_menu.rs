@@ -906,7 +906,7 @@ pub enum MenuTarget {
     Picture,
     /// Markdown 预览（分栏右边，或只看预览时整个编辑区），可带有点中的链接。
     Markdown(Option<MarkdownMenuLink>),
-    /// Markdown 预览中块把手上的单元：一个顶层块，或顶层列表中的一项；带着弹出菜单时的文档
+    /// Markdown 预览中块把手上的单元：一个顶层块，或顶层列表中的一项。带着弹出菜单时的文档
     /// 标识与版本号：菜单打开期间文档变了（外部重新读入、后台改动）时，块序号可能已经指向别的
     /// 块，菜单里的命令不再执行。
     MarkdownBlock(Element, DocStamp),

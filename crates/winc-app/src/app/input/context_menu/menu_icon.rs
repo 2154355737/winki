@@ -173,7 +173,7 @@ impl App {
         self.menu_icon_image(self.menu_icon_kind(command)?)
     }
 
-    /// 把图标 `icon` 画成图片，交给系统菜单；没有渲染器时为 `None`。
+    /// 把图标 `icon` 画成图片，交给系统菜单，没有渲染器时为 `None`。
     #[cfg(any(target_os = "macos", test))]
     pub(in crate::app) fn menu_icon_image(&mut self, icon: MenuIcon) -> Option<Snapshot> {
         let (w, h) = icon.size();

@@ -95,7 +95,7 @@ fn callout_label(alert: Alert) -> &'static str {
     }
 }
 
-/// 转换目标的图标：顶部快捷网格全部带图标；提示块子菜单由父级行带提示块图标。
+/// 转换目标的图标：顶部快捷网格全部带图标，提示块子菜单由父级行带提示块图标。
 fn target_icon(target: BlockTarget) -> Option<MenuIcon> {
     use crate::icons::WritingGlyph as G;
     Some(match target {

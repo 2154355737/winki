@@ -92,7 +92,7 @@ pub(in crate::app::preview::markdown) struct TextMove {
     pieces: Vec<Piece>,
     /// 是否只调整一个列表中各项的先后；为假时调整顶层块的先后。
     pub(in crate::app::preview::markdown) items: bool,
-    /// 改动后光标应落到的字节偏移（相对改动后的原文）；拖动改写不用，由选区映射得出。
+    /// 改动后光标应落到的字节偏移（相对改动后的原文），拖动改写不用，由选区映射得出。
     pub(in crate::app::preview::markdown) caret: Option<usize>,
 }
 

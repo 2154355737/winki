@@ -288,7 +288,7 @@ impl App {
         };
         let mut hits: Vec<Slash> = ALL.into_iter().filter(matches).collect();
         if query.is_empty() {
-            // 前 10 项固定在顶部快捷网格，不参与最近使用重排；仅对后续纵向列表项按最近使用排序。
+            // 前 10 项固定在顶部快捷网格，不参与最近使用重排，仅对后续纵向列表项按最近使用排序。
             let recent = &self.preview.markdown.suggest.recent;
             let rank = |c: &Slash| recent.iter().position(|r| r == c).unwrap_or(RECENT);
             if hits.len() > QUICK_COUNT {
