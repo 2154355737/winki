@@ -523,8 +523,11 @@ impl TextField {
     pub fn insert(&mut self, text: &str) -> bool {
         let accept = self.accept;
         let filtered: String = if self.multiline {
-            text.replace("\r\n", "\n")
-                .replace('\r', "\n")
+            let unified = match text.contains('\r') {
+                true => std::borrow::Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n")),
+                false => std::borrow::Cow::Borrowed(text),
+            };
+            unified
                 .chars()
                 .filter(|&c| c == '\n' || (!c.is_control() && accept(c)))
                 .collect()

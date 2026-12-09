@@ -12,7 +12,24 @@ pub(super) fn draw_search(app: &mut App, frame: &mut Frame<'_>) {
     // 绘制时需要更新输入框中记录的几何信息：先将输入框从 `app` 中取出，绘制后放回。
     let mut find = std::mem::take(&mut app.bars.find.input);
     let mut replace = std::mem::take(&mut app.bars.find.replace_input);
-    let caret = draw_search_bar(app, frame, &mut find, &mut replace);
+    let count = match_count(app);
+    // 有多行的文字先按输入框的宽度折好行（宽度与高度无关），查找条两行的高度按行数定，绘制时
+    // 继续使用折好的行。单行的文字按单行输入框绘制，不折行。
+    let wraps = {
+        let parts = app.layout.search_parts();
+        let find_w = find_text_area(app, frame, parts.field, &count.0).w;
+        let mut wrap = |field: &mut TextField, width: f32, focus: Focus| {
+            (width > 0.0 && field.text().contains('\n'))
+                .then(|| wrap_area_field(app, frame, width, field, app.focus == focus))
+        };
+        (
+            wrap(&mut find, find_w, Focus::Search),
+            wrap(&mut replace, parts.replace_field.w, Focus::Replace),
+        )
+    };
+    let lines = |wrap: &Option<AreaWrap>| wrap.as_ref().map_or(1, AreaWrap::lines);
+    app.set_find_field_lines((lines(&wraps.0), lines(&wraps.1)));
+    let caret = draw_search_bar(app, frame, (&mut find, &mut replace), count, wraps);
     app.bars.find.input = find;
     app.bars.find.replace_input = replace;
 
@@ -21,20 +38,91 @@ pub(super) fn draw_search(app: &mut App, frame: &mut Frame<'_>) {
     }
 }
 
+/// 返回查找输入框右端的匹配计数及其颜色，查询为空时计数为空串。
+fn match_count(app: &App) -> (String, Color) {
+    let p = &*app.palette;
+    let search = &app.bars.search;
+    let query = &search.query;
+    let matches = search.total_matches();
+    // 正则回溯超出上限时，计数是下限。
+    let incomplete = search.gave_up();
+    let total = if incomplete {
+        format!("{matches}+")
+    } else {
+        matches.to_string()
+    };
+    let searching = !search.is_counted();
+    let count = match (matches, search.current) {
+        (0, _) if query.is_empty() => String::new(),
+        _ if search.error().is_some() => t!("workspace-find-regex-invalid").to_owned(),
+        (0, _) if searching => t!("workspace-find-searching").to_owned(),
+        (0, _) => t!("workspace-find-no-results").to_owned(),
+        (_, Some(i)) => format!("{}/{total}{}", i + 1, if searching { "…" } else { "" }),
+        (_, None) => {
+            let more = if incomplete { "+" } else { "" };
+            let count = t!("workspace-find-count", count = matches, more = more);
+            format!("{count}{}", if searching { "…" } else { "" })
+        }
+    };
+    let failed = search.error().is_some() || (!query.is_empty() && matches == 0 && !searching);
+    (count, if failed { p.error } else { p.text_dim })
+}
+
+/// 返回查找区域 `field` 中留给查找输入框的部分：匹配计数 `count` 靠右，输入框使用剩余的宽度。
+fn find_text_area(app: &App, frame: &mut Frame<'_>, field: Rect, count: &str) -> Rect {
+    let right = if count.is_empty() {
+        field.right()
+    } else {
+        field.right() - frame.measure(Font::ui(app.fonts.ui_small), count) - 10.0
+    };
+    Rect::new(field.x, field.y, (right - field.x).max(0.0), field.h)
+}
+
+/// 在 `area` 中绘制查找条的一个输入框，返回有焦点时的光标矩形。
+///
+/// 文字有多行时按折好的行 `wrap` 绘制，文字行在第一行的高度上居中，超出高度时纵向滚动。
+/// 只有一行时按单行输入框绘制在第一行。
+fn draw_find_field(
+    app: &App,
+    frame: &mut Frame<'_>,
+    area: Rect,
+    field: &mut TextField,
+    wrap: Option<AreaWrap>,
+    placeholder: &str,
+    focused: bool,
+) -> Option<Rect> {
+    let Some(wrap) = wrap else {
+        let row = Rect::new(area.x, area.y, area.w, BAR_HEIGHT);
+        return draw_bar_field(app, frame, row, field, placeholder, focused);
+    };
+    let pad = (BAR_HEIGHT - AREA_LINE) / 2.0;
+    let lines = Rect::new(
+        area.x,
+        area.y + pad,
+        area.w,
+        (area.h - 2.0 * pad).max(AREA_LINE),
+    );
+    frame.within(area, |frame| {
+        draw_area_field(app, frame, lines, field, wrap, placeholder, focused)
+    })
+}
+
 /// 绘制查找条的内容，返回有焦点的输入框的光标矩形（供输入法候选框定位）。
 ///
 /// 第一行：左侧是展开替换的箭头和查找输入框，输入框右端是匹配计数；右侧是区分大小写、全字匹配、
 /// 正则三个开关，竖线之后是上一个、下一个、关闭，以及「只显示匹配的行」开关。
-/// 展开后第二行是替换输入框和两个替换按钮。
+/// 展开后第二行是替换输入框和两个替换按钮。`count` 是匹配计数及其颜色，`wraps` 是两个输入框
+/// 折好的行（见 [`draw_find_field`]）。
 fn draw_search_bar(
     app: &App,
     frame: &mut Frame<'_>,
-    find: &mut TextField,
-    replace: &mut TextField,
+    (find, replace): (&mut TextField, &mut TextField),
+    (count, count_color): (String, Color),
+    (find_wrap, replace_wrap): (Option<AreaWrap>, Option<AreaWrap>),
 ) -> Option<Rect> {
     let p = &*app.palette;
     let bar = app.layout.search;
-    let parts = SearchParts::new(bar);
+    let parts = app.layout.search_parts();
     let search = &app.bars.search;
     let hovered = |button| app.pointer.hover == Hover::Search(button);
     let expanded = parts.replace_field.w > 0.0;
@@ -67,51 +155,16 @@ fn draw_search_bar(
         bar,
     );
 
-    let query = &search.query;
-    let matches = search.total_matches();
-    // 正则回溯超出上限时，计数是下限。
-    let incomplete = search.gave_up();
-    let total = if incomplete {
-        format!("{matches}+")
-    } else {
-        matches.to_string()
-    };
-    let searching = !search.is_counted();
-    let count = match (matches, search.current) {
-        (0, _) if query.is_empty() => String::new(),
-        _ if search.error().is_some() => t!("workspace-find-regex-invalid").to_owned(),
-        (0, _) if searching => t!("workspace-find-searching").to_owned(),
-        (0, _) => t!("workspace-find-no-results").to_owned(),
-        (_, Some(i)) => format!("{}/{total}{}", i + 1, if searching { "…" } else { "" }),
-        (_, None) => {
-            let more = if incomplete { "+" } else { "" };
-            let count = t!("workspace-find-count", count = matches, more = more);
-            format!("{count}{}", if searching { "…" } else { "" })
-        }
-    };
-    let failed = search.error().is_some() || (!query.is_empty() && matches == 0 && !searching);
-    let count_color = if failed { p.error } else { p.text_dim };
-
-    // 匹配计数靠查找区域右端，查找输入框使用剩余的宽度。
+    // 匹配计数靠查找区域右端，在第一行的高度上居中。
     let field = parts.field;
+    let text_area = find_text_area(app, frame, field, &count);
     let count_x = field.right() - frame.measure(Font::ui(app.fonts.ui_small), &count);
-    ui_text_small(frame, app, count_x, field, &count, count_color, field);
+    let first_row = Rect::new(field.x, field.y, field.w, BAR_HEIGHT);
+    ui_text_small(frame, app, count_x, first_row, &count, count_color, field);
 
-    let text_right = if count.is_empty() {
-        field.right()
-    } else {
-        count_x - 10.0
-    };
-    let text_area = Rect::new(field.x, field.y, (text_right - field.x).max(0.0), field.h);
     let focused = app.focus == Focus::Search;
-    let mut caret = draw_bar_field(
-        app,
-        frame,
-        text_area,
-        find,
-        t!("workspace-find-placeholder"),
-        focused,
-    );
+    let placeholder = t!("workspace-find-placeholder");
+    let mut caret = draw_find_field(app, frame, text_area, find, find_wrap, placeholder, focused);
 
     let toggles = [
         (
@@ -135,7 +188,7 @@ fn draw_search_bar(
     frame.rect(parts.divider, p.popup_border);
 
     // 没有结果时，上一个、下一个、替换按钮都置灰，悬停也不响应。
-    let can_step = matches > 0;
+    let can_step = search.total_matches() > 0;
     let step = if can_step { p.text_muted } else { p.text_dim };
     for button in [SearchButton::Prev, SearchButton::Next] {
         let rect = parts.rect(button);
@@ -180,7 +233,7 @@ fn draw_search_bar(
 
     let line = Rect::new(
         field.x,
-        bar.y + BAR_HEIGHT,
+        parts.replace_field.y,
         parts.close.right() - field.x,
         1.0,
     );
@@ -189,7 +242,15 @@ fn draw_search_bar(
     let focused = app.focus == Focus::Replace;
     let area = parts.replace_field;
     let placeholder = t!("workspace-find-replace-placeholder");
-    let replace_caret = draw_bar_field(app, frame, area, replace, placeholder, focused);
+    let replace_caret = draw_find_field(
+        app,
+        frame,
+        area,
+        replace,
+        replace_wrap,
+        placeholder,
+        focused,
+    );
     caret = caret.or(replace_caret);
 
     // 「替换」「全部替换」是图标按钮，位于「下一个」「关闭」的正下方；没有结果时置灰。
