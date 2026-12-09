@@ -118,3 +118,6 @@ fn cmd(at: &Location, config: &RunConfig) -> String {
         None => format!("{text}{line}"),
     }
 }
+
+#[cfg(test)]
+mod tests;

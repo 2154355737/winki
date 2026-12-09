@@ -168,6 +168,7 @@ impl App {
                     enabled: true,
                     checked: false,
                     checkable: false,
+                    danger: false,
                     tag: found_tag(index),
                 };
                 Some(Candidate { index, keys, row })

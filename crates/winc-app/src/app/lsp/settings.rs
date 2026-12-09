@@ -274,7 +274,7 @@ impl App {
 
     /// 返回语言 `id` 第 `slot` 个服务器菜单的最后一项：唯一的服务器为「停用」，其余为「移除」。
     fn lsp_removal(&self, id: &'static str, slot: usize) -> MenuCommand {
-        let alone = (self.config.lsp_commands.get(id)).is_none_or(|list| list.len() <= 1);
+        let alone = self.lsp_commands_for(id).is_none_or(|list| list.len() <= 1);
         match slot == 0 && alone && self.lsp_primary_known(id) {
             true => MenuCommand::ToolDisable,
             false => MenuCommand::ToolRemove,

@@ -12,22 +12,24 @@ use cpui_render::Snapshot;
 use winc_core::{Indent, LineEnding};
 use winc_editor::format::{Auto, PRESETS, Task};
 use winc_editor::{DocumentId, EntryKind};
-use winc_i18n::t;
 
 use super::*;
 use crate::app::git::location_picker::Place;
+use crate::app::preview::markdown::drag::{DocStamp, Element};
 use crate::app::settings::ProxyMode;
 use crate::icons;
 use crate::keymap::{self, Action, Context, Stroke};
 use crate::layout::hit;
 
+mod block;
 mod checks;
-mod command;
+mod command_label;
 mod labels;
 mod menu_icon;
 mod menus;
 mod paths;
 mod popup;
+mod prepare;
 mod present;
 mod project_search;
 mod run;
@@ -35,10 +37,13 @@ mod targets;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use block::BlockOp;
+use command_label::command_label;
 pub(crate) use menu_icon::MenuIcon;
 pub use menus::*;
 pub(crate) use popup::{
-    CHECK_COLUMN, ICON_COLUMN, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
+    CHECK_COLUMN, GRID_COLS, ICON_COLUMN, POPUP_PAD, PopupCell, PopupLevel, PopupMenu, PopupRow,
+    folder_level, grid_below, grid_from_below,
 };
 
 /// 菜单项上显示的文字：标题、标题下方的一行小字，以及悬停提示。
@@ -733,6 +738,8 @@ pub enum MenuCommand {
     CopyLinkText,
     /// 复制预览链接的地址。
     CopyLinkUrl,
+    /// 块把手菜单里的一项操作：复制、剪切、粘贴、删除、插入块、转换为。
+    MarkdownBlock(BlockOp),
 }
 
 /// 行尾菜单中可列出的行尾；CR 只在文件原本就是 CR 时才列出。
@@ -740,6 +747,127 @@ const LINE_ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::CrLf, LineEnd
 
 /// 缩进宽度菜单中列出的宽度范围，1 到 8（空格数，或一个 Tab 占的列数）。
 pub const INDENT_SIZES: std::ops::RangeInclusive<usize> = 1..=8;
+
+impl MenuCommand {
+    /// 返回菜单项的标题；带数据的项（最近的目录、工作树）由调用方给出标题，这里返回空串。
+    pub fn label(self) -> &'static str {
+        command_label(self)
+    }
+
+    /// 返回键位表中对应的命令，菜单右侧据此显示该命令的快捷键；没有对应命令时返回 `None`。
+    pub fn action(self) -> Option<Action> {
+        Some(match self {
+            MenuCommand::GitAction(action) => action,
+            // 日志中 ⌘C 复制选中提交的提交号；右键时选中的就是这个提交。
+            MenuCommand::LogCopyOid => Action::Copy,
+            MenuCommand::LogGoTo => Action::GitGoToRevision,
+            MenuCommand::LogReword => Action::GitRewordCommit,
+            MenuCommand::LogGoToChild => Action::GitGoToChildCommit,
+            MenuCommand::LogGoToParent => Action::GitGoToParentCommit,
+            MenuCommand::Reveal => Action::RevealInFinder,
+            MenuCommand::OpenInTerminal => Action::OpenInTerminal,
+            MenuCommand::FindInFolder => Action::FindInFolder,
+            MenuCommand::CopyPath => Action::CopyPath,
+            MenuCommand::CopyRelativePath => Action::CopyRelativePath,
+            MenuCommand::CopyAsPrompt => Action::CopyAsPrompt,
+            MenuCommand::CopyReference => Action::CopyReference,
+            MenuCommand::Rename => Action::RenameFile,
+            MenuCommand::Delete => Action::DeleteFile,
+            MenuCommand::Save => Action::Save,
+            MenuCommand::SaveAs => Action::SaveAs,
+            MenuCommand::Close => Action::CloseTab,
+            MenuCommand::CloseOthers => Action::CloseOtherTabs,
+            MenuCommand::SplitRight => Action::SplitRight,
+            MenuCommand::SplitDown => Action::SplitDown,
+            MenuCommand::MoveToSplitRight => Action::MoveToSplitRight,
+            MenuCommand::MoveToSplitDown => Action::MoveToSplitDown,
+            MenuCommand::MoveToNewWindow => Action::MoveToNewWindow,
+            MenuCommand::ReadOnly(_) => Action::ToggleReadOnly,
+            MenuCommand::ReadOnlyAll(_) => Action::ToggleReadOnlyAll,
+            MenuCommand::CloseAll => Action::CloseAllTabs,
+            MenuCommand::NewWindow => Action::NewWindow,
+            MenuCommand::MoreRecent => Action::OpenRecent,
+            MenuCommand::OpenFolder => Action::OpenFolder,
+            MenuCommand::CloseFolder | MenuCommand::CloseProject => Action::CloseFolder,
+            MenuCommand::Cut => Action::Cut,
+            MenuCommand::Copy => Action::Copy,
+            MenuCommand::Paste => Action::Paste,
+            MenuCommand::PastePlain => Action::MarkdownPastePlain,
+            MenuCommand::SelectAll => Action::SelectAll,
+            MenuCommand::TerminalFind => Action::FindInTerminal,
+            MenuCommand::TerminalClear => Action::ClearTerminal,
+            MenuCommand::TerminalMaximize => Action::MaximizeTerminal,
+            MenuCommand::TerminalDock => Action::ToggleTerminalPosition,
+            MenuCommand::NewTerminal => Action::NewTerminal,
+            MenuCommand::NewUntitled => Action::NewFile,
+            MenuCommand::NewEditorTerminal => Action::NewEditorTerminal,
+            MenuCommand::SplitTerminal => Action::SplitTerminal,
+            MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
+                Action::MoveTerminalToGroup
+            }
+            MenuCommand::MoveTerminalToDock(_) => Action::MoveTerminalToOtherDock,
+            MenuCommand::MoveTerminalToEditor => Action::MoveTerminalToEditor,
+            MenuCommand::MoveTerminalToPanel => Action::MoveTerminalToPanel,
+            MenuCommand::RenameTerminal => Action::RenameTerminal,
+            MenuCommand::CloseTerminal => Action::CloseTerminal,
+            MenuCommand::DiffCopyToLeft => Action::DiffCopyToLeft,
+            MenuCommand::DiffCopyToRight => Action::DiffCopyToRight,
+            MenuCommand::GitRevertHunk => Action::GitRevertChange,
+            MenuCommand::ToggleBlame => Action::GitBlame,
+            MenuCommand::GitShowDiff => Action::ChangesShowDiff,
+            MenuCommand::GitOpenFile => Action::ChangesOpenSource,
+            MenuCommand::GitRollbackFile => Action::ChangesRollback,
+            MenuCommand::GoToDefinition => Action::GoToDefinition,
+            MenuCommand::GoToImplementation => Action::GoToImplementation,
+            MenuCommand::OpenLink => Action::OpenLink,
+            MenuCommand::FindReferences => Action::FindReferences,
+            MenuCommand::LspCodeActions => Action::LspCodeActions,
+            MenuCommand::LspRename => Action::LspRename,
+            MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
+            MenuCommand::ListBookmarks => Action::ListBookmarks,
+            MenuCommand::Format => Action::Format,
+            MenuCommand::FormatSelection => Action::FormatSelection,
+            MenuCommand::Fix => Action::Fix,
+            MenuCommand::CompareWithClipboard | MenuCommand::CompareSelectionWithClipboard => {
+                Action::CompareWithClipboard
+            }
+            MenuCommand::CompareWithSaved => Action::CompareWithSaved,
+            MenuCommand::CompareWithBranch => Action::GitCompareWithBranch,
+            MenuCommand::NewFile => Action::NewFile,
+            MenuCommand::IndentUsingSpaces => Action::IndentUsingSpaces,
+            MenuCommand::IndentUsingTabs => Action::IndentUsingTabs,
+            MenuCommand::ConvertToSpaces => Action::ConvertIndentationToSpaces,
+            MenuCommand::ConvertToTabs => Action::ConvertIndentationToTabs,
+            MenuCommand::DetectIndentation => Action::DetectIndentation,
+            // 块把手菜单不显示快捷键。
+            MenuCommand::MarkdownBlock(_) => return None,
+            _ => return None,
+        })
+    }
+
+    /// 返回菜单右侧显示的快捷键：在此菜单弹出位置可用的单个按键。
+    ///
+    /// 两步组合键无法写入系统菜单，因此不返回。同一个键在这里先给了别的命令时也不返回：
+    /// 搜索面板里 `⌥⌘C` 是「区分大小写」开关，写在「复制路径」旁边时按下它不会生效。
+    pub fn shortcut(self, context: Context) -> Option<Stroke> {
+        // 右键菜单中的「新建文件…」是在点中的目录里新建，与 `⌘N` 新建未命名文档不同，
+        // 因此不显示快捷键。
+        if self == MenuCommand::NewFile {
+            return None;
+        }
+        // 终端里的复制、粘贴另有终端的命令和键。
+        let action = match (self.action()?, context) {
+            (Action::Copy, Context::Terminal) => Action::TerminalCopy,
+            (Action::Paste, Context::Terminal) => Action::TerminalPaste,
+            (action, _) => action,
+        };
+        let stroke = keymap::single_stroke(action, context)?;
+        match keymap::lookup(&keymap::current(), stroke, None, context) {
+            keymap::Lookup::Run(actions) if actions.first() == Some(&action) => Some(stroke),
+            _ => None,
+        }
+    }
+}
 
 /// 右键点击时记录的预览链接文字和可复制的地址。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -790,6 +918,10 @@ pub enum MenuTarget {
     Picture,
     /// Markdown 预览（分栏右边，或只看预览时整个编辑区），可带有点中的链接。
     Markdown(Option<MarkdownMenuLink>),
+    /// Markdown 预览中块把手上的单元：一个顶层块，或顶层列表中的一项。带着弹出菜单时的文档
+    /// 标识与版本号：菜单打开期间文档变了（外部重新读入、后台改动）时，块序号可能已经指向别的
+    /// 块，菜单里的命令不再执行。
+    MarkdownBlock(Element, DocStamp),
     /// 差异标签里的文字：`true` 是右侧（工作区，可以编辑），`false` 是左侧。
     Diff(DocumentId, bool),
     /// 差异标签中两侧的行号栏、逐行追溯一栏。
