@@ -31,6 +31,7 @@ mod dialog;
 mod diff;
 mod editor;
 mod fields;
+mod find_bar;
 mod git;
 mod overlays;
 mod popover;
@@ -46,7 +47,8 @@ mod workspace;
 
 pub(crate) use editor::{MinimapCache, RulerCache};
 use fields::*;
-use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker, draw_search};
+use find_bar::draw_search;
+use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker};
 use status::draw_status;
 use workspace::sidebar::{
     draw_sidebar, draw_sidebar_button, draw_tree_overflow, draw_tree_overflow_closing,
