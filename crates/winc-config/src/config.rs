@@ -17,6 +17,7 @@ use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
 pub use auto_pairs::{AutoPair, AutoPairs};
+pub use fields::set_settings_sections;
 pub use remote_host::{ForwardPort, RemoteHost};
 pub use transfer::{Imported, export_config, import_config};
 

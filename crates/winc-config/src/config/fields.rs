@@ -808,6 +808,7 @@ use hosts::{hosts_json, read_hosts};
 mod network;
 use network::NETWORK;
 mod servers;
+pub use servers::set_settings_sections;
 use servers::{read_servers, servers_json, string_map};
 
 /// 挪过位置或改名的设置：（旧的节，旧的键，新的节，新的键）。旧的位置仍然读入，写回时只写新的
