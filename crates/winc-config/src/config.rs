@@ -17,7 +17,8 @@ use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
 pub use auto_pairs::{AutoPair, AutoPairs};
-pub use remote_host::RemoteHost;
+pub use fields::set_settings_sections;
+pub use remote_host::{ForwardPort, RemoteHost};
 pub use transfer::{Imported, export_config, import_config};
 
 /// [`Config::format_commands`]、[`Config::fix_commands`] 中表示这种语言不用工具的值，配置文件中
@@ -211,6 +212,9 @@ pub struct Config {
     pub markdown_remote_images: Option<bool>,
     /// Markdown 预览正文的最大宽度，默认为 [`TextWidth::Standard`]。
     pub markdown_text_width: Option<TextWidth>,
+    /// Markdown 预览中比正文宽的表格是否限制在正文宽度以内，默认为否：占用两侧留白。为是时
+    /// 单元格在正文宽度内折行，仍放不下的列在表格内横向滚动。
+    pub markdown_fit_tables: Option<bool>,
     /// 分栏时预览的位置。配置中写作 `markdown.splitPreviewPosition`，取值为 `right`、
     /// `left`、`bottom` 或 `top`，默认为右侧。
     pub split_preview_position: Option<SplitPosition>,
@@ -229,6 +233,9 @@ pub struct Config {
     /// Markdown 预览左侧是否显示标题目录（每个标题一条横线，鼠标停留时展开为标题列表），默认
     /// 为是。
     pub markdown_outline: Option<bool>,
+    /// Markdown 预览是否为标题显示层级编号（1、1.1、1.1.1），默认为否：标题、标题目录和
+    /// `[TOC]` 目录中显示，原文不变。
+    pub markdown_number_headings: Option<bool>,
     /// Markdown 预览是否允许拖动块和列表项调整顺序，默认为否。
     pub markdown_drag: Option<bool>,
     /// Markdown 文件的源代码是否也使用写作快捷键（标题、列表、链接等），默认为是；可编辑的

@@ -13,6 +13,6 @@ pub use protocol::*;
 pub use server::{
     RootFs, SERVERS, Server, TYPESCRIPT_NATIVE, TYPESCRIPT_SERVER, auto_servers, file_path,
     file_uri, language_id, path_uri, root_for, root_markers, server_with_command, servers_for,
-    uri_path,
+    settings_section, uri_path,
 };
 pub use transport::{Control, Exit, Launch, Setup, Spawned};

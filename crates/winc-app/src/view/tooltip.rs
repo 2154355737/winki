@@ -190,10 +190,7 @@ fn tree_tip(app: &App) -> Option<(Rect, String)> {
 /// 鼠标不在这些按钮上时为 `None`。
 fn button_tip(app: &App) -> Option<(Rect, String)> {
     Some(match app.pointer.hover {
-        Hover::Search(button) => (
-            SearchParts::new(app.layout.search).rect(button),
-            button.label(),
-        ),
+        Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
             Some(&(button, _)) => (button, tool.label().to_owned()),
             None => return None,

@@ -33,7 +33,7 @@ editor-replaced = Replaced { $count ->
         [one] { $count } occurrence
        *[other] { $count } occurrences
     }
-editor-find-large-multiline = Multiline search isn’t supported in large files
+editor-find-large-multiline = Multiline regex search isn’t supported in large files
 editor-replace-all-pending = Search isn’t finished yet; try Replace All again shortly
 editor-replace-all-too-many = More than 10,000 matches; can’t replace all
 editor-replace-all-gave-up = The regular expression backtracked too much on some lines, so the results are incomplete; can’t replace all
@@ -73,6 +73,8 @@ editor-no-link = No link at the cursor
 editor-usages-not-found = No other usages of “{ $name }” found
 editor-definition-at-caret = The cursor is already at the definition of “{ $name }”
 editor-definition-not-found = No definition of “{ $name }” found
+editor-implementation-not-found = No implementation of “{ $name }” found
+editor-implementation-unavailable = The language server can’t find implementations
 editor-open-folder-first = Open a folder first
 editor-places-definitions-count = { $count ->
         [one] { $count } definition
@@ -81,6 +83,10 @@ editor-places-definitions-count = { $count ->
 editor-places-usages-count = { $count ->
         [one] { $count } usage
        *[other] { $count } usages
+    }
+editor-places-implementations-count = { $count ->
+        [one] { $count } implementation
+       *[other] { $count } implementations
     }
 editor-places-bookmarks-count = { $count ->
         [one] { $count } bookmark
@@ -93,7 +99,9 @@ editor-places-search-count = { $count ->
 editor-places-no-match = No matching locations
 editor-places-usages-suffix = { " " }usages
 editor-places-definitions-suffix = { " " }definitions
+editor-places-implementations-suffix = { " " }implementations
 editor-places-definitions = Definitions
+editor-places-implementations = Implementations
 editor-places-usages = Usages
 editor-places-bookmarks = Bookmarks
 

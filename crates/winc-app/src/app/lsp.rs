@@ -18,6 +18,7 @@ mod pull;
 mod rename;
 mod semantic;
 mod settings;
+mod show;
 mod signature;
 mod symbols;
 pub(crate) mod tip;
@@ -859,6 +860,7 @@ impl App {
         let mut redraw = false;
         let mut responses = Vec::new();
         let mut edits = Vec::new();
+        let mut shows = Vec::new();
         let mut detached = Vec::new();
         let mut failed = Vec::new();
         let mut exited = false;
@@ -940,6 +942,7 @@ impl App {
                     responses.push((key, wake, pending, result));
                 }
                 Delivery::ApplyEdit { wake, ticket, edit } => edits.push((wake, ticket, edit)),
+                Delivery::ShowDocument { wake, id, request } => shows.push((wake, id, request)),
                 Delivery::SemanticRefresh(key) => {
                     let docs: Vec<_> = (self.lsp.sessions.get(&key))
                         .map(|session| session.documents.keys().copied().collect())
@@ -975,6 +978,9 @@ impl App {
         self.sync_lsp_documents();
         for (key, wake, pending, result) in responses {
             self.lsp_answered(key, wake, pending, result);
+        }
+        for (wake, id, request) in shows {
+            self.lsp_show_document(wake, id, request);
         }
         if redraw {
             self.request_redraw();

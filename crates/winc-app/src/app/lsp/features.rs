@@ -109,7 +109,7 @@ pub(super) enum Feature {
     ResolveInlay(crate::app::hits::InlaySpot),
     /// 以服务器拉取的诊断替换它在文档中的诊断。各服务器、各文档的请求互不替换。
     PullDiagnostics,
-    /// 查找定义或引用，失败时执行文本查找。
+    /// 查找定义、实现或引用，定义和引用失败时执行文本查找。
     Navigate {
         /// 查询的目的。
         goal: super::navigation::Goal,
@@ -827,7 +827,11 @@ fn unanswered(result: &Result<Response, RequestError>) -> bool {
         Err(RequestError::Timeout) => false,
         Err(_) => true,
         Ok(Response::Hover(hover)) => hover.is_none(),
-        Ok(Response::Definition(places) | Response::References(places)) => places.is_empty(),
+        Ok(
+            Response::Definition(places)
+            | Response::Implementation(places)
+            | Response::References(places),
+        ) => places.is_empty(),
         Ok(Response::Interactive(InteractiveResponse::Signature(signature))) => signature.is_none(),
         Ok(Response::Interactive(InteractiveResponse::Symbols(symbols))) => symbols.is_empty(),
         Ok(_) => false,

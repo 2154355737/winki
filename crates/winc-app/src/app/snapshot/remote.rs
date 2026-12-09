@@ -1346,3 +1346,41 @@ fn files_copied_in_a_remote_tree_are_pasted_there() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(stale.parent().unwrap());
 }
+
+/// 连上主机后没能恢复的转发留在转发菜单里，可以重试或不再记住；不再记住时从这台主机的设置中
+/// 移除。
+#[test]
+fn a_forward_that_could_not_be_restored_stays_in_the_menu_until_forgotten() {
+    use crate::app::input::context_menu::{MenuCommand, MenuEntry};
+    use winc_config::{ForwardPort, RemoteHost};
+
+    let mut app = blank_app(false);
+    let target = winc_backend::Target::new("me@build").unwrap();
+    let port = ForwardPort::parse("db.internal:5432").unwrap();
+    let host = RemoteHost {
+        forward_ports: vec![port.clone()],
+        ..RemoteHost::default()
+    };
+    app.config.remote_hosts.insert("me@build".into(), host);
+
+    let refused = std::io::Error::other("refused");
+    app.manual_forwarded(target.clone(), port.clone(), false, Err(refused));
+    assert_eq!(app.remote.unrestored, [(target.clone(), port.clone())]);
+    let pending = std::slice::from_ref(&port);
+    let menu = App::ports_menu(&[], pending);
+    let Some(MenuEntry::Submenu(title, items)) = menu.first() else {
+        panic!("the unrestored forward is the first entry");
+    };
+    assert!(title.contains("db.internal:5432"), "{title}");
+    assert!(matches!(
+        items[..],
+        [
+            MenuEntry::Item(MenuCommand::PortRetry(0), _),
+            MenuEntry::Item(MenuCommand::PortForget(0), _)
+        ]
+    ));
+
+    app.run_ports_command(MenuCommand::PortForget(0), &target, (&[], pending));
+    assert!(app.remote.unrestored.is_empty());
+    assert!(app.config.host("me@build").is_none());
+}
