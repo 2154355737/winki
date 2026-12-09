@@ -429,9 +429,9 @@ impl Search {
 
     /// 按当前条件更新匹配结果；变化后的第一次最多耗时 [`FIRST_SLICE`]，续查最多 [`SLICE`]。
     ///
-    /// 查询或选项变化时从头搜索；文档改动只丢弃改动所在行起的结果，从那一行继续搜索（见
-    /// [`Document::unchanged_lines_since`]）；上次未搜完时从断点继续一个时间片。跨行查找（正则
-    /// 含 `\n` 等）不分片，一次搜完，文档改动后从头搜索。
+    /// 查询或选项变化时从头搜索。文档改动只丢弃改动所在行起的结果，从那一行继续搜索（见
+    /// [`Document::unchanged_lines_since`]）。上次未搜完时从断点继续一个时间片。跨行查找（查询
+    /// 含换行符，或正则含 `\n` 等）在文档改动后从头搜索。
     pub fn update(&mut self, doc: &Document) {
         // 仅文档内容变化时，已编译的匹配器仍然有效，不必重新编译。
         self.ensure_matcher();
@@ -479,7 +479,7 @@ impl Search {
         self.scan(text, true);
     }
 
-    /// 从上次的断点起继续搜索，跨行计数需要一次取得整篇文本。
+    /// 从上次的断点起继续搜索。含换行符的纯文本查询逐行比较，其余跨行查找需要取得整篇文本。
     fn scan(&mut self, text: &impl Lines, multiline: bool) {
         if self.holding && !self.fresh {
             return;
@@ -493,7 +493,9 @@ impl Search {
             return;
         };
         self.scanned = true;
-        if matcher.is_multiline() {
+        if matcher.pieces().is_some() {
+            self.scan_pieces(text, from, slice);
+        } else if matcher.is_multiline() {
             if multiline {
                 self.scan_joined(text, from, slice);
             } else {
@@ -814,10 +816,13 @@ impl Search {
         // 替换文字中的换行符按文档的换行符写入。
         let plain = normalize_newlines(&self.replacement, line_ending);
         let text = doc.text();
+        if let Some(pieces) = matcher.pieces() {
+            return Self::piece_edits(pieces, text, ranges, &plain);
+        }
         let mut edits = Vec::new();
 
         // 跨行查找：在整篇文本上重新匹配，只替换 `ranges` 中仍恰好是匹配的位置；
-        // 大文件不支持跨行查找，返回空结果。
+        // 大文件不支持正则的跨行查找，返回空结果。
         if matcher.is_multiline() {
             if text.rope().is_none() {
                 return edits;
@@ -1046,5 +1051,6 @@ fn replace_transaction(
     ))
 }
 
+mod pieces;
 #[cfg(test)]
 mod tests;
