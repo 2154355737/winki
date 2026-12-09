@@ -120,7 +120,7 @@ pub struct SettingsState {
     ///
     /// 消失期间 `open` 已经是 `false`，键盘和鼠标已经交回主界面，此时仍需绘制最后一帧。
     pub motion: Option<(bool, super::animation::Clock)>,
-    /// 「模式」换了以后，凸起的那一段从原来那一段（`ThemeChoice`）滑过去。
+    /// 「颜色模式」换了以后，凸起的那一段从原来那一段（`ThemeChoice`）滑过去。
     pub mode_slide: Option<(ThemeChoice, super::animation::Clock)>,
     /// 刚切换的开关（`Setting`）：圆钮滑到另一侧，底色渐变到新状态的颜色。
     pub switch_slide: Option<(Setting, super::animation::Clock)>,
