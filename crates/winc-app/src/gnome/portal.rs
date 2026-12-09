@@ -3,8 +3,7 @@
 //!
 //! 门户不可用、没有该设置（非 GNOME 桌面）时没有结果，调用方使用默认排布。
 
-use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::sync::Mutex;
 
 use zbus::blocking::proxy::SignalIterator;
 use zbus::blocking::{Connection, Proxy};
@@ -17,13 +16,8 @@ const NAMESPACE: &str = "org.gnome.desktop.wm.preferences";
 /// 设置项：标题栏两端各放哪些按钮、按什么顺序（`minimize`、`maximize`、`close`）。
 const KEY: &str = "button-layout";
 
-/// [`current`] 等待首次读取的最长时间。
-const FIRST_READ: Duration = Duration::from_millis(100);
-
-/// 门户的回答：还没读到时为 `None`；读到后为 `Some(排布)`，取不到时排布为 `None`。
-static ANSWER: Mutex<Option<Option<WindowControls>>> = Mutex::new(None);
-/// 首次读到时唤醒等待中的 [`current`]。
-static ANSWERED: Condvar = Condvar::new();
+/// 最近一次读到的排布，尚未读到或门户没有该设置时为 `None`。
+static ANSWER: Mutex<Option<WindowControls>> = Mutex::new(None);
 
 /// 在后台读取桌面的窗口按钮排布并等待它变化，每次读到都以该排布调用 `changed`；建窗口之前调用一次。
 ///
@@ -31,12 +25,10 @@ static ANSWERED: Condvar = Condvar::new();
 pub fn watch(changed: impl Fn(WindowControls) + Send + 'static) {
     std::thread::spawn(move || {
         let Ok((settings, changes)) = subscribe() else {
-            publish(None);
             return;
         };
-        let layout = read(&settings);
-        publish(layout.clone());
-        if let Some(layout) = layout {
+        if let Some(layout) = read(&settings) {
+            publish(layout.clone());
             changed(layout);
         }
         for message in changes {
@@ -45,28 +37,25 @@ pub fn watch(changed: impl Fn(WindowControls) + Send + 'static) {
                 continue;
             };
             if let Some(layout) = layout_of(&value) {
-                publish(Some(layout.clone()));
+                publish(layout.clone());
                 changed(layout);
             }
         }
     });
 }
 
-/// 桌面当前的窗口按钮排布，取不到时返回 `None`；首次读取最多等待 [`FIRST_READ`]，之后不再等待。
+/// 已经读到的桌面窗口按钮排布，尚未读到或取不到时返回 `None`，不等待门户回答。
+///
+/// 后台线程先记下排布再通知各窗口，因此在通知之前建的窗口随后收到通知，之后建的窗口在这里取得。
 pub fn current() -> Option<WindowControls> {
-    let answer = ANSWER.lock().ok()?;
-    let (answer, _) = ANSWERED
-        .wait_timeout_while(answer, FIRST_READ, |answer| answer.is_none())
-        .ok()?;
-    answer.as_ref().cloned().flatten()
+    ANSWER.lock().ok()?.clone()
 }
 
-/// 记下门户的回答，唤醒等待中的 [`current`]。
-fn publish(layout: Option<WindowControls>) {
+/// 记下门户读到的排布，供之后建的窗口使用。
+fn publish(layout: WindowControls) {
     if let Ok(mut answer) = ANSWER.lock() {
         *answer = Some(layout);
     }
-    ANSWERED.notify_all();
 }
 
 /// 连接会话总线，订阅该设置的变化；在读取之前调用。
