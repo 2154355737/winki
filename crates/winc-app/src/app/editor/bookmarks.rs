@@ -207,12 +207,6 @@ impl App {
             return;
         }
         self.focus = Focus::Editor;
-        self.when_loaded(move |app| {
-            let Some(doc) = app.editor.active() else {
-                return;
-            };
-            let last = doc.text().line_count().saturating_sub(1);
-            app.go_to(line.min(last), 0, 0);
-        });
+        self.when_loaded(move |app| app.go_to(line, 0, 0));
     }
 }
