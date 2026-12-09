@@ -932,6 +932,7 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::NewTerminalShell(i), true))
                 .collect(),
             MenuTarget::StatusPlaces(_) => self.location_menu(),
+            MenuTarget::Ports(_, forwards) => App::ports_menu(forwards),
             MenuTarget::RebaseAction(_) => (crate::app::git::rebase::REBASE_ACTIONS.iter())
                 .map(|&action| MenuEntry::Item(MenuCommand::RebaseAction(action), true))
                 .collect(),

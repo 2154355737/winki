@@ -34,6 +34,7 @@ impl Action {
             | SaveProjectAs
             | RemoteConnect
             | RemoteDisconnect
+            | RemoteForwardPort
             | Save
             | SaveWithoutFormatting
             | SaveAs
@@ -433,7 +434,9 @@ impl Action {
             | Action::NextError
             | Action::PreviousError
             | Action::SendToTerminal => Some(Module::Terminal),
-            Action::RemoteConnect | Action::RemoteDisconnect => Some(Module::Remote),
+            Action::RemoteConnect | Action::RemoteDisconnect | Action::RemoteForwardPort => {
+                Some(Module::Remote)
+            }
             Action::GoToImplementation
             | Action::LspStart
             | Action::LspStop

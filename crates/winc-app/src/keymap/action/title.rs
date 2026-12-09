@@ -36,6 +36,7 @@ impl Action {
             OpenProject => t!("cmd-open-project"),
             RemoteConnect => t!("cmd-remote-connect"),
             RemoteDisconnect => t!("cmd-remote-disconnect"),
+            RemoteForwardPort => t!("cmd-remote-forward-port"),
             OpenRecent => t!("cmd-open-recent"),
             ClearRecent => t!("cmd-clear-recent"),
             OpenRecentFile => t!("cmd-open-recent-file"),

@@ -47,6 +47,8 @@ pub enum Action {
     OpenProject,
     RemoteConnect,
     RemoteDisconnect,
+    /// 把打开的目录所在主机上的一个端口转发到本机。
+    RemoteForwardPort,
     OpenRecent,
     /// 清空最近列表。
     ClearRecent,

@@ -59,6 +59,7 @@ pub const ACTIONS: &[Action] = {
         SaveProjectAs,
         RemoteConnect,
         RemoteDisconnect,
+        RemoteForwardPort,
         OpenRecent,
         ClearRecent,
         OpenRecentFile,

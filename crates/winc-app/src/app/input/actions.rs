@@ -120,6 +120,7 @@ impl App {
             OpenProject => self.pick(Pick::OpenProject),
             RemoteConnect => self.open_remote_picker(),
             RemoteDisconnect => self.remote_disconnect(),
+            RemoteForwardPort => self.open_forward_port_dialog(),
             OpenRecent => self.open_recent_folders(),
             ClearRecent => self.ask_clear_recent(),
             OpenRecentFile => self.open_recent_files(),
@@ -957,6 +958,8 @@ impl App {
             {
                 return false;
             }
+            // 转发端口要用到打开的目录所在主机的连接。
+            Action::RemoteForwardPort if self.port_host().is_none() => return false,
             // 模块已经启用时没有要启用的；启用后内置终端的各条命令列出。
             Action::EnableTerminal if self.terminal_enabled() => return false,
             // Windows 安装包、deb 包已经把 `winc` 放进 `PATH`，没有要安装的。

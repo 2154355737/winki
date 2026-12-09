@@ -261,6 +261,14 @@ pub enum MenuCommand {
     RemoteOther,
     /// 项目菜单：关闭打开的远端目录并断开到该主机的连接。
     RemoteDisconnect,
+    /// 转发菜单：把远端主机上的一个端口转发到本机。
+    ForwardPort,
+    /// 转发菜单中第几个转发：在浏览器中打开本机的地址。
+    PortOpen(usize),
+    /// 转发菜单中第几个转发：复制本机的地址。
+    PortCopy(usize),
+    /// 转发菜单中第几个转发：停止转发，连接保留。
+    PortStop(usize),
     CloseFolder,
     /// 提交视图「⋯」：新建工作树（输入新分支的名字）。
     NewWorktree,
@@ -928,6 +936,9 @@ pub enum MenuTarget {
     StashList,
     /// 状态栏的位置菜单：弹出时的各个位置，菜单项按下标对应。
     StatusPlaces(Vec<Place>),
+    /// 状态栏远程按钮的转发菜单：打开的目录所在的主机，以及弹出时的各个转发，菜单项按下标
+    /// 对应。
+    Ports(winc_backend::Target, Vec<winc_backend::remote::PortForward>),
     /// 日志标题栏的「作者」下拉。
     LogAuthor,
     /// 日志标题栏的「⋯」：显示哪几列。

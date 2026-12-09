@@ -34,6 +34,7 @@ impl Action {
             OpenProject => "Open Project…",
             RemoteConnect => "Remote: Connect to SSH Host…",
             RemoteDisconnect => "Remote: Disconnect",
+            RemoteForwardPort => "Remote: Forward a Port…",
             OpenRecent => "Open Recent",
             ClearRecent => "Clear Recent",
             OpenRecentFile => "Open Recent File",
