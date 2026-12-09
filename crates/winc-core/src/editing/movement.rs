@@ -8,7 +8,7 @@ use crate::text::{CellLayout, Lines, leading_whitespace};
 
 mod paragraph;
 
-pub use paragraph::paragraph_line;
+pub use paragraph::{is_blank_line, paragraph_edge, paragraph_line};
 
 /// 查找字素边界时向前或向后最多读取的字符数（字符）。
 ///

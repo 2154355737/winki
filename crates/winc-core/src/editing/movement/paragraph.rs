@@ -1,7 +1,14 @@
 //! 按段落移动：从一行出发越过若干个段落，停在段落的边界行上。
 //!
-//! 哪些行算正文、哪些行是边界、哪些行整体越过由调用方决定。Vim 的 `{` `}` 以空行为边界，
-//! 只越过出发行所在的折叠。
+//! 哪些行算正文、哪些行是边界、哪些行整体越过由调用方决定。编辑区以空白行为边界并越过所有
+//! 不显示的行，Vim 的 `{` `}` 以空行为边界，只越过出发行所在的折叠。
+
+use crate::text::Lines;
+
+/// 判断一行是否只含空白时，先读取的行首字节数（字节）。
+///
+/// 行首这一段已含非空白字符时不再读取整行，按需读取的大文件因此不必读出很长的行。
+const BLANK_PREFIX: usize = 256;
 
 /// 从第 `from` 行出发，向下（`forward` 为真）或向上越过 `count` 个段落，返回停下的行。
 ///
@@ -43,4 +50,41 @@ pub fn paragraph_line(
         }
     }
     Some(line)
+}
+
+/// 第 `line` 行是否为空行或只含空白字符。
+pub fn is_blank_line(text: &impl Lines, line: usize) -> bool {
+    let prefix = text.line_prefix(line, BLANK_PREFIX);
+    let head = prefix.slice();
+    if !head.chars().all(char::is_whitespace) {
+        return false;
+    }
+    // 行首这一段全是空白但不是整行时，再检查整行。
+    head.len_chars() >= text.line_len(line)
+        || (text.line_content(line).slice().chars()).all(char::is_whitespace)
+}
+
+/// 返回从 `pos` 向下（`forward` 为真）或向上移到相邻段落边界后的位置。
+///
+/// 段落以空行或只含空白的行分隔：先离开 `pos` 所在的行，经过有文字的行之后停在下一个空白行的
+/// 行首，其间没有空白行时移到文本的开头或末尾。`hidden(line)` 返回包含该行的不显示的行（例如
+/// 折叠起来的区域）的首行与末行，这些行整体越过，不停在其中。
+pub fn paragraph_edge(
+    text: &impl Lines,
+    pos: usize,
+    forward: bool,
+    mut hidden: impl FnMut(usize) -> Option<(usize, usize)>,
+) -> usize {
+    let last = text.line_count().saturating_sub(1);
+    let from = text.line_of(pos).min(last);
+    let classify = |line| {
+        let blank = is_blank_line(text, line);
+        (!blank, blank)
+    };
+    let line =
+        paragraph_line(last, from, forward, 1, classify, |line, _| hidden(line)).unwrap_or(from);
+    if forward && line == last && !is_blank_line(text, line) {
+        return text.end_pos();
+    }
+    text.line_start(line)
 }
