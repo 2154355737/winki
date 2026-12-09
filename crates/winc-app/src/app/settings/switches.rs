@@ -64,6 +64,7 @@ impl App {
             Setting::MarkdownLineNumbers => self.config.markdown_line_numbers != Some(false),
             Setting::MarkdownStrictBreaks => self.config.markdown_strict_breaks == Some(true),
             Setting::MarkdownOutline => self.config.markdown_outline != Some(false),
+            Setting::MarkdownNumberHeadings => self.config.markdown_number_headings == Some(true),
             Setting::MarkdownDrag => self.config.markdown_drag == Some(true),
             Setting::MarkdownShortcuts => self.config.markdown_shortcuts != Some(false),
             Setting::MarkdownFocus => self.config.markdown_focus == Some(true),
@@ -205,6 +206,7 @@ impl App {
             Setting::MarkdownLineNumbers => self.config.markdown_line_numbers = Some(on),
             Setting::MarkdownStrictBreaks => self.config.markdown_strict_breaks = Some(on),
             Setting::MarkdownOutline => self.config.markdown_outline = Some(on),
+            Setting::MarkdownNumberHeadings => self.config.markdown_number_headings = Some(on),
             Setting::MarkdownDrag => {
                 self.config.markdown_drag = Some(on);
                 if !on {

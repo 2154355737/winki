@@ -313,6 +313,7 @@ impl SettingsPage {
                         S::MarkdownLineNumbers,
                         S::MarkdownStrictBreaks,
                         S::MarkdownOutline,
+                        S::MarkdownNumberHeadings,
                         S::MarkdownDrag,
                         S::RemoteImages,
                     ],
@@ -621,6 +622,7 @@ impl Setting {
             | S::MarkdownLineNumbers
             | S::MarkdownStrictBreaks
             | S::MarkdownOutline
+            | S::MarkdownNumberHeadings
             | S::MarkdownDrag => SettingsPage::Markdown,
             S::RemoteImages | S::MarkdownShortcuts | S::MarkdownFocus | S::MarkdownTypewriter => {
                 SettingsPage::Markdown

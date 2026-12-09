@@ -594,6 +594,7 @@ fn round_trips_through_json() {
         markdown_line_numbers: Some(false),
         markdown_strict_breaks: Some(true),
         markdown_outline: Some(false),
+        markdown_number_headings: Some(true),
         markdown_drag: Some(true),
         markdown_shortcuts: Some(false),
         markdown_focus: Some(true),

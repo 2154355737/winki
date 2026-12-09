@@ -191,6 +191,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         numbers: app.markdown_line_numbers_on() && !app.markdown_live(),
         tall: (area.h * TALL_SHARE).round().max(TALL_MIN),
         bleed,
+        headings: app.markdown_numbers_on(),
     };
     let source = app.preview.markdown.parse_serial;
     let live = app.live_editing().then(|| app.live_leaf()).flatten();
@@ -981,6 +982,12 @@ fn draw_toc(app: &mut App, frame: &mut Frame<'_>, area: Rect, pad: f32) {
     if !shows_outline(app) {
         return;
     }
+    // 为标题编号时列表中的标题文字前加上编号。
+    let serial = app.preview.markdown.parse_serial;
+    let labels = (app.markdown_numbers_on())
+        .then(|| app.preview.markdown.parsed.clone())
+        .flatten()
+        .map(|parsed| app.heading_numbers(&parsed, serial));
     let (Some(parsed), Some(laid)) = (
         app.preview.markdown.parsed.clone(),
         app.preview.markdown.layout.as_ref(),
@@ -999,13 +1006,14 @@ fn draw_toc(app: &mut App, frame: &mut Frame<'_>, area: Rect, pad: f32) {
         .zip(laid.tops.iter().zip(&laid.blocks))
         .enumerate()
         .filter_map(|(i, (block, (&top, entry)))| match block {
-            winc_preview::markdown::Block::Heading(level, inline) => Some((
-                *level,
-                heading_title(&inline.text),
-                top,
-                entry.block.height,
-                i,
-            )),
+            winc_preview::markdown::Block::Heading(level, inline) => {
+                let title = heading_title(&inline.text);
+                let title = match labels.as_ref().and_then(|n| n.heading(i)) {
+                    Some(number) if !title.is_empty() => format!("{number} {title}"),
+                    _ => title,
+                };
+                Some((*level, title, top, entry.block.height, i))
+            }
             _ => None,
         })
         .filter(|(_, title, ..)| !title.is_empty())

@@ -234,6 +234,8 @@ pub enum Setting {
     MarkdownStrictBreaks,
     /// Markdown 预览左侧显示标题目录（`markdown.outline`）。
     MarkdownOutline,
+    /// Markdown 预览为标题显示层级编号（`markdown.numberHeadings`）。
+    MarkdownNumberHeadings,
     /// Markdown 预览显示块把手：拖动排序、在上下插入新块（`markdown.drag`）。
     MarkdownDrag,
     /// Markdown 文件的源代码也使用写作快捷键（`markdown.shortcuts`）。
