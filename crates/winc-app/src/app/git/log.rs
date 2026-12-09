@@ -531,6 +531,11 @@ pub(crate) struct LogState {
     /// 读取期间由后台任务持有，返回后再放回此处；重新读取、读取完毕或关闭标签时移除，
     /// `git` 进程随之结束。
     streams: HashMap<DocumentId, (u64, LogStream)>,
+    /// 各日志标签当前的 `git log`（读取中的或保留在 `streams` 中的）的取消句柄。
+    ///
+    /// 条件变了而后台仍在读取作废的一批时取消，不必等它读完这一批（按说明筛选时可能要走完整段
+    /// 历史）才按新的条件读取。
+    reading: HashMap<DocumentId, Cancel>,
     /// 换了仓库、还没读到它的分支：日志等读到以后按当前分支读取。
     waiting_branches: bool,
     /// 详情栏中已折行的提交说明，绘制时填入（见 [`Wrapped`]）。
@@ -570,6 +575,9 @@ impl LogState {
     /// 后台正在读取的流返回时文档已不存在，随结果一起丢弃。
     pub(super) fn forget(&mut self, id: DocumentId) {
         self.streams.remove(&id);
+        if let Some(cancel) = self.reading.remove(&id) {
+            cancel.cancel();
+        }
         if self.seek.as_ref().is_some_and(|(doc, _)| *doc == id) {
             self.seek = None;
         }
@@ -637,6 +645,7 @@ impl Default for LogState {
             branches_failed: HashSet::new(),
             branches_due: None,
             streams: HashMap::new(),
+            reading: HashMap::new(),
             waiting_branches: false,
             wrapped: Default::default(),
             children: Default::default(),
@@ -806,7 +815,11 @@ impl App {
             self.git.log.list_waiting = Some(Instant::now() + LOADING_DELAY);
         }
         // 后台仍有重新读取之前发出的请求在运行时暂不发出，待其返回后再读取（同一时刻只运行一个）。
+        // 该请求已经作废，取消它使其尽快返回。
         let Some(request) = view.begin() else {
+            if let Some(cancel) = self.git.log.reading.get(&id) {
+                cancel.cancel();
+            }
             return;
         };
         let query = view.query.clone();
@@ -819,12 +832,21 @@ impl App {
             .remove(&id)
             .filter(|(generation, _)| request.skip > 0 && *generation == request.generation)
             .map(|(_, stream)| stream);
+        // 继续读取的流沿用它的取消句柄，新建的流换用新的。
+        let cancel = match (&held, self.git.log.reading.get(&id)) {
+            (Some(_), Some(cancel)) => cancel.clone(),
+            _ => {
+                let cancel = Cancel::default();
+                self.git.log.reading.insert(id, cancel.clone());
+                cancel
+            }
+        };
         self.spawn_git(UserEvent::GitLog, move |tool| {
             let read = |git: Git| {
                 let mut stream = match held {
                     Some(stream) => stream,
                     None => {
-                        let mut stream = git.log_stream(&root, &query)?;
+                        let mut stream = git.log_stream_cancellable(&root, &query, &cancel)?;
                         let pinned = stream.take_pinned();
                         match (request.skip, pinned) {
                             // 按提交号找到的提交先交回：按说明筛选的 `git log` 可能要走完整段历史
