@@ -31,7 +31,6 @@ mod paths;
 mod popup;
 mod prepare;
 mod present;
-mod project_search;
 mod run;
 mod targets;
 #[cfg(test)]

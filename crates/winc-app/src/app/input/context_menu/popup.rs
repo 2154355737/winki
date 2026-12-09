@@ -1,6 +1,5 @@
 //! 窗口内绘制的菜单：没有系统菜单可用时（macOS 以外的平台，以及没有窗口的测试中），
-//! 右键菜单和按钮菜单在窗口里画出来，由应用自己处理悬停、点击和按键。项目名菜单要接收键入的
-//! 文字（见 [`RecentSearch`]），各平台都在窗口里绘制。
+//! 右键菜单和按钮菜单在窗口里画出来，由应用自己处理悬停、点击和按键。
 //!
 //! 菜单项从 [`MenuEntry`] 生成，编号与系统菜单相同，选中后按编号找回命令，交给
 //! [`App::run_menu_command`]；状态栏路径的目录菜单例外，各行是文件和目录
@@ -15,7 +14,6 @@ use winit::keyboard::{Key, NamedKey};
 
 use winc_i18n::t;
 
-use super::project_search::RecentSearch;
 use super::*;
 use crate::app::status::breadcrumb::{FolderEntry, folder_entries};
 
@@ -166,8 +164,6 @@ pub(crate) struct PopupMenu {
     pub query: String,
     /// 开始筛选前第一级的全部行；没有筛选时为 `None`。
     all: Option<Vec<PopupRow>>,
-    /// 项目名菜单的键入搜索。其他菜单为 `None`，按 [`PopupMenu::query`] 筛选。
-    pub search: Option<RecentSearch>,
 }
 
 impl PopupMenu {
@@ -188,7 +184,6 @@ impl PopupMenu {
             current: None,
             query: String::new(),
             all: None,
-            search: None,
         }
     }
 
@@ -216,55 +211,31 @@ impl PopupMenu {
     }
 
     /// 把筛选文字换成 `query`，按它重新列出第一级的各行，停在第一个能选的行上。
-    fn set_query(&mut self, query: String) {
-        let all = self.all.as_deref().unwrap_or(&self.levels[0].rows);
-        let rows = (!query.is_empty()).then(|| filtered(all, &query));
-        self.show_rows(query, rows);
-    }
-
-    /// 把筛选文字换成 `query`，第一级换成筛选出的 `rows`，为 `None` 时恢复筛选前的全部行。
-    /// 同时收起子菜单，停在第一个能选的行上。
     ///
     /// 第一次筛选时把菜单固定在当前的位置和宽度：列出的行变少时菜单不移动、不变窄。
-    pub(super) fn show_rows(&mut self, query: String, rows: Option<Vec<PopupRow>>) {
-        self.levels.truncate(1);
-        let rows = match rows {
-            Some(rows) => {
-                if self.all.is_none() {
-                    let rect = self.levels[0].rect;
-                    if rect.w > 0.0 {
-                        (self.at, self.min_width) = ((rect.x, rect.y), rect.w);
-                        self.right_aligned = false;
-                        (self.text_x, self.line) = (None, None);
-                    }
-                    self.all = Some(self.levels[0].rows.clone());
-                }
-                rows
+    fn set_query(&mut self, query: String) {
+        if self.all.is_none() {
+            let rect = self.levels[0].rect;
+            if rect.w > 0.0 {
+                (self.at, self.min_width) = ((rect.x, rect.y), rect.w);
+                self.right_aligned = false;
+                (self.text_x, self.line) = (None, None);
             }
-            None => match self.all.take() {
-                Some(all) => all,
-                None => std::mem::take(&mut self.levels[0].rows),
-            },
+            self.all = Some(self.levels[0].rows.clone());
+        }
+        let all = self.all.as_deref().unwrap_or_default();
+        let rows = if query.is_empty() {
+            let rows = all.to_vec();
+            self.all = None;
+            rows
+        } else {
+            filtered(all, &query)
         };
         self.query = query;
         let level = &mut self.levels[0];
         level.rows = rows;
         level.scroll = 0.0;
         level.hover = level.rows.iter().position(PopupRow::selectable);
-    }
-}
-
-/// 筛选没有匹配时在键入的文字下面写的一行不可选的说明。
-pub(super) fn no_match_row() -> PopupRow {
-    PopupRow::Item {
-        label: MenuLabel::plain(t!("menu-filter-no-match")),
-        icon: None,
-        key: String::new(),
-        enabled: false,
-        checked: false,
-        checkable: false,
-        danger: false,
-        tag: 0,
     }
 }
 
@@ -286,7 +257,16 @@ fn filtered(all: &[PopupRow], typed: &str) -> Vec<PopupRow> {
     matched.sort_by_key(|(later, _)| *later);
     let mut rows = vec![PopupRow::Query(typed.to_owned())];
     if matched.is_empty() {
-        rows.push(no_match_row());
+        rows.push(PopupRow::Item {
+            label: MenuLabel::plain(t!("menu-filter-no-match")),
+            icon: None,
+            key: String::new(),
+            enabled: false,
+            checked: false,
+            checkable: false,
+            danger: false,
+            tag: 0,
+        });
     }
     rows.extend(matched.into_iter().map(|(_, row)| row.clone()));
     rows
@@ -571,7 +551,7 @@ impl App {
         self.overlays.context_menu.as_ref()?.popup.as_ref()
     }
 
-    pub(super) fn popup_mut(&mut self) -> Option<&mut PopupMenu> {
+    fn popup_mut(&mut self) -> Option<&mut PopupMenu> {
         self.overlays.context_menu.as_mut()?.popup.as_mut()
     }
 
@@ -603,13 +583,16 @@ impl App {
     ///
     /// 菜单由 [`App::run_menu_command`] 取走，命令接着弹出的菜单（如「查看问题」）留着。
     fn choose_popup(&mut self, tag: isize) {
-        if !self.choose_recent_found(tag) {
-            match self.popup_command(tag) {
-                Some(command) => self.run_menu_command(command),
-                None => {
-                    self.overlays.context_menu = None;
-                    self.overlays.menu_button = None;
-                }
+        let command = self
+            .overlays
+            .context_menu
+            .as_ref()
+            .and_then(|menu| MenuEntry::command_at(&menu.entries, tag));
+        match command {
+            Some(command) => self.run_menu_command(command),
+            None => {
+                self.overlays.context_menu = None;
+                self.overlays.menu_button = None;
             }
         }
         // 同 `dismiss_popup`：按鼠标下方的部件恢复悬停和指针。
@@ -725,23 +708,13 @@ impl App {
     ///
     /// `↑` `↓` 移动，`→` 展开子菜单，`←` 收起，`↩` 或空格选中，`Esc` 先收起子菜单、
     /// 再关掉菜单。只有命令的菜单中键入文字筛选（见 [`PopupMenu::query`]）：筛选时空格是文字，
-    /// `⌫` 删去最后一个字，`Esc` 先清空筛选。项目名菜单中键入的文字用于搜索最近目录（见
-    /// [`App::recent_search_key`]）。
+    /// `⌫` 删去最后一个字，`Esc` 先清空筛选。
     pub(in crate::app) fn popup_key(&mut self, event: &KeyEvent) -> bool {
-        self.popup_input(&event.logical_key, event.text.as_deref())
+        self.popup_logical_key(&event.logical_key)
     }
 
-    /// 同 [`App::popup_key`]，给的是按键的逻辑键，供测试中模拟按键。
-    #[cfg(test)]
+    /// 同 [`App::popup_key`]，给的是按键的逻辑键。
     pub(in crate::app) fn popup_logical_key(&mut self, key: &Key) -> bool {
-        self.popup_input(key, None)
-    }
-
-    /// 同 [`App::popup_key`]：`key` 为按键的逻辑键，`text` 为这次按键输入的文字。
-    fn popup_input(&mut self, key: &Key, text: Option<&str>) -> bool {
-        if self.recent_search_key(key, text) {
-            return true;
-        }
         let mods = self.pointer.modifiers;
         let shortcut = mods.control_key() || mods.super_key();
         let Some(popup) = self.popup_mut() else {

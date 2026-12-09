@@ -129,24 +129,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if let Some((anchor, label)) = grid_tip {
         tooltip::draw_instant_tip(app, frame, anchor, &label);
     }
-    if popup.search.is_some() {
-        app.ime.cursor = search_caret(app, frame, &popup);
-    }
     if let Some(menu) = app.overlays.context_menu.as_mut() {
         menu.popup = Some(popup);
     }
-}
-
-/// 项目名菜单中输入法候选窗的位置：键入的文字末尾，还没有键入时在第一行文字的起点。
-fn search_caret(app: &App, frame: &mut Frame<'_>, popup: &PopupMenu) -> Option<Rect> {
-    let level = popup.levels.first()?;
-    let rect = level.row_rects.first()?;
-    let (check, icons) = lead(popup, 0);
-    let typed = match level.rows.first() {
-        Some(PopupRow::Query(text)) => frame.measure(Font::ui(app.fonts.ui), text),
-        _ => 0.0,
-    };
-    Some(Rect::new(rect.x + check + icons + typed, rect.y, 1.0, ROW))
 }
 
 /// 第 `l` 级菜单文字左侧两列的宽度（逻辑像素）：打勾的一列（不留时为 [`TEXT_INSET`]）和图标的
@@ -412,17 +397,14 @@ fn draw_level(
                     *dir,
                 )
             }
-            // 键入的文字：搜索图标放在打勾的一列，不留这一列时放在图标的一列，两列都没有时放在
-            // 右端。文字与各行的名称对齐，下面一条分隔线。
+            // 键入的文字：搜索图标放在打勾的一列，不留这一列时放在右端；文字与各行的名称对齐，
+            // 下面一条分隔线。
             PopupRow::Query(query) => {
                 let title_row = Rect::new(rect.x, rect.y, rect.w, ROW);
                 let cy = icon_center_y(app, title_row, app.fonts.ui);
-                let icon_x = if check == CHECK_COLUMN {
-                    rect.x + 13.0
-                } else if icons > 0.0 {
-                    rect.x + check + (ICON_COLUMN - 6.0) / 2.0
-                } else {
-                    rect.right() - RIGHT_PAD - 4.0
+                let icon_x = match check == CHECK_COLUMN {
+                    true => rect.x + 13.0,
+                    false => rect.right() - RIGHT_PAD - 4.0,
                 };
                 icons::search(frame, (icon_x, cy), 0.75, p.text_muted, clip);
                 let text_x = rect.x + check + icons;

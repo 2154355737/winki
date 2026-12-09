@@ -1102,10 +1102,13 @@ impl App {
             }
             _ => Default::default(),
         };
-        // 项目名菜单中键入搜索时列出整个最近列表，记下全部，搜索结果的下标按它解释。
-        let project = target == MenuTarget::Project;
-        let recent = if project {
-            self.state.recent.clone()
+        let recent = if target == MenuTarget::Project {
+            self.state
+                .recent
+                .iter()
+                .take(winc_config::RECENT_IN_MENU)
+                .cloned()
+                .collect()
         } else {
             Vec::new()
         };
@@ -1120,11 +1123,9 @@ impl App {
         self.set_hover(Hover::None);
 
         // 没有系统菜单（macOS 以外的平台，以及没有窗口的测试中），或者需要顶部横排图标网格的
-        // 块把手菜单：统一在窗口里自绘，由应用自己处理悬停、点击和按键。项目名菜单要接收键入的文字，
-        // 系统菜单打开期间收不到按键，因此各平台都在窗口里画出来。
+        // 块把手菜单：统一在窗口里自绘，由应用自己处理悬停、点击和按键。
         let use_popup = !cfg!(target_os = "macos")
             || self.window.handle.is_none()
-            || project
             || matches!(
                 self.overlays.context_menu.as_ref().map(|m| &m.target),
                 Some(MenuTarget::MarkdownBlock(..))
@@ -1134,7 +1135,6 @@ impl App {
             if let Some(menu) = &mut self.overlays.context_menu {
                 let mut popup = PopupMenu::new(rows, at, right_aligned);
                 popup.min_width = min_width;
-                popup.search = project.then(Default::default);
                 menu.popup = Some(popup);
             }
             self.update_cursor_icon();
