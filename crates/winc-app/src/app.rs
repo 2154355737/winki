@@ -56,7 +56,8 @@ pub(crate) use git::commit::{
 };
 pub use hover::Hover;
 pub(crate) use input::context_menu::{
-    CHECK_COLUMN, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupLevel, PopupMenu, PopupRow, folder_level,
+    CHECK_COLUMN, GRID_COLS, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupCell, PopupLevel, PopupMenu,
+    PopupRow, folder_level, grid_below, grid_from_below,
 };
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;

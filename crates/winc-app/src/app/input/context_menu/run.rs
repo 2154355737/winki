@@ -168,6 +168,10 @@ impl App {
                 }
                 _ => {}
             },
+            // 块把手菜单里的各项：作用于被点击把手的那个单元。
+            MenuTarget::MarkdownBlock(element, stamp) => {
+                super::block::run(self, command, element, stamp)
+            }
             MenuTarget::Terminal(id, block) => {
                 if self.activate_terminal_menu_target(id).is_some() {
                     self.run_terminal_command(command, block);

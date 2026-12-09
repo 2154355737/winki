@@ -515,6 +515,8 @@ impl App {
             self.reload_state();
         } else {
             self.cancel_chord();
+            // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
+            self.dismiss_popup();
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
