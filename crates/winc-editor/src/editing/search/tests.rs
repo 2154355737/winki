@@ -451,7 +451,7 @@ fn line_start_matches_count_beyond_the_cap() {
 }
 
 #[test]
-fn joined_matches_count_beyond_the_cap() {
+fn joined_matches_count_and_replace_beyond_the_cap() {
     let text = "中\r\nx\n".repeat(MAX_MATCHES * 2);
     let mut doc = Document::from_text(DocumentId(1), &text);
     let mut search = query("中\nx");
@@ -460,10 +460,14 @@ fn joined_matches_count_beyond_the_cap() {
     assert_eq!(search.matches().len(), MAX_MATCHES);
     assert_eq!(search.matches()[MAX_MATCHES - 1], (49_995, 49_999));
     assert_eq!(search.searched_lines(), MAX_MATCHES * 2);
+    search.replacement = "-".into();
+    assert_eq!(search.replace_all(&mut doc), Ok(MAX_MATCHES * 2));
     assert_eq!(
-        search.replace_all(&mut doc),
-        Err(t!("editor-replace-all-too-many"))
+        doc.text().substring(0, usize::MAX),
+        "-\n".repeat(MAX_MATCHES * 2)
     );
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!(doc.text().substring(0, usize::MAX), text);
 }
 
 #[test]

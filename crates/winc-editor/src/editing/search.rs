@@ -489,10 +489,18 @@ impl Search {
         } else {
             SLICE
         };
-        let (Some(from), Some(matcher)) = (self.resume.take(), &self.matcher) else {
+        let (Some(from), Some(_)) = (self.resume.take(), &self.matcher) else {
             return;
         };
         self.scanned = true;
+        self.scan_from(text, from, slice, multiline);
+    }
+
+    /// 从断点 `from` 起查找，最多耗时 `slice`。`multiline` 为是否可以取得整篇文本用于跨行查找。
+    fn scan_from(&mut self, text: &impl Lines, from: Resume, slice: Duration, multiline: bool) {
+        let Some(matcher) = &self.matcher else {
+            return;
+        };
         if matcher.pieces().is_some() {
             self.scan_pieces(text, from, slice);
         } else if matcher.is_multiline() {
@@ -956,8 +964,7 @@ impl Search {
     ///
     /// # Errors
     ///
-    /// 文档只读、搜索尚未完成、匹配数超过 [`MAX_MATCHES`]，或被替换的文字超过复制上限而无法取出时，
-    /// 返回错误说明。
+    /// 文档只读、搜索尚未完成，或被替换的文字超过复制上限而无法取出时，返回错误说明。
     pub fn replace_all(&mut self, doc: &mut Document) -> Result<usize, &'static str> {
         if let Some(reason) = doc.readonly_reason() {
             return Err(reason);
@@ -969,17 +976,35 @@ impl Search {
             return Err(t!("editor-replace-all-pending"));
         }
 
-        if self.exceeds_match_limit() {
-            return Err(t!("editor-replace-all-too-many"));
-        }
-
         // 放弃查找的行里可能还有匹配，只替换找到的会留下一部分没换。
         if self.gave_up() {
             return Err(t!("editor-replace-all-gave-up"));
         }
 
-        let ranges = self.matches.clone();
+        let ranges = if self.exceeds_match_limit() {
+            self.all_matches(doc.text())
+        } else {
+            self.matches.clone()
+        };
         self.replace_ranges(doc, &ranges)
+    }
+
+    /// 返回全部匹配的位置范围，按位置排序。须在计数完成后调用。
+    ///
+    /// 在副本上从各检查点依次重新填充窗口，每个窗口一次查完，不按时间片暂停，当前的窗口和
+    /// 续查状态不受影响。
+    fn all_matches(&self, text: &impl Lines) -> Vec<(usize, usize)> {
+        let mut found = Vec::with_capacity(self.total);
+        let mut window = self.clone();
+        let step = MAX_MATCHES / CHECKPOINT_INTERVAL;
+        for checkpoint in (0..self.checkpoints.len()).step_by(step) {
+            window.refill(checkpoint);
+            while let Some(from) = window.resume.take() {
+                window.scan_from(text, from, Duration::MAX, true);
+            }
+            found.extend_from_slice(&window.matches);
+        }
+        found
     }
 }
 
