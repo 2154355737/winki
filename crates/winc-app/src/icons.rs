@@ -8,7 +8,6 @@
 //! 图标以左上角定位，具体见各函数的参数说明。
 
 mod files;
-mod place;
 mod search;
 mod settings;
 mod symbols;
@@ -265,7 +264,7 @@ fn grid(extent: f32) -> f32 {
 /// 返回图标 `icon` 的笔画：网格中心在 `(cx, cy)`，网格边长为 `size` 逻辑像素，绕中心顺时针转过
 /// `angle` 弧度。
 ///
-/// 未转动的图标按 [`place::placement`] 摆放：网格左上角先落到物理像素上，再按笔宽 `width`（逻辑
+/// 未转动的图标按 [`Icon::placement`] 摆放：网格左上角先落到物理像素上，再按笔宽 `width`（逻辑
 /// 像素）与屏幕缩放 `scale` 微调位置和大小，使横线与竖线落在整数物理像素上。转动中的图标不再有
 /// 与像素对齐的直线，按原位绘制。
 fn shape(
@@ -278,14 +277,14 @@ fn shape(
 ) -> Strokes<40> {
     let (mut unit, mut origin) = (size / cpui_icons::GRID, (cx - size / 2.0, cy - size / 2.0));
     if angle == 0.0 {
-        let place = place::placement(&icon.shapes(), size * scale, width * scale);
+        let place = icon.placement(size * scale, width * scale);
         // 网格左上角取整到物理像素，微调量以物理像素计。
         let corner = |v: f32, by: f32| ((v * scale).round() + by) / scale;
         origin = (
             corner(origin.0, place.offset.0),
             corner(origin.1, place.offset.1),
         );
-        unit *= place.scale;
+        unit = place.side / scale / cpui_icons::GRID;
     }
     let half = cpui_icons::GRID / 2.0;
     let (sin, cos) = angle.sin_cos();
