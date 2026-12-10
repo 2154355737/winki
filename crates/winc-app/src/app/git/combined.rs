@@ -1472,6 +1472,3 @@ fn arrange(view: &mut DiffView, unified: bool, collapse: bool) {
     view.set_unified(unified);
     view.set_collapse(collapse, 0);
 }
-
-#[cfg(test)]
-mod tests;

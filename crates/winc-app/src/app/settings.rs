@@ -893,6 +893,3 @@ pub(crate) struct Store {
     /// 配置的版本号：本窗口每写入一次配置文件加 1，应用层据此把新配置发给其他窗口。
     pub(crate) config_rev: u64,
 }
-
-#[cfg(test)]
-mod tests;

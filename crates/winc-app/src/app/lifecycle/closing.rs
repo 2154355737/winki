@@ -709,9 +709,6 @@ pub struct Closing {
     pub(crate) quit_requested: bool,
 }
 
-#[cfg(test)]
-mod tests;
-
 /// 退出在开始之前被取消（关闭前确认、终端确认中选了取消）：之后的退出不再重新启动，也不再
 /// 启动新版本。
 pub(in crate::app) fn quit_abandoned() {

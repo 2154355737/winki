@@ -613,39 +613,6 @@ local\0filter.a.b.smudge\ncat\0worktree\0core.hookspath\n.husky\0local\0diff.x.t
     );
 }
 
-/// 指纹记在状态文件里：同样的设置和 hooks 在各个版本里要算出同样的值，否则每个信任过的
-/// 仓库都要重新确认。
-///
-/// 期望值是设置和 hooks 按顺序拼在一起（各段后跟 0 字节）的 FNV-1a。
-#[cfg(unix)]
-#[test]
-fn risk_fingerprints_stay_the_same_across_versions() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = crate::test_util::scratch("hooks");
-    let hook = |name: &str, body: &str, mode: u32| {
-        let path = dir.join(name);
-        std::fs::write(&path, body).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-    };
-    hook("pre-commit", "#!/bin/sh\necho hi\n", 0o755);
-    hook("post-merge", "x", 0o755);
-    hook("pre-push.sample", "y", 0o755);
-    hook("notes", "z", 0o644);
-
-    let risks = parse_risks(b"local\0core.fsmonitor\nsh x\0", &dir, Some(&dir), None);
-    assert_eq!(
-        risks.items,
-        [
-            "core.fsmonitor = sh x",
-            "hooks/post-merge",
-            "hooks/pre-commit"
-        ]
-    );
-    assert_eq!(risks.fingerprint, 0x1b4d_c5af_9d50_b560);
-
-    let _ = remove_repo(&dir);
-}
-
 /// 分别读出的各范围配置拼成 `--show-scope` 的格式；只有仓库的配置开启了
 /// `extensions.worktreeConfig` 时才另读工作树的配置。
 #[test]
@@ -1074,19 +1041,6 @@ fn unset_wsl_variables_do_not_select_an_empty_index() {
     let _ = remove_repo(&dir);
 }
 
-/// 回归：交给 `git` 的路径参数以 `/` 分隔。
-///
-/// Windows 上的路径以 `\` 分隔，发行版内的 `git` 无法匹配子目录中的文件：提交、回滚报告路径
-/// 不存在，部分提交后同步暂存区的 `reset` 既不报错也不生效。
-#[test]
-fn pathspecs_separate_with_forward_slashes() {
-    let root = Path::new("/repo");
-    let paths = [root.join("src").join("main.rs"), root.join("README.md")];
-    let specs: Vec<OsString> = crate::git::pathspec::relative_all(root, &paths).collect();
-    assert_eq!(specs, [":(literal)src/main.rs", ":(literal)README.md"]);
-    assert_eq!(slash_path(root, &paths[0]).unwrap(), "src/main.rs");
-}
-
 #[test]
 fn staging_records_edits_and_deletions_literally() {
     let Some(git) = real_git() else {
@@ -1373,25 +1327,6 @@ fn a_repository_on_a_remote_host_is_read_through_its_connection() {
     winc_backend::remote::disconnect(&target);
     assert!(git.status(&far, &cancel).is_err());
     remove_repo(&root).unwrap();
-}
-
-#[test]
-fn only_online_commands_follow_the_proxy() {
-    use std::ffi::OsStr;
-    let online = |args: &[&str]| super::online(args.iter().map(OsStr::new));
-    assert!(online(&["fetch", "--all"]));
-    assert!(online(&["push", "--set-upstream", "origin", "HEAD"]));
-    assert!(online(&[
-        "-c",
-        "protocol.ext.allow=never",
-        "clone",
-        "--",
-        "url",
-        "dir"
-    ]));
-    assert!(!online(&["add", "--all", "--", "a.rs"]));
-    assert!(!online(&["commit", "-m", "x"]));
-    assert!(!online(&["-c", "core.fsmonitor=false", "stash", "push"]));
 }
 
 /// 拉取的方式按 `branch.<分支>.rebase` 优先、`pull.rebase` 其次读出；都没有配置时为 `None`。

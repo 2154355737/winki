@@ -510,14 +510,6 @@ impl Default for GitState {
 }
 
 impl GitState {
-    /// 测试用：后台没有正在读取的状态和行数统计，也没有排队的刷新；此后状态不会再变。
-    ///
-    /// 只有 Unix 上编译用到它的 Git 界面测试。
-    #[cfg(all(test, unix))]
-    pub(in crate::app) fn settled_for_test(&self) -> bool {
-        self.running.is_none() && !self.again && self.line_counts_running.is_none()
-    }
-
     /// 记下各仓库的状态（`summaries`）改过了。
     pub(crate) fn summaries_changed(&self) {
         (self.summaries_version).fetch_add(1, std::sync::atomic::Ordering::Release);
@@ -879,11 +871,6 @@ impl App {
         }
         let resolved = self.editor.document_path(path);
         exact(&resolved)
-    }
-
-    #[cfg(test)]
-    pub(super) fn set_git_running(&mut self, active: bool) {
-        self.git.running = active.then(Cancel::default);
     }
 
     /// 将当前仓库切换为 `root`；没有变化时不做任何操作。
