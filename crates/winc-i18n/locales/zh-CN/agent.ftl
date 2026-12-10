@@ -113,6 +113,7 @@ agent-approval-expired = 请求已关闭
 agent-approval-unavailable = 审批信息不完整，已拒绝本次请求。
 agent-user-input-unavailable = 无法显示 Codex 的提问。
 agent-remove-selection = 移除选区：{ $file }
+agent-remove-image = 移除图片：{ $file }
 agent-selection-too-large = 选区过大，请缩小选区后再添加。
 agent-prompt-too-large = 消息过长，请缩短后再发送。
 agent-not-installed = PATH 中找不到 Codex。请安装 Codex CLI，用 codex login 登录后重试。

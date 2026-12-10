@@ -160,6 +160,9 @@ impl Hover {
             Hover::TreeTool(_)
                 | Hover::Agent(
                     agent::Control::New
+                        | agent::Control::HistoryImage(_)
+                        | agent::Control::Image(_)
+                        | agent::Control::RemoveImage(_)
                         | agent::Control::Close
                         | agent::Control::Sessions
                         | agent::Control::SessionArchive(_)

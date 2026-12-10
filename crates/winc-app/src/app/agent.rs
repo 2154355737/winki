@@ -1,5 +1,6 @@
 //! 每个窗口的 Agent 面板与本地 Codex 会话。权限状态和文件写入仍由 Codex 管理。
 
+pub(crate) mod images;
 mod protocol;
 mod sessions;
 mod transcript;
@@ -48,6 +49,9 @@ pub(crate) enum Control {
     SessionArchive(usize),
     SessionMore,
     Context,
+    Image(usize),
+    HistoryImage(usize),
+    RemoveImage(usize),
     #[default]
     Input,
     Quick,
@@ -117,6 +121,12 @@ impl Control {
 pub(crate) struct Agent {
     pub(crate) open: bool,
     pub(crate) draft: TextField,
+    pub(crate) images: Vec<images::Attachment>,
+    pub(crate) history_images: Vec<images::Attachment>,
+    image_loading: HashSet<PathBuf>,
+    image_scroll: f32,
+    image_epoch: u64,
+    pending_images: usize,
     pub(crate) focus: Control,
     pub(crate) context: Option<(String, String)>,
     usage_open: bool,
@@ -149,6 +159,12 @@ impl Default for Agent {
         Self {
             open: false,
             draft: TextField::multiline(),
+            images: Vec::new(),
+            history_images: Vec::new(),
+            image_loading: HashSet::new(),
+            image_scroll: 0.0,
+            image_epoch: 0,
+            pending_images: 0,
             focus: Control::Input,
             context: None,
             usage_open: false,
@@ -198,11 +214,20 @@ pub(crate) struct Parts {
     pub(crate) history: Rect,
     pub(crate) composer: Rect,
     pub(crate) input: Rect,
-    pub(crate) controls: [(Control, Rect); 10],
+    pub(crate) images: Rect,
+    pub(crate) controls: Vec<(Control, Rect)>,
 }
 
 impl Parts {
-    fn new(card: Rect, local: bool, context: bool, lines: usize, widths: [f32; 3]) -> Self {
+    fn new(
+        card: Rect,
+        local: bool,
+        context: bool,
+        lines: usize,
+        widths: [f32; 3],
+        images: usize,
+        image_scroll: f32,
+    ) -> Self {
         use Control::*;
         let inner = card.inset(14.0, 0.0);
         let button_h = 32.0;
@@ -245,8 +270,13 @@ impl Parts {
             button_h,
         );
         let line_h = crate::view::AREA_LINE;
+        let image_height = images::height(body.w, images)
+            .min(184.0)
+            .min((card.h - TOP_BAR - 180.0).max(0.0));
         // Grow only while space remains for the transcript (including an attached question).
-        let available = (card.h - TOP_BAR - 122.0 - if context { 29.0 } else { 0.0 }).max(line_h);
+        let available =
+            (card.h - TOP_BAR - 122.0 - image_height - if context { 29.0 } else { 0.0 })
+                .max(line_h);
         let cap = (available / line_h).floor().min(6.0);
         let input_h = line_h * (lines as f32).clamp(1.0, cap);
         let input = Rect::new(
@@ -260,10 +290,25 @@ impl Parts {
         } else {
             Rect::default()
         };
-        let composer_top = if attachment.w > 0.0 {
+        let content_top = if attachment.w > 0.0 {
             attachment.y
         } else {
             input.y
+        };
+        let images_area = if local && images > 0 {
+            Rect::new(
+                body.x,
+                content_top - image_height - 8.0,
+                body.w,
+                image_height,
+            )
+        } else {
+            Rect::default()
+        };
+        let composer_top = if images_area.h > 0.0 {
+            images_area.y
+        } else {
+            content_top
         } - 7.0;
         let composer = if local {
             Rect::new(inner.x, composer_top, inner.w, footer - composer_top)
@@ -272,7 +317,7 @@ impl Parts {
         };
         let history_y = card.y + TOP_BAR + 1.0;
         let history_bottom = if local { composer.y - 8.0 } else { footer };
-        Self {
+        let mut parts = Self {
             title: Rect::new(
                 inner.x,
                 card.y,
@@ -287,7 +332,8 @@ impl Parts {
             ),
             composer,
             input: if local { input } else { Rect::default() },
-            controls: [
+            images: images_area,
+            controls: vec![
                 (New, if local { new } else { Rect::default() }),
                 (if local { Sessions } else { Close }, close),
                 (Context, attachment),
@@ -299,7 +345,16 @@ impl Parts {
                 (Voice, if local { voice } else { Rect::default() }),
                 (Send, if local { send } else { Rect::default() }),
             ],
+        };
+        for (index, tile, remove) in images::tiles(images_area, images, image_scroll) {
+            parts
+                .controls
+                .push((RemoveImage(index), remove.intersect(images_area)));
+            parts
+                .controls
+                .push((Image(index), tile.intersect(images_area)));
         }
+        parts
     }
 }
 
@@ -333,11 +388,14 @@ impl App {
                 self.agent.context.is_some(),
                 self.agent.input_lines,
                 self.agent.footer_widths,
+                self.agent.images.len(),
+                self.agent.image_scroll,
             );
             if self.agent.sessions.open {
                 parts.history = Rect::default();
                 parts.composer = Rect::default();
                 parts.input = Rect::default();
+                parts.images = Rect::default();
                 for (_, rect) in &mut parts.controls[2..] {
                     *rect = Rect::default();
                 }
@@ -455,6 +513,7 @@ impl App {
         preferences.catalog = ModelCatalog::Idle;
         self.agent = Agent {
             open,
+            image_epoch: self.agent.image_epoch.wrapping_add(1),
             width: self.agent.width,
             root: open
                 .then(|| self.agent_root().map(Path::to_path_buf))
@@ -531,6 +590,11 @@ impl App {
     }
 
     fn focus_agent(&mut self, mut control: Control) {
+        if let Control::Image(index) | Control::RemoveImage(index) = control
+            && let Some(parts) = self.agent_parts()
+        {
+            self.agent.image_scroll = images::reveal(parts.images, index, self.agent.image_scroll);
+        }
         if control == Control::Input && self.agent.sessions.open {
             control = Control::Sessions;
         }
@@ -615,11 +679,27 @@ impl App {
             .collect();
         transcript.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
         let controls: Vec<_> = std::iter::once((Control::Divider, self.agent_divider()))
-            .chain(parts.controls.into_iter().take(2))
+            .chain(parts.controls.iter().copied().take(2))
             .chain(transcript.iter().copied())
-            .chain(parts.controls.into_iter().skip(2))
+            .chain(
+                parts
+                    .controls
+                    .iter()
+                    .copied()
+                    .skip(2)
+                    .filter(|(control, _)| {
+                        !matches!(control, Control::Image(_) | Control::RemoveImage(_))
+                    }),
+            )
+            .chain((0..self.agent.images.len()).flat_map(|index| {
+                [
+                    (Control::Image(index), parts.images),
+                    (Control::RemoveImage(index), parts.images),
+                ]
+            }))
             .filter_map(|(control, rect)| {
-                (rect.w > 0.0 && self.agent_control_enabled(control)).then_some(control)
+                (rect.w > 0.0 && rect.h > 0.0 && self.agent_control_enabled(control))
+                    .then_some(control)
             })
             .collect();
         let control = match controls.iter().position(|c| *c == self.agent.focus) {
@@ -652,6 +732,10 @@ impl App {
         let can_switch = !self.agent.session.busy() && !sessions.blocks_chat();
         match control {
             Control::Voice => false,
+            Control::HistoryImage(index) => self.agent.history_images.get(index).is_some(),
+            Control::Image(index) | Control::RemoveImage(index) => {
+                self.agent.images.get(index).is_some()
+            }
             Control::Sessions => self.agent_root().is_some(),
             Control::SessionTab(_) | Control::SessionMore => sessions.open && !sessions.loading(),
             Control::SessionOpen(index) => {
@@ -673,12 +757,14 @@ impl App {
             }
             Control::Send | Control::Input if sessions.blocks_chat() => false,
             Control::Send if self.agent.session.awaiting_compaction() => false,
+            Control::Send if self.agent.pending_images > 0 && !self.agent.session.busy() => false,
             Control::Model | Control::Permission | Control::Quick | Control::New => can_switch,
             Control::Context => !self.agent.session.waiting(),
             Control::FileDiff(key, index) => self.agent_file_change(key, index).is_some(),
             Control::RestoreDraft(_) => {
                 !self.agent.session.busy()
                     && self.agent.draft.text().is_empty()
+                    && self.agent.images.is_empty()
                     && self.agent.context.is_none()
             }
             Control::Allow(key) | Control::Deny(key) => {
@@ -888,6 +974,22 @@ impl App {
                 self.agent.context = None;
                 self.focus_agent(Control::Input);
             }
+            Control::HistoryImage(index) => {
+                if let Some(image) = self.agent.history_images.get(index) {
+                    let path = image.path.clone();
+                    self.open_path(&path);
+                }
+            }
+            Control::Image(index) => {
+                if let Some(image) = self.agent.images.get(index) {
+                    let path = image.path.clone();
+                    self.open_path(&path);
+                }
+            }
+            Control::RemoveImage(index) => {
+                self.agent.images.remove(index);
+                self.focus_agent(Control::Input);
+            }
             Control::Send if self.agent.session.busy() => {
                 if let Some(message) = self.agent.session.interrupt() {
                     self.send_to_codex(message);
@@ -988,7 +1090,8 @@ impl App {
                         };
                         self.set_clipboard(text, false);
                     } else if matches!(message.role, Role::User) {
-                        self.agent.draft.set_text(&message.text);
+                        let text = message.text.clone();
+                        self.restore_agent_draft(&text);
                         self.focus_agent(Control::Input);
                     }
                 }
@@ -1235,7 +1338,8 @@ impl App {
     }
 
     fn send_agent_prompt(&mut self) {
-        if !self.agent_enabled()
+        if self.agent.pending_images > 0
+            || !self.agent_enabled()
             || !self.agent.open
             || self.agent.session.busy()
             || self.agent.sessions.open
@@ -1248,7 +1352,7 @@ impl App {
         let Some(root) = self.agent_root().map(Path::to_path_buf) else {
             return;
         };
-        if text.is_empty() {
+        if text.is_empty() && self.agent.images.is_empty() {
             return;
         }
         if text.len() > 16 * 1024 {
@@ -1263,7 +1367,7 @@ impl App {
             self.notify_agent_error(t!("agent-disconnected"));
             return;
         };
-        let text = self.agent.draft.text().trim().to_owned();
+        let text = self.agent_draft_message();
         let prompt = self.agent.context.as_ref().map_or_else(
             || text.clone(),
             |(file, selection)| format!("{text}\n\nFile: {file}\nSelected text:\n{selection}"),
@@ -1348,9 +1452,10 @@ impl App {
         }
         if self.agent.session.started()
             && was_waiting
-            && self.agent.session.sent_text() == Some(self.agent.draft.text().trim())
+            && self.agent.session.sent_text() == Some(self.agent_draft_message().as_str())
         {
             self.agent.draft = TextField::multiline();
+            self.agent.images.clear();
             self.agent.context = None;
         }
         for message in messages {
@@ -1459,7 +1564,11 @@ impl App {
         let Some(parts) = self.agent_parts() else {
             return false;
         };
-        if parts.input.contains(x, y) {
+        if parts.images.contains(x, y) {
+            let max =
+                (images::height(parts.images.w, self.agent.images.len()) - parts.images.h).max(0.0);
+            self.agent.image_scroll = (self.agent.image_scroll - dy).clamp(0.0, max);
+        } else if parts.input.contains(x, y) {
             self.agent.draft.wheel_scroll(dy);
         } else if parts.history.contains(x, y) {
             self.agent.from_end = (self.agent.from_end - dy).clamp(0.0, self.agent.max_scroll);

@@ -178,6 +178,13 @@ impl App {
     ///
     /// 可以加为附加目录的目录先按设置询问或添加（见 [`App::drop_folder`]）。
     pub(in crate::app) fn drop_file_at(&mut self, path: &Path, x: f32, y: f32) {
+        if self
+            .agent_parts()
+            .is_some_and(|parts| parts.composer.contains(x, y))
+            && self.attach_agent_image(path)
+        {
+            return;
+        }
         let into = match self.drop_zone(x, y) {
             DropZone::Tree(dir) => Some(dir),
             DropZone::Terminal(group) => {

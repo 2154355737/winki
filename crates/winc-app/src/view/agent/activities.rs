@@ -9,6 +9,7 @@ use std::collections::{HashSet, VecDeque};
 
 pub(super) struct Row<'a> {
     pub(super) role: Role,
+    pub(super) images: Vec<std::path::PathBuf>,
     pub(super) body: Cow<'a, str>,
     pub(super) breakdown: Option<String>,
     pub(super) compact: bool,
@@ -37,6 +38,7 @@ impl<'a> Row<'a> {
         Self {
             role,
             body: Cow::Borrowed(text),
+            images: Vec::new(),
             breakdown: None,
             compact: false,
             approval: None,
@@ -188,11 +190,26 @@ pub(super) fn transcript<'a>(
             } else {
                 None
             };
+            let (body, images) = if matches!(message.role, Role::User) {
+                let (body, images) = crate::app::agent::images::message_images(&message.text);
+                let body = if images.is_empty() {
+                    Cow::Borrowed(message.text.as_str())
+                } else {
+                    Cow::Owned(body)
+                };
+                (body, images)
+            } else {
+                (
+                    timing.map_or(Cow::Borrowed(message.text.as_str()), Cow::Owned),
+                    Vec::new(),
+                )
+            };
             rows.push(Row {
                 key: Some(TextKey::Message(message.key, 0)),
                 bubble: matches!(message.role, Role::User | Role::Codex | Role::Answered)
                     .then_some(message.key),
-                body: timing.map_or(Cow::Borrowed(&message.text), Cow::Owned),
+                body,
+                images,
                 answers: &message.answers,
                 ..Row::text(message.role, "")
             });

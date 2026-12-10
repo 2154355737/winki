@@ -24,7 +24,7 @@ pub(crate) struct Sessions {
     drafts: HashMap<Option<String>, Draft>,
 }
 
-type Draft = (TextField, Option<(String, String)>);
+type Draft = (TextField, Option<(String, String)>, Vec<images::Attachment>);
 
 struct Pending {
     id: u32,
@@ -416,6 +416,7 @@ impl App {
         if previous.is_none() {
             self.agent.draft = TextField::multiline();
             self.agent.context = None;
+            self.agent.images.clear();
         }
         self.agent.sessions.drafts.remove(&None);
         self.agent.sessions.open = false;
@@ -427,8 +428,12 @@ impl App {
 
     fn save_agent_draft(&mut self, key: Option<String>) {
         let agent = &mut self.agent;
-        if !agent.draft.text().is_empty() || agent.context.is_some() {
-            let draft = (std::mem::take(&mut agent.draft), agent.context.take());
+        if !agent.draft.text().is_empty() || agent.context.is_some() || !agent.images.is_empty() {
+            let draft = (
+                std::mem::take(&mut agent.draft),
+                agent.context.take(),
+                std::mem::take(&mut agent.images),
+            );
             agent.sessions.drafts.insert(key, draft);
         }
     }
@@ -443,6 +448,7 @@ impl App {
         let agent = &mut self.agent;
         let mut replacement = Agent {
             open: agent.open,
+            image_epoch: agent.image_epoch.wrapping_add(1),
             focus: agent.focus,
             width: agent.width,
             available_width: agent.available_width,
@@ -453,13 +459,14 @@ impl App {
             session: std::mem::take(&mut agent.session),
             ..Agent::default()
         };
-        if let Some((draft, context)) = replacement
+        if let Some((draft, context, images)) = replacement
             .sessions
             .drafts
             .remove(&replacement.session.thread_id().map(str::to_owned))
         {
             replacement.draft = draft;
             replacement.context = context;
+            replacement.images = images;
         }
         self.agent = replacement;
         self.ime.field_preedit.clear();

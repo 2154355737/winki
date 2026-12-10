@@ -1,0 +1,341 @@
+//! 独立的图片草稿与后台缩略图；仅在发送和恢复历史消息时转换 Markdown 图片引用。
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cpui_render::Rect;
+use pulldown_cmark::{Event, Parser, Tag};
+use winc_config::Json;
+use winc_preview::image::{self, Pixels};
+
+use super::{App, Control};
+use crate::app::UserEvent;
+use crate::app::terminal::local_paste;
+
+pub(crate) struct Attachment {
+    pub(crate) path: PathBuf,
+    pub(crate) preview: Option<Result<Arc<Pixels>, String>>,
+}
+
+const TILE: f32 = 56.0;
+const GAP: f32 = 8.0;
+
+fn columns(width: f32) -> usize {
+    ((width + GAP) / (TILE + GAP)).floor().max(1.0) as usize
+}
+
+pub(super) fn reveal(area: Rect, index: usize, scroll: f32) -> f32 {
+    let y = (index / columns(area.w)) as f32 * (TILE + GAP);
+    scroll.min(y).max(y + TILE - area.h).max(0.0)
+}
+
+pub(super) fn height(width: f32, count: usize) -> f32 {
+    if count == 0 {
+        return 0.0;
+    }
+    count.div_ceil(columns(width)) as f32 * (TILE + GAP) - GAP
+}
+
+pub(crate) fn tiles(area: Rect, count: usize, scroll: f32) -> Vec<(usize, Rect, Rect)> {
+    if area.h <= 0.0 {
+        return Vec::new();
+    }
+    let columns = columns(area.w);
+    let scroll = scroll.clamp(0.0, (height(area.w, count) - area.h).max(0.0));
+    (0..count)
+        .filter_map(|index| {
+            let tile = Rect::new(
+                area.x + (index % columns) as f32 * (TILE + GAP),
+                area.y + (index / columns) as f32 * (TILE + GAP) - scroll,
+                TILE,
+                TILE,
+            );
+            let visible = tile.intersect(area);
+            (visible.h > 0.0).then(|| {
+                (
+                    index,
+                    tile,
+                    Rect::new(tile.right() - 44.0, tile.y, 44.0, 44.0),
+                )
+            })
+        })
+        .collect()
+}
+
+fn supported(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["png", "jpg", "jpeg", "webp", "gif"]
+                .iter()
+                .any(|format| ext.eq_ignore_ascii_case(format))
+        })
+}
+
+impl App {
+    pub(crate) fn agent_image_tiles(&self, area: Rect) -> Vec<(usize, Rect, Rect)> {
+        tiles(area, self.agent.images.len(), self.agent.image_scroll)
+    }
+    pub(in crate::app) fn paste_agent_image(&mut self) -> bool {
+        let files: Vec<_> = self
+            .clipboard_files()
+            .into_iter()
+            .filter(|path| supported(path) && path.is_file())
+            .collect();
+        if !files.is_empty() {
+            for path in files {
+                self.attach_agent_image(&path);
+            }
+            return true;
+        }
+        // 富文本复制可能同时带有文字和渲染图片，保留原有的文字粘贴行为。
+        if self.clipboard_text().is_some_and(|text| !text.is_empty()) {
+            return false;
+        }
+        let Some(image) = self.clipboard.image() else {
+            return false;
+        };
+        let epoch = self.agent.image_epoch;
+        self.agent.pending_images += 1;
+        let task = move || {
+            local_paste::save(&local_paste::paste_dir(), image).map_err(|error| error.to_string())
+        };
+        if let Some(proxy) = self.link.proxy.clone() {
+            winc_editor::background::spawn_blocking(move || {
+                let _ = proxy.send_event(UserEvent::AgentImageSaved(epoch, task()));
+            });
+        } else {
+            self.agent_image_saved(epoch, task());
+        }
+        true
+    }
+
+    pub(in crate::app) fn agent_image_saved(
+        &mut self,
+        epoch: u64,
+        result: Result<std::path::PathBuf, String>,
+    ) {
+        if epoch != self.agent.image_epoch {
+            return;
+        }
+        self.agent.pending_images = self.agent.pending_images.saturating_sub(1);
+        match result {
+            Ok(path) => self.insert_agent_image(&path),
+            Err(error) => self.notify_agent_error(error),
+        }
+        self.request_redraw();
+    }
+
+    pub(in crate::app) fn attach_agent_image(&mut self, path: &Path) -> bool {
+        if !supported(path)
+            || !path.is_file()
+            || !self.agent.open
+            || self.agent.sessions.open
+            || self.agent.sessions.blocks_chat()
+        {
+            return false;
+        }
+        self.insert_agent_image(path);
+        self.focus_agent(Control::Input);
+        self.request_redraw();
+        true
+    }
+
+    fn insert_agent_image(&mut self, path: &Path) {
+        let Ok(path) = std::path::absolute(path) else {
+            return;
+        };
+        if !self.agent.images.iter().any(|image| image.path == path) {
+            self.agent.images.push(Attachment {
+                path,
+                preview: None,
+            });
+        }
+    }
+
+    pub(crate) fn advance_agent_images(&mut self) {
+        let history_paths: Vec<_> = self
+            .agent
+            .session
+            .history
+            .iter()
+            .filter(|message| matches!(message.role, super::Role::User))
+            .flat_map(|message| message_images(&message.text).1)
+            .collect();
+        self.agent
+            .history_images
+            .retain(|image| history_paths.contains(&image.path));
+        for path in history_paths {
+            if !self
+                .agent
+                .history_images
+                .iter()
+                .any(|image| image.path == path)
+            {
+                let preview = self
+                    .agent
+                    .images
+                    .iter()
+                    .find(|image| image.path == path)
+                    .and_then(|image| image.preview.clone());
+                self.agent.history_images.push(Attachment { path, preview });
+            }
+        }
+        let paths: std::collections::HashSet<_> = self
+            .agent
+            .images
+            .iter()
+            .chain(self.agent.history_images.iter())
+            .filter(|image| {
+                image.preview.is_none() && !self.agent.image_loading.contains(&image.path)
+            })
+            .map(|image| image.path.clone())
+            .collect();
+        for path in paths {
+            self.agent.image_loading.insert(path.clone());
+            let epoch = self.agent.image_epoch;
+            let load = |path: &Path| {
+                let picture = image::load(path)?;
+                let scale = 176.0 / picture.width.max(picture.height).max(1) as f32;
+                Ok(Arc::new(picture.render(
+                    (picture.width as f32 * scale).round().max(1.0) as u32,
+                    (picture.height as f32 * scale).round().max(1.0) as u32,
+                )))
+            };
+            if let Some(proxy) = self.link.proxy.clone() {
+                winc_editor::background::spawn_blocking(move || {
+                    let result = load(&path);
+                    let _ = proxy.send_event(UserEvent::AgentImageReady(epoch, path, result));
+                });
+            } else {
+                let result = load(&path);
+                self.agent_image_ready(epoch, path, result);
+            }
+        }
+    }
+
+    pub(in crate::app) fn agent_image_ready(
+        &mut self,
+        epoch: u64,
+        path: PathBuf,
+        result: Result<Arc<Pixels>, String>,
+    ) {
+        if epoch != self.agent.image_epoch {
+            return;
+        }
+        self.agent.image_loading.remove(&path);
+        for image in self
+            .agent
+            .images
+            .iter_mut()
+            .chain(self.agent.history_images.iter_mut())
+        {
+            if image.path == path {
+                image.preview = Some(result.clone());
+            }
+        }
+        self.request_redraw();
+    }
+
+    pub(in crate::app) fn agent_draft_message(&self) -> String {
+        let mut text = self.agent.draft.text().trim().to_owned();
+        for image in &self.agent.images {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format!(
+                "![image](<{}>)",
+                image.path.to_string_lossy().replace('\\', "/")
+            ));
+        }
+        text
+    }
+
+    pub(in crate::app) fn restore_agent_draft(&mut self, text: &str) {
+        let (text, paths) = message_images(text);
+        self.agent.draft.set_text(text.trim());
+        self.agent.images.clear();
+        for path in paths {
+            self.insert_agent_image(&path);
+        }
+    }
+}
+
+pub(crate) fn message_images(text: &str) -> (String, Vec<PathBuf>) {
+    let mut spans = Vec::new();
+    let mut start = None;
+    let mut paths = Vec::new();
+    for (event, range) in Parser::new(text).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Image { dest_url, .. })
+                if Path::new(dest_url.as_ref()).is_absolute()
+                    && supported(Path::new(dest_url.as_ref())) =>
+            {
+                start = Some(range.start);
+                paths.push(PathBuf::from(dest_url.as_ref()));
+            }
+            Event::End(pulldown_cmark::TagEnd::Image) => {
+                if let Some(start) = start.take() {
+                    spans.push(start..range.end);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut text = text.to_owned();
+    for span in spans.into_iter().rev() {
+        text.replace_range(span, "");
+    }
+    (text.trim().to_owned(), paths)
+}
+
+/// 保留原始文字，并把真实的本地图片引用作为独立的视觉输入发送；代码块和普通链接不算附件。
+pub(super) fn input(prompt: &str, draft: &str) -> Json {
+    let string = |value: &str| Json::String(value.to_owned());
+    let mut input = vec![Json::Object(
+        [
+            ("type".into(), string("text")),
+            ("text".into(), string(prompt)),
+        ]
+        .into_iter()
+        .collect(),
+    )];
+    let mut seen = std::collections::HashSet::new();
+    for event in Parser::new(draft) {
+        if let Event::Start(Tag::Image { dest_url, .. }) = event {
+            let path = Path::new(dest_url.as_ref());
+            if path.is_absolute()
+                && supported(path)
+                && path.is_file()
+                && seen.insert(dest_url.to_string())
+            {
+                input.push(Json::Object(
+                    [
+                        ("type".into(), string("localImage")),
+                        ("path".into(), string(&dest_url)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ));
+            }
+        }
+    }
+    Json::Array(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_references_are_hidden_but_code_and_remote_links_remain_text() {
+        let (body, paths) = message_images(
+            "Look\n![image](<C:/pictures/one.png>)\n![web](https://example.com/a.png)\n`![code](<C:/pictures/code.png>)`",
+        );
+        assert_eq!(paths, [PathBuf::from("C:/pictures/one.png")]);
+        assert!(!body.contains("one.png"));
+        assert!(body.contains("https://example.com/a.png"));
+        assert!(body.contains("code.png"));
+        assert_eq!(message_images("![image](<C:/pictures/one.png>)").0, "");
+    }
+}

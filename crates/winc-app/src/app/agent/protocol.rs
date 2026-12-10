@@ -991,7 +991,7 @@ impl Session {
     }
 
     fn start_turn(&self) -> Option<Json> {
-        let (_, prompt) = self.pending.as_ref()?;
+        let (text, prompt) = self.pending.as_ref()?;
         let permission = self.preferences.permission;
         Some(request(
             TURN_START,
@@ -1003,10 +1003,7 @@ impl Session {
                 ("sandboxPolicy", permission.sandbox_policy()),
                 ("approvalPolicy", s(permission.approval_policy())),
                 ("approvalsReviewer", s("user")),
-                (
-                    "input",
-                    Json::Array(vec![obj([("type", s("text")), ("text", s(prompt))])]),
-                ),
+                ("input", super::images::input(prompt, text)),
             ]),
         ))
     }
@@ -1740,6 +1737,62 @@ mod tests {
         receive(&mut session, &done("d"));
         assert_eq!(tokens(&session, 3), None);
         assert_eq!(tokens(&session, 4), None);
+    }
+
+    #[test]
+    fn image_references_are_sent_as_visual_inputs_and_removed_with_the_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screen shot.png");
+        std::fs::write(
+            &path,
+            winc_editor::paste::encode_png(1, 1, &[255, 0, 0, 255]).unwrap(),
+        )
+        .unwrap();
+        let path = path.to_string_lossy().replace('\\', "/");
+        let reference = format!("![image](<{path}>)");
+        let draft = format!("Explain this\n{reference}\n{reference}");
+        let mut session = running();
+        let messages = session.prompt(Path::new("."), draft.clone(), draft.clone(), false);
+        let Json::Array(input) = messages[0].get("params").unwrap().get("input").unwrap() else {
+            panic!("missing input")
+        };
+        assert_eq!(
+            input.len(),
+            2,
+            "repeated references must not duplicate the attachment"
+        );
+        assert_eq!(at(&input[0], "text"), Some(draft.as_str()));
+        assert_eq!(at(&input[1], "type"), Some("localImage"));
+        assert_eq!(at(&input[1], "path"), Some(path.as_str()));
+        for draft in [
+            "Only text".to_owned(),
+            format!("```markdown\n{reference}\n```"),
+            format!("[link](<{path}>)"),
+        ] {
+            let messages = session.prompt(Path::new("."), draft.clone(), draft, false);
+            let Json::Array(input) = messages[0].get("params").unwrap().get("input").unwrap()
+            else {
+                panic!("missing input")
+            };
+            assert_eq!(input.len(), 1);
+        }
+    }
+
+    #[test]
+    fn selected_context_does_not_silently_attach_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("context.png");
+        std::fs::write(&path, b"image").unwrap();
+        let prompt = format!(
+            "Selected text:\n![image](<{}>)",
+            path.to_string_lossy().replace('\\', "/")
+        );
+        let mut session = running();
+        let messages = session.prompt(Path::new("."), "Explain selection".into(), prompt, false);
+        let Json::Array(input) = messages[0].get("params").unwrap().get("input").unwrap() else {
+            panic!("missing input")
+        };
+        assert_eq!(input.len(), 1);
     }
 
     fn running() -> Session {

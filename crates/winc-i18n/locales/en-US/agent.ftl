@@ -133,6 +133,7 @@ agent-approval-expired = Request closed
 agent-approval-unavailable = Declined a request with incomplete approval details.
 agent-user-input-unavailable = Could not display a question from Codex.
 agent-remove-selection = Remove selection: { $file }
+agent-remove-image = Remove image: { $file }
 agent-selection-too-large = Select less text to attach it to the chat.
 agent-prompt-too-large = Shorten the message before sending.
 agent-not-installed = Codex not found on PATH. Install the Codex CLI and sign in with codex login, then try again.

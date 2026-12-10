@@ -8,6 +8,7 @@ use crate::app::agent::{
 
 mod activities;
 mod approval;
+mod attachments;
 mod markdown;
 mod selectable;
 mod sessions;
@@ -27,6 +28,35 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
         Control::Sessions => t!("agent-sessions"),
         Control::SessionArchive(index) => return sessions::action_tip(app, index),
         Control::Quick => t!("agent-quick"),
+        Control::HistoryImage(index) => {
+            let image = app.agent.history_images.get(index)?;
+            let history = app.agent_parts()?.history;
+            let mut rect = app
+                .agent
+                .transcript_controls
+                .iter()
+                .find(|(c, _)| *c == control)?
+                .1;
+            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            return Some((
+                rect.intersect(history),
+                image.path.file_name()?.to_string_lossy().into_owned(),
+            ));
+        }
+        Control::Image(index) | Control::RemoveImage(index) => {
+            let image = app.agent.images.get(index)?;
+            let parts = app.agent_parts()?;
+            let rect = parts.controls.iter().find(|(c, _)| *c == control)?.1;
+            let name = image.path.file_name().unwrap_or_default().to_string_lossy();
+            let label = if matches!(control, Control::RemoveImage(_)) {
+                t!("agent-remove-image", file = name.as_ref())
+            } else if let Some(Err(error)) = &image.preview {
+                format!("{name}: {error}")
+            } else {
+                name.into_owned()
+            };
+            return Some((rect, label));
+        }
         Control::Send if app.agent.session.progress() == Some(Progress::Stopping) => {
             t!("agent-stopping")
         }
@@ -158,6 +188,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
 }
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
+    app.advance_agent_images();
     let Some(mut parts) = app.agent_parts() else {
         return;
     };
@@ -228,6 +259,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
     app.agent.draft = draft;
+    attachments::draw(app, frame, parts.images);
     if let Some(parts) = manager {
         sessions::draw(app, frame, &parts);
     } else {
@@ -289,7 +321,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 Some(icons::Icon::ArrowUp),
                 local
                     && app.agent_control_enabled(control)
-                    && !app.agent.draft.text().trim().is_empty(),
+                    && (!app.agent.draft.text().trim().is_empty() || !app.agent.images.is_empty()),
                 Some(ButtonRole::Primary),
             ),
             Control::Model | Control::Permission => (
@@ -308,6 +340,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 None,
             ),
             Control::Divider
+            | Control::HistoryImage(_)
+            | Control::Image(_)
+            | Control::RemoveImage(_)
             | Control::Group(_)
             | Control::Activity(_)
             | Control::CopyCommand(_)
@@ -604,7 +639,9 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             let room = (max_w - pad_x - pad_right - tail).max(0.0);
             let wrap_compact =
                 item.review || matches!(item.marker, Some(activities::Marker::Step(_)));
-            let lines: Vec<Cow<'_, str>> = if wrap_compact {
+            let lines: Vec<Cow<'_, str>> = if body.is_empty() && !item.images.is_empty() {
+                Vec::new()
+            } else if wrap_compact {
                 crate::layout::wrap_text(body, room, |s| frame.measure(font, s))
                     .into_iter()
                     .map(Cow::Borrowed)
@@ -640,7 +677,8 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     .iter()
                     .map(|line| frame.measure(font, line.as_ref()))
                     .fold(0.0, f32::max);
-                (longest + 2.0 * pad_x).ceil().min(max_w)
+                let images_width = (item.images.len() as f32 * 120.0 - 8.0).max(0.0);
+                (longest.max(images_width) + 2.0 * pad_x).ceil().min(max_w)
             } else if matches!(item.control, Some(Control::CopyCommand(_))) {
                 (frame.measure(font, body) + 20.0).ceil().min(max_w)
             } else {
@@ -654,6 +692,24 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             let text_h = markdown
                 .as_ref()
                 .map_or(lines.len() as f32 * line_h, |m| m.height);
+            let image_top = text_h
+                + if text_h > 0.0 && !item.images.is_empty() {
+                    8.0
+                } else {
+                    0.0
+                };
+            let image_tiles = attachments::bubble_tiles(
+                Rect::new(
+                    x + pad_x,
+                    height + pad_y + image_top,
+                    (width - 2.0 * pad_x).max(1.0),
+                    0.0,
+                ),
+                item.images.len(),
+            );
+            let content_h = image_tiles
+                .last()
+                .map_or(text_h, |tile| tile.bottom() - height - pad_y);
             let block = Rect::new(
                 x,
                 height,
@@ -662,7 +718,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     .as_ref()
                     .map(|a| a.height)
                     .or_else(|| answers.as_ref().map(|a| a.height))
-                    .unwrap_or(text_h + 2.0 * pad_y),
+                    .unwrap_or(content_h + 2.0 * pad_y),
             );
             let mut bottom = block.bottom();
             if let Some(key) = item.bubble {
@@ -772,6 +828,33 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             controls.push((control, hit));
         }
     }
+    for (block, (pad_x, pad_y, _, line_h), _, _, _, _, lines, .., item) in &blocks {
+        let text_h = lines.len() as f32 * line_h;
+        let top = text_h
+            + if text_h > 0.0 && !item.images.is_empty() {
+                8.0
+            } else {
+                0.0
+            };
+        for (path, tile) in item.images.iter().zip(attachments::bubble_tiles(
+            Rect::new(
+                block.x + pad_x,
+                block.y + pad_y + top,
+                (block.w - 2.0 * pad_x).max(1.0),
+                0.0,
+            ),
+            item.images.len(),
+        )) {
+            if let Some(index) = app
+                .agent
+                .history_images
+                .iter()
+                .position(|image| &image.path == path)
+            {
+                controls.push((Control::HistoryImage(index), tile));
+            }
+        }
+    }
     let question = app.agent.session.user_input().map(|form| {
         let mut card =
             user_input::Card::layout(app, frame, form, Rect::new(area.x, height, area.w, area.h));
@@ -854,6 +937,40 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             frame.rect_clipped(block, RADIUS_ROW, fill, area);
         }
         let clip = area.intersect(block);
+        let text_h = lines.len() as f32 * line_h;
+        let top = text_h
+            + if text_h > 0.0 && !item.images.is_empty() {
+                8.0
+            } else {
+                0.0
+            };
+        for (path, tile) in item.images.iter().zip(attachments::bubble_tiles(
+            Rect::new(
+                block.x + pad_x,
+                block.y + pad_y + top,
+                (block.w - 2.0 * pad_x).max(1.0),
+                0.0,
+            ),
+            item.images.len(),
+        )) {
+            if let Some((index, image)) = app
+                .agent
+                .history_images
+                .iter()
+                .enumerate()
+                .find(|(_, image)| &image.path == path)
+            {
+                attachments::thumbnail(
+                    app,
+                    frame,
+                    image,
+                    tile,
+                    clip,
+                    app.focus == Focus::AgentPanel
+                        && app.agent.focus == Control::HistoryImage(index),
+                );
+            }
+        }
         if let Some(approval) = approval {
             approval.draw(app, frame, block, clip, offset);
             continue;

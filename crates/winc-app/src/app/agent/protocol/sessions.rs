@@ -177,12 +177,31 @@ impl Session {
             match at(item, "type") {
                 Some("userMessage") => {
                     if let Some(content) = item.get("content").and_then(Json::as_array) {
-                        let text = content
+                        let mut text = content
                             .iter()
                             .filter(|part| at(part, "type") == Some("text"))
                             .filter_map(|part| at(part, "text"))
                             .collect::<Vec<_>>()
                             .join("\n");
+                        let mut paths = super::super::images::message_images(&text).1;
+                        for part in content
+                            .iter()
+                            .filter(|part| at(part, "type") == Some("localImage"))
+                        {
+                            if let Some(path) = at(part, "path") {
+                                let path = Path::new(path);
+                                if path.is_absolute() && !paths.iter().any(|seen| seen == path) {
+                                    if !text.is_empty() {
+                                        text.push('\n');
+                                    }
+                                    text.push_str(&format!(
+                                        "![image](<{}>)",
+                                        path.to_string_lossy().replace('\\', "/")
+                                    ));
+                                    paths.push(path.to_path_buf());
+                                }
+                            }
+                        }
                         if !text.is_empty() {
                             self.add(Role::User, text);
                         }
@@ -207,6 +226,28 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_preserves_local_images_without_duplicate_references() {
+        let mut session = Session::default();
+        session.replay_turn(&Json::parse(r#"{"id":"images","items":[
+            {"type":"userMessage","content":[{"type":"localImage","path":"C:/pictures/one.png"}]},
+            {"type":"userMessage","content":[{"type":"text","text":"Look\n![image](<C:/pictures/one.png>)"},{"type":"localImage","path":"C:/pictures/one.png"}]}
+        ]}"#).unwrap());
+        assert_eq!(session.history.len(), 2);
+        for message in &session.history {
+            assert_eq!(
+                super::super::super::images::message_images(&message.text)
+                    .1
+                    .len(),
+                1
+            );
+        }
+        assert_eq!(
+            super::super::super::images::message_images(&session.history[1].text).0,
+            "Look"
+        );
+    }
 
     #[test]
     fn resume_rejects_unexpected_policy_workspace_and_active_threads() {

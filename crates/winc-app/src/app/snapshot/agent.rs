@@ -136,7 +136,8 @@ fn chat_icons_keep_their_click_and_focus_targets() {
         app.agent_parts()
             .unwrap()
             .controls
-            .into_iter()
+            .iter()
+            .copied()
             .find(|(control, _)| *control == wanted)
             .unwrap()
             .1
@@ -196,6 +197,13 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     };
     let header = app.agent_parts().unwrap().controls[1].1;
     app.agent.draft.set_text("Unsaved new chat draft");
+    let image_path = app.agent_root().unwrap().join("draft-image.png");
+    std::fs::write(
+        &image_path,
+        winc_editor::paste::encode_png(1, 1, &[42, 84, 126, 255]).unwrap(),
+    )
+    .unwrap();
+    assert!(app.attach_agent_image(&image_path));
     click(&mut app, center(header));
     assert!(rpc.try_recv().is_err());
     emit(&mut app, r#"{"id":1,"result":{}}"#);
@@ -278,6 +286,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     respond(&mut app, &resume, &resumed);
     assert!(app.agent_session_parts().is_none());
     assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.images.is_empty());
     assert_eq!(
         app.agent
             .session
@@ -304,6 +313,8 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     assert!(app.agent.sessions.entries.is_empty());
     assert!(app.agent.session.history.is_empty());
     assert_eq!(app.agent.draft.text(), "Unsaved new chat draft");
+    assert_eq!(app.agent.images.len(), 1);
+    assert_eq!(app.agent.images[0].path, image_path);
 
     app.agent_tab(false);
     assert_eq!(app.agent.focus, Control::SessionTab(true));
@@ -562,7 +573,8 @@ fn codex_composer_grows_to_six_visual_lines_and_shrinks_again() {
     let send = |parts: &crate::app::agent::Parts| {
         parts
             .controls
-            .into_iter()
+            .iter()
+            .copied()
             .find(|(c, _)| *c == Control::Send)
     };
     assert_eq!(send(&wrapped), send(&empty));
@@ -1969,4 +1981,246 @@ fn codex_shell_only_writes_show_a_file_summary() {
     assert_eq!(view.new.text.to_string(), "new\nextra\n");
     assert_eq!(view.old.line_number(0), 2);
     assert_eq!(view.new.line_number(1), 3);
+}
+
+#[test]
+fn agent_composer_accepts_clipboard_images_without_editing_the_document() {
+    use winc_config::Json;
+
+    let dir = sample_folder("agent-image-paste");
+    let mut app = app_with(&dir.join("src/main.rs"), true);
+    let before = app
+        .editor
+        .active()
+        .unwrap()
+        .text()
+        .rope()
+        .unwrap()
+        .to_string();
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.clipboard.copied_image =
+        Some(winc_editor::paste::encode_png(1, 1, &[255, 0, 0, 255]).unwrap());
+    app.paste();
+    assert!(
+        app.agent.draft.text().is_empty(),
+        "clipboard images must be previews, not path text in the composer"
+    );
+    assert_eq!(app.agent.images.len(), 1);
+    assert!(app.agent.session.history.is_empty());
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        before
+    );
+
+    app.agent.session.begin_test_turn("Previous turn");
+    let rpc = app.agent.capture_rpc();
+    app.agent_message(0, &Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap());
+    app.press_agent(Control::Send);
+    let message = rpc.try_recv().unwrap();
+    assert_eq!(
+        message.get("method").and_then(Json::as_str),
+        Some("turn/start")
+    );
+    let Json::Array(input) = message.get("params").unwrap().get("input").unwrap() else {
+        panic!("missing input")
+    };
+    assert_eq!(input.len(), 2);
+    assert_eq!(
+        input[1].get("type").and_then(Json::as_str),
+        Some("localImage")
+    );
+    let path = input[1].get("path").and_then(Json::as_str).unwrap();
+    assert_eq!(
+        std::fs::read(path).unwrap(),
+        app.clipboard.copied_image.clone().unwrap()
+    );
+    app.agent_message(
+        0,
+        &Json::parse(r#"{"id":3,"result":{"turn":{"id":"image-turn"}}}"#).unwrap(),
+    );
+    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.images.is_empty());
+}
+
+#[test]
+fn agent_images_can_be_pasted_as_files_dropped_and_deleted() {
+    let dir = sample_folder("agent-image-files");
+    let image = dir.join("screen shot (1).png");
+    std::fs::write(
+        &image,
+        winc_editor::paste::encode_png(1, 1, &[0, 255, 0, 255]).unwrap(),
+    )
+    .unwrap();
+    let mut app = app_with(&dir.join("src/main.rs"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let document = app.editor.active().unwrap().id;
+    app.clipboard.copied_files = vec![image.clone()];
+    app.paste();
+    assert!(app.agent.draft.text().is_empty());
+    assert_eq!(app.agent.images.len(), 1);
+    app.press_agent(Control::RemoveImage(0));
+    assert!(app.agent.images.is_empty());
+    let (x, y) = center(app.agent_parts().unwrap().input);
+    app.drop_file_at(&image, x, y);
+    assert!(app.agent.draft.text().is_empty());
+    assert_eq!(app.agent.images.len(), 1);
+    assert_eq!(app.editor.active().unwrap().id, document);
+
+    // 切换新对话后，旧对话尚未完成的图片保存不能写入新草稿。
+    app.press_agent(Control::New);
+    app.agent_image_saved(0, Ok(image));
+    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.images.is_empty());
+}
+
+#[test]
+fn agent_rich_text_keeps_text_paste_when_the_clipboard_also_has_an_image() {
+    let mut app = app_with(&sample_folder("agent-image-rich-text"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.clipboard.copied = Some("Keep the text".into());
+    app.clipboard.copied_image = Some(vec![1, 2, 3]);
+    app.paste();
+    assert_eq!(app.agent.draft.text(), "Keep the text");
+}
+
+#[test]
+fn agent_image_previews_render_remove_and_restore_without_path_text() {
+    let dir = sample_folder("agent-image-preview");
+    let path = dir.join("preview.png");
+    let rgba: Vec<u8> = (0..200)
+        .flat_map(|y| {
+            (0..320).flat_map(move |x| {
+                if (40..280).contains(&x) && (40..160).contains(&y) {
+                    [68, 115, 210, 255]
+                } else {
+                    [238, 243, 250, 255]
+                }
+            })
+        })
+        .collect();
+    std::fs::write(
+        &path,
+        winc_editor::paste::encode_png(320, 200, &rgba).unwrap(),
+    )
+    .unwrap();
+    let mut app = app_with(&dir.join("src/main.rs"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.agent.draft.set_text("这张图里有什么？");
+    assert!(app.attach_agent_image(&path));
+    shoot_if_asked(&mut app, "agent-image-preview");
+    assert_eq!(app.agent.draft.text(), "这张图里有什么？");
+    assert!(matches!(app.agent.images[0].preview, Some(Ok(_))));
+    let parts = app.agent_parts().unwrap();
+    assert!(parts.images.h > 0.0);
+    assert!(parts.images.bottom() <= parts.input.y);
+    let tile = app.agent_image_tiles(parts.images)[0].1;
+    let painted = pixels(&app, tile.inset(10.0, 24.0));
+    assert!(
+        painted
+            .iter()
+            .any(|&pixel| near(pixel, Color::hex(0x4473d2)))
+    );
+    let remove = parts
+        .controls
+        .iter()
+        .find(|(c, _)| *c == Control::RemoveImage(0))
+        .unwrap()
+        .1;
+    assert_eq!((remove.w, remove.h), (44.0, 44.0));
+    assert_eq!(
+        app.agent_control_at(center(remove).0, center(remove).1),
+        Some(Control::RemoveImage(0))
+    );
+    let message = app.agent_draft_message();
+    app.agent.session.begin_test_turn(&message);
+    shoot_if_asked(&mut app, "agent-bubble-image-preview");
+    let mut bubble = app.agent.bubbles.last().unwrap().1;
+    let history = app.agent_parts().unwrap().history;
+    bubble.y += history.y - app.agent.max_scroll + app.agent.from_end;
+    assert!(
+        pixels(&app, bubble)
+            .iter()
+            .any(|&pixel| near(pixel, Color::hex(0x4473d2))),
+        "sent user bubble must render the attached image"
+    );
+    let mut image_hit = app
+        .agent
+        .transcript_controls
+        .iter()
+        .find(|(control, _)| matches!(control, Control::HistoryImage(_)))
+        .unwrap()
+        .1;
+    image_hit.y += history.y - app.agent.max_scroll + app.agent.from_end;
+    assert_eq!(
+        app.agent_control_at(center(image_hit).0, center(image_hit).1),
+        Some(Control::HistoryImage(0))
+    );
+    click(&mut app, center(image_hit));
+    assert_eq!(
+        app.editor.active().unwrap().path.as_deref(),
+        Some(path.as_path())
+    );
+    click(&mut app, center(remove));
+    assert!(app.agent.images.is_empty());
+    assert_eq!(app.agent.draft.text(), "这张图里有什么？");
+    app.restore_agent_draft(&message);
+    assert_eq!(app.agent.draft.text(), "这张图里有什么？");
+    assert_eq!(app.agent.images.len(), 1);
+    paint(&mut app);
+    let tile = app.agent_image_tiles(app.agent_parts().unwrap().images)[0].1;
+    click(&mut app, (tile.x + 6.0, tile.bottom() - 6.0));
+    assert_eq!(
+        app.editor.active().unwrap().path.as_deref(),
+        Some(path.as_path())
+    );
+}
+
+#[test]
+fn agent_image_tray_scrolls_by_keyboard_and_does_not_leak_into_new_chats() {
+    let dir = sample_folder("agent-image-many");
+    let mut app = app_with(&dir.join("src/main.rs"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    for i in 0..10 {
+        let path = dir.join(format!("{i}.png"));
+        std::fs::write(
+            &path,
+            winc_editor::paste::encode_png(1, 1, &[1, 2, 3, 255]).unwrap(),
+        )
+        .unwrap();
+        assert!(app.attach_agent_image(&path));
+    }
+    paint(&mut app);
+    let input = app.agent_parts().unwrap().input;
+    for _ in 0..40 {
+        if app.agent.focus == Control::Image(9) {
+            break;
+        }
+        app.agent_tab(false);
+    }
+    assert_eq!(app.agent.focus, Control::Image(9));
+    let parts = app.agent_parts().unwrap();
+    let tile = parts
+        .controls
+        .iter()
+        .find(|(c, _)| *c == Control::Image(9))
+        .unwrap()
+        .1;
+    assert_eq!(tile.h, 56.0);
+    assert_eq!(parts.input, input);
+    assert!(parts.history.h > 0.0);
+    app.agent.session.begin_test_turn("Earlier conversation");
+    app.agent_message(0, &winc_config::Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap());
+    app.press_agent(Control::New);
+    assert!(app.agent.images.is_empty());
 }
