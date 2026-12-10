@@ -92,7 +92,9 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
     let place = match app.pointer.hover {
         Hover::RulerChange(_) | Hover::MarkdownInsert(..) => TipPlace::Beside,
         // 列表的一行：提示从开始悬停时鼠标的位置开始。
-        Hover::Log(LogTarget::Row(_) | LogTarget::BranchRow(_) | LogTarget::File(_))
+        Hover::Log(
+            LogTarget::Row(_) | LogTarget::Refs(_) | LogTarget::BranchRow(_) | LogTarget::File(_),
+        )
         | Hover::TreeRow(_)
         | Hover::Result(_)
         | Hover::Commit(CommitTarget::File(_) | CommitTarget::Dir(_) | CommitTarget::Sticky(..)) => {
@@ -188,10 +190,7 @@ fn tree_tip(app: &App) -> Option<(Rect, String)> {
 /// 鼠标不在这些按钮上时为 `None`。
 fn button_tip(app: &App) -> Option<(Rect, String)> {
     Some(match app.pointer.hover {
-        Hover::Search(button) => (
-            SearchParts::new(app.layout.search).rect(button),
-            button.label(),
-        ),
+        Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
             Some(&(button, _)) => (button, tool.label().to_owned()),
             None => return None,
@@ -328,6 +327,24 @@ fn log_tip(app: &App) -> Option<(Rect, String)> {
                 (Some(&(rect, _)), Some(c)) => (rect, format!("{} <{}>", c.author, c.email)),
                 _ => return None,
             }
+        }
+        // 日志列表中截短或合并的引用：提示全部名称。
+        Hover::Log(target @ crate::app::git::log::LogTarget::Refs(i)) => {
+            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
+            let commit = app.log_view()?.commits.get(i)?;
+            let names: Vec<String> = (commit.labels().into_iter())
+                .map(|(r, remote)| r.label(remote))
+                .collect();
+            (hit.0, names.join("\n"))
+        }
+        // 分支面板中分支行上的拉取按钮。
+        Hover::Log(target @ crate::app::git::log::LogTarget::PullBranch(i)) => {
+            let hit = app.hits.log.iter().find(|(_, t)| *t == target)?;
+            let branch = app.git.branches.get(app.log_branch_index(i)?)?;
+            (
+                hit.0,
+                t!("git-branch-pull-tip", name = branch.name.as_str()),
+            )
         }
         // 提交图中线段的目标：点击后跳转到的提交。
         Hover::Log(crate::app::git::log::LogTarget::Line(row, line)) => {
@@ -474,6 +491,18 @@ fn draw_tip(
     frame.with_opacity(opacity, |frame| {
         draw_tip_card(app, frame, button, label, place, None);
     });
+}
+
+/// 立即在 `anchor` 下方（放不下时在上方）绘制悬停提示卡片，不等待悬停延迟。
+pub(super) fn draw_instant_tip(app: &App, frame: &mut Frame<'_>, anchor: Rect, label: &str) {
+    draw_tip_card(
+        app,
+        frame,
+        anchor,
+        label,
+        crate::app::animation::TipPlace::Below,
+        None,
+    );
 }
 
 /// 绘制一张常规悬停提示。
@@ -698,7 +727,8 @@ fn draw_language_tip(
     (lines, emphasis): (&[HoverLine], Option<std::ops::Range<usize>>),
     card: TipCard,
 ) -> Option<(Rect, TipHit)> {
-    let above = card == TipCard::Signature;
+    let signature = card == TipCard::Signature;
+    let above = signature || hover_above(app);
     let area = app.layout.text;
     let max_width = TOOLTIP_MAX_WIDTH.min(app.layout.window.w - 8.0);
     let pad_y = pad_y(TIP_LINE);
@@ -711,7 +741,7 @@ fn draw_language_tip(
         frame,
         lines,
         max_width,
-        (above, emphasis.is_some()),
+        (signature, emphasis.is_some()),
     );
     if layout.rows.is_empty() {
         return None;
@@ -739,7 +769,7 @@ fn draw_language_tip(
     let p = &*app.palette;
     draw_card(frame, p, rect, RADIUS_POPUP, p.popup_bg);
     let select = tip_span(app, &hit, 0);
-    let text = (&*layout, emphasis, above);
+    let text = (&*layout, emphasis, signature);
     draw_tip_rows(
         app,
         frame,
@@ -804,6 +834,11 @@ pub(in crate::view) fn draw_tip_selection(
     }
 }
 
+/// 悬停说明和诊断卡片是否优先放在所在行的上方（`editor.hoverAbove`，默认为否）。
+pub(in crate::view) fn hover_above(app: &App) -> bool {
+    app.config.hover_above == Some(true)
+}
+
 /// 返回附在字符区域 `anchor`（一行高）旁、宽高为 `size` 的说明卡片。
 ///
 /// 卡片的细边框外沿落在该行的上边界或下边界，不切过相邻一行字形的中部；文字与该字符左对齐。
@@ -838,8 +873,8 @@ pub(in crate::view) fn tip_font(row: Option<&TipRow>, size: f32) -> Font {
     }
 }
 
-/// 返回按卡片的最大宽度 `width`（逻辑像素；文字左右各留 [`PAD_X`]）排版的说明。`above` 为
-/// 卡片是否位于光标上方（签名帮助），`emphasis` 为是否强调活动参数。
+/// 返回按卡片的最大宽度 `width`（逻辑像素，文字左右各留 [`PAD_X`]）排版的说明。
+/// `signature` 为是否为签名帮助，`emphasis` 为是否强调活动参数。
 ///
 /// 说明内容与排版条件不变时复用 `cache` 中的结果。
 pub(in crate::view) fn tip_layout<'a>(
@@ -848,7 +883,7 @@ pub(in crate::view) fn tip_layout<'a>(
     frame: &mut Frame<'_>,
     lines: &[HoverLine],
     width: f32,
-    (above, emphasis): (bool, bool),
+    (signature, emphasis): (bool, bool),
 ) -> std::cell::RefMut<'a, TipLayout> {
     let fallback = app.editor.active().map(|doc| doc.highlighter.language());
     let (ui, mono) = (app.metrics.ui, app.metrics.mono);
@@ -856,7 +891,7 @@ pub(in crate::view) fn tip_layout<'a>(
         size: app.fonts.ui_small,
         width,
         fonts: [ui.ascent, ui.cell, mono.ascent, mono.cell],
-        above,
+        signature,
         emphasis,
         fallback: fallback.map(|language| language.id),
     };
@@ -868,12 +903,12 @@ pub(in crate::view) fn tip_layout<'a>(
 }
 
 /// 从 (`x`, `top`) 起绘制排版好的说明行，只绘制与 `clip` 相交的行。`emphasis` 为签名帮助首行中
-/// 活动参数的字节范围，`above` 为卡片是否位于光标上方；`select` 为所选的范围（起止的段落与
+/// 活动参数的字节范围，`signature` 为是否为签名帮助，`select` 为所选的范围（起止的段落与
 /// 字节偏移），以选区颜色绘制在文字下方。链接以强调色绘制。
 pub(in crate::view) fn draw_tip_rows(
     app: &App,
     frame: &mut Frame<'_>,
-    (layout, emphasis, above): (&TipLayout, Option<std::ops::Range<usize>>, bool),
+    (layout, emphasis, signature): (&TipLayout, Option<std::ops::Range<usize>>, bool),
     (x, top): (f32, f32),
     (clip, select): (Rect, Option<TipSpan>),
 ) {
@@ -924,7 +959,11 @@ pub(in crate::view) fn draw_tip_rows(
                 }
             }
             TipRow::Text { line, bytes } => {
-                let color = if i == 0 || !above { p.text } else { p.text_dim };
+                let color = if i == 0 || !signature {
+                    p.text
+                } else {
+                    p.text_dim
+                };
                 let text = &layout.lines[*line].text;
                 let font = Font::ui(size);
                 let (mut cx, mut at) = (x, bytes.start);
@@ -955,7 +994,7 @@ fn layout_language_tip(
     let TipKey {
         size,
         width: max_width,
-        above,
+        signature,
         emphasis,
         ..
     } = key;
@@ -1008,14 +1047,14 @@ fn layout_language_tip(
                         *row = spans;
                     }
                 }
-                if above && rows.is_empty() && emphasis {
+                if signature && rows.is_empty() && emphasis {
                     tokens[index].clear();
                 }
                 (Font::mono(size), true)
             }
         };
         // 签名帮助的首行不折行，活动参数的字节范围以整行为准。
-        let wrap = if code && above && rows.is_empty() {
+        let wrap = if code && signature && rows.is_empty() {
             vec![line.text.as_str()]
         } else {
             crate::layout::wrap_text(&line.text, room, |text| frame.measure(font, text))

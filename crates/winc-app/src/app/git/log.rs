@@ -92,6 +92,8 @@ pub enum LogTarget {
     /// 提交行中的作者头像：悬停时提示作者的名字和邮箱（列表较窄、只绘制头像时用于辨认作者），
     /// 点击头像等同于点击该行。
     Avatar(usize),
+    /// 提交行中截短或合并显示的引用：悬停时提示全部名称，点击等同于点击该行。
+    Refs(usize),
     /// 详情中改动的一个文件（`files` 的下标），点击时打开该文件在该提交中的差异。
     File(usize),
     /// 详情中的父提交，点击时选中该提交。
@@ -104,6 +106,8 @@ pub enum LogTarget {
     Child(usize),
     /// 详情中的提交号，点击时复制完整的提交号。
     CopyOid,
+    /// 提交详情中指向该提交的第几个引用（见 `Commit::labels`），点击复制名称。
+    CopyRef(usize),
     /// 分支比较中另一方的名称，点击时换一个。
     CompareTarget,
     /// 分支比较中的「交换两方」。
@@ -141,6 +145,8 @@ pub enum LogTarget {
     AuthorEdge,
     /// 分支面板的第几行（[`App::log_branch_rows`] 的下标）。
     BranchRow(usize),
+    /// 分支面板第几行分支的拉取按钮。
+    PullBranch(usize),
     /// 列表标题栏的「清除筛选」：只清除提交列表的筛选条件，不影响分支、标签搜索。
     ClearFilters,
     /// 列表与详情之间的分隔线：左右拖动改变详情一栏的宽度，双击恢复默认宽度。
@@ -287,6 +293,12 @@ enum Loaded {
         generation: u64,
         result: Result<Vec<Commit>, String>,
         stream: Option<LogStream>,
+    },
+    /// 从头读取时按提交号找到的提交（[`LogStream::take_pinned`]），先于第一批交回。
+    Pinned {
+        doc: DocumentId,
+        generation: u64,
+        commit: Box<Commit>,
     },
     /// 一个提交的详情。
     Details {
@@ -519,6 +531,11 @@ pub(crate) struct LogState {
     /// 读取期间由后台任务持有，返回后再放回此处；重新读取、读取完毕或关闭标签时移除，
     /// `git` 进程随之结束。
     streams: HashMap<DocumentId, (u64, LogStream)>,
+    /// 各日志标签当前的 `git log`（读取中的或保留在 `streams` 中的）的取消句柄。
+    ///
+    /// 条件变了而后台仍在读取作废的一批时取消，不必等它读完这一批（按说明筛选时可能要走完整段
+    /// 历史）才按新的条件读取。
+    reading: HashMap<DocumentId, Cancel>,
     /// 换了仓库、还没读到它的分支：日志等读到以后按当前分支读取。
     waiting_branches: bool,
     /// 详情栏中已折行的提交说明，绘制时填入（见 [`Wrapped`]）。
@@ -558,6 +575,9 @@ impl LogState {
     /// 后台正在读取的流返回时文档已不存在，随结果一起丢弃。
     pub(super) fn forget(&mut self, id: DocumentId) {
         self.streams.remove(&id);
+        if let Some(cancel) = self.reading.remove(&id) {
+            cancel.cancel();
+        }
         if self.seek.as_ref().is_some_and(|(doc, _)| *doc == id) {
             self.seek = None;
         }
@@ -625,6 +645,7 @@ impl Default for LogState {
             branches_failed: HashSet::new(),
             branches_due: None,
             streams: HashMap::new(),
+            reading: HashMap::new(),
             waiting_branches: false,
             wrapped: Default::default(),
             children: Default::default(),
@@ -794,7 +815,11 @@ impl App {
             self.git.log.list_waiting = Some(Instant::now() + LOADING_DELAY);
         }
         // 后台仍有重新读取之前发出的请求在运行时暂不发出，待其返回后再读取（同一时刻只运行一个）。
+        // 该请求已经作废，取消它使其尽快返回。
         let Some(request) = view.begin() else {
+            if let Some(cancel) = self.git.log.reading.get(&id) {
+                cancel.cancel();
+            }
             return;
         };
         let query = view.query.clone();
@@ -807,15 +832,38 @@ impl App {
             .remove(&id)
             .filter(|(generation, _)| request.skip > 0 && *generation == request.generation)
             .map(|(_, stream)| stream);
+        // 继续读取的流沿用它的取消句柄，新建的流换用新的。
+        let cancel = match (&held, self.git.log.reading.get(&id)) {
+            (Some(_), Some(cancel)) => cancel.clone(),
+            _ => {
+                let cancel = Cancel::default();
+                self.git.log.reading.insert(id, cancel.clone());
+                cancel
+            }
+        };
         self.spawn_git(UserEvent::GitLog, move |tool| {
             let read = |git: Git| {
                 let mut stream = match held {
                     Some(stream) => stream,
                     None => {
-                        // 继续读取的流通常总会保留；缺失时新建流并跳过已读取的部分。
-                        let mut stream = git.log_stream(&root, &query)?;
-                        if request.skip > 0 {
-                            stream.next(request.skip)?;
+                        let mut stream = git.log_stream_cancellable(&root, &query, &cancel)?;
+                        let pinned = stream.take_pinned();
+                        match (request.skip, pinned) {
+                            // 按提交号找到的提交先交回：按说明筛选的 `git log` 可能要走完整段历史
+                            // 才凑满第一批。
+                            (0, Some(commit)) => {
+                                let _ = sender.send(Loaded::Pinned {
+                                    doc: id,
+                                    generation: request.generation,
+                                    commit: Box::new(commit),
+                                });
+                            }
+                            (0, None) => {}
+                            // 继续读取的流通常总会保留，缺失时新建流并跳过已读取的部分，其中
+                            // 第一个是按提交号找到的提交。
+                            (skip, pinned) => {
+                                stream.next(skip - usize::from(pinned.is_some()))?;
+                            }
                         }
                         stream
                     }
@@ -1020,7 +1068,7 @@ impl App {
     pub(in crate::app) fn press_log(&mut self, target: LogTarget) {
         match target {
             LogTarget::Uncommitted => self.show_commit(),
-            LogTarget::Row(row) | LogTarget::Avatar(row) => {
+            LogTarget::Row(row) | LogTarget::Avatar(row) | LogTarget::Refs(row) => {
                 self.cancel_log_seek();
                 self.focus = self.log_focus();
                 // `⌘` 点击另一个提交时，比较选中的提交与被点击的提交；`Shift` 点击时选中两者之间
@@ -1086,6 +1134,17 @@ impl App {
                     self.set_clipboard(oid, false);
                 }
             }
+            LogTarget::CopyRef(i) => {
+                let name = self.log_doc().and_then(|d| {
+                    let view = d.log.as_deref()?;
+                    let commit = view.commits.get(view.selected?)?;
+                    commit.labels().get(i)?.0.name().map(str::to_owned)
+                });
+                if let Some(name) = name {
+                    self.flash(t!("git-log-copied-ref", name = name.as_str()));
+                    self.set_clipboard(name, false);
+                }
+            }
             LogTarget::Refresh => {
                 if let Some(id) = self.log_doc().map(|d| d.id) {
                     self.git.log.refreshing = Some(id);
@@ -1139,6 +1198,11 @@ impl App {
                 }
             }
             LogTarget::BranchRow(i) => self.press_log_branch_row(i),
+            LogTarget::PullBranch(i) => {
+                if let Some(index) = self.log_branch_index(i) {
+                    self.pull_listed_branch(index);
+                }
+            }
             LogTarget::Date | LogTarget::Path => {
                 let hit = self.hits.log.iter().find(|(_, t)| *t == target);
                 let Some(rect) = hit.map(|(r, _)| *r) else {

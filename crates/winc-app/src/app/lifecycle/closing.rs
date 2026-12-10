@@ -79,7 +79,7 @@ impl App {
 
     /// 处理退出请求：`⌘Q`、程序坞菜单中的「退出」、命令面板中的「退出」。
     ///
-    /// 下次启动时恢复会话（设置中关掉了「恢复上次的窗口」时除外）。
+    /// 下次启动时恢复会话（设置中关掉了「恢复上次的会话」时除外）。
     pub(crate) fn request_quit(&mut self) {
         if !self.confirm_terminal_quit(CloseRequest::Quit) {
             self.request_close(CloseRequest::Quit);
@@ -219,7 +219,8 @@ impl App {
 
     /// 处理关闭请求 `request`：没有修改的标签直接关闭，有未保存修改的先询问。
     ///
-    /// 退出、关闭目录窗口或切换目录时先备份未保存的内容，已备份的文档不再询问。
+    /// 退出、关闭目录窗口或切换目录时先备份未保存的内容，已备份的文档不再询问。只关闭标签且
+    /// 开了 `editor.closeWithoutSaving` 时不询问，与在提示框中选择「不保存」相同。
     pub(in crate::app) fn request_close(&mut self, request: CloseRequest) {
         // 正在为关闭而保存或格式化时，等待其完成，不重复处理。
         if self.format.then_close.is_some() {
@@ -252,11 +253,13 @@ impl App {
                 Default::default()
             }
         };
+        let discards = matches!(request, CloseRequest::Tabs(_))
+            && self.config.close_without_saving == Some(true);
         let dirty: Vec<DocumentId> = self
             .editor
             .documents
             .iter()
-            .filter(|d| d.is_dirty() && !backed_up.contains(&d.id))
+            .filter(|d| !discards && d.is_dirty() && !backed_up.contains(&d.id))
             .filter(|d| match &request {
                 // 其他窗格里还开着的文档只是去掉这里的标签，不用询问。
                 CloseRequest::Tabs(ids) => {

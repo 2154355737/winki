@@ -67,6 +67,12 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
 
+        // 窗口按钮在顶栏两端的排布：Linux 上跟随桌面的设置（见 `crate::gnome`），其他平台都在右端。
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(controls) = crate::gnome::current() {
+            self.window.buttons = controls;
+        }
+
         // 由应用绘制标题栏时不使用系统的边框和标题栏（见 `App::sync_title_bar`）。
         self.sync_title_bar();
         attributes = attributes.with_decorations(!self.window.controls);
@@ -515,6 +521,8 @@ impl App {
             self.reload_state();
         } else {
             self.cancel_chord();
+            // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
+            self.dismiss_popup();
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
@@ -591,7 +599,7 @@ impl App {
             | UserEvent::Reread
             | UserEvent::TreeScanned
             | UserEvent::RunConfigsLoaded
-            | UserEvent::ProjectExcludeRead
+            | UserEvent::ProjectConfigRead
             | UserEvent::TabsPrepared
             | UserEvent::Saved
             | UserEvent::Loaded
@@ -620,8 +628,15 @@ impl App {
             UserEvent::GitShowLog => self.git_show_log(),
             UserEvent::GitOutput => self.refresh_git_output(),
             UserEvent::GitProgress => self.clone_progressed(),
-            UserEvent::GitCommitAndPush => self.git_commit_and_push(),
-            UserEvent::GitCommitAndSync => self.git_commit_and_sync(),
+            UserEvent::GitCommitStageAll(ok, never) => self.stage_all_confirmed(ok, never),
+            UserEvent::GitCommitAndPush(stages) => {
+                self.agree_stage_all(stages);
+                self.git_commit_and_push();
+            }
+            UserEvent::GitCommitAndSync(stages) => {
+                self.agree_stage_all(stages);
+                self.git_commit_and_sync();
+            }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
             UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
             UserEvent::RunApproved(config) => self.approved_run(*config),
@@ -676,6 +691,7 @@ impl App {
             | UserEvent::UpdateTick
             | UserEvent::UpdateState(_)
             | UserEvent::SystemThemeChanged(_)
+            | UserEvent::WindowControlsChanged(_)
             | UserEvent::ThemesLoaded(..) => {}
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {

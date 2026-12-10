@@ -400,13 +400,9 @@ impl App {
         } else {
             ISLAND_MARGIN
         };
-        let rows = match (
-            self.bars.find.open && self.editor.active.is_some(),
-            self.bars.find.replace_open,
-        ) {
-            (false, _) => 0,
-            (true, false) => 1,
-            (true, true) => 2,
+        let rows = match self.bars.find.open && self.editor.active.is_some() {
+            true => self.bars.find.row_heights(),
+            false => (0.0, 0.0),
         };
         // ⌘P 面板高度随结果数变化：至少一行（显示「正在整理文件…」「没有匹配」），最多
         // `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
@@ -428,6 +424,7 @@ impl App {
             picker_rows,
             self.gutter_width(),
             status_height,
+            self.left_controls_end(),
         );
         // 缩略图的行高取整到物理像素，行与行之间不出现半个像素的接缝；至少两个物理像素，微缩
         // 字形才有笔画可见。
@@ -1108,6 +1105,10 @@ pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
+    /// 顶栏两端窗口按钮的排布：各按钮在哪一端、按什么顺序（见 `WindowControls`）。
+    ///
+    /// 建窗口时按桌面的设置确定（Linux 上见 `crate::gnome`），设置变化时更新。
+    pub(in crate::app) buttons: WindowControls,
     pub(crate) focused: bool,
     /// 窗口是否已关闭（隐藏）而应用仍在运行。
     ///
@@ -1155,6 +1156,7 @@ impl Default for WindowState {
         Self {
             handle: None,
             controls: false,
+            buttons: WindowControls::default(),
             focused: true,
             hidden: false,
             frame: None,

@@ -83,6 +83,8 @@ pub enum Hover {
     TerminalSplit(usize),
     /// 终端分栏之间第几条分隔线（见 `App::terminal_group_split_at`）。
     TerminalGroupSplit(usize),
+    /// 第几栏竖向终端列表的左边缘（见 `App::terminal_list_edge_at`）。
+    TerminalListEdge(usize),
     /// 「未提交的更改」标签上的段头、按钮。
     Combined(git::combined::CombinedHit),
     /// 终端面板标签栏上的标签、关闭按钮、「+」和位置按钮。
@@ -238,15 +240,19 @@ impl Hover {
                         | git::log::LogTarget::DetailsToggle
                         | git::log::LogTarget::FilesFoldAll
                         | git::log::LogTarget::Avatar(_)
+                        | git::log::LogTarget::Refs(_)
+                        | git::log::LogTarget::CopyRef(_)
                         | git::log::LogTarget::Row(_)
                         | git::log::LogTarget::File(_)
                         | git::log::LogTarget::Line(..)
                         | git::log::LogTarget::BranchRow(_)
+                        | git::log::LogTarget::PullBranch(_)
                 )
                 | Hover::Blame(_)
                 | Hover::InlineBlame(_)
                 | Hover::PickerPart(
                     PickerPart::Pull
+                        | PickerPart::PullRow(_)
                         | PickerPart::Push
                         | PickerPart::Fetch
                         | PickerPart::DockPlaces
