@@ -97,8 +97,20 @@ impl App {
 
     /// 只选中 `path`（清掉多选），在预览标签里打开它的差异；列表滚到让它露出来。
     pub(in crate::app::git) fn select_commit_file(&mut self, path: PathBuf) {
+        self.select_commit_file_in(path, None);
+    }
+
+    /// 同 [`Self::select_commit_file`]，选中 `group` 里的那一行；只暂存了一部分的文件有两行，
+    /// 打开的是这一行对应的差异。`group` 为 `None` 时沿用选区里记下的组。
+    pub(in crate::app::git) fn select_commit_file_in(
+        &mut self,
+        path: PathBuf,
+        group: Option<CommitGroup>,
+    ) {
+        // 换了文件，之前用按钮切换到的记录不再适用。
+        self.git.stepped = None;
         self.git.commit.other_selected = None;
-        let group = self.commit_preferred_group(&path);
+        let group = group.or_else(|| self.commit_preferred_group(&path));
         self.git.commit.cursor = group.map(|g| (path.clone(), g));
         self.git.commit.marked.clear();
         self.git.commit.anchor = Some(path.clone());
@@ -221,6 +233,23 @@ impl App {
             .iter()
             .filter_map(|r| match r {
                 CommitRow::File { index, .. } => Some(status.entries[*index].path.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// 列表里看得见的文件和各自所在的组，按显示顺序；暂存区视图中只暂存了一部分的文件在两组各
+    /// 有一行。
+    pub(crate) fn commit_file_rows(&self) -> Vec<(PathBuf, Option<CommitGroup>)> {
+        let Some(status) = self.git.status.as_ref() else {
+            return Vec::new();
+        };
+        let rows = self.commit_rows();
+        (rows.iter().enumerate())
+            .filter_map(|(row, r)| match r {
+                CommitRow::File { index, .. } => {
+                    Some((status.entries[*index].path.clone(), rows.group_of(row)))
+                }
                 _ => None,
             })
             .collect()

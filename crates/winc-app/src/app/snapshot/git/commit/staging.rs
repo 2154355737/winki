@@ -4,7 +4,7 @@
 //! 打开的就是它），勾选框显示各段在暂存区中的状态；从两组打开的分开显示的差异见 `split`。
 
 use super::*;
-use crate::app::git::Target;
+use crate::app::git::{DiffKind, Target};
 
 /// 返回 `root` 中 `HEAD` 里的 `src/main.rs`。
 fn head_main(root: &Path) -> String {
@@ -706,3 +706,171 @@ fn rolling_back_changes_keeps_what_is_staged() {
 }
 
 mod split;
+
+/// 暂存区视图中用 `>`、`<` 切换文件：从标签显示的那一行起算；只暂存了一部分的文件有两行，
+/// 在「更改」一组里不会跳回「暂存的更改」；手动选了别的文件之后从新的位置起算。
+#[test]
+fn stepping_files_follows_the_shown_row_and_manual_selection() {
+    let dir = search_folder("git-staging-stepping");
+    if !make_repo(&dir) {
+        return;
+    }
+    git_in(&dir, &["add", "src/main.rs"]);
+    std::fs::write(dir.join("src/main.rs"), "fn main() { let later = 1; }\n").unwrap();
+    std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.git.commit.set_staging(true);
+    app.settings_toggle(Setting::GitModule);
+    if git_unusable(&app) {
+        return;
+    }
+    app.run_action(Action::ShowCommit);
+    paint(&mut app);
+    let root = app.git.root.clone().unwrap();
+    let name = |path: &Path| {
+        path.strip_prefix(&root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    // 暂存的更改：src/main.rs；更改：a.txt、src/main.rs、src/new.rs。
+    let rows: Vec<_> = (app.commit_file_rows().into_iter())
+        .map(|(path, group)| (name(&path), group))
+        .collect();
+    let (staged, changes) = (CommitGroup::Staged, CommitGroup::Changes);
+    assert_eq!(
+        rows,
+        [
+            ("src/main.rs".to_owned(), Some(staged)),
+            ("a.txt".to_owned(), Some(changes)),
+            ("src/main.rs".to_owned(), Some(changes)),
+            ("src/new.rs".to_owned(), Some(changes)),
+        ]
+    );
+    let shown = |app: &App| {
+        let doc = app.editor.active().unwrap();
+        let view = doc.diff.as_deref().unwrap();
+        let path = view.repo_path.as_deref().unwrap();
+        (name(path), app.active_diff_kind())
+    };
+    let step = |app: &mut App, forward: bool| {
+        let stepped = app.step_changed_file(forward);
+        paint(app);
+        stepped
+    };
+    let click_row = |app: &mut App, file: usize, nth: usize| {
+        let rows: Vec<_> = (app.hits.commit.iter())
+            .filter(|(_, t)| *t == CommitTarget::File(file))
+            .map(|(rect, _)| *rect)
+            .collect();
+        let rect = rows[nth];
+        click(app, (rect.x + 40.0, rect.y + 4.0));
+        paint(app);
+    };
+
+    // 状态里的文件按路径排列：a.txt、src/main.rs、src/new.rs 是文件 0、1、2。点开「更改」里的
+    // src/main.rs（文件 1 的第二行）。
+    let main = ("src/main.rs".to_owned(), DiffKind::Unstaged);
+    click_row(&mut app, 1, 1);
+    assert_eq!(shown(&app), main);
+    // 向后是「更改」里的 a.txt，不是上面一组的同名文件；向前是 src/new.rs。
+    assert!(step(&mut app, false));
+    assert_eq!(shown(&app), ("a.txt".to_owned(), DiffKind::Unstaged));
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), main);
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), ("src/new.rs".to_owned(), DiffKind::Unstaged));
+    assert!(!step(&mut app, true), "已经是最后一个");
+
+    // 从最后一个手动点开 a.txt，之后向前仍是「更改」里的 src/main.rs：不从上一次切换到的
+    // src/new.rs 起算。
+    click_row(&mut app, 0, 0);
+    assert_eq!(shown(&app), ("a.txt".to_owned(), DiffKind::Unstaged));
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), main);
+
+    // 「暂存的更改」里的 src/main.rs 向前是「更改」的 a.txt，向后没有了。
+    click_row(&mut app, 1, 0);
+    assert_eq!(shown(&app), ("src/main.rs".to_owned(), DiffKind::Staged));
+    assert!(!step(&mut app, false));
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), ("a.txt".to_owned(), DiffKind::Unstaged));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 切换到打不开差异的文件（二进制）时标签保持原样，再切换即跳过它；标签的内容被别处换掉，
+/// 或手动选了文件之后，这一记录不再适用。
+#[test]
+fn stepping_skips_a_file_without_a_diff_and_forgets_it_once_the_tab_changes() {
+    let dir = search_folder("git-staging-stepping-binary");
+    if !make_repo(&dir) {
+        return;
+    }
+    std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
+    std::fs::write(dir.join("src/bin.dat"), [0u8, 1, 2, 0, 255]).unwrap();
+    let mut app = app_with(&dir, false);
+    app.git.commit.set_staging(true);
+    app.settings_toggle(Setting::GitModule);
+    if git_unusable(&app) {
+        return;
+    }
+    app.run_action(Action::ShowCommit);
+    paint(&mut app);
+    let root = app.git.root.clone().unwrap();
+    let shown = |app: &App| {
+        let view = app.editor.active().unwrap().diff.as_deref().unwrap();
+        let path = view.repo_path.as_deref().unwrap();
+        path.strip_prefix(&root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    let step = |app: &mut App, forward: bool| {
+        let stepped = app.step_changed_file(forward);
+        paint(app);
+        stepped
+    };
+    let click_row = |app: &mut App, file: usize| {
+        let rect = (app.hits.commit.iter())
+            .find(|(_, t)| *t == CommitTarget::File(file))
+            .map(|(rect, _)| *rect)
+            .unwrap();
+        // 连续点同一处算双击（打开文件），清掉上一次点击。
+        app.pointer.last_click = None;
+        click(app, (rect.x + 40.0, rect.y + 4.0));
+        paint(app);
+    };
+
+    // 文件按路径排列：a.txt、src/bin.dat、src/main.rs、src/new.rs。
+    click_row(&mut app, 0);
+    assert_eq!(shown(&app), "a.txt");
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), "a.txt", "二进制文件没有差异，标签不变");
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), "src/main.rs", "再切换跳过它");
+    assert!(step(&mut app, false));
+    assert_eq!(shown(&app), "src/main.rs");
+    assert!(step(&mut app, false));
+    assert_eq!(shown(&app), "a.txt");
+
+    // 标签的内容被别处换掉（不经过切换）：从新显示的文件起算，不是从没能打开的那个起算。
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), "a.txt");
+    app.git_preview_changes(&root.join("src/main.rs"));
+    paint(&mut app);
+    assert_eq!(shown(&app), "src/main.rs");
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), "src/new.rs");
+
+    // 手动选回显示着的文件：同样从它起算，会再试一次那个二进制文件。
+    click_row(&mut app, 0);
+    assert_eq!(shown(&app), "a.txt");
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), "a.txt");
+    click_row(&mut app, 0);
+    assert!(step(&mut app, true));
+    assert_eq!(shown(&app), "a.txt");
+    let _ = std::fs::remove_dir_all(&dir);
+}
