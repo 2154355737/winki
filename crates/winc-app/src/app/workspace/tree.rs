@@ -561,8 +561,7 @@ impl App {
         let tree = self.layout.tree;
         let mut stack: Vec<StickyRow> = Vec::new();
 
-        let max = self.tree_sticky_max();
-        while stack.len() < max {
+        while stack.len() < self.tree_sticky_max() {
             let level = stack.len();
             let top = tree.y + level as f32 * TREE_ROW;
             // 露出的是输入名字的那一行时，取它所在的目录；是正在收回的子行时，取被收起的目录。
