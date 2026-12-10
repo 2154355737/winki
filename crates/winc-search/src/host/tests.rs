@@ -108,7 +108,6 @@ fn malformed_data_is_rejected() {
         assert!(read_record(&mut stream.as_slice()).is_err());
     }
 }
-
 /// 在本机目录上运行远端那一侧：结果逐条写出，「包含」之外和不列出的不搜，有未保存修改的文件只
 /// 报告不读，最后是结束的一条。
 #[cfg(unix)]

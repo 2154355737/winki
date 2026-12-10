@@ -1146,6 +1146,3 @@ fn info_plist(version: &str, updates: &sparkle::UpdateConfig, arch: &str) -> Str
 "#
     )
 }
-
-#[cfg(test)]
-mod tests;

@@ -1150,7 +1150,7 @@ pub struct WindowState {
     #[cfg(target_os = "macos")]
     pub(in crate::app) published: Option<crate::app::selected::Picked>,
     /// 最近一次写入 PRIMARY 选区的选区（见 `App::share_primary_selection`）；尚未写入时为 `None`。
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(in crate::app) primary: Option<crate::app::selected::Picked>,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     #[cfg(windows)]
@@ -1188,7 +1188,7 @@ impl Default for WindowState {
             hide_after_fullscreen: false,
             #[cfg(target_os = "macos")]
             published: None,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(target_os = "linux")]
             primary: None,
             #[cfg(windows)]
             cloaked: false,

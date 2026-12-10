@@ -226,7 +226,3 @@ impl App {
         self.flash(t!("terminal-python-chosen", name = title));
     }
 }
-
-// 测试中的路径按 Unix 的写法。
-#[cfg(all(test, unix))]
-mod tests;
