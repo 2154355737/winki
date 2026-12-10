@@ -666,6 +666,8 @@ pub struct Cx<'a, 'f> {
     pub image_path: &'a dyn Fn(&str) -> Option<PathBuf>,
     /// 排版时遇到、还没读过的图片：本地路径和文件里写的地址。
     pub wanted: Vec<(PathBuf, String)>,
+    /// 光标刚离开的代码块上正在收起的语言按钮；不在这样的块里时为 `None`。
+    pub closing: Option<Closing>,
     /// 跨次排版留着的排版缓存。
     pub memo: &'a mut Memo,
     /// 点过、和原来开合相反的折叠块（见 `details_id`）。
@@ -772,6 +774,18 @@ pub struct Raw {
     pub head: f32,
 }
 
+/// 光标刚离开的代码块上正在收起的语言按钮（见 `Cx::code`）：按钮连同为它腾出的高度一起
+/// 回到 0，代码内容随之回到原位。
+pub struct Closing {
+    /// 刚离开的代码块在所在顶层块原文中的字节范围：排版时按 `SourceMap::source(0)` 落在该
+    /// 范围内匹配。
+    pub leaf: std::ops::Range<usize>,
+    /// 按钮展开的程度（0 到 1），逐帧递减到 0。
+    pub head: f32,
+    /// 开围栏上写的语言标识。
+    pub lang: Arc<str>,
+}
+
 /// 显示原文的叶子块的种类。
 #[derive(Clone, PartialEq, Eq)]
 pub enum RawKind {
@@ -788,9 +802,7 @@ pub enum RawKind {
 
 impl Raw {
     /// 光标位于 `block` 的 `caret` 处，所在的叶子块为 `leaf`，不含其后空行时的终点为
-    /// `parsed_end`，解析之后的改动为 `drift`；`prose` 表示正文。`head` 是围栏代码块左上角语言
-    /// 按钮展开的程度（见 [`Raw::head`]）。
-    #[allow(clippy::too_many_arguments)]
+    /// `parsed_end`，解析之后的改动为 `drift`；`prose` 表示正文。
     pub fn new(
         block: Arc<str>,
         leaf: std::ops::Range<usize>,
@@ -799,7 +811,6 @@ impl Raw {
         caret: usize,
         prose: bool,
         preedit: Option<Arc<str>>,
-        head: f32,
     ) -> Raw {
         let mut raw = Raw {
             block,
@@ -810,15 +821,25 @@ impl Raw {
             caret,
             kind: RawKind::Plain,
             preedit,
-            head,
+            head: 0.0,
         };
         raw.kind = if prose { RawKind::Prose } else { raw.guess() };
         raw
     }
 
+    /// 设置围栏代码块左上角语言按钮展开的程度（0 到 1）。
+    pub fn with_head(mut self, head: f32) -> Self {
+        self.head = head;
+        self
+    }
+
     /// 按叶子块原文的第一行识别其种类（仅用于非正文的块）。
     pub fn guess(&self) -> RawKind {
         let text = self.block.get(self.leaf.clone()).unwrap_or_default();
+        // ```` ```math ```` 与 `$$` 一样是公式块：按 LaTeX 着色，不显示语言按钮。
+        if is_math_fence(text) {
+            return RawKind::Fenced("latex".into());
+        }
         if let Some(lang) = code_language(text) {
             return RawKind::Fenced(lang.into());
         }
@@ -837,36 +858,42 @@ impl Raw {
     }
 }
 
-/// 叶子块原文 `text` 的第一行是否为代码块的围栏（行首至多三个空格，其后以三个以上的反引号或
-/// 波浪号开头）；是时返回围栏之后的信息字符串（到行尾为止，不含行尾空白）在 `text` 中的字节
-/// 范围。
-///
-/// 没有信息字符串时返回空范围。公式的 `$$` 不算代码块的围栏。
-pub fn code_info_at(text: &str) -> Option<std::ops::Range<usize>> {
-    let first = text.split('\n').next().unwrap_or_default();
-    let line = first.trim_start_matches(' ');
-    let indent = first.len() - line.len();
-    if indent > 3 {
-        return None;
-    }
-    let rest = ["```", "~~~"].iter().find_map(|f| line.strip_prefix(f))?;
-    let fence = line.len() - rest.len();
-    let rest = rest.trim_start_matches(['`', '~']);
-    let marks = line.len() - fence - rest.len();
-    let start = indent + fence + marks;
-    Some(start..first.trim_end().len().max(start))
+/// `text` 的第一行是否为 ```` ```math ```` 公式围栏：与 `$$` 一样按公式排版，不显示语言按钮。
+fn is_math_fence(text: &str) -> bool {
+    let Some(info) = winc_core::text::fence::info_at(text) else {
+        return false;
+    };
+    let info = &text[info];
+    winc_core::text::fence::language_in_info(info)
+        .is_some_and(|range| info[range].eq_ignore_ascii_case("math"))
 }
 
-/// 围栏信息字符串（见 [`code_info_at`]）里第一个词（语言标识）在 `text` 中的字节范围。
+/// 叶子块原文 `text` 的第一行是否为代码块的围栏（见 `winc_core::text::fence::info_at`）；是时
+/// 返回围栏之后的信息字符串在 `text` 中的字节范围。
 ///
-/// 没有信息字符串或没有词时返回空范围。
+/// 没有信息字符串时返回空范围。公式的 `$$` 与 ```` ```math ```` 不算代码块的围栏。
+pub fn code_info_at(text: &str) -> Option<std::ops::Range<usize>> {
+    if is_math_fence(text) {
+        return None;
+    }
+    winc_core::text::fence::info_at(text)
+}
+
+/// 围栏信息字符串（见 [`code_info_at`]）里语言标识在 `text` 中的字节范围。
+///
+/// 没有语言标识时返回信息字符串里第一个非空白字符处的空范围（插入点）：在 ```` ```{#id} ```` 上
+/// 选一种语言会写成 ```` ```rust{#id} ````，属性保留。
 pub fn code_language_at(text: &str) -> Option<std::ops::Range<usize>> {
     let info = code_info_at(text)?;
     let rest = &text[info.clone()];
-    let trimmed = rest.trim_start();
-    let blanks = rest.len() - trimmed.len();
-    let word = trimmed.split_whitespace().next().unwrap_or_default();
-    Some(info.start + blanks..info.start + blanks + word.len())
+    match winc_core::text::fence::language_in_info(rest) {
+        Some(word) => Some(info.start + word.start..info.start + word.end),
+        None => {
+            let blanks = rest.len() - rest.trim_start().len();
+            let at = info.start + blanks;
+            Some(at..at)
+        }
+    }
 }
 
 /// 同 [`code_language_at`]，返回语言标识本身；没有语言标识时为空串。

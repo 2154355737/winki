@@ -27,15 +27,21 @@ impl App {
             return Some(self.lsp_menu_checked(id, slot, command));
         }
         if let Some(MenuTarget::CodeLanguage) = target {
-            // 可编辑的预览中光标所在的代码块：开围栏上写的那一种语言打勾。
+            // 可编辑的预览中光标所在的代码块：开围栏上写的那一种语言打勾；显式写着
+            // `text`、`plaintext`、`txt` 时「纯文本」同样打勾。
             let info = self.live_code_info();
             let current = info.as_deref().and_then(winc_syntax::fence);
             return Some(match command {
-                MenuCommand::UsePlainText => info.as_deref().is_some_and(str::is_empty),
-                MenuCommand::UseLanguage(i) => current.is_some_and(|language| {
+                MenuCommand::UsePlainText => info.as_deref().is_some_and(|s| {
+                    s.is_empty()
+                        || s.eq_ignore_ascii_case("text")
+                        || s.eq_ignore_ascii_case("plaintext")
+                        || s.eq_ignore_ascii_case("txt")
+                }),
+                MenuCommand::UseLanguage(i) => current.is_some_and(|c| {
                     winc_syntax::languages()
                         .get(i)
-                        .is_some_and(|l| std::ptr::eq(*l, language))
+                        .is_some_and(|l| l.id == c.id)
                 }),
                 _ => false,
             });

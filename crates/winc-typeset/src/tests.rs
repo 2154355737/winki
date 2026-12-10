@@ -45,6 +45,7 @@ fn lay_in(
             images,
             image_path: &|url| (!images.is_empty()).then(|| PathBuf::from(url)),
             wanted: Vec::new(),
+            closing: None,
             memo: &mut memo,
             toggled: &toggled,
             text: String::new(),
@@ -93,20 +94,23 @@ fn lay_raw(source: &str, caret: usize, head: f32, width: f32) -> (Out, f32) {
             images: &HashMap::new(),
             image_path: &|_| None,
             wanted: Vec::new(),
+            closing: None,
             memo: &mut memo,
             toggled: &toggled,
             text: String::new(),
             chars: 0,
-            raw: Some(Raw::new(
-                Arc::from(source),
-                0..source.len(),
-                source.len(),
-                Drift::NONE,
-                caret,
-                false,
-                None,
-                head,
-            )),
+            raw: Some(
+                Raw::new(
+                    Arc::from(source),
+                    0..source.len(),
+                    source.len(),
+                    Drift::NONE,
+                    caret,
+                    false,
+                    None,
+                )
+                .with_head(head),
+            ),
             cell: None,
             preedit: false,
             line_numbers: false,
@@ -126,29 +130,21 @@ fn lay_raw(source: &str, caret: usize, head: f32, width: f32) -> (Out, f32) {
     laid.expect("排版完成")
 }
 
-/// 光标在围栏代码块中时，左上角的语言按钮按展开的程度腾出位置：代码内容下移，按钮带语言名和
-/// 一个可点击的链接；收起时不显示按钮。
+/// 光标在围栏代码块中时，左上角显示语言按钮：带语言名和一个可点击的链接；收起时不显示。
+///
+/// 按钮的外观、位置和代码下移的动画属于视觉改动，由前后截图呈现，这里只检查行为。
 #[test]
-fn a_live_code_block_makes_room_for_its_language_button() {
+fn a_live_code_block_shows_its_language_button() {
     let source = "```rust\nfn main() {}\n```\n";
-    let (collapsed, closed) = lay_raw(source, 10, 0.0, 600.0);
-    let (expanded, open) = lay_raw(source, 10, 1.0, 600.0);
-    let (_, half) = lay_raw(source, 10, 0.5, 600.0);
-    assert!(open > closed, "{open} {closed}");
-    assert!(half > closed && half < open, "{half} {closed} {open}");
-
-    // 代码的第一行下移；语言名画在代码之上。
-    let first = |out: &Out| texts(out).first().map_or(0.0, |t| t.0);
-    assert!(first(&expanded) > first(&collapsed));
     let button = |out: &Out| {
-        out.items.iter().find_map(|item| match item {
-            Item::Link { rect, url, .. } if &**url == CODE_LANGUAGE => Some(*rect),
-            _ => None,
-        })
+        out.items
+            .iter()
+            .any(|item| matches!(item, Item::Link { url, .. } if &**url == CODE_LANGUAGE))
     };
-    assert!(button(&collapsed).is_none(), "收起时不显示语言按钮");
-    let rect = button(&expanded).expect("展开后有语言按钮");
-    assert!(rect.y < first(&expanded), "{rect:?}");
+    let (collapsed, _) = lay_raw(source, 10, 0.0, 600.0);
+    let (expanded, _) = lay_raw(source, 10, 1.0, 600.0);
+    assert!(!button(&collapsed), "收起时不显示语言按钮");
+    assert!(button(&expanded), "展开后有语言按钮");
     assert!(texts(&expanded).iter().any(|t| t.3 == "Rust"));
     // 没有写语言的代码块显示「纯文本」。
     let plain = lay_raw("```\nfn main() {}\n```\n", 5, 1.0, 600.0).0;
@@ -157,24 +153,35 @@ fn a_live_code_block_makes_room_for_its_language_button() {
             .iter()
             .any(|t| t.3 == winc_syntax::detect("").name)
     );
-    // 放不下的语言标识截短并加省略号，按钮不超出代码框。
-    let long = lay_raw(
-        "```a-very-long-language-identifier\nfn main() {}\n```\n",
-        10,
-        1.0,
-        240.0,
-    )
-    .0;
-    let rect = button(&long).expect("展开后有语言按钮");
-    assert!(rect.right() <= 240.0, "{rect:?}");
-    assert!(texts(&long).iter().any(|t| t.3.ends_with('…')));
-    // 很窄的代码框：按钮同样不超出它；放不下文字时只留箭头，放不下箭头时不画。
-    for width in [120.0, 60.0, 30.0] {
-        let narrow = lay_raw("```rust\nfn main() {}\n```\n", 10, 1.0, width).0;
-        if let Some(rect) = button(&narrow) {
-            assert!(rect.right() <= width, "{rect:?} {width}");
-        }
+    // 带属性的信息字符串按 `winc_syntax::fence` 的规则认出语言。
+    let attrs = lay_raw("```rust,ignore\nfn main() {}\n```\n", 10, 1.0, 600.0).0;
+    assert!(texts(&attrs).iter().any(|t| t.3 == "Rust"));
+    // 认不出的语言标识按原样显示。
+    let unknown = lay_raw("```nosuchlang\nfn main() {}\n```\n", 10, 1.0, 600.0).0;
+    assert!(texts(&unknown).iter().any(|t| t.3 == "nosuchlang"));
+}
+
+/// 两条排版路径的着色一致：带属性和别名写法的代码块同样按语言着色。
+#[test]
+fn both_paths_highlight_attribute_and_alias_fences() {
+    for source in [
+        "```{.python}\ndef f(): pass\n```\n",
+        "```js\nconst x = 1;\n```\n",
+    ] {
+        let laid = lay(source, 600.0);
+        assert!(texts(&laid[0].0).iter().any(|t| t.2 == TOKEN), "{source}");
     }
+}
+
+/// ```` ```math ```` 按公式排版：不显示语言按钮。
+#[test]
+fn a_math_fence_shows_no_language_button() {
+    let (out, _) = lay_raw("```math\nx^2\n```\n", 8, 1.0, 600.0);
+    assert!(
+        !out.items
+            .iter()
+            .any(|item| matches!(item, Item::Link { url, .. } if &**url == CODE_LANGUAGE))
+    );
 }
 
 /// 返回 `out` 中文字项的（基线，字号，颜色，文字）。

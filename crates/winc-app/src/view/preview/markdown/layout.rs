@@ -23,6 +23,8 @@ pub(super) struct LayoutInput<'a> {
     pub(super) live: Option<&'a LiveLeaf>,
     /// `live` 的标识，见 [`LiveKey`]。
     pub(super) live_key: Option<&'a LiveKey>,
+    /// 光标刚离开、按钮正在收起的代码块；没有时为 `None`。
+    pub(super) closing: Option<&'a crate::app::preview::markdown::code::Closing>,
     /// 需要保留排版结果的范围。
     pub(super) near: Near,
     /// 预览区域。
@@ -62,6 +64,7 @@ pub(super) fn resolve_layout(
         source,
         live,
         live_key,
+        closing,
         near,
         area,
         pad,
@@ -69,6 +72,7 @@ pub(super) fn resolve_layout(
         toggled,
         refold,
     } = input;
+    let closing_key = closing.map(|c| c.key());
     let mut still = None;
     let mut before = None;
     // 排版条件、文字和光标所在的叶子块都未变，也没有图片读好、块开合或未排完的块。
@@ -76,6 +80,7 @@ pub(super) fn resolve_layout(
         laid.key == key
             && laid.source == source
             && laid.live.as_ref() == live_key
+            && laid.closing == closing_key
             && loaded.is_empty()
             && toggled.is_none()
             && !refold
@@ -99,22 +104,30 @@ pub(super) fn resolve_layout(
                 .as_ref()
                 .filter(|l| l.source == source && l.live.as_ref() == live_key)
                 .and_then(|l| l.followed);
+            // 排版的基础条件未变：宽度、解析结果、图片和折叠状态都没有变。
+            let same_basis = old.as_ref().is_some_and(|l| {
+                l.key == key
+                    && l.source == source
+                    && loaded.is_empty()
+                    && toggled.is_none()
+                    && !refold
+            });
             // 语言按钮的展开过渡中：除按钮占用的高度外排版依据都没有变，各块随排版一起移动，
             // 不再另外滑动，光标所在的行也不因此滚动。
-            let head_only = match (old.as_ref().and_then(|l| l.live.as_ref()), live_key) {
-                (Some(old), Some(new)) => old.head_only(new),
-                _ => false,
-            };
+            let head_only = same_basis
+                && match (old.as_ref().and_then(|l| l.live.as_ref()), live_key) {
+                    (Some(old), Some(new)) => old.head_only(new),
+                    _ => false,
+                };
+            // 按钮的收起过渡中：只有收起中的那个块的高度在变，各块随排版一起移动，不再另外滑动。
+            let closing_only = same_basis
+                && old
+                    .as_ref()
+                    .is_some_and(|l| l.live.as_ref() == live_key && l.closing != closing_key);
             // 继续上一帧未完成的排版：排版条件和文字都未变，选区、查找结果和光标位置保留。
             let resumed = head_only
-                || old.as_ref().is_some_and(|l| {
-                    l.key == key
-                        && l.source == source
-                        && l.live.as_ref() == live_key
-                        && loaded.is_empty()
-                        && toggled.is_none()
-                        && !refold
-                });
+                || closing_only
+                || (same_basis && old.as_ref().is_some_and(|l| l.live.as_ref() == live_key));
             // 文字变了：选区、查找用的文字作废。只是重排（宽度、图片变了）时选区留着。
             let source_changed = old.as_ref().is_none_or(|l| l.source != source);
             if source_changed {
@@ -191,6 +204,7 @@ pub(super) fn resolve_layout(
                     key,
                     source,
                     live,
+                    closing,
                     fresh,
                     later,
                     Some(near.clone()),

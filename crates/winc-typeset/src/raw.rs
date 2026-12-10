@@ -2,6 +2,24 @@
 
 use super::*;
 
+/// 代码框宽度 `width` 容得下语言按钮（至少放得下箭头）时，返回按钮左边缘相对 `x` 的偏移和可用
+/// 宽度。
+///
+/// 右侧给右上角的按钮留位：复制按钮边长 28、离右边 6；可运行的代码块（`command` 为真）左侧另有
+/// 一个边长 28、间隔 4 的运行按钮，再留 8 逻辑像素空隙。
+pub(super) fn language_button_room(base: f32, width: f32, command: bool) -> Option<(f32, f32)> {
+    let size = base * 0.8125;
+    let (arrow, pad) = (size * 0.32, size * 0.9);
+    let left = (base * 0.55).round();
+    let right = if command {
+        28.0 + 4.0 + 28.0 + 6.0 + 8.0
+    } else {
+        28.0 + 6.0 + 8.0
+    };
+    let room = width - left - right;
+    (room >= pad * 2.0 + arrow * 2.0).then_some((left, room))
+}
+
 impl Cx<'_, '_> {
     /// 返回当前顶层块内解析之后的改动；不在光标所在的顶层块中时为 [`Drift::NONE`]。
     pub(super) fn drift(&self) -> Drift {
@@ -300,8 +318,13 @@ impl Cx<'_, '_> {
         let blanks = blanks(raw);
         let text = block.get(leaf.clone()).unwrap_or_default();
         let text = &text[..text.trim_end().len()];
-        // 围栏代码块在左上角显示语言按钮：代码内容按展开的程度下移，给按钮腾出位置。
-        let button = code_language(text).map(|lang| (lang, raw.head.clamp(0.0, 1.0)));
+        // 围栏代码块在左上角显示语言按钮：代码内容按展开的程度下移，给按钮腾出位置；放不下按钮
+        // 时不留空白带。
+        let command = fenced && !matches!(lang, "mermaid" | "latex") && runs_in_terminal(lang);
+        let room = language_button_room(self.base, width, command);
+        let button = code_language(text)
+            .map(|lang| (lang, raw.head.clamp(0.0, 1.0)))
+            .filter(|_| room.is_some());
         let band = button.map_or(0.0, |(_, head)| head * self.base * CODE_HEAD);
         let pad = self.base;
         let size = self.base * 0.85;
@@ -313,7 +336,8 @@ impl Cx<'_, '_> {
             ascent: m.ascent,
             descent: m.descent,
         };
-        let language = winc_syntax::find(lang);
+        // 与语言按钮的标签用同一套识别（`fence`）：别名、扩展名写法的代码块同样着色。
+        let language = winc_syntax::fence(lang);
         let markdown = winc_syntax::find("markdown");
         let body = if fenced { fenced_code(text) } else { text };
         let tokens = language.map_or_else(Vec::new, |l| winc_syntax::highlight_block(l, body));
@@ -368,8 +392,8 @@ impl Cx<'_, '_> {
             },
         );
         // 语言按钮画在代码之上，随展开的程度淡入。
-        if let Some((lang, head)) = button.filter(|(_, head)| *head > 0.0) {
-            self.language_button(lang, head, x, y, width, out);
+        if let (Some((lang, head)), Some(room)) = (button.filter(|(_, head)| *head > 0.0), room) {
+            self.language_button(lang, head, (x, y), room, true, out);
         }
         // 代码块在编辑时同样显示复制按钮，复制围栏之间的代码。
         if fenced && !matches!(lang, "mermaid" | "latex") {
@@ -391,17 +415,20 @@ impl Cx<'_, '_> {
 
     /// 在代码框左上角 `(x, y)` 处绘制语言按钮：当前的语言和朝下的箭头，点击弹出语言菜单。
     ///
-    /// `lang` 是开围栏上写的语言标识；`head` 是按钮展开的程度（0 到 1），按钮随它淡入；`width`
-    /// 是代码框的宽度，按钮不超出它。文字不属于块文字：不能选中，也不随复制带出。
-    fn language_button(
+    /// `lang` 是开围栏上写的语言标识；`head` 是按钮展开的程度（0 到 1），按钮随它淡入；`origin`
+    /// 是代码框的左上角；`room` 是 [`language_button_room`] 算出的左边缘偏移和可用宽度；
+    /// `interactive` 为假时只画外观（收起途中的按钮不响应点击）。文字不属于块文字：不能选中，
+    /// 也不随复制带出。
+    pub(super) fn language_button(
         &mut self,
         lang: &str,
         head: f32,
-        x: f32,
-        y: f32,
-        width: f32,
+        origin: (f32, f32),
+        room: (f32, f32),
+        interactive: bool,
         out: &mut Vec<Item>,
     ) {
+        let (x, y) = origin;
         let name = match winc_syntax::fence(lang) {
             Some(language) => language.name,
             None if lang.is_empty() => winc_syntax::detect("").name,
@@ -410,13 +437,7 @@ impl Cx<'_, '_> {
         let size = self.base * 0.8125;
         let font = Font::new(self.prose, size);
         let (arrow, gap, pad) = (size * 0.32, size * 0.4, size * 0.9);
-        // 右侧给代码框右上角的复制按钮留出位置：它边长 28、离右边 6，再留一点空隙。
-        let left = (x + self.base * 0.55).round();
-        let room = (width - (left - x) - (28.0 + 6.0 + 8.0)).max(0.0);
-        // 连箭头都放不下时不画按钮。
-        if room < pad * 2.0 + arrow * 2.0 {
-            return;
-        }
+        let (left, room) = room;
         let label = self.fit_label(
             name,
             font,
@@ -427,7 +448,12 @@ impl Cx<'_, '_> {
         let gap = if label.is_empty() { 0.0 } else { gap };
         let pill_w = (pad * 2.0 + text_w + gap + arrow * 2.0).min(room);
         let pill_h = (size * 1.7).round();
-        let pill = Rect::new(left, (y + self.base * 0.4).round(), pill_w, pill_h);
+        let pill = Rect::new(
+            (x + left).round(),
+            (y + self.base * 0.4).round(),
+            pill_w,
+            pill_h,
+        );
         out.push(Item::Fill {
             rect: pill,
             color: self.colors.text.alpha(self.colors.text.a * 0.08 * head),
@@ -454,11 +480,13 @@ impl Cx<'_, '_> {
             width: 1.3,
             color,
         });
-        out.push(Item::Link {
-            rect: pill,
-            url: CODE_LANGUAGE.into(),
-            text: None,
-        });
+        if interactive {
+            out.push(Item::Link {
+                rect: pill,
+                url: CODE_LANGUAGE.into(),
+                text: None,
+            });
+        }
     }
 
     /// 返回不超过 `room` 宽度的 `name`：放不下时逐字截短，并在末尾加省略号。

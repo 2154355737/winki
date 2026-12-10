@@ -102,23 +102,16 @@ impl App {
     /// 第 `index` 个链接是否为预览自身的控件（代码块的复制、运行按钮，图的全屏按钮、折叠块的
     /// 标题、勾选框），而非正文中的链接。
     pub(crate) fn markdown_link_is_control(&self, index: usize) -> bool {
-        use crate::app::preview::markdown::laid::{COPY, DETAILS, EXPAND, FOLD, RUN, TABLE, TASK};
+        use crate::app::preview::markdown::laid::{
+            CODE_LANGUAGE, COPY, DETAILS, EXPAND, FOLD, RUN, TABLE, TASK,
+        };
         self.hits
             .markdown_links
             .get(index)
             .is_some_and(|(_, url, _)| {
-                [
-                    COPY,
-                    DETAILS,
-                    EXPAND,
-                    FOLD,
-                    RUN,
-                    TABLE,
-                    TASK,
-                    winc_typeset::CODE_LANGUAGE,
-                ]
-                .iter()
-                .any(|prefix| url.starts_with(prefix))
+                [COPY, DETAILS, EXPAND, FOLD, RUN, TABLE, TASK, CODE_LANGUAGE]
+                    .iter()
+                    .any(|prefix| url.starts_with(prefix))
             })
     }
 
@@ -127,7 +120,7 @@ impl App {
         let Some((rect, url, _)) = self.hits.markdown_links.get(index).cloned() else {
             return;
         };
-        if url == winc_typeset::CODE_LANGUAGE {
+        if url == crate::app::preview::markdown::laid::CODE_LANGUAGE {
             // 代码块左上角的语言按钮：弹出与状态栏相同的语言菜单，作用于光标所在的代码块。
             self.open_context_menu(MenuTarget::CodeLanguage, (rect.x, rect.bottom()));
             return;

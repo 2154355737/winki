@@ -10,7 +10,7 @@ use std::sync::Arc;
 use cpui_render::{Color, Frame, Rect};
 use winc_typeset::{Item, LaidBlock, Span, margins};
 
-pub(crate) use winc_typeset::{DETAILS, Memo};
+pub(crate) use winc_typeset::{CODE_LANGUAGE, DETAILS, Memo};
 
 use crate::app::{App, Focus};
 
@@ -73,6 +73,8 @@ pub(crate) struct Laid {
     ///
     /// 不能编辑时为 `None`；光标换了叶子块（表格里换了一格）、或者打了字，这一块要重排。
     pub(crate) live: Option<LiveKey>,
+    /// 排版时光标刚离开、按钮正在收起的代码块，见 [`code::ClosingKey`]。
+    pub(crate) closing: Option<crate::app::preview::markdown::code::ClosingKey>,
     /// 上一次找的光标位置和结果（见 [`point_of`]）：滚动时光标不动，不必每帧在大块里再找。
     pub(crate) caret: std::cell::Cell<Option<(usize, Option<Point>)>>,
     /// 应画在上一显示行末尾的光标位置（原文字节偏移），见 [`Laid::set_upstream`]。
@@ -379,12 +381,11 @@ pub(crate) struct LiveKey {
 impl LiveKey {
     /// 两个键是否只有语言按钮的展开程度不同：光标和文字都没有变，只是按钮在展开或收起。
     pub(crate) fn head_only(&self, other: &LiveKey) -> bool {
-        self.block == other.block
-            && self.leaf == other.leaf
-            && self.revision == other.revision
-            && self.at == other.at
-            && self.preedit == other.preedit
-            && self.head != other.head
+        // 把两边的展开程度换成同一个值再比较：其余字段都由派生的 `PartialEq` 覆盖，新增字段时
+        // 不会被漏掉。
+        let mut same = self.clone();
+        same.head = other.head;
+        same == *other
     }
 }
 
@@ -484,6 +485,7 @@ pub(crate) fn lay_out(
     key: Key,
     source: usize,
     live: Option<&crate::app::preview::markdown::LiveLeaf>,
+    closing: Option<&crate::app::preview::markdown::code::Closing>,
     reuse: Vec<BlockEntry>,
     later: Option<Later<'_>>,
     near: Option<Near>,
@@ -532,10 +534,17 @@ pub(crate) fn lay_out(
                 continue;
             }
             let raw = raw.as_ref().filter(|r| r.block == i);
-            // 显示原文的块换一个键存：光标离开后同样内容的块要重新按排版显示。
-            let hash = match raw {
-                Some(raw) => winc_typeset::memo_key(|h| std::hash::Hash::hash(&(hash, raw), h)),
-                None => hash,
+            let closing = closing.filter(|c| c.block == i);
+            // 显示原文的块换一个键存：光标离开后同样内容的块要重新按排版显示；按钮正在收起的块
+            // 同样换一个键：收起途中它的高度逐帧变化。
+            let hash = match (raw, closing) {
+                (Some(raw), _) => {
+                    winc_typeset::memo_key(|h| std::hash::Hash::hash(&(hash, raw), h))
+                }
+                (None, Some(closing)) => {
+                    winc_typeset::memo_key(|h| std::hash::Hash::hash(&(hash, closing.key()), h))
+                }
+                (None, None) => hash,
             };
             let kept = later.as_ref().and_then(|later| {
                 let entry = later.old.get(i)?;
@@ -558,6 +567,11 @@ pub(crate) fn lay_out(
                     .is_none_or(|near| near.holds(i, top, laid.height));
                 !(needed && laid.is_shed())
             };
+            cx.closing = closing.map(|c| winc_typeset::Closing {
+                leaf: c.leaf.clone(),
+                head: c.head(),
+                lang: Arc::clone(&c.lang),
+            });
             let reused = reuse.get(&hash).filter(|laid| wanted(laid)).cloned();
             let kept = kept.filter(|laid| wanted(laid));
             let laid = reused.or(kept).unwrap_or_else(|| {
@@ -612,9 +626,10 @@ pub(crate) fn lay_out(
             live_key(
                 l,
                 app.preedit_at(Focus::Editor),
-                app.preview.markdown.code_head.height,
+                app.preview.markdown.code_head.open,
             )
         }),
+        closing: closing.map(|c| c.key()),
         caret: std::cell::Cell::new(None),
         upstream: std::cell::Cell::new(None),
         height: y,

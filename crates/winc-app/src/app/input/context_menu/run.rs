@@ -576,8 +576,10 @@ impl App {
             },
             MenuTarget::CodeLanguage => match command {
                 MenuCommand::UseLanguage(i) => {
-                    if let Some(&language) = winc_syntax::languages().get(i) {
-                        self.live_code_language(Some(language.id));
+                    if let Some(&language) = winc_syntax::languages().get(i)
+                        && self.live_code_language(Some(language.id))
+                    {
+                        self.update_state(move |state| state.remember_language(language.id));
                     }
                 }
                 MenuCommand::UsePlainText => {

@@ -168,6 +168,7 @@ fn lay_diagram(
         images: &images,
         image_path: &|_| None,
         wanted: Vec::new(),
+        closing: None,
         memo: &mut memo,
         toggled: &toggled,
         text: String::new(),

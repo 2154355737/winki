@@ -34,10 +34,24 @@ impl Cx<'_, '_> {
             false => 0.0,
         };
         let room = (width - pad * 2.0 - gutter).max(size);
-        let language = winc_syntax::find(lang);
+        // 光标刚离开的代码块：语言按钮连同为它腾出的高度一起收起。先取出用到的值：排版期间
+        // 需要可变借用 `self`。
+        let command = runs_in_terminal(lang);
+        let chip_room = super::raw::language_button_room(self.base, width, command);
+        let closing = self
+            .closing
+            .as_ref()
+            .filter(|c| map.source(0).is_some_and(|s| c.leaf.contains(&s)))
+            .map(|c| (c.head.clamp(0.0, 1.0), Arc::clone(&c.lang)))
+            .filter(|_| chip_room.is_some());
+        let band = closing
+            .as_ref()
+            .map_or(0.0, |(head, _)| head * self.base * CODE_HEAD);
+        // 与可编辑时的代码框用同一套识别（`fence`）：两条路径的着色一致。
+        let language = winc_syntax::fence(lang);
         let tokens = language.map_or_else(Vec::new, |l| winc_syntax::highlight_block(l, text));
         let bg_at = out.len();
-        let mut top = y + pad;
+        let mut top = y + pad + band;
         let mut first_baseline = None;
         let row = Row {
             room,
@@ -82,6 +96,12 @@ impl Cx<'_, '_> {
                 radius: 6.0,
             },
         );
+        // 正在收起的语言按钮画在代码之上，随程度淡出；收起途中不响应点击。
+        if let (Some((head, lang)), Some(room)) =
+            (closing.filter(|(head, _)| *head > 0.0), chip_room)
+        {
+            self.language_button(&lang, head, (x, y), room, false, out);
+        }
         // 放在代码后面：按钮盖在文字上。
         out.push(Item::Code {
             rect,
