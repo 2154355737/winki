@@ -910,7 +910,14 @@ impl App {
             ),
             MenuTarget::LogCommits(oids) => {
                 let enabled = self.log_commits_squashable(oids);
-                vec![MenuEntry::Item(MenuCommand::LogSquashCommits, enabled)]
+                let mut menu = vec![MenuEntry::Item(MenuCommand::LogSquashCommits, enabled)];
+                if oids.len() == 2 {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::LogCompareCommits, true),
+                    ]);
+                }
+                menu
             }
             MenuTarget::LogCommit(oid) | MenuTarget::HistoryCommit(oid) => {
                 let in_log = matches!(target, MenuTarget::LogCommit(_));

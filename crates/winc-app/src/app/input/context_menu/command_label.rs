@@ -170,6 +170,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::LogFixup => t!("menu-log-fixup"),
         MenuCommand::LogSquashInto => t!("menu-log-squash-into"),
         MenuCommand::LogSquashCommits => t!("menu-log-squash-commits"),
+        MenuCommand::LogCompareCommits => t!("menu-log-compare-commits"),
         MenuCommand::LogDropCommit => t!("menu-log-drop-commit"),
         MenuCommand::LogUndoCommit => t!("menu-log-undo-commit"),
         MenuCommand::LogPushUpTo => t!("menu-log-push-up-to"),

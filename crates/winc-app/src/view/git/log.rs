@@ -719,16 +719,19 @@ fn draw_list(
         true => Vec::new(),
         false => long_cuts(view, rows.clone(), line),
     };
-    // 比较两个版本时两端的提交均视为选中；选中一段时其中的提交都选中。
+    // 比较两个版本时两端的提交均视为选中；选中一段或几个时其中的提交都选中。
     let range = view.selected_range();
     let is_selected = |i: usize| {
         let Some(commit) = view.commits.get(i) else {
             return false;
         };
-        // 合并查看一段提交时比较的左端是没有选中的父提交，仍按所选的段标出。
+        // 合并查看几个提交时比较的左端是没有选中的父提交，仍按所选的提交标出。
         match view.compare.as_ref().filter(|c| c.commits.is_none()) {
             Some(c) => rev_matches(commit, &c.from) || rev_matches(commit, &c.to),
-            None => view.selected == Some(i) || range.is_some_and(|(a, b)| (a..=b).contains(&i)),
+            None => {
+                let in_range = range.is_some_and(|(a, b)| (a..=b).contains(&i));
+                view.selected == Some(i) || in_range || view.marked.binary_search(&i).is_ok()
+            }
         }
     };
     for i in rows.clone() {

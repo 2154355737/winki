@@ -346,7 +346,7 @@ fn shoot_git_log() {
         shoot(&mut app, &format!("log-select-{theme}"));
         app.git.log.text_sel = None;
 
-        // ⌘ 点击另一个提交：比较两者。
+        // ⌘ 单击另一个提交：合并查看两者的改动。
         let newer = app
             .editor
             .active()
@@ -777,11 +777,8 @@ fn going_to_an_amended_away_commit_pins_it_for_comparison() {
     assert_eq!(view.selected, Some(0));
     assert!(view.query.filtered());
 
-    // `⌘` 单击修改后的提交：比较两者，旧的在左。
-    let row = view.commits.iter().position(|c| c.oid == new).unwrap();
-    app.pointer.modifiers = command_modifiers();
-    app.press_log(LogTarget::Row(row));
-    app.pointer.modifiers = Default::default();
+    // 比较固定的提交与修改后的提交：旧的在左。
+    app.compare_log_commits(&[new.clone(), old.clone()]);
     paint(&mut app);
     let view = log(&app);
     let compare = view.compare.as_ref().unwrap();
@@ -927,6 +924,142 @@ fn a_selected_range_lists_its_combined_changes() {
         .collect();
     assert_eq!(compare.commits, Some(2));
     assert_eq!(files, [root.join("b.txt"), root.join("c.txt")]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `⌘` 单击逐个选中提交：不相连的几个提交合并查看，各文件按所选提交中最早、最晚改动它的提交
+/// 对照；选中的提交相连时按一段处理，只剩一个时回到单选。
+#[test]
+fn command_clicks_select_commits_one_by_one_and_merge_their_changes() {
+    use crate::app::git::log::LogTarget;
+
+    let Some((mut app, root)) = git_app("git-log-picked", false) else {
+        return;
+    };
+    let commits = [
+        ("p", "1\n"),
+        ("q", "2\n"),
+        ("p", "3\n"),
+        ("r", "4\n"),
+        ("s", "5\n"),
+    ];
+    for (name, text) in commits {
+        let file = format!("{name}.txt");
+        std::fs::write(root.join(&file), text).unwrap();
+        git_in(&root, &["add", &file]);
+        git_in(
+            &root,
+            &["commit", "-q", "-m", &format!("{file} {}", text.len())],
+        );
+    }
+    app.git_refresh();
+    app.run_action(Action::GitShowLog);
+    paint(&mut app);
+    // 从新到旧：s（加）、r（加）、p（改写那一行）、q（加）、p（加）。
+    let click = |app: &mut App, row: usize| {
+        app.pointer.modifiers = command_modifiers();
+        app.press_log(LogTarget::Row(row));
+        app.pointer.modifiers = Default::default();
+        paint(app);
+    };
+    // 选中的各行、一段的首尾、合并的提交数，以及合并后的文件：改动类型都是新加入，只看行数。
+    let merged = |app: &App| {
+        let view = app.log_view().unwrap();
+        let compare = view.compare.as_ref();
+        let files = compare.and_then(|c| c.files.as_ref()).into_iter().flatten();
+        let files: Vec<_> = files
+            .map(|f| (f.path.file_name().unwrap().to_owned(), f.lines))
+            .collect();
+        (
+            view.marked.clone(),
+            view.selected_range(),
+            compare.and_then(|c| c.commits),
+            files,
+        )
+    };
+    let lines = |name: &str, added: usize| {
+        (
+            std::ffi::OsString::from(format!("{name}.txt")),
+            Some((added, 0)),
+        )
+    };
+
+    // 打开时选中的是最新的一个：再选中不相连的两个。p 被两个提交改动，行数是两个版本之间的
+    // 真实差异（空 → 一行，+1），不是两个提交各自行数的相加（+2 −1）。
+    click(&mut app, 2);
+    click(&mut app, 4);
+    assert_eq!(
+        merged(&app),
+        (
+            vec![0, 2, 4],
+            None,
+            Some(3),
+            vec![lines("p", 1), lines("s", 1)]
+        )
+    );
+
+    // 较旧的两个不相连。
+    app.press_log(LogTarget::Row(4));
+    click(&mut app, 2);
+    assert_eq!(
+        merged(&app),
+        (vec![2, 4], None, Some(2), vec![lines("p", 1)])
+    );
+    // 点文件：对照所选提交里最早改动它的提交之前（这里是空），和最晚改动它的提交。
+    let newest = app.log_view().unwrap().commits[2].oid.clone();
+    app.press_log(LogTarget::File(0));
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.diff.as_ref().unwrap().stats(), (1, 0));
+    assert!(doc.title.as_deref().unwrap().ends_with(&newest[..7]));
+    app.run_action(Action::GitShowLog);
+
+    click(&mut app, 0);
+    assert_eq!(
+        merged(&app),
+        (
+            vec![0, 2, 4],
+            None,
+            Some(3),
+            vec![lines("p", 1), lines("s", 1)]
+        )
+    );
+
+    // 补上中间的提交：相连了，按一段处理（`Shift` 选中的相同）。
+    click(&mut app, 1);
+    click(&mut app, 3);
+    let files = vec![lines("p", 1), lines("q", 1), lines("r", 1), lines("s", 1)];
+    assert_eq!(merged(&app), (Vec::new(), Some((0, 4)), Some(5), files));
+
+    // 取消中间的一个：又不相连了，p 只剩第一次加入的那次。右键菜单作用于选中的各个提交，
+    // 压缩不可用。
+    click(&mut app, 2);
+    let files = vec![lines("p", 1), lines("q", 1), lines("r", 1), lines("s", 1)];
+    assert_eq!(merged(&app), (vec![0, 1, 3, 4], None, Some(4), files));
+    let oids = [0, 1, 3, 4].map(|i| app.log_view().unwrap().commits[i].oid.clone());
+    app.open_context_menu(MenuTarget::LogCommits(oids.to_vec()), (0.0, 0.0));
+    assert_eq!(
+        menu_commands(&app),
+        [(MenuCommand::LogSquashCommits, false)]
+    );
+    app.overlays.context_menu = None;
+
+    // 只剩一个时回到单选，最后一个不能取消。
+    for row in [0, 1, 3, 4] {
+        click(&mut app, row);
+    }
+    assert_eq!(merged(&app), (Vec::new(), None, None, Vec::new()));
+    assert_eq!(app.log_view().unwrap().selected, Some(4));
+
+    // `Esc` 只留下当前的提交；方向键移到相邻的提交，也只选中它。
+    click(&mut app, 0);
+    assert_eq!(app.log_view().unwrap().marked, [0, 4]);
+    app.log_key(&Key::Named(NamedKey::Escape));
+    assert_eq!(merged(&app), (Vec::new(), None, None, Vec::new()));
+    assert_eq!(app.log_view().unwrap().selected, Some(0));
+    click(&mut app, 3);
+    app.log_key(&Key::Named(NamedKey::ArrowDown));
+    assert_eq!(merged(&app), (Vec::new(), None, None, Vec::new()));
+    assert_eq!(app.log_view().unwrap().selected, Some(4));
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -569,6 +569,8 @@ pub enum MenuCommand {
     LogSquashInto,
     /// 日志里选中的一段提交：压缩成一个提交，说明在对话框里编辑。
     LogSquashCommits,
+    /// 日志里选中的两个提交：比较两者。
+    LogCompareCommits,
     /// 日志里的提交：删除它，之后的提交重新应用（先确认）。
     LogDropCommit,
     /// 日志里 `HEAD` 指向的提交：撤销提交，更改留在暂存区（先确认）。

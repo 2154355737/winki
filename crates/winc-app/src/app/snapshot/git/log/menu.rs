@@ -156,13 +156,22 @@ fn log_compares_two_commits_or_a_branch_and_the_branch_menu_stashes() {
             .clone()
     };
 
-    // 选中「补充使用说明」，⌘ 点击「登录：账号密码表单」：较旧的提交（登录）在左，较新的在右。
+    // 选中「补充使用说明」，⌘ 单击「登录：账号密码表单」，右键菜单比较这两个提交：较旧的提交
+    // （登录）在左，较新的在右。
     let readme = row_of(&app, "补充使用说明");
     let login = row_of(&app, "登录：账号密码表单");
     app.press_log(LogTarget::Row(readme));
     app.pointer.modifiers = command_modifiers();
     app.press_log(LogTarget::Row(login));
     app.pointer.modifiers = ModifiersState::empty();
+    let view = app.editor.active().unwrap().log.as_deref().unwrap();
+    assert_eq!(view.selected_rows().len(), 2);
+    let oids = vec![
+        view.commits[readme].oid.clone(),
+        view.commits[login].oid.clone(),
+    ];
+    app.open_context_menu(MenuTarget::LogCommits(oids), (0.0, 0.0));
+    app.run_menu_command(MenuCommand::LogCompareCommits);
     let c = compare(&app).expect("在比较");
     let view = app.editor.active().unwrap().log.as_deref().unwrap();
     assert_eq!(c.from, view.commits[login].oid);
