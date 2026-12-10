@@ -541,6 +541,9 @@ impl App {
 
     /// 返回文件树顶部最多固定的层数：不超过树高的 40%，也不超过 [`STICKY_MAX`]。
     fn tree_sticky_max(&self) -> usize {
+        if self.config.tree_sticky_scroll == Some(false) {
+            return 0;
+        }
         ((self.layout.tree.h * 0.4 / TREE_ROW).floor() as usize).min(STICKY_MAX)
     }
 
