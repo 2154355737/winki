@@ -101,7 +101,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, card: Rect) {
         frame.rounded(filled, (filled.w / 2.0).min(2.5), p.accent);
     }
 
-    let used = usage.map(|usage| usage.used);
+    let used = usage.and_then(|usage| usage.used);
     let format_count = |count: Option<u64>| count.map_or_else(|| UNKNOWN.into(), |n| n.to_string());
     let stats = [
         (t!("agent-usage-used"), format_count(used)),
@@ -117,6 +117,10 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, card: Rect) {
         (
             t!("agent-usage-model"),
             app.agent.session.preferences.model_label().to_owned(),
+        ),
+        (
+            t!("agent-usage-total"),
+            format_count(usage.map(|usage| usage.total)),
         ),
         (
             t!("agent-usage-last-cache"),

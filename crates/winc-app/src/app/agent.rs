@@ -416,7 +416,7 @@ impl App {
         let panel = self.layout.agent.inset(8.0, 4.0);
         let width = panel.w.min(292.0);
         let bottom = parts.composer.y - 6.0;
-        let height = (bottom - panel.y).min(174.0);
+        let height = (bottom - panel.y).min(196.0);
         let x = (anchor.right() - width).clamp(panel.x, panel.right() - width);
         Some(Rect::new(x, bottom - height, width, height))
     }

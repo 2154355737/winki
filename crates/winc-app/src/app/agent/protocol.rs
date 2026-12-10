@@ -207,7 +207,8 @@ impl Approval {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ContextUsage {
-    pub(crate) used: u64,
+    pub(crate) used: Option<u64>,
+    pub(crate) total: u64,
     pub(crate) window: Option<u64>,
     pub(crate) last_cache: Option<(u64, u64)>,
     pub(crate) thread_cache: Option<(u64, u64)>,
@@ -215,19 +216,21 @@ pub(crate) struct ContextUsage {
 
 impl ContextUsage {
     fn from_notification(usage: &Json, total: &Json) -> Option<Self> {
-        let last = usage.get("last")?;
+        let last = usage.get("last");
         // Like Codex's status view, use the latest call, not the thread's cumulative total.
         Some(Self {
-            used: uint(last, "totalTokens")?,
+            used: last.and_then(|last| uint(last, "totalTokens")),
+            total: uint(total, "totalTokens")?,
             window: uint(usage, "modelContextWindow").filter(|&window| window > 0),
-            last_cache: cache_hits(last),
+            last_cache: last.and_then(cache_hits),
             thread_cache: cache_hits(total),
         })
     }
 
     pub(crate) fn fraction(self) -> Option<f32> {
         self.window
-            .map(|window| (self.used.min(window) as f64 / window as f64) as f32)
+            .zip(self.used)
+            .map(|(window, used)| (used.min(window) as f64 / window as f64) as f32)
     }
 }
 
@@ -664,12 +667,30 @@ impl Session {
     }
 
     fn update_context_usage(&mut self, context: Option<ContextUsage>) -> bool {
-        if context.is_some() && self.context_usage != context {
-            self.context_usage = context;
-            true
-        } else {
-            false
+        let Some(mut next) = context else {
+            return false;
+        };
+        if let Some(previous) = self.context_usage {
+            if next.total < previous.total {
+                return false;
+            }
+            if next.total == previous.total && previous.used.is_some() {
+                // A repeated cumulative snapshot is not a new model call.
+                next.used = previous.used;
+                next.last_cache = previous.last_cache;
+            }
+            // Notifications may omit fields. Keep the last known value instead
+            // of making the panel blink/reset when a new turn begins.
+            next.used = next.used.or(previous.used);
+            next.window = next.window.or(previous.window);
+            next.last_cache = next.last_cache.or(previous.last_cache);
+            next.thread_cache = next.thread_cache.or(previous.thread_cache);
         }
+        if self.context_usage == Some(next) {
+            return false;
+        }
+        self.context_usage = Some(next);
+        true
     }
 
     fn finish_activities(&mut self, state: ActivityState) {
@@ -1090,8 +1111,12 @@ impl Session {
                 }
                 Some("completed") if self.compacting => {
                     self.add(Role::Activity, t!("agent-compacted"));
-                    if self.turn_total_tokens.is_none() {
-                        self.context_usage = None;
+                    if self.turn_total_tokens.is_none()
+                        && let Some(usage) = &mut self.context_usage
+                    {
+                        // Compaction invalidates occupancy, not lifetime usage.
+                        usage.used = None;
+                        usage.last_cache = None;
                     }
                 }
                 _ => {}
@@ -1654,7 +1679,7 @@ mod tests {
         assert!(!update(&mut session, "other", "a", 90, 40, "80"));
         assert!(update(&mut session, "t", "a", 90, 40, "80"));
         let usage = session.context_usage.unwrap();
-        assert_eq!(usage.used, 40);
+        assert_eq!(usage.used, Some(40));
         assert_eq!(usage.fraction(), Some(0.5));
         assert_eq!(usage.last_cache, Some((20, 30)));
         assert_eq!(usage.thread_cache, Some((25, 55)));
@@ -1667,21 +1692,110 @@ mod tests {
             r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#,
         );
         assert!(update(&mut session, "t", "a", 95, 45, "80"));
-        assert_eq!(session.context_usage.unwrap().used, 45);
+        assert_eq!(session.context_usage.unwrap().used, Some(45));
         session.prompt(Path::new("workspace"), "Next".into(), "Next".into(), false);
         session.begin_turn("b");
         assert!(update(&mut session, "t", "b", 150, 48, "null"));
         assert!(update(&mut session, "t", "a", 100, 49, "80"));
         let usage = session.context_usage.unwrap();
-        assert_eq!(usage.used, 48);
-        assert_eq!(usage.fraction(), None);
+        assert_eq!(usage.used, Some(48));
+        assert_eq!(usage.fraction(), Some(0.6));
         assert!(update(&mut session, "t", "b", 155, 95, "80"));
         assert_eq!(session.context_usage.unwrap().fraction(), Some(1.0));
         assert!(update(&mut session, "t", "b", 160, 30, "0"));
-        assert_eq!(session.context_usage.unwrap().fraction(), None);
+        assert_eq!(session.context_usage.unwrap().fraction(), Some(0.375));
         session.disconnected();
         assert!(session.context_usage.is_none());
         assert!(!update(&mut session, "t", "b", 180, 55, "80"));
+    }
+
+    #[test]
+    fn cumulative_usage_can_arrive_before_context_occupancy() {
+        let mut session = running();
+        receive(
+            &mut session,
+            r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"a","tokenUsage":{"total":{"totalTokens":100000,"inputTokens":90000,"cachedInputTokens":80000}}}}"#,
+        );
+        let usage = session.context_usage.unwrap();
+        assert_eq!(usage.total, 100000);
+        assert_eq!(usage.used, None);
+        assert_eq!(usage.fraction(), None);
+        assert_eq!(usage.thread_cache, Some((80000, 90000)));
+    }
+
+    #[test]
+    fn context_usage_keeps_known_values_across_partial_updates_and_new_turns() {
+        let mut session = running();
+        let update = |session: &mut Session, turn: &str, payload: &str| {
+            receive(
+                session,
+                &format!(
+                    r#"{{"method":"thread/tokenUsage/updated","params":{{"threadId":"t","turnId":"{turn}","tokenUsage":{payload}}}}}"#
+                ),
+            );
+        };
+        update(
+            &mut session,
+            "a",
+            r#"{"last":{"totalTokens":64060,"inputTokens":63860,"cachedInputTokens":62720},"total":{"totalTokens":100000,"inputTokens":90000,"cachedInputTokens":80000},"modelContextWindow":258400}"#,
+        );
+        let before = session.context_usage.unwrap();
+        update(
+            &mut session,
+            "a",
+            r#"{"last":{"totalTokens":0},"total":{"totalTokens":100000},"modelContextWindow":null}"#,
+        );
+        assert_eq!(session.context_usage, Some(before));
+        receive(
+            &mut session,
+            r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#,
+        );
+        session.prompt(Path::new("workspace"), "Next".into(), "Next".into(), false);
+        session.begin_turn("b");
+        assert_eq!(session.context_usage, Some(before));
+        update(
+            &mut session,
+            "b",
+            r#"{"last":{"totalTokens":65000},"total":{"totalTokens":110000},"modelContextWindow":null}"#,
+        );
+        let after = session.context_usage.unwrap();
+        assert_eq!(
+            after.window,
+            Some(258400),
+            "partial update must not erase the known context limit"
+        );
+        assert_eq!(after.last_cache, before.last_cache);
+        assert_eq!(after.thread_cache, before.thread_cache);
+        assert_eq!(after.used, Some(65000));
+        assert_eq!(after.total, 110000);
+        update(&mut session, "b", r#"{"total":{"totalTokens":120000}}"#);
+        let total_only = session.context_usage.unwrap();
+        assert_eq!(total_only.total, 120000);
+        assert_eq!(total_only.used, Some(65000));
+        update(
+            &mut session,
+            "b",
+            r#"{"last":{"totalTokens":1},"total":{"totalTokens":115000}}"#,
+        );
+        assert_eq!(session.context_usage, Some(total_only));
+        receive(
+            &mut session,
+            r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"b","status":"completed"}}}"#,
+        );
+        session.compact().unwrap();
+        receive(
+            &mut session,
+            r#"{"method":"turn/started","params":{"threadId":"t","turn":{"id":"compact"}}}"#,
+        );
+        receive(
+            &mut session,
+            r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"compact","status":"completed"}}}"#,
+        );
+        let compacted = session.context_usage.unwrap();
+        assert_eq!(compacted.total, 120000);
+        assert_eq!(compacted.thread_cache, total_only.thread_cache);
+        assert_eq!(compacted.used, None);
+        assert_eq!(compacted.fraction(), None);
     }
 
     #[test]
