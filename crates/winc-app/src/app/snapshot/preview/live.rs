@@ -1,6 +1,128 @@
 //! Markdown 预览中实时编辑的测试：光标、按键和围栏代码块。
 
 use super::*;
+use crate::app::input::context_menu::MenuCommand;
+
+/// 把鼠标移到第 `n` 个代码块上并绘制，返回它的语言按钮；没有显示时为 `None`。
+fn hover_language_button(app: &mut App, n: usize) -> Option<cpui_render::Rect> {
+    let block = app.hits.markdown_codes[n];
+    app.on_mouse_move(block.x + block.w / 2.0, block.y + block.h / 2.0);
+    paint(app);
+    app.hits
+        .markdown_links
+        .iter()
+        .find(|(_, url, _)| url.starts_with(crate::app::preview::markdown::laid::CODE_LANGUAGE))
+        .map(|(rect, ..)| *rect)
+}
+
+/// 返回语言 `id` 在 `winc_syntax::languages()` 中的下标。
+fn language_index(id: &str) -> usize {
+    (winc_syntax::languages().iter())
+        .position(|language| language.id == id)
+        .unwrap_or_else(|| panic!("没有语言 {id}"))
+}
+
+/// 返回第一处 `needle` 在文档中的位置（字节偏移）。
+fn offset_of(app: &App, needle: &str) -> usize {
+    doc_text(app).find(needle).unwrap()
+}
+
+/// 鼠标悬停在围栏代码块上时，复制按钮左侧显示语言按钮：点击弹出与状态栏相同的语言菜单（没有
+/// 「按文件名识别」），当前的语言打勾；选中后改写开围栏上的语言标识，光标留在原处。缩进代码块
+/// 与公式没有语言，也没有按钮。
+#[test]
+fn a_fenced_code_block_offers_its_language() {
+    let (mut app, dir) = live_doc(
+        "md-code-language",
+        "前文\n\n```rust\nfn x() {}\n```\n\n后文\n\n```math\nx^2\n```\n\n    缩进\n",
+    );
+    put_caret(&mut app, "后文", true);
+    assert_eq!(app.hits.markdown_codes.len(), 2, "围栏代码块和缩进代码块");
+    assert!(
+        hover_language_button(&mut app, 1).is_none(),
+        "缩进代码块没有语言"
+    );
+    // 光标不在代码块里：悬停同样显示语言按钮。
+    let rect = hover_language_button(&mut app, 0).expect("悬停在围栏代码块上显示语言按钮");
+    shoot_if_asked(&mut app, "md-code-language");
+    // 点击按钮弹出语言菜单：与状态栏相同的选项，当前语言打勾。
+    super::click(&mut app, (rect.x + 4.0, rect.y + 4.0));
+    let commands = menu_commands(&app);
+    assert!(
+        !commands
+            .iter()
+            .any(|(command, _)| *command == MenuCommand::DetectLanguage),
+        "代码块没有文件名"
+    );
+    let (rust, python) = (language_index("rust"), language_index("python"));
+    assert!(commands.contains(&(MenuCommand::UseLanguage(python), true)));
+    assert!(app.menu_checked(MenuCommand::UseLanguage(rust)));
+    assert!(!app.menu_checked(MenuCommand::UseLanguage(python)));
+    assert!(!app.menu_checked(MenuCommand::UsePlainText));
+    // 选中另一种语言：只改写开围栏上的语言标识，光标留在原处。
+    app.run_menu_command(MenuCommand::UseLanguage(python));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "前文\n\n```python\nfn x() {}\n```\n\n后文\n\n```math\nx^2\n```\n\n    缩进\n"
+    );
+    assert!(with_caret(&app).contains("后文|\n"));
+    // 再选「纯文本」：去掉语言标识。
+    let rect = hover_language_button(&mut app, 0).expect("改写后仍显示语言按钮");
+    super::click(&mut app, (rect.x + 4.0, rect.y + 4.0));
+    assert!(app.menu_checked(MenuCommand::UseLanguage(python)));
+    app.run_menu_command(MenuCommand::UsePlainText);
+    settle(&mut app);
+    assert!(doc_text(&app).starts_with("前文\n\n```\nfn x() {}\n```\n"));
+    // 光标在代码块里时同样可以改。
+    put_caret(&mut app, "fn x", false);
+    assert!(hover_language_button(&mut app, 0).is_some());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 切换语言只改写语言标识本身：信息字符串里其后的属性（`,ignore`、`{.python}` 的花括号）保持
+/// 不变，代码内容不动；只有属性（`{#id}`）时语言写在属性之前并用空格隔开；撤销一步即恢复，光标
+/// 留在原处。
+#[test]
+fn switching_the_language_keeps_the_rest_of_the_info_string() {
+    let (mut app, dir) = live_doc(
+        "md-code-language-attrs",
+        "```rust,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n\n```{#my-id}\nlet z = 1;\n```\n",
+    );
+    put_caret(&mut app, "let ", true);
+    let set = |app: &mut App, needle: &str, lang: Option<&str>| {
+        let at = offset_of(app, needle);
+        assert!(app.set_code_language(at, lang));
+        settle(app);
+    };
+    assert_eq!(
+        app.code_language_at(offset_of(&app, "fn x")).as_deref(),
+        Some("rust")
+    );
+    set(&mut app, "fn x", Some("python"));
+    assert!(doc_text(&app).starts_with("```python,ignore\nfn x() {}\n```\n"));
+    // 花括号写法的属性同样保留。
+    set(&mut app, "print", Some("rust"));
+    assert!(doc_text(&app).contains("```{.rust}\nprint(1)\n```\n"));
+    // 只有属性：语言写在属性之前，用空格隔开（`rust{#my-id}` 在别的渲染器里是一个语言名）。
+    set(&mut app, "let ", Some("rust"));
+    assert!(doc_text(&app).ends_with("```rust {#my-id}\nlet z = 1;\n```\n"));
+    // 撤销一步：语言恢复，光标回到改写之前的位置。
+    app.run(winc_editor::Command::Undo);
+    settle(&mut app);
+    assert!(doc_text(&app).ends_with("```{#my-id}\nlet z = 1;\n```\n"));
+    assert!(with_caret(&app).ends_with("```{#my-id}\nlet |z = 1;\n```\n"));
+    // 选中「纯文本」：清空整个信息字符串，不留下分隔符（`,ignore` 会被认成 `Ignore` 语言）。
+    set(&mut app, "fn x", None);
+    assert!(doc_text(&app).starts_with("```\nfn x() {}\n```\n"));
+    assert_eq!(
+        app.code_language_at(offset_of(&app, "fn x")).as_deref(),
+        Some("")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
 #[test]
 fn split_preview_follows_edits() {

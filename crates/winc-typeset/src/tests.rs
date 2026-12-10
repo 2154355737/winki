@@ -72,6 +72,13 @@ fn lay_in(
     laid
 }
 
+/// 别名写法的语言标识（`js`）与语言按钮的标签用同一套识别，同样着色。
+#[test]
+fn alias_fences_are_highlighted() {
+    let laid = lay("```js\nconst x = 1;\n```\n", 600.0);
+    assert!(texts(&laid[0].0).iter().any(|t| t.2 == TOKEN));
+}
+
 /// 返回 `out` 中文字项的（基线，字号，颜色，文字）。
 fn texts(out: &Out) -> Vec<(f32, f32, Color, String)> {
     out.items

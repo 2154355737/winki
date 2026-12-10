@@ -591,6 +591,19 @@ impl App {
                 MenuCommand::ShortcutReset => self.reset_shortcuts(action),
                 _ => {}
             },
+            MenuTarget::CodeLanguage(at) => match command {
+                MenuCommand::UseLanguage(i) => {
+                    if let Some(&language) = winc_syntax::languages().get(i)
+                        && self.set_code_language(at, Some(language.id))
+                    {
+                        self.update_state(move |state| state.remember_language(language.id));
+                    }
+                }
+                MenuCommand::UsePlainText => {
+                    self.set_code_language(at, None);
+                }
+                _ => {}
+            },
             MenuTarget::Indent(id)
             | MenuTarget::LineEnding(id)
             | MenuTarget::Encoding(id)

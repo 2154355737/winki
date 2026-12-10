@@ -3503,6 +3503,7 @@ dependencies = [
  "pulldown-cmark",
  "roxmltree",
  "winc-backend",
+ "winc-core",
  "winc-i18n",
  "windows",
  "zeno",

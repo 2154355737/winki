@@ -34,6 +34,25 @@ impl App {
         if let Some(&MenuTarget::LspServer(id, slot)) = target {
             return Some(self.lsp_menu_checked(id, slot, command));
         }
+        if let Some(&MenuTarget::CodeLanguage(at)) = target {
+            // 开围栏上写的那一种语言打勾；显式写着 `text`、`plaintext`、`txt` 时「纯文本」同样打勾。
+            let info = self.code_language_at(at);
+            let current = info.as_deref().and_then(winc_syntax::fence);
+            return Some(match command {
+                MenuCommand::UsePlainText => info.as_deref().is_some_and(|s| {
+                    s.is_empty()
+                        || s.eq_ignore_ascii_case("text")
+                        || s.eq_ignore_ascii_case("plaintext")
+                        || s.eq_ignore_ascii_case("txt")
+                }),
+                MenuCommand::UseLanguage(i) => current.is_some_and(|c| {
+                    winc_syntax::languages()
+                        .get(i)
+                        .is_some_and(|l| l.id == c.id)
+                }),
+                _ => false,
+            });
+        }
         if let Some(MenuTarget::DefaultLanguage) = target {
             let chosen = self.default_language().map(|language| language.id);
             return Some(match command {
