@@ -79,12 +79,13 @@ fn a_fenced_code_block_offers_its_language() {
 }
 
 /// 切换语言只改写语言标识本身：信息字符串里其后的属性（`,ignore`、`{.python}` 的花括号）保持
-/// 不变，代码内容不动。
+/// 不变，代码内容不动；只有属性（`{#id}`）时语言写在属性之前并用空格隔开；撤销一步即恢复，光标
+/// 留在代码正文里。
 #[test]
 fn switching_the_language_keeps_the_rest_of_the_info_string() {
     let (mut app, dir) = live_doc(
         "md-code-language-attrs",
-        "```rust,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n",
+        "```rust,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n\n```{#my-id}\nlet z = 1;\n```\n",
     );
     put_caret(&mut app, "fn x", false);
     assert_eq!(app.live_code_info().as_deref(), Some("rust"));
@@ -92,7 +93,7 @@ fn switching_the_language_keeps_the_rest_of_the_info_string() {
     settle(&mut app);
     assert_eq!(
         doc_text(&app),
-        "```python,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n"
+        "```python,ignore\nfn x() {}\n```\n\n```{.python}\nprint(1)\n```\n\n```{#my-id}\nlet z = 1;\n```\n"
     );
     // 花括号写法的属性同样保留。
     put_caret(&mut app, "print", false);
@@ -100,23 +101,36 @@ fn switching_the_language_keeps_the_rest_of_the_info_string() {
     settle(&mut app);
     assert_eq!(
         doc_text(&app),
-        "```python,ignore\nfn x() {}\n```\n\n```{.rust}\nprint(1)\n```\n"
+        "```python,ignore\nfn x() {}\n```\n\n```{.rust}\nprint(1)\n```\n\n```{#my-id}\nlet z = 1;\n```\n"
     );
+    // 只有属性：语言写在属性之前，用空格隔开（`rust{#my-id}` 在别的渲染器里是一个语言名）。
+    put_caret(&mut app, "let ", true);
+    assert!(app.live_code_language(Some("rust")));
+    settle(&mut app);
+    assert_eq!(
+        doc_text(&app),
+        "```python,ignore\nfn x() {}\n```\n\n```{.rust}\nprint(1)\n```\n\n```rust {#my-id}\nlet z = 1;\n```\n"
+    );
+    assert!(app.live_code_language(Some("python")));
+    settle(&mut app);
+    assert!(doc_text(&app).ends_with("```python {#my-id}\nlet z = 1;\n```\n"));
+    // 撤销一步：语言恢复，光标仍在代码正文里（不跳到开围栏行）。
+    app.run(winc_editor::Command::Undo);
+    settle(&mut app);
+    assert!(doc_text(&app).ends_with("```rust {#my-id}\nlet z = 1;\n```\n"));
+    assert!(with_caret(&app).ends_with("```rust {#my-id}\nlet |z = 1;\n```\n"));
     // 选中「纯文本」：清空整个信息字符串，不留下分隔符（`,ignore` 会被认成 `Ignore` 语言）。
     put_caret(&mut app, "fn x", false);
     assert!(app.live_code_language(None));
     settle(&mut app);
-    assert_eq!(
-        doc_text(&app),
-        "```\nfn x() {}\n```\n\n```{.rust}\nprint(1)\n```\n"
-    );
+    assert!(doc_text(&app).starts_with("```\nfn x() {}\n```\n"));
     assert_eq!(app.live_code_info().as_deref(), Some(""));
     put_caret(&mut app, "print", false);
     assert!(app.live_code_language(None));
     settle(&mut app);
     assert_eq!(
         doc_text(&app),
-        "```\nfn x() {}\n```\n\n```\nprint(1)\n```\n"
+        "```\nfn x() {}\n```\n\n```\nprint(1)\n```\n\n```rust {#my-id}\nlet z = 1;\n```\n"
     );
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -163,27 +177,6 @@ fn leaving_a_code_block_closes_its_button() {
             .is_some_and(|c| c.lang.as_ref() == "rust"),
         "旧块仍在收起"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 切换语言保留信息字符串里的属性（`{#my-id}`）；撤销一步即恢复，光标留在代码正文里。
-#[test]
-fn switching_the_language_keeps_attributes_and_restores_on_undo() {
-    let (mut app, dir) = live_doc("md-code-language-attrs2", "```{#my-id}\nfn x() {}\n```\n");
-    put_caret(&mut app, "fn ", true);
-    assert!(app.live_code_language(Some("rust")));
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "```rust{#my-id}\nfn x() {}\n```\n");
-    assert_eq!(with_caret(&app), "```rust{#my-id}\nfn |x() {}\n```\n");
-    assert!(app.live_code_language(Some("python")));
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "```python{#my-id}\nfn x() {}\n```\n");
-    // 撤销一步：语言恢复，光标仍在代码正文里（不跳到开围栏行）。
-    app.run(winc_editor::Command::Undo);
-    settle(&mut app);
-    assert_eq!(doc_text(&app), "```rust{#my-id}\nfn x() {}\n```\n");
-    assert_eq!(with_caret(&app), "```rust{#my-id}\nfn |x() {}\n```\n");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

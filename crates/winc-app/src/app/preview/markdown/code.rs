@@ -241,8 +241,16 @@ impl App {
             // 「纯文本」：整个信息字符串都去掉，不留下分隔符。
             None => info,
         };
-        let replacement = lang.unwrap_or_default();
-        if &text[range.clone()] == replacement {
+        let mut replacement = lang.unwrap_or_default().to_owned();
+        // 信息字符串里原来只有属性（`{#id}`）：语言写在属性之前，用空格隔开，否则 `rust{#id}` 在
+        // 其他渲染器里是一个语言名。
+        if lang.is_some()
+            && range.is_empty()
+            && text[range.end..].starts_with(|c: char| !c.is_whitespace())
+        {
+            replacement.push(' ');
+        }
+        if text[range.clone()] == replacement {
             return true;
         }
         let caret = self.live_caret_source().map_or(range.start, |at| {
@@ -250,7 +258,7 @@ impl App {
         });
         let mut new = String::with_capacity(text.len() + replacement.len());
         new.push_str(&text[..range.start]);
-        new.push_str(replacement);
+        new.push_str(&replacement);
         new.push_str(&text[range.end..]);
         // 光标在改写范围之前时不动，之后时按改写的字数平移，位于其中时移到改写后的末尾。
         let caret = if caret <= range.start {
