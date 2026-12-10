@@ -34,7 +34,7 @@ use crate::system;
 mod block_menu;
 pub(crate) use block_menu::{BlockTarget, CALLOUT_ALERTS};
 mod book;
-pub(crate) mod code;
+mod code;
 pub(crate) mod drag;
 mod folds;
 mod images;
@@ -262,8 +262,6 @@ pub(crate) struct MarkdownPreview {
     pub diagram: Option<DiagramView>,
     /// 鼠标所在代码块在 `codes` 中的序号。
     pub code_hover: Option<usize>,
-    /// 光标所在代码块左上角语言按钮的展开程度，见 [`code::CodeHead`]。
-    pub(crate) code_head: code::CodeHead,
     /// 鼠标所在图片的范围（窗口坐标）。
     pub(crate) image_hover: Option<cpui_render::Rect>,
     /// 上一帧排版的总高度（逻辑像素），滚动时据此限制范围。
@@ -461,7 +459,6 @@ impl Default for MarkdownPreview {
             anchor_flash: None,
             diagram: None,
             code_hover: None,
-            code_head: Default::default(),
             image_hover: None,
             area: cpui_render::Rect::default(),
             height: 0.0,
@@ -564,7 +561,6 @@ impl MarkdownPreview {
         self.memo = Default::default();
         self.find_doc = None;
         self.motion = None;
-        self.code_head = Default::default();
         self.drag = drag::DragState::default();
         self.forget_images();
         self.embedded.clear();
@@ -1079,20 +1075,13 @@ impl App {
             inner,
             leaving,
         };
-        self.preview.markdown.motion = self.markdown_clock(duration).map(motion);
-    }
-
-    /// 返回预览中一段动画的时钟：测试中按 [`MarkdownPreview::frozen`] 的已用时间固定，使截取的
-    /// 中间帧不随运行测试的机器变化；其余情况按窗口与动态效果设置创建（见 [`App::clock`]）。
-    pub(crate) fn markdown_clock(
-        &mut self,
-        duration: std::time::Duration,
-    ) -> Option<crate::app::Clock> {
         #[cfg(test)]
         if let Some(at) = self.preview.markdown.frozen {
-            return Some(crate::app::Clock::frozen(at, duration));
+            let clock = crate::app::Clock::frozen(at, duration);
+            self.preview.markdown.motion = Some(motion(clock));
+            return;
         }
-        self.clock(duration)
+        self.preview.markdown.motion = self.clock(duration).map(motion);
     }
 
     /// 处理预览上的鼠标按下：获取焦点并从该处开始选择文字；双击选中一个词，按住 ⇧ 时扩展选区。

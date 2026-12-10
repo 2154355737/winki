@@ -591,16 +591,16 @@ impl App {
                 MenuCommand::ShortcutReset => self.reset_shortcuts(action),
                 _ => {}
             },
-            MenuTarget::CodeLanguage => match command {
+            MenuTarget::CodeLanguage(at) => match command {
                 MenuCommand::UseLanguage(i) => {
                     if let Some(&language) = winc_syntax::languages().get(i)
-                        && self.live_code_language(Some(language.id))
+                        && self.set_code_language(at, Some(language.id))
                     {
                         self.update_state(move |state| state.remember_language(language.id));
                     }
                 }
                 MenuCommand::UsePlainText => {
-                    self.live_code_language(None);
+                    self.set_code_language(at, None);
                 }
                 _ => {}
             },

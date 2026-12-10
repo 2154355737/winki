@@ -5,9 +5,9 @@ use super::*;
 impl App {
     /// 将文档中从 `start` 起的原文 `old` 替换为 `new`。
     ///
-    /// 只替换不同的部分，光标移到 `new` 中的 `caret` 处（字节偏移）；以一次事务提交，撤销时文字
-    /// 和光标一并恢复。随后的重排中各块滑动到新位置。文档不能编辑时返回 `false`，因只读等原因
-    /// 不能改时提示原因。
+    /// 只替换不同的部分，光标移到替换之后整个文档中的 `caret` 处（字节偏移）；以一次事务提交，
+    /// 撤销时文字和光标一并恢复。随后的重排中各块滑动到新位置。文档不能编辑时返回 `false`，因
+    /// 只读等原因不能改时提示原因。
     pub(in crate::app::preview::markdown) fn replace_live_text(
         &mut self,
         start: usize,
@@ -61,10 +61,10 @@ impl App {
             before,
             winc_core::EditKind::Other,
         );
-        // 撤销、重做时的选区：光标回到 `new` 中的 `caret` 处。
+        // 撤销、重做时的选区：光标回到 `caret` 处。
         let mut after_text = rope.clone();
         transaction.apply(&mut after_text);
-        let after = after_text.byte_to_char((start + caret).min(after_text.len_bytes()));
+        let after = after_text.byte_to_char(caret.min(after_text.len_bytes()));
         transaction.after = winc_core::Selection::point(after);
         transaction.extra_before = doc.extra_selections().to_vec();
         transaction.extra_after = Vec::new();

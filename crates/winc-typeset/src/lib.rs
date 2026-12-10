@@ -479,6 +479,8 @@ pub enum Item {
         diagram: bool,
         /// 是否为在终端里运行的命令（见 [`runs_in_terminal`]）。
         command: bool,
+        /// 代码在所在顶层块原文中的位置（字节偏移）；没有对照时（HTML 的 `<pre>`）为 `None`。
+        source: Option<u32>,
     },
     /// 表格的范围和单元格。
     ///
@@ -666,8 +668,6 @@ pub struct Cx<'a, 'f> {
     pub image_path: &'a dyn Fn(&str) -> Option<PathBuf>,
     /// 排版时遇到、还没读过的图片：本地路径和文件里写的地址。
     pub wanted: Vec<(PathBuf, String)>,
-    /// 光标刚离开的代码块上正在收起的语言按钮；不在这样的块里时为 `None`。
-    pub closing: Option<Closing>,
     /// 跨次排版留着的排版缓存。
     pub memo: &'a mut Memo,
     /// 点过、和原来开合相反的折叠块（见 `details_id`）。
@@ -769,23 +769,6 @@ pub struct Raw {
     pub kind: RawKind,
     /// 输入法正在组合的文字（仅限正文），排入光标所在的行，见 `reveal`。
     pub preedit: Option<Arc<str>>,
-    /// 围栏代码块左上角语言按钮展开的程度：0 为收起（不显示按钮），1 为完全展开。
-    ///
-    /// 只对围栏代码块有效：代码内容按该比例下移，给按钮腾出位置（见 `Cx::raw_box`）。由调用方
-    /// 逐帧传入，用于光标进出代码块时的过渡。
-    pub head: f32,
-}
-
-/// 光标刚离开的代码块上正在收起的语言按钮（见 `Cx::code`）：按钮连同为它腾出的高度一起
-/// 回到 0，代码内容随之回到原位。
-pub struct Closing {
-    /// 刚离开的代码块在所在顶层块原文中的字节范围：排版时按 `SourceMap::source(0)` 落在该
-    /// 范围内匹配。
-    pub leaf: std::ops::Range<usize>,
-    /// 按钮展开的程度（0 到 1），逐帧递减到 0。
-    pub head: f32,
-    /// 开围栏上写的语言标识。
-    pub lang: Arc<str>,
 }
 
 /// 显示原文的叶子块的种类。
@@ -823,27 +806,16 @@ impl Raw {
             caret,
             kind: RawKind::Plain,
             preedit,
-            head: 0.0,
         };
         raw.kind = if prose { RawKind::Prose } else { raw.guess() };
         raw
     }
 
-    /// 设置围栏代码块左上角语言按钮展开的程度（0 到 1）。
-    pub fn with_head(mut self, head: f32) -> Self {
-        self.head = head;
-        self
-    }
-
     /// 按叶子块原文的第一行识别其种类（仅用于非正文的块）。
     pub fn guess(&self) -> RawKind {
         let text = self.block.get(self.leaf.clone()).unwrap_or_default();
-        // ```` ```math ```` 与 `$$` 一样是公式块：按 LaTeX 着色，不显示语言按钮。
-        if is_math_fence(text) {
-            return RawKind::Fenced("latex".into());
-        }
-        if let Some(lang) = code_language(text) {
-            return RawKind::Fenced(lang.into());
+        if let Some(lang) = winc_core::text::fence::language_at(text) {
+            return RawKind::Fenced(text[lang].into());
         }
         let first = text.split('\n').next().unwrap_or_default();
         let line = first.trim_start_matches(' ');
@@ -858,49 +830,6 @@ impl Raw {
         }
         RawKind::Plain
     }
-}
-
-/// `text` 的第一行是否为 ```` ```math ```` 公式围栏：与 `$$` 一样按公式排版，不显示语言按钮。
-fn is_math_fence(text: &str) -> bool {
-    let Some(info) = winc_core::text::fence::info_at(text) else {
-        return false;
-    };
-    let info = &text[info];
-    winc_core::text::fence::language_in_info(info)
-        .is_some_and(|range| info[range].eq_ignore_ascii_case("math"))
-}
-
-/// 叶子块原文 `text` 的第一行是否为代码块的围栏（见 `winc_core::text::fence::info_at`）；是时
-/// 返回围栏之后的信息字符串在 `text` 中的字节范围。
-///
-/// 没有信息字符串时返回空范围。公式的 `$$` 与 ```` ```math ```` 不算代码块的围栏。
-pub fn code_info_at(text: &str) -> Option<std::ops::Range<usize>> {
-    if is_math_fence(text) {
-        return None;
-    }
-    winc_core::text::fence::info_at(text)
-}
-
-/// 围栏信息字符串（见 [`code_info_at`]）里语言标识在 `text` 中的字节范围。
-///
-/// 没有语言标识时返回信息字符串里第一个非空白字符处的空范围（插入点）：在 ```` ```{#id} ```` 上
-/// 选一种语言会写成 ```` ```rust{#id} ````，属性保留。
-pub fn code_language_at(text: &str) -> Option<std::ops::Range<usize>> {
-    let info = code_info_at(text)?;
-    let rest = &text[info.clone()];
-    match winc_core::text::fence::language_in_info(rest) {
-        Some(word) => Some(info.start + word.start..info.start + word.end),
-        None => {
-            let blanks = rest.len() - rest.trim_start().len();
-            let at = info.start + blanks;
-            Some(at..at)
-        }
-    }
-}
-
-/// 同 [`code_language_at`]，返回语言标识本身；没有语言标识时为空串。
-pub fn code_language(text: &str) -> Option<&str> {
-    code_language_at(text).map(|range| &text[range])
 }
 
 /// 可编辑的预览中光标所在的单元格：第几行（解析出的行，不含表头下面那一行）、第几列，和这一格
@@ -1397,15 +1326,6 @@ pub fn margins(block: &Block, base: f32, tight: bool) -> (f32, f32) {
 
 /// 折叠块标题的「链接」地址的开头，后面接 `details_id`：点击不是打开链接，而是展开、收起。
 pub const DETAILS: &str = "\u{1}details:";
-
-/// 可编辑的预览中，光标所在代码块左上角语言按钮的「链接」地址：点击后弹出语言菜单。
-pub const CODE_LANGUAGE: &str = "\u{1}code-language";
-
-/// 代码块左上角语言按钮占用的高度与正文字号之比（逻辑像素）。
-///
-/// 按钮本身高约 1.4 倍字号，离代码框上边缘约 0.4 倍字号；下移后的代码内容与按钮之间留出约
-/// 0.6 倍字号的空隙，比代码框四周的留白略窄，按钮与代码连成一体。
-const CODE_HEAD: f32 = 1.35;
 
 /// 返回折叠块的内容哈希（见 [`Cx::toggle_id`]）。
 fn details_id(block: &Block) -> u64 {

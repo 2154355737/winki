@@ -35,10 +35,6 @@ pub(super) struct LiveRaw {
     prose: bool,
     /// 输入法正在组合的文字；只排入正文和表格。
     preedit: Option<Arc<str>>,
-    /// 围栏代码块左上角语言按钮展开的程度（0 到 1）的位模式，见 [`Raw::head`]。
-    ///
-    /// 按位模式保存：哈希由各字段推出，新增字段时不必再改手写的实现。
-    head: u32,
 }
 
 /// 读取光标所在叶子块 `live` 的顶层块现在的原文；没有光标或文档不是文本时返回 `None`。
@@ -62,7 +58,6 @@ pub(super) fn live_raw(app: &App, parsed: &Markdown, live: Option<&LiveLeaf>) ->
         caret: snap(live.at).saturating_sub(start),
         prose: live.prose,
         preedit: ((live.prose || live.table) && !preedit.is_empty()).then(|| Arc::from(preedit)),
-        head: app.preview.markdown.code_head.open.to_bits(),
     })
 }
 
@@ -118,7 +113,6 @@ pub(super) fn with_cx<R>(
         images: &markdown.images,
         image_path: &image_path,
         wanted: Vec::new(),
-        closing: None,
         memo: &mut markdown.memo,
         toggled: &markdown.toggled,
         text: String::new(),
@@ -168,7 +162,6 @@ pub(super) fn lay_block(
             r.prose,
             preedit,
         )
-        .with_head(f32::from_bits(r.head))
     });
     cx.preedit = false;
     cx.cell = None;

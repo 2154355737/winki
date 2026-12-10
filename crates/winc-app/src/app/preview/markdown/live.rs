@@ -184,14 +184,14 @@ impl App {
                 // 删除表格后面的换行，避免留下空行。
                 let end = text.trim_end().len();
                 let (new, at) = (text[end..].trim_start_matches('\n').to_owned(), 0);
-                return self.replace_live_text(leaf.start, &text, &new, at);
+                return self.replace_live_text(leaf.start, &text, &new, leaf.start + at);
             }
             _ => return false,
         };
         let Some((new, at)) = cells::change(&text, caret.saturating_sub(leaf.start), change) else {
             return false;
         };
-        self.replace_live_text(leaf.start, &text, &new, at)
+        self.replace_live_text(leaf.start, &text, &new, leaf.start + at)
     }
 
     /// 返回光标位于表格中时右键菜单的「表格」子菜单；不在表格中时为 `None`。

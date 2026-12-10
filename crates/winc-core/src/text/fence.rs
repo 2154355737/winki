@@ -48,6 +48,22 @@ pub fn language_in_info(info: &str) -> Option<std::ops::Range<usize>> {
     Some(start + dots..start + len)
 }
 
+/// 返回 `text` 第一行围栏的语言标识在 `text` 中的字节范围；第一行不是围栏时为 `None`。
+///
+/// 没有语言标识时返回信息字符串里第一个非空白字符处的空范围（插入点）：在 ```` ```{#id} ````
+/// 上选一种语言会写成 ```` ```rust {#id} ````，属性保留。
+pub fn language_at(text: &str) -> Option<std::ops::Range<usize>> {
+    let info = info_at(text)?;
+    let rest = &text[info.clone()];
+    Some(match language_in_info(rest) {
+        Some(word) => info.start + word.start..info.start + word.end,
+        None => {
+            let at = info.start + rest.len() - rest.trim_start().len();
+            at..at
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

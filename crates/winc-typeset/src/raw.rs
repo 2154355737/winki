@@ -2,24 +2,6 @@
 
 use super::*;
 
-/// 代码框宽度 `width` 容得下语言按钮（至少放得下箭头）时，返回按钮左边缘相对 `x` 的偏移和可用
-/// 宽度。
-///
-/// 右侧给右上角的按钮留位：复制按钮边长 28、离右边 6；可运行的代码块（`command` 为真）左侧另有
-/// 一个边长 28、间隔 4 的运行按钮，再留 8 逻辑像素空隙。
-pub(super) fn language_button_room(base: f32, width: f32, command: bool) -> Option<(f32, f32)> {
-    let size = base * 0.8125;
-    let (arrow, pad) = (size * 0.32, size * 0.9);
-    let left = (base * 0.55).round();
-    let right = if command {
-        28.0 + 4.0 + 28.0 + 6.0 + 8.0
-    } else {
-        28.0 + 6.0 + 8.0
-    };
-    let room = width - left - right;
-    (room >= pad * 2.0 + arrow * 2.0).then_some((left, room))
-}
-
 impl Cx<'_, '_> {
     /// 返回当前顶层块内解析之后的改动；不在光标所在的顶层块中时为 [`Drift::NONE`]。
     pub(super) fn drift(&self) -> Drift {
@@ -318,14 +300,6 @@ impl Cx<'_, '_> {
         let blanks = blanks(raw);
         let text = block.get(leaf.clone()).unwrap_or_default();
         let text = &text[..text.trim_end().len()];
-        // 围栏代码块在左上角显示语言按钮：代码内容按展开的程度下移，给按钮腾出位置；放不下按钮
-        // 时不留空白带。
-        let command = fenced && !matches!(lang, "mermaid" | "latex") && runs_in_terminal(lang);
-        let room = language_button_room(self.base, width, command);
-        let button = code_language(text)
-            .map(|lang| (lang, raw.head.clamp(0.0, 1.0)))
-            .filter(|_| room.is_some());
-        let band = button.map_or(0.0, |(_, head)| head * self.base * CODE_HEAD);
         let pad = self.base;
         let size = self.base * 0.85;
         let m = self.frame.metrics(Font::mono(size));
@@ -342,7 +316,7 @@ impl Cx<'_, '_> {
         let body = if fenced { fenced_code(text) } else { text };
         let tokens = language.map_or_else(Vec::new, |l| winc_syntax::highlight_block(l, body));
         let bg_at = out.len();
-        let (mut top, mut first_baseline) = (y + pad + band, None);
+        let (mut top, mut first_baseline) = (y + pad, None);
         let mut start = leaf.start;
         let count = text.split('\n').count();
         let caret = raw.caret;
@@ -391,10 +365,6 @@ impl Cx<'_, '_> {
                 radius: 6.0,
             },
         );
-        // 语言按钮画在代码之上，随展开的程度淡入。
-        if let (Some((lang, head)), Some(room)) = (button.filter(|(_, head)| *head > 0.0), room) {
-            self.language_button(lang, head, (x, y), room, true, out);
-        }
         // 代码块在编辑时同样显示复制按钮，复制围栏之间的代码。
         if fenced && !matches!(lang, "mermaid" | "latex") {
             out.push(Item::Code {
@@ -402,6 +372,7 @@ impl Cx<'_, '_> {
                 text: fenced_code(text).into(),
                 diagram: false,
                 command: runs_in_terminal(lang),
+                source: u32::try_from(leaf.start).ok(),
             });
         }
         let mut blank_out = Out::default();
@@ -411,104 +382,5 @@ impl Cx<'_, '_> {
             height: height + extra,
             first_baseline,
         }
-    }
-
-    /// 在代码框左上角 `(x, y)` 处绘制语言按钮：当前的语言和朝下的箭头，点击弹出语言菜单。
-    ///
-    /// `lang` 是开围栏上写的语言标识；`head` 是按钮展开的程度（0 到 1），按钮随它淡入；`origin`
-    /// 是代码框的左上角；`room` 是 [`language_button_room`] 算出的左边缘偏移和可用宽度；
-    /// `interactive` 为假时只画外观（收起途中的按钮不响应点击）。文字不属于块文字：不能选中，
-    /// 也不随复制带出。
-    pub(super) fn language_button(
-        &mut self,
-        lang: &str,
-        head: f32,
-        origin: (f32, f32),
-        room: (f32, f32),
-        interactive: bool,
-        out: &mut Vec<Item>,
-    ) {
-        let (x, y) = origin;
-        let name = match winc_syntax::fence(lang) {
-            Some(language) => language.name,
-            None if lang.is_empty() => winc_syntax::detect("").name,
-            None => lang,
-        };
-        let size = self.base * 0.8125;
-        let font = Font::new(self.prose, size);
-        let (arrow, gap, pad) = (size * 0.32, size * 0.4, size * 0.9);
-        let (left, room) = room;
-        let label = self.fit_label(
-            name,
-            font,
-            (room - (pad * 2.0 + gap + arrow * 2.0)).max(0.0),
-        );
-        let text_w = self.frame.measure(font, &label);
-        // 放不下文字时只保留箭头。
-        let gap = if label.is_empty() { 0.0 } else { gap };
-        let pill_w = (pad * 2.0 + text_w + gap + arrow * 2.0).min(room);
-        let pill_h = (size * 1.7).round();
-        let pill = Rect::new(
-            (x + left).round(),
-            (y + self.base * 0.4).round(),
-            pill_w,
-            pill_h,
-        );
-        out.push(Item::Fill {
-            rect: pill,
-            color: self.colors.text.alpha(self.colors.text.a * 0.08 * head),
-            radius: pill_h / 2.0,
-        });
-        let color = self.colors.muted.alpha(self.colors.muted.a * head);
-        if !label.is_empty() {
-            out.push(Item::Text {
-                x: pill.x + pad,
-                baseline: pill.y + pill_h / 2.0 + size * 0.35,
-                text: label.as_str().into(),
-                font,
-                color,
-                span: None,
-            });
-        }
-        let (ax, ay) = (pill.x + pad + text_w + gap + arrow, pill.y + pill_h / 2.0);
-        out.push(Item::Path {
-            rect: Rect::new(ax - arrow, ay - arrow, arrow * 2.0, arrow * 2.0),
-            strokes: Arc::from([
-                Stroke::Line(ax - arrow, ay - arrow * 0.5, ax, ay + arrow * 0.5),
-                Stroke::Line(ax, ay + arrow * 0.5, ax + arrow, ay - arrow * 0.5),
-            ]),
-            width: 1.3,
-            color,
-        });
-        if interactive {
-            out.push(Item::Link {
-                rect: pill,
-                url: CODE_LANGUAGE.into(),
-                text: None,
-            });
-        }
-    }
-
-    /// 返回不超过 `room` 宽度的 `name`：放不下时逐字截短，并在末尾加省略号。
-    fn fit_label(&mut self, name: &str, font: Font, room: f32) -> String {
-        if self.frame.measure(font, name) <= room {
-            return name.to_owned();
-        }
-        const ELLIPSIS: &str = "…";
-        let ellipsis = self.frame.measure(font, ELLIPSIS);
-        if room < ellipsis {
-            return String::new();
-        }
-        let mut kept = String::new();
-        for c in name.chars() {
-            let mut next = kept.clone();
-            next.push(c);
-            if self.frame.measure(font, &next) + ellipsis > room {
-                break;
-            }
-            kept = next;
-        }
-        kept.push_str(ELLIPSIS);
-        kept
     }
 }

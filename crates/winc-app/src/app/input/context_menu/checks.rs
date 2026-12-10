@@ -34,10 +34,9 @@ impl App {
         if let Some(&MenuTarget::LspServer(id, slot)) = target {
             return Some(self.lsp_menu_checked(id, slot, command));
         }
-        if let Some(MenuTarget::CodeLanguage) = target {
-            // 可编辑的预览中光标所在的代码块：开围栏上写的那一种语言打勾；显式写着
-            // `text`、`plaintext`、`txt` 时「纯文本」同样打勾。
-            let info = self.live_code_info();
+        if let Some(&MenuTarget::CodeLanguage(at)) = target {
+            // 开围栏上写的那一种语言打勾；显式写着 `text`、`plaintext`、`txt` 时「纯文本」同样打勾。
+            let info = self.code_language_at(at);
             let current = info.as_deref().and_then(winc_syntax::fence);
             return Some(match command {
                 MenuCommand::UsePlainText => info.as_deref().is_some_and(|s| {

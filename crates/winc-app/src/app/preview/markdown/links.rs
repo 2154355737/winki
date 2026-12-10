@@ -120,9 +120,11 @@ impl App {
         let Some((rect, url, _)) = self.hits.markdown_links.get(index).cloned() else {
             return;
         };
-        if url == crate::app::preview::markdown::laid::CODE_LANGUAGE {
-            // 代码块左上角的语言按钮：弹出与状态栏相同的语言菜单，作用于光标所在的代码块。
-            self.open_context_menu(MenuTarget::CodeLanguage, (rect.x, rect.bottom()));
+        if let Some(at) = url.strip_prefix(crate::app::preview::markdown::laid::CODE_LANGUAGE) {
+            // 代码块的语言按钮：弹出与状态栏相同的语言菜单，作用于按钮所在的代码块。
+            if let Ok(at) = at.parse() {
+                self.open_context_menu(MenuTarget::CodeLanguage(at), (rect.x, rect.bottom()));
+            }
             return;
         }
         if url == crate::app::preview::markdown::laid::EXPAND {

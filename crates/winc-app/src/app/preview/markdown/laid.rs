@@ -10,7 +10,7 @@ use std::sync::Arc;
 use cpui_render::{Color, Frame, Rect};
 use winc_typeset::{Item, LaidBlock, Span, margins};
 
-pub(crate) use winc_typeset::{CODE_LANGUAGE, DETAILS, Memo};
+pub(crate) use winc_typeset::{DETAILS, Memo};
 
 use crate::app::{App, Focus};
 
@@ -73,8 +73,6 @@ pub(crate) struct Laid {
     ///
     /// 不能编辑时为 `None`；光标换了叶子块（表格里换了一格）、或者打了字，这一块要重排。
     pub(crate) live: Option<LiveKey>,
-    /// 排版时光标刚离开、按钮正在收起的代码块，见 [`code::ClosingKey`]。
-    pub(crate) closing: Option<crate::app::preview::markdown::code::ClosingKey>,
     /// 上一次找的光标位置和结果（见 [`point_of`]）：滚动时光标不动，不必每帧在大块里再找。
     pub(crate) caret: std::cell::Cell<Option<(usize, Option<Point>)>>,
     /// 应画在上一显示行末尾的光标位置（原文字节偏移），见 [`Laid::set_upstream`]。
@@ -215,7 +213,7 @@ impl Before {
         let current = app.editor.active().map(|d| d.revision);
         Before {
             blocks,
-            revision: laid.live.as_ref().map(|k| k.revision).or(current),
+            revision: laid.live.as_ref().map(|k| k.2).or(current),
         }
     }
 
@@ -287,8 +285,7 @@ impl Before {
             }
             from.push(last);
         }
-        let moved =
-            laid.live.as_ref().map(|k| k.revision) == self.revision && self.revision.is_some();
+        let moved = laid.live.as_ref().map(|k| k.2) == self.revision && self.revision.is_some();
         if !moved && !slide {
             from.fill(0.0);
         }
@@ -363,53 +360,25 @@ pub(crate) struct Leaving {
 }
 
 /// 可编辑的预览中显示原文的块的缓存键；各字段均不变时沿用上一次的排版。
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct LiveKey {
-    /// 光标所在的顶层块（`Markdown::blocks` 的序号）。
-    pub(crate) block: usize,
-    /// 光标所在的叶子块（字节范围）。
-    pub(crate) leaf: std::ops::Range<usize>,
-    /// 文档版本号：输入文字后该块需要重排。
-    pub(crate) revision: u64,
-    /// 位于表格或正文中时的光标位置（切换单元格需要重排，正文中光标接触的标记需要显示）；位于
-    /// 代码块的首尾几行时是所在的行号（围栏行需要显示，见 `LiveLeaf::edge`）。
-    pub(crate) at: Option<usize>,
-    /// 输入法正在组合的文字（仅正文和表格）。
-    pub(crate) preedit: String,
-    /// 代码块左上角语言按钮展开的程度（0 到 1），过渡中逐帧变化。
-    pub(crate) head: f32,
-}
+///
+/// 包含顶层块、叶子块和文档版本；位于表格或正文中时还包含光标位置（切换单元格需要重排，
+/// 正文中光标接触的标记需要显示）；位于代码块的首尾几行时包含所在的行（围栏行需要显示，
+/// 见 `LiveLeaf::edge`）。
+pub(crate) type LiveKey = (usize, std::ops::Range<usize>, u64, Option<usize>, String);
 
-impl LiveKey {
-    /// 两个键是否只有语言按钮的展开程度不同：光标和文字都没有变，只是按钮在展开或收起。
-    pub(crate) fn head_only(&self, other: &LiveKey) -> bool {
-        // 把两边的展开程度换成同一个值再比较：其余字段都由派生的 `PartialEq` 覆盖，新增字段时
-        // 不会被漏掉。
-        let mut same = self.clone();
-        same.head = other.head;
-        same == *other
-    }
-}
-
-/// `preedit` 是输入法正在组合的文字，在正文中排入光标所在的行，因此其变化同样需要重排；`head`
-/// 是代码块左上角语言按钮展开的程度（0 到 1），过渡中逐帧变化。
-pub(crate) fn live_key(
-    live: &crate::app::preview::markdown::LiveLeaf,
-    preedit: &str,
-    head: f32,
-) -> LiveKey {
-    LiveKey {
-        block: live.block,
-        leaf: live.leaf.clone(),
-        revision: live.revision,
-        at: (live.table || live.prose).then_some(live.at).or(live.edge),
-        preedit: if live.prose || live.table {
+/// `preedit` 是输入法正在组合的文字，在正文中排入光标所在的行，因此其变化同样需要重排。
+pub(crate) fn live_key(live: &crate::app::preview::markdown::LiveLeaf, preedit: &str) -> LiveKey {
+    (
+        live.block,
+        live.leaf.clone(),
+        live.revision,
+        (live.table || live.prose).then_some(live.at).or(live.edge),
+        if live.prose || live.table {
             preedit.to_owned()
         } else {
             String::new()
         },
-        head,
-    }
+    )
 }
 
 /// 重排之前光标所在的那一行的高度（相对内容顶部，不含留白），重排后据此保持它在屏幕上不动。
@@ -423,7 +392,7 @@ pub(crate) fn old_caret(
     clicked: Option<usize>,
 ) -> Option<(usize, f32)> {
     let old = old.filter(|old| {
-        old.source == source && old.live.as_ref().map(|k| k.revision) == live.map(|k| k.revision)
+        old.source == source && old.live.as_ref().map(|k| k.2) == live.map(|k| k.2)
     })?;
     let source = app
         .markdown_live()
@@ -487,7 +456,6 @@ pub(crate) fn lay_out(
     key: Key,
     source: usize,
     live: Option<&crate::app::preview::markdown::LiveLeaf>,
-    closing: Option<&crate::app::preview::markdown::code::Closing>,
     reuse: Vec<BlockEntry>,
     later: Option<Later<'_>>,
     near: Option<Near>,
@@ -549,17 +517,10 @@ pub(crate) fn lay_out(
                 continue;
             }
             let raw = raw.as_ref().filter(|r| r.block == i);
-            let closing = closing.filter(|c| c.block == i);
-            // 显示原文的块换一个键存：光标离开后同样内容的块要重新按排版显示；按钮正在收起的块
-            // 同样换一个键：收起途中它的高度逐帧变化。
-            let hash = match (raw, closing) {
-                (Some(raw), _) => {
-                    winc_typeset::memo_key(|h| std::hash::Hash::hash(&(hash, raw), h))
-                }
-                (None, Some(closing)) => {
-                    winc_typeset::memo_key(|h| std::hash::Hash::hash(&(hash, closing.key()), h))
-                }
-                (None, None) => hash,
+            // 显示原文的块换一个键存：光标离开后同样内容的块要重新按排版显示。
+            let hash = match raw {
+                Some(raw) => winc_typeset::memo_key(|h| std::hash::Hash::hash(&(hash, raw), h)),
+                None => hash,
             };
             let kept = later.as_ref().and_then(|later| {
                 let entry = later.old.get(i)?;
@@ -582,11 +543,6 @@ pub(crate) fn lay_out(
                     .is_none_or(|near| near.holds(i, top, laid.height));
                 !(needed && laid.is_shed())
             };
-            cx.closing = closing.map(|c| winc_typeset::Closing {
-                leaf: c.leaf.clone(),
-                head: c.head(),
-                lang: Arc::clone(&c.lang),
-            });
             let reused = reuse.get(&hash).filter(|laid| wanted(laid)).cloned();
             let kept = kept.filter(|laid| wanted(laid));
             let laid = reused.or(kept).unwrap_or_else(|| {
@@ -638,14 +594,7 @@ pub(crate) fn lay_out(
         chars,
         lines: parsed.lines.clone(),
         ranges: current_ranges(parsed, live),
-        live: live.map(|l| {
-            live_key(
-                l,
-                app.preedit_at(Focus::Editor),
-                app.preview.markdown.code_head.open,
-            )
-        }),
-        closing: closing.map(|c| c.key()),
+        live: live.map(|l| live_key(l, app.preedit_at(Focus::Editor))),
         caret: std::cell::Cell::new(None),
         upstream: std::cell::Cell::new(None),
         height: y,
@@ -1295,7 +1244,7 @@ pub(crate) fn point_of(laid: &Laid, source: usize) -> Option<Point> {
     let live = laid
         .live
         .as_ref()
-        .filter(|key| key.block == block && key.at == Some(source));
+        .filter(|key| key.0 == block && key.3 == Some(source));
     let upstream = laid.upstream.get() == Some(source);
     let source = source - laid.ranges[block].start;
     // 隐藏的单元格前缀没有文字项，光标应停在该格开头，避免落在前一格的末尾。
@@ -1448,6 +1397,8 @@ pub(crate) const RUN: &str = "\u{1}run";
 
 /// 勾选框链接的地址前缀，其后为 `[ ]` 在原文中的位置（字节偏移）；点击时切换勾选状态。
 pub(crate) const TASK: &str = "\u{1}task:";
+/// 代码块语言按钮链接的地址前缀，其后为代码块在原文中的位置（字节偏移）；点击时弹出语言菜单。
+pub(crate) const CODE_LANGUAGE: &str = "\u{1}code-language:";
 /// 标题折叠箭头的地址前缀，其后为标题的键（`Section::key`）；点击时收起或展开这一节。
 pub(crate) const FOLD: &str = "\u{1}fold:";
 /// 表格工具栏按钮链接的地址前缀，其后为操作名（见 [`table_tools`]）。

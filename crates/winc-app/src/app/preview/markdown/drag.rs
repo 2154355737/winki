@@ -1050,7 +1050,7 @@ impl App {
         if !ready {
             return;
         }
-        let Some(clock) = self.markdown_clock(crate::app::animation::DROP_SLIDE) else {
+        let Some(clock) = self.drag_clock(crate::app::animation::DROP_SLIDE) else {
             self.preview.markdown.drag.item_motion = None;
             self.preview.markdown.drag.release = None;
             return;
@@ -1184,7 +1184,7 @@ impl App {
             Element::Block(block) => Boundary::Block(block),
             Element::Item { item, .. } => Boundary::Item(item),
         };
-        let lift = self.markdown_clock(crate::app::animation::BLOCK_LIFT);
+        let lift = self.drag_clock(crate::app::animation::BLOCK_LIFT);
         self.preview.markdown.drag.press = None;
         self.preview.markdown.drag.session = Some(BlockDrag {
             element,
@@ -1410,6 +1410,16 @@ impl App {
         }
         self.land_drop(&drag, landing);
         true
+    }
+
+    /// 拖动把手的动画时钟。测试中按 [`MarkdownPreview::frozen`] 的已用时间固定，使截取的中间帧
+    /// 不随运行测试的机器变化。
+    fn drag_clock(&mut self, duration: Duration) -> Option<Clock> {
+        #[cfg(test)]
+        if let Some(at) = self.preview.markdown.frozen {
+            return Some(Clock::frozen(at, duration));
+        }
+        self.clock(duration)
     }
 }
 

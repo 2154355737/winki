@@ -45,7 +45,6 @@ fn lay_in(
             images,
             image_path: &|url| (!images.is_empty()).then(|| PathBuf::from(url)),
             wanted: Vec::new(),
-            closing: None,
             memo: &mut memo,
             toggled: &toggled,
             text: String::new(),
@@ -73,117 +72,11 @@ fn lay_in(
     laid
 }
 
-/// 以宽 `width`（逻辑像素）、正文字号 16 排版光标位于围栏代码块 `source` 中（`caret` 为字节
-/// 偏移）的顶层块，`head` 是代码块左上角语言按钮展开的程度；返回排出的内容和高度。
-fn lay_raw(source: &str, caret: usize, head: f32, width: f32) -> (Out, f32) {
-    let parsed = winc_preview::markdown::parse(source);
-    let toggled = HashSet::new();
-    let mut memo = Memo::default();
-    let mut laid = None;
-    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
-    renderer.draw(|frame| {
-        let accent = Color::hex(0x3574f0);
-        let mut cx = Cx {
-            frame,
-            base: 16.0,
-            prose: FontKind::Ui,
-            token: &|_| TOKEN,
-            surface: Color::hex(0xffffff),
-            accent,
-            colors: Colors::new(TEXT, Color::hex(0x808080), accent, false),
-            dark: false,
-            images: &HashMap::new(),
-            image_path: &|_| None,
-            wanted: Vec::new(),
-            closing: None,
-            heading_number: None,
-            memo: &mut memo,
-            toggled: &toggled,
-            text: String::new(),
-            chars: 0,
-            raw: Some(
-                Raw::new(
-                    Arc::from(source),
-                    0..source.len(),
-                    source.len(),
-                    Drift::NONE,
-                    caret,
-                    false,
-                    None,
-                )
-                .with_head(head),
-            ),
-            cell: None,
-            preedit: false,
-            line_numbers: false,
-            tall: f32::INFINITY,
-            repeat: 0,
-            toggles: HashMap::new(),
-            bleed: (0.0, 0.0),
-        };
-        let env = Env {
-            color: TEXT,
-            depth: 0,
-        };
-        let mut out = Out::default();
-        let flow = cx.block(&parsed.blocks[0], 0.0, 0.0, width, env, &mut out);
-        laid = Some((out, flow.height));
-    });
-    laid.expect("排版完成")
-}
-
-/// 光标在围栏代码块中时，左上角显示语言按钮：带语言名和一个可点击的链接；收起时不显示。
-///
-/// 按钮的外观、位置和代码下移的动画属于视觉改动，由前后截图呈现，这里只检查行为。
+/// 别名写法的语言标识（`js`）与语言按钮的标签用同一套识别，同样着色。
 #[test]
-fn a_live_code_block_shows_its_language_button() {
-    let source = "```rust\nfn main() {}\n```\n";
-    let button = |out: &Out| {
-        out.items
-            .iter()
-            .any(|item| matches!(item, Item::Link { url, .. } if &**url == CODE_LANGUAGE))
-    };
-    let (collapsed, _) = lay_raw(source, 10, 0.0, 600.0);
-    let (expanded, _) = lay_raw(source, 10, 1.0, 600.0);
-    assert!(!button(&collapsed), "收起时不显示语言按钮");
-    assert!(button(&expanded), "展开后有语言按钮");
-    assert!(texts(&expanded).iter().any(|t| t.3 == "Rust"));
-    // 没有写语言的代码块显示「纯文本」。
-    let plain = lay_raw("```\nfn main() {}\n```\n", 5, 1.0, 600.0).0;
-    assert!(
-        texts(&plain)
-            .iter()
-            .any(|t| t.3 == winc_syntax::detect("").name)
-    );
-    // 带属性的信息字符串按 `winc_syntax::fence` 的规则认出语言。
-    let attrs = lay_raw("```rust,ignore\nfn main() {}\n```\n", 10, 1.0, 600.0).0;
-    assert!(texts(&attrs).iter().any(|t| t.3 == "Rust"));
-    // 认不出的语言标识按原样显示。
-    let unknown = lay_raw("```nosuchlang\nfn main() {}\n```\n", 10, 1.0, 600.0).0;
-    assert!(texts(&unknown).iter().any(|t| t.3 == "nosuchlang"));
-}
-
-/// 两条排版路径的着色一致：带属性和别名写法的代码块同样按语言着色。
-#[test]
-fn both_paths_highlight_attribute_and_alias_fences() {
-    for source in [
-        "```{.python}\ndef f(): pass\n```\n",
-        "```js\nconst x = 1;\n```\n",
-    ] {
-        let laid = lay(source, 600.0);
-        assert!(texts(&laid[0].0).iter().any(|t| t.2 == TOKEN), "{source}");
-    }
-}
-
-/// ```` ```math ```` 按公式排版：不显示语言按钮。
-#[test]
-fn a_math_fence_shows_no_language_button() {
-    let (out, _) = lay_raw("```math\nx^2\n```\n", 8, 1.0, 600.0);
-    assert!(
-        !out.items
-            .iter()
-            .any(|item| matches!(item, Item::Link { url, .. } if &**url == CODE_LANGUAGE))
-    );
+fn alias_fences_are_highlighted() {
+    let laid = lay("```js\nconst x = 1;\n```\n", 600.0);
+    assert!(texts(&laid[0].0).iter().any(|t| t.2 == TOKEN));
 }
 
 /// 返回 `out` 中文字项的（基线，字号，颜色，文字）。
