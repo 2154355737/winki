@@ -47,3 +47,31 @@ impl Git {
         }
     }
 }
+
+/// 分支名不能交给 `git` 的原因，见 [`branch_name_problem`]。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BranchNameProblem {
+    /// 含有 Git 引用名不允许的字符：空白、控制字符，或 `~ ^ : ? * [ \`。
+    Char(char),
+    /// 字符都允许，但组合不允许：以 `-` 开头、以 `/` 开头或结尾、含 `//` 或 `..` 或 `@{`、
+    /// 某一段以 `.` 开头或以 `.lock` 结尾、以 `.` 结尾，或者整个名字是 `HEAD`。
+    Form,
+}
+
+/// 按 `git check-ref-format --branch` 的规则检查分支名 `name`，不合法时返回第一个原因。
+pub fn branch_name_problem(name: &str) -> Option<BranchNameProblem> {
+    let forbidden = |c: char| {
+        c.is_whitespace() || c.is_control() || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+    };
+    if let Some(c) = name.chars().find(|&c| forbidden(c)) {
+        return Some(BranchNameProblem::Char(c));
+    }
+    let bad_part = |part: &str| part.is_empty() || part.starts_with('.') || part.ends_with(".lock");
+    let bad = name.starts_with('-')
+        || name.ends_with('.')
+        || name == "HEAD"
+        || name.contains("..")
+        || name.contains("@{")
+        || name.split('/').any(bad_part);
+    bad.then_some(BranchNameProblem::Form)
+}

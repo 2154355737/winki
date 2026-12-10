@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
 use crate::app::git::PushPreview;
-use winc_editor::git::unique_dir;
+use winc_editor::git::{BranchNameProblem, branch_name_problem, unique_dir};
 use winc_i18n::t;
 
 use super::branch::{local_name, split_upstream};
@@ -324,7 +324,9 @@ impl App {
         if self.overlays.form_dialog.is_some() {
             return;
         }
-        self.show_form_dialog(kind, ref_name_field(), DialogPart::Branch);
+        // 名称输入框接受任何字符，Git 不允许的字符由对话框说明原因（见 `new_branch_problem`），
+        // 不在输入时悄悄丢掉。
+        self.show_form_dialog(kind, TextField::default(), DialogPart::Branch);
         if let Some(dialog) = &mut self.overlays.form_dialog {
             dialog.base = base;
         }
@@ -587,16 +589,18 @@ impl App {
             Some(at) => (t!("git-form-base-commit", commit = short(at)), false),
             None => (self.base_label(dialog.base.as_deref()), true),
         };
-        let problem = if name.starts_with('-') {
-            Some(t!("git-form-name-leading-dash"))
+        let problem = if name.is_empty() {
+            None
+        } else if let Some(problem) = new_branch_problem(name) {
+            Some(problem)
         } else if (self.git.branches.iter()).any(|b| !b.remote && b.name == name) {
-            Some(t!("git-form-name-exists"))
+            Some(t!("git-form-name-exists").to_owned())
         } else {
             None
         };
         FormPlan {
             enabled: !name.is_empty() && problem.is_none(),
-            problem: problem.map(str::to_owned),
+            problem,
             problem_in: None,
             confirm: t!("git-form-create"),
             base,
@@ -654,12 +658,14 @@ impl App {
             });
         }
         match self.worktree_name_target(name) {
-            // `git worktree add -b` 把名字原样交给 `git branch`，「-」开头的会被当成选项。
-            NameTarget::New if name.starts_with('-') => FormPlan {
-                dir: None,
-                ..plan(Some(t!("git-form-name-leading-dash").to_owned()))
+            // `git worktree add -b` 把名字原样交给 `git branch`。
+            NameTarget::New => match new_branch_problem(name) {
+                Some(problem) => FormPlan {
+                    dir: None,
+                    ..plan(Some(problem))
+                },
+                None => creating(plan(None)),
             },
-            NameTarget::New => creating(plan(None)),
             // 远程分支：签出同名的本地分支，「基于」写跟踪的远程分支。
             NameTarget::Branch(branch) if branch.remote => creating(FormPlan {
                 dir: dir(local_name(&branch)),
@@ -1174,4 +1180,20 @@ fn confirm_shown(dialog: &FormDialog) -> f32 {
         Some((from, to, clock)) => clock.between(from, to),
         None => dialog.confirm_width.unwrap_or(0.0),
     }
+}
+
+/// 新分支名 `name`（非空）不能交给 `git` 时返回说明，规则见 [`branch_name_problem`]。
+fn new_branch_problem(name: &str) -> Option<String> {
+    if name.starts_with('-') {
+        return Some(t!("git-form-name-leading-dash").to_owned());
+    }
+    Some(match branch_name_problem(name)? {
+        BranchNameProblem::Char(c) if c.is_whitespace() => t!("git-form-name-space").to_owned(),
+        BranchNameProblem::Char(c) if !c.is_control() => {
+            t!("git-form-name-char", char = c.to_string())
+        }
+        BranchNameProblem::Char(_) | BranchNameProblem::Form => {
+            t!("git-form-name-invalid").to_owned()
+        }
+    })
 }

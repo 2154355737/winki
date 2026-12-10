@@ -24,7 +24,7 @@ mod sync;
 mod web;
 
 pub use blame::{Blame, BlameCommit, BlameFile, BlameOrigin, BlamePatch, BlamePreview};
-pub use branch::BranchDeleted;
+pub use branch::{BranchDeleted, BranchNameProblem, branch_name_problem};
 pub use commit::RecentHistory;
 pub use contents::VersionContent;
 pub use ignore_rules::{IgnoreFile, add_ignore_rule};

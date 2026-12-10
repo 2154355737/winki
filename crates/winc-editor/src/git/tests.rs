@@ -1375,3 +1375,39 @@ fn only_msys_git_commands_turn_off_argument_expansion() {
     let inherited = std::env::var_os("MSYS").map(|value| value.to_string_lossy().into_owned());
     assert_eq!(msys(&git), inherited);
 }
+
+#[test]
+fn branch_names_follow_the_ref_format_rules() {
+    use BranchNameProblem::{Char, Form};
+    for name in [
+        "feature/x",
+        "fix/1455-x",
+        "中文分支",
+        "a.b",
+        "a@b",
+        "@",
+        "a]b",
+        "a#b",
+        "a：b",
+    ] {
+        assert_eq!(branch_name_problem(name), None, "{name}");
+    }
+    for (name, problem) in [
+        ("a:b", Char(':')),
+        ("a b", Char(' ')),
+        ("a~b", Char('~')),
+        ("a[b", Char('[')),
+        ("a\\b", Char('\\')),
+        ("-a", Form),
+        ("a/.b", Form),
+        ("a.lock/b", Form),
+        ("a..b", Form),
+        ("a@{b", Form),
+        ("a.", Form),
+        ("a//b", Form),
+        ("/a", Form),
+        ("HEAD", Form),
+    ] {
+        assert_eq!(branch_name_problem(name), Some(problem), "{name}");
+    }
+}
