@@ -512,6 +512,27 @@ fn label(
     frame.text(Font::ui(size), (x, baseline), text, color, clip)
 }
 
+/// 在 `row` 内垂直居中绘制一段字号为 `size` 的编辑区字体（等宽）文本，返回文本末尾的 x 坐标。
+///
+/// 用于界面里的代码和标识符：提交号、语言服务器的补全候选。
+fn mono_label(
+    frame: &mut Frame<'_>,
+    app: &App,
+    size: f32,
+    (x, row): (f32, Rect),
+    text: &str,
+    color: Color,
+    clip: Rect,
+) -> f32 {
+    let scale = size / app.fonts.code;
+    let (ascent, descent) = (
+        app.metrics.mono.ascent * scale,
+        app.metrics.mono.descent * scale,
+    );
+    let baseline = baseline_in(row, ascent, descent);
+    frame.text(Font::mono(size), (x, baseline), text, color, clip)
+}
+
 /// 与 [`label`] 相同，但把 `marked` 中的字符（字符下标，升序）用强调色绘制。
 ///
 /// 用于在快速打开和命令面板中标出查询命中的字符。文本按是否命中分成若干段依次绘制；界面
@@ -1180,13 +1201,25 @@ fn fit<'a>(
     max: f32,
     middle: bool,
 ) -> Cow<'a, str> {
-    if text.is_empty() || frame.measure(Font::ui(size), text) <= max {
+    fit_with(frame, text, size, Font::ui, max, middle)
+}
+
+/// 与 [`fit`] 相同，文本的字体为 `font(size)`：界面里的等宽文本用 `Font::mono`。
+fn fit_with<'a>(
+    frame: &mut Frame<'_>,
+    text: &'a str,
+    size: f32,
+    font: fn(f32) -> Font,
+    max: f32,
+    middle: bool,
+) -> Cow<'a, str> {
+    if text.is_empty() || frame.measure(font(size), text) <= max {
         return Cow::Borrowed(text);
     }
     // 每个字素在 `text` 里的字节偏移和宽度。
     let chars: Vec<(usize, f32)> = text
         .grapheme_indices(true)
-        .map(|(i, g)| (i, frame.measure(Font::ui(size), g)))
+        .map(|(i, g)| (i, frame.measure(font(size), g)))
         .collect();
     let n = chars.len();
     // 保留 `keep` 个字素时，开头留 `keep - keep / 2` 个、结尾留 `keep / 2` 个；`keep` 每增加 1，
@@ -1197,7 +1230,7 @@ fn fit<'a>(
         (false, _) => chars[keep].1,
     };
     let limit = if middle { n - 1 } else { n };
-    let (mut keep, mut width) = (0, frame.measure(Font::ui(size), "…"));
+    let (mut keep, mut width) = (0, frame.measure(font(size), "…"));
     while keep < limit && width + added(keep) <= max {
         width += added(keep);
         keep += 1;
@@ -1214,13 +1247,13 @@ fn fit<'a>(
         format!("{head}…{tail}")
     };
     let mut out = shortened(keep);
-    while keep > 0 && frame.measure(Font::ui(size), &out) > max {
+    while keep > 0 && frame.measure(font(size), &out) > max {
         keep -= 1;
         out = shortened(keep);
     }
     while keep < limit {
         let longer = shortened(keep + 1);
-        if frame.measure(Font::ui(size), &longer) > max {
+        if frame.measure(font(size), &longer) > max {
             break;
         }
         (keep, out) = (keep + 1, longer);
