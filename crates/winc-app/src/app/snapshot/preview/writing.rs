@@ -563,6 +563,36 @@ fn links_into_folded_sections_unfold_them() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 写作命令列表按级别数字筛选标题，快捷网格是前 11 项，回车写入所选级别的标记。
+#[test]
+fn slash_menu_numbers_select_every_heading_level() {
+    use crate::app::preview::markdown::slash::{QUICK_COUNT, Slash};
+    use crate::app::preview::markdown::suggest::Hit;
+    use winit::keyboard::{Key, NamedKey};
+
+    let (mut app, dir) = source_doc("md-slash-heading", "");
+    app.track_suggest();
+    app.run(winc_editor::Command::Insert("/".into()));
+    app.track_suggest();
+    let hits = &app.preview.markdown.suggest.hits;
+    assert!(hits[..QUICK_COUNT].iter().all(|hit| match hit {
+        Hit::Command(command) => command.is_quick(),
+        _ => false,
+    }));
+    assert!(hits[..QUICK_COUNT].contains(&Hit::Command(Slash::Heading(6))));
+
+    app.run(winc_editor::Command::Insert("6".into()));
+    app.track_suggest();
+    paint(&mut app);
+    assert_eq!(
+        app.preview.markdown.suggest.hits.first(),
+        Some(&Hit::Command(Slash::Heading(6)))
+    );
+    assert!(app.suggest_key(&Key::Named(NamedKey::Enter)));
+    assert_eq!(marked(&app), "###### |");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 回归：源代码中写作命令的列表覆盖在文字上方，鼠标位于列表上时显示箭头。
 #[test]
 fn the_text_cursor_leaves_the_slash_list_in_the_source() {

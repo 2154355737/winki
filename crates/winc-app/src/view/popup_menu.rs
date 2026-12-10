@@ -16,8 +16,8 @@ pub(super) const ROW: f32 = 24.0;
 const ROW_TALL: f32 = 40.0;
 /// 分隔线那一行的高度（逻辑像素）。
 pub(super) const SEPARATOR: f32 = 9.0;
-/// 图标网格单个按钮的宽高（逻辑像素）。
-pub(super) const GRID_CELL: (f32, f32) = (30.0, 28.0);
+/// 图标网格单个按钮的宽高（逻辑像素）：正方形，与 [`GRID_GAP`] 一起使行距、列距相等。
+pub(super) const GRID_CELL: (f32, f32) = (30.0, 30.0);
 /// 图标网格按钮之间的行/列间距（逻辑像素）。
 pub(super) const GRID_GAP: f32 = 4.0;
 /// 图标网格左右两侧的内边距（逻辑像素）。

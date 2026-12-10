@@ -47,10 +47,18 @@ fn action_items(commands: &[(MenuCommand, bool)]) -> Vec<(BlockOp, bool)> {
         .collect()
 }
 
-/// 转换为：支持 H1–H5，撤销一次恢复原文。
+/// 转换为：支持 H1–H6，撤销一次恢复原文。
 #[test]
 fn converting_a_block_rewrites_its_lines_and_undo_restores_it() {
     let (mut app, dir) = block_doc("md-block-convert", "甲\n乙\n\n丙\n");
+    let commands = open_block_menu(&mut app, Element::Block(0));
+    let h6 = MenuCommand::MarkdownBlock(BlockOp::Convert(BlockTarget::Heading(6)));
+    assert!(
+        commands
+            .iter()
+            .any(|(command, enabled)| *command == h6 && *enabled)
+    );
+    app.dismiss_popup();
     assert!(app.markdown_block_convert(Element::Block(0), BlockTarget::Heading(4)));
     settle(&mut app);
     assert_eq!(doc_text(&app), "#### 甲 乙\n\n丙\n");

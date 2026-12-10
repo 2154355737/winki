@@ -75,7 +75,7 @@ pub(crate) struct Suggest {
 }
 
 impl Suggest {
-    /// 顶部是否展示 10 格快捷网格（2 行 × 6 列）：`/` 写作命令列表且尚未输入筛选词时激活。
+    /// 顶部是否展示 11 格快捷网格（2 行 × 6 列）：`/` 写作命令列表且尚未输入筛选词时激活。
     pub(crate) fn quick_strip(&self) -> bool {
         matches!(self.at, Some((_, _, Kind::Command)))
             && self
