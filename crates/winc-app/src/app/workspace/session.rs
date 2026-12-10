@@ -256,11 +256,12 @@ impl App {
             self.update_state(move |state| state.rename_folder(&real, &root));
         }
         self.folder_opened();
-        self.focus = match self.panels.sidebar.view {
+        let focus = match self.panels.sidebar.view {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
         };
+        self.set_focus(focus);
 
         let Some(root) = self.editor.root().map(Path::to_path_buf) else {
             return;
@@ -341,13 +342,13 @@ impl App {
         {
             self.set_sidebar(false);
             if self.focus_in_sidebar() {
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
             }
         }
         // 当前标签在后台读取：上次的当前标签可能是很大的文件或在很慢的磁盘上。
         self.load_active_in_background();
         if self.editor.active.is_some() {
-            self.focus = Focus::Editor;
+            self.set_focus(Focus::Editor);
             self.note_recent_file();
         }
         self.switch_terminal(session.as_ref().and_then(|s| s.terminal.as_ref()));
@@ -407,7 +408,7 @@ impl App {
         self.reset_folder_views();
         self.watch_folder();
         self.set_sidebar(false);
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.set_window_title(crate::layout::PRODUCT_NAME);
         self.relayout();
         self.request_redraw();
