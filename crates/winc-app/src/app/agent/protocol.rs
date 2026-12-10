@@ -872,7 +872,10 @@ impl Session {
         };
         if id == f64::from(THREAD_UNSUBSCRIBE) {
             if let Some(error) = value.get("error") {
-                self.report_error(error_message(error).unwrap_or(t!("agent-protocol-error")), false);
+                self.report_error(
+                    error_message(error).unwrap_or(t!("agent-protocol-error")),
+                    false,
+                );
             }
             return (Vec::new(), false);
         }
@@ -880,7 +883,10 @@ impl Session {
         {
             let next = self.preferences.receive_models(value);
             if matches!(self.preferences.catalog, ModelCatalog::Unavailable) {
-                let detail = value.get("error").and_then(error_message).unwrap_or(t!("agent-protocol-error"));
+                let detail = value
+                    .get("error")
+                    .and_then(error_message)
+                    .unwrap_or(t!("agent-protocol-error"));
                 self.report_error(detail, false);
             }
             return (next.into_iter().collect(), true);
@@ -898,7 +904,10 @@ impl Session {
             return (Vec::new(), false);
         }
         if value.get("error").is_some() || !matches!(value.get("result"), Some(Json::Object(_))) {
-            let detail = value.get("error").and_then(error_message).unwrap_or(t!("agent-protocol-error"));
+            let detail = value
+                .get("error")
+                .and_then(error_message)
+                .unwrap_or(t!("agent-protocol-error"));
             if id == INITIALIZE {
                 let waiting = self.waiting();
                 self.disconnected();
@@ -1068,9 +1077,14 @@ impl Session {
                     // A terminal error can arrive first as an `error` notification,
                     // and again in the failed turn's completion payload.
                     if self.reported_turn_error.is_none()
-                        || detail.as_ref().is_some_and(|detail| self.reported_turn_error.as_ref() != Some(detail))
+                        || detail
+                            .as_ref()
+                            .is_some_and(|detail| self.reported_turn_error.as_ref() != Some(detail))
                     {
-                        self.report_error(detail.unwrap_or_else(|| t!("agent-turn-failed").to_owned()), true);
+                        self.report_error(
+                            detail.unwrap_or_else(|| t!("agent-turn-failed").to_owned()),
+                            true,
+                        );
                     }
                 }
                 Some("interrupted") => {
@@ -1119,7 +1133,10 @@ impl Session {
         }
         match method {
             "error" => {
-                let detail = params.get("error").and_then(turn_error).unwrap_or_else(|| t!("agent-turn-failed").to_owned());
+                let detail = params
+                    .get("error")
+                    .and_then(turn_error)
+                    .unwrap_or_else(|| t!("agent-turn-failed").to_owned());
                 let terminal = params.get("willRetry").and_then(Json::as_bool) == Some(false);
                 if terminal {
                     if self.reported_turn_error.as_ref() == Some(&detail) {
@@ -1351,7 +1368,7 @@ impl Session {
                 self.user_inputs.push_back((id.clone(), form));
                 return (Vec::new(), true);
             }
-            self.report_error(t!("agent-user-input-unavailable"), true);
+            self.report_error(t!("agent-user-input-unavailable"), false);
         }
         (
             vec![obj([
@@ -1391,10 +1408,12 @@ pub(super) fn error_message(error: &Json) -> Option<&str> {
 
 fn turn_error(error: &Json) -> Option<String> {
     let message = error_message(error)?;
-    Some(match at(error, "additionalDetails").filter(|detail| !detail.trim().is_empty()) {
-        Some(detail) => format!("{message}\n{detail}"),
-        None => message.to_owned(),
-    })
+    Some(
+        match at(error, "additionalDetails").filter(|detail| !detail.trim().is_empty()) {
+            Some(detail) => format!("{message}\n{detail}"),
+            None => message.to_owned(),
+        },
+    )
 }
 
 fn uint(json: &Json, name: &str) -> Option<u64> {

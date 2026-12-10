@@ -1305,7 +1305,7 @@ pub(crate) fn diff_parts(area: Rect, view: &DiffView, cell: f32, share: Option<f
         editor.w,
         (editor.bottom() - header.bottom()).max(0.0),
     );
-    let lines = view.old.text.len_lines().max(view.new.text.len_lines());
+    let lines = view.old.max_line_number().max(view.new.max_line_number());
     let digits = lines.to_string().len().max(2) as f32;
     let gutter_w = (digits * cell + 2.0 * DIFF_GUTTER_PAD).round();
     let column = |x: f32, w: f32| Rect::new(x, body.y, w, body.h);

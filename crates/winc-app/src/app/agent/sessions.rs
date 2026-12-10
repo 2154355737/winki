@@ -63,7 +63,9 @@ impl Sessions {
     }
 
     pub(super) fn cancel_pending(&mut self) {
-        self.failed |= self.pending.take().is_some() | std::mem::take(&mut self.reload);
+        let pending = self.pending.take().is_some();
+        let reload = std::mem::take(&mut self.reload);
+        self.failed |= pending || reload;
     }
 }
 
@@ -349,8 +351,11 @@ impl App {
                             }
                         }
                         Err(error) => {
-                            if result.get("thread").and_then(|thread| thread.get("id"))
-                                .and_then(Json::as_str) == Some(&id)
+                            if result
+                                .get("thread")
+                                .and_then(|thread| thread.get("id"))
+                                .and_then(Json::as_str)
+                                == Some(&id)
                             {
                                 self.send_to_codex(unsubscribe(&id));
                             }
@@ -378,12 +383,20 @@ impl App {
             }
         } else {
             let error = value.get("error");
-            let detail = error.and_then(protocol::error_message).unwrap_or(t!("agent-protocol-error"));
+            let detail = error
+                .and_then(protocol::error_message)
+                .unwrap_or(t!("agent-protocol-error"));
             if let Operation::Resume(thread) = operation
                 && error.and_then(|e| e.get("code")).and_then(Json::as_number) == Some(-32600.0)
-                && detail.strip_prefix("thread ").and_then(|s| s.strip_suffix(" already has an active writer")) == Some(&thread)
+                && detail
+                    .strip_prefix("thread ")
+                    .and_then(|s| s.strip_suffix(" already has an active writer"))
+                    == Some(&thread)
             {
-                self.agent_session_error(format!("{}\n{detail}", t!("agent-session-writer-conflict")));
+                self.agent_session_error(format!(
+                    "{}\n{detail}",
+                    t!("agent-session-writer-conflict")
+                ));
             } else {
                 self.agent_session_error(detail);
             }

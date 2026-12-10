@@ -85,7 +85,11 @@ pub(in crate::app::agent) fn archive_request(id: u32, thread: &str, restore: boo
 }
 
 pub(in crate::app::agent) fn unsubscribe(thread: &str) -> Json {
-    request(THREAD_UNSUBSCRIBE, "thread/unsubscribe", obj([("threadId", s(thread))]))
+    request(
+        THREAD_UNSUBSCRIBE,
+        "thread/unsubscribe",
+        obj([("threadId", s(thread))]),
+    )
 }
 
 impl Session {

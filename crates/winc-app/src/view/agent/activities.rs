@@ -297,9 +297,9 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
             let preview = edit
                 .patch
                 .as_ref()
-                .filter(|_| previews < MAX_PREVIEWS)
+                .filter(|_| expanded && previews < MAX_PREVIEWS)
                 .and_then(|patch| diff_preview(patch, diff, None, TextKey::Message(key, i)));
-            if preview.is_none() && row.control.is_none() && edit.patch.is_some() {
+            if expanded && preview.is_none() && row.control.is_none() && edit.patch.is_some() {
                 row.control = Some(diff);
             }
             rows.push(row);
@@ -420,7 +420,7 @@ fn development_rows<'a>(
                         marker: Some(Marker::File(file)),
                         counts,
                         directory,
-                        control: patch.map(|_| diff),
+                        control: Some(diff),
                         key: Some(TextKey::Message(key, i + 1)),
                         ..Row::text(Role::Activity, "")
                     });

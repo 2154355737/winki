@@ -7,7 +7,7 @@ use std::sync::Arc;
 const MAX_FILES: usize = 100;
 const MAX_PATH: usize = 512;
 // Attachments have their own per-message cap so a patch does not evict chat text.
-pub(in crate::app::agent) const PATCH_BUDGET: usize = 64 * 1024;
+pub(in crate::app::agent) const PATCH_BUDGET: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StepState {
@@ -247,6 +247,32 @@ fn path(value: &str) -> Option<String> {
         .then(|| value.replace('\\', "/"))
 }
 
+// Git quotes paths containing non-ASCII bytes, backslashes, or double quotes.
+fn git_path(value: &str, prefix: &str) -> Option<String> {
+    let value = value.trim_end_matches('\t');
+    if !value.starts_with('"') {
+        return path(value.strip_prefix(prefix)?);
+    }
+    let value = value.strip_prefix('"')?.strip_suffix('"')?;
+    let mut bytes = value.bytes();
+    let mut decoded = Vec::new();
+    while let Some(b) = bytes.next() {
+        decoded.push(if b != b'\\' {
+            b
+        } else {
+            match bytes.next()? {
+                b @ (b'\\' | b'"') => b,
+                b @ b'0'..=b'3' => {
+                    let octal = |b| (b'0'..=b'7').contains(&b).then(|| b - b'0');
+                    (b - b'0') * 64 + octal(bytes.next()?)? * 8 + octal(bytes.next()?)?
+                }
+                _ => return None,
+            }
+        });
+    }
+    path(std::str::from_utf8(&decoded).ok()?.strip_prefix(prefix)?)
+}
+
 fn count_hunks<'a>(lines: impl Iterator<Item = &'a str>) -> (LineCounts, bool) {
     let mut counts = LineCounts::default();
     let mut in_hunk = false;
@@ -453,19 +479,27 @@ impl ChangeSet {
                     counts = Some(count_hunks(std::iter::once(line).chain(lines)).0);
                     break;
                 }
-                if let Some(p) = line.strip_prefix("--- a/") {
-                    old = Some(p.trim_end_matches('\t'));
-                } else if let Some(p) = line.strip_prefix("+++ b/") {
-                    new = Some(p.trim_end_matches('\t'));
+                if let Some(p) = line.strip_prefix("--- ") {
+                    old = git_path(p, "a/");
+                } else if let Some(p) = line.strip_prefix("+++ ") {
+                    new = git_path(p, "b/");
+                } else if let Some(p) = line.strip_prefix("rename to ") {
+                    new = git_path(p, "");
                 }
                 binary |= line.starts_with("Binary files ") || line == "GIT binary patch";
                 no_content_change |= line.starts_with("index ") || line.starts_with("rename to ");
             }
             // Empty files and content-preserving moves can lack ---/+++ headers.
-            let destination = new
-                .or(old)
-                .or_else(|| header.rsplit_once(" b/").map(|(_, p)| p));
-            if let Some(path) = destination.and_then(path) {
+            let destination = new.or(old).or_else(|| {
+                if header.ends_with('"') {
+                    header
+                        .rsplit_once(" \"b/")
+                        .and_then(|(a, _)| git_path(header.get(a.len() + 1..)?, "b/"))
+                } else {
+                    header.rsplit_once(" b/").and_then(|(_, p)| path(p))
+                }
+            });
+            if let Some(path) = destination {
                 let mut budget = PATCH_BUDGET - result.patch_bytes;
                 let patch = if !binary && file.len() + "diff --git ".len() <= budget {
                     FilePatch::capture(format!("diff --git {file}"), &mut budget)
@@ -544,6 +578,44 @@ mod tests {
         assert_eq!(set.files().collect::<Vec<_>>(), [("src/main.rs", None)]);
         assert_eq!(set.totals(), None);
         assert!(set.patch("src/main.rs").is_none());
+    }
+
+    #[test]
+    fn quoted_git_paths_keep_their_own_diff() {
+        let diff = r#"diff --git "a/\344\270\255.rs" "b/\344\270\255.rs"
+--- "a/\344\270\255.rs"
++++ "b/\344\270\255.rs"
+@@ -1 +1 @@
+-before
++after
+"#;
+        let changes = ChangeSet::from_diff(diff).unwrap();
+        let (name, _) = changes.files().next().unwrap();
+        assert_eq!(name, "中.rs");
+        assert_eq!(
+            changes
+                .patch(name)
+                .unwrap()
+                .changed_lines()
+                .collect::<Vec<_>>(),
+            ["-before", "+after"]
+        );
+    }
+
+    #[test]
+    fn a_large_file_does_not_use_up_the_old_64_kib_turn_budget() {
+        let body = "+a sufficiently long line for a large patch\n".repeat(1800);
+        assert!(body.len() > 64 * 1024);
+        let diff = format!(
+            "diff --git a/a.rs b/a.rs\n--- /dev/null\n+++ b/a.rs\n@@ -0,0 +1,1800 @@\n{body}\
+             diff --git a/z.rs b/z.rs\n--- a/z.rs\n+++ b/z.rs\n@@ -1 +1 @@\n-a\n+z\n"
+        );
+        let changes = ChangeSet::from_diff(&diff).unwrap();
+        assert_eq!(changes.patch("a.rs").unwrap().changed_lines().count(), 1800);
+        assert_eq!(
+            changes.patch("z.rs").unwrap().changed_lines().last(),
+            Some("+z")
+        );
     }
 
     #[test]

@@ -675,7 +675,7 @@ impl App {
             Control::Send if self.agent.session.awaiting_compaction() => false,
             Control::Model | Control::Permission | Control::Quick | Control::New => can_switch,
             Control::Context => !self.agent.session.waiting(),
-            Control::FileDiff(key, index) => self.agent_file_patch(key, index).is_some(),
+            Control::FileDiff(key, index) => self.agent_file_change(key, index).is_some(),
             Control::RestoreDraft(_) => {
                 !self.agent.session.busy()
                     && self.agent.draft.text().is_empty()
@@ -1002,31 +1002,45 @@ impl App {
         self.request_redraw();
     }
 
-    fn agent_file_patch(&self, key: u64, index: usize) -> Option<(&str, &FilePatch)> {
+    fn agent_file_change(&self, key: u64, index: usize) -> Option<(&str, Option<&FilePatch>)> {
         let message = self.agent.session.history.iter().find(|m| m.key == key)?;
         if let Some(Development::Changes(changes)) = &message.development {
             let (path, _) = changes.files().nth(index)?;
-            return Some((path, changes.patch(path)?));
+            return Some((path, changes.patch(path)));
         }
         let edit = message.activity.as_ref()?.edits.get(index)?;
-        Some((&edit.path, edit.patch.as_ref()?))
+        Some((&edit.path, edit.patch.as_ref()))
     }
 
     fn open_agent_file_diff(&mut self, key: u64, index: usize) {
-        let Some((path, patch)) = self.agent_file_patch(key, index) else {
+        let Some((path, patch)) = self.agent_file_change(key, index) else {
             return;
         };
         let path = Path::new(path);
+        let name = winc_editor::display_name(path);
+        let language = winc_syntax::detect(&name);
+        let Some(mut view) = patch.and_then(|patch| {
+            winc_editor::diff_view::DiffView::from_unified_patch(
+                patch.text(),
+                [t!("agent-file-diff-before"), t!("agent-file-diff-after")],
+                language,
+            )
+        }) else {
+            self.notify_agent_error(t!("agent-file-diff-unavailable", name = name.as_ref()));
+            return;
+        };
+        view.snapshot_path = Some(path.to_path_buf());
         let relative = self
             .agent_root()
             .and_then(|root| path.strip_prefix(root).ok());
         let path = relative.unwrap_or(path).to_string_lossy();
         let title = t!("agent-file-diff-title", path = path.as_ref());
-        let patch = patch.clone();
-        let index = self.editor.show_output(&title, patch.text());
-        self.editor.documents[index].set_language("change.diff");
+        let index = self.editor.show_diff(&title, view);
         self.focus = Focus::Editor;
         self.relayout();
+        if let Some(top) = self.diff_hunk_scroll(index, 0) {
+            super::scroll::set_scroll_line(&mut self.editor.documents[index], top);
+        }
         self.clamp_scroll();
     }
 
@@ -1185,7 +1199,9 @@ impl App {
     }
 
     fn start_agent_process(&mut self) -> Option<bool> {
-        if self.agent.process.is_some() && self.agent.session.reusable() {
+        // Keep the current generation until AgentClosed delivers a pipe/startup
+        // error, even if a send has already marked its session disconnected.
+        if self.agent.process.is_some() {
             return Some(false);
         }
         let proxy = self.link.proxy.clone()?;

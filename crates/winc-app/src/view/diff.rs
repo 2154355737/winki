@@ -717,7 +717,7 @@ fn draw_pane_rules(
     }
 }
 
-/// 在 `pane` 的行号栏中靠文字一侧右对齐绘制行号（`line` 从 0 起，显示时加 1）。
+/// 在 `pane` 的行号栏中靠文字一侧右对齐绘制源文件的行号（从 1 起）。
 fn draw_line_number(
     app: &App,
     frame: &mut Frame<'_>,
@@ -727,7 +727,7 @@ fn draw_line_number(
     number: &mut String,
 ) {
     number.clear();
-    let _ = write!(number, "{}", line + 1);
+    let _ = write!(number, "{line}");
     let x = pane.number_end - number.chars().count() as f32 * app.metrics.cell;
     let p = &*app.palette;
     frame.text(
@@ -911,9 +911,23 @@ fn draw_body(
         // 行号在靠近中间带子的一侧右对齐；后续各段不绘制行号。
         if part == 0 {
             if let Some(line) = old_line {
-                draw_line_number(app, frame, &parts.panes[LEFT], line, baseline, &mut number);
+                draw_line_number(
+                    app,
+                    frame,
+                    &parts.panes[LEFT],
+                    view.old.line_number(line),
+                    baseline,
+                    &mut number,
+                );
             }
-            draw_line_number(app, frame, &pane, line, baseline, &mut number);
+            draw_line_number(
+                app,
+                frame,
+                &pane,
+                view.side(side).line_number(line),
+                baseline,
+                &mut number,
+            );
 
             let fold = (side, line, foldable[side].binary_search(&line).is_ok());
             code_fold::draw_arrow(app, frame, view, (&pane, body), fold, y, hits);

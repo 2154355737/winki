@@ -255,7 +255,13 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     );
     let notice = app.notices.history().front().unwrap();
     assert_eq!(notice.kind, crate::app::NoticeKind::Error);
-    assert_eq!(notice.text, format!("{}\n{conflict}", winc_i18n::t!("agent-session-writer-conflict")));
+    assert_eq!(
+        notice.text,
+        format!(
+            "{}\n{conflict}",
+            winc_i18n::t!("agent-session-writer-conflict")
+        )
+    );
     assert!(app.agent.sessions.failed());
     assert_eq!(app.agent.draft.text(), "Unsaved new chat draft");
     let slots = app.agent_session_parts().unwrap();
@@ -382,15 +388,31 @@ fn codex_new_chat_reopens_on_the_same_app_server() {
     receive("model/list");
     let open = |app: &mut App| {
         app.press_agent(Control::Sessions);
-        respond(app, &receive("thread/list"), &format!(r#"{{"data":[{{"id":"one","name":"First chat","cwd":{cwd}}}]}}"#));
+        respond(
+            app,
+            &receive("thread/list"),
+            &format!(r#"{{"data":[{{"id":"one","name":"First chat","cwd":{cwd}}}]}}"#),
+        );
         app.press_agent(Control::SessionOpen(0));
-        respond(app, &receive("thread/resume"), &format!(r#"{{"sandbox":{{"type":"workspaceWrite"}},"approvalPolicy":"on-request","thread":{{"id":"one","cwd":{cwd}}}}}"#));
+        respond(
+            app,
+            &receive("thread/resume"),
+            &format!(
+                r#"{{"sandbox":{{"type":"workspaceWrite"}},"approvalPolicy":"on-request","thread":{{"id":"one","cwd":{cwd}}}}}"#
+            ),
+        );
     };
     open(&mut app);
     app.agent.draft.set_text("First chat draft");
     app.press_agent(Control::New);
     let unsubscribe = receive("thread/unsubscribe");
-    assert_eq!(unsubscribe.get("params").and_then(|p| p.get("threadId")).and_then(Json::as_str), Some("one"));
+    assert_eq!(
+        unsubscribe
+            .get("params")
+            .and_then(|p| p.get("threadId"))
+            .and_then(Json::as_str),
+        Some("one")
+    );
     assert!(app.agent.draft.text().is_empty());
     assert!(app.agent.session.history.is_empty());
     open(&mut app);
@@ -409,34 +431,89 @@ fn codex_errors_enter_ide_notification_history() {
     assert!(app.run_action(Action::ToggleAgent));
     let emit = |app: &mut App, json: &str| app.agent_message(0, &Json::parse(json).unwrap());
     let count = |app: &App, message: &str| {
-        app.notices.history().iter().filter(|entry| {
-            entry.kind == NoticeKind::Error && entry.text == message
-        }).count()
+        app.notices
+            .history()
+            .iter()
+            .filter(|entry| entry.kind == NoticeKind::Error && entry.text == message)
+            .count()
     };
 
+    let rpc = app.agent.capture_rpc();
     let _ = app.agent.session.initialize();
-    emit(&mut app, r#"{"id":1,"error":{"message":"Could not initialize Codex"}}"#);
+    app.press_agent(Control::Sessions);
+    emit(
+        &mut app,
+        r#"{"id":1,"error":{"message":"Could not initialize Codex"}}"#,
+    );
     assert_eq!(count(&app, "Could not initialize Codex"), 1);
+    assert!(app.agent.sessions.failed());
+    assert!(!app.agent.sessions.loading());
+    app.agent_closed(0, None);
+    assert_eq!(app.notices.history().len(), 1);
+    app.press_agent(Control::Sessions);
+    drop(rpc);
+
     let rpc = app.agent.capture_rpc();
     let _ = app.agent.session.initialize();
     emit(&mut app, r#"{"id":1,"result":{}}"#);
-    emit(&mut app, r#"{"id":5,"error":{"message":"Could not list models"}}"#);
+    emit(
+        &mut app,
+        r#"{"id":5,"error":{"message":"Could not list models"}}"#,
+    );
     assert_eq!(count(&app, "Could not list models"), 1);
 
     app.agent.session.begin_test_turn("Fail the current turn");
-    emit(&mut app, r#"{"method":"error","params":{"threadId":"other","turnId":"fixture","willRetry":false,"error":{"message":"Other thread failure"}}}"#);
+    emit(
+        &mut app,
+        r#"{"method":"error","params":{"threadId":"other","turnId":"fixture","willRetry":false,"error":{"message":"Other thread failure"}}}"#,
+    );
     assert_eq!(count(&app, "Other thread failure"), 0);
-    emit(&mut app, r#"{"method":"error","params":{"threadId":"fixture","turnId":"fixture","willRetry":false,"error":{"message":"Provider rejected the request"}}}"#);
+    emit(
+        &mut app,
+        r#"{"method":"error","params":{"threadId":"fixture","turnId":"fixture","willRetry":true,"error":{"message":"Retrying provider connection"}}}"#,
+    );
+    assert_eq!(count(&app, "Retrying provider connection"), 1);
+    assert!(
+        !app.agent
+            .session
+            .history
+            .iter()
+            .any(|m| matches!(m.role, Role::Error))
+    );
+    emit(
+        &mut app,
+        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"tool","type":"mcpToolCall","status":"failed","error":{"message":"MCP tool failed"}}}}"#,
+    );
+    assert_eq!(count(&app, "MCP tool failed"), 1);
+    emit(
+        &mut app,
+        r#"{"method":"error","params":{"threadId":"fixture","turnId":"fixture","willRetry":false,"error":{"message":"Provider rejected the request"}}}"#,
+    );
     assert_eq!(count(&app, "Provider rejected the request"), 1);
-    emit(&mut app, r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"failed","error":{"message":"Provider rejected the request"}}}}"#);
+    emit(
+        &mut app,
+        r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"failed","error":{"message":"Provider rejected the request"}}}}"#,
+    );
     assert_eq!(count(&app, "Provider rejected the request"), 1);
-    assert_eq!(app.agent.session.history.iter().filter(|m| matches!(m.role, Role::Error) && m.text == "Provider rejected the request").count(), 1);
+    assert_eq!(
+        app.agent
+            .session
+            .history
+            .iter()
+            .filter(|m| matches!(m.role, Role::Error) && m.text == "Provider rejected the request")
+            .count(),
+        1
+    );
 
     let n = app.notices.history().len();
     app.agent_closed(0, Some(std::io::ErrorKind::BrokenPipe));
     app.agent_closed(0, None);
     assert_eq!(app.notices.history().len(), n + 1);
     drop(rpc);
+
+    app.agent.draft.set_text(&"x".repeat(16 * 1024 + 1));
+    app.press_agent(Control::Input);
+    assert_eq!(count(&app, winc_i18n::t!("agent-prompt-too-large")), 1);
 }
 
 #[test]
@@ -1548,7 +1625,13 @@ fn codex_file_change_shows_only_a_short_preview() {
     app.agent_message(0, &event);
     paint(&mut app);
     app.agent.transcript_text.select_all();
-    assert!(!app.agent.transcript_text.text().unwrap().contains("+first()"));
+    assert!(
+        !app.agent
+            .transcript_text
+            .text()
+            .unwrap()
+            .contains("+first()")
+    );
     app.agent.transcript_text.clear();
     app.press_agent(Control::Activity(0));
     shoot_if_asked(&mut app, "codex-file-preview");
@@ -1574,8 +1657,30 @@ fn codex_file_change_shows_only_a_short_preview() {
     click(&mut app, at);
     let document = app.editor.active().unwrap();
     assert!(document.readonly && document.path.is_none());
-    assert!(document.diff.is_some(), "must use the IDE diff tab");
+    let view = document.diff.as_deref().expect("must use the IDE diff tab");
+    assert_eq!(view.stats(), (5, 1));
+    assert_eq!(view.old.line_number(0), 8);
+    assert_eq!(view.new.line_number(4), 12);
+    assert!(view.new.text.to_string().contains("last()"));
+    assert!(view.disk_path().is_none() && view.repo_path.is_none());
     assert!(document.title.as_deref().unwrap().contains("AI"));
+    shoot_if_asked(&mut app, "codex-native-ai-diff");
+    app.press_agent(Control::Activity(0));
+    paint(&mut app);
+    app.agent.transcript_text.select_all();
+    assert!(
+        !app.agent
+            .transcript_text
+            .text()
+            .unwrap()
+            .contains("+first()")
+    );
+    assert!(
+        !app.agent
+            .transcript_controls
+            .iter()
+            .any(|(c, _)| *c == control)
+    );
 }
 
 #[test]
@@ -1598,24 +1703,72 @@ fn codex_repeated_edits_open_the_complete_turn_diff_without_command_events() {
         let event = Json::parse(event).unwrap();
         app.agent_message_with_workspace(0, &event, files.receive(&event));
     };
-    send(&mut app, r#"{"method":"turn/started","params":{"threadId":"fixture","turn":{"id":"fixture"}}}"#);
+    send(
+        &mut app,
+        r#"{"method":"turn/started","params":{"threadId":"fixture","turn":{"id":"fixture"}}}"#,
+    );
     for (id, old, new) in [("first", "before", "middle"), ("second", "middle", "after")] {
         std::fs::write(&path, format!("{new}\n")).unwrap();
-        send(&mut app, &format!(
-            r#"{{"method":"item/completed","params":{{"threadId":"fixture","turnId":"fixture","item":{{"id":"{id}","type":"fileChange","status":"completed","changes":[{{"path":"tracked.rs","kind":{{"type":"update"}},"diff":"@@ -1 +1 @@\n-{old}\n+{new}\n"}}]}}}}}}"#
-        ));
+        send(
+            &mut app,
+            &format!(
+                r#"{{"method":"item/completed","params":{{"threadId":"fixture","turnId":"fixture","item":{{"id":"{id}","type":"fileChange","status":"completed","changes":[{{"path":"tracked.rs","kind":{{"type":"update"}},"diff":"@@ -1 +1 @@\n-{old}\n+{new}\n"}}]}}}}}}"#
+            ),
+        );
     }
-    send(&mut app, r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#);
+    send(
+        &mut app,
+        r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
+    );
     paint(&mut app);
     let key = app.agent.session.history.back().unwrap().key;
-    let (_, row) = *app.agent.transcript_controls.iter().find(|(c, _)| *c == Control::FileDiff(key, 0))
+    let (_, row) = *app
+        .agent
+        .transcript_controls
+        .iter()
+        .find(|(c, _)| *c == Control::FileDiff(key, 0))
         .expect("the summary row for the twice-edited file must open its net diff");
     let history = app.agent_parts().unwrap().history;
-    let at = (row.x + 22.0, history.y + row.y + 15.0 - app.agent.max_scroll + app.agent.from_end);
+    let at = (
+        row.x + 22.0,
+        history.y + row.y + 15.0 - app.agent.max_scroll + app.agent.from_end,
+    );
     click(&mut app, at);
     let view = app.editor.active().unwrap().diff.as_deref().unwrap();
-    assert_eq!(view.old.text.to_string(), "before");
-    assert_eq!(view.new.text.to_string(), "after");
+    assert_eq!(view.old.text.to_string(), "before\n");
+    assert_eq!(view.new.text.to_string(), "after\n");
+}
+
+#[test]
+fn codex_summary_without_a_text_diff_explains_instead_of_ignoring_clicks() {
+    let dir = sample_folder("codex-unavailable-diff");
+    let mut app = app_with(&dir, false);
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    app.agent.session.begin_test_turn("Update image.png.");
+    for json in [
+        r#"{"method":"turn/diff/updated","params":{"threadId":"fixture","turnId":"fixture","diff":"diff --git a/image.png b/image.png\nBinary files a/image.png and b/image.png differ\n"}}"#,
+        r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
+    ] {
+        app.agent_message(0, &winc_config::Json::parse(json).unwrap());
+    }
+    paint(&mut app);
+    let (_, row) = *app
+        .agent
+        .transcript_controls
+        .iter()
+        .find(|(control, _)| matches!(control, Control::FileDiff(..)))
+        .unwrap();
+    let history = app.agent_parts().unwrap().history;
+    let at = (
+        row.x + 22.0,
+        history.y + row.y + 15.0 - app.agent.max_scroll + app.agent.from_end,
+    );
+    let count = app.editor.documents.len();
+    click(&mut app, at);
+    assert_eq!(app.editor.documents.len(), count);
+    let notice = app.notices.history().front().unwrap();
+    assert!(notice.text.contains("image.png"));
 }
 
 #[test]
@@ -1666,7 +1819,7 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     assert_eq!(text.matches("Implement template prefill").count(), 1);
     assert!(text.contains("query.dart"));
     assert!(text.matches("tools.dart").count() >= 2);
-    assert!(text.contains("+line one"));
+    assert!(!text.contains("+line one"));
 
     let (control, row) = *app
         .agent
@@ -1716,14 +1869,8 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     )));
     let document = app.editor.active().unwrap();
     assert!(document.readonly);
-    assert!(
-        document
-            .text()
-            .rope()
-            .unwrap()
-            .to_string()
-            .contains("+more")
-    );
+    let view = document.diff.as_deref().unwrap();
+    assert_eq!(view.new.text.to_string(), "new\nmore\n");
 }
 
 #[test]
@@ -1817,16 +1964,9 @@ fn codex_shell_only_writes_show_a_file_summary() {
     );
     assert_eq!(app.agent_control_at(x, y), Some(control));
     click(&mut app, (x, y));
-    let text = app
-        .editor
-        .active()
-        .unwrap()
-        .text()
-        .rope()
-        .unwrap()
-        .to_string();
-    assert_eq!(
-        text,
-        "--- a/edit.rs\n+++ b/edit.rs\n@@ -2,1 +2,2 @@\n-old\n+new\n+extra\n"
-    );
+    let view = app.editor.active().unwrap().diff.as_deref().unwrap();
+    assert_eq!(view.old.text.to_string(), "old\n");
+    assert_eq!(view.new.text.to_string(), "new\nextra\n");
+    assert_eq!(view.old.line_number(0), 2);
+    assert_eq!(view.new.line_number(1), 3);
 }

@@ -25,7 +25,7 @@ struct Pending {
     request: Option<Json>,
     thread: String,
     turn: Option<String>,
-    ran_command: bool,
+    may_have_written: bool,
     before: Snapshot,
 }
 
@@ -49,7 +49,7 @@ impl TurnFiles {
                     request: message.get("id").cloned(),
                     thread: thread.to_owned(),
                     turn: None,
-                    ran_command: false,
+                    may_have_written: false,
                     before: Snapshot::take(&self.root)?,
                 })
             });
@@ -92,13 +92,15 @@ impl TurnFiles {
             "item/started" | "item/completed"
                 if pending.turn.is_some() && pending.turn.as_deref() == field(params, "turnId") =>
             {
-                pending.ran_command |= params.get("item").and_then(|item| field(item, "type"))
-                    == Some("commandExecution");
+                pending.may_have_written |= matches!(
+                    params.get("item").and_then(|item| field(item, "type")),
+                    Some("commandExecution" | "fileChange")
+                );
             }
             "turn/completed" if id.is_some() && pending.turn.as_deref() == id => {
                 let pending = slot.take().unwrap();
                 drop(slot);
-                if pending.ran_command {
+                if pending.may_have_written {
                     return pending.before.changes(&self.root);
                 }
             }

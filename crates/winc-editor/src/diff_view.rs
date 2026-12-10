@@ -20,6 +20,7 @@ use crate::editing::folding::line_breaks;
 use crate::editing::scopes::{self, FoldRange, Scope, ScopeMemo};
 
 mod layout;
+mod patch;
 
 /// 改动前后各自保留的未改动行数（行）。
 ///
@@ -67,6 +68,8 @@ pub struct DiffSide {
     pub blame: Option<BlameSource>,
     /// 语法着色的增量状态，绘制时推进。
     pub highlighter: Highlighter,
+    /// A captured patch contains only some lines, with their original 1-based numbers.
+    original_lines: Option<Vec<usize>>,
     /// 文字的版本号：右侧随工作区文件改变时加 1，使按内容缓存的结果失效。
     revision: u64,
     /// 粘滞滚动查找外层块时记录的结果，见 [`ScopeMemo`]。
@@ -90,6 +93,7 @@ impl DiffSide {
             missing: false,
             blame: None,
             highlighter: Highlighter::new(language),
+            original_lines: None,
             revision: 0,
             sticky_memo: ScopeMemo::default(),
             fold_cache: None,
@@ -100,6 +104,22 @@ impl DiffSide {
     pub fn with_missing(mut self, missing: bool) -> DiffSide {
         self.missing = missing;
         self
+    }
+
+    /// One-based source line number, including for the sparse sides of a captured patch.
+    pub fn line_number(&self, line: usize) -> usize {
+        self.original_lines
+            .as_ref()
+            .and_then(|lines| lines.get(line).copied())
+            .unwrap_or(line + 1)
+    }
+
+    /// Largest line number shown in this side's gutter.
+    pub fn max_line_number(&self) -> usize {
+        self.original_lines
+            .as_ref()
+            .and_then(|lines| lines.last().copied())
+            .unwrap_or_else(|| self.text.len_lines())
     }
 
     /// 设置逐行追溯的来源（见 [`BlameSource`]）；版本中不存在该文件时不追溯。
@@ -436,11 +456,16 @@ impl DiffView {
     ///
     /// 长段未改动的内容默认折叠。
     pub fn new(old: DiffSide, new: DiffSide) -> DiffView {
+        let compared = Compared::new(&old.text, &new.text);
+        Self::with_comparison(old, new, compared)
+    }
+
+    fn with_comparison(old: DiffSide, new: DiffSide, compared: Compared) -> DiffView {
         let Compared {
             hunks,
             inline,
             keys,
-        } = Compared::new(&old.text, &new.text);
+        } = compared;
         let mut view = DiffView {
             old,
             new,
