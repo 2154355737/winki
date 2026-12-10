@@ -723,6 +723,7 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "d",
     "dart",
     "desktop",
+    "di",
     "diff",
     "dockerfile",
     "dts",
