@@ -18,8 +18,13 @@ use winc_search::{JoinedCursor, MatchCursor};
 use crate::document::{Document, DocumentId};
 use crate::editing::command::normalize_newlines;
 
-/// 匹配窗口最多保存的范围数（处），也用于限制多选和全部替换。
+/// 匹配窗口最多保存的范围数（处），也用于限制多选。
 pub const MAX_MATCHES: usize = 10_000;
+/// 全部替换最多替换的处数（处）。
+///
+/// 取自调参：在 Apple 芯片的 release 构建上，替换 100 万处在界面线程上约 0.7 秒，撤销约
+/// 0.2 秒，进程内存峰值约 180 MB；停顿和内存随处数成比例增长。
+const MAX_REPLACE_ALL: usize = 1_000_000;
 /// 相邻检查点之间的匹配数，使窗口能覆盖两个检查点之间的匹配。
 const CHECKPOINT_INTERVAL: usize = MAX_MATCHES / 2;
 /// 续查时单次查找的时间上限（毫秒）。
@@ -925,7 +930,7 @@ impl Search {
         };
 
         let caret = range.0 + inserted.chars().count();
-        let transaction = replace_transaction(doc, &edits, Selection::point(caret))?;
+        let transaction = replace_transaction(doc, edits, Selection::point(caret))?;
         doc.apply(transaction);
         Ok(true)
     }
@@ -953,9 +958,10 @@ impl Search {
             return Ok(0);
         };
 
-        let transaction = replace_transaction(doc, &edits, Selection::point(first))?;
+        let count = edits.len();
+        let transaction = replace_transaction(doc, edits, Selection::point(first))?;
         doc.apply(transaction);
-        Ok(edits.len())
+        Ok(count)
     }
 
     /// 替换全部匹配，作为一次可撤销的修改。
@@ -964,7 +970,8 @@ impl Search {
     ///
     /// # Errors
     ///
-    /// 文档只读、搜索尚未完成，或被替换的文字超过复制上限而无法取出时，返回错误说明。
+    /// 文档只读、搜索尚未完成、匹配过多（大文件超过 [`MAX_MATCHES`] 处，其他文件超过全部替换的
+    /// 上限），或被替换的文字超过复制上限而无法取出时，返回错误说明。
     pub fn replace_all(&mut self, doc: &mut Document) -> Result<usize, &'static str> {
         if let Some(reason) = doc.readonly_reason() {
             return Err(reason);
@@ -981,10 +988,15 @@ impl Search {
             return Err(t!("editor-replace-all-gave-up"));
         }
 
-        let ranges = if self.exceeds_match_limit() {
-            self.all_matches(doc.text())
-        } else {
+        // 匹配超过窗口时需要重新查找整个文件。大文件的耗时随文件大小增长，而查找本身是分时间片的。
+        let ranges = if !self.exceeds_match_limit() {
             self.matches.clone()
+        } else if doc.is_large() {
+            return Err(t!("editor-large-whole-file"));
+        } else if self.total > MAX_REPLACE_ALL {
+            return Err(t!("editor-replace-all-too-many"));
+        } else {
+            self.all_matches(doc.text())
         };
         self.replace_ranges(doc, &ranges)
     }
@@ -1052,17 +1064,17 @@ fn with_line_ending(text: String, line_ending: &str) -> String {
 /// 构造替换 `edits`（按位置排序、互不重叠）的事务；变更从后往前排列，使前面的位置不受影响。
 fn replace_transaction(
     doc: &Document,
-    edits: &[((usize, usize), String)],
+    edits: Vec<((usize, usize), String)>,
     after: Selection,
 ) -> Result<Transaction, &'static str> {
     let changes = edits
-        .iter()
+        .into_iter()
         .rev()
         .map(|((start, end), inserted)| {
             Some(Change {
-                start: *start,
-                removed: doc.text_range(*start, *end)?,
-                inserted: inserted.clone(),
+                start,
+                removed: doc.text_range(start, end)?,
+                inserted,
             })
         })
         .collect::<Option<Vec<_>>>()

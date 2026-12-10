@@ -471,6 +471,34 @@ fn joined_matches_count_and_replace_beyond_the_cap() {
 }
 
 #[test]
+fn replace_all_covers_every_match_beyond_the_window() {
+    let count = MAX_MATCHES * 2 + 1;
+    let text = "a b\n".repeat(count);
+    let mut doc = Document::from_text(DocumentId(1), &text);
+    let mut search = query("a");
+    search_all(&mut search, &doc);
+    assert!(search.exceeds_match_limit());
+    search.replacement = "xy".into();
+    assert_eq!(search.replace_all(&mut doc), Ok(count));
+    assert_eq!(doc.text().substring(0, usize::MAX), "xy b\n".repeat(count));
+    doc.execute(Command::Undo, 10, 4);
+    assert_eq!(doc.text().substring(0, usize::MAX), text);
+}
+
+#[test]
+fn replace_all_stops_beyond_the_replace_limit() {
+    let text = "a\n".repeat(MAX_REPLACE_ALL + 1);
+    let mut doc = Document::from_text(DocumentId(1), &text);
+    let mut search = query("a");
+    search_all(&mut search, &doc);
+    assert_eq!(
+        search.replace_all(&mut doc),
+        Err(t!("editor-replace-all-too-many"))
+    );
+    assert_eq!(doc.text().substring(0, usize::MAX), text);
+}
+
+#[test]
 fn edits_keep_the_matches_above_them() {
     let text: String = (0..500).map(|i| format!("foo {i} foo\n")).collect();
     let mut doc = Document::from_text(DocumentId(1), &text);

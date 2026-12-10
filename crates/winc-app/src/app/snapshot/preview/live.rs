@@ -149,9 +149,9 @@ fn moving_back_before_the_parse_keeps_the_caret_block() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 可编辑的预览停在长文档开头时切到其他标签再切回，图片重新读好后预览仍停在开头。
+/// 可编辑的预览停在长文档开头时，切到其他标签再切回，图片重新加载后预览仍停在开头。
 ///
-/// 光标回到上次的位置，停在屏幕外很远处且不显示。图片读好后上方的块变高，视口不应跟着光标走。
+/// 光标停在上次的位置，在屏幕外且不显示，不作为滚动的基准。
 #[test]
 fn switching_tabs_keeps_the_preview_at_the_top() {
     let dir = sample_folder("md-switch-tabs");
@@ -175,7 +175,7 @@ fn switching_tabs_keeps_the_preview_at_the_top() {
     assert!(!app.live_caret_shown());
     assert_eq!(app.preview.markdown.scroll(), 0.0);
 
-    // 切走时预览释放排版和图片，切回后重新排版、重新读图。
+    // 切走时预览释放排版和图片，切回后重新排版并加载图片。
     app.open_path(&code);
     app.prepare_frame();
     paint(&mut app);
