@@ -401,8 +401,19 @@ pub(crate) fn old_caret(
     if clicked == Some(source) && !app.scroll.keyed {
         return None;
     }
-    old.caret_point(source)
-        .map(|(_, y, _)| (source, y - old.pad))
+    // 只有显示着、且在屏幕内的光标才作为基准。尚未开始编辑时光标不显示，可能停在很远的地方
+    // （例如回到上次的位置），屏幕外的光标同样看不到：以它为准会让其上方的图片读好后视口跟着
+    // 跳走，停在文首阅读时尤其明显（此时没有视口顶边所在的块可以对齐）。
+    if !app.live_caret_shown() {
+        return None;
+    }
+    let (_, y, h) = old.caret_point(source)?;
+    let md = &app.preview.markdown;
+    let top = md.scroll();
+    if y + h < top || y > top + md.area.h {
+        return None;
+    }
+    Some((source, y - old.pad))
 }
 
 /// 重排后光标所在的那一行在屏幕上不动：光标换了叶子块时，上面的块从原文换回排版（或反过来），
