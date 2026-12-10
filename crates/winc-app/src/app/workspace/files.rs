@@ -333,7 +333,7 @@ impl App {
         self.load_active_in_background();
 
         self.make_room_for_editor();
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.note_recent_file();
         if let Some(active) = self.editor.active {
             self.queue_recent_file(active);
@@ -602,7 +602,7 @@ impl App {
         self.editor.active = Some(index);
         self.load_active_in_background();
         self.make_room_for_editor();
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.activate_editor_terminal();
         self.note_recent_file();
         self.relayout();
@@ -707,7 +707,7 @@ impl App {
         if let (Some(language), Some(doc)) = (language, self.editor.active_mut()) {
             doc.choose_language(language);
         }
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.relayout();
         self.request_redraw();
     }

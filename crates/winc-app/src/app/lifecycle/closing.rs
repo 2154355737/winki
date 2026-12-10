@@ -642,7 +642,7 @@ impl App {
             if matches!(self.focus, Focus::Search | Focus::Replace)
                 || (goto_open && self.focus == Focus::Prompt)
             {
-                self.focus = Focus::Editor;
+                self.set_focus(Focus::Editor);
             }
         }
         closed
