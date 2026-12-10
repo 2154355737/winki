@@ -302,7 +302,7 @@ fn squash_into_keeps_both_messages() {
 }
 
 /// 按住 `Shift` 选中连续的几个提交，压缩成一个：说明预填它们的说明（从早到晚），编辑后变基，
-/// 之后的提交保留；不连续的提交不压缩；`⌘` 点击比较两个提交时不再选中一段。
+/// 之后的提交保留；不连续的提交不压缩；`⌘` 单击拆开选中的一段后，它不再是一段。
 #[test]
 fn squashing_selected_commits_folds_them_into_one() {
     use crate::app::git::log::LogTarget;
@@ -331,7 +331,11 @@ fn squashing_selected_commits_folds_them_into_one() {
     let at = at.map(|(r, _)| (r.x + 10.0, r.y + 5.0)).unwrap();
     assert_eq!(app.log_range_context_target(at.0, at.1), Some(oids.clone()));
     app.open_context_menu(MenuTarget::LogCommits(oids), (0.0, 0.0));
-    assert_eq!(menu_commands(&app), [(MenuCommand::LogSquashCommits, true)]);
+    let menu = [
+        (MenuCommand::LogSquashCommits, true),
+        (MenuCommand::LogCompareCommits, true),
+    ];
+    assert_eq!(menu_commands(&app), menu);
     app.run_menu_command(MenuCommand::LogSquashCommits);
     paint(&mut app);
     let dialog = app.overlays.form_dialog.as_ref().unwrap();

@@ -71,3 +71,21 @@ fn scratch_files_leave_nothing_behind() {
     assert_eq!(listed(), 0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// 回归（macOS）：SMB 共享不支持 `F_FULLFSYNC`，`sync_all` 以 `ENOTSUP` 失败，保存曾因此报
+/// 「Operation not supported」。
+///
+/// 改用 `fsync`；其他错误仍然返回，且不再尝试 `fsync`。
+#[cfg(target_vendor = "apple")]
+#[test]
+fn volumes_without_full_sync_fall_back_to_fsync() {
+    use std::io::Error;
+    let unsupported = || Err(Error::from_raw_os_error(libc::ENOTSUP));
+    let failed = || Err(Error::from_raw_os_error(libc::EIO));
+
+    assert!(sync_fallback(unsupported(), || Ok(())).is_ok());
+    let error = sync_fallback(unsupported(), failed).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::EIO));
+    let error = sync_fallback(failed(), || panic!("不应改用 fsync")).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::EIO));
+}

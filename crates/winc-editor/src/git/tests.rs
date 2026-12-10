@@ -48,6 +48,86 @@ fn commit_files_read_names_renames_and_line_counts() {
     assert_eq!((files.len(), files[0].lines), (1, None));
 }
 
+/// 两个版本之间只取列出的文件：行数是两个版本的真实差异（同一行改两次只算一次），改了又
+/// 改回去的文件没有改动；改名要把前后的路径都列出才认得出；旧的一侧为 `None` 时对照空树。
+#[test]
+fn files_between_reads_the_real_diff_of_the_listed_paths() {
+    let Some(git) = real_git() else {
+        return;
+    };
+    let dir = crate::test_util::scratch("git-between");
+    init_repo(&dir);
+    let sh = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let commit = |files: &[(&str, &str)]| {
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        sh(&["add", "."]);
+        sh(&["commit", "-q", "-m", "c"]);
+        sh(&["rev-parse", "HEAD"])
+    };
+    let first = commit(&[
+        ("a.txt", "1\n2\n"),
+        ("r.txt", "r\n"),
+        ("keep.txt", "k\n"),
+        ("old.txt", "x\ny\nz\n"),
+    ]);
+    commit(&[("a.txt", "1\nB\n"), ("r.txt", "R\n"), ("keep.txt", "k2\n")]);
+    sh(&["mv", "old.txt", "new.txt"]);
+    let last = commit(&[
+        ("a.txt", "1\nC\n"),
+        ("r.txt", "r\n"),
+        ("new.txt", "x\ny\nZ\n"),
+    ]);
+
+    let root = winc_config::files::canonicalize(&dir).unwrap();
+    let cancel = Cancel::default();
+    let path = |name: &str| root.join(name);
+    let between = |old: Option<&str>, new: &str, names: &[&str]| {
+        let paths: Vec<_> = names.iter().map(|n| path(n)).collect();
+        let files = git.files_between(&root, old, new, &paths, &cancel).unwrap();
+        let name = |p: &Path| p.strip_prefix(&root).unwrap().to_str().unwrap().to_owned();
+        let shown: Vec<_> = files
+            .iter()
+            .map(|f| (name(&f.path), f.change, f.lines))
+            .collect();
+        shown
+    };
+
+    let all = ["a.txt", "r.txt", "old.txt", "new.txt"];
+    assert_eq!(
+        between(Some(&first), &last, &all),
+        [
+            ("a.txt".to_owned(), Change::Modified, Some((1, 1))),
+            ("new.txt".to_owned(), Change::Renamed, Some((1, 1))),
+        ],
+        "keep.txt 不在列出的路径里，r.txt 改了又改回去"
+    );
+    // 只列出改名后的路径时，旧路径不在比较的范围里，只能当作新文件。
+    assert_eq!(
+        between(Some(&first), &last, &["new.txt"]),
+        [("new.txt".to_owned(), Change::Added, Some((3, 0)))]
+    );
+    assert_eq!(
+        between(None, &first, &["a.txt"]),
+        [("a.txt".to_owned(), Change::Added, Some((2, 0)))],
+        "对照空树"
+    );
+    assert!(between(Some(&first), &last, &[]).is_empty());
+    remove_repo(&root).unwrap();
+}
+
 #[test]
 fn parses_branch_and_every_kind_of_entry() {
     let output = [

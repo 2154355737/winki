@@ -358,8 +358,8 @@ pub(crate) struct GitState {
     diff_tabs: HashMap<DocumentId, DiffTab>,
     /// 「未提交的更改」标签；没有打开时为 `None`。
     pub(crate) combined: Option<combined::CombinedTab>,
-    /// 最近一次切换文件时的（差异标签，切换到的文件）。
-    stepped: Option<(DocumentId, PathBuf)>,
+    /// 最近一次切换到的文件。
+    stepped: Option<stepping::Stepped>,
     /// 最近一次预览请求的序号。
     pub(super) preview_seq: u64,
     /// 冲突文件单击发起的预览，用于在双击打开文件时取消。
