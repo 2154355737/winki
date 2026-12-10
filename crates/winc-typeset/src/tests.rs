@@ -96,6 +96,7 @@ fn lay_raw(source: &str, caret: usize, head: f32, width: f32) -> (Out, f32) {
             image_path: &|_| None,
             wanted: Vec::new(),
             closing: None,
+            heading_number: None,
             memo: &mut memo,
             toggled: &toggled,
             text: String::new(),
