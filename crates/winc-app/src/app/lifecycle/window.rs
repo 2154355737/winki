@@ -251,14 +251,32 @@ impl App {
 
     /// 按系统窗口更新 [`WindowState::fullscreen`]；进入、退出全屏都会改变窗口大小，在窗口大小
     /// 改变时调用。
+    ///
+    /// Windows 上窗口从全屏变为非全屏时，进入全屏前取消过的最大化在这里恢复，与退出全屏的途径
+    /// 无关。进入全屏前取消最大化引起的大小改变不是这种变化，不恢复。
     pub(in crate::app) fn sync_fullscreen(&mut self) {
         let window = self.window.handle.as_ref();
-        self.window.fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
+        let fullscreen = window.is_some_and(|window| window.fullscreen().is_some());
+        #[cfg(windows)]
+        if self.window.fullscreen
+            && !fullscreen
+            && std::mem::take(&mut self.window.fullscreen_was_maximized)
+            && let Some(window) = window
+        {
+            window.set_maximized(true);
+        }
+        self.window.fullscreen = fullscreen;
     }
 
     /// 让窗口进入全屏；macOS 上窗口独占一个桌面空间。
-    pub(crate) fn enter_fullscreen(&self) {
+    pub(crate) fn enter_fullscreen(&mut self) {
         if let Some(window) = &self.window.handle {
+            // winit#4756：最大化的无装饰窗口直接全屏时，客户区仍被限制在工作区。
+            #[cfg(windows)]
+            if window.is_maximized() {
+                self.window.fullscreen_was_maximized = true;
+                window.set_maximized(false);
+            }
             window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }
     }
@@ -302,7 +320,7 @@ impl App {
     ///
     /// macOS 上「窗口」菜单的「进入全屏幕」（`⌃⌘F`）先于键位表收到按键，由 `AppKit` 切换，
     /// 不经过这里；命令面板和自定义的快捷键经过这里。
-    pub(in crate::app) fn toggle_fullscreen(&self) {
+    pub(in crate::app) fn toggle_fullscreen(&mut self) {
         if self.is_fullscreen() {
             if let Some(window) = &self.window.handle {
                 window.set_fullscreen(None);
@@ -1140,6 +1158,9 @@ pub struct WindowState {
     /// 窗口是否全屏，窗口大小改变时更新（见 `App::sync_fullscreen`）。全屏时应用绘制的标题栏
     /// 不显示窗口按钮，也不能拖动窗口或改变窗口大小。
     pub(in crate::app) fullscreen: bool,
+    /// 为进入全屏临时还原了最大化窗口；退出全屏时取出并清零，以恢复最大化。
+    #[cfg(windows)]
+    pub(in crate::app) fullscreen_was_maximized: bool,
     /// 窗口是否置顶（见 `App::toggle_always_on_top`）。
     always_on_top: bool,
     /// 系统窗口四角的圆角半径（系统逻辑像素，不含界面缩放；顺序为左上、右上、右下、左下）。
@@ -1172,6 +1193,8 @@ impl Default for WindowState {
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,
+            #[cfg(windows)]
+            fullscreen_was_maximized: false,
             always_on_top: false,
             corner_radii: [0.0; 4],
             #[cfg(windows)]

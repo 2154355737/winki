@@ -282,6 +282,8 @@ impl SettingsPage {
                     vec![
                         S::TreeSortOrder,
                         S::TreeDetails,
+                        S::TreeStickyScroll,
+                        S::TreeIndentGuides,
                         S::ExpandLongNames,
                         S::CompactFolders,
                         S::AutoReveal,
@@ -610,6 +612,8 @@ impl Setting {
             | S::DropFolder
             | S::TreeSortOrder
             | S::TreeDetails
+            | S::TreeStickyScroll
+            | S::TreeIndentGuides
             | S::ExpandLongNames
             | S::FilesExclude
             | S::CompactFolders

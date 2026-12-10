@@ -995,11 +995,7 @@ pub(in crate::view) fn mono(
     color: Color,
     clip: Rect,
 ) -> f32 {
-    let (ascent, descent) = (app.metrics.mono.ascent, app.metrics.mono.descent);
-    let size = app.fonts.ui_small;
-    let scale = size / app.fonts.code;
-    let baseline = baseline_in(row, ascent * scale, descent * scale);
-    frame.text(Font::mono(size), (x, baseline), text, color, clip)
+    mono_label(frame, app, app.fonts.ui_small, (x, row), text, color, clip)
 }
 
 /// 把一段文字按宽度 `width`（逻辑像素）折行，返回各行的文字；折行规则见
