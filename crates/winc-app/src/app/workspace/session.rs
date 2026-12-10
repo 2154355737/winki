@@ -894,6 +894,7 @@ impl App {
                     Module::Terminal => Setting::TerminalModule,
                     Module::Remote => Setting::RemoteModule,
                     Module::Lsp => Setting::LspModule,
+                    Module::Agent => Setting::AgentModule,
                 });
             }
             StartAction::Recent(index) => {

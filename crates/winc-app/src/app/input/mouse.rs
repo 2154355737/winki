@@ -104,6 +104,7 @@ impl App {
         let was_divider = matches!(
             self.pointer.drag,
             Drag::Splitter { .. }
+                | Drag::AgentDivider { .. }
                 | Drag::TerminalDivider { .. }
                 | Drag::GitPanelDivider { .. }
                 | Drag::SplitDivider { .. }
@@ -124,6 +125,9 @@ impl App {
         }
         if button == MouseButton::Left && matches!(self.pointer.drag, Drag::MarkdownText) {
             self.offer_selection_toolbar();
+        }
+        if button == MouseButton::Left {
+            self.release_agent_text();
         }
         // 拖动文字时放下的位置按拖动状态计算，在结束拖动之前取得；文档在拖动期间改变时不放下。
         self.end_stale_text_drag();
@@ -171,6 +175,26 @@ impl App {
             self.scroll.wheel.on_tip = over_tip;
         }
         if over_tip && (!pixels || self.scroll.wheel.on_tip) && self.lsp_tip_wheel(delta) {
+            return;
+        }
+        if self.layout.agent.contains(x, y)
+            && matches!(self.target_at(x, y), target::Target::Agent(_))
+        {
+            let dy = match delta {
+                MouseScrollDelta::LineDelta(_, lines) => -lines * 3.0 * crate::app::PICKER_ROW,
+                MouseScrollDelta::PixelDelta(pos) => {
+                    let scale = self.frame.renderer.as_ref().map_or(1.0, |r| r.scale());
+                    -pos.y as f32 / scale
+                }
+            };
+            self.scroll_agent(x, y, dy);
+            return;
+        }
+        if !self.covered_by_overlay(x, y)
+            && self
+                .agent_usage_popup()
+                .is_some_and(|card| card.contains(x, y))
+        {
             return;
         }
         self.dismiss_hover_card();

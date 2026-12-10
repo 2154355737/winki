@@ -191,6 +191,7 @@ fn tree_tip(app: &App) -> Option<(Rect, String)> {
 fn button_tip(app: &App) -> Option<(Rect, String)> {
     Some(match app.pointer.hover {
         Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
+        Hover::Agent(control) => return agent::tip(app, control),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
             Some(&(button, _)) => (button, tool.label().to_owned()),
             None => return None,

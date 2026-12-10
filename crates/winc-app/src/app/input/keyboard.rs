@@ -162,6 +162,9 @@ impl App {
         if self.diagram_view_key(&event.logical_key, &base, cmd) {
             return;
         }
+        if !event.repeat && self.agent_key(&event.logical_key) {
+            return;
+        }
         // 链接地址的补全列表开着时，选择、写入和关掉列表的键先给它。
         if self.suggest_key(&event.logical_key)
             || matches!(event.logical_key, Key::Named(NamedKey::Escape))
@@ -216,6 +219,11 @@ impl App {
             | Focus::GlobalExclude => self.on_key_panel_field(event, &base, cmd),
             Focus::Results => self.on_key_results(event),
             Focus::CommitMessage => self.on_key_commit_message(event, &base, cmd),
+            Focus::Agent => self.on_key_field(event, &base, cmd),
+            Focus::AgentPanel if cmd && !m.shift_key() && !m.alt_key() && base == "c" => {
+                self.run_action(Action::Copy);
+            }
+            Focus::AgentPanel => {}
             Focus::CommitList => self.on_key_commit_list(event),
             Focus::Outline => self.outline_key(&event.logical_key),
             Focus::LogFilter | Focus::LogBranchSearch => self.on_key_log_field(event, &base, cmd),

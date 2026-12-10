@@ -3,7 +3,7 @@
 //!
 //! 菜单项从 [`MenuEntry`] 生成，编号与系统菜单相同，选中后按编号找回命令，交给
 //! [`App::run_menu_command`]；状态栏路径的目录菜单例外，各行是文件和目录
-//! （[`PopupRow::Entry`]），目录停留时才读内容。只有命令的菜单可以键入文字筛选（见
+//! （[`PopupRow::Entry`]），目录停留时才读内容。命令菜单和模型目录可以键入文字筛选（见
 //! [`PopupMenu::query`]），语言、编码这类长列表不必逐行移动。
 
 use std::path::{Path, PathBuf};
@@ -159,9 +159,10 @@ pub(crate) struct PopupMenu {
     pub current: Option<PathBuf>,
     /// 键入的筛选文字；没有筛选时为空。
     ///
-    /// 只在第一级各行全是命令（没有子菜单、目录项）时筛选：按名称不区分大小写地匹配，名称以
-    /// 键入的文字开头的排在前面，其余保持原来的顺序。
+    /// 按名称不区分大小写地匹配，名称以键入的文字开头的排在前面，其余保持原来的顺序。
     pub query: String,
+    /// 模型目录的子菜单也是可以按名称筛选的行。
+    pub(super) filter_submenus: bool,
     /// 开始筛选前第一级的全部行；没有筛选时为 `None`。
     all: Option<Vec<PopupRow>>,
 }
@@ -183,6 +184,7 @@ impl PopupMenu {
             line: None,
             current: None,
             query: String::new(),
+            filter_submenus: false,
             all: None,
         }
     }
@@ -197,16 +199,15 @@ impl PopupMenu {
         }
     }
 
-    /// 是否可以键入文字筛选：不是目录菜单，只展开着第一级，且其中没有子菜单或图标网格。
+    /// 是否可以键入文字筛选：不是目录菜单，只展开着第一级，且其中没有不可筛选的行。
     fn filterable(&self) -> bool {
         let rows = self.all.as_ref().unwrap_or(&self.levels[0].rows);
         self.current.is_none()
             && self.levels.len() == 1
-            && !(rows.iter()).any(|r| {
-                matches!(
-                    r,
-                    PopupRow::Submenu { .. } | PopupRow::Entry { .. } | PopupRow::Grid(_)
-                )
+            && !rows.iter().any(|r| match r {
+                PopupRow::Submenu { .. } => !self.filter_submenus,
+                PopupRow::Entry { .. } | PopupRow::Grid(_) => true,
+                _ => false,
             })
     }
 
@@ -245,7 +246,7 @@ fn filtered(all: &[PopupRow], typed: &str) -> Vec<PopupRow> {
     let query = typed.to_lowercase();
     let mut matched: Vec<(bool, &PopupRow)> = (all.iter())
         .filter_map(|row| match row {
-            PopupRow::Item { label, .. } => {
+            PopupRow::Item { label, .. } | PopupRow::Submenu { label, .. } => {
                 let title = label.title.to_lowercase();
                 title
                     .contains(&query)
@@ -489,10 +490,15 @@ impl App {
             match entry {
                 MenuEntry::Item(command, enabled) => {
                     *numbered += 1;
-                    let key = command
-                        .shortcut(context)
-                        .map(|s| s.label(keymap::Os::CURRENT))
-                        .unwrap_or_default();
+                    let label = command_label(*command);
+                    let key = if label.starts_with('/') {
+                        label.to_owned()
+                    } else {
+                        command
+                            .shortcut(context)
+                            .map(|s| s.label(keymap::Os::CURRENT))
+                            .unwrap_or_default()
+                    };
                     let check = self.menu_check(*command);
                     let danger = matches!(command, MenuCommand::MarkdownBlock(BlockOp::Delete));
                     rows.push(PopupRow::Item {
@@ -528,7 +534,7 @@ impl App {
                     rows.push(PopupRow::Submenu {
                         label: self.submenu_label(title, items),
                         icon: self.submenu_icon(items),
-                        checked: false,
+                        checked: self.submenu_checked(items),
                         rows: children,
                     });
                 }
@@ -564,6 +570,19 @@ impl App {
         if let Some(popup) = self.popup_mut() {
             (popup.text_x, popup.line) = (Some(text_x), line);
         }
+    }
+
+    pub(in crate::app) fn highlight_first_popup_item(&mut self) {
+        if let Some(popup) = self.popup_mut() {
+            popup.step(true);
+        }
+    }
+
+    pub(crate) fn agent_slash_popup(&self) -> bool {
+        self.overlays
+            .context_menu
+            .as_ref()
+            .is_some_and(|m| m.target == MenuTarget::AgentSlash)
     }
 
     /// 关掉窗口内的菜单，不执行任何命令。
@@ -603,6 +622,7 @@ impl App {
 
     /// 鼠标移到 `(x, y)`；窗口内的菜单打开时返回 `true`，此时只有菜单响应悬停。
     pub(in crate::app) fn popup_mouse_move(&mut self, x: f32, y: f32) -> bool {
+        let slash = self.agent_slash_popup();
         let Some(popup) = self.popup_mut() else {
             return false;
         };
@@ -624,7 +644,7 @@ impl App {
                     popup.hover(level, row);
                 }
             }
-        } else if let Some(last) = popup.levels.last_mut() {
+        } else if !slash && let Some(last) = popup.levels.last_mut() {
             // 移出菜单：最深一级的停留取消，已经展开的子菜单留着。
             last.hover = None;
             last.hover_cell = None;
@@ -640,12 +660,16 @@ impl App {
     /// 交给下面；右键点在菜单外面时先关掉菜单，再把事件交给下面，在新的位置弹出那里的菜单。
     pub(in crate::app) fn popup_mouse_down(&mut self, button: MouseButton) -> bool {
         let (x, y) = self.pointer.mouse;
+        let slash = self.agent_slash_popup();
         let Some(popup) = self.popup_mut() else {
             return false;
         };
-        if button == MouseButton::Right && popup.hit(x, y).is_none() {
+        if (slash || button == MouseButton::Right) && popup.hit(x, y).is_none() {
             self.dismiss_popup();
             return false;
+        }
+        if slash && button != MouseButton::Left {
+            return true;
         }
         let outcome = match popup.hit(x, y) {
             Some((level, Some(row))) => match &popup.levels[level].rows[row] {
@@ -717,22 +741,47 @@ impl App {
     pub(in crate::app) fn popup_logical_key(&mut self, key: &Key) -> bool {
         let mods = self.pointer.modifiers;
         let shortcut = mods.control_key() || mods.super_key();
+        let slash = self.agent_slash_popup();
+        if slash {
+            // Keep the draft field in charge of text edits, including paste,
+            // IME, caret movement and Shift+Enter. Only navigate this list on
+            // unmodified selection keys.
+            if matches!(key, Key::Named(NamedKey::Tab)) {
+                self.dismiss_popup();
+                return false;
+            }
+            if !self.ime.field_preedit.is_empty()
+                || shortcut
+                || mods.alt_key()
+                || mods.shift_key()
+                || !matches!(
+                    key,
+                    Key::Named(
+                        NamedKey::ArrowUp
+                            | NamedKey::ArrowDown
+                            | NamedKey::Enter
+                            | NamedKey::Escape
+                    )
+                )
+            {
+                return false;
+            }
+        }
         let Some(popup) = self.popup_mut() else {
             return false;
         };
+        let root_query = popup.levels.len() == 1 && !popup.query.is_empty();
         let typed = match key {
             Key::Character(text) if !shortcut && popup.filterable() => {
                 Some(format!("{}{text}", popup.query))
             }
-            Key::Named(NamedKey::Space) if !popup.query.is_empty() => {
-                Some(format!("{} ", popup.query))
-            }
-            Key::Named(NamedKey::Backspace) if !popup.query.is_empty() => {
+            Key::Named(NamedKey::Space) if root_query => Some(format!("{} ", popup.query)),
+            Key::Named(NamedKey::Backspace) if root_query => {
                 let mut query = popup.query.clone();
                 query.pop();
                 Some(query)
             }
-            Key::Named(NamedKey::Escape) if !popup.query.is_empty() => Some(String::new()),
+            Key::Named(NamedKey::Escape) if root_query => Some(String::new()),
             _ => None,
         };
         if let Some(query) = typed.filter(|q| !q.chars().any(char::is_control)) {

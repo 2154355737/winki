@@ -450,6 +450,7 @@ impl App {
 
         self.place_git_panel();
         self.place_terminal();
+        self.place_agent();
         self.place_docked_outline();
         self.place_window_controls();
         self.place_panes();

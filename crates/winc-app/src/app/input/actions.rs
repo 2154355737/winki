@@ -30,6 +30,22 @@ impl App {
         if self.run_field_action(action) {
             return true;
         }
+        if self.focus == Focus::AgentPanel {
+            match action {
+                Copy => {
+                    if let Some(text) = self.agent.transcript_text.text() {
+                        self.set_clipboard(text, false);
+                    }
+                    return true;
+                }
+                SelectAll => {
+                    self.agent.transcript_text.select_all();
+                    self.request_redraw();
+                    return true;
+                }
+                _ => {}
+            }
+        }
         // 「未提交的更改」中编辑的命令（复制、粘贴、撤销等）交给当前段，按差异标签处理。
         if action.group() == crate::keymap::Group::Edit
             && let Some(done) = self.in_combined_current(|app| app.run_action(action))
@@ -690,6 +706,8 @@ impl App {
             ShowCommit => self.show_commit(),
             ShowOutline => self.show_outline(),
             ToggleTerminal => self.toggle_terminal(),
+            ToggleAgent => self.toggle_agent(),
+            AttachToAgent => self.attach_to_agent(),
             ToggleTerminalPanel => self.click_terminal_button(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
@@ -962,6 +980,7 @@ impl App {
             Action::RemoteForwardPort if self.port_host().is_none() => return false,
             // 模块已经启用时没有要启用的；启用后内置终端的各条命令列出。
             Action::EnableTerminal if self.terminal_enabled() => return false,
+            Action::AttachToAgent if !self.can_attach_to_agent() => return false,
             // Windows 安装包、deb 包已经把 `winc` 放进 `PATH`，没有要安装的。
             Action::InstallShellCommand | Action::UninstallShellCommand
                 if crate::shell_command::placement().is_none() =>
@@ -982,6 +1001,7 @@ impl App {
             Some(crate::keymap::Module::Terminal) => self.terminal_enabled(),
             Some(crate::keymap::Module::Remote) => self.remote_enabled(),
             Some(crate::keymap::Module::Lsp) => self.lsp_enabled(),
+            Some(crate::keymap::Module::Agent) => self.agent_enabled(),
             None => true,
         }
     }

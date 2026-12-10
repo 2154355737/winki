@@ -23,6 +23,22 @@ impl App {
     pub(in crate::app) fn menu_check(&self, command: MenuCommand) -> Option<bool> {
         // 设置中的默认语言：当前的设置打勾。
         let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
+        match command {
+            MenuCommand::AgentModel(index) => {
+                return Some(self.agent.session.preferences.model_checked(index));
+            }
+            MenuCommand::AgentEffort(model, effort) => {
+                return Some(self.agent.session.preferences.effort_checked(model, effort));
+            }
+            MenuCommand::AgentWorkspace | MenuCommand::AgentReadOnly => {
+                return Some(
+                    (self.agent.session.preferences.permission
+                        == crate::app::agent::Permission::Workspace)
+                        == (command == MenuCommand::AgentWorkspace),
+                );
+            }
+            _ => {}
+        }
         if let Some(&MenuTarget::MarkdownBlock(element, _)) = target {
             return match command {
                 MenuCommand::MarkdownBlock(BlockOp::Convert(want)) => {

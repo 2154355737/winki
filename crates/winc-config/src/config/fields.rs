@@ -126,6 +126,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("format", FORMAT),
     ("files", FILES),
     ("lsp", LSP),
+    ("agent", AGENT),
 ];
 
 /// 顶层的单值设置，写在各节之后。
@@ -658,6 +659,8 @@ const TERMINAL: &[Field] = &[
 ];
 
 /// `git` 一节。
+const AGENT: &[Field] = &[bool_field!("enabled", agent_enabled)];
+
 const GIT: &[Field] = &[
     bool_field!("enabled", git_enabled),
     bool_field!("confirmPush", git_confirm_push),

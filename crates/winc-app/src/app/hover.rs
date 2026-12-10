@@ -6,6 +6,8 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hover {
     None,
+    /// Codex 面板上的控件。
+    Agent(agent::Control),
     /// 文件视图底部大纲里的一处（符号行、行首箭头、标题行及其右端的按钮）。
     Outline(OutlineTarget),
     /// 编辑区右侧的缩略图。
@@ -156,6 +158,22 @@ impl Hover {
         matches!(
             self,
             Hover::TreeTool(_)
+                | Hover::Agent(
+                    agent::Control::New
+                        | agent::Control::Close
+                        | agent::Control::Sessions
+                        | agent::Control::SessionArchive(_)
+                        | agent::Control::Quick
+                        | agent::Control::Send
+                        | agent::Control::Model
+                        | agent::Control::Permission
+                        | agent::Control::Usage
+                        | agent::Control::Voice
+                        | agent::Control::CopyBubble(_)
+                        | agent::Control::RestoreDraft(_)
+                        | agent::Control::AnswerPage(..)
+                        | agent::Control::FileDiff(..)
+                )
                 | Hover::TerminalHeader(
                     terminal::HeaderHit::Position
                         | terminal::HeaderHit::SearchDialog
@@ -177,6 +195,7 @@ impl Hover {
                         | StatusItem::Notices
                         | StatusItem::Lsp
                         | StatusItem::Settings
+                        | StatusItem::Agent
                 )
                 | Hover::StatusMessage
                 | Hover::Start(StartAction::Recent(_) | StartAction::RecentFile(_))

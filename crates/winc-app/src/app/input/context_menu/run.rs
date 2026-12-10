@@ -44,6 +44,12 @@ impl App {
         }
 
         match menu.target {
+            MenuTarget::AgentModel
+            | MenuTarget::AgentPermission
+            | MenuTarget::AgentQuick
+            | MenuTarget::AgentSlash => {
+                self.run_agent_menu(command, menu.target == MenuTarget::AgentSlash)
+            }
             MenuTarget::Tree(path) => self.run_tree_command(command, path),
             MenuTarget::Tab(id) => self.run_tab_command(command, id),
             MenuTarget::CommitFile(path) => self.run_commit_file_command(command, path),

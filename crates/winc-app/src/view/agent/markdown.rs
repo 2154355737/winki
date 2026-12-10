@@ -1,0 +1,148 @@
+//! 聊天使用预览的解析和排版，但不加载图片、不登记链接或命令的点击区域。
+
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::rc::Rc;
+
+use cpui_render::{FontKind, Frame, Rect};
+use winc_typeset::{Colors, Cx, Env, Item, Memo, Out};
+
+use crate::app::App;
+use crate::app::agent::TextHit;
+use crate::app::preview::markdown::laid::line_box;
+use crate::theme::Palette;
+
+pub(super) struct Layout {
+    pub(super) height: f32,
+    pub(super) items: Vec<Item>,
+    pub(super) text: Rc<str>,
+    pub(super) hits: Rc<[TextHit]>,
+}
+
+#[derive(Default)]
+pub(crate) struct AgentMarkdown {
+    key: u64,
+    layouts: HashMap<String, Rc<Layout>>,
+}
+
+impl AgentMarkdown {
+    #[cfg(test)]
+    pub(crate) fn items(&self, body: &str) -> &[Item] {
+        self.layouts
+            .get(body)
+            .map_or(&[], |laid| laid.items.as_slice())
+    }
+
+    pub(super) fn prepare(app: &mut App, width: f32, scale: f32) {
+        let key = winc_typeset::memo_key(|h| {
+            for value in [width, scale, app.fonts.ui] {
+                value.to_bits().hash(h);
+            }
+            std::sync::Arc::as_ptr(&app.palette).hash(h);
+            app.config.ui_font.hash(h);
+            app.config.ui_font_weight.hash(h);
+            app.config.editor_font.hash(h);
+            app.config.editor_font_weight.hash(h);
+            app.config.editor_font_ligatures.hash(h);
+        });
+        let cache = &mut app.agent.markdown;
+        if cache.key != key {
+            cache.layouts.clear();
+            cache.key = key;
+        } else if !cache.layouts.is_empty() {
+            // 流式文本更新、历史被裁剪后，不保留旧版本的排版。
+            let active: HashSet<_> = app
+                .agent
+                .session
+                .history
+                .iter()
+                .map(|m| m.text.as_str())
+                .collect();
+            cache
+                .layouts
+                .retain(|body, _| active.contains(body.as_str()));
+        }
+    }
+
+    pub(super) fn layout(
+        &mut self,
+        frame: &mut Frame<'_>,
+        body: &str,
+        width: f32,
+        base: f32,
+        palette: &Palette,
+    ) -> Rc<Layout> {
+        if let Some(laid) = self.layouts.get(body) {
+            return Rc::clone(laid);
+        }
+        let doc = winc_preview::markdown::parse(body);
+        let mut cx = Cx {
+            frame,
+            base,
+            prose: FontKind::Ui,
+            token: &|kind| palette.token(kind),
+            surface: palette.sidebar_bg,
+            accent: palette.accent,
+            colors: Colors::new(
+                palette.text,
+                palette.text_muted,
+                palette.accent,
+                palette.dark,
+            ),
+            dark: palette.dark,
+            images: &HashMap::new(),
+            image_path: &|_| None,
+            wanted: Vec::new(),
+            memo: &mut Memo::default(),
+            toggled: &HashSet::new(),
+            text: String::new(),
+            chars: 0,
+            raw: None,
+            cell: None,
+            preedit: false,
+            line_numbers: false,
+            tall: 300.0,
+            repeat: 0,
+            toggles: HashMap::new(),
+            bleed: (0.0, 0.0),
+            heading_number: None,
+        };
+        let mut out = Out::default();
+        let env = Env {
+            color: palette.text,
+            depth: 0,
+        };
+        let height = cx
+            .blocks(&doc.blocks, 0.0, 0.0, width, env, &mut out)
+            .height;
+        let laid = Rc::new(Layout {
+            height,
+            text: cx.text.into(),
+            hits: out
+                .items
+                .iter()
+                .filter_map(|item| {
+                    let Item::Text {
+                        x,
+                        baseline,
+                        font,
+                        span: Some(span),
+                        ..
+                    } = item
+                    else {
+                        return None;
+                    };
+                    let (y, h) = line_box(*baseline, font.size);
+                    Some(TextHit {
+                        area: Rect::new(*x, y, span.advances.iter().sum(), h),
+                        start: span.start,
+                        advances: span.advances.clone(),
+                    })
+                })
+                .collect(),
+            items: out.items,
+        });
+        self.layouts.insert(body.to_owned(), Rc::clone(&laid));
+        laid
+    }
+}

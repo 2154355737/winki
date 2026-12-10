@@ -517,6 +517,8 @@ impl App {
     /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
     /// 也核对一次，兜住后台任务的完成。
     pub(in crate::app) fn settle_focus(&mut self) {
+        self.settle_agent_usage();
+        self.settle_agent_slash();
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
         }
@@ -564,6 +566,7 @@ impl App {
             self.cancel_chord();
             // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
             self.dismiss_popup();
+            self.dismiss_agent_usage();
             self.close_tab_switch();
             let ids: Vec<DocumentId> = self.editor.documents.iter().map(|d| d.id).collect();
             self.auto_save(&ids);
@@ -607,6 +610,10 @@ impl App {
             }
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::LspTask(task) => self.lsp_task(*task),
+            UserEvent::AgentMessage(generation, message, edits) => {
+                self.agent_message_with_workspace(generation, &message, edits)
+            }
+            UserEvent::AgentClosed(generation, kind) => self.agent_closed(generation, kind),
             UserEvent::FilesChanged => self.files_changed(),
             UserEvent::GitQuestion => self.poll_git_questions(),
             UserEvent::RemoteQuestion => self.poll_remote_questions(),

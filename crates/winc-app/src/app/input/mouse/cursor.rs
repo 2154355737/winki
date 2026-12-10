@@ -18,7 +18,11 @@ impl App {
             self.set_cursor_icon(CursorIcon::Default);
             return;
         }
-        if matches!(self.pointer.drag, Drag::DiffSplit { .. }) {
+        if matches!(
+            self.pointer.drag,
+            Drag::DiffSplit { .. } | Drag::AgentDivider { .. }
+        ) || self.pointer.hover == Hover::Agent(crate::app::agent::Control::Divider)
+        {
             self.set_cursor_icon(CursorIcon::ColResize);
             return;
         }
@@ -130,14 +134,20 @@ impl App {
         // 日志详情中可选择的文字上（不含可点击的提交号和文件）显示文本光标。
         let in_field = self.field_at(x, y).is_some()
             || matches!(
+                target,
+                Target::Agent(Some(crate::app::agent::Control::AnswerText(..)))
+            )
+            || matches!(
                 self.pointer.drag,
                 Drag::LogText
                     | Drag::MarkdownText
+                    | Drag::AgentText { .. }
                     | Drag::DiffSelect { .. }
                     | Drag::DiffSelectRead { .. }
                     | Drag::DiffColumns { .. }
             )
             || matches!(target, Target::MarkdownText(None))
+            || (matches!(target, Target::Agent(_)) && self.agent_text_at(x, y))
             || (matches!(target, Target::LogText) && self.log_text_at(x, y, false).is_some());
 
         let icon = if let Hover::ResizeEdge(direction) = self.pointer.hover {

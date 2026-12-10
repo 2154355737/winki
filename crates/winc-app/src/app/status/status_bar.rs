@@ -43,6 +43,8 @@ pub enum StatusItem {
     Remote,
     /// 设置按钮（始终在最右边）：点击打开设置。
     Settings,
+    /// Agent 模块启用时打开或收起 Codex 面板。
+    Agent,
     /// 后台检查找到了新版本：点击打开更新窗口。
     Update,
     /// 只读开关：菜单中可把当前文件或全部文件设为只读，或恢复为可以编辑。
@@ -89,6 +91,9 @@ impl App {
         if item == StatusItem::Settings {
             return self.open_settings();
         }
+        if item == StatusItem::Agent {
+            return self.toggle_agent();
+        }
         if item == StatusItem::Position {
             return self.open_goto();
         }
@@ -128,6 +133,7 @@ impl App {
                 | StatusItem::Remote
                 | StatusItem::Notices
                 | StatusItem::Settings
+                | StatusItem::Agent
                 | StatusItem::Update,
                 _,
             ) => return,

@@ -14,6 +14,9 @@ use crate::icons::Direction;
 pub(super) const ROW: f32 = 24.0;
 /// 标题下面还有一行小字时，一行的高度（逻辑像素）。
 const ROW_TALL: f32 = 40.0;
+/// 斜杠命令面板最多显示八行。
+const COMMAND_ROWS: f32 = 8.0;
+const DESCRIPTION_GAP: f32 = 8.0;
 /// 分隔线那一行的高度（逻辑像素）。
 pub(super) const SEPARATOR: f32 = 9.0;
 /// 图标网格单个按钮的宽高（逻辑像素）：正方形，与 [`GRID_GAP`] 一起使行距、列距相等。
@@ -47,6 +50,12 @@ pub(super) fn band_ink(p: &Palette) -> (Color, Color) {
 
 /// 绘制窗口内的菜单（打开着时），并把各级菜单的位置记回菜单。
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
+    // 输入栏变宽或变高时，面板跟随当前布局。
+    let command_anchor = app
+        .agent_slash_popup()
+        .then(|| app.agent_parts())
+        .flatten()
+        .map(|parts| (parts.composer, parts.history.y));
     let Some(mut popup) = app
         .overlays
         .context_menu
@@ -59,12 +68,26 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let mut grid_tip: Option<(Rect, String)> = None;
     for l in 0..popup.levels.len() {
         let lead = lead(&popup, l);
-        let (w, content) = measure(app, frame, &popup.levels[l].rows, lead.0 + lead.1);
-        let w = if l == 0 { w.max(popup.min_width) } else { w };
+        let rows = &popup.levels[l].rows;
+        let command_anchor = if l == 0 { command_anchor } else { None };
+        let inline = command_anchor.is_some();
+        let (w, content) = if let Some((composer, _)) = command_anchor {
+            (composer.w, 2.0 * POPUP_PAD + rows.len() as f32 * ROW)
+        } else {
+            let (w, h) = measure(app, frame, rows, lead.0 + lead.1);
+            (if l == 0 { w.max(popup.min_width) } else { w }, h)
+        };
         // 宽高不超过窗口减去两侧的边距；窗口比两侧边距还小时为 0。
         let w = w.min(window.w - 2.0 * MARGIN).max(0.0);
         let mut h = content.min(window.h - 2.0 * MARGIN).max(0.0);
-        let (x, y) = if l == 0 {
+        let (x, y) = if let Some((composer, history_top)) = command_anchor {
+            let bottom = edge_above(composer.y - 3.0);
+            let top = history_top.max(window.y + MARGIN);
+            h = h
+                .min(2.0 * POPUP_PAD + COMMAND_ROWS * ROW)
+                .min((bottom - top).max(0.0));
+            (composer.x, bottom - h)
+        } else if l == 0 {
             let mut y = popup.at.1;
             // 附在一行上：放在这一行下方，放不下时放在上方；两边都放不下时放在空间较大的一边，
             // 高度限在这一边内，其余的滚动。从状态栏弹出的菜单因此不遮挡状态栏。
@@ -116,13 +139,13 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             .rows
             .iter()
             .map(|row| {
-                let rect = Rect::new(x, top, w, row_height(row));
+                let rect = Rect::new(x, top, w, if inline { ROW } else { row_height(row) });
                 top += rect.h;
                 rect
             })
             .collect();
         level.cell_rects.clear();
-        if let Some(tip) = draw_level(app, frame, level, lead) {
+        if let Some(tip) = draw_level(app, frame, level, lead, inline) {
             grid_tip = Some(tip);
         }
     }
@@ -288,6 +311,7 @@ fn draw_level(
     frame: &mut Frame<'_>,
     level: &mut PopupLevel,
     (check, icons): (f32, f32),
+    inline: bool,
 ) -> Option<(Rect, String)> {
     let p = &*app.palette;
     let card = level.rect;
@@ -418,10 +442,16 @@ fn draw_level(
         let hovered = level.hover == Some(i);
         if hovered {
             let band = rect.inset(ROW_INSET, 1.0);
-            let fill = if danger { p.error } else { p.accent_fill };
+            let fill = if danger {
+                p.error
+            } else if inline {
+                p.hover
+            } else {
+                p.accent_fill
+            };
             frame.rect_clipped(band, RADIUS_ROW, fill, clip);
         }
-        let (ink, dim, icon_tint) = if hovered {
+        let (ink, dim, icon_tint) = if hovered && !inline {
             let (ink, dim) = band_ink(p);
             (ink, dim, Some(ink))
         } else if danger && enabled {
@@ -447,8 +477,20 @@ fn draw_level(
         let mut room = right - text_x;
         if !key.is_empty() {
             let w = frame.measure(Font::ui(app.fonts.ui_small), key);
-            ui_text_small(frame, app, right - w, title_row, key, dim, clip);
-            room -= w + KEY_GAP / 2.0;
+            // 空间不足时优先保留名称与说明，省略右侧的命令写法。
+            let show_key = !inline || {
+                let description = subtitle.map_or(0.0, |text| {
+                    DESCRIPTION_GAP + frame.measure(Font::ui(app.fonts.ui_small), text)
+                });
+                room >= frame.measure(Font::ui(app.fonts.ui), title)
+                    + description
+                    + w
+                    + KEY_GAP / 2.0
+            };
+            if show_key {
+                ui_text_small(frame, app, right - w, title_row, key, dim, clip);
+                room -= w + KEY_GAP / 2.0;
+            }
         }
         if submenu {
             let cy = icon_center_y(app, title_row, app.fonts.ui);
@@ -458,10 +500,32 @@ fn draw_level(
         let title = ellipsize(frame, title, app.fonts.ui, room.max(0.0));
         ui_text(frame, app, text_x, title_row, &title, ink, clip);
         if let Some(subtitle) = subtitle {
-            let line = Rect::new(rect.x, rect.y + ROW - 6.0, rect.w, ROW - 4.0);
-            let subtitle = ellipsize(frame, subtitle, app.fonts.ui_small, room.max(0.0));
-            ui_text_small(frame, app, text_x, line, &subtitle, dim, clip);
+            if inline {
+                let offset = frame.measure(Font::ui(app.fonts.ui), &title) + DESCRIPTION_GAP;
+                let subtitle = truncate_end(
+                    frame,
+                    subtitle,
+                    app.fonts.ui_small,
+                    (room - offset).max(0.0),
+                );
+                frame.text(
+                    Font::ui(app.fonts.ui_small),
+                    (text_x + offset, ui_baseline(app, title_row, app.fonts.ui)),
+                    &subtitle,
+                    dim,
+                    clip,
+                );
+            } else {
+                let line = Rect::new(rect.x, rect.y + ROW - 6.0, rect.w, ROW - 4.0);
+                let subtitle = ellipsize(frame, subtitle, app.fonts.ui_small, room.max(0.0));
+                ui_text_small(frame, app, text_x, line, &subtitle, dim, clip);
+            }
         }
+    }
+    if inline
+        && let Some(thumb) = scrollbar_thumb(clip, level.scroll, level.content - 2.0 * POPUP_PAD)
+    {
+        frame.rounded(thumb, 3.0, p.scrollbar);
     }
     level.cell_rects = cell_rects;
     grid_tip

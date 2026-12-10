@@ -111,6 +111,8 @@ pub struct Layout {
     pub git_panel: Rect,
     /// 编辑区和 Git 面板之间的间距：上下拖动调整面板的高度。
     pub git_divider: Rect,
+    /// 编辑区右侧的 Codex 面板；未显示时为空。
+    pub agent: Rect,
 }
 
 impl Layout {
@@ -243,6 +245,7 @@ impl Layout {
             browser: Rect::default(),
             run_file: Rect::default(),
             terminal_return: Rect::default(),
+            agent: Rect::default(),
             split: Rect::default(),
             split_divider: Rect::default(),
             editor,

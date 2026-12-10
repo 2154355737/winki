@@ -62,7 +62,14 @@ fn note_images(
 }
 
 /// 以 `(left, top)` 为块的左上角绘制 `items` 中的底色和文字，裁剪到 `clip`。
-fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), clip: Rect) {
+pub(in crate::view) fn draw_plain(
+    frame: &mut Frame<'_>,
+    palette: &Palette,
+    items: &[Item],
+    (left, top): (f32, f32),
+    clip: Rect,
+    selection: Option<std::ops::Range<usize>>,
+) {
     let at = |r: &Rect| Rect::new(left + r.x, top + r.y, r.w, r.h);
     for item in items {
         match item {
@@ -80,9 +87,46 @@ fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), cl
                 text,
                 font,
                 color,
+                span,
+            } => {
+                if let (Some(range), Some(span)) = (&selection, span) {
+                    let from = range.start.saturating_sub(span.start);
+                    let to = range
+                        .end
+                        .saturating_sub(span.start)
+                        .min(span.advances.len());
+                    if from < to {
+                        let x0: f32 = span.advances[..from].iter().sum();
+                        let w: f32 = span.advances[from..to].iter().sum();
+                        let (y, h) = line_box(top + baseline, font.size);
+                        frame.rect_clipped(
+                            Rect::new(left + x + x0, y, w, h),
+                            2.0,
+                            palette.selection,
+                            clip,
+                        );
+                    }
+                }
+                text.draw(frame, *font, (left + x, top + baseline), *color, clip);
+            }
+            Item::Check { rect, checked, .. } => {
+                draw_check(frame, palette, at(rect), *checked, clip)
+            }
+            Item::Path {
+                strokes,
+                width,
+                color,
                 ..
             } => {
-                text.draw(frame, *font, (left + x, top + baseline), *color, clip);
+                let moved: Vec<_> = strokes
+                    .iter()
+                    .map(|&s| winc_typeset::shift(s, left, top))
+                    .collect();
+                frame.stroke(&moved, *width, *color, clip);
+            }
+            Item::Polygon { points, color, .. } => {
+                let moved: Vec<_> = points.iter().map(|&(x, y)| (x + left, y + top)).collect();
+                frame.polygon(&moved, *color, clip);
             }
             _ => {}
         }
@@ -425,7 +469,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
             let clip = Rect::new(whole.x, whole.y, whole.w, (top - whole.y).max(0.0));
             let alpha = 1.0 - motion.as_ref().map_or(1.0, |m| m.clock.linear());
             let source = &leaving.old.items[..leaving.items as usize];
-            frame.with_opacity(alpha, |frame| draw_plain(frame, source, (left, at), clip));
+            frame.with_opacity(alpha, |frame| {
+                draw_plain(frame, p, source, (left, at), clip, None)
+            });
         }
         frame.with_fade(p.editor_bg, opacity, |frame| {
             for (k, item) in shown

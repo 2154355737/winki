@@ -18,6 +18,7 @@ use crate::layout::{
     row_actions, theme_tile,
 };
 
+mod agent;
 mod editor;
 #[cfg(unix)]
 mod git;

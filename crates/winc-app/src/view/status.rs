@@ -439,6 +439,23 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     icons::gear(frame, center, color, bar);
     status_hits.push((pill, item));
 
+    if app.agent_enabled() {
+        let item = StatusItem::Agent;
+        let label = t!("agent-provider");
+        let width = frame.measure(Font::ui(app.fonts.ui), label);
+        let pill = Rect::new(right - width - 12.0, bar.y, width + 12.0, bar.h);
+        let hovered = app.pointer.hover == Hover::Status(item);
+        draw_button(frame, p, pill, bar, hovered, app.agent.open);
+        let color = if app.agent.session.approval().is_some() {
+            p.warning
+        } else {
+            p.text_muted
+        };
+        ui_text(frame, app, pill.x + 6.0, pill, label, color, bar);
+        status_hits.push((pill, item));
+        right = pill.x - 2.0;
+    }
+
     // 终端模块开着时左边是终端面板的开关：悬停时与其他可点击项一样铺按钮底色，面板开着时图标亮、
     // 保存时灰。面板保存、后台有命令结束了时右上角一个小点（失败了是红的），和标签上的一样。开关模
     // 块时淡入淡出，左边的几项跟着滑过去（`App::track_modules`）；消失途中点不到。

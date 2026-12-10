@@ -50,6 +50,18 @@ impl App {
             Focus::Prompt => self.prompt_field_mut(),
             Focus::GlobalQuery => Some(&mut self.panels.global.query),
             Focus::CommitMessage => Some(&mut self.git.commit.message),
+            Focus::Agent => match self.agent.focus {
+                agent::Control::AnswerText(key, q) => self
+                    .agent
+                    .session
+                    .user_input_mut()
+                    .filter(|form| form.key == key)?
+                    .questions
+                    .get_mut(q)?
+                    .field
+                    .as_mut(),
+                _ => Some(&mut self.agent.draft),
+            },
             Focus::GlobalReplace => Some(&mut self.panels.global.replace),
             Focus::GlobalInclude => Some(&mut self.panels.global.include),
             Focus::GlobalExclude => Some(&mut self.panels.global.exclude),
@@ -76,6 +88,7 @@ impl App {
             | Focus::SearchDock
             | Focus::Settings
             | Focus::CommitList
+            | Focus::AgentPanel
             | Focus::Outline
             | Focus::Terminal => None,
         }
@@ -115,6 +128,18 @@ impl App {
                 Focus::LogBranchSearch => self.log_branch_search_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),
                 Focus::SettingsSearch => self.settings_search_changed(),
+                Focus::Agent if let agent::Control::AnswerText(key, q) = self.agent.focus => {
+                    if let Some(form) = self
+                        .agent
+                        .session
+                        .user_input_mut()
+                        .filter(|form| form.key == key)
+                        && let Some(question) = form.questions.get_mut(q)
+                    {
+                        question.selected = None;
+                    }
+                }
+                Focus::Agent => self.sync_agent_slash(),
                 Focus::Dialog => {
                     self.refresh_transfer_list();
                     self.refresh_clone_check();

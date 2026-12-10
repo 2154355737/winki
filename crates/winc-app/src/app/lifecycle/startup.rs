@@ -195,6 +195,7 @@ impl App {
             },
             word_highlights: Vec::new(),
             search_dialog: Default::default(),
+            agent: Default::default(),
             hits: Default::default(),
             disk: crate::app::workspace::DiskState {
                 watcher: None,

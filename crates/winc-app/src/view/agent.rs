@@ -1,0 +1,1229 @@
+//! 右侧 Codex 面板。输入框、按钮、卡片样式和配色与编辑器其他区域共用。
+
+use super::*;
+use crate::app::Focus;
+use crate::app::agent::{
+    Control, LineCounts, Permission, Progress, Role, StepState, TextBlock, TextKey, effort_label,
+};
+
+mod activities;
+mod approval;
+mod markdown;
+mod selectable;
+mod sessions;
+mod usage;
+mod user_input;
+
+pub(crate) use markdown::AgentMarkdown;
+
+const CHANGE_INSET: f32 = 16.0;
+const CHANGE_BOTTOM: f32 = 7.0;
+
+pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
+    let label = match control {
+        Control::New => t!("agent-new"),
+        Control::Close => t!("agent-close"),
+        Control::Sessions if app.agent.sessions.open => t!("agent-session-back"),
+        Control::Sessions => t!("agent-sessions"),
+        Control::SessionArchive(index) => return sessions::action_tip(app, index),
+        Control::Quick => t!("agent-quick"),
+        Control::Send if app.agent.session.progress() == Some(Progress::Stopping) => {
+            t!("agent-stopping")
+        }
+        Control::Send if app.agent.session.busy() => t!("agent-stop"),
+        Control::Send => t!("agent-send"),
+        Control::Voice => t!("agent-voice-unavailable"),
+        Control::Usage => {
+            if app.agent_usage_popup().is_some() {
+                return None;
+            }
+            let (_, rect) = app
+                .agent_parts()?
+                .controls
+                .into_iter()
+                .find(|(c, r)| *c == control && r.w > 0.0)?;
+            return Some((
+                rect,
+                app.agent
+                    .session
+                    .context_usage
+                    .and_then(|usage| usage.fraction())
+                    .map_or_else(
+                        || t!("agent-usage-title").to_owned(),
+                        |fraction| {
+                            t!(
+                                "agent-usage-tooltip",
+                                percent = usage::percent(fraction, false)
+                            )
+                        },
+                    ),
+            ));
+        }
+        Control::Model => {
+            return app
+                .agent_parts()?
+                .controls
+                .into_iter()
+                .find(|(c, _)| *c == control)
+                .map(|(_, rect)| {
+                    let preferences = &app.agent.session.preferences;
+                    let model = preferences.model_label();
+                    let label = preferences.active_effort().map_or_else(
+                        || model.to_owned(),
+                        |effort| format!("{model} · {}", effort_label(effort)),
+                    );
+                    (rect, t!("agent-model-tooltip", model = label))
+                });
+        }
+        Control::Permission => {
+            return app
+                .agent_parts()?
+                .controls
+                .into_iter()
+                .find(|(c, _)| *c == control)
+                .map(|(_, rect)| {
+                    (
+                        rect,
+                        t!(
+                            "agent-permission-tooltip",
+                            mode = app.agent.session.preferences.permission.label()
+                        ),
+                    )
+                });
+        }
+        Control::CopyBubble(_) | Control::RestoreDraft(_) => {
+            let history = app.agent_parts()?.history;
+            let (_, mut rect) = *app
+                .agent
+                .bubble_actions
+                .iter()
+                .find(|(c, _)| *c == control)?;
+            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            let label = match control {
+                Control::CopyBubble(_) => t!("agent-copy-message"),
+                _ => t!("agent-restore-draft"),
+            };
+            return (rect.y >= history.y
+                && rect.bottom() <= history.bottom()
+                && app.agent_control_enabled(control))
+            .then(|| (rect, label.to_owned()));
+        }
+        Control::FileDiff(..) => {
+            let history = app.agent_parts()?.history;
+            let (_, mut rect) = *app
+                .agent
+                .transcript_controls
+                .iter()
+                .find(|(c, _)| *c == control)?;
+            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            let visible = rect.intersect(history);
+            return (visible.h > 0.0).then(|| (visible, t!("agent-open-file-diff").to_owned()));
+        }
+        Control::AnswerPage(key, page) => {
+            let form = app
+                .agent
+                .session
+                .user_input()
+                .filter(|form| form.key == key)?;
+            let history = app.agent_parts()?.history;
+            let (_, mut rect) = *app
+                .agent
+                .transcript_controls
+                .iter()
+                .find(|(c, _)| *c == control)?;
+            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            return (rect.y >= history.y
+                && rect.bottom() <= history.bottom()
+                && form.can_visit(page))
+            .then(|| {
+                (
+                    rect,
+                    if page < form.page {
+                        t!("agent-answer-previous")
+                    } else {
+                        t!("agent-answer-next")
+                    }
+                    .to_owned(),
+                )
+            });
+        }
+        _ => return None,
+    };
+    let (_, rect) = app
+        .agent_parts()?
+        .controls
+        .into_iter()
+        .find(|(c, r)| *c == control && r.w > 0.0)?;
+    Some((rect, label.to_owned()))
+}
+
+pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
+    let Some(mut parts) = app.agent_parts() else {
+        return;
+    };
+    let card = app.layout.agent;
+    let p = std::sync::Arc::clone(&app.palette);
+    let manager = app.agent_session_parts();
+    let local = parts.input.w > 0.0;
+    let focused = app.focus == Focus::Agent && app.agent.focus == Control::Input;
+    let chooser_font = Font::ui(app.fonts.ui_small);
+    let preferences = &app.agent.session.preferences;
+    let model = frame.measure(chooser_font, preferences.model_label()) + 12.0;
+    let effort = preferences
+        .active_effort()
+        .map_or(0.0, |e| frame.measure(chooser_font, effort_label(e)) + 6.0);
+    let usage = app
+        .agent
+        .session
+        .context_usage
+        .and_then(|usage| usage.fraction());
+    let usage_width = match usage {
+        Some(fraction) => frame.measure(chooser_font, &usage::percent(fraction, false)),
+        None => frame.measure(chooser_font, "—"),
+    };
+    app.agent.footer_widths = [
+        (model + effort).ceil().clamp(36.0, 226.0),
+        (frame.measure(chooser_font, preferences.permission.label()) + 31.0)
+            .ceil()
+            .clamp(32.0, 128.0),
+        (usage_width + 19.0).ceil().max(30.0),
+    ];
+    let mut draft = std::mem::take(&mut app.agent.draft);
+    let wrapped = local.then(|| wrap_area_field(app, frame, parts.input.w, &mut draft, focused));
+    app.agent.input_lines = wrapped.as_ref().map_or(1, AreaWrap::lines);
+    parts = app.agent_parts().expect("visible Codex panel");
+    let progress = app.agent.session.progress();
+    frame.surface(card, p.sidebar_bg);
+    let title_size = app.fonts.ui + 1.0;
+    frame.text(
+        Font::ui(title_size).bold(),
+        (parts.title.x, ui_baseline(app, parts.title, title_size)),
+        if manager.is_some() {
+            t!("agent-sessions")
+        } else {
+            t!("agent-provider")
+        },
+        p.text,
+        parts.title,
+    );
+    let inner = card.inset(14.0, 0.0);
+    frame.rect(
+        Rect::new(inner.x, parts.title.bottom(), inner.w, 1.0),
+        p.border,
+    );
+    if let Some(wrapped) = wrapped {
+        field_box(app, frame, parts.composer, p.sidebar_bg, focused, false);
+        let area = parts.input;
+        let caret = draw_area_field(
+            app,
+            frame,
+            area,
+            &mut draft,
+            wrapped,
+            t!("agent-placeholder"),
+            focused,
+        );
+        if focused {
+            app.ime.cursor = caret;
+        }
+    }
+    app.agent.draft = draft;
+    if let Some(parts) = manager {
+        sessions::draw(app, frame, &parts);
+    } else {
+        draw_transcript(
+            app,
+            frame,
+            parts.history,
+            app.agent.session.transcript_progress(),
+        );
+    }
+
+    for (control, rect) in parts.controls.into_iter().filter(|(_, rect)| rect.w > 0.0) {
+        let (label, icon, active, role) = match control {
+            Control::New => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::Plus),
+                app.agent_control_enabled(control),
+                None,
+            ),
+            Control::Close => (Cow::Borrowed(""), Some(icons::Icon::Close), true, None),
+            Control::Sessions => (
+                Cow::Borrowed(""),
+                Some(if app.agent.sessions.open {
+                    icons::Icon::ArrowLeft
+                } else {
+                    icons::Icon::History
+                }),
+                true,
+                None,
+            ),
+            Control::Quick => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::Plus),
+                app.agent_control_enabled(control),
+                None,
+            ),
+            Control::Voice => (Cow::Borrowed(""), Some(icons::Icon::Mic), false, None),
+            Control::Usage => (Cow::Borrowed(""), None, true, None),
+            Control::Context => {
+                let Some((name, _)) = &app.agent.context else {
+                    continue;
+                };
+                (
+                    Cow::Owned(t!("agent-remove-selection", file = name.as_str())),
+                    None,
+                    !app.agent.session.waiting(),
+                    None,
+                )
+            }
+            Control::Input => continue,
+            Control::Send if progress.is_some() => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::Stop),
+                progress != Some(Progress::Stopping) && app.agent_control_enabled(control),
+                Some(ButtonRole::Normal),
+            ),
+            Control::Send => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::ArrowUp),
+                local
+                    && app.agent_control_enabled(control)
+                    && !app.agent.draft.text().trim().is_empty(),
+                Some(ButtonRole::Primary),
+            ),
+            Control::Model | Control::Permission => (
+                Cow::Borrowed(if control == Control::Model {
+                    app.agent.session.preferences.model_label()
+                } else {
+                    app.agent.session.preferences.permission.label()
+                }),
+                (control == Control::Permission).then_some(
+                    match app.agent.session.preferences.permission {
+                        Permission::Workspace => icons::Icon::Shield,
+                        Permission::ReadOnly => icons::Icon::Lock,
+                    },
+                ),
+                app.agent_control_enabled(control),
+                None,
+            ),
+            Control::Divider
+            | Control::Group(_)
+            | Control::Activity(_)
+            | Control::CopyCommand(_)
+            | Control::Allow(_)
+            | Control::Deny(_)
+            | Control::Approval(_)
+            | Control::Summary(_)
+            | Control::Changes(_)
+            | Control::FileDiff(..)
+            | Control::Transcript
+            | Control::Bubble(_)
+            | Control::CopyBubble(_)
+            | Control::RestoreDraft(_)
+            | Control::AnswerChoice(..)
+            | Control::AnswerText(..)
+            | Control::AnswerPage(..)
+            | Control::ContinueAnswers(..)
+            | Control::SubmitAnswers(_)
+            | Control::SessionTab(_)
+            | Control::SessionOpen(_)
+            | Control::SessionArchive(_)
+            | Control::SessionMore => continue,
+        };
+        let focused = app.focus == Focus::AgentPanel && app.agent.focus == control;
+        let hovered = app.pointer.hover == Hover::Agent(control);
+        let chooser = matches!(control, Control::Model | Control::Permission);
+        let label_size = if chooser {
+            app.fonts.ui_small
+        } else {
+            app.fonts.ui
+        };
+        let font = Font::ui(label_size);
+        let permission_icon_only = control == Control::Permission && rect.w <= 26.0;
+        let label_room = rect.w
+            - if control == Control::Permission {
+                31.0
+            } else {
+                12.0
+            };
+        let effort = (control == Control::Model)
+            .then(|| {
+                app.agent
+                    .session
+                    .preferences
+                    .active_effort()
+                    .map(effort_label)
+            })
+            .flatten()
+            .map(|label| (label, frame.measure(font, label) + 6.0))
+            .filter(|(_, width)| label_room >= frame.measure(font, &label) + width);
+        let text = ellipsize(
+            frame,
+            &label,
+            label_size,
+            label_room - effort.map_or(0.0, |(_, w)| w),
+        );
+        if control == Control::Usage {
+            usage::draw_entry(app, frame, card, rect, hovered, focused);
+        } else if let Some(role) = role {
+            draw_action_button(app, frame, rect, &text, role, active, hovered);
+            if let Some(icon) = icon {
+                let color = if !active {
+                    p.text_dim
+                } else if role == ButtonRole::Primary {
+                    p.text_on_accent
+                } else {
+                    p.text
+                };
+                icons::stroke(frame, icon, center(rect), color, rect);
+            }
+        } else {
+            let chip = control == Control::Context;
+            draw_button(frame, &p, rect, card, active && hovered, chip);
+            let x = if control == Control::Permission && icon.is_some() {
+                rect.x + 24.0
+            } else if chip || chooser {
+                rect.x + 8.0
+            } else {
+                rect.x + (rect.w - frame.measure(Font::ui(app.fonts.ui), &text)) / 2.0
+            };
+            let color = if active && (hovered || focused || chip) {
+                p.text
+            } else if active {
+                p.text_muted
+            } else {
+                p.text_dim
+            };
+            if chooser {
+                if let Some(icon) = icon {
+                    let at = if permission_icon_only {
+                        center(rect)
+                    } else {
+                        (rect.x + 12.0, center(rect).1)
+                    };
+                    icons::stroke(frame, icon, at, color, rect);
+                }
+                if !permission_icon_only {
+                    frame.text(
+                        font,
+                        (x, ui_baseline(app, rect, label_size)),
+                        &text,
+                        color,
+                        rect,
+                    );
+                }
+                if let Some((effort, _)) = effort {
+                    let effort_x = x + frame.measure(font, &text) + 6.0;
+                    frame.text(
+                        font,
+                        (effort_x, ui_baseline(app, rect, label_size)),
+                        effort,
+                        if active { p.text_muted } else { p.text_dim },
+                        rect,
+                    );
+                }
+            } else if let Some(icon) = icon {
+                icons::stroke(frame, icon, center(rect), color, rect);
+            } else {
+                ui_text(frame, app, x, rect, &text, color, rect);
+            }
+        }
+        if focused {
+            let line = Rect::new(rect.x + 5.0, rect.bottom() - 1.0, rect.w - 10.0, 1.0);
+            frame.rect(line, p.accent);
+        }
+    }
+    round_island(app, frame, card);
+    let divider = app.agent_divider();
+    let hot = app.agent_divider_hot();
+    let h = if hot { divider.h - 16.0 } else { 24.0 };
+    frame.rect(
+        Rect::new(divider.x + 2.0, divider.y + (divider.h - h) / 2.0, 2.0, h),
+        if hot { p.accent } else { p.border },
+    );
+    if let Some(card) = app.agent_usage_popup() {
+        usage::draw(app, frame, card);
+    }
+}
+
+fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: Option<Progress>) {
+    let body_width = area.w;
+    AgentMarkdown::prepare(app, body_width, frame.scale());
+    let p = &*app.palette;
+    let mut transcript = activities::transcript(
+        &app.agent.session.history,
+        &app.agent.expanded,
+        (app.focus == Focus::AgentPanel).then_some(app.agent.focus),
+        app.agent.session.active_turn(),
+    );
+    let approval = app
+        .agent
+        .session
+        .approval()
+        .map(|a| activities::approval_row(a, &app.agent.expanded));
+    let local_only = app.agent_root().is_none().then(|| activities::Row {
+        key: Some(TextKey::Status(false)),
+        ..activities::Row::text(Role::Activity, t!("agent-local-only"))
+    });
+    transcript.extend(approval);
+    transcript.extend(local_only);
+    transcript.extend(progress.map(|progress| activities::Row {
+        compact: true,
+        key: Some(TextKey::Status(true)),
+        ..activities::Row::text(Role::Activity, progress.label())
+    }));
+    let cache = &mut app.agent.markdown;
+    let mut height = 14.0;
+    let mut text_blocks = Vec::new();
+    let mut bubbles = Vec::new();
+    let mut actions = Vec::new();
+    let blocks = transcript
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let role = item.role;
+            let body = item.body.as_ref();
+            let compact = item.compact;
+            let approval = item.approval.map(|(request, expanded)| {
+                approval::Card::layout(
+                    frame,
+                    request,
+                    expanded,
+                    Rect::new(area.x, height, body_width, area.h),
+                    app.fonts.ui,
+                    app.fonts.ui_small,
+                    p,
+                )
+            });
+            let answers = (!item.answers.is_empty()).then(|| {
+                user_input::Record::layout(
+                    frame,
+                    item.answers,
+                    Rect::new(area.x, height, body_width, area.h),
+                    app.fonts.ui,
+                    app.fonts.ui_small,
+                    p,
+                )
+            });
+            let change_card = changes_card(item);
+            let (line_h, pad_x, pad_y, gap) = match role {
+                _ if compact => (
+                    20.0,
+                    if change_card {
+                        if item.marker.is_some() || item.disclosure.is_some() {
+                            CHANGE_INSET + 18.0
+                        } else {
+                            CHANGE_INSET
+                        }
+                    } else if matches!(item.marker, Some(activities::Marker::File(_)))
+                        && item.card.is_none()
+                    {
+                        40.0
+                    } else if item.marker.is_some() || item.disclosure.is_some() {
+                        22.0
+                    } else if item.control.is_some() || item.card.is_some() {
+                        10.0
+                    } else {
+                        0.0
+                    },
+                    if item.review { 10.0 } else { 5.0 },
+                    4.0,
+                ),
+                Role::User => (22.0, 12.0, 8.0, 6.0),
+                Role::Codex | Role::Answered => (22.0, 0.0, 0.0, 8.0),
+                Role::Command if item.preview => (17.0, 10.0, 5.0, 6.0),
+                Role::Command => (18.0, 10.0, 7.0, 12.0),
+                Role::Timing { .. } => (20.0, 0.0, 5.0, 4.0),
+                Role::Activity | Role::Error => (18.0, 0.0, 3.0, 8.0),
+            };
+            let pad_right = if compact { activity_inset(item) } else { pad_x };
+            let (font, color, fill) = match role {
+                _ if compact => (
+                    Font::ui(app.fonts.ui_small),
+                    if matches!(role, Role::Error) {
+                        p.warning
+                    } else if matches!(
+                        item.marker,
+                        Some(activities::Marker::Step(StepState::InProgress))
+                    ) {
+                        p.text
+                    } else {
+                        p.text_muted
+                    },
+                    None,
+                ),
+                Role::User => (Font::ui(app.fonts.ui), p.text, Some(p.group_bg)),
+                Role::Codex | Role::Answered => (Font::ui(app.fonts.ui), p.text, None),
+                Role::Command => (
+                    Font::mono(app.fonts.ui_small),
+                    p.text_muted,
+                    Some(
+                        if item.preview && app.pointer.hover != Hover::Agent(item.control.unwrap())
+                        {
+                            if change_card {
+                                p.sidebar_bg
+                            } else {
+                                p.group_bg
+                            }
+                        } else {
+                            p.hover
+                        },
+                    ),
+                ),
+                Role::Activity | Role::Timing { .. } => {
+                    (Font::ui(app.fonts.ui_small), p.text_muted, None)
+                }
+                Role::Error => (Font::ui(app.fonts.ui), p.warning, None),
+            };
+            let user = matches!(role, Role::User);
+            let preview_inset = if item.preview { CHANGE_INSET } else { 0.0 };
+            let max_w = if user {
+                body_width * 0.88
+            } else {
+                body_width - 2.0 * preview_inset
+            };
+            let markdown = matches!(role, Role::Codex)
+                .then(|| cache.layout(frame, body, max_w, app.fonts.ui, p))
+                .filter(|layout| layout.height > 0.0);
+            let review_width = if item.review {
+                frame.measure(Font::ui(app.fonts.ui), t!("agent-review")) + 20.0
+            } else {
+                0.0
+            };
+            let tail = review_width
+                + item
+                    .counts
+                    .map_or(0.0, |counts| stat_width(frame, font, counts))
+                + if item.review { 8.0 } else { 0.0 }
+                + if item.counts.is_some() || item.review {
+                    4.0
+                } else {
+                    0.0
+                };
+            let room = (max_w - pad_x - pad_right - tail).max(0.0);
+            let wrap_compact =
+                item.review || matches!(item.marker, Some(activities::Marker::Step(_)));
+            let lines: Vec<Cow<'_, str>> = if wrap_compact {
+                crate::layout::wrap_text(body, room, |s| frame.measure(font, s))
+                    .into_iter()
+                    .map(Cow::Borrowed)
+                    .collect()
+            } else if item.preview {
+                body.lines()
+                    .map(|line| fit_with(frame, line, font.size, Font::mono, room, false))
+                    .collect()
+            } else if compact {
+                let mut lines = vec![truncate_end(frame, body, app.fonts.ui_small, room)];
+                if let Some(breakdown) = &item.breakdown {
+                    lines.extend(
+                        crate::layout::wrap_text(breakdown, room, |s| frame.measure(font, s))
+                            .into_iter()
+                            .map(Cow::Borrowed),
+                    );
+                }
+                lines
+            } else if markdown.is_some() || approval.is_some() || answers.is_some() {
+                Vec::new()
+            } else {
+                body.split('\n')
+                    .flat_map(|line| {
+                        crate::layout::wrap_text(line, max_w - 2.0 * pad_x, |text| {
+                            frame.measure(font, text)
+                        })
+                    })
+                    .map(Cow::Borrowed)
+                    .collect()
+            };
+            let width = if user {
+                let longest = lines
+                    .iter()
+                    .map(|line| frame.measure(font, line.as_ref()))
+                    .fold(0.0, f32::max);
+                (longest + 2.0 * pad_x).ceil().min(max_w)
+            } else if matches!(item.control, Some(Control::CopyCommand(_))) {
+                (frame.measure(font, body) + 20.0).ceil().min(max_w)
+            } else {
+                max_w
+            };
+            let x = if user {
+                area.x + body_width - width
+            } else {
+                area.x + preview_inset
+            };
+            let text_h = markdown
+                .as_ref()
+                .map_or(lines.len() as f32 * line_h, |m| m.height);
+            let block = Rect::new(
+                x,
+                height,
+                width,
+                approval
+                    .as_ref()
+                    .map(|a| a.height)
+                    .or_else(|| answers.as_ref().map(|a| a.height))
+                    .unwrap_or(text_h + 2.0 * pad_y),
+            );
+            let mut bottom = block.bottom();
+            if let Some(key) = item.bubble {
+                let strip = bubble_actions(area, block, key, user, &mut actions);
+                bottom = strip.bottom();
+                // Anchor the action strip to the bubble, including the short gap between them.
+                let x = block.x.min(strip.x);
+                bubbles.push((
+                    key,
+                    Rect::new(x, block.y, block.right() - x, bottom - block.y),
+                ));
+            }
+            if let Some(key) = item.key {
+                let selection = if let Some(answers) = &answers {
+                    answers.text_block(frame, key)
+                } else if let Some(markdown) = &markdown {
+                    TextBlock {
+                        key,
+                        origin: (block.x, block.y),
+                        text: markdown.text.clone(),
+                        hits: markdown.hits.clone(),
+                    }
+                } else {
+                    selectable::block(
+                        frame,
+                        key,
+                        ((!compact && !item.preview) || wrap_compact).then_some(body),
+                        lines.iter().enumerate().map(|(i, text)| {
+                            (
+                                text.as_ref(),
+                                transcript_line(block, (pad_x, pad_y, pad_right, line_h), i),
+                                font,
+                            )
+                        }),
+                    )
+                };
+                if !selection.hits.is_empty() {
+                    text_blocks.push(selection);
+                }
+            }
+            if let Some(card) = &approval {
+                text_blocks.push(card.text_block(frame));
+            }
+            height = bottom
+                + if let Some(card) = &approval {
+                    if card.buttons.is_some() && area.h < 48.0 {
+                        2.0
+                    } else {
+                        10.0
+                    }
+                } else if item.card.is_some()
+                    && transcript
+                        .get(index + 1)
+                        .is_some_and(|next| next.card == item.card)
+                {
+                    0.0
+                } else {
+                    gap + if change_card { CHANGE_BOTTOM } else { 0.0 }
+                };
+            (
+                block,
+                (pad_x, pad_y, pad_right, line_h),
+                role,
+                font,
+                color,
+                fill,
+                lines,
+                markdown,
+                answers,
+                review_width,
+                approval,
+                item,
+            )
+        })
+        .collect::<Vec<_>>();
+
+    let mut controls: Vec<(Control, Rect)> = Vec::new();
+    for (control, hit) in blocks
+        .iter()
+        .flat_map(|(block, .., review_width, approval, item)| {
+            let hit = item.control.map(|c| {
+                let mut hit = *block;
+                if approval.is_some() {
+                    hit.h = hit.h.min(49.0);
+                }
+                if item.review {
+                    hit.w -= review_width + CHANGE_INSET + 8.0;
+                }
+                (c, hit)
+            });
+            hit.into_iter().chain(
+                approval
+                    .as_ref()
+                    .and_then(|a| a.buttons)
+                    .into_iter()
+                    .flatten(),
+            )
+        })
+    {
+        if matches!(control, Control::FileDiff(..))
+            && let Some((last, row)) = controls.last_mut()
+            && *last == control
+        {
+            // A workspace file heading and its inline preview are a single tab stop.
+            row.h = hit.bottom() - row.y;
+        } else {
+            controls.push((control, hit));
+        }
+    }
+    let question = app.agent.session.user_input().map(|form| {
+        let mut card =
+            user_input::Card::layout(app, frame, form, Rect::new(area.x, height, area.w, area.h));
+        card.shift((area.h - card.bounds.bottom()).max(0.0));
+        height = card.bounds.bottom();
+        controls.extend(card.controls());
+        text_blocks.push(card.text_block(frame));
+        card
+    });
+    app.agent.transcript_text.layout(text_blocks);
+    app.agent.bubbles = bubbles;
+    app.agent.bubble_actions = actions;
+    app.agent.max_scroll = (height - area.h).max(0.0);
+    let reveal_approval = std::mem::take(&mut app.agent.reveal_approval)
+        .then(|| {
+            blocks
+                .iter()
+                .find(|(_, .., card, _)| card.as_ref().is_some_and(|card| card.buttons.is_some()))
+                .map(|(block, ..)| *block)
+        })
+        .flatten();
+    let reveal_question = std::mem::take(&mut app.agent.reveal_user_input)
+        .then(|| question.as_ref().map(|form| form.bounds))
+        .flatten();
+    if let Some(block) = reveal_question {
+        app.agent.transcript_anchor = None;
+        let top = (block.bottom() - area.h).clamp(0.0, block.y);
+        app.agent.from_end = (app.agent.max_scroll - top).max(0.0);
+    } else if let Some(block) = reveal_approval {
+        app.agent.transcript_anchor = None;
+        app.agent.from_end = if block.h > area.h {
+            (app.agent.max_scroll - block.y).max(0.0)
+        } else {
+            0.0
+        };
+    }
+    if let Some((control, old_y)) = app.agent.transcript_anchor.take()
+        && let Some((_, row)) = controls.iter().find(|(c, _)| *c == control)
+    {
+        app.agent.from_end = (app.agent.max_scroll + old_y - row.y).max(0.0);
+    }
+    app.agent.from_end = app.agent.from_end.min(app.agent.max_scroll);
+    let scroll = app.agent.max_scroll - app.agent.from_end;
+    let offset = area.y - scroll;
+    for card in blocks.chunk_by(|(.., a), (.., b)| a.card.is_some() && a.card == b.card) {
+        let Some((first, .., item)) = card.first().filter(|(.., item)| item.card.is_some()) else {
+            continue;
+        };
+        let mut bounds = *first;
+        bounds.h = card.last().unwrap().0.bottom() - bounds.y;
+        if item.review {
+            bounds.h += CHANGE_BOTTOM;
+        }
+        bounds.y += offset;
+        if bounds.bottom() > area.y && bounds.y < area.bottom() {
+            card_surface(frame, bounds, area, p.group_bg, None);
+        }
+    }
+    let start = blocks.partition_point(|(block, ..)| block.bottom() <= scroll);
+    for (
+        mut block,
+        (pad_x, pad_y, pad_right, line_h),
+        role,
+        font,
+        mut color,
+        fill,
+        lines,
+        markdown,
+        answers,
+        review_width,
+        approval,
+        item,
+    ) in blocks.into_iter().skip(start)
+    {
+        block.y += offset;
+        if block.y >= area.bottom() {
+            break;
+        }
+        if let Some(fill) = fill {
+            frame.rect_clipped(block, RADIUS_ROW, fill, area);
+        }
+        let clip = area.intersect(block);
+        if let Some(approval) = approval {
+            approval.draw(app, frame, block, clip, offset);
+            continue;
+        }
+        if let Some(answers) = answers {
+            answers.draw(
+                app,
+                frame,
+                item.key.expect("answers belong to a message"),
+                block,
+                clip,
+                offset,
+            );
+            continue;
+        }
+        if let Some(control) = item.control {
+            let focused = app.focus == Focus::AgentPanel && app.agent.focus == control;
+            let hovered = app.pointer.hover == Hover::Agent(control);
+            if matches!(control, Control::CopyCommand(_)) {
+                frame.rect_clipped(block, RADIUS_ROW, p.hover, area);
+            }
+            if (hovered || focused) && !matches!(role, Role::Error) {
+                color = p.text;
+            }
+            if focused
+                && !controls
+                    .iter()
+                    .any(|(c, r)| *c == control && r.bottom() + offset > block.bottom() + 0.5)
+            {
+                let line = Rect::new(
+                    block.x + 5.0,
+                    block.bottom() - 1.0,
+                    block.w - 10.0 - review_width,
+                    1.0,
+                );
+                frame.rect_clipped(line, 0.0, p.accent, area);
+            }
+            if let Some(expanded) = item.disclosure {
+                icons::chevron(
+                    frame,
+                    (
+                        block.x
+                            + if changes_card(item) {
+                                CHANGE_INSET + 6.0
+                            } else {
+                                10.0
+                            },
+                        block.y + pad_y + line_h / 2.0,
+                    ),
+                    6.5,
+                    if expanded {
+                        icons::Direction::Down
+                    } else {
+                        icons::Direction::Right
+                    },
+                    color,
+                    clip,
+                );
+            }
+        }
+        if let Some(marker) = item.marker {
+            draw_marker(
+                app,
+                frame,
+                marker,
+                (block.x + pad_x - 12.0, block.y + pad_y + line_h / 2.0),
+                clip,
+            );
+        }
+        let tail_x = draw_activity_tail(app, frame, item, block, clip, review_width);
+        if let Some(markdown) = markdown {
+            let selection = item
+                .key
+                .and_then(|key| app.agent.transcript_text.range(key));
+            preview::markdown::draw_plain(
+                frame,
+                p,
+                &markdown.items,
+                (block.x, block.y),
+                clip,
+                selection,
+            );
+            continue;
+        }
+        if let Some(key) = item.key {
+            selectable::highlight(app, frame, key, offset, clip);
+        }
+        for (i, text) in lines.into_iter().enumerate() {
+            let color = if i > 0 && item.breakdown.is_some() {
+                p.text_muted
+            } else {
+                color
+            };
+            let row = transcript_line(block, (pad_x, pad_y, pad_right, line_h), i);
+            if row.y >= clip.bottom() {
+                break;
+            }
+            if row.bottom() <= clip.y {
+                continue;
+            }
+            let size = font.size;
+            if matches!(role, Role::Command) {
+                let color = if item.preview {
+                    match text.as_bytes().first() {
+                        Some(b'+') => p.git_added,
+                        Some(b'-') => p.git_deleted,
+                        _ => p.text_dim,
+                    }
+                } else {
+                    color
+                };
+                mono_label(frame, app, size, (row.x, row), text.as_ref(), color, clip);
+            } else {
+                let label_clip = if item.counts.is_some() || item.review {
+                    clip.intersect(Rect::new(
+                        clip.x,
+                        clip.y,
+                        (tail_x - clip.x - 4.0).max(0.0),
+                        clip.h,
+                    ))
+                } else {
+                    clip
+                };
+                frame.text(
+                    font,
+                    (row.x, ui_baseline(app, row, size)),
+                    text.as_ref(),
+                    color,
+                    label_clip,
+                );
+                if i == 0
+                    && let Some(directory) = item.directory
+                {
+                    let x = row.x + frame.measure(font, &text) + 8.0;
+                    let end = (tail_x - 8.0).min(row.right());
+                    if end - x >= 20.0 {
+                        let dir = ellipsize(frame, directory, size, end - x);
+                        frame.text(
+                            font,
+                            (x, ui_baseline(app, row, size)),
+                            &dir,
+                            p.text_dim,
+                            label_clip,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    draw_bubble_actions(app, frame, area, offset);
+    if let Some(question) = question {
+        question.draw(app, frame, area, offset);
+        user_input::draw_fields(app, frame, area, offset, &controls);
+    }
+    app.agent.transcript_controls = controls;
+    app.agent.expanded.retain(|control| match *control {
+        Control::Group(key) | Control::Activity(key) => {
+            app.agent.session.history.iter().any(|message| {
+                message
+                    .activity
+                    .as_ref()
+                    .is_some_and(|activity| activity.key == key)
+            })
+        }
+        Control::Summary(turn) => app
+            .agent
+            .session
+            .history
+            .iter()
+            .any(|m| m.turn_key == Some(turn)),
+        Control::Changes(key) => app.agent.session.history.iter().any(|m| m.key == key),
+        Control::Approval(key) => app
+            .agent
+            .session
+            .history
+            .iter()
+            .any(|m| m.approval.as_ref().is_some_and(|a| a.key == key)),
+        _ => false,
+    });
+}
+
+fn draw_marker(
+    app: &App,
+    frame: &mut Frame<'_>,
+    marker: activities::Marker<'_>,
+    at: (f32, f32),
+    clip: Rect,
+) {
+    let p = &*app.palette;
+    match marker {
+        activities::Marker::Step(StepState::Completed) => {
+            icons::done(frame, at, p.text_muted, clip)
+        }
+        activities::Marker::Step(state) => {
+            let fraction = if state == StepState::InProgress {
+                0.5
+            } else {
+                0.0
+            };
+            icons::progress_ring(frame, at, fraction, p.accent, p.text_dim, clip);
+        }
+        activities::Marker::File(name) => {
+            let (glyph, color) = p.file_icon(name);
+            // The file glyph takes the top-left of its 12 × 15 slot.
+            icons::file(frame, (at.0 - 6.0, at.1 - 7.5), glyph, color, clip);
+        }
+    }
+}
+
+fn stat_labels(counts: LineCounts) -> [String; 2] {
+    [format!("+{}", counts.added), format!("−{}", counts.removed)]
+}
+
+fn stat_width(frame: &mut Frame<'_>, font: Font, counts: LineCounts) -> f32 {
+    stat_labels(counts)
+        .iter()
+        .map(|s| frame.measure(font, s) + 4.0)
+        .sum()
+}
+
+fn changes_card(item: &activities::Row<'_>) -> bool {
+    item.card.is_some() && !matches!(item.marker, Some(activities::Marker::Step(_)))
+}
+
+fn activity_inset(item: &activities::Row<'_>) -> f32 {
+    if changes_card(item) {
+        CHANGE_INSET
+    } else {
+        10.0
+    }
+}
+
+fn draw_activity_tail(
+    app: &App,
+    frame: &mut Frame<'_>,
+    item: &activities::Row<'_>,
+    row: Rect,
+    clip: Rect,
+    review_width: f32,
+) -> f32 {
+    let p = &*app.palette;
+    let inset = activity_inset(item);
+    let mut x = row.right() - inset;
+    if item.review {
+        x -= review_width;
+        let button = Rect::new(x, center(row).1 - 13.0, review_width, 26.0);
+        if button.y >= clip.y && button.bottom() <= clip.bottom() {
+            draw_action_button(
+                app,
+                frame,
+                button,
+                t!("agent-review"),
+                ButtonRole::Normal,
+                false,
+                false,
+            );
+        }
+        if item.disclosure == Some(true) {
+            frame.rect_clipped(
+                Rect::new(row.x + inset, row.bottom() - 1.0, row.w - 2.0 * inset, 1.0),
+                0.0,
+                p.border,
+                clip,
+            );
+        }
+        x -= 8.0;
+    }
+    if let Some(counts) = item.counts {
+        let size = app.fonts.ui_small;
+        let font = Font::ui(size);
+        let baseline = ui_baseline(app, row, size);
+        let [added, removed] = stat_labels(counts);
+        for (text, color) in [(removed, p.git_deleted), (added, p.git_added)] {
+            x -= frame.measure(font, &text);
+            frame.text(font, (x, baseline), &text, color, clip);
+            x -= 4.0;
+        }
+    }
+    x
+}
+
+fn transcript_line(
+    block: Rect,
+    (pad_x, pad_y, pad_right, line_h): (f32, f32, f32, f32),
+    i: usize,
+) -> Rect {
+    Rect::new(
+        block.x + pad_x,
+        block.y + pad_y + i as f32 * line_h,
+        block.w - pad_x - pad_right,
+        line_h,
+    )
+}
+
+fn bubble_actions(
+    area: Rect,
+    block: Rect,
+    key: u64,
+    user: bool,
+    actions: &mut Vec<(Control, Rect)>,
+) -> Rect {
+    let controls = [Control::CopyBubble(key), Control::RestoreDraft(key)];
+    let count = if user { 2 } else { 1 };
+    let gap = (count - 1) as f32 * 2.0;
+    let width = ((area.w - gap) / count as f32).clamp(0.0, 22.0);
+    let span = width * count as f32 + gap;
+    let mut x = if user { block.right() - span } else { block.x };
+    let row = Rect::new(x, block.bottom() + 2.0, span, 22.0);
+    for control in controls.into_iter().take(count) {
+        actions.push((control, Rect::new(x, row.y, width, row.h)));
+        x += width + 2.0;
+    }
+    row
+}
+
+fn draw_bubble_actions(app: &App, frame: &mut Frame<'_>, area: Rect, offset: f32) {
+    let p = &*app.palette;
+    for &(control, mut rect) in &app.agent.bubble_actions {
+        if !app
+            .agent
+            .bubble_revealed(control.bubble_key().unwrap(), app.focus, app.pointer.hover)
+            || !app.agent_control_enabled(control)
+        {
+            continue;
+        }
+        rect.y += offset;
+        if rect.y < area.y || rect.bottom() > area.bottom() {
+            continue;
+        }
+        let active = app.pointer.hover == Hover::Agent(control)
+            || (app.focus == Focus::AgentPanel && app.agent.focus == control);
+        let color = if active { p.text } else { p.text_muted };
+        let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        let clip = area.intersect(rect);
+        match control {
+            Control::CopyBubble(_) => icons::copy(frame, center, color, clip),
+            Control::RestoreDraft(_) => {
+                icons::stroke(frame, icons::Icon::Edit, center, color, clip)
+            }
+            _ => {}
+        }
+        card_focus(app, frame, control, rect, area);
+    }
+}
+
+fn card_surface(
+    frame: &mut Frame<'_>,
+    bounds: Rect,
+    clip: Rect,
+    fill: Color,
+    accent: Option<Color>,
+) {
+    frame.rect_clipped(bounds, RADIUS_ROW, fill, clip);
+    if let Some(accent) = accent {
+        frame.rect_clipped(
+            Rect::new(bounds.x, bounds.y + 8.0, 2.0, bounds.h - 16.0),
+            1.0,
+            accent,
+            clip,
+        );
+    }
+}
+
+fn card_focus(app: &App, frame: &mut Frame<'_>, control: Control, rect: Rect, clip: Rect) {
+    if app.focus == Focus::AgentPanel && app.agent.focus == control {
+        frame.rect_clipped(
+            Rect::new(rect.x + 5.0, rect.bottom() - 1.0, rect.w - 10.0, 1.0),
+            0.0,
+            app.palette.accent,
+            clip,
+        );
+    }
+}

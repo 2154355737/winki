@@ -1,0 +1,199 @@
+//! Codex App Server 的 stdio 传输。查找程序、管道读写和退出等待均在后台进行。
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
+
+use winc_config::Json;
+use winc_editor::shell::Shell;
+
+use crate::app::UserEvent;
+use crate::winc::WindowProxy;
+
+/// 每条消息的最大字节数；超出即关闭连接，不将不完整的 JSON 交给界面。
+const MAX_LINE: u64 = 8 << 20;
+
+pub(super) fn start(
+    shell: Shell,
+    proxy: WindowProxy,
+    generation: u64,
+    root: PathBuf,
+) -> Sender<Json> {
+    let (tx, rx) = mpsc::channel::<Json>();
+    std::thread::spawn(move || {
+        let mut child = match start_child(&shell) {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = proxy.send_event(UserEvent::AgentClosed(generation, Some(error.kind())));
+                return;
+            }
+        };
+        let mut input = child.stdin.take().expect("piped stdin");
+        let output = child.stdout.take().expect("piped stdout");
+        let reader_proxy = proxy.clone();
+        let files = Arc::new(super::workspace::TurnFiles::new(root));
+        let reader_files = Arc::clone(&files);
+        let reader = std::thread::spawn(move || {
+            let mut output = BufReader::new(output);
+            let mut line = String::new();
+            let error = loop {
+                line.clear();
+                match (&mut output).take(MAX_LINE + 1).read_line(&mut line) {
+                    Ok(0) => break None,
+                    Ok(_) if !line.ends_with('\n') || line.len() as u64 > MAX_LINE => {
+                        break Some(io::ErrorKind::InvalidData);
+                    }
+                    Ok(_) => {}
+                    Err(error) => break Some(error.kind()),
+                }
+                let Some(message) = Json::parse(&line) else {
+                    break Some(io::ErrorKind::InvalidData);
+                };
+                let edits = reader_files.receive(&message);
+                if reader_proxy
+                    .send_event(UserEvent::AgentMessage(
+                        generation,
+                        Box::new(message),
+                        edits,
+                    ))
+                    .is_err()
+                {
+                    return;
+                }
+            };
+            let _ = reader_proxy.send_event(UserEvent::AgentClosed(generation, error));
+        });
+        for message in rx {
+            files.before_send(&message);
+            if let Err(error) = writeln!(input, "{}", message.compact()) {
+                let _ = proxy.send_event(UserEvent::AgentClosed(generation, Some(error.kind())));
+                break;
+            }
+        }
+        // npm 在 Windows 上可能通过 .cmd 启动 Codex。先关闭 stdin，让真正的服务进程自行退出。
+        drop(input);
+        let until = Instant::now() + Duration::from_secs(2);
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        // 包装程序的后代可能仍持有 stdout，不在这里等待管道关闭。
+        drop(reader);
+    });
+    tx
+}
+
+fn start_child(shell: &Shell) -> io::Result<Child> {
+    let program = shell
+        .find("codex")
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let mut command = shell.command(&program);
+    // 不在项目目录启动包装程序。目录由 thread/start 显式传给 Codex。
+    command
+        .current_dir(program.parent().unwrap_or_else(|| Path::new(".")))
+        // Enable the structured tool in the normal collaboration mode, not Plan mode.
+        .args([
+            "-c",
+            "features.default_mode_request_user_input=true",
+            "app-server",
+            "--listen",
+            "stdio://",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    command.spawn()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::agent::protocol::{ModelCatalog, Permission, Session};
+
+    #[test]
+    #[ignore = "requires a local Codex CLI on PATH; does not contact the model"]
+    fn app_server_lists_models_and_accepts_both_permission_modes() {
+        for permission in [Permission::Workspace, Permission::ReadOnly] {
+            check_app_server(permission).unwrap_or_else(|error| panic!("{permission:?}: {error}"));
+        }
+    }
+
+    fn check_app_server(permission: Permission) -> Result<(), String> {
+        let directory = tempfile::tempdir().unwrap();
+        let root = winc_config::files::canonicalize(directory.path()).unwrap();
+        let mut child = start_child(&Shell::default()).expect("start local Codex");
+        let mut input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(output).lines() {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let result = (|| -> Result<(), String> {
+            let mut session = Session::default();
+            session.preferences.permission = permission;
+            let mut turn_ready = false;
+            let submit = |input: &mut std::process::ChildStdin, message: &Json| {
+                writeln!(input, "{}", message.compact()).map_err(|err| err.to_string())
+            };
+            for message in session.prompt(&root, "Not sent.".into(), "Not sent.".into(), true) {
+                submit(&mut input, &message)?;
+            }
+            for _ in 0..40 {
+                let line = rx
+                    .recv_timeout(Duration::from_secs(10))
+                    .map_err(|err| err.to_string())?
+                    .map_err(|err| err.to_string())?;
+                let json = Json::parse(&line).ok_or_else(|| "Invalid JSON".to_owned())?;
+                if let Some(error) = json.get("error") {
+                    return Err(error.compact());
+                }
+                for mut message in session.receive(&root, &json).0 {
+                    match message.get("method").and_then(Json::as_str) {
+                        Some("turn/start") => {
+                            turn_ready = true;
+                            continue;
+                        }
+                        Some("thread/start") => {
+                            // 不为连通性检查保留会话记录，也不发送模型请求。
+                            if let Json::Object(rpc) = &mut message
+                                && let Some(Json::Object(params)) = rpc.get_mut("params")
+                            {
+                                params.insert("ephemeral".to_owned(), Json::Bool(true));
+                            }
+                        }
+                        _ => {}
+                    }
+                    submit(&mut input, &message)?;
+                }
+                if turn_ready && matches!(session.preferences.catalog, ModelCatalog::Ready) {
+                    return Ok(());
+                }
+                if !session.busy() {
+                    return Err(session
+                        .history
+                        .back()
+                        .map_or_else(|| "Did not open a thread".to_owned(), |m| m.text.clone()));
+                }
+            }
+            Err("Did not receive a model list and a configured thread".to_owned())
+        })();
+        drop(input);
+        let until = Instant::now() + Duration::from_secs(2);
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        result
+    }
+}

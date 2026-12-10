@@ -296,6 +296,8 @@ pub const ACTIONS: &[Action] = {
         GitSelectionHistory,
         GitBlame,
         GitRevertChange,
+        ToggleAgent,
+        AttachToAgent,
         ToggleTerminal,
         ToggleTerminalPanel,
         ToggleOtherTerminalPanel,

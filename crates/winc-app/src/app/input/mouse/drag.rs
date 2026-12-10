@@ -221,6 +221,10 @@ impl App {
                 }
             }
             Drag::OutlineDivider { start, size } => self.drag_outline_divider(start, size, y),
+            Drag::AgentDivider {
+                start_x,
+                start_width,
+            } => self.drag_agent_width(Some(start_width - (x - start_x))),
             Drag::AuxTab { tab, from, moving } => {
                 // 拖出一小段距离后才算拖动，点击标签不受影响。
                 let far = (x - from.0).abs().max((y - from.1).abs()) > 4.0;
@@ -560,6 +564,7 @@ impl App {
             Drag::LogText => self.drag_log_text(x, y),
             Drag::Hex => self.drag_hex(x, y),
             Drag::MarkdownText => self.drag_markdown(x, y),
+            Drag::AgentText { .. } => self.drag_agent_text(x, y),
             Drag::MarkdownBlock => self.drag_markdown_block(x, y),
             Drag::ImageResize => self.drag_image_resize(x),
             Drag::TableCells => self.drag_table(x, y),
@@ -728,6 +733,13 @@ impl App {
         }
         if self.diff_drag_autoscrolling() {
             return true;
+        }
+        if matches!(self.pointer.drag, Drag::AgentText { click: None }) {
+            let y = self.pointer.mouse.1;
+            return self.agent_parts().is_some_and(|parts| {
+                (y < parts.history.y && self.agent.from_end < self.agent.max_scroll)
+                    || (y > parts.history.bottom() && self.agent.from_end > 0.0)
+            });
         }
         if self.pointer.drag == Drag::TerminalSelect {
             let view = self.terminal_view();

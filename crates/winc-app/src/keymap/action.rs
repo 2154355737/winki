@@ -297,6 +297,10 @@ pub enum Action {
     FindInFolder,
 
     ToggleSidebar,
+    /// 打开或收起 Codex 面板。
+    ToggleAgent,
+    /// 将编辑区的选区附到 Codex 输入框，发送前可以移除。
+    AttachToAgent,
     FocusSidebar,
     ShowFiles,
     ShowOutline,
@@ -511,6 +515,8 @@ pub enum Module {
     Remote,
     /// 语言服务器模块。
     Lsp,
+    /// Agent 模块。
+    Agent,
 }
 
 impl Action {

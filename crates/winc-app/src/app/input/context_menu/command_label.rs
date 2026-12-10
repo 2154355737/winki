@@ -7,6 +7,19 @@ use super::*;
 /// 返回菜单项的标题；带数据的项（最近的目录、工作树）由调用方给出标题，这里返回空串。
 pub(super) fn command_label(command: MenuCommand) -> &'static str {
     match command {
+        MenuCommand::AgentNewChat => "/new",
+        MenuCommand::AgentCompact => "/compact",
+        MenuCommand::AgentPickModel => "/model",
+        MenuCommand::AgentPickPermission => "/permissions",
+        MenuCommand::AgentContextStatus => "/status",
+        MenuCommand::AgentModel(None) => t!("agent-model-default"),
+        MenuCommand::AgentModel(Some(_))
+        | MenuCommand::AgentEffort(..)
+        | MenuCommand::AgentModelsStatus => "",
+        MenuCommand::AgentEffortTitle => t!("agent-effort-title"),
+        MenuCommand::AgentModelsRetry => t!("agent-model-retry"),
+        MenuCommand::AgentWorkspace => t!("agent-permission-workspace"),
+        MenuCommand::AgentReadOnly => t!("agent-permission-read-only"),
         MenuCommand::GitAction(action) => {
             let title = action.title();
             let rest = title.split_once(['：', ':']).map(|(_, rest)| rest);

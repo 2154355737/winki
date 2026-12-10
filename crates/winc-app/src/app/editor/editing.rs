@@ -111,6 +111,7 @@ impl App {
             || matches!(
                 self.pointer.drag,
                 Drag::Splitter { .. }
+                    | Drag::AgentDivider { .. }
                     | Drag::TerminalDivider { .. }
                     | Drag::SplitDivider { .. }
                     | Drag::PaneDivider { .. }

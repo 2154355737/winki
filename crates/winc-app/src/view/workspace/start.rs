@@ -735,6 +735,7 @@ fn draw_switch(
         Module::Terminal => Setting::TerminalModule,
         Module::Remote => Setting::RemoteModule,
         Module::Lsp => Setting::LspModule,
+        Module::Agent => Setting::AgentModule,
     };
     // 开启程度：0 为关闭，1 为开启，切换途中从原状态过渡到新状态。
     let end = if on { 1.0 } else { 0.0 };

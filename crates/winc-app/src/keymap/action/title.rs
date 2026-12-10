@@ -313,6 +313,8 @@ impl Action {
             GitBlame => t!("cmd-git-blame"),
             ShowCommit => t!("cmd-show-commit"),
             GitRevertChange => t!("cmd-git-revert-change"),
+            ToggleAgent => t!("agent-toggle"),
+            AttachToAgent => t!("agent-attach"),
             ToggleTerminal => t!("cmd-toggle-terminal"),
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
             ToggleOtherTerminalPanel => t!("cmd-toggle-other-terminal-panel"),

@@ -156,6 +156,14 @@ impl App {
             return;
         }
 
+        if self
+            .agent_usage_popup()
+            .is_some_and(|card| !card.contains(x, y))
+            && self.agent_control_at(x, y) != Some(crate::app::agent::Control::Usage)
+        {
+            self.dismiss_agent_usage();
+        }
+
         let control_click = cfg!(target_os = "macos")
             && button == MouseButton::Left
             && self.pointer.modifiers.control_key();
@@ -370,6 +378,18 @@ impl App {
         // 点击的目标由 `target_at` 决定（与悬停同一个顺序）；只有点击才有的规则写成前面的
         // 分支。
         match target {
+            Target::Agent(Some(crate::app::agent::Control::Divider)) => {
+                self.focus_agent_divider();
+                if self.click_count(x, y) == 2 {
+                    self.drag_agent_width(None);
+                } else {
+                    self.pointer.drag = Drag::AgentDivider {
+                        start_x: x,
+                        start_width: self.layout.agent.w,
+                    };
+                }
+            }
+            Target::Agent(_) => self.click_agent(x, y),
             Target::Blocked
             | Target::Notice(_)
             | Target::LspFix

@@ -208,6 +208,8 @@ impl Action {
             | PreviewSelected
             | FindInFolder => Group::Tree,
             ToggleSidebar
+            | ToggleAgent
+            | AttachToAgent
             | FocusSidebar
             | ShowFiles
             | ShowOutline
@@ -447,6 +449,7 @@ impl Action {
             | Action::LspComplete
             | Action::LspCodeActions
             | Action::LspRename => Some(Module::Lsp),
+            Action::ToggleAgent | Action::AttachToAgent => Some(Module::Agent),
             _ => None,
         }
     }

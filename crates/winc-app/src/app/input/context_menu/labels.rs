@@ -8,6 +8,57 @@ impl App {
     /// 返回命令 `command` 的菜单项文字。
     pub(crate) fn menu_label(&self, command: MenuCommand) -> MenuLabel {
         match command {
+            MenuCommand::AgentNewChat => {
+                self.agent_command_label(t!("agent-new"), t!("agent-new-description"))
+            }
+            MenuCommand::AgentCompact => {
+                self.agent_command_label(t!("agent-compact"), t!("agent-compact-description"))
+            }
+            MenuCommand::AgentPickModel => {
+                self.agent_command_label(t!("agent-pick-model"), t!("agent-pick-model-description"))
+            }
+            MenuCommand::AgentPickPermission => self.agent_command_label(
+                t!("agent-pick-permission"),
+                t!("agent-pick-permission-description"),
+            ),
+            MenuCommand::AgentContextStatus => {
+                self.agent_command_label(t!("agent-usage-title"), t!("agent-usage-description"))
+            }
+            MenuCommand::AgentModel(Some(i)) => MenuLabel::plain(
+                self.agent
+                    .session
+                    .preferences
+                    .models
+                    .get(i)
+                    .map_or("", |m| m.label.as_str()),
+            ),
+            MenuCommand::AgentModelsStatus => {
+                MenuLabel::plain(match self.agent.session.preferences.catalog {
+                    crate::app::agent::ModelCatalog::Ready => t!("agent-model-empty"),
+                    _ => t!("agent-model-loading"),
+                })
+            }
+            MenuCommand::AgentEffort(model, effort) => MenuLabel::plain(
+                self.agent
+                    .session
+                    .preferences
+                    .models
+                    .get(model)
+                    .and_then(|m| m.efforts.get(effort))
+                    .map_or("", |effort| crate::app::agent::effort_label(effort)),
+            ),
+            MenuCommand::AgentWorkspace | MenuCommand::AgentReadOnly => MenuLabel {
+                title: command_label(command).to_owned(),
+                subtitle: Some(
+                    if command == MenuCommand::AgentWorkspace {
+                        t!("agent-permission-workspace-description")
+                    } else {
+                        t!("agent-permission-read-only-description")
+                    }
+                    .to_owned(),
+                ),
+                tooltip: None,
+            },
             MenuCommand::OpenRecent(i) | MenuCommand::RemoveRecentFolder(i) => self.recent_label(i),
             // 块把手菜单里的各项：标题随操作而定。
             MenuCommand::MarkdownBlock(op) => MenuLabel::plain(op.label()),
@@ -202,6 +253,13 @@ impl App {
             | MenuCommand::GitContinue
             | MenuCommand::GitAbort => self.git_label(command),
             _ => MenuLabel::plain(command.label()),
+        }
+    }
+
+    fn agent_command_label(&self, title: &str, description: &str) -> MenuLabel {
+        MenuLabel {
+            subtitle: self.agent_slash_popup().then(|| description.to_owned()),
+            ..MenuLabel::plain(title)
         }
     }
 

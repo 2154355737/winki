@@ -102,6 +102,30 @@ pub enum MenuButton {
 /// 菜单中的一条命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
+    /// 开始新的 Codex 对话。
+    AgentNewChat,
+    /// 压缩当前 Codex 会话的上下文。
+    AgentCompact,
+    /// 打开 Codex 模型选择。
+    AgentPickModel,
+    /// 打开 Codex 权限选择。
+    AgentPickPermission,
+    /// 打开 Codex 上下文用量。
+    AgentContextStatus,
+    /// 使用 Codex 的默认模型或目录中的一个模型。
+    AgentModel(Option<usize>),
+    /// 使用目录中某个模型所支持的一档思考深度。
+    AgentEffort(usize, usize),
+    /// 思考深度子菜单的标题行。
+    AgentEffortTitle,
+    /// 重新请求 Codex 模型列表。
+    AgentModelsRetry,
+    /// 模型列表正在加载或为空时的不可用项。
+    AgentModelsStatus,
+    /// 允许在工作区写入，提权需确认。
+    AgentWorkspace,
+    /// 只读，不允许提权。
+    AgentReadOnly,
     NewFile,
     NewFolder,
     /// 把一个目录加为窗口的附加目录。
@@ -909,6 +933,14 @@ impl MarkdownMenuLink {
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
+    /// 从 Codex 撰写区的加号打开快捷操作。
+    AgentQuick,
+    /// 在 Codex 输入框键入斜杠时显示的命令。
+    AgentSlash,
+    /// Codex 撰写区的模型选择。
+    AgentModel,
+    /// Codex 撰写区的权限选择。
+    AgentPermission,
     /// 辅助栏标签栏上的一个辅助标签。
     AuxTab(crate::app::AuxTab),
     /// 文件树下方大纲的标题行。

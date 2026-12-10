@@ -225,6 +225,7 @@ impl App {
                 | Target::MarkdownHandle(_)
                 | Target::Minimap
                 | Target::Splitter
+                | Target::Agent(Some(crate::app::agent::Control::Divider))
                 | Target::TerminalDivider(_)
                 | Target::GitPanel(crate::app::git::panel::PanelHit::Divider)
                 | Target::OutlineDivider
@@ -259,6 +260,7 @@ impl App {
         match self.pointer.drag {
             Drag::Scrollbar { bar, .. } => return Hover::Scrollbar(bar),
             Drag::DiffSplit { .. } => return Hover::None,
+            Drag::AgentDivider { .. } => return Hover::Agent(crate::app::agent::Control::Divider),
             _ if self.tree_dragging().is_some() || self.tab_dragging() => {
                 return Hover::None;
             }
@@ -266,6 +268,7 @@ impl App {
         }
 
         match self.target_at(x, y) {
+            Target::Agent(control) => control.map_or(Hover::None, Hover::Agent),
             Target::WindowControl(control) => Hover::WindowControl(control),
             Target::ResizeEdge(direction) => Hover::ResizeEdge(direction),
             Target::Notice(id) => Hover::Notice(id),
@@ -526,6 +529,18 @@ impl App {
         if let Some(part) = self.search_dialog_part_at(x, y) {
             return (self.list_scrollbar_at(Scrollbar::SearchResults, x, y))
                 .unwrap_or(Target::SearchDialog(part));
+        }
+        if self.agent_divider().contains(x, y) {
+            return Target::Agent(Some(crate::app::agent::Control::Divider));
+        }
+        if l.agent.contains(x, y) {
+            if self
+                .agent_usage_popup()
+                .is_some_and(|card| card.contains(x, y))
+            {
+                return Target::Blocked;
+            }
+            return Target::Agent(self.agent_control_at(x, y));
         }
         // Git 面板最大化时盖在侧栏、编辑区和终端上面：先于它们判断。
         if let Some(target) = self.git_panel_target(x, y) {
@@ -1102,6 +1117,7 @@ impl App {
         matches!(
             self.target_at(x, y),
             Target::Blocked
+                | Target::Agent(_)
                 | Target::Notice(_)
                 | Target::NoticeButton(_)
                 | Target::NoticeClose(_)
@@ -1122,6 +1138,8 @@ impl App {
 /// 窗口中某一点上最上层的可交互目标，见 [`App::target_at`]。
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Target {
+    /// Codex 面板，包含不接收操作的空白处。
+    Agent(Option<crate::app::agent::Control>),
     /// 在文件中查找的对话框中的部位。
     SearchDialog(crate::app::workspace::search_dialog::DialogPart),
     /// 辅助栏的「搜索」标签中的部位。

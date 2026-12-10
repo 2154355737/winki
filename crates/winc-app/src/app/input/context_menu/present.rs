@@ -18,6 +18,13 @@ pub(super) fn submenu_lead(items: &[MenuEntry]) -> Option<MenuCommand> {
 }
 
 impl App {
+    pub(super) fn submenu_checked(&self, items: &[MenuEntry]) -> bool {
+        items.iter().any(|item| {
+            matches!(item, MenuEntry::Item(MenuCommand::AgentEffort(model, _), _)
+                if self.agent.session.preferences.model_checked(Some(*model)))
+        })
+    }
+
     pub(super) fn submenu_label(&self, title: &str, items: &[MenuEntry]) -> MenuLabel {
         if let Some(MenuCommand::OpenGroup(index)) = submenu_lead(items) {
             self.recent_label(index)
@@ -199,6 +206,64 @@ impl App {
             return;
         }
         let entries = match &target {
+            MenuTarget::AgentQuick | MenuTarget::AgentSlash => {
+                use MenuCommand::*;
+                let query = if target == MenuTarget::AgentSlash {
+                    self.agent_slash_query()
+                        .unwrap_or_default()
+                        .to_ascii_lowercase()
+                } else {
+                    String::new()
+                };
+                let menu: Vec<_> = [
+                    (AgentNewChat, true),
+                    (AgentCompact, self.agent.session.can_compact()),
+                    (AgentPickModel, true),
+                    (AgentPickPermission, true),
+                    (AgentContextStatus, true),
+                ]
+                .into_iter()
+                .filter(|(command, _)| command_label(*command)[1..].starts_with(&query))
+                .map(|(command, enabled)| MenuEntry::Item(command, enabled))
+                .collect();
+                if menu.is_empty() {
+                    self.dismiss_popup();
+                    return;
+                }
+                menu
+            }
+            MenuTarget::AgentModel => {
+                use crate::app::agent::ModelCatalog;
+                use MenuCommand::*;
+                let preferences = &self.agent.session.preferences;
+                let mut menu = vec![
+                    MenuEntry::Item(AgentModel(None), true),
+                    MenuEntry::Separator,
+                ];
+                match preferences.catalog {
+                    ModelCatalog::Ready if !preferences.models.is_empty() => {
+                        menu.extend(preferences.models.iter().enumerate().map(|(index, model)| {
+                            if model.efforts.is_empty() {
+                                return MenuEntry::Item(AgentModel(Some(index)), true);
+                            }
+                            let children = [MenuEntry::Item(AgentEffortTitle, false)]
+                                .into_iter()
+                                .chain((0..model.efforts.len()).map(|effort| {
+                                    MenuEntry::Item(AgentEffort(index, effort), true)
+                                }))
+                                .collect();
+                            MenuEntry::Submenu(preferences.model_menu_title(index), children)
+                        }));
+                    }
+                    ModelCatalog::Unavailable => menu.push(MenuEntry::Item(AgentModelsRetry, true)),
+                    _ => menu.push(MenuEntry::Item(AgentModelsStatus, false)),
+                }
+                menu
+            }
+            MenuTarget::AgentPermission => vec![
+                MenuEntry::Item(MenuCommand::AgentWorkspace, true),
+                MenuEntry::Item(MenuCommand::AgentReadOnly, true),
+            ],
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {
                     Task::Format => &self.settings.listed.format,
@@ -1140,13 +1205,20 @@ impl App {
             || self.window.handle.is_none()
             || matches!(
                 self.overlays.context_menu.as_ref().map(|m| &m.target),
-                Some(MenuTarget::MarkdownBlock(..))
+                Some(
+                    MenuTarget::MarkdownBlock(..)
+                        | MenuTarget::AgentModel
+                        | MenuTarget::AgentPermission
+                        | MenuTarget::AgentQuick
+                        | MenuTarget::AgentSlash
+                )
             );
         if use_popup {
             let rows = self.popup_rows(&entries, context, &mut 0);
             if let Some(menu) = &mut self.overlays.context_menu {
                 let mut popup = PopupMenu::new(rows, at, right_aligned);
                 popup.min_width = min_width;
+                popup.filter_submenus = menu.target == MenuTarget::AgentModel;
                 menu.popup = Some(popup);
             }
             self.update_cursor_icon();

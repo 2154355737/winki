@@ -55,9 +55,10 @@ Measured on macOS; results vary with hardware and system load.
 | Git | Side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging by hunk, committing selected lines, push, a commit graph, and blame |
 | Project | A file tree, quick open, and project search that follows `.gitignore`, in the sidebar or a dialog, with results as a list or a tree |
 | Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically; save run configurations in `.winc/run.json`, or run the current Python or shell script in the terminal |
+| Agent | Chat with local Codex in a right-hand editor dock, attach selected code, stream responses, review tool activity, and approve or stop a task |
 | Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts; on Windows, open folders in WSL distributions |
 | Interface | Sixteen built-in light and dark themes, your own themes from JSON files, and a complete interface in English and Simplified Chinese |
-| Modules | Git, the terminal, and SSH remote can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
+| Modules | Git, the terminal, SSH remote, and Agent can be toggled separately; the start page sets up appearance, theme, and language on first launch |
 | Updates | Signed in-app updates on all three platforms, with the release notes shown after each update |
 
 On touchscreens, tap to press buttons and place the caret, double-tap to select a word, swipe to scroll, drag scrollbars and dividers, and hold for 500 ms to open the context menu. On Windows, the title bar and window edges also respond to touch, with the same snapping as the mouse.
@@ -100,6 +101,14 @@ curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.
 ```
 
 The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`. Without that folder, they are kept in the user profile.
+
+## Codex
+
+Install the Codex CLI with `app-server` support, make sure `codex` is on your `PATH`, and sign in with `codex login`. Open a local folder, enable Agent in Settings → Modules, and click Codex in the status bar. The command palette also has **Codex: Toggle Chat** and **Codex: Add Selection to Chat**. Enter sends; Shift+Enter adds a line. SSH and WSL projects are not supported.
+
+**Manage sessions**, next to **New chat**, lists saved Codex sessions for the current folder. Open a session to continue it, or use **Archive** to move it to **Archived**. **Restore** moves it back without deleting the conversation.
+
+Choose a model and permission mode below the input before sending. **Workspace** allows workspace writes and asks before escalation; **Read only** does not allow escalation. Approval cards stay in the conversation, and completed turns fold their operations into an expandable summary. Drag the dock’s left edge to resize, or double-click it to restore the default width.
 
 ## Command Line
 

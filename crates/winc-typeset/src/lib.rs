@@ -953,7 +953,7 @@ pub struct Flow {
 impl Cx<'_, '_> {
     /// 排一串块，相邻两块的间距取两者外边距的较大值（上下外边距合并），第一块上面、最后
     /// 一块下面不留空。
-    fn blocks(
+    pub fn blocks(
         &mut self,
         blocks: &[Block],
         x: f32,

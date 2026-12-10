@@ -305,6 +305,8 @@ impl Action {
             GitBlame => "Git: Toggle Blame",
             ShowCommit => "Git: Commit",
             GitRevertChange => "Git: Revert Change",
+            ToggleAgent => "Codex: Toggle Chat",
+            AttachToAgent => "Codex: Add Selection to Chat",
             ToggleTerminal => "Toggle Terminal",
             ToggleTerminalPanel => "Terminal: Toggle Panel",
             ToggleOtherTerminalPanel => "Terminal: Toggle Other Panel",

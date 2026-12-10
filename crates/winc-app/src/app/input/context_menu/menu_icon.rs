@@ -47,6 +47,19 @@ impl App {
     /// 语言用这种语言的文件的图标；其他命令没有图标。
     pub(in crate::app) fn menu_icon_kind(&self, command: MenuCommand) -> Option<MenuIcon> {
         match command {
+            MenuCommand::AgentNewChat => Some(MenuIcon::Stroke(icons::Icon::Plus)),
+            MenuCommand::AgentCompact if self.agent_slash_popup() => {
+                Some(MenuIcon::Stroke(icons::Icon::Shrink))
+            }
+            MenuCommand::AgentPickModel if self.agent_slash_popup() => {
+                Some(MenuIcon::Stroke(icons::Icon::Cpu))
+            }
+            MenuCommand::AgentContextStatus if self.agent_slash_popup() => {
+                Some(MenuIcon::Stroke(icons::Icon::Info))
+            }
+            MenuCommand::AgentPickPermission => Some(MenuIcon::Stroke(icons::Icon::Shield)),
+            MenuCommand::AgentWorkspace => Some(MenuIcon::Stroke(icons::Icon::Shield)),
+            MenuCommand::AgentReadOnly => Some(MenuIcon::Stroke(icons::Icon::Lock)),
             MenuCommand::OpenRecent(i)
             | MenuCommand::OpenRecentInNewWindow(i)
             | MenuCommand::RemoveRecentFolder(i) => {

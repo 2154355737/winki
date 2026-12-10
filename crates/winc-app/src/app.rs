@@ -4,6 +4,7 @@
 //! `view/` 读取这些状态绘制一帧。事件从 `winit` 的事件循环进入，经 `keyboard`、`mouse` 转成
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
+pub(crate) mod agent;
 pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -155,6 +156,10 @@ pub enum UserEvent {
     Lsp(u64),
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
+    /// Codex App Server 返回的一条消息及其连接编号。
+    AgentMessage(u64, Box<winc_config::Json>, Option<Vec<agent::FileEdit>>),
+    /// Codex App Server 的连接已关闭。
+    AgentClosed(u64, Option<std::io::ErrorKind>),
 
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
@@ -506,6 +511,10 @@ pub enum Focus {
     SettingsSearch,
     /// 侧栏提交视图的提交信息输入框。
     CommitMessage,
+    /// Codex 面板的聊天输入框。
+    Agent,
+    /// Codex 面板中持有焦点的按钮。
+    AgentPanel,
     /// 侧栏提交视图的改动列表。
     CommitList,
     /// 文件视图底部大纲的符号列表。
@@ -530,6 +539,7 @@ impl Focus {
                 | Focus::Results
                 | Focus::Settings
                 | Focus::CommitList
+                | Focus::AgentPanel
                 | Focus::Outline
                 | Focus::Terminal
         )
@@ -607,6 +617,14 @@ enum Drag {
     Splitter {
         start_x: f32,
         start_width: f32,
+    },
+    /// Drag the divider between the editor and the Codex dock.
+    AgentDivider {
+        start_x: f32,
+        start_width: f32,
+    },
+    AgentText {
+        click: Option<((f32, f32), agent::Control)>,
     },
     /// 在日志详情中拖选文字（`App::drag_log_text`）。
     LogText,
@@ -812,6 +830,7 @@ pub struct App {
     pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
+    pub(crate) agent: agent::Agent,
     /// 当前目录的运行配置。
     pub(crate) run: terminal::run::RunConfigs,
     /// 远端目录的项目配置（排除规则和格式化设置）。
