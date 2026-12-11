@@ -774,6 +774,15 @@ impl App {
     ///
     /// 它的上级目录里有还没有读过的时先在后台读好；期间又定位了别的路径时不再定位它。
     pub(in crate::app) fn reveal_path(&mut self, path: &Path) {
+        self.reveal_tree_path(path, false);
+    }
+
+    /// 定位目录并展开它，让指向目录的链接也能直接看到其内容。
+    pub(in crate::app) fn reveal_tree_folder(&mut self, path: &Path) {
+        self.reveal_tree_path(path, true);
+    }
+
+    fn reveal_tree_path(&mut self, path: &Path, expand: bool) {
         let reveal = self.next_reveal();
         let workspace = self.editor.workspace.as_ref();
         match workspace.and_then(|ws| ws.fetch_to_reveal(path)) {
@@ -781,22 +790,26 @@ impl App {
                 let path = path.to_path_buf();
                 self.fetch_dirs_then(fetch, move |app, _| {
                     if app.is_latest_reveal(reveal) {
-                        app.reveal_now(&path);
+                        app.reveal_now(&path, expand);
                     }
                 });
             }
-            None => self.reveal_now(path),
+            None => self.reveal_now(path, expand),
         }
     }
 
     /// 在文件树里展开并选中 `path`，滚到能看见的地方；所在的目录还要等后台读时读好后再滚。
-    fn reveal_now(&mut self, path: &Path) {
+    fn reveal_now(&mut self, path: &Path, expand: bool) {
         let Some(ws) = &mut self.editor.workspace else {
             return;
         };
         ws.reveal(path);
+        let row = expand.then(|| ws.row_of(path)).flatten();
         if ws.awaits_reveal() {
             self.scroll_once_revealed();
+        }
+        if let Some(row) = row {
+            self.set_dir_expanded(row, Some(true));
         }
         self.scroll_to_selected_row();
     }

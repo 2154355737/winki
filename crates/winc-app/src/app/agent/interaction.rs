@@ -1,5 +1,6 @@
 //! Agent 面板的键鼠交互：焦点、命中、文本选择和控件操作。
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use winc_i18n::t;
@@ -52,6 +53,7 @@ impl Control {
                 | Self::Changes(_)
                 | Self::FilePreview(..)
                 | Self::FileDiff(..)
+                | Self::Link(..)
                 | Self::CopyCommand(_)
                 | Self::AnswerChoice(..)
         )
@@ -191,6 +193,9 @@ impl App {
             .copied()
             .collect();
         transcript.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+        let mut links = HashSet::new();
+        transcript
+            .retain(|(control, _)| !matches!(control, Control::Link(..)) || links.insert(*control));
         let controls: Vec<_> = std::iter::once((Control::Divider, self.agent_divider()))
             .chain(
                 parts
@@ -297,6 +302,9 @@ impl App {
             Control::FileDiff(key, index) => self
                 .agent_file_change(key, index)
                 .is_some_and(|(_, patch)| patch.is_some()),
+            Control::Link(..) => {
+                !sessions.open && self.agent.chat.transcript_links.contains_key(&control)
+            }
             Control::RestoreDraft(_) => {
                 !self.agent.chat.session.busy()
                     && self.agent.chat.draft.text().is_empty()
@@ -426,12 +434,12 @@ impl App {
             let doc_y = y - parts.history.y + self.agent.chat.max_scroll - self.agent.chat.from_end;
             let count = self.click_count(x, y);
             let extend = self.pointer.modifiers.shift_key();
-            if self
+            let selected = self
                 .agent
                 .chat
                 .transcript_text
-                .press(x, doc_y, count, extend)
-            {
+                .press(x, doc_y, count, extend);
+            if selected || matches!(control, Some(Control::Link(..))) {
                 self.focus_agent(Control::Transcript);
                 let click = control
                     .filter(|c| count == 1 && !extend && c.has_selectable_label())
@@ -647,6 +655,7 @@ impl App {
                 }
             }
             Control::FileDiff(key, index) => self.open_agent_file_diff(key, index),
+            Control::Link(..) => self.open_agent_link(control),
             Control::CopyBubble(key) | Control::RestoreDraft(key) => {
                 if let Some(message) = self
                     .agent

@@ -180,6 +180,7 @@ impl Hover {
                         | agent::Control::AnswerPage(..)
                         | agent::Control::FilePreview(..)
                         | agent::Control::FileDiff(..)
+                        | agent::Control::Link(..)
                 )
                 | Hover::TerminalHeader(
                     terminal::HeaderHit::Position

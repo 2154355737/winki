@@ -1,8 +1,9 @@
-//! 聊天使用预览的解析和排版，但不加载图片、不登记链接或命令的点击区域。
+//! 聊天使用预览的解析和排版，不加载图片，也不启用预览自己的命令控件。
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use cpui_render::{FontKind, Frame, Rect};
 use winc_typeset::{Colors, Cx, Env, Item, Memo, Out};
@@ -17,6 +18,42 @@ pub(super) struct Layout {
     pub(super) items: Vec<Item>,
     pub(super) text: Rc<str>,
     pub(super) hits: Rc<[TextHit]>,
+    pub(super) links: Vec<Link>,
+}
+
+pub(super) struct Link {
+    pub(super) url: Arc<str>,
+    pub(super) rects: Vec<Rect>,
+}
+
+fn links(items: &[Item]) -> Vec<Link> {
+    let mut links: Vec<Link> = Vec::new();
+    let mut indices = HashMap::new();
+    for item in items {
+        let Item::Link {
+            rect,
+            url,
+            text: Some(_),
+            ..
+        } = item
+        else {
+            continue;
+        };
+        // 排版为同一链接的所有折行、样式段保留同一个 Arc；相邻的同地址链接仍是不同目标。
+        if url.starts_with(['\u{1}', '#']) || url.is_empty() {
+            continue;
+        }
+        let index = *indices.entry(Arc::as_ptr(url)).or_insert_with(|| {
+            let i = links.len();
+            links.push(Link {
+                url: url.clone(),
+                rects: Vec::new(),
+            });
+            i
+        });
+        links[index].rects.push(*rect);
+    }
+    links
 }
 
 #[derive(Default)]
@@ -119,6 +156,7 @@ impl AgentMarkdown {
         let laid = Rc::new(Layout {
             height,
             text: cx.text.into(),
+            links: links(&out.items),
             hits: out
                 .items
                 .iter()

@@ -236,6 +236,10 @@ impl App {
                         | crate::app::preview::markdown::TocTarget::Pin
                 )
         ) || matches!(target, Target::BlameOpen(_))
+            || matches!(
+                target,
+                Target::Agent(Some(crate::app::agent::Control::Link(..)))
+            ) && !matches!(self.pointer.drag, Drag::AgentText { click: None })
             || matches!(target, Target::InlineBlame(_)) && self.command_held()
             || self.terminal.link.is_some()
             || self.pointer.link.is_some()

@@ -174,6 +174,25 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
             let visible = rect.intersect(history);
             return (visible.h > 0.0).then(|| (visible, t!("agent-open-file-diff").to_owned()));
         }
+        Control::Link(..) => {
+            if !app.agent_control_enabled(control) {
+                return None;
+            }
+            let history = parts()?.history;
+            let (x, y) = app.mouse_position();
+            let offset = history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
+            let (_, mut rect) = *app
+                .agent
+                .chat
+                .transcript_controls
+                .iter()
+                .find(|(c, rect)| {
+                    *c == control && rect.contains(x, y - offset) && history.contains(x, y)
+                })?;
+            rect.y += offset;
+            let url = app.agent.chat.transcript_links.get(&control)?;
+            return Some((rect.intersect(history), url.to_string()));
+        }
         Control::AnswerPage(key, page) => {
             let form = app
                 .agent
@@ -440,6 +459,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             | Control::Changes(_)
             | Control::FilePreview(..)
             | Control::FileDiff(..)
+            | Control::Link(..)
             | Control::Transcript
             | Control::Bubble(_)
             | Control::CopyBubble(_)
@@ -583,6 +603,8 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     let mut text_blocks = Vec::new();
     let mut bubbles = Vec::new();
     let mut actions = Vec::new();
+    let mut link_controls = Vec::new();
+    let mut links = std::collections::HashMap::new();
     let blocks = transcript
         .iter()
         .enumerate()
@@ -800,6 +822,18 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     key,
                     Rect::new(x, block.y, block.right() - x, bottom - block.y),
                 ));
+                if let Some(markdown) = &markdown {
+                    for (i, link) in markdown.links.iter().enumerate() {
+                        let control = Control::Link(key, i);
+                        links.insert(control, link.url.clone());
+                        link_controls.extend(link.rects.iter().map(|rect| {
+                            (
+                                control,
+                                Rect::new(block.x + rect.x, block.y + rect.y, rect.w, rect.h),
+                            )
+                        }));
+                    }
+                }
             }
             if let Some(key) = item.key {
                 let selection = if let Some(answers) = &answers {
@@ -887,6 +921,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             )
         })
         .collect();
+    controls.extend(link_controls);
     for (block, (pad_x, pad_y, _, line_h), _, _, _, _, lines, .., item) in &blocks {
         let text_h = lines.len() as f32 * line_h;
         let top = text_h
@@ -1168,7 +1203,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             }
         }
     }
-    if let Some(&(control, mut rect)) = controls.iter().find(|(control, _)| {
+    for &(control, mut rect) in controls.iter().filter(|(control, _)| {
         app.agent_focus_visible(*control)
             && matches!(
                 control,
@@ -1179,6 +1214,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     | Control::Changes(_)
                     | Control::FilePreview(..)
                     | Control::FileDiff(..)
+                    | Control::Link(..)
             )
     }) {
         rect.y += offset;
@@ -1190,6 +1226,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         user_input::draw_fields(app, frame, area, offset, &controls);
     }
     app.agent.chat.transcript_controls = controls;
+    app.agent.chat.transcript_links = links;
     app.agent.chat.expanded.retain(|control| match *control {
         Control::Group(key) | Control::Activity(key) => {
             app.agent.chat.session.history.iter().any(|message| {

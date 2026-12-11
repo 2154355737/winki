@@ -1,6 +1,6 @@
 //! 首次设置：第一次运行时开始页只显示语言、外观、主题和模块几项，点击「继续」后是快捷键一页
 //! （选用键位方案，或从本机的其他编辑器导入），点击「完成」后换回开始操作和最近目录。页面出现
-//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、丝带、圆点），停留片刻后淡出，
+//! 之前播放一段启动动画：应用图标的 I 和折带 K 在窗口中央依次出现，停留片刻后淡出，
 //! 之后标题和各行逐个淡入。
 
 use std::time::Duration;
@@ -12,7 +12,7 @@ use crate::keymap::Preset;
 /// 启动动画的时长（毫秒）：图标逐层出现、停留、淡出，之后内容淡入，各阶段占的比例见
 /// [`BUILD_END`]、[`FADE`] 和 [`CONTENT_START`]。
 ///
-/// 取 2200 毫秒时，图标逐层出现用 1.1 秒（每一层 0.3 秒以上），停留约 0.26 秒，淡出与内容
+/// 取 2200 毫秒时，图标逐层出现用 1.1 秒，停留约 0.26 秒，淡出与内容
 /// 的淡入共约 0.84 秒。
 pub(in crate::app) const INTRO: Duration = Duration::from_millis(2200);
 
@@ -41,14 +41,11 @@ pub(in crate::app) const OUTRO: Duration = Duration::from_millis(380);
 /// 应用图标，与各平台安装包的图标同一份。
 pub(crate) const ICON: &str = include_str!("../../assets/icon.svg");
 
-/// 图标中底板、丝带和圆点三层各自开始的位置（SVG 源码中的标记）。
-const LAYERS: [&str; 3] = ["<!-- 四周透明 -->", "<!-- 丝带轮廓与折面 -->", "<circle"];
+/// 应用图标中 I 和 K 分组的起点。
+const LETTERS: [&str; 2] = [r#"<g id="logo-i""#, r#"<g id="logo-k""#];
 
-/// 丝带从左到右显露时，裁剪矩形右边缘的起点和终点（SVG 用户单位）：略宽于丝带的左右两端。
-const RIBBON_SPAN: (f32, f32) = (150.0, 860.0);
-
-/// 圆点落下之前在最终位置上方的距离（SVG 用户单位），约为圆点直径。
-const DOT_DROP: f32 = 120.0;
+/// K 从左到右显露的范围（SVG 用户单位），略宽于 K 的两端。
+const RIBBON_SPAN: (f32, f32) = (396.0, 952.0);
 
 /// 「首次设置」中快捷键一页的状态。
 #[derive(Debug, Default)]
@@ -202,8 +199,8 @@ pub(crate) fn splash(t: f32) -> Option<Splash> {
 
 /// 返回逐层出现进行到 `build`（0 到 1）时应用图标的 RGBA 像素，边长 `size`（物理像素）。
 ///
-/// 三层依次出现：底板淡入并从略小回弹到原大，丝带从左到右显露，圆点从上方落下并回弹。`build`
-/// 为 1 时与应用图标相同。图标的源码中找不到三层的标记时始终返回完整的图标。
+/// I 淡入并从略小回弹到原大，折带 K 从左到右显露。`build` 为 1 时与应用图标相同。
+/// 图标的源码中找不到分组时返回完整的图标。
 pub(crate) fn logo_frame(size: u32, build: f32) -> Vec<u8> {
     let svg = posed(build).unwrap_or_else(|| ICON.to_owned());
     winc_preview::svg::load(&svg, None, None)
@@ -211,31 +208,25 @@ pub(crate) fn logo_frame(size: u32, build: f32) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// 返回逐层出现进行到 `build` 时图标的 SVG 源码：在三层外各套一个分组，写入当前的变换、
-/// 不透明度和裁剪；找不到三层的标记时返回 `None`。
+/// 返回逐层出现进行到 `build` 时图标的 SVG 源码；找不到字母分组时返回 `None`。
 fn posed(build: f32) -> Option<String> {
     use std::fmt::Write as _;
-    let tile_at = ICON.find(LAYERS[0])?;
-    let ribbon_at = tile_at + ICON[tile_at..].find(LAYERS[1])?;
-    let dot_at = ribbon_at + ICON[ribbon_at..].find(LAYERS[2])?;
-    let end = dot_at + ICON[dot_at..].find("</svg>")?;
+    let i_at = ICON.find(LETTERS[0])?;
+    let k_at = i_at + ICON[i_at..].find(LETTERS[1])?;
+    let end = k_at + ICON[k_at..].find("</svg>")?;
 
-    let tile_opacity = stage(build, 0.0, 0.26);
-    let tile_scale = 0.82 + 0.18 * overshoot(span(build, 0.0, 0.42));
-    let reveal = stage(build, 0.28, 0.82);
+    let i_opacity = stage(build, 0.0, 0.32);
+    let i_scale = 0.82 + 0.18 * overshoot(span(build, 0.0, 0.52));
+    let reveal = stage(build, 0.30, 1.0);
     let right = RIBBON_SPAN.0 + (RIBBON_SPAN.1 - RIBBON_SPAN.0) * reveal;
-    let dot_opacity = stage(build, 0.70, 0.84);
-    let dot_rise = DOT_DROP * (1.0 - overshoot(span(build, 0.70, 1.0)));
 
     let mut svg = String::with_capacity(ICON.len() + 512);
-    svg.push_str(&ICON[..tile_at]);
-    let scale = format!("scale({tile_scale:.4},{tile_scale:.4})");
-    let about_center = format!("translate(512,512) {scale} translate(-512,-512)");
+    svg.push_str(&ICON[..i_at]);
     let _ = write!(
         svg,
-        r#"<g opacity="{tile_opacity:.3}" transform="{about_center}">"#
+        r#"<g opacity="{i_opacity:.3}" transform="translate(216,512) scale({i_scale:.4}) translate(-216,-512)">"#
     );
-    svg.push_str(&ICON[tile_at..ribbon_at]);
+    svg.push_str(&ICON[i_at..k_at]);
     svg.push_str("</g>");
     let shown = format!(r#"<rect x="0" y="0" width="{right:.1}" height="1024"/>"#);
     let _ = write!(
@@ -243,14 +234,7 @@ fn posed(build: f32) -> Option<String> {
         r#"<defs><clipPath id="introReveal">{shown}</clipPath></defs>"#
     );
     svg.push_str(r#"<g clip-path="url(#introReveal)">"#);
-    svg.push_str(&ICON[ribbon_at..dot_at]);
-    svg.push_str("</g>");
-    let _ = write!(
-        svg,
-        r#"<g opacity="{dot_opacity:.3}" transform="translate(0,{:.1})">"#,
-        -dot_rise
-    );
-    svg.push_str(&ICON[dot_at..end]);
+    svg.push_str(&ICON[k_at..end]);
     svg.push_str("</g>");
     svg.push_str(&ICON[end..]);
     Some(svg)
@@ -269,4 +253,27 @@ pub(crate) fn outro_opacity(t: f32) -> (f32, f32) {
 pub(crate) fn content_opacity(t: f32, index: usize) -> f32 {
     let start = CONTENT_START + index as f32 * 0.02;
     stage(t, start, start + 0.12)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_animates_i_before_k_and_ends_at_the_static_icon() {
+        const SIZE: u32 = 64;
+        let alpha = |pixels: &[u8], x: u32, y: u32| pixels[((y * SIZE + x) * 4 + 3) as usize];
+        let empty = logo_frame(SIZE, 0.0);
+        assert_eq!(empty.len(), (SIZE * SIZE * 4) as usize);
+        assert!(empty.iter().all(|&byte| byte == 0));
+
+        let first = logo_frame(SIZE, 0.30);
+        assert!(alpha(&first, 13, 32) > 0);
+        assert_eq!(alpha(&first, 30, 32), 0);
+
+        let complete = logo_frame(SIZE, 1.0);
+        assert_eq!(alpha(&complete, 30, 32), u8::MAX);
+        let static_icon = winc_preview::svg::load(ICON, None, None).unwrap();
+        assert_eq!(complete, static_icon.render(SIZE, SIZE).rgba);
+    }
 }

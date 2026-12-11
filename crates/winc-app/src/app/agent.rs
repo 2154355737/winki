@@ -3,6 +3,7 @@
 pub(crate) mod images;
 mod interaction;
 mod layout;
+mod links;
 mod menus;
 mod protocol;
 mod runtime;
@@ -19,8 +20,9 @@ pub(crate) use runtime::ChatActivity;
 pub(crate) use sessions::{CHAT_TAB_LABEL_END, CHAT_TAB_LABEL_START, SessionParts};
 pub(in crate::app) use transport::valid_program_path;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
 use cpui_render::Rect;
@@ -77,6 +79,7 @@ pub(crate) enum Control {
     Changes(u64),
     FilePreview(u64, usize),
     FileDiff(u64, usize),
+    Link(u64, usize),
     Group(u64),
     Activity(u64),
     CopyCommand(u64),
@@ -160,6 +163,7 @@ pub(crate) struct Chat {
     pub(crate) expanded: HashSet<Control>,
     /// 对话内容坐标；滚动偏移在绘制和命中时统一换算。
     pub(crate) transcript_controls: Vec<(Control, Rect)>,
+    pub(crate) transcript_links: HashMap<Control, Arc<str>>,
     pub(crate) transcript_anchor: Option<(Control, f32)>,
     pub(crate) reveal_approval: bool,
     pub(crate) reveal_user_input: bool,
@@ -190,6 +194,7 @@ impl Default for Chat {
             max_scroll: 0.0,
             expanded: HashSet::new(),
             transcript_controls: Vec::new(),
+            transcript_links: HashMap::new(),
             transcript_anchor: None,
             reveal_approval: false,
             reveal_user_input: false,

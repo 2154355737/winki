@@ -9,6 +9,7 @@ fn new_local_chat(app: &mut App) {
     app.run_menu_command(crate::app::MenuCommand::AgentNewLocalChat);
 }
 
+mod links;
 mod parallel;
 
 fn center(rect: Rect) -> (f32, f32) {
