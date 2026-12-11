@@ -5,7 +5,6 @@ mod protocol;
 mod sessions;
 mod transcript;
 mod transport;
-pub(super) mod workspace;
 
 pub(crate) use sessions::SessionParts;
 
@@ -26,8 +25,8 @@ use protocol::Session;
 pub(in crate::app) use protocol::ModelCatalog;
 pub(crate) use protocol::{
     Activity, ActivityState, AnsweredQuestion, Approval, ApprovalState, ContextUsage, Development,
-    EditKind, FileEdit, FilePatch, LineCounts, Message, Permission, Progress, Role, StepState,
-    UserInput, effort_label,
+    EditKind, FilePatch, LineCounts, Message, Permission, Progress, Role, StepState, UserInput,
+    effort_label,
 };
 pub(crate) use transcript::{TextBlock, TextHit, TextKey};
 
@@ -36,6 +35,9 @@ use super::input::context_menu::MenuTarget;
 
 const MIN_AGENT_WIDTH: f32 = 244.0;
 const MIN_EDITOR_WIDTH: f32 = 230.0;
+pub(crate) const AGENT_BUTTON: f32 = 32.0;
+const AGENT_GAP: f32 = 4.0;
+const CHAT_ROW: f32 = 30.0;
 
 /// 面板中可操作的控件，按 Tab 顺序排列。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -44,6 +46,9 @@ pub(crate) enum Control {
     New,
     Sessions,
     Close,
+    ChatTab(u64),
+    ChatClose(u64),
+    ChatMore,
     SessionTab(bool),
     SessionOpen(usize),
     SessionArchive(usize),
@@ -65,6 +70,7 @@ pub(crate) enum Control {
     Approval(u64),
     Summary(u64),
     Changes(u64),
+    FilePreview(u64, usize),
     FileDiff(u64, usize),
     Group(u64),
     Activity(u64),
@@ -80,7 +86,30 @@ pub(crate) enum Control {
     RestoreDraft(u64),
 }
 
+impl MenuCommand {
+    pub(in crate::app) fn agent_permission(self) -> Option<Permission> {
+        Some(match self {
+            Self::AgentWorkspace => Permission::Workspace,
+            Self::AgentReadOnly => Permission::ReadOnly,
+            Self::AgentUnattendedWorkspace => Permission::UnattendedWorkspace,
+            Self::AgentFullAccess => Permission::FullAccess,
+            _ => return None,
+        })
+    }
+}
+
 impl Control {
+    fn in_chat_bar(self) -> bool {
+        matches!(
+            self,
+            Self::New
+                | Self::Sessions
+                | Self::Close
+                | Self::ChatTab(_)
+                | Self::ChatClose(_)
+                | Self::ChatMore
+        )
+    }
     pub(crate) fn bubble_key(self) -> Option<u64> {
         match self {
             Self::Bubble(key) | Self::CopyBubble(key) | Self::RestoreDraft(key) => Some(key),
@@ -111,6 +140,7 @@ impl Control {
                 | Self::Approval(_)
                 | Self::Summary(_)
                 | Self::Changes(_)
+                | Self::FilePreview(..)
                 | Self::FileDiff(..)
                 | Self::CopyCommand(_)
                 | Self::AnswerChoice(..)
@@ -128,6 +158,7 @@ pub(crate) struct Agent {
     image_epoch: u64,
     pending_images: usize,
     pub(crate) focus: Control,
+    keyboard_focus: bool,
     pub(crate) context: Option<(String, String)>,
     usage_open: bool,
     pub(crate) sessions: sessions::Sessions,
@@ -141,7 +172,7 @@ pub(crate) struct Agent {
     pub(crate) reveal_approval: bool,
     pub(crate) reveal_user_input: bool,
     pub(crate) input_lines: usize,
-    pub(crate) footer_widths: [f32; 3],
+    pub(crate) footer_widths: [f32; 2],
     pub(crate) transcript_text: transcript::Selection,
     pub(crate) bubbles: Vec<(u64, Rect)>,
     pub(crate) bubble_actions: Vec<(Control, Rect)>,
@@ -166,6 +197,7 @@ impl Default for Agent {
             image_epoch: 0,
             pending_images: 0,
             focus: Control::Input,
+            keyboard_focus: false,
             context: None,
             usage_open: false,
             sessions: sessions::Sessions::default(),
@@ -177,7 +209,7 @@ impl Default for Agent {
             reveal_approval: false,
             reveal_user_input: false,
             input_lines: 1,
-            footer_widths: [124.0, 84.0, 38.0],
+            footer_widths: [124.0, AGENT_BUTTON],
             transcript_text: transcript::Selection::default(),
             bubbles: Vec::new(),
             bubble_actions: Vec::new(),
@@ -210,7 +242,7 @@ impl Agent {
 
 /// 绘制、鼠标和键盘共用的面板布局。
 pub(crate) struct Parts {
-    pub(crate) title: Rect,
+    pub(crate) chat_row: Rect,
     pub(crate) history: Rect,
     pub(crate) composer: Rect,
     pub(crate) input: Rect,
@@ -224,58 +256,53 @@ impl Parts {
         local: bool,
         context: bool,
         lines: usize,
-        widths: [f32; 3],
+        widths: [f32; 2],
         images: usize,
         image_scroll: f32,
     ) -> Self {
         use Control::*;
         let inner = card.inset(14.0, 0.0);
-        let button_h = 32.0;
-        let header_y = card.y + (TOP_BAR - button_h) / 2.0;
-        let close = Rect::new(inner.right() - button_h, header_y, button_h, button_h);
-        let new = Rect::new(close.x - button_h - 4.0, header_y, button_h, button_h);
+        let button_h = if card.w < 272.0 { 28.0 } else { AGENT_BUTTON };
+        let row_y = card.y + TOP_BAR;
+        let header_button = 28.0;
+        let header_y = row_y + (CHAT_ROW - header_button) / 2.0;
+        let close = Rect::new(
+            inner.right() - header_button,
+            header_y,
+            header_button,
+            header_button,
+        );
+        let new = Rect::new(
+            close.x - header_button - AGENT_GAP,
+            header_y,
+            header_button,
+            header_button,
+        );
         let footer = card.bottom() - 14.0;
         let footer_y = footer - 8.0 - button_h;
         let body = inner.inset(8.0, 0.0);
         let send = Rect::new(body.right() - button_h, footer_y, button_h, button_h);
-        let voice = Rect::new(send.x - 26.0, footer_y, 24.0, button_h);
-        let quick = Rect::new(body.x, footer_y, 26.0, button_h);
-        let model_x = quick.right() + 2.0;
-        let room = voice.x - model_x - 8.0;
-        let [model_w, permission_w, usage_w] = widths;
-        // Leave room for the model name. The two icon controls stay actionable
-        // even when there is no space for their labels.
-        let minimum_model = model_w.min(60.0);
-        let permission_w = if room >= minimum_model + permission_w + 24.0 {
-            permission_w
-        } else {
-            26.0
-        };
-        let usage_w = if room >= minimum_model + permission_w + usage_w {
+        let voice = Rect::new(send.x - button_h - AGENT_GAP, footer_y, button_h, button_h);
+        // Keep a single rhythm when labels collapse; don't stretch the gaps.
+        let room = body.w - button_h * 4.0 - AGENT_GAP * 5.0;
+        let [model_w, usage_w] = widths;
+        let usage_w = if usage_w > AGENT_BUTTON && room >= model_w.min(60.0) + usage_w {
             usage_w
         } else {
-            24.0
+            button_h
         };
-        let usage = Rect::new(voice.x - 2.0 - usage_w, footer_y, usage_w, button_h);
-        let permission = Rect::new(
-            usage.x - 3.0 - permission_w,
-            footer_y,
-            permission_w,
-            button_h,
-        );
-        let model = Rect::new(
-            model_x,
-            footer_y,
-            (permission.x - model_x - 3.0).clamp(0.0, model_w),
-            button_h,
-        );
+        let model_w = (room - usage_w).clamp(0.0, model_w);
+        let quick = Rect::new(body.x, footer_y, button_h, button_h);
+        let model = Rect::new(quick.right() + AGENT_GAP, footer_y, model_w, button_h);
+        let usage = Rect::new(voice.x - AGENT_GAP - usage_w, footer_y, usage_w, button_h);
+        let permission = Rect::new(usage.x - AGENT_GAP - button_h, footer_y, button_h, button_h);
         let line_h = crate::view::AREA_LINE;
         let image_height = images::height(body.w, images)
             .min(184.0)
-            .min((card.h - TOP_BAR - 180.0).max(0.0));
+            .min((card.h - TOP_BAR - CHAT_ROW - 150.0).max(0.0));
         // Grow only while space remains for the transcript (including an attached question).
         let available =
-            (card.h - TOP_BAR - 122.0 - image_height - if context { 29.0 } else { 0.0 })
+            (card.h - TOP_BAR - CHAT_ROW - 108.0 - image_height - if context { 29.0 } else { 0.0 })
                 .max(line_h);
         let cap = (available / line_h).floor().min(6.0);
         let input_h = line_h * (lines as f32).clamp(1.0, cap);
@@ -315,14 +342,14 @@ impl Parts {
         } else {
             Rect::default()
         };
-        let history_y = card.y + TOP_BAR + 1.0;
+        let history_y = row_y + CHAT_ROW + 3.0;
         let history_bottom = if local { composer.y - 8.0 } else { footer };
         let mut parts = Self {
-            title: Rect::new(
+            chat_row: Rect::new(
                 inner.x,
-                card.y,
-                (if local { new.x } else { close.x }) - inner.x,
-                TOP_BAR,
+                row_y,
+                (new.x - inner.x - AGENT_GAP).max(0.0),
+                CHAT_ROW,
             ),
             history: Rect::new(
                 inner.x,
@@ -363,6 +390,10 @@ impl App {
         self.config.agent_enabled == Some(true)
     }
 
+    pub(crate) fn agent_focus_visible(&self, control: Control) -> bool {
+        self.agent.keyboard_focus && self.focus == Focus::AgentPanel && self.agent.focus == control
+    }
+
     pub(crate) fn agent_root(&self) -> Option<&Path> {
         self.editor.root().filter(|root| {
             #[cfg(windows)]
@@ -399,6 +430,10 @@ impl App {
                 for (_, rect) in &mut parts.controls[2..] {
                     *rect = Rect::default();
                 }
+            }
+            if self.agent_root().is_some() && !self.agent.sessions.open {
+                let controls = self.agent.sessions.tab_controls(parts.chat_row);
+                parts.controls.splice(..0, controls);
             }
             parts
         })
@@ -460,7 +495,8 @@ impl App {
             let l = &mut self.layout;
             let cut = w + ISLAND_GAP;
             let right = l.editor.right();
-            l.agent = Rect::new(right - w, top, w, height);
+            let header = l.top_bar.y;
+            l.agent = Rect::new(right - w, header, w, height + top - header);
             for rect in [&mut l.top_bar, &mut l.tabs, &mut l.editor, &mut l.text] {
                 rect.w = (rect.w - cut).max(0.0);
             }
@@ -480,13 +516,19 @@ impl App {
         if dock.w <= 0.0 {
             return Rect::default();
         }
-        Rect::new(dock.x - ISLAND_GAP, dock.y, ISLAND_GAP + 4.0, dock.h)
+        let body = dock.y + TOP_BAR;
+        Rect::new(
+            dock.x - ISLAND_GAP,
+            body,
+            ISLAND_GAP + 4.0,
+            dock.bottom() - body,
+        )
     }
 
     pub(crate) fn agent_divider_hot(&self) -> bool {
         self.pointer.hover == super::Hover::Agent(Control::Divider)
             || matches!(self.pointer.drag, super::Drag::AgentDivider { .. })
-            || (self.focus == Focus::AgentPanel && self.agent.focus == Control::Divider)
+            || self.agent_focus_visible(Control::Divider)
     }
 
     pub(in crate::app) fn drag_agent_width(&mut self, width: Option<f32>) {
@@ -499,6 +541,7 @@ impl App {
     }
 
     pub(in crate::app) fn focus_agent_divider(&mut self) {
+        self.agent.keyboard_focus = false;
         self.focus_agent(Control::Divider);
     }
 
@@ -510,6 +553,7 @@ impl App {
         }
         let mut preferences = std::mem::take(&mut self.agent.session.preferences);
         preferences.disconnect();
+        preferences.permission = preferences.permission.safe_default();
         preferences.catalog = ModelCatalog::Idle;
         self.agent = Agent {
             open,
@@ -624,6 +668,7 @@ impl App {
             Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
                 if self.agent.focus == Control::Divider =>
             {
+                self.agent.keyboard_focus = true;
                 let direction = if *key == Key::Named(NamedKey::ArrowLeft) {
                     1.0
                 } else {
@@ -646,6 +691,7 @@ impl App {
             }
             Key::Named(NamedKey::Tab) => self.agent_tab(self.pointer.modifiers.shift_key()),
             Key::Named(NamedKey::Enter) if self.ime.field_preedit.is_empty() => {
+                self.agent.keyboard_focus = true;
                 if matches!(self.agent.focus, Control::AnswerText(..)) {
                     // Editing text is not an implicit submit.
                 } else if self.agent.focus == Control::Input && self.pointer.modifiers.shift_key() {
@@ -655,6 +701,7 @@ impl App {
                 }
             }
             Key::Named(NamedKey::Space) if self.focus == Focus::AgentPanel => {
+                self.agent.keyboard_focus = true;
                 self.press_agent(self.agent.focus);
             }
             _ => return false,
@@ -663,6 +710,7 @@ impl App {
     }
 
     pub(in crate::app) fn agent_tab(&mut self, backward: bool) {
+        self.agent.keyboard_focus = true;
         if let Some(parts) = self.agent_session_parts() {
             self.agent_session_tab(&parts, backward);
             return;
@@ -679,18 +727,18 @@ impl App {
             .collect();
         transcript.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
         let controls: Vec<_> = std::iter::once((Control::Divider, self.agent_divider()))
-            .chain(parts.controls.iter().copied().take(2))
-            .chain(transcript.iter().copied())
             .chain(
                 parts
                     .controls
                     .iter()
                     .copied()
-                    .skip(2)
-                    .filter(|(control, _)| {
-                        !matches!(control, Control::Image(_) | Control::RemoveImage(_))
-                    }),
+                    .filter(|(c, _)| c.in_chat_bar()),
             )
+            .chain(transcript.iter().copied())
+            .chain(parts.controls.iter().copied().filter(|(control, _)| {
+                !control.in_chat_bar()
+                    && !matches!(control, Control::Image(_) | Control::RemoveImage(_))
+            }))
             .chain((0..self.agent.images.len()).flat_map(|index| {
                 [
                     (Control::Image(index), parts.images),
@@ -737,6 +785,10 @@ impl App {
                 self.agent.images.get(index).is_some()
             }
             Control::Sessions => self.agent_root().is_some(),
+            Control::ChatTab(key) | Control::ChatClose(key) => {
+                !sessions.open && !sessions.loading() && can_switch && sessions.has_tab(key)
+            }
+            Control::ChatMore => !sessions.open,
             Control::SessionTab(_) | Control::SessionMore => sessions.open && !sessions.loading(),
             Control::SessionOpen(index) => {
                 sessions.open
@@ -760,7 +812,10 @@ impl App {
             Control::Send if self.agent.pending_images > 0 && !self.agent.session.busy() => false,
             Control::Model | Control::Permission | Control::Quick | Control::New => can_switch,
             Control::Context => !self.agent.session.waiting(),
-            Control::FileDiff(key, index) => self.agent_file_change(key, index).is_some(),
+            Control::FilePreview(key, index) => self.agent_file_change(key, index).is_some(),
+            Control::FileDiff(key, index) => self
+                .agent_file_change(key, index)
+                .is_some_and(|(_, patch)| patch.is_some()),
             Control::RestoreDraft(_) => {
                 !self.agent.session.busy()
                     && self.agent.draft.text().is_empty()
@@ -850,6 +905,13 @@ impl App {
                     })
                 })
         } else {
+            if let Some((control, _)) = parts.controls.iter().find(|(control, rect)| {
+                matches!(control, Control::ChatClose(_))
+                    && rect.contains(x, y)
+                    && self.agent_control_enabled(*control)
+            }) {
+                return Some(*control);
+            }
             parts.controls.into_iter().find_map(|(control, rect)| {
                 (rect.contains(x, y)
                     && (control == Control::Voice || self.agent_control_enabled(control)))
@@ -859,6 +921,9 @@ impl App {
     }
 
     pub(in crate::app) fn click_agent(&mut self, x: f32, y: f32) {
+        if std::mem::take(&mut self.agent.keyboard_focus) {
+            self.request_redraw();
+        }
         let control = self.agent_control_at(x, y);
         if let Some(parts) = self.agent_parts()
             && parts.history.contains(x, y)
@@ -955,6 +1020,14 @@ impl App {
         match control {
             Control::Divider => self.drag_agent_width(None),
             Control::Close => self.toggle_agent(),
+            Control::ChatTab(key) | Control::ChatClose(key) => {
+                self.press_chat_tab(key, matches!(control, Control::ChatClose(_)))
+            }
+            Control::ChatMore => {
+                if let Some(parts) = self.agent_parts() {
+                    self.next_agent_tab_page(parts.chat_row);
+                }
+            }
             Control::Sessions => {
                 if self.agent.sessions.open {
                     self.close_agent_sessions();
@@ -1051,7 +1124,8 @@ impl App {
             | Control::Activity(_)
             | Control::Approval(_)
             | Control::Summary(_)
-            | Control::Changes(_) => {
+            | Control::Changes(_)
+            | Control::FilePreview(..) => {
                 if let Some((_, rect)) = self
                     .agent
                     .transcript_controls
@@ -1062,6 +1136,10 @@ impl App {
                     self.agent.transcript_anchor = Some((control, rect.y - scroll));
                     if !self.agent.expanded.remove(&control) {
                         self.agent.expanded.insert(control);
+                    } else if let Control::Changes(key) = control {
+                        self.agent.expanded.retain(
+                            |c| !matches!(c, Control::FilePreview(owner, _) if *owner == key),
+                        );
                     }
                 }
             }
@@ -1121,14 +1199,7 @@ impl App {
         };
         let path = Path::new(path);
         let name = winc_editor::display_name(path);
-        let language = winc_syntax::detect(&name);
-        let Some(mut view) = patch.and_then(|patch| {
-            winc_editor::diff_view::DiffView::from_unified_patch(
-                patch.text(),
-                [t!("agent-file-diff-before"), t!("agent-file-diff-after")],
-                language,
-            )
-        }) else {
+        let Some(mut view) = patch.and_then(|patch| patch.diff_view(&name)) else {
             self.notify_agent_error(t!("agent-file-diff-unavailable", name = name.as_ref()));
             return;
         };
@@ -1266,6 +1337,17 @@ impl App {
             }
             self.agent.draft = TextField::multiline();
         }
+        if let Some(permission) = command.agent_permission() {
+            if permission == Permission::FullAccess {
+                if self.agent.session.preferences.permission != permission {
+                    self.confirm_agent_full_access();
+                }
+            } else {
+                self.agent.session.preferences.permission = permission;
+            }
+            self.request_redraw();
+            return;
+        }
         let preferences = &mut self.agent.session.preferences;
         match command {
             MenuCommand::AgentNewChat => self.press_agent(Control::New),
@@ -1290,8 +1372,6 @@ impl App {
             }
             MenuCommand::AgentModel(index) => preferences.select_model(index),
             MenuCommand::AgentEffort(model, effort) => preferences.select_effort(model, effort),
-            MenuCommand::AgentWorkspace => preferences.permission = Permission::Workspace,
-            MenuCommand::AgentReadOnly => preferences.permission = Permission::ReadOnly,
             MenuCommand::AgentModelsRetry => {
                 self.load_agent_models();
                 self.open_agent_menu(Control::Model);
@@ -1301,6 +1381,50 @@ impl App {
         self.request_redraw();
     }
 
+    fn confirm_agent_full_access(&mut self) {
+        let Some(root) = self.agent_root().map(Path::to_path_buf) else {
+            return;
+        };
+        let tab = self.agent.sessions.active_tab();
+        let generation = self.agent.generation;
+        self.show_alert(
+            t!("agent-permission-full-access-confirm"),
+            t!("agent-permission-full-access-warning"),
+            vec![
+                super::AlertButton::cancel(t!("common-cancel")),
+                super::AlertButton {
+                    key: Some(super::AlertKey::Command('a')),
+                    ..super::AlertButton::destructive(t!("agent-permission-full-access-enable"))
+                        .mnemonic('a')
+                },
+            ],
+            None,
+            move |choice, _| {
+                (choice == 1).then(|| {
+                    super::UserEvent::AgentFullAccessConfirmed(generation, tab, root.clone())
+                })
+            },
+        );
+    }
+
+    pub(in crate::app) fn agent_full_access_confirmed(
+        &mut self,
+        generation: u64,
+        tab: u64,
+        root: &Path,
+    ) {
+        if generation == self.agent.generation
+            && self.agent.sessions.active_tab() == tab
+            && self.agent_enabled()
+            && self.agent.open
+            && self.agent_root() == Some(root)
+            && self.agent_control_enabled(Control::Permission)
+        {
+            self.agent.session.preferences.permission = Permission::FullAccess;
+            self.request_redraw();
+        }
+    }
+
     fn start_agent_process(&mut self) -> Option<bool> {
         // Keep the current generation until AgentClosed delivers a pipe/startup
         // error, even if a send has already marked its session disconnected.
@@ -1308,13 +1432,12 @@ impl App {
             return Some(false);
         }
         let proxy = self.link.proxy.clone()?;
-        let root = self.agent_root()?.to_path_buf();
+        self.agent_root()?;
         self.agent.generation = self.agent.generation.wrapping_add(1);
         self.agent.process = Some(transport::start(
             self.format.formatter.shell().clone(),
             proxy,
             self.agent.generation,
-            root,
         ));
         Some(true)
     }
@@ -1363,6 +1486,9 @@ impl App {
             self.reset_agent(true);
             return;
         }
+        if self.reopen_agent_tab_if_disconnected() {
+            return;
+        }
         let Some(start) = self.start_agent_process() else {
             self.notify_agent_error(t!("agent-disconnected"));
             return;
@@ -1405,17 +1531,7 @@ impl App {
         }
     }
 
-    #[cfg(test)]
     pub(in crate::app) fn agent_message(&mut self, generation: u64, message: &Json) {
-        self.agent_message_with_workspace(generation, message, None);
-    }
-
-    pub(in crate::app) fn agent_message_with_workspace(
-        &mut self,
-        generation: u64,
-        message: &Json,
-        edits: Option<Vec<FileEdit>>,
-    ) {
         if self.agent.generation != generation
             || !self.agent_enabled()
             || self.agent.root.as_deref() != self.agent_root()
@@ -1429,9 +1545,6 @@ impl App {
             return;
         }
         let root = self.agent.root.as_deref().expect("checked project");
-        if let Some(edits) = edits {
-            self.agent.session.include_workspace(root, message, edits);
-        }
         let was_waiting = self.agent.session.waiting();
         let approval_before = self.agent.session.approval().map(|a| a.key);
         let user_input_before = self.agent.session.user_input().map(|form| form.key);
@@ -1441,6 +1554,7 @@ impl App {
             ModelCatalog::Loading
         );
         let (messages, changed, error) = self.agent.session.receive(root, message);
+        self.sync_agent_tab();
         if let Some(error) = error {
             self.notify_agent_error(error);
         }

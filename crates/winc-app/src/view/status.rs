@@ -441,19 +441,17 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
 
     if app.agent_enabled() {
         let item = StatusItem::Agent;
-        let label = t!("agent-provider");
-        let width = frame.measure(Font::ui(app.fonts.ui), label);
-        let pill = Rect::new(right - width - 12.0, bar.y, width + 12.0, bar.h);
+        let (pill, center) = icon_slot(bar, &mut right, BOX_INK, 1.0);
         let hovered = app.pointer.hover == Hover::Status(item);
-        draw_button(frame, p, pill, bar, hovered, app.agent.open);
         let color = if app.agent.session.approval().is_some() {
             p.warning
+        } else if hovered {
+            p.text
         } else {
             p.text_muted
         };
-        ui_text(frame, app, pill.x + 6.0, pill, label, color, bar);
+        icons::gpt(frame, center, BOX_INK, color, bar);
         status_hits.push((pill, item));
-        right = pill.x - 2.0;
     }
 
     // 终端模块开着时左边是终端面板的开关：悬停时与其他可点击项一样铺按钮底色，面板开着时图标亮、

@@ -126,6 +126,10 @@ pub enum MenuCommand {
     AgentWorkspace,
     /// 只读，不允许提权。
     AgentReadOnly,
+    /// 工作区沙箱内执行，不请求提权。
+    AgentUnattendedWorkspace,
+    /// 关闭 Codex 沙箱和审批。
+    AgentFullAccess,
     NewFile,
     NewFolder,
     /// 把一个目录加为窗口的附加目录。

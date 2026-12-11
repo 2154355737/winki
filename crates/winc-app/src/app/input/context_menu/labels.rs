@@ -47,16 +47,9 @@ impl App {
                     .and_then(|m| m.efforts.get(effort))
                     .map_or("", |effort| crate::app::agent::effort_label(effort)),
             ),
-            MenuCommand::AgentWorkspace | MenuCommand::AgentReadOnly => MenuLabel {
-                title: command_label(command).to_owned(),
-                subtitle: Some(
-                    if command == MenuCommand::AgentWorkspace {
-                        t!("agent-permission-workspace-description")
-                    } else {
-                        t!("agent-permission-read-only-description")
-                    }
-                    .to_owned(),
-                ),
+            command if let Some(permission) = command.agent_permission() => MenuLabel {
+                title: permission.label().to_owned(),
+                subtitle: Some(permission.description().to_owned()),
                 tooltip: None,
             },
             MenuCommand::OpenRecent(i) | MenuCommand::RemoveRecentFolder(i) => self.recent_label(i),

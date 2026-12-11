@@ -10,7 +10,6 @@ const TAB_WIDTH: f32 = 76.0;
 const ROW: f32 = 28.0;
 const ACTION_WIDTH: f32 = 32.0;
 
-#[derive(Default)]
 pub(crate) struct Sessions {
     pub(crate) open: bool,
     pub(crate) archived: bool,
@@ -21,10 +20,63 @@ pub(crate) struct Sessions {
     pending: Option<Pending>,
     seq: u32,
     reload: bool,
-    drafts: HashMap<Option<String>, Draft>,
+    drafts: HashMap<DraftKey, Draft>,
+    tabs: Vec<ChatTab>,
+    active: u64,
+    next_tab: u64,
+    tab_offset: Option<usize>,
+    resume_after_init: Option<Resume>,
 }
 
 type Draft = (TextField, Option<(String, String)>, Vec<images::Attachment>);
+
+#[derive(Hash, PartialEq, Eq)]
+enum DraftKey {
+    Local(u64),
+    Thread(String),
+}
+
+struct ChatTab {
+    key: u64,
+    thread: Option<String>,
+    title: String,
+    permission: Permission,
+}
+
+impl ChatTab {
+    fn draft_key(&self) -> DraftKey {
+        self.thread
+            .as_ref()
+            .map_or(DraftKey::Local(self.key), |id| DraftKey::Thread(id.clone()))
+    }
+}
+
+impl Default for Sessions {
+    fn default() -> Self {
+        Self {
+            open: false,
+            archived: false,
+            entries: Vec::new(),
+            failed: false,
+            next: None,
+            scroll: 0.0,
+            pending: None,
+            seq: 0,
+            reload: false,
+            drafts: HashMap::new(),
+            tabs: vec![ChatTab {
+                key: 0,
+                thread: None,
+                title: String::new(),
+                permission: Permission::default(),
+            }],
+            active: 0,
+            next_tab: 1,
+            tab_offset: None,
+            resume_after_init: None,
+        }
+    }
+}
 
 struct Pending {
     id: u32,
@@ -33,13 +85,108 @@ struct Pending {
 
 enum Operation {
     List(Option<String>),
-    Resume(String),
+    Resume(Resume),
     Archive(String),
 }
 
+struct Resume {
+    id: String,
+    title: String,
+    permission: Permission,
+    close: Option<u64>,
+}
+
 impl Sessions {
+    pub(crate) fn active_tab(&self) -> u64 {
+        self.active
+    }
+
+    pub(crate) fn multiple_tabs(&self) -> bool {
+        self.tabs.len() > 1
+    }
+
+    fn tab(&self, key: u64) -> Option<&ChatTab> {
+        self.tabs.iter().find(|tab| tab.key == key)
+    }
+
+    fn active_mut(&mut self) -> &mut ChatTab {
+        self.tabs
+            .iter_mut()
+            .find(|tab| tab.key == self.active)
+            .expect("active chat tab")
+    }
+
+    fn add_tab(&mut self, thread: Option<String>, title: String, permission: Permission) -> u64 {
+        let key = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.push(ChatTab {
+            key,
+            thread,
+            title,
+            permission,
+        });
+        key
+    }
+
+    pub(super) fn has_tab(&self, key: u64) -> bool {
+        self.tab(key).is_some()
+    }
+
+    pub(super) fn has_tab_overflow(&self, row: Rect) -> bool {
+        self.tabs.len() > tab_capacity(row.w)
+    }
+
+    fn tab_page(&self, row: Rect) -> (usize, usize) {
+        let count = if self.has_tab_overflow(row) {
+            tab_capacity(row.w - TAB_HEIGHT - AGENT_GAP)
+        } else {
+            self.tabs.len()
+        };
+        let active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.key == self.active)
+            .unwrap_or(0);
+        let start = self.tab_offset.unwrap_or(active / count * count);
+        (start.min((self.tabs.len() - 1) / count * count), count)
+    }
+
+    pub(super) fn tab_controls(&self, row: Rect) -> Vec<(Control, Rect)> {
+        let (start, count) = self.tab_page(row);
+        let overflow = self.has_tab_overflow(row);
+        let width = row.w
+            - if overflow {
+                TAB_HEIGHT + AGENT_GAP
+            } else {
+                0.0
+            };
+        let tab_w = ((width + AGENT_GAP) / count as f32 - AGENT_GAP).min(160.0);
+        let y = row.y + (row.h - TAB_HEIGHT) / 2.0;
+        let mut controls = Vec::new();
+        for (i, tab) in self.tabs.iter().skip(start).take(count).enumerate() {
+            let x = row.x + i as f32 * (tab_w + AGENT_GAP);
+            controls.push((
+                Control::ChatTab(tab.key),
+                Rect::new(x, y, tab_w, TAB_HEIGHT),
+            ));
+            if self.multiple_tabs() {
+                controls.push((
+                    Control::ChatClose(tab.key),
+                    Rect::new(x + tab_w - 23.0, y + 4.0, 20.0, 20.0),
+                ));
+            }
+        }
+        if overflow {
+            controls.push((
+                Control::ChatMore,
+                Rect::new(row.right() - TAB_HEIGHT, y, TAB_HEIGHT, TAB_HEIGHT),
+            ));
+        }
+        controls
+    }
+
     pub(crate) fn loading(&self) -> bool {
-        self.pending.is_some() || self.reload
+        self.pending.is_some() || self.reload || self.resume_after_init.is_some()
     }
 
     pub(crate) fn has_more(&self) -> bool {
@@ -57,16 +204,22 @@ impl Sessions {
     }
 
     pub(super) fn blocks_chat(&self) -> bool {
-        self.pending
-            .as_ref()
-            .is_some_and(|p| !matches!(p.operation, Operation::List(_)))
+        self.resume_after_init.is_some()
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|p| !matches!(p.operation, Operation::List(_)))
     }
 
     pub(super) fn cancel_pending(&mut self) {
         let pending = self.pending.take().is_some();
         let reload = std::mem::take(&mut self.reload);
-        self.failed |= pending || reload;
+        self.failed |= pending || reload || self.resume_after_init.take().is_some();
     }
+}
+
+fn tab_capacity(width: f32) -> usize {
+    (((width + AGENT_GAP) / (70.0 + AGENT_GAP)) as usize).max(1)
 }
 
 pub(crate) struct SessionParts {
@@ -101,7 +254,7 @@ impl App {
             return None;
         }
         let inner = card.inset(14.0, 0.0);
-        let y = card.y + TOP_BAR + 6.0;
+        let y = card.y + TOP_BAR + CHAT_ROW + 6.0;
         let list_y = y + TAB_HEIGHT + 4.0;
         let bottom = card.bottom() - 10.0;
         let list = Rect::new(inner.x, list_y, inner.w, (bottom - list_y).max(0.0));
@@ -247,7 +400,14 @@ impl App {
     }
 
     pub(super) fn flush_agent_session_list(&mut self) {
-        if !self.agent.sessions.reload || !self.agent.session.initialized() {
+        if !self.agent.session.initialized() {
+            return;
+        }
+        if let Some(resume) = self.agent.sessions.resume_after_init.take() {
+            self.request_agent_session(Operation::Resume(resume));
+            return;
+        }
+        if !self.agent.sessions.reload {
             return;
         }
         let next = self.agent.sessions.next.clone();
@@ -272,7 +432,24 @@ impl App {
                     self.close_agent_sessions();
                     self.focus_agent(Control::Input);
                 } else {
-                    self.request_agent_session(Operation::Resume(entry.id.clone()));
+                    let id = entry.id.clone();
+                    let title = entry.title.clone();
+                    let permission = self
+                        .agent
+                        .sessions
+                        .tabs
+                        .iter()
+                        .find(|tab| tab.thread.as_deref() == Some(&id))
+                        .map_or_else(
+                            || self.agent.session.preferences.permission.safe_default(),
+                            |tab| tab.permission,
+                        );
+                    self.request_agent_resume(Resume {
+                        id,
+                        title,
+                        permission,
+                        close: None,
+                    });
                 }
             }
             Control::SessionArchive(index) => {
@@ -291,7 +468,9 @@ impl App {
         let id = sessions.seq.checked_add(1).unwrap_or(16).max(16);
         let request = match &operation {
             Operation::List(cursor) => list_request(id, root, sessions.archived, cursor.as_deref()),
-            Operation::Resume(thread) => self.agent.session.resume_request(id, root, thread),
+            Operation::Resume(resume) => {
+                Session::resume_request(id, root, &resume.id, resume.permission)
+            }
             Operation::Archive(thread) => archive_request(id, thread, sessions.archived),
         };
         sessions.seq = id;
@@ -339,12 +518,35 @@ impl App {
                         self.agent_session_error(t!("agent-protocol-error"));
                     }
                 }
-                Operation::Resume(id) => {
+                Operation::Resume(resume) => {
+                    let id = resume.id;
                     let previous = self.agent.session.thread_id().map(str::to_owned);
-                    match self.agent.session.resume(result, root, &id) {
+                    self.sync_agent_tab();
+                    let root = self
+                        .agent
+                        .root
+                        .as_deref()
+                        .expect("session request has a project");
+                    match self
+                        .agent
+                        .session
+                        .resume(result, root, &id, resume.permission)
+                    {
                         Ok(()) => {
-                            let focus = self.agent.sessions.open && self.focus == Focus::AgentPanel;
-                            self.replace_agent_chat(previous);
+                            let focus = matches!(self.focus, Focus::Agent | Focus::AgentPanel);
+                            let tabs = &mut self.agent.sessions;
+                            let key = tabs
+                                .tabs
+                                .iter()
+                                .find(|tab| tab.thread.as_deref() == Some(&id))
+                                .map(|tab| tab.key);
+                            let key = key.unwrap_or_else(|| {
+                                tabs.add_tab(Some(id.clone()), resume.title, resume.permission)
+                            });
+                            self.replace_agent_chat(previous, key);
+                            if let Some(closing) = resume.close {
+                                self.remove_agent_tab(closing);
+                            }
                             self.agent.sessions.open = false;
                             if focus {
                                 self.focus_agent(Control::Input);
@@ -364,10 +566,21 @@ impl App {
                     }
                 }
                 Operation::Archive(id) if matches!(result, Json::Object(_)) => {
-                    if self.agent.session.thread_id() == Some(&id) && !self.agent.sessions.archived
-                    {
-                        self.agent.session.clear_conversation();
-                        self.replace_agent_chat(Some(id.clone()));
+                    if !self.agent.sessions.archived {
+                        self.sync_agent_tab();
+                        if let Some(key) = self
+                            .agent
+                            .sessions
+                            .tabs
+                            .iter()
+                            .find(|tab| tab.thread.as_deref() == Some(&id))
+                            .map(|tab| tab.key)
+                        {
+                            if self.agent.sessions.active == key {
+                                self.fallback_agent_tab(key);
+                            }
+                            self.remove_agent_tab(key);
+                        }
                     }
                     self.agent.sessions.entries.retain(|entry| entry.id != id);
                     if self.focus == Focus::AgentPanel
@@ -386,12 +599,12 @@ impl App {
             let detail = error
                 .and_then(protocol::error_message)
                 .unwrap_or(t!("agent-protocol-error"));
-            if let Operation::Resume(thread) = operation
+            if let Operation::Resume(resume) = operation
                 && error.and_then(|e| e.get("code")).and_then(Json::as_number) == Some(-32600.0)
                 && detail
                     .strip_prefix("thread ")
                     .and_then(|s| s.strip_suffix(" already has an active writer"))
-                    == Some(&thread)
+                    == Some(&resume.id)
             {
                 self.agent_session_error(format!(
                     "{}\n{detail}",
@@ -412,21 +625,188 @@ impl App {
 
     pub(super) fn new_agent_chat(&mut self) {
         self.dismiss_agent_menu();
-        let previous = self.agent.session.thread_id().map(str::to_owned);
-        if previous.is_none() {
-            self.agent.draft = TextField::multiline();
-            self.agent.context = None;
-            self.agent.images.clear();
-        }
-        self.agent.sessions.drafts.remove(&None);
+        let permission = self.agent.session.preferences.permission.safe_default();
+        let key = self.agent.sessions.add_tab(None, String::new(), permission);
+        self.switch_local_agent_tab(key);
         self.agent.sessions.open = false;
-        // Reuse the process that owns the persisted threads. Restarting it here can
-        // race its teardown when the user immediately reopens an earlier chat.
-        self.agent.session.clear_conversation();
-        self.replace_agent_chat(previous);
     }
 
-    fn save_agent_draft(&mut self, key: Option<String>) {
+    pub(crate) fn agent_chat_title(&self, key: u64) -> std::borrow::Cow<'_, str> {
+        let tabs = &self.agent.sessions;
+        let Some(tab) = tabs.tab(key) else {
+            return t!("agent-new").into();
+        };
+        if !tab.title.is_empty() {
+            return tab.title.as_str().into();
+        }
+        let draft = if key == tabs.active {
+            self.agent.draft.text()
+        } else {
+            tabs.drafts
+                .get(&tab.draft_key())
+                .map_or("", |(draft, _, _)| draft.text())
+        };
+        let title = if key == tabs.active {
+            self.agent
+                .session
+                .history
+                .iter()
+                .find(|msg| matches!(msg.role, Role::User))
+                .map_or(draft, |msg| msg.text.as_str())
+        } else {
+            draft
+        };
+        let title = compact_title(title);
+        if title.is_empty() {
+            t!("agent-new").into()
+        } else {
+            title.into()
+        }
+    }
+
+    pub(super) fn sync_agent_tab(&mut self) {
+        let session = &self.agent.session;
+        let tab = self.agent.sessions.active_mut();
+        tab.permission = session.preferences.permission;
+        if let Some(thread) = session.thread_id() {
+            if tab.thread.as_deref() != Some(thread) {
+                tab.thread = Some(thread.to_owned());
+            }
+            if tab.title.is_empty()
+                && let Some(message) = session
+                    .history
+                    .iter()
+                    .find(|m| matches!(m.role, Role::User))
+            {
+                tab.title = compact_title(&message.text);
+            }
+        }
+    }
+
+    pub(super) fn press_chat_tab(&mut self, key: u64, close: bool) {
+        self.sync_agent_tab();
+        let tabs = &self.agent.sessions;
+        let Some(tab) = tabs.tab(key) else { return };
+        if close && key != tabs.active {
+            self.remove_agent_tab(key);
+            return;
+        }
+        let target = if close {
+            let index = tabs.tabs.iter().position(|tab| tab.key == key).unwrap();
+            tabs.tabs
+                .get(index + 1)
+                .or_else(|| index.checked_sub(1).and_then(|i| tabs.tabs.get(i)))
+        } else if key == tabs.active && self.agent.session.thread_id().is_some() {
+            self.focus_agent(Control::Input);
+            return;
+        } else {
+            Some(tab)
+        };
+        let Some(target) = target else { return };
+        if let Some(id) = &target.thread {
+            self.request_agent_resume(Resume {
+                id: id.clone(),
+                title: target.title.clone(),
+                permission: target.permission,
+                close: close.then_some(key),
+            });
+        } else if target.key != tabs.active {
+            self.switch_local_agent_tab(target.key);
+            if close {
+                self.remove_agent_tab(key);
+            }
+            self.focus_agent(Control::Input);
+        } else {
+            self.focus_agent(Control::Input);
+        }
+    }
+
+    pub(super) fn next_agent_tab_page(&mut self, row: Rect) {
+        let tabs = &mut self.agent.sessions;
+        let (start, count) = tabs.tab_page(row);
+        tabs.tab_offset = Some(if start + count < tabs.tabs.len() {
+            start + count
+        } else {
+            0
+        });
+    }
+
+    pub(super) fn reopen_agent_tab_if_disconnected(&mut self) -> bool {
+        if self.agent.session.thread_id().is_none()
+            && self
+                .agent
+                .sessions
+                .tab(self.agent.sessions.active)
+                .is_some_and(|tab| tab.thread.is_some())
+        {
+            if !self.agent.sessions.loading() {
+                self.press_chat_tab(self.agent.sessions.active, false);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn request_agent_resume(&mut self, resume: Resume) {
+        match self.start_agent_process() {
+            Some(_) if self.agent.session.initialized() => {
+                self.request_agent_session(Operation::Resume(resume))
+            }
+            Some(start) => {
+                self.agent.sessions.resume_after_init = Some(resume);
+                if start {
+                    let initialize = self.agent.session.initialize();
+                    self.send_to_codex(initialize);
+                }
+            }
+            None => self.agent_session_error(t!("agent-disconnected")),
+        }
+    }
+
+    fn fallback_agent_tab(&mut self, old: u64) {
+        let next = self
+            .agent
+            .sessions
+            .tabs
+            .iter()
+            .rev()
+            .find(|tab| tab.key != old && tab.thread.is_none())
+            .map(|tab| tab.key)
+            .unwrap_or_else(|| {
+                self.agent.sessions.add_tab(
+                    None,
+                    String::new(),
+                    self.agent.session.preferences.permission.safe_default(),
+                )
+            });
+        self.switch_local_agent_tab(next);
+    }
+
+    fn remove_agent_tab(&mut self, key: u64) {
+        let tabs = &mut self.agent.sessions;
+        tabs.tabs.retain(|tab| tab.key != key);
+        tabs.drafts.remove(&DraftKey::Local(key));
+        tabs.tab_offset = None;
+        if self.agent.focus == Control::ChatClose(key) {
+            self.focus_agent(Control::Input);
+        }
+    }
+
+    fn switch_local_agent_tab(&mut self, key: u64) {
+        self.sync_agent_tab();
+        let previous = self.agent.session.thread_id().map(str::to_owned);
+        let permission = self
+            .agent
+            .sessions
+            .tab(key)
+            .expect("existing chat tab")
+            .permission;
+        self.agent.session.clear_conversation();
+        self.agent.session.preferences.permission = permission;
+        self.replace_agent_chat(previous, key);
+    }
+
+    fn save_agent_draft(&mut self, key: DraftKey) {
         let agent = &mut self.agent;
         if !agent.draft.text().is_empty() || agent.context.is_some() || !agent.images.is_empty() {
             let draft = (
@@ -438,13 +818,16 @@ impl App {
         }
     }
 
-    fn replace_agent_chat(&mut self, previous: Option<String>) {
+    fn replace_agent_chat(&mut self, previous: Option<String>, key: u64) {
         if let Some(id) = &previous
             && self.agent.session.initialized()
         {
             self.send_to_codex(unsubscribe(id));
         }
-        self.save_agent_draft(previous);
+        let draft_key = self.agent.sessions.active_mut().draft_key();
+        self.save_agent_draft(draft_key);
+        self.agent.sessions.active = key;
+        self.agent.sessions.tab_offset = None;
         let agent = &mut self.agent;
         let mut replacement = Agent {
             open: agent.open,
@@ -459,11 +842,8 @@ impl App {
             session: std::mem::take(&mut agent.session),
             ..Agent::default()
         };
-        if let Some((draft, context, images)) = replacement
-            .sessions
-            .drafts
-            .remove(&replacement.session.thread_id().map(str::to_owned))
-        {
+        let draft_key = replacement.sessions.active_mut().draft_key();
+        if let Some((draft, context, images)) = replacement.sessions.drafts.remove(&draft_key) {
             replacement.draft = draft;
             replacement.context = context;
             replacement.images = images;
@@ -471,4 +851,13 @@ impl App {
         self.agent = replacement;
         self.ime.field_preedit.clear();
     }
+}
+
+fn compact_title(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect()
 }

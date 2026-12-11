@@ -1,4 +1,4 @@
-//! Model discovery and the two permission profiles supported by Winc.
+//! Model discovery and the permission profiles supported by Winc.
 
 use super::{MODEL_LIST, at, obj, request, s};
 use winc_config::Json;
@@ -9,34 +9,57 @@ pub(crate) enum Permission {
     #[default]
     Workspace,
     ReadOnly,
+    UnattendedWorkspace,
+    FullAccess,
 }
 
 impl Permission {
+    pub(crate) fn safe_default(self) -> Self {
+        if self == Self::ReadOnly {
+            Self::ReadOnly
+        } else {
+            Self::Workspace
+        }
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Workspace => t!("agent-permission-workspace"),
             Self::ReadOnly => t!("agent-permission-read-only"),
+            Self::UnattendedWorkspace => t!("agent-permission-unattended"),
+            Self::FullAccess => t!("agent-permission-full-access"),
+        }
+    }
+
+    pub(crate) fn description(self) -> &'static str {
+        match self {
+            Self::Workspace => t!("agent-permission-workspace-description"),
+            Self::ReadOnly => t!("agent-permission-read-only-description"),
+            Self::UnattendedWorkspace => t!("agent-permission-unattended-description"),
+            Self::FullAccess => t!("agent-permission-full-access-description"),
         }
     }
 
     pub(super) fn thread_sandbox(self) -> &'static str {
         match self {
-            Self::Workspace => "workspace-write",
+            Self::Workspace | Self::UnattendedWorkspace => "workspace-write",
             Self::ReadOnly => "read-only",
+            Self::FullAccess => "danger-full-access",
         }
     }
 
     fn sandbox_type(self) -> &'static str {
         match self {
-            Self::Workspace => "workspaceWrite",
+            Self::Workspace | Self::UnattendedWorkspace => "workspaceWrite",
             Self::ReadOnly => "readOnly",
+            Self::FullAccess => "dangerFullAccess",
         }
     }
 
     pub(super) fn approval_policy(self) -> &'static str {
         match self {
             Self::Workspace => "on-request",
-            Self::ReadOnly => "never",
+            Self::ReadOnly | Self::UnattendedWorkspace | Self::FullAccess => "never",
         }
     }
 
@@ -47,6 +70,9 @@ impl Permission {
     }
 
     pub(super) fn sandbox_policy(self) -> Json {
+        if self == Self::FullAccess {
+            return obj([("type", s(self.sandbox_type()))]);
+        }
         obj([
             ("type", s(self.sandbox_type())),
             ("networkAccess", Json::Bool(false)),

@@ -462,14 +462,27 @@ fn draw_level(
             (p.text_dim, p.text_dim, Some(p.text_dim))
         };
         let title_row = Rect::new(rect.x, rect.y, rect.w, ROW);
+        let icon_y = if subtitle.is_some()
+            && matches!(
+                row,
+                PopupRow::Item {
+                    checkable: true,
+                    ..
+                }
+            ) {
+            center(*rect).1
+        } else {
+            icon_center_y(app, title_row, app.fonts.ui)
+        };
         if checked {
-            let cy = icon_center_y(app, title_row, app.fonts.ui);
-            icons::check(frame, (rect.x + 13.0, cy), 9.0, ink, clip);
+            icons::check(frame, (rect.x + 13.0, icon_y), 9.0, ink, clip);
         }
         if let Some(icon) = icon {
             let (w, h) = icon.size();
-            let cy = icon_center_y(app, title_row, app.fonts.ui);
-            let at = (rect.x + check + (ICON_COLUMN - 6.0 - w) / 2.0, cy - h / 2.0);
+            let at = (
+                rect.x + check + (ICON_COLUMN - 6.0 - w) / 2.0,
+                icon_y - h / 2.0,
+            );
             app.draw_menu_icon_tinted(frame, icon, at, icon_tint, clip);
         }
         let text_x = rect.x + check + icons;

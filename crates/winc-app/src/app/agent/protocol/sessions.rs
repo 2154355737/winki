@@ -93,8 +93,12 @@ pub(in crate::app::agent) fn unsubscribe(thread: &str) -> Json {
 }
 
 impl Session {
-    pub(in crate::app::agent) fn resume_request(&self, id: u32, root: &Path, thread: &str) -> Json {
-        let permission = self.preferences.permission;
+    pub(in crate::app::agent) fn resume_request(
+        id: u32,
+        root: &Path,
+        thread: &str,
+        permission: Permission,
+    ) -> Json {
         request(
             id,
             "thread/resume",
@@ -122,8 +126,9 @@ impl Session {
         result: &Json,
         root: &Path,
         id: &str,
+        permission: Permission,
     ) -> Result<(), &'static str> {
-        if !self.preferences.permission.accepts(result) {
+        if !permission.accepts(result) {
             return Err(t!("agent-policy-error"));
         }
         let thread = result.get("thread").ok_or(t!("agent-protocol-error"))?;
@@ -134,6 +139,7 @@ impl Session {
             return Err(t!("agent-session-running"));
         }
         self.clear_conversation();
+        self.preferences.permission = permission;
         self.thread = Some(id.to_owned());
         self.preferences.default_model = at(result, "model").map(str::to_owned);
         self.preferences.configured_effort = at(result, "reasoningEffort")
@@ -263,7 +269,11 @@ mod tests {
                     "thread":{{"id":"known","cwd":"{cwd}","status":{{"type":"{status}"}}}}}}"#
             ))
             .unwrap();
-            assert!(session.resume(&result, Path::new("here"), "known").is_err());
+            assert!(
+                session
+                    .resume(&result, Path::new("here"), "known", Permission::Workspace)
+                    .is_err()
+            );
             assert!(session.thread_id().is_none());
             assert_eq!(session.history.back().unwrap().text, "Existing reply");
         }

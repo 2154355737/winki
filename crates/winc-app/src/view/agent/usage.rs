@@ -7,6 +7,14 @@ use crate::app::agent::ContextUsage;
 
 const UNKNOWN: &str = "—";
 
+pub(super) fn entry_width(frame: &mut Frame<'_>, font: Font, fraction: Option<f32>) -> f32 {
+    fraction.map_or(crate::app::agent::AGENT_BUTTON, |fraction| {
+        (frame.measure(font, &percent(fraction, false)) + 19.0)
+            .ceil()
+            .max(crate::app::agent::AGENT_BUTTON + 1.0)
+    })
+}
+
 pub(super) fn percent(fraction: f32, detail: bool) -> String {
     match (fraction, detail) {
         (x, false) if x > 0.0 && x < 0.01 => "<1%".into(),
@@ -33,8 +41,9 @@ pub(super) fn draw_entry(
         .and_then(ContextUsage::fraction);
     draw_button(frame, p, button, panel, hovered, open);
     let font = Font::ui(app.fonts.ui_small);
-    let label =
-        (button.w > 24.0).then(|| fraction.map_or_else(|| UNKNOWN.into(), |x| percent(x, false)));
+    let label = fraction
+        .filter(|_| button.w > button.h)
+        .map(|x| percent(x, false));
     let (cx, cy) = center(button);
     let x = label
         .as_ref()

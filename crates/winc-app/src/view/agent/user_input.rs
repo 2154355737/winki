@@ -228,7 +228,7 @@ impl<'a> Card<'a> {
         card_surface(frame, bounds, clip, p.group_bg, None);
         for &(control, row, selected) in &self.options {
             let row = place(row);
-            let focused = app.focus == Focus::AgentPanel && app.agent.focus == control;
+            let focused = app.agent_focus_visible(control);
             let active = focused || selected || app.pointer.hover == Hover::Agent(control);
             frame.rect_clipped(
                 row,

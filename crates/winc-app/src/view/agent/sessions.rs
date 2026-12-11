@@ -20,7 +20,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, parts: &SessionParts) {
     let p = &app.palette;
     let sessions = &app.agent.sessions;
     let hovered = |control| app.pointer.hover == Hover::Agent(control);
-    let focused = |control| app.focus == Focus::AgentPanel && app.agent.focus == control;
+    let focused = |control| app.agent_focus_visible(control);
     for (archived, rect) in [false, true].into_iter().zip(parts.tabs) {
         let control = Control::SessionTab(archived);
         let selected = archived == sessions.archived;
@@ -41,7 +41,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, parts: &SessionParts) {
                 p.text_muted
             },
         );
-        focus_line(app, frame, rect, rect, focused(control));
+        card_focus(app, frame, control, rect, rect);
     }
 
     let clip = parts.list;
@@ -83,7 +83,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, parts: &SessionParts) {
             },
             row.intersect(clip),
         );
-        focus_line(app, frame, row, clip, focused(open));
+        card_focus(app, frame, open, row, clip);
         draw_button(
             frame,
             p,
@@ -109,7 +109,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, parts: &SessionParts) {
             },
             action.intersect(clip),
         );
-        focus_line(app, frame, action, clip, focused(archive));
+        card_focus(app, frame, archive, action, clip);
     }
 
     let footer = parts.footer(sessions.entries.len());
@@ -124,7 +124,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, parts: &SessionParts) {
             t!("agent-sessions-more")
         };
         label(app, frame, clip, footer, text, p.text_muted);
-        focus_line(app, frame, footer, clip, focused(control));
+        card_focus(app, frame, control, footer, clip);
     }
     let track = Rect::new(clip.right() + 4.0, clip.y, 4.0, clip.h);
     let content =
@@ -145,11 +145,4 @@ fn label(app: &App, frame: &mut Frame<'_>, clip: Rect, rect: Rect, text: &str, c
         color,
         rect.intersect(clip),
     );
-}
-
-fn focus_line(app: &App, frame: &mut Frame<'_>, rect: Rect, clip: Rect, focused: bool) {
-    if focused {
-        let line = Rect::new(rect.x + 5.0, rect.bottom() - 1.0, rect.w - 10.0, 1.0);
-        frame.rect(line.intersect(clip), app.palette.accent);
-    }
 }

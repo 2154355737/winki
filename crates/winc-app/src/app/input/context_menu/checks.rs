@@ -30,12 +30,8 @@ impl App {
             MenuCommand::AgentEffort(model, effort) => {
                 return Some(self.agent.session.preferences.effort_checked(model, effort));
             }
-            MenuCommand::AgentWorkspace | MenuCommand::AgentReadOnly => {
-                return Some(
-                    (self.agent.session.preferences.permission
-                        == crate::app::agent::Permission::Workspace)
-                        == (command == MenuCommand::AgentWorkspace),
-                );
+            command if let Some(permission) = command.agent_permission() => {
+                return Some(self.agent.session.preferences.permission == permission);
             }
             _ => {}
         }

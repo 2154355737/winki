@@ -58,8 +58,9 @@ impl App {
                 Some(MenuIcon::Stroke(icons::Icon::Info))
             }
             MenuCommand::AgentPickPermission => Some(MenuIcon::Stroke(icons::Icon::Shield)),
-            MenuCommand::AgentWorkspace => Some(MenuIcon::Stroke(icons::Icon::Shield)),
-            MenuCommand::AgentReadOnly => Some(MenuIcon::Stroke(icons::Icon::Lock)),
+            command if let Some(permission) = command.agent_permission() => {
+                Some(MenuIcon::Stroke(icons::agent_permission(permission)))
+            }
             MenuCommand::OpenRecent(i)
             | MenuCommand::OpenRecentInNewWindow(i)
             | MenuCommand::RemoveRecentFolder(i) => {

@@ -22,6 +22,30 @@ fn pixels(app: &App, rect: Rect) -> Vec<u32> {
         .collect()
 }
 
+fn click_transcript(app: &mut App, control: Control) {
+    let history = app.agent_parts().unwrap().history;
+    let (_, mut row) = *app
+        .agent
+        .transcript_controls
+        .iter()
+        .find(|(c, _)| *c == control)
+        .expect("transcript row exists");
+    row.y += history.y - app.agent.max_scroll + app.agent.from_end;
+    let visible = row.intersect(history);
+    assert!(visible.h > 0.0, "{control:?} must be visible");
+    let (x, y) = center(visible);
+    assert_eq!(app.agent_control_at(x, y), Some(control));
+    click(app, (x, y));
+    paint(app);
+}
+
+fn transcript_text(app: &mut App) -> String {
+    app.agent.transcript_text.select_all();
+    let text = app.agent.transcript_text.text().unwrap();
+    app.agent.transcript_text.clear();
+    text
+}
+
 #[test]
 fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     let dir = sample_folder("codex");
@@ -35,6 +59,7 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     assert_eq!(Config::parse(&config.to_json()).0.agent_enabled, Some(true));
 
     app.config.agent_enabled = config.agent_enabled;
+    app.window.controls = true;
     paint(&mut app);
     let toggle = app
         .hits
@@ -43,19 +68,51 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
         .find(|(_, item)| *item == StatusItem::Agent)
         .unwrap()
         .0;
+    let idle = pixels(&app, toggle);
     click(&mut app, center(toggle));
+    app.on_mouse_move(20.0, 220.0);
     paint(&mut app);
     assert_eq!(app.focus, Focus::Agent);
     assert!(app.layout.agent.w >= 244.0);
     assert!(app.layout.editor.right() <= app.layout.agent.x);
     assert_eq!(app.layout.agent.right(), before.right());
-    assert!(
-        app.layout.agent.intersect(app.layout.controls).w == 0.0
-            || app.layout.agent.intersect(app.layout.controls).h == 0.0
-    );
+    let parts = app.agent_parts().unwrap();
+    let controls = app.layout.controls;
+    assert!(controls.y >= app.layout.agent.y && controls.bottom() <= parts.chat_row.y);
+    assert_eq!(app.window_control_rects().count(), 3);
+    assert_eq!(pixels(&app, toggle), idle);
     assert_eq!(app.editor.active().unwrap().id, document);
 
+    let header = Rect::new(
+        app.layout.agent.x + 14.0,
+        app.layout.agent.y + 4.0,
+        controls.x - app.layout.agent.x - 22.0,
+        parts.chat_row.y - app.layout.agent.y - 8.0,
+    );
+    let tab = parts
+        .controls
+        .iter()
+        .find(|(control, _)| matches!(control, Control::ChatTab(_)))
+        .unwrap()
+        .1;
+    let tab_edge = Rect::new(tab.x + 3.0, center(tab).1 - 2.0, 3.0, 4.0);
+    let background = Rect::new(app.layout.agent.x + 8.0, tab_edge.y, tab_edge.w, tab_edge.h);
+    let blank_header = pixels(&app, header);
+    click(&mut app, center(tab));
+    app.on_mouse_move(20.0, 220.0);
     app.agent.draft.set_text("Explain this function.");
+    paint(&mut app);
+    assert_eq!(
+        pixels(&app, header),
+        blank_header,
+        "no chat title in the window bar"
+    );
+    assert_eq!(
+        pixels(&app, tab_edge),
+        pixels(&app, background),
+        "no persistent selection fill after clicking a tab"
+    );
+
     app.agent
         .session
         .add(Role::User, "What does this project do?");
@@ -195,7 +252,14 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
             .unwrap()
             .compact()
     };
-    let header = app.agent_parts().unwrap().controls[1].1;
+    let header = app
+        .agent_parts()
+        .unwrap()
+        .controls
+        .into_iter()
+        .find(|(c, _)| *c == Control::Sessions)
+        .unwrap()
+        .1;
     app.agent.draft.set_text("Unsaved new chat draft");
     let image_path = app.agent_root().unwrap().join("draft-image.png");
     std::fs::write(
@@ -284,6 +348,10 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
         ]}}}}"#
     );
     respond(&mut app, &resume, &resumed);
+    assert_eq!(
+        app.agent_chat_title(app.agent.sessions.active_tab()),
+        "First chat"
+    );
     assert!(app.agent_session_parts().is_none());
     assert!(app.agent.draft.text().is_empty());
     assert!(app.agent.images.is_empty());
@@ -496,6 +564,28 @@ fn codex_errors_enter_ide_notification_history() {
         r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"tool","type":"mcpToolCall","status":"failed","error":{"message":"MCP tool failed"}}}}"#,
     );
     assert_eq!(count(&app, "MCP tool failed"), 1);
+    let before = app.notices.history().len();
+    emit(
+        &mut app,
+        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"command","type":"commandExecution","command":"Get-Content missing.txt","status":"failed","exitCode":1,"aggregatedOutput":"Cannot find path missing.txt"}}}"#,
+    );
+    let activity = app
+        .agent
+        .session
+        .history
+        .back()
+        .unwrap()
+        .activity
+        .as_ref()
+        .unwrap();
+    assert_eq!(activity.state, ActivityState::Failed);
+    assert_eq!(activity.exit, Some(1));
+    assert_eq!(activity.output, "Cannot find path missing.txt");
+    assert_eq!(
+        app.notices.history().len(),
+        before,
+        "a command exit is not an IDE error"
+    );
     emit(
         &mut app,
         r#"{"method":"error","params":{"threadId":"fixture","turnId":"fixture","willRetry":false,"error":{"message":"Provider rejected the request"}}}"#,
@@ -534,11 +624,40 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     app.agent.context = Some(("a.txt".into(), "fn".into()));
-    app.layout.agent = Rect::new(10.0, 20.0, 244.0, 210.0);
+    app.layout.agent = Rect::new(10.0, 20.0, 244.0, 210.0 + crate::theme::TOP_BAR);
     let parts = app.agent_parts().unwrap();
     assert!(parts.history.h >= 24.0);
     assert!(parts.history.bottom() < parts.composer.y);
     assert!(parts.composer.bottom() < app.layout.agent.bottom());
+    let footer = [
+        Control::Quick,
+        Control::Model,
+        Control::Permission,
+        Control::Usage,
+        Control::Voice,
+        Control::Send,
+    ]
+    .map(|wanted| {
+        parts
+            .controls
+            .iter()
+            .find(|(control, _)| *control == wanted)
+            .unwrap()
+            .1
+    });
+    assert_eq!(footer[0].w, footer[0].h, "quick action must be square");
+    for button in [footer[2], footer[3], footer[4], footer[5]] {
+        assert_eq!(button.w, button.h, "compact icon controls must be square");
+    }
+    for (i, pair) in footer.windows(2).enumerate() {
+        let gap = pair[1].x - pair[0].right();
+        if i == 1 {
+            assert!(gap >= 4.0, "spacer between the two button groups");
+        } else {
+            assert_eq!(gap, 4.0);
+        }
+        assert_eq!((pair[0].y, pair[0].h), (pair[1].y, pair[1].h));
+    }
     for (i, (control, rect)) in parts.controls.iter().enumerate() {
         if rect.w == 0.0 {
             continue;
@@ -547,10 +666,102 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
             let overlap = rect.intersect(*other);
             assert!(overlap.w == 0.0 || overlap.h == 0.0);
         }
-        if !matches!(control, Control::New | Control::Sessions) {
+        if !matches!(
+            control,
+            Control::New | Control::Sessions | Control::ChatTab(_)
+        ) {
             assert_eq!(parts.composer.intersect(*rect), *rect);
         }
     }
+}
+
+#[test]
+fn codex_chat_tabs_keep_unsent_drafts_and_support_narrow_overflow() {
+    let mut app = app_with(&sample_folder("codex-chat-tabs"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let tab = |app: &App| app.agent.sessions.active_tab();
+    let first = tab(&app);
+    app.agent.draft.set_text("First unsent question");
+    app.press_agent(Control::New);
+    let second = tab(&app);
+    assert_ne!(first, second);
+    app.agent.draft.set_text("Second unsent question");
+    app.press_agent(Control::New);
+    let third = tab(&app);
+    assert_eq!(app.agent_chat_title(second), "Second unsent question");
+    shoot_if_asked(&mut app, "codex-chat-tabs");
+    app.layout.agent.w = 244.0;
+    let parts = app.agent_parts().unwrap();
+    assert!(parts.controls.iter().any(|(c, _)| *c == Control::ChatMore));
+    assert!(
+        parts
+            .controls
+            .iter()
+            .any(|(c, _)| *c == Control::ChatTab(third))
+    );
+    app.press_agent(Control::ChatMore);
+    let parts = app.agent_parts().unwrap();
+    let first_tab = parts
+        .controls
+        .iter()
+        .find(|(c, _)| *c == Control::ChatTab(first))
+        .unwrap()
+        .1;
+    let first_close = parts
+        .controls
+        .iter()
+        .find(|(c, _)| *c == Control::ChatClose(first))
+        .unwrap()
+        .1;
+    assert_eq!(
+        app.agent_control_at(center(first_close).0, center(first_close).1),
+        Some(Control::ChatClose(first))
+    );
+    app.click_agent(first_tab.x + 8.0, center(first_tab).1);
+    assert_eq!(tab(&app), first);
+    assert_eq!(app.agent.draft.text(), "First unsent question");
+    app.press_agent(Control::ChatTab(second));
+    assert_eq!(tab(&app), second);
+    assert_eq!(app.agent.draft.text(), "Second unsent question");
+    app.press_agent(Control::ChatClose(second));
+    assert_eq!(tab(&app), third);
+    assert!(app.agent.draft.text().is_empty());
+}
+
+#[test]
+fn codex_full_access_requires_confirmation_and_does_not_follow_new_chats() {
+    use winit::keyboard::{Key, NamedKey};
+    let mut app = app_with(&sample_folder("codex-full-access"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let rpc = app.agent.capture_rpc();
+    let original = app.agent.sessions.active_tab();
+    let select = |app: &mut App, command| {
+        app.press_agent(Control::Permission);
+        app.run_menu_command(command);
+    };
+    select(&mut app, MenuCommand::AgentUnattendedWorkspace);
+    assert_eq!(
+        app.menu_check(MenuCommand::AgentUnattendedWorkspace),
+        Some(true)
+    );
+    select(&mut app, MenuCommand::AgentFullAccess);
+    assert!(app.overlays.alert.is_some());
+    assert_eq!(app.menu_check(MenuCommand::AgentFullAccess), Some(false));
+    assert!(app.alert_key(&Key::Named(NamedKey::Escape), false));
+    assert_eq!(
+        app.menu_check(MenuCommand::AgentUnattendedWorkspace),
+        Some(true)
+    );
+    select(&mut app, MenuCommand::AgentFullAccess);
+    assert!(app.alert_key(&Key::Character("a".into()), true));
+    assert_eq!(app.menu_check(MenuCommand::AgentFullAccess), Some(true));
+    app.press_agent(Control::New);
+    assert_eq!(app.menu_check(MenuCommand::AgentWorkspace), Some(true));
+    app.press_agent(Control::ChatTab(original));
+    assert_eq!(app.menu_check(MenuCommand::AgentFullAccess), Some(true));
+    assert!(rpc.try_recv().is_err());
 }
 
 #[test]
@@ -1178,6 +1389,7 @@ fn codex_composer_uses_cascading_model_menu_checked_permissions_and_disabled_mic
         MenuTarget::AgentPermission
     );
     assert_eq!(app.menu_check(MenuCommand::AgentWorkspace), Some(true));
+    assert_eq!(app.popup().unwrap().levels[0].rows.len(), 4);
     assert!(app.popup().unwrap().levels[0].rows.iter().all(|row| {
         matches!(row, PopupRow::Item { label, icon: Some(_), .. } if label.subtitle.is_some())
     }));
@@ -1236,6 +1448,12 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
         Control::Send,
     ]
     .map(rect);
+    assert_eq!(
+        quick.x,
+        parts.composer.x + 8.0,
+        "quick actions start at the left edge"
+    );
+    assert_eq!(footer[2].w, footer[2].h, "permissions must be icon only");
     assert!(model.x - quick.right() <= 4.0);
     assert!(
         footer
@@ -1243,9 +1461,9 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
             .all(|&button| button.w > 0.0 && button.intersect(parts.composer) == button)
     );
     assert!(footer.windows(2).all(|row| row[0].right() <= row[1].x));
-    // At the default dock width labels fit without shrinking or adding empty space.
+    // At the default dock width the model and usage labels fit without shrinking.
     assert_eq!(
-        [Control::Model, Control::Permission, Control::Usage].map(|control| rect(control).w),
+        [Control::Model, Control::Usage].map(|control| rect(control).w),
         app.agent.footer_widths,
     );
     click(&mut app, center(quick));
@@ -1388,6 +1606,7 @@ fn context_usage_popover_tracks_rpc_and_dismisses_without_sending_messages() {
         .find(|(control, _)| *control == Control::Usage)
         .unwrap()
         .1;
+    assert_eq!(button.w, button.h, "empty usage shows only the ring");
     click(&mut app, center(button));
     assert_eq!(app.agent.focus, Control::Usage);
     let card = app.agent_usage_popup().unwrap();
@@ -1428,6 +1647,56 @@ fn context_usage_popover_tracks_rpc_and_dismisses_without_sending_messages() {
     app.agent_closed(0, None);
     assert!(app.agent_usage_popup().is_none());
     assert!(app.agent.session.context_usage.is_none());
+}
+
+#[test]
+fn clicking_a_command_does_not_draw_keyboard_focus() {
+    use winc_config::Json;
+    use winit::keyboard::{Key, NamedKey};
+
+    let mut app = app_with(&sample_folder("codex-pointer-focus"), true);
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    app.agent.session.begin_test_turn("Read a file");
+    app.agent_message(0, &Json::parse(
+        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"command","type":"commandExecution","command":"Get-Content missing.txt","status":"failed","exitCode":1}}}"#
+    ).unwrap());
+    let row = |app: &App| {
+        let history = app.agent_parts().unwrap().history;
+        let mut rect = app
+            .agent
+            .transcript_controls
+            .iter()
+            .find(|(c, _)| *c == Control::Activity(0))
+            .unwrap()
+            .1;
+        rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+        rect
+    };
+    let shows_accent = |app: &App| {
+        let r = row(app).inset(0.0, -1.0);
+        let color = app.palette.accent;
+        let byte = |channel: f32| (channel * 255.0).round() as u8;
+        let rgb = u32::from_be_bytes([0, byte(color.r), byte(color.g), byte(color.b)]);
+        pixels(app, r)
+            .iter()
+            .any(|pixel| pixel & 0x00ff_ffff == rgb)
+    };
+    paint(&mut app);
+    assert!(!shows_accent(&app));
+    let hit = row(&app);
+    click(&mut app, (hit.x + 9.0, center(hit).1));
+    assert!(app.agent.expanded.contains(&Control::Activity(0)));
+    assert_eq!(app.agent.focus, Control::Activity(0));
+    shoot_if_asked(&mut app, "codex-command-pointer-focus");
+    assert!(
+        !shows_accent(&app),
+        "pointer activation should not draw a focus stripe"
+    );
+    assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
+    assert!(!app.agent.expanded.contains(&Control::Activity(0)));
+    shoot_if_asked(&mut app, "codex-command-keyboard-focus");
+    assert!(shows_accent(&app), "keyboard activation should show focus");
 }
 
 #[test]
@@ -1612,12 +1881,20 @@ fn codex_completed_local_activity_groups_do_not_hide_web_activity() {
     let top = app.agent_parts().unwrap().history.y;
     click(&mut app, (x, y + top));
     paint(&mut app);
+    let edit_key = app
+        .agent
+        .session
+        .history
+        .iter()
+        .find(|m| m.activity.as_ref().is_some_and(|a| !a.edits.is_empty()))
+        .unwrap()
+        .key;
     assert_eq!(
         controls(&app),
         [
             Control::Group(0),
             Control::Activity(0),
-            Control::Activity(1),
+            Control::FilePreview(edit_key, 0),
             Control::Activity(2)
         ]
     );
@@ -1636,19 +1913,12 @@ fn codex_file_change_shows_only_a_short_preview() {
     .unwrap();
     app.agent_message(0, &event);
     paint(&mut app);
-    app.agent.transcript_text.select_all();
-    assert!(
-        !app.agent
-            .transcript_text
-            .text()
-            .unwrap()
-            .contains("+first()")
-    );
-    app.agent.transcript_text.clear();
-    app.press_agent(Control::Activity(0));
+    assert!(!transcript_text(&mut app).contains("+first()"));
+    let heading = app.agent.transcript_controls[0].0;
+    assert!(matches!(heading, Control::FilePreview(_, 0)));
+    click_transcript(&mut app, heading);
     shoot_if_asked(&mut app, "codex-file-preview");
-    app.agent.transcript_text.select_all();
-    let text = app.agent.transcript_text.text().unwrap();
+    let text = transcript_text(&mut app);
     assert!(
         text.contains("-old()") && text.contains("+first()"),
         "{text}"
@@ -1677,16 +1947,8 @@ fn codex_file_change_shows_only_a_short_preview() {
     assert!(view.disk_path().is_none() && view.repo_path.is_none());
     assert!(document.title.as_deref().unwrap().contains("AI"));
     shoot_if_asked(&mut app, "codex-native-ai-diff");
-    app.press_agent(Control::Activity(0));
-    paint(&mut app);
-    app.agent.transcript_text.select_all();
-    assert!(
-        !app.agent
-            .transcript_text
-            .text()
-            .unwrap()
-            .contains("+first()")
-    );
+    click_transcript(&mut app, heading);
+    assert!(!transcript_text(&mut app).contains("+first()"));
     assert!(
         !app.agent
             .transcript_controls
@@ -1696,8 +1958,7 @@ fn codex_file_change_shows_only_a_short_preview() {
 }
 
 #[test]
-fn codex_repeated_edits_open_the_complete_turn_diff_without_command_events() {
-    use crate::app::agent::workspace::TurnFiles;
+fn codex_repeated_edits_open_the_complete_turn_diff() {
     use winc_config::Json;
 
     let dir = sample_folder("codex-repeated-edits");
@@ -1707,13 +1968,9 @@ fn codex_repeated_edits_open_the_complete_turn_diff_without_command_events() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     app.agent.session.begin_test_turn("Edit tracked.rs twice.");
-    let files = TurnFiles::new(dir);
-    files.before_send(
-        &Json::parse(r#"{"method":"turn/start","params":{"threadId":"fixture"}}"#).unwrap(),
-    );
     let send = |app: &mut App, event: &str| {
         let event = Json::parse(event).unwrap();
-        app.agent_message_with_workspace(0, &event, files.receive(&event));
+        app.agent_message(0, &event);
     };
     send(
         &mut app,
@@ -1730,25 +1987,95 @@ fn codex_repeated_edits_open_the_complete_turn_diff_without_command_events() {
     }
     send(
         &mut app,
+        r#"{"method":"turn/diff/updated","params":{"threadId":"fixture","turnId":"fixture","diff":"diff --git a/tracked.rs b/tracked.rs\n--- a/tracked.rs\n+++ b/tracked.rs\n@@ -1 +1 @@\n-before\n+after\n"}}"#,
+    );
+    send(
+        &mut app,
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
     );
     paint(&mut app);
     let key = app.agent.session.history.back().unwrap().key;
-    let (_, row) = *app
-        .agent
-        .transcript_controls
-        .iter()
-        .find(|(c, _)| *c == Control::FileDiff(key, 0))
-        .expect("the summary row for the twice-edited file must open its net diff");
-    let history = app.agent_parts().unwrap().history;
-    let at = (
-        row.x + 22.0,
-        history.y + row.y + 15.0 - app.agent.max_scroll + app.agent.from_end,
+    let summary = Control::Changes(key);
+    let file = Control::FilePreview(key, 0);
+    let diff = Control::FileDiff(key, 0);
+    let has = |app: &App, control| {
+        app.agent
+            .transcript_controls
+            .iter()
+            .any(|(c, _)| *c == control)
+    };
+    assert!(!has(&app, file), "workspace summary starts collapsed");
+    click_transcript(&mut app, summary);
+    assert!(has(&app, file));
+    assert!(!has(&app, diff), "opening the summary shows only filenames");
+    click_transcript(&mut app, file);
+    assert!(transcript_text(&mut app).contains("+after"));
+    click_transcript(&mut app, summary);
+    click_transcript(&mut app, summary);
+    assert!(
+        !has(&app, diff),
+        "reopening the summary starts with filenames"
     );
-    click(&mut app, at);
+    click_transcript(&mut app, file);
+    click_transcript(&mut app, diff);
     let view = app.editor.active().unwrap().diff.as_deref().unwrap();
     assert_eq!(view.old.text.to_string(), "before\n");
     assert_eq!(view.new.text.to_string(), "after\n");
+}
+
+#[test]
+fn codex_each_activity_file_has_its_own_click_target() {
+    let mut app = app_with(&sample_folder("codex-file-row-targets"), false);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.agent.session.begin_test_turn("Edit two files.");
+    let event = winc_config::Json::parse(
+        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"edit","type":"fileChange","status":"completed","changes":[
+            {"path":"a.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-a()\n+first()\n"},
+            {"path":"b.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-b()\n+second()\n"},
+            {"path":"c.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-c()\n+third()\n"},
+            {"path":"empty.rs","kind":{"type":"add"},"diff":""}
+        ]}}}"#,
+    ).unwrap();
+    app.agent_message(0, &event);
+    paint(&mut app);
+    let targets = app
+        .agent
+        .transcript_controls
+        .iter()
+        .map(|row| row.0)
+        .collect::<Vec<_>>();
+    assert!(matches!(
+        targets.as_slice(),
+        [
+            Control::FilePreview(_, 0),
+            Control::FilePreview(_, 1),
+            Control::FilePreview(_, 2),
+            Control::FilePreview(_, 3)
+        ]
+    ));
+    assert!(!transcript_text(&mut app).contains("+second()"));
+    click_transcript(&mut app, targets[1]);
+    let text = transcript_text(&mut app);
+    assert!(text.contains("+second()"));
+    assert!(!text.contains("+first()"), "sibling previews stay closed");
+    click_transcript(&mut app, targets[0]);
+    assert!(transcript_text(&mut app).contains("+first()"));
+    click_transcript(&mut app, targets[1]);
+    let text = transcript_text(&mut app);
+    assert!(text.contains("+first()"));
+    assert!(!text.contains("+second()"));
+    let Control::FilePreview(key, index) = targets[3] else {
+        unreachable!()
+    };
+    click_transcript(&mut app, targets[3]);
+    click_transcript(&mut app, Control::FileDiff(key, index));
+    let view = app.editor.active().unwrap().diff.as_deref().unwrap();
+    assert_eq!(
+        view.stats(),
+        (0, 0),
+        "empty file creation still opens a native diff"
+    );
 }
 
 #[test]
@@ -1765,22 +2092,15 @@ fn codex_summary_without_a_text_diff_explains_instead_of_ignoring_clicks() {
         app.agent_message(0, &winc_config::Json::parse(json).unwrap());
     }
     paint(&mut app);
-    let (_, row) = *app
-        .agent
-        .transcript_controls
-        .iter()
-        .find(|(control, _)| matches!(control, Control::FileDiff(..)))
-        .unwrap();
-    let history = app.agent_parts().unwrap().history;
-    let at = (
-        row.x + 22.0,
-        history.y + row.y + 15.0 - app.agent.max_scroll + app.agent.from_end,
-    );
+    let key = app.agent.session.history.back().unwrap().key;
+    click_transcript(&mut app, Control::Changes(key));
     let count = app.editor.documents.len();
-    click(&mut app, at);
+    let notices = app.notices.history().len();
+    click_transcript(&mut app, Control::FilePreview(key, 0));
     assert_eq!(app.editor.documents.len(), count);
-    let notice = app.notices.history().front().unwrap();
-    assert!(notice.text.contains("image.png"));
+    assert_eq!(app.notices.history().len(), notices);
+    let expected = winc_i18n::t!("agent-file-diff-unavailable", name = "image.png");
+    assert!(transcript_text(&mut app).contains(&expected));
 }
 
 #[test]
@@ -1821,16 +2141,11 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
         &mut app,
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
     );
-    shoot_if_asked(&mut app, "codex-development-turn");
-
-    let copy_all = |app: &mut App| {
-        app.agent.transcript_text.select_all();
-        app.agent.transcript_text.text().unwrap()
-    };
-    let text = copy_all(&mut app);
+    paint(&mut app);
+    let text = transcript_text(&mut app);
     assert_eq!(text.matches("Implement template prefill").count(), 1);
     assert!(text.contains("query.dart"));
-    assert!(text.matches("tools.dart").count() >= 2);
+    assert_eq!(text.matches("tools.dart").count(), 1);
     assert!(!text.contains("+line one"));
 
     let (control, row) = *app
@@ -1843,6 +2158,12 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     let Control::Changes(key) = control else {
         unreachable!()
     };
+    let y = row.y + history.y - app.agent.max_scroll + app.agent.from_end + row.h / 2.0;
+    assert_eq!(app.agent_control_at(history.right() - 20.0, y), None);
+    assert_eq!(app.agent_control_at(row.x + 10.0, y), Some(control));
+    click(&mut app, (row.x + 10.0, y));
+    shoot_if_asked(&mut app, "codex-development-turn");
+    app.agent.transcript_text.select_all();
     for index in [0, 1] {
         let (text, _) = app
             .agent
@@ -1851,31 +2172,35 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
             .unwrap();
         assert!(text.hits[0].area.x >= history.x + 32.0);
     }
-    app.agent.transcript_text.clear();
-    let y = row.y + history.y - app.agent.max_scroll + app.agent.from_end + row.h / 2.0;
-    assert_eq!(app.agent_control_at(history.right() - 20.0, y), None);
-    assert_eq!(app.agent_control_at(row.x + 10.0, y), Some(control));
-    click(&mut app, (row.x + 10.0, y));
-    paint(&mut app);
-    assert_eq!(copy_all(&mut app).matches("tools.dart").count(), 1);
+    assert_eq!(transcript_text(&mut app).matches("tools.dart").count(), 2);
     assert_eq!(app.agent.focus, control);
     assert!(app.agent_key(&winit::keyboard::Key::Named(
         winit::keyboard::NamedKey::Enter
     )));
     paint(&mut app);
-    assert_eq!(copy_all(&mut app).matches("tools.dart").count(), 2);
+    assert_eq!(transcript_text(&mut app).matches("tools.dart").count(), 1);
+    assert!(app.agent_key(&winit::keyboard::Key::Named(
+        winit::keyboard::NamedKey::Enter
+    )));
+    paint(&mut app);
     let (file, file_row) = *app
         .agent
         .transcript_controls
         .iter()
-        .filter(|(c, _)| matches!(c, Control::FileDiff(..)))
+        .filter(|(c, _)| matches!(c, Control::FilePreview(owner, _) if *owner == key))
         .last()
         .unwrap();
     assert!(file_row.y > row.y);
     app.agent_tab(false);
-    assert!(matches!(app.agent.focus, Control::FileDiff(..)));
+    assert_eq!(app.agent.focus, Control::FilePreview(key, 0));
     app.agent_tab(false);
     assert_eq!(app.agent.focus, file);
+    assert!(app.agent_key(&winit::keyboard::Key::Named(
+        winit::keyboard::NamedKey::Enter
+    )));
+    paint(&mut app);
+    app.agent_tab(false);
+    assert_eq!(app.agent.focus, Control::FileDiff(key, 1));
     assert!(app.agent_key(&winit::keyboard::Key::Named(
         winit::keyboard::NamedKey::Enter
     )));
@@ -1886,60 +2211,24 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
 }
 
 #[test]
-fn codex_shell_only_writes_show_a_file_summary() {
-    use crate::app::agent::workspace::TurnFiles;
+fn codex_confirmed_file_changes_keep_counts_and_native_diff() {
     use crate::app::agent::{EditKind, LineCounts};
     use winc_config::Json;
 
-    let dir = sample_folder("codex-shell-only-writes");
+    let dir = sample_folder("codex-confirmed-file-changes");
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    std::fs::write(dir.join("already-dirty.txt"), "before turn\n").unwrap();
-    std::fs::write(dir.join("edit.rs"), "keep\nold\n").unwrap();
-    std::fs::write(dir.join("remove.rs"), "remove me\n").unwrap();
-    std::fs::write(dir.join(".gitignore"), "/target/\n").unwrap();
-    let files = TurnFiles::new(dir.clone());
-    files.before_send(
-        &Json::parse(r#"{"method":"turn/start","params":{"threadId":"fixture"}}"#).unwrap(),
-    );
-    app.agent
-        .session
-        .begin_test_turn("Write a file using PowerShell.");
-    let send = |app: &mut App, event: &str| {
-        let event = Json::parse(event).unwrap();
-        app.agent_message_with_workspace(0, &event, files.receive(&event));
-    };
-    send(
-        &mut app,
-        r#"{"method":"turn/started","params":{"threadId":"fixture","turn":{"id":"fixture"}}}"#,
-    );
-    send(
-        &mut app,
-        r#"{"method":"item/started","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"write","type":"commandExecution","command":"Set-Content output.rs test","status":"inProgress"}}}"#,
-    );
-    std::fs::write(dir.join("output.rs"), "fn main() {}\n").unwrap();
-    std::fs::write(dir.join("edit.rs"), "keep\nnew\nextra\n").unwrap();
-    std::fs::remove_file(dir.join("remove.rs")).unwrap();
-    std::fs::create_dir(dir.join("target")).unwrap();
-    std::fs::write(dir.join("target/ignored.rs"), "ignore me").unwrap();
-    send(
-        &mut app,
-        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"write","type":"commandExecution","command":"Set-Content output.rs test","status":"completed","exitCode":0}}}"#,
-    );
-    send(
-        &mut app,
+    app.agent.session.begin_test_turn("Edit files.");
+    for event in [
+        r#"{"method":"turn/diff/updated","params":{"threadId":"fixture","turnId":"fixture","diff":"diff --git a/edit.rs b/edit.rs\n--- a/edit.rs\n+++ b/edit.rs\n@@ -2 +2,2 @@\n-old\n+new\n+extra\ndiff --git a/output.rs b/output.rs\n--- /dev/null\n+++ b/output.rs\n@@ -0,0 +1 @@\n+fn main() {}\ndiff --git a/remove.rs b/remove.rs\n--- a/remove.rs\n+++ /dev/null\n@@ -1 +0,0 @@\n-remove me\n"}}"#,
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
-    );
-    shoot_if_asked(&mut app, "codex-shell-workspace-changes");
-    assert!(
-        app.agent
-            .transcript_controls
-            .iter()
-            .any(|(c, _)| matches!(c, Control::Changes(_))),
-        "command-only writes must produce a changes card"
-    );
+    ] {
+        app.agent_message(0, &Json::parse(event).unwrap());
+    }
+    paint(&mut app);
     let message = app.agent.session.history.back().unwrap();
+    let key = message.key;
     let Some(crate::app::agent::Development::Changes(changes)) = &message.development else {
         panic!("missing workspace changes");
     };
@@ -1952,35 +2241,71 @@ fn codex_shell_only_writes_show_a_file_summary() {
             ("remove.rs", counts(0, 1)),
         ]
     );
-    assert!(changes.workspace_kind("output.rs") == Some(EditKind::Add));
-    assert!(changes.workspace_kind("edit.rs") == Some(EditKind::Update));
-    assert!(changes.workspace_kind("remove.rs") == Some(EditKind::Delete));
+    assert!(changes.kind("output.rs") == Some(EditKind::Add));
+    assert!(changes.kind("edit.rs") == Some(EditKind::Update));
+    assert!(changes.kind("remove.rs") == Some(EditKind::Delete));
     std::fs::write(dir.join("edit.rs"), "not part of this turn").unwrap();
-    app.agent.transcript_text.select_all();
-    let text = app.agent.transcript_text.text().unwrap();
+    click_transcript(&mut app, Control::Changes(key));
+    let text = transcript_text(&mut app);
     assert!(
-        text.contains("+fn main() {}") && text.contains("-old"),
+        text.contains("output.rs") && !text.contains("+fn main() {}"),
         "{text}"
     );
-
-    let (control, row) = *app
-        .agent
-        .transcript_controls
-        .iter()
-        .find(|(c, _)| matches!(c, Control::FileDiff(..)))
-        .unwrap();
-    let history = app.agent_parts().unwrap().history;
-    let (x, y) = (
-        row.x + 28.0,
-        history.y + row.y + 16.0 - app.agent.max_scroll + app.agent.from_end,
+    click_transcript(&mut app, Control::FilePreview(key, 1));
+    let text = transcript_text(&mut app);
+    assert!(
+        text.contains("+fn main() {}") && !text.contains("-old"),
+        "{text}"
     );
-    assert_eq!(app.agent_control_at(x, y), Some(control));
-    click(&mut app, (x, y));
+    shoot_if_asked(&mut app, "codex-confirmed-file-changes");
+    click_transcript(&mut app, Control::FilePreview(key, 0));
+    assert!(transcript_text(&mut app).contains("-old"));
+    click_transcript(&mut app, Control::FileDiff(key, 0));
     let view = app.editor.active().unwrap().diff.as_deref().unwrap();
     assert_eq!(view.old.text.to_string(), "old\n");
     assert_eq!(view.new.text.to_string(), "new\nextra\n");
     assert_eq!(view.old.line_number(0), 2);
     assert_eq!(view.new.line_number(1), 3);
+}
+
+#[test]
+fn codex_does_not_claim_external_deletions_during_a_read_command() {
+    use winc_config::Json;
+
+    let dir = sample_folder("codex-external-deletion");
+    let mut app = app_with(&dir, true);
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    std::fs::write(dir.join("manual.txt"), "user data\n").unwrap();
+    app.agent.session.begin_test_turn("Read project files");
+    let send = |app: &mut App, event: &str| {
+        let event = Json::parse(event).unwrap();
+        app.agent_message(0, &event);
+    };
+    send(
+        &mut app,
+        r#"{"method":"turn/started","params":{"threadId":"fixture","turn":{"id":"fixture"}}}"#,
+    );
+    send(
+        &mut app,
+        r#"{"method":"item/started","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"read","type":"commandExecution","command":"Get-Content src/main.rs","status":"inProgress"}}}"#,
+    );
+    std::fs::remove_file(dir.join("manual.txt")).unwrap();
+    send(
+        &mut app,
+        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"read","type":"commandExecution","command":"Get-Content src/main.rs","status":"completed","exitCode":0}}}"#,
+    );
+    send(
+        &mut app,
+        r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
+    );
+    paint(&mut app);
+    assert!(
+        !app.agent
+            .transcript_controls
+            .iter()
+            .any(|(c, _)| matches!(c, Control::Changes(_)))
+    );
 }
 
 #[test]

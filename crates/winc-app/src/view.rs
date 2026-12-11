@@ -48,8 +48,8 @@ mod workspace;
 
 pub(crate) use agent::AgentMarkdown;
 pub(crate) use editor::{MinimapCache, RulerCache};
-use fields::*;
 pub(crate) use fields::AREA_LINE;
+use fields::*;
 use find_bar::draw_search;
 use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker};
 use status::draw_status;
@@ -897,6 +897,25 @@ fn draw_check_option(app: &App, frame: &mut Frame<'_>, row: Rect, text: &str, on
         row,
     );
     ui_text(frame, app, row.x + 20.0, row, text, p.text, row)
+}
+
+/// 沿 `rect` 绘制圆角半径为 `r` 的细线，用于表示键盘焦点。
+fn focus_outline(frame: &mut Frame<'_>, rect: Rect, r: f32, color: Color, clip: Rect) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    let r = r.min(rect.w / 2.0).min(rect.h / 2.0);
+    let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
+    let edges = [
+        Stroke::Line(x0 + r, y0, x1 - r, y0),
+        Stroke::Arc(x1 - r, y0 + r, r, -FRAC_PI_2, 0.0),
+        Stroke::Line(x1, y0 + r, x1, y1 - r),
+        Stroke::Arc(x1 - r, y1 - r, r, 0.0, FRAC_PI_2),
+        Stroke::Line(x1 - r, y1, x0 + r, y1),
+        Stroke::Arc(x0 + r, y1 - r, r, FRAC_PI_2, PI),
+        Stroke::Line(x0, y1 - r, x0, y0 + r),
+        Stroke::Arc(x0 + r, y0 + r, r, -PI, -FRAC_PI_2),
+    ];
+    frame.stroke(&edges, 1.5, color, clip);
 }
 
 /// 绘制按钮底色：按下（`on`）时用中性的选中色，悬停时再叠加一层浅色；超出 `clip` 的部分不绘制。

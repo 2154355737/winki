@@ -1,13 +1,14 @@
 use super::{Json, at};
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::path::Path;
 use std::sync::Arc;
+use winc_editor::diff_view::DiffView;
+use winc_i18n::t;
 
 const MAX_FILES: usize = 100;
 const MAX_PATH: usize = 512;
 // Attachments have their own per-message cap so a patch does not evict chat text.
-pub(in crate::app::agent) const PATCH_BUDGET: usize = 1024 * 1024;
+pub(super) const PATCH_BUDGET: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StepState {
@@ -79,6 +80,14 @@ impl FilePatch {
             .filter(|line| line.starts_with(['+', '-']))
     }
 
+    pub(crate) fn diff_view(&self, name: &str) -> Option<DiffView> {
+        DiffView::from_unified_patch(
+            self.text(),
+            [t!("agent-file-diff-before"), t!("agent-file-diff-after")],
+            winc_syntax::detect(name),
+        )
+    }
+
     fn capture(body: String, budget: &mut usize) -> Option<Self> {
         if body.len() > *budget || body.contains('\0') {
             return None;
@@ -98,32 +107,6 @@ pub(crate) struct FileEdit {
 }
 
 impl FileEdit {
-    pub(in crate::app) fn observed(
-        path: String,
-        kind: EditKind,
-        text: Option<(Option<&str>, Option<&str>)>,
-        budget: &mut usize,
-    ) -> Option<Self> {
-        let path = self::path(&path)?;
-        let (counts, patch) = text.map_or((None, None), |(old, new)| {
-            let hunks =
-                winc_core::diff::line_hunks(old.unwrap_or_default(), new.unwrap_or_default());
-            let mut counts = LineCounts::default();
-            for hunk in &hunks {
-                counts.added += hunk.new.len();
-                counts.removed += hunk.old.len();
-            }
-            (Some(counts), text_patch(&path, old, new, &hunks, budget))
-        });
-        Some(Self {
-            path,
-            kind,
-            counts,
-            patch,
-            from: None,
-        })
-    }
-
     pub(super) fn bytes(&self) -> usize {
         self.path.len() + self.from.as_ref().map_or(0, String::len) + 24
     }
@@ -299,7 +282,7 @@ pub(crate) struct ChangeSet {
 
 struct ChangedFile {
     counts: Option<LineCounts>,
-    workspace_kind: Option<EditKind>,
+    kind: EditKind,
     patch: Option<FilePatch>,
 }
 
@@ -318,14 +301,8 @@ impl ChangeSet {
         self.omitted
     }
 
-    pub(crate) fn has_workspace_edits(&self) -> bool {
-        self.files
-            .values()
-            .any(|file| file.workspace_kind.is_some())
-    }
-
-    pub(crate) fn workspace_kind(&self, path: &str) -> Option<EditKind> {
-        self.files.get(path)?.workspace_kind
+    pub(crate) fn kind(&self, path: &str) -> Option<EditKind> {
+        Some(self.files.get(path)?.kind).filter(|kind| *kind != EditKind::Unknown)
     }
 
     pub(crate) fn patch(&self, path: &str) -> Option<&FilePatch> {
@@ -340,63 +317,6 @@ impl ChangeSet {
         }
         self.patch_bytes += bytes;
         Some(patch)
-    }
-
-    pub(super) fn include_workspace(
-        &mut self,
-        root: &Path,
-        edits: Vec<FileEdit>,
-        cumulative: bool,
-    ) {
-        let same_path = |a: &str, b: &str| {
-            if cfg!(windows) {
-                a.trim_start_matches("//?/")
-                    .eq_ignore_ascii_case(b.trim_start_matches("//?/"))
-            } else {
-                a == b
-            }
-        };
-        for edit in edits {
-            let absolute = root.join(&edit.path).to_string_lossy().replace('\\', "/");
-            if let Some(path) = self
-                .files
-                .keys()
-                .find(|p| same_path(p, &edit.path) || same_path(p, &absolute))
-                .cloned()
-            {
-                let file = self.files.get_mut(&path).unwrap();
-                // An item patch covers one edit. The before/after snapshot also includes
-                // later command edits to the same file when no turn diff was supplied.
-                if !cumulative && edit.counts.is_some() {
-                    file.counts = edit.counts;
-                    if let Some(previous) = file.patch.take() {
-                        self.patch_bytes -= previous.text().len();
-                    }
-                }
-                if file.patch.is_none()
-                    && (file.counts.is_none() || file.counts == edit.counts)
-                    && let Some(patch) = self.keep_patch(edit.patch)
-                {
-                    let file = self.files.get_mut(&path).unwrap();
-                    file.patch = Some(patch);
-                    file.counts = edit.counts;
-                }
-                continue;
-            }
-            if self.files.len() == MAX_FILES {
-                self.omitted = true;
-                break;
-            }
-            let patch = self.keep_patch(edit.patch);
-            self.files.insert(
-                edit.path,
-                ChangedFile {
-                    counts: edit.counts,
-                    workspace_kind: Some(edit.kind),
-                    patch,
-                },
-            );
-        }
     }
 
     pub(crate) fn totals(&self) -> Option<LineCounts> {
@@ -414,9 +334,16 @@ impl ChangeSet {
             })
     }
 
-    fn insert(&mut self, path: String, counts: Option<LineCounts>, patch: Option<FilePatch>) {
+    fn insert(
+        &mut self,
+        path: String,
+        kind: EditKind,
+        counts: Option<LineCounts>,
+        patch: Option<FilePatch>,
+    ) {
         if let Some(previous) = self.files.get_mut(&path) {
             // Without a cumulative diff we can't tell which overlapping edits cancel out.
+            previous.kind = EditKind::Unknown;
             previous.counts = None;
             if let Some(patch) = previous.patch.take() {
                 self.patch_bytes -= patch.text().len();
@@ -427,7 +354,7 @@ impl ChangeSet {
                 path,
                 ChangedFile {
                     counts,
-                    workspace_kind: None,
+                    kind,
                     patch,
                 },
             );
@@ -445,6 +372,7 @@ impl ChangeSet {
             }
             self.insert(
                 edit.path.clone(),
+                edit.kind,
                 if previous.is_some() {
                     None
                 } else {
@@ -474,6 +402,7 @@ impl ChangeSet {
             let mut binary = false;
             let mut no_content_change = false;
             let mut counts = None;
+            let mut kind = EditKind::Update;
             while let Some(line) = lines.next() {
                 if line.starts_with("@@") {
                     counts = Some(count_hunks(std::iter::once(line).chain(lines)).0);
@@ -485,6 +414,13 @@ impl ChangeSet {
                     new = git_path(p, "b/");
                 } else if let Some(p) = line.strip_prefix("rename to ") {
                     new = git_path(p, "");
+                }
+                if line == "--- /dev/null" || line.starts_with("new file mode ") {
+                    kind = EditKind::Add;
+                } else if line == "+++ /dev/null" || line.starts_with("deleted file mode ") {
+                    kind = EditKind::Delete;
+                } else if line.starts_with("rename to ") {
+                    kind = EditKind::Move;
                 }
                 binary |= line.starts_with("Binary files ") || line == "GIT binary patch";
                 no_content_change |= line.starts_with("index ") || line.starts_with("rename to ");
@@ -508,6 +444,7 @@ impl ChangeSet {
                 };
                 result.insert(
                     path,
+                    kind,
                     counts.or_else(|| {
                         (no_content_change && !binary).then_some(LineCounts::default())
                     }),
@@ -621,14 +558,15 @@ mod tests {
     #[test]
     fn large_file_does_not_offer_an_incomplete_patch() {
         let text = "long line\n".repeat(PATCH_BUDGET / 10 + 1);
-        let edit = FileEdit::observed(
-            "large.txt".into(),
-            EditKind::Add,
-            Some((None, Some(&text))),
-            &mut PATCH_BUDGET.clone(),
-        )
-        .unwrap();
-        assert_eq!(edit.counts.unwrap().added, text.lines().count());
+        let lines = text.lines().count();
+        let change = super::super::obj([
+            ("path", Json::String("large.txt".into())),
+            ("kind", Json::parse(r#"{"type":"add"}"#).unwrap()),
+            ("diff", Json::String(text)),
+        ]);
+        let mut budget = PATCH_BUDGET;
+        let edit = FileEdit::parse(&change, &mut budget).unwrap();
+        assert_eq!(edit.counts.unwrap().added, lines);
         assert!(edit.patch.is_none());
     }
 }

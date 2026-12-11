@@ -1,9 +1,8 @@
 //! Codex App Server 的 stdio 传输。查找程序、管道读写和退出等待均在后台进行。
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Stdio};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
@@ -16,12 +15,7 @@ use crate::winc::WindowProxy;
 /// 每条消息的最大字节数；超出即关闭连接，不将不完整的 JSON 交给界面。
 const MAX_LINE: u64 = 8 << 20;
 
-pub(super) fn start(
-    shell: Shell,
-    proxy: WindowProxy,
-    generation: u64,
-    root: PathBuf,
-) -> Sender<Json> {
+pub(super) fn start(shell: Shell, proxy: WindowProxy, generation: u64) -> Sender<Json> {
     let (tx, rx) = mpsc::channel::<Json>();
     std::thread::spawn(move || {
         let mut child = match start_child(&shell) {
@@ -34,8 +28,6 @@ pub(super) fn start(
         let mut input = child.stdin.take().expect("piped stdin");
         let output = child.stdout.take().expect("piped stdout");
         let reader_proxy = proxy.clone();
-        let files = Arc::new(super::workspace::TurnFiles::new(root));
-        let reader_files = Arc::clone(&files);
         let reader = std::thread::spawn(move || {
             let mut output = BufReader::new(output);
             let mut line = String::new();
@@ -52,13 +44,8 @@ pub(super) fn start(
                 let Some(message) = Json::parse(&line) else {
                     break Some(io::ErrorKind::InvalidData);
                 };
-                let edits = reader_files.receive(&message);
                 if reader_proxy
-                    .send_event(UserEvent::AgentMessage(
-                        generation,
-                        Box::new(message),
-                        edits,
-                    ))
+                    .send_event(UserEvent::AgentMessage(generation, Box::new(message)))
                     .is_err()
                 {
                     return;
@@ -67,7 +54,6 @@ pub(super) fn start(
             let _ = reader_proxy.send_event(UserEvent::AgentClosed(generation, error));
         });
         for message in rx {
-            files.before_send(&message);
             if let Err(error) = writeln!(input, "{}", message.compact()) {
                 let _ = proxy.send_event(UserEvent::AgentClosed(generation, Some(error.kind())));
                 break;
@@ -117,9 +103,14 @@ mod tests {
     use crate::app::agent::protocol::{ModelCatalog, Permission, Session};
 
     #[test]
-    #[ignore = "requires a local Codex CLI on PATH; does not contact the model"]
-    fn app_server_lists_models_and_accepts_both_permission_modes() {
-        for permission in [Permission::Workspace, Permission::ReadOnly] {
+    #[ignore = "requires a local Codex CLI on PATH; does not send prompts or run commands"]
+    fn app_server_lists_models_and_accepts_permission_modes() {
+        for permission in [
+            Permission::Workspace,
+            Permission::ReadOnly,
+            Permission::UnattendedWorkspace,
+            Permission::FullAccess,
+        ] {
             check_app_server(permission).unwrap_or_else(|error| panic!("{permission:?}: {error}"));
         }
     }

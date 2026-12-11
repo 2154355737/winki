@@ -157,9 +157,11 @@ pub enum UserEvent {
     /// 后台完成服务器查找、项目估算或进程采样。
     LspTask(Box<lsp::Background>),
     /// Codex App Server 返回的一条消息及其连接编号。
-    AgentMessage(u64, Box<winc_config::Json>, Option<Vec<agent::FileEdit>>),
+    AgentMessage(u64, Box<winc_config::Json>),
     /// Codex App Server 的连接已关闭。
     AgentClosed(u64, Option<std::io::ErrorKind>),
+    /// Apply full access only to the confirmed workspace and chat.
+    AgentFullAccessConfirmed(u64, u64, std::path::PathBuf),
 
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),

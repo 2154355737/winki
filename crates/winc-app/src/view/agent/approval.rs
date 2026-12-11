@@ -184,14 +184,8 @@ impl<'a> Card<'a> {
                 p.text_muted,
                 clip,
             );
-            if app.focus == Focus::AgentPanel && app.agent.focus == control {
-                frame.rect_clipped(
-                    Rect::new(card.x + PAD, card.y + 1.0, card.w - 2.0 * PAD, 1.0),
-                    0.0,
-                    p.accent,
-                    clip,
-                );
-            }
+            let header = Rect::new(card.x, card.y, card.w, card.h.min(49.0));
+            card_focus(app, frame, control, header, clip);
         }
         selectable::highlight(
             app,

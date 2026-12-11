@@ -5,9 +5,7 @@
 //! 置灰，原因显示在输入框右端（[`FormPlan`]）。`Tab` 焦点在名称以外的部件上时绘制强调色细线，
 //! `git` 执行期间主按钮显示「正在创建…」，`git` 拒绝时原因以错误色显示在底部按钮左侧。
 
-use std::f32::consts::{FRAC_PI_2, PI};
-
-use cpui_render::{Font, Frame, Rect, Stroke};
+use cpui_render::{Font, Frame, Rect};
 use winc_i18n::t;
 
 use super::*;
@@ -885,23 +883,6 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             card,
         );
     }
-}
-
-/// 沿 `rect` 绘制圆角半径为 `r` 的细线，用于表示键盘焦点。
-fn focus_outline(frame: &mut Frame<'_>, rect: Rect, r: f32, color: Color, clip: Rect) {
-    let r = r.min(rect.w / 2.0).min(rect.h / 2.0);
-    let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
-    let edges = [
-        Stroke::Line(x0 + r, y0, x1 - r, y0),
-        Stroke::Arc(x1 - r, y0 + r, r, -FRAC_PI_2, 0.0),
-        Stroke::Line(x1, y0 + r, x1, y1 - r),
-        Stroke::Arc(x1 - r, y1 - r, r, 0.0, FRAC_PI_2),
-        Stroke::Line(x1 - r, y1, x0 + r, y1),
-        Stroke::Arc(x0 + r, y1 - r, r, FRAC_PI_2, PI),
-        Stroke::Line(x0, y1 - r, x0, y0 + r),
-        Stroke::Arc(x0 + r, y0 + r, r, -PI, -FRAC_PI_2),
-    ];
-    frame.stroke(&edges, 1.5, color, clip);
 }
 
 /// 以错误色小字在底部按钮左侧绘制创建失败的原因，最多两行，超出部分截短。

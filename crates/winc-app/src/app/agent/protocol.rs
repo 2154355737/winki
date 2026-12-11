@@ -13,10 +13,7 @@ mod preferences;
 mod sessions;
 mod user_input;
 pub(crate) use activity::{Activity, ActivityState};
-pub(super) use development::PATCH_BUDGET;
-pub(crate) use development::{
-    ChangeSet, EditKind, FileEdit, FilePatch, LineCounts, Step, StepState,
-};
+pub(crate) use development::{ChangeSet, EditKind, FilePatch, LineCounts, Step, StepState};
 pub(crate) use preferences::effort_label;
 pub(crate) use preferences::{ModelCatalog, Permission, Preferences};
 pub(super) use sessions::{SessionEntry, SessionPage, archive_request, list_request, unsubscribe};
@@ -1048,26 +1045,6 @@ impl Session {
         self.begin_turn("fixture");
     }
 
-    pub(super) fn include_workspace(&mut self, root: &Path, message: &Json, edits: Vec<FileEdit>) {
-        if edits.is_empty() || at(message, "method") != Some("turn/completed") {
-            return;
-        }
-        let Some(params) = message.get("params") else {
-            return;
-        };
-        if self.thread.is_some()
-            && self.thread.as_deref() == at(params, "threadId")
-            && self.turn.is_some()
-            && self.turn.as_deref() == params.get("turn").and_then(|turn| at(turn, "id"))
-        {
-            let cumulative = self.turn_diff.is_some();
-            let changes = self
-                .turn_diff
-                .get_or_insert_with(|| std::mem::take(&mut self.reported_edits));
-            changes.include_workspace(root, edits, cumulative);
-        }
-    }
-
     fn notification(&mut self, method: &str, params: &Json) -> bool {
         if self
             .thread
@@ -1171,6 +1148,7 @@ impl Session {
             }
             "turn/plan/updated" => self.update_plan(params),
             "turn/diff/updated" => {
+                // Attribute edits from protocol events, not unrelated workspace writes.
                 if let Some(diff) = at(params, "diff").and_then(ChangeSet::from_diff) {
                     self.turn_diff = Some(diff);
                 }
@@ -1219,7 +1197,8 @@ impl Session {
                         changed = self.start_item(id, progress);
                     }
                     let recorded = self.record_activity(id, item, completed);
-                    if completed && recorded {
+                    // Command failures already have an activity row with output and an exit code.
+                    if completed && recorded && at(item, "type") != Some("commandExecution") {
                         let detail = item.get("error").and_then(turn_error).or_else(|| {
                             let activity = self.history.iter().rev().find_map(|message| {
                                 (message.item_id.as_deref() == Some(id))
@@ -1311,7 +1290,7 @@ impl Session {
                 .as_deref()
                 .is_none_or(|turn| at(params, "turnId") != Some(turn))
             || self.stopping
-            || self.preferences.permission == Permission::ReadOnly
+            || self.preferences.permission != Permission::Workspace
             || self.approvals.len() >= 8
         {
             return (vec![decision(id.clone(), "decline")], false);
@@ -2447,6 +2426,61 @@ mod tests {
             at(params.get("sandboxPolicy").unwrap(), "type"),
             Some("workspaceWrite")
         );
+    }
+
+    #[test]
+    fn unattended_and_full_access_use_distinct_cli_sandboxes() {
+        let root = Path::new("workspace");
+        for (permission, thread_mode, turn_mode, network) in [
+            (
+                Permission::UnattendedWorkspace,
+                "workspace-write",
+                "workspaceWrite",
+                Some(false),
+            ),
+            (
+                Permission::FullAccess,
+                "danger-full-access",
+                "dangerFullAccess",
+                None,
+            ),
+        ] {
+            let mut session = Session::default();
+            session.preferences.permission = permission;
+            session.prompt(root, "fixture".into(), "fixture".into(), true);
+            let messages = receive(&mut session, r#"{"id":1,"result":{}}"#);
+            let thread = messages
+                .iter()
+                .find(|m| at(m, "method") == Some("thread/start"))
+                .unwrap();
+            let resume = Session::resume_request(100, root, "t", permission);
+            for request in [thread, &resume] {
+                let params = request.get("params").unwrap();
+                assert_eq!(at(params, "sandbox"), Some(thread_mode));
+                assert_eq!(at(params, "approvalPolicy"), Some("never"));
+            }
+            let turn = receive(
+                &mut session,
+                &format!(
+                    r#"{{"id":2,"result":{{"thread":{{"id":"t"}},"sandbox":{{"type":"{turn_mode}"}},"approvalPolicy":"never"}}}}"#
+                ),
+            );
+            let params = turn[0].get("params").unwrap();
+            let sandbox = params.get("sandboxPolicy").unwrap();
+            assert_eq!(at(params, "approvalPolicy"), Some("never"));
+            assert_eq!(at(sandbox, "type"), Some(turn_mode));
+            assert_eq!(
+                sandbox.get("networkAccess").and_then(Json::as_bool),
+                network
+            );
+            receive(&mut session, r#"{"id":3,"result":{"turn":{"id":"b"}}}"#);
+            let unexpected = r#"{"id":30,"method":"item/commandExecution/requestApproval","params":{"threadId":"t","turnId":"b","command":"echo fixture"}}"#;
+            assert_eq!(
+                receive(&mut session, unexpected),
+                [decision(Json::Number(30.), "decline")]
+            );
+        }
+        assert_eq!(Permission::default(), Permission::Workspace);
     }
 
     #[test]

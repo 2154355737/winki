@@ -3412,6 +3412,7 @@ dependencies = [
  "winit",
  "x11-dl",
  "zbus",
+ "zeno",
 ]
 
 [[package]]

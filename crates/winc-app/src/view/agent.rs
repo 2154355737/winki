@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::Focus;
 use crate::app::agent::{
-    Control, LineCounts, Permission, Progress, Role, StepState, TextBlock, TextKey, effort_label,
+    Control, LineCounts, Progress, Role, StepState, TextBlock, TextKey, effort_label,
 };
 
 mod activities;
@@ -25,7 +25,18 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
         Control::New => t!("agent-new"),
         Control::Close => t!("agent-close"),
         Control::Sessions if app.agent.sessions.open => t!("agent-session-back"),
-        Control::Sessions => t!("agent-sessions"),
+        Control::Sessions => t!("agent-chat-history"),
+        Control::ChatMore => t!("agent-chat-more-tabs"),
+        Control::ChatTab(key) => {
+            let rect = app
+                .agent_parts()?
+                .controls
+                .into_iter()
+                .find(|(c, _)| *c == control)?
+                .1;
+            return Some((rect, app.agent_chat_title(key).into_owned()));
+        }
+        Control::ChatClose(_) => t!("agent-chat-close-tab"),
         Control::SessionArchive(index) => return sessions::action_tip(app, index),
         Control::Quick => t!("agent-quick"),
         Control::HistoryImage(index) => {
@@ -208,16 +219,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         .session
         .context_usage
         .and_then(|usage| usage.fraction());
-    let usage_width = match usage {
-        Some(fraction) => frame.measure(chooser_font, &usage::percent(fraction, false)),
-        None => frame.measure(chooser_font, "—"),
-    };
     app.agent.footer_widths = [
         (model + effort).ceil().clamp(36.0, 226.0),
-        (frame.measure(chooser_font, preferences.permission.label()) + 31.0)
-            .ceil()
-            .clamp(32.0, 128.0),
-        (usage_width + 19.0).ceil().max(30.0),
+        usage::entry_width(frame, chooser_font, usage),
     ];
     let mut draft = std::mem::take(&mut app.agent.draft);
     let wrapped = local.then(|| wrap_area_field(app, frame, parts.input.w, &mut draft, focused));
@@ -225,21 +229,14 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     parts = app.agent_parts().expect("visible Codex panel");
     let progress = app.agent.session.progress();
     frame.surface(card, p.sidebar_bg);
-    let title_size = app.fonts.ui + 1.0;
-    frame.text(
-        Font::ui(title_size).bold(),
-        (parts.title.x, ui_baseline(app, parts.title, title_size)),
-        if manager.is_some() {
-            t!("agent-sessions")
-        } else {
-            t!("agent-provider")
-        },
-        p.text,
-        parts.title,
-    );
+    if manager.is_some() {
+        let row = parts.chat_row;
+        let title = ellipsize(frame, t!("agent-chat-history"), app.fonts.ui, row.w);
+        ui_text(frame, app, row.x, row, &title, p.text, row);
+    }
     let inner = card.inset(14.0, 0.0);
     frame.rect(
-        Rect::new(inner.x, parts.title.bottom(), inner.w, 1.0),
+        Rect::new(inner.x, parts.chat_row.bottom(), inner.w, 1.0),
         p.border,
     );
     if let Some(wrapped) = wrapped {
@@ -272,6 +269,33 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     for (control, rect) in parts.controls.into_iter().filter(|(_, rect)| rect.w > 0.0) {
+        if let Control::ChatTab(key) = control {
+            let selected = app.agent.sessions.active_tab() == key;
+            let enabled = app.agent_control_enabled(control);
+            let hovered = matches!(app.pointer.hover, Hover::Agent(Control::ChatTab(k) | Control::ChatClose(k)) if k == key);
+            draw_button(frame, &p, rect, card, hovered && enabled, false);
+            let ink = if selected || hovered && enabled {
+                p.text
+            } else {
+                p.text_muted
+            };
+            let title = app.agent_chat_title(key);
+            let reserve_close = app.agent.sessions.multiple_tabs();
+            let font = Font::ui(app.fonts.ui_small);
+            let left = rect.x + 25.0;
+            let right = rect.right() - if reserve_close { 23.0 } else { 7.0 };
+            icons::gpt(frame, (rect.x + 13.0, center(rect).1), 13.0, ink, rect);
+            let label = ellipsize(frame, &title, font.size, right - left);
+            frame.text(
+                font,
+                (left, ui_baseline(app, rect, font.size)),
+                &label,
+                ink,
+                rect,
+            );
+            card_focus(app, frame, control, rect, card);
+            continue;
+        }
         let (label, icon, active, role) = match control {
             Control::New => (
                 Cow::Borrowed(""),
@@ -280,6 +304,13 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 None,
             ),
             Control::Close => (Cow::Borrowed(""), Some(icons::Icon::Close), true, None),
+            Control::ChatMore => (Cow::Borrowed(""), Some(icons::Icon::More), true, None),
+            Control::ChatClose(_) => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::Close),
+                app.agent_control_enabled(control),
+                None,
+            ),
             Control::Sessions => (
                 Cow::Borrowed(""),
                 Some(if app.agent.sessions.open {
@@ -324,18 +355,17 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                     && (!app.agent.draft.text().trim().is_empty() || !app.agent.images.is_empty()),
                 Some(ButtonRole::Primary),
             ),
-            Control::Model | Control::Permission => (
-                Cow::Borrowed(if control == Control::Model {
-                    app.agent.session.preferences.model_label()
-                } else {
-                    app.agent.session.preferences.permission.label()
-                }),
-                (control == Control::Permission).then_some(
-                    match app.agent.session.preferences.permission {
-                        Permission::Workspace => icons::Icon::Shield,
-                        Permission::ReadOnly => icons::Icon::Lock,
-                    },
-                ),
+            Control::Model => (
+                Cow::Borrowed(app.agent.session.preferences.model_label()),
+                None,
+                app.agent_control_enabled(control),
+                None,
+            ),
+            Control::Permission => (
+                Cow::Borrowed(""),
+                Some(icons::agent_permission(
+                    app.agent.session.preferences.permission,
+                )),
                 app.agent_control_enabled(control),
                 None,
             ),
@@ -351,6 +381,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             | Control::Approval(_)
             | Control::Summary(_)
             | Control::Changes(_)
+            | Control::FilePreview(..)
             | Control::FileDiff(..)
             | Control::Transcript
             | Control::Bubble(_)
@@ -362,26 +393,21 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             | Control::ContinueAnswers(..)
             | Control::SubmitAnswers(_)
             | Control::SessionTab(_)
+            | Control::ChatTab(_)
             | Control::SessionOpen(_)
             | Control::SessionArchive(_)
             | Control::SessionMore => continue,
         };
-        let focused = app.focus == Focus::AgentPanel && app.agent.focus == control;
+        let focused = app.agent_focus_visible(control);
         let hovered = app.pointer.hover == Hover::Agent(control);
-        let chooser = matches!(control, Control::Model | Control::Permission);
+        let chooser = control == Control::Model;
         let label_size = if chooser {
             app.fonts.ui_small
         } else {
             app.fonts.ui
         };
         let font = Font::ui(label_size);
-        let permission_icon_only = control == Control::Permission && rect.w <= 26.0;
-        let label_room = rect.w
-            - if control == Control::Permission {
-                31.0
-            } else {
-                12.0
-            };
+        let label_room = rect.w - 12.0;
         let effort = (control == Control::Model)
             .then(|| {
                 app.agent
@@ -416,9 +442,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         } else {
             let chip = control == Control::Context;
             draw_button(frame, &p, rect, card, active && hovered, chip);
-            let x = if control == Control::Permission && icon.is_some() {
-                rect.x + 24.0
-            } else if chip || chooser {
+            let x = if chip || chooser {
                 rect.x + 8.0
             } else {
                 rect.x + (rect.w - frame.measure(Font::ui(app.fonts.ui), &text)) / 2.0
@@ -431,23 +455,13 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 p.text_dim
             };
             if chooser {
-                if let Some(icon) = icon {
-                    let at = if permission_icon_only {
-                        center(rect)
-                    } else {
-                        (rect.x + 12.0, center(rect).1)
-                    };
-                    icons::stroke(frame, icon, at, color, rect);
-                }
-                if !permission_icon_only {
-                    frame.text(
-                        font,
-                        (x, ui_baseline(app, rect, label_size)),
-                        &text,
-                        color,
-                        rect,
-                    );
-                }
+                frame.text(
+                    font,
+                    (x, ui_baseline(app, rect, label_size)),
+                    &text,
+                    color,
+                    rect,
+                );
                 if let Some((effort, _)) = effort {
                     let effort_x = x + frame.measure(font, &text) + 6.0;
                     frame.text(
@@ -464,10 +478,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 ui_text(frame, app, x, rect, &text, color, rect);
             }
         }
-        if focused {
-            let line = Rect::new(rect.x + 5.0, rect.bottom() - 1.0, rect.w - 10.0, 1.0);
-            frame.rect(line, p.accent);
-        }
+        card_focus(app, frame, control, rect, card);
     }
     round_island(app, frame, card);
     let divider = app.agent_divider();
@@ -552,7 +563,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                             CHANGE_INSET
                         }
                     } else if matches!(item.marker, Some(activities::Marker::File(_)))
-                        && item.card.is_none()
+                        && item.disclosure.is_some()
                     {
                         40.0
                     } else if item.marker.is_some() || item.disclosure.is_some() {
@@ -795,8 +806,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         })
         .collect::<Vec<_>>();
 
-    let mut controls: Vec<(Control, Rect)> = Vec::new();
-    for (control, hit) in blocks
+    let mut controls: Vec<(Control, Rect)> = blocks
         .iter()
         .flat_map(|(block, .., review_width, approval, item)| {
             let hit = item.control.map(|c| {
@@ -817,17 +827,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     .flatten(),
             )
         })
-    {
-        if matches!(control, Control::FileDiff(..))
-            && let Some((last, row)) = controls.last_mut()
-            && *last == control
-        {
-            // A workspace file heading and its inline preview are a single tab stop.
-            row.h = hit.bottom() - row.y;
-        } else {
-            controls.push((control, hit));
-        }
-    }
+        .collect();
     for (block, (pad_x, pad_y, _, line_h), _, _, _, _, lines, .., item) in &blocks {
         let text_h = lines.len() as f32 * line_h;
         let top = text_h
@@ -966,8 +966,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     image,
                     tile,
                     clip,
-                    app.focus == Focus::AgentPanel
-                        && app.agent.focus == Control::HistoryImage(index),
+                    app.agent_focus_visible(Control::HistoryImage(index)),
                 );
             }
         }
@@ -987,26 +986,13 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             continue;
         }
         if let Some(control) = item.control {
-            let focused = app.focus == Focus::AgentPanel && app.agent.focus == control;
+            let focused = app.agent_focus_visible(control);
             let hovered = app.pointer.hover == Hover::Agent(control);
             if matches!(control, Control::CopyCommand(_)) {
                 frame.rect_clipped(block, RADIUS_ROW, p.hover, area);
             }
             if (hovered || focused) && !matches!(role, Role::Error) {
                 color = p.text;
-            }
-            if focused
-                && !controls
-                    .iter()
-                    .any(|(c, r)| *c == control && r.bottom() + offset > block.bottom() + 0.5)
-            {
-                let line = Rect::new(
-                    block.x + 5.0,
-                    block.bottom() - 1.0,
-                    block.w - 10.0 - review_width,
-                    1.0,
-                );
-                frame.rect_clipped(line, 0.0, p.accent, area);
             }
             if let Some(expanded) = item.disclosure {
                 icons::chevron(
@@ -1120,6 +1106,22 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             }
         }
     }
+    if let Some(&(control, mut rect)) = controls.iter().find(|(control, _)| {
+        app.agent_focus_visible(*control)
+            && matches!(
+                control,
+                Control::Activity(_)
+                    | Control::Group(_)
+                    | Control::CopyCommand(_)
+                    | Control::Summary(_)
+                    | Control::Changes(_)
+                    | Control::FilePreview(..)
+                    | Control::FileDiff(..)
+            )
+    }) {
+        rect.y += offset;
+        card_focus(app, frame, control, rect, area);
+    }
     draw_bubble_actions(app, frame, area, offset);
     if let Some(question) = question {
         question.draw(app, frame, area, offset);
@@ -1141,7 +1143,9 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             .history
             .iter()
             .any(|m| m.turn_key == Some(turn)),
-        Control::Changes(key) => app.agent.session.history.iter().any(|m| m.key == key),
+        Control::Changes(key) | Control::FilePreview(key, _) => {
+            app.agent.session.history.iter().any(|m| m.key == key)
+        }
         Control::Approval(key) => app
             .agent
             .session
@@ -1335,10 +1339,11 @@ fn card_surface(
 }
 
 fn card_focus(app: &App, frame: &mut Frame<'_>, control: Control, rect: Rect, clip: Rect) {
-    if app.focus == Focus::AgentPanel && app.agent.focus == control {
-        frame.rect_clipped(
-            Rect::new(rect.x + 5.0, rect.bottom() - 1.0, rect.w - 10.0, 1.0),
-            0.0,
+    if app.agent_focus_visible(control) && rect.w > 2.0 && rect.h > 2.0 {
+        focus_outline(
+            frame,
+            rect.inset(1.0, 1.0),
+            RADIUS_ROW,
             app.palette.accent,
             clip,
         );

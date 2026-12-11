@@ -18,8 +18,10 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::AgentModelsStatus => "",
         MenuCommand::AgentEffortTitle => t!("agent-effort-title"),
         MenuCommand::AgentModelsRetry => t!("agent-model-retry"),
-        MenuCommand::AgentWorkspace => t!("agent-permission-workspace"),
-        MenuCommand::AgentReadOnly => t!("agent-permission-read-only"),
+        MenuCommand::AgentWorkspace
+        | MenuCommand::AgentReadOnly
+        | MenuCommand::AgentUnattendedWorkspace
+        | MenuCommand::AgentFullAccess => command.agent_permission().unwrap().label(),
         MenuCommand::GitAction(action) => {
             let title = action.title();
             let rest = title.split_once(['：', ':']).map(|(_, rest)| rest);

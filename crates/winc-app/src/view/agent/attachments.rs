@@ -6,8 +6,8 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let p = &app.palette;
     for (index, tile, remove) in app.agent_image_tiles(area) {
         let image = &app.agent.images[index];
-        let focused = app.focus == Focus::AgentPanel
-            && matches!(app.agent.focus, Control::Image(i) | Control::RemoveImage(i) if i == index);
+        let focused = app.agent_focus_visible(Control::Image(index))
+            || app.agent_focus_visible(Control::RemoveImage(index));
         thumbnail(app, frame, image, tile, area, focused);
         // 视觉上保持小按钮，命中区域为 44×44；不遮挡图片其余部分的查看操作。
         let badge = Rect::new(remove.right() - 26.0, remove.y + 2.0, 24.0, 24.0);

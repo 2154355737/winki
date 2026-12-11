@@ -1,17 +1,19 @@
 agent-module = Agent
-agent-provider = Codex
 agent-toggle = Codex: Toggle Chat
 agent-attach = Codex: Add Selection to Chat
 agent-placeholder = Ask Codex
 agent-local-only = Open a local folder to use Codex.
 agent-new = New chat
+agent-chat-history = Chat history
+agent-chat-more-tabs = More open chats
+agent-chat-close-tab = Close chat tab
 agent-quick = Quick actions (/)
 agent-pick-model = Choose model
 agent-pick-permission = Choose permissions
 agent-new-description = Start a separate conversation
 agent-compact-description = Summarize history to free context space
 agent-pick-model-description = Change model and reasoning effort
-agent-pick-permission-description = Switch between read-only and workspace access
+agent-pick-permission-description = Change the sandbox and approval policy
 agent-usage-description = Check context usage and cache hits
 agent-compact = Compact conversation
 agent-compacting = Compacting conversation…
@@ -54,11 +56,6 @@ agent-changed-files =
        *[other] { $count } files changed
     }
 agent-changed-files-partial = Files changed ({ $count } shown)
-agent-workspace-changed-files =
-    { $count ->
-        [one] 1 workspace file changed
-       *[other] { $count } workspace files changed
-    }
 agent-review = Review
 agent-open-file-diff = Open file diff
 agent-file-diff-title = { $path } · AI
@@ -156,6 +153,13 @@ agent-permission-workspace = Workspace
 agent-permission-workspace-description = Write in the workspace; ask before escalation.
 agent-permission-read-only = Read only
 agent-permission-read-only-description = No file writes or escalation.
+agent-permission-unattended = Allow workspace commands
+agent-permission-unattended-description = Keep the workspace sandbox; no approval prompts.
+agent-permission-full-access = Full access
+agent-permission-full-access-description = Run without sandboxing or approval prompts.
+agent-permission-full-access-confirm = Enable full access for this chat?
+agent-permission-full-access-warning = Codex can run commands and access files outside the workspace or the network without asking. Your operating system’s permissions still apply.
+agent-permission-full-access-enable = Enable full access
 agent-permission-tooltip = Permissions: { $mode }
 agent-voice-unavailable = Voice input is not available
 agent-usage-title = Context window

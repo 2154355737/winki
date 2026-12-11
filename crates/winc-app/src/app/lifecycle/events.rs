@@ -610,10 +610,13 @@ impl App {
             }
             UserEvent::Lsp(wake) => self.poll_lsp(Some(wake)),
             UserEvent::LspTask(task) => self.lsp_task(*task),
-            UserEvent::AgentMessage(generation, message, edits) => {
-                self.agent_message_with_workspace(generation, &message, edits)
+            UserEvent::AgentMessage(generation, message) => {
+                self.agent_message(generation, &message)
             }
             UserEvent::AgentClosed(generation, kind) => self.agent_closed(generation, kind),
+            UserEvent::AgentFullAccessConfirmed(generation, tab, root) => {
+                self.agent_full_access_confirmed(generation, tab, &root);
+            }
             UserEvent::FilesChanged => self.files_changed(),
             UserEvent::GitQuestion => self.poll_git_questions(),
             UserEvent::RemoteQuestion => self.poll_remote_questions(),

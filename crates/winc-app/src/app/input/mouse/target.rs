@@ -533,7 +533,7 @@ impl App {
         if self.agent_divider().contains(x, y) {
             return Target::Agent(Some(crate::app::agent::Control::Divider));
         }
-        if l.agent.contains(x, y) {
+        if l.agent.contains(x, y) && y >= l.agent.y + TOP_BAR {
             if self
                 .agent_usage_popup()
                 .is_some_and(|card| card.contains(x, y))

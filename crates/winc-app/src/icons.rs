@@ -7,12 +7,14 @@
 //! 图标尺寸以「宽×高」标注，单位为逻辑像素。多数图标以中心点定位；文件、目录、新建文件与文档
 //! 图标以左上角定位，具体见各函数的参数说明。
 
+mod brand;
 mod files;
 mod search;
 mod settings;
 mod symbols;
 mod writing;
 
+pub(crate) use brand::gpt;
 pub use files::*;
 pub use search::*;
 pub use settings::*;
@@ -881,4 +883,14 @@ pub fn copy(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect)
 /// 绘制图标集里的一个图标：外形约 12 逻辑像素见方，中心在 `center`。
 pub fn stroke(frame: &mut Frame<'_>, icon: Icon, center: (f32, f32), color: Color, clip: Rect) {
     draw(frame, icon, center, 12.0, STROKE, color, clip);
+}
+
+pub(crate) fn agent_permission(permission: crate::app::agent::Permission) -> Icon {
+    use crate::app::agent::Permission::*;
+    match permission {
+        Workspace => Icon::Shield,
+        ReadOnly => Icon::Lock,
+        UnattendedWorkspace => Icon::Terminal,
+        FullAccess => Icon::Unlock,
+    }
 }

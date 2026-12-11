@@ -160,6 +160,9 @@ impl Hover {
             Hover::TreeTool(_)
                 | Hover::Agent(
                     agent::Control::New
+                        | agent::Control::ChatTab(_)
+                        | agent::Control::ChatClose(_)
+                        | agent::Control::ChatMore
                         | agent::Control::HistoryImage(_)
                         | agent::Control::Image(_)
                         | agent::Control::RemoveImage(_)
@@ -175,6 +178,7 @@ impl Hover {
                         | agent::Control::CopyBubble(_)
                         | agent::Control::RestoreDraft(_)
                         | agent::Control::AnswerPage(..)
+                        | agent::Control::FilePreview(..)
                         | agent::Control::FileDiff(..)
                 )
                 | Hover::TerminalHeader(

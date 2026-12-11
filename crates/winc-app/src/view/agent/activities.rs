@@ -231,8 +231,12 @@ pub(super) fn transcript<'a>(
                     .filter_map(|m| Some((m.key, m.activity.as_ref()?)));
                 let control = Control::Group(activity.key);
                 let expanded = open.contains(&control)
-                    || items.clone().any(|(_, a)| {
-                        matches!(focused, Some(Control::Activity(key) | Control::CopyCommand(key)) if key == a.key)
+                    || items.clone().any(|(message, a)| match focused {
+                        Some(Control::Activity(key) | Control::CopyCommand(key)) => key == a.key,
+                        Some(Control::FilePreview(key, _) | Control::FileDiff(key, _)) => {
+                            key == message
+                        }
+                        _ => false,
                     });
                 rows.push(Row {
                     body: Cow::Owned(t!("agent-activities-completed", count = count as u32)),
@@ -277,9 +281,31 @@ fn groupable(a: &Activity) -> bool {
         )
 }
 
-const MAX_PREVIEWS: usize = 3;
-
 fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity: &'a Activity) {
+    if activity.state == ActivityState::Completed && !activity.edits.is_empty() {
+        for (i, edit) in activity.edits.iter().enumerate() {
+            let (file, directory) = file_parts(&edit.path);
+            push_file(
+                rows,
+                open,
+                (key, i),
+                file,
+                edit.patch.as_ref(),
+                Row {
+                    body: Cow::Owned(file_label(edit.kind, file)),
+                    compact: true,
+                    marker: Some(Marker::File(file)),
+                    counts: edit.counts,
+                    directory,
+                    key: Some(TextKey::ActivityFile(activity.key, 2 * i)),
+                    ..Row::text(Role::Activity, "")
+                },
+                TextKey::ActivityFile(activity.key, 2 * i + 1),
+            );
+        }
+        return;
+    }
+
     let control = Control::Activity(activity.key);
     let expandable = activity.expandable();
     let expanded = expandable && open.contains(&control);
@@ -291,51 +317,16 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
     } else {
         Role::Activity
     };
-    let heading = |body, marker, counts, part| {
-        let first = part == 0;
-        Row {
-            body,
-            marker,
-            counts,
-            compact: true,
-            control: (expandable && first).then_some(control),
-            disclosure: (expandable && first).then_some(expanded),
-            key: Some(TextKey::ActivityFile(activity.key, part)),
-            ..Row::text(role, "")
-        }
-    };
-    if activity.state == ActivityState::Completed && !activity.edits.is_empty() {
-        let mut previews = 0;
-        for (i, edit) in activity.edits.iter().enumerate() {
-            let file = file_parts(&edit.path).0;
-            let label = file_label(edit.kind, file);
-            let mut row = heading(Cow::Owned(label), Some(Marker::File(file)), edit.counts, i);
-            let diff = Control::FileDiff(key, i);
-            let preview = edit
-                .patch
-                .as_ref()
-                .filter(|_| expanded && previews < MAX_PREVIEWS)
-                .and_then(|patch| diff_preview(patch, diff, None, TextKey::Message(key, i)));
-            if expanded && preview.is_none() && row.control.is_none() && edit.patch.is_some() {
-                row.control = Some(diff);
-            }
-            rows.push(row);
-            if let Some(preview) = preview {
-                previews += 1;
-                rows.push(preview);
-            }
-        }
-    } else {
-        let file = activity.read_path.as_deref().map(|path| file_parts(path).0);
-        let mut row = heading(
-            Cow::Owned(activity.summary()),
-            file.map(Marker::File),
-            None,
-            0,
-        );
-        row.key = Some(TextKey::Activity(activity.key, 0));
-        rows.push(row);
-    }
+    let file = activity.read_path.as_deref().map(|path| file_parts(path).0);
+    rows.push(Row {
+        body: Cow::Owned(activity.summary()),
+        marker: file.map(Marker::File),
+        compact: true,
+        control: expandable.then_some(control),
+        disclosure: expandable.then_some(expanded),
+        key: Some(TextKey::Activity(activity.key, 0)),
+        ..Row::text(role, "")
+    });
     if !expanded {
         return;
     }
@@ -402,13 +393,10 @@ fn development_rows<'a>(
         Development::Changes(changes) => {
             let control = Control::Changes(key);
             let count = changes.files().len();
-            // Keep short lists visible by default and keep long turns easy to scroll past.
-            let expanded = (count <= 5) ^ open.contains(&control);
+            let expanded = open.contains(&control);
             rows.push(Row {
                 body: Cow::Owned(if changes.omitted() {
                     t!("agent-changed-files-partial", count = count)
-                } else if changes.has_workspace_edits() {
-                    t!("agent-workspace-changed-files", count = count)
                 } else {
                     t!("agent-changed-files", count = count)
                 }),
@@ -422,47 +410,75 @@ fn development_rows<'a>(
                 ..Row::text(Role::Activity, "")
             });
             if expanded {
-                let mut previews = 0;
                 for (i, (path, counts)) in changes.files().enumerate() {
                     let (file, directory) = file_parts(path);
-                    let kind = changes.workspace_kind(path);
-                    let patch = changes.patch(path);
-                    let diff = Control::FileDiff(key, i);
-                    rows.push(Row {
-                        body: kind.map_or(Cow::Borrowed(file), |kind| {
-                            Cow::Owned(file_label(kind, file))
-                        }),
-                        compact: true,
-                        card: Some(key),
-                        marker: Some(Marker::File(file)),
-                        counts,
-                        directory,
-                        control: Some(diff),
-                        key: Some(TextKey::Message(key, i + 1)),
-                        ..Row::text(Role::Activity, "")
-                    });
-                    if kind.is_some()
-                        && previews < MAX_PREVIEWS
-                        && let Some(preview) = patch.and_then(|patch| {
-                            diff_preview(
-                                patch,
-                                diff,
-                                Some(key),
-                                TextKey::Message(key, count + i + 1),
-                            )
-                        })
-                    {
-                        previews += 1;
-                        rows.push(preview);
-                    }
+                    let kind = changes.kind(path);
+                    push_file(
+                        rows,
+                        open,
+                        (key, i),
+                        file,
+                        changes.patch(path),
+                        Row {
+                            body: kind.map_or(Cow::Borrowed(file), |kind| {
+                                Cow::Owned(file_label(kind, file))
+                            }),
+                            compact: true,
+                            card: Some(key),
+                            marker: Some(Marker::File(file)),
+                            counts,
+                            directory,
+                            key: Some(TextKey::Message(key, i + 1)),
+                            ..Row::text(Role::Activity, "")
+                        },
+                        TextKey::Message(key, count + i + 1),
+                    );
                 }
             }
         }
     }
 }
 
+fn push_file<'a>(
+    rows: &mut Vec<Row<'a>>,
+    open: &HashSet<Control>,
+    (key, index): (u64, usize),
+    file: &str,
+    patch: Option<&FilePatch>,
+    mut heading: Row<'a>,
+    preview_key: TextKey,
+) {
+    let toggle = Control::FilePreview(key, index);
+    let card = heading.card;
+    heading.control = Some(toggle);
+    rows.push(heading);
+    if !open.contains(&toggle) {
+        return;
+    }
+
+    let diff = Control::FileDiff(key, index);
+    if let Some(preview) = patch.and_then(|patch| diff_preview(patch, diff, card, preview_key)) {
+        rows.push(preview);
+    } else {
+        // Empty-file creation/deletion can still be opened in the native diff tab.
+        let available = patch.is_some_and(|patch| patch.diff_view(file).is_some());
+        rows.push(Row {
+            body: if available {
+                Cow::Borrowed(t!("agent-open-file-diff"))
+            } else {
+                Cow::Owned(t!("agent-file-diff-unavailable", name = file))
+            },
+            compact: true,
+            control: available.then_some(diff),
+            key: Some(preview_key),
+            card,
+            ..Row::text(Role::Activity, "")
+        });
+    }
+}
+
 fn diff_preview<'a>(
-    patch: &'a FilePatch,
+    patch: &FilePatch,
     control: Control,
     card: Option<u64>,
     key: TextKey,

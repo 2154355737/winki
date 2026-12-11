@@ -263,6 +263,8 @@ impl App {
             MenuTarget::AgentPermission => vec![
                 MenuEntry::Item(MenuCommand::AgentWorkspace, true),
                 MenuEntry::Item(MenuCommand::AgentReadOnly, true),
+                MenuEntry::Item(MenuCommand::AgentUnattendedWorkspace, true),
+                MenuEntry::Item(MenuCommand::AgentFullAccess, true),
             ],
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {
