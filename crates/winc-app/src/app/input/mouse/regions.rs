@@ -461,7 +461,11 @@ impl App {
         let shown = self.panel_shown();
         let g = &self.panels.global;
         let panel = [
-            (Focus::Agent, self.layout.agent.w > 0.0, &self.agent.draft),
+            (
+                Focus::Agent,
+                self.layout.agent.w > 0.0,
+                &self.agent.chat.draft,
+            ),
             (Focus::GlobalQuery, shown, &g.query),
             (Focus::GlobalReplace, shown && g.replace_open, &g.replace),
             (Focus::GlobalInclude, shown && g.details_open, &g.include),

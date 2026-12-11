@@ -3389,6 +3389,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "unicode-segmentation",
+ "unicode-width",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",

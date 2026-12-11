@@ -340,6 +340,8 @@ impl TerminalPanel {
                 tab,
                 event: Event::Link(..),
             } => shows(*tab),
+            // This preview redraws the Codex transcript, not the terminal grid.
+            FromHelper::OutputPreview { .. } => false,
             FromHelper::Event { .. }
             | FromHelper::Process { .. }
             | FromHelper::Exited { .. }
@@ -973,6 +975,7 @@ impl App {
     /// 清理已删除标签的相关状态：还没回来的取行请求（辅助进程不会再答）、查找、F8、报错变成的
     /// 诊断、链接、改名字的输入框。焦点在它的输入框里时回到终端。
     pub(in crate::app::terminal) fn forget_terminal_tab(&mut self, id: u16) {
+        self.agent_terminal_ended(id, None, Some(winc_i18n::t!("terminal-disconnected")));
         let t = &mut self.terminal;
         t.requests.retain(|&(_, tab, _)| tab != id);
         if t.find.as_ref().is_some_and(|f| f.tab == id) {

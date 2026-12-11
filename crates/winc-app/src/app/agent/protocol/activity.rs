@@ -251,6 +251,10 @@ impl Activity {
                 || self.edits.iter().any(|edit| edit.kind != EditKind::Unknown))
     }
 
+    pub(crate) fn summarized(&self) -> bool {
+        self.kind != Progress::Command && !self.is_featured_file()
+    }
+
     pub(crate) fn summary(&self) -> String {
         use ActivityState::*;
         let label = match (self.state, self.kind) {

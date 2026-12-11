@@ -106,6 +106,8 @@ The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`
 
 Install the Codex CLI with `app-server` support, make sure `codex` is on your `PATH`, and sign in with `codex login`. Open a local folder, enable Agent in Settings → Modules, and click Codex in the status bar. The command palette also has **Codex: Toggle Chat** and **Codex: Add Selection to Chat**. Enter sends; Shift+Enter adds a line. SSH and WSL projects are not supported.
 
+Chat shows command progress and keeps the output and exit code available after the reply. In a new chat with **Full Access** and the Terminal module enabled, Codex can run a command such as `cargo build` in a dedicated Winc terminal tab. Ask it to use the IDE terminal. Restricted modes keep using Codex's sandbox; these commands still appear in chat.
+
 **Manage sessions**, next to **New chat**, lists saved Codex sessions for the current folder. Open a session to continue it, or use **Archive** to move it to **Archived**. **Restore** moves it back without deleting the conversation.
 
 Choose a model and permission mode below the input before sending. **Workspace** allows workspace writes and asks before escalation; **Read only** does not allow escalation. Approval cards stay in the conversation, and completed turns fold their operations into an expandable summary. Drag the dock’s left edge to resize, or double-click it to restore the default width.

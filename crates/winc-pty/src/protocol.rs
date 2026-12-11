@@ -19,7 +19,7 @@ pub const MAGIC: [u8; 8] = *b"winc-pty";
 /// 协议版本号。
 ///
 /// 消息的格式每变化一次加一。
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 /// 一条消息的长度上限（字节，64 MiB）。
 ///
 /// 超过上限的消息视为对方出错并断开连接，避免一个错误的长度使对端分配数 GB 内存。
@@ -516,6 +516,11 @@ impl Theme {
 /// 主程序发给辅助进程的消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToHelper {
+    /// Send bounded plain-text previews for the next spawn of this tab.
+    WatchOutput {
+        /// Identifier of the next tab to spawn.
+        tab: u16,
+    },
     /// 新建一个终端。
     Spawn {
         /// 标签号，由主程序分配，不复用。
@@ -629,6 +634,13 @@ pub enum ToHelper {
 /// 辅助进程发给主程序的消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FromHelper {
+    /// Latest rendered output for a watched tab. Sent before its exit event.
+    OutputPreview {
+        /// Identifier of the watched tab.
+        tab: u16,
+        /// Bounded plain text rendered from the terminal.
+        text: String,
+    },
     /// 握手，辅助进程启动后的第一条消息。
     Hello {
         /// 魔数，应等于 [`MAGIC`]。

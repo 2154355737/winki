@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn draw(app: &App, frame: &mut Frame<'_>, area: Rect) {
     let p = &app.palette;
     for (index, tile, remove) in app.agent_image_tiles(area) {
-        let image = &app.agent.images[index];
+        let image = &app.agent.chat.images[index];
         let focused = app.agent_focus_visible(Control::Image(index))
             || app.agent_focus_visible(Control::RemoveImage(index));
         thumbnail(app, frame, image, tile, area, focused);

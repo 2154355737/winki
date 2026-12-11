@@ -104,6 +104,12 @@ pub enum MenuButton {
 pub enum MenuCommand {
     /// 开始新的 Codex 对话。
     AgentNewChat,
+    /// New chat in the open project rather than a separate checkout.
+    AgentNewLocalChat,
+    /// New Codex conversation with its own checkout.
+    AgentNewWorktreeChat,
+    /// Open this chat's checkout in a file editing window.
+    AgentOpenWorktree,
     /// 压缩当前 Codex 会话的上下文。
     AgentCompact,
     /// 打开 Codex 模型选择。
@@ -937,6 +943,8 @@ impl MarkdownMenuLink {
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
+    /// Chooses the workspace for a new Codex conversation.
+    AgentNew,
     /// 从 Codex 撰写区的加号打开快捷操作。
     AgentQuick,
     /// 在 Codex 输入框键入斜杠时显示的命令。

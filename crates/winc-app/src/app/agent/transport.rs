@@ -115,6 +115,90 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "requires a local Codex CLI and an isolated CODEX_HOME; sends no turns"]
+    fn app_server_opens_two_threads_with_distinct_workdirs_on_one_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots: Vec<_> = ["local", "worktree"]
+            .into_iter()
+            .map(|folder| {
+                let path = dir.path().join(folder);
+                std::fs::create_dir(&path).unwrap();
+                winc_config::files::canonicalize(&path).unwrap()
+            })
+            .collect();
+        let mut child = start_child(&Shell::default()).expect("start local Codex");
+        let mut input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let result = (|| -> Result<(), String> {
+            let mut send = |message: &Json| {
+                writeln!(input, "{}", message.compact()).map_err(|error| error.to_string())
+            };
+            let mut waiting = std::collections::HashSet::from([32u32, 33]);
+            let mut threads = std::collections::HashSet::new();
+            let mut session = Session::default();
+            send(&session.initialize())?;
+            for _ in 0..100 {
+                let line = rx
+                    .recv_timeout(Duration::from_secs(10))
+                    .map_err(|error| error.to_string())?;
+                let message = Json::parse(&line).ok_or_else(|| "Invalid JSON".to_owned())?;
+                if let Some(error) = message.get("error") {
+                    return Err(error.compact());
+                }
+                let Some(id) = message
+                    .get("id")
+                    .and_then(Json::as_number)
+                    .map(|id| id as u32)
+                else {
+                    continue;
+                };
+                if id == 1 {
+                    send(&Json::parse(r#"{"method":"initialized"}"#).unwrap())?;
+                    for (id, root) in [32u32, 33].into_iter().zip(&roots) {
+                        let cwd = Json::String(root.to_string_lossy().into_owned()).compact();
+                        send(&Json::parse(&format!(r#"{{"id":{id},"method":"thread/start","params":{{"cwd":{cwd},"sandbox":"read-only","approvalPolicy":"never","ephemeral":true}}}}"#)).unwrap())?;
+                    }
+                } else if waiting.remove(&id) {
+                    let thread = message
+                        .get("result")
+                        .and_then(|result| result.get("thread"))
+                        .ok_or("Missing thread")?;
+                    let cwd = thread
+                        .get("cwd")
+                        .and_then(Json::as_str)
+                        .ok_or("Missing cwd")?;
+                    let thread_id = thread
+                        .get("id")
+                        .and_then(Json::as_str)
+                        .ok_or("Missing thread id")?;
+                    if Path::new(cwd) != roots[(id - 32) as usize] {
+                        return Err(format!("Wrong thread directory: {cwd}"));
+                    }
+                    if !threads.insert(thread_id.to_owned()) {
+                        return Err("App Server reused a thread id".into());
+                    }
+                    if waiting.is_empty() {
+                        return Ok(());
+                    }
+                }
+            }
+            Err("Did not receive both thread start responses".to_owned())
+        })();
+        drop(input);
+        let _ = child.kill();
+        let _ = child.wait();
+        result.unwrap();
+    }
+
     fn check_app_server(permission: Permission) -> Result<(), String> {
         let directory = tempfile::tempdir().unwrap();
         let root = winc_config::files::canonicalize(directory.path()).unwrap();

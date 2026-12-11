@@ -106,6 +106,25 @@ struct Tab {
     banner: bool,
     /// 保存最近输出的文件，见 [`ToHelper::Spawn`] 的 `record`。
     record: Option<PathBuf>,
+    preview: Option<String>,
+    preview_dirty: bool,
+    preview_after: Option<Instant>,
+}
+
+impl Tab {
+    fn output_preview(&mut self, tab: u16) -> Option<FromHelper> {
+        let previous = self.preview.as_mut()?;
+        if !std::mem::take(&mut self.preview_dirty) {
+            return None;
+        }
+        let text = self.term.output_preview();
+        if *previous == text {
+            return None;
+        }
+        *previous = text.clone();
+        self.preview_after = Some(Instant::now() + Duration::from_millis(100));
+        Some(FromHelper::OutputPreview { tab, text })
+    }
 }
 
 /// 已经关掉、等进程组退出的终端。
@@ -137,6 +156,7 @@ struct Helper {
     theme: Option<Theme>,
     /// 是否新建过终端；没有开过终端时 stdin 结束才退出。
     spawned: bool,
+    watch_output: Option<u16>,
     /// SIGCHLD 的自写管道。
     #[cfg(unix)]
     children: OwnedFd,
@@ -159,6 +179,7 @@ pub fn run() -> io::Result<()> {
         out: Vec::new(),
         theme: None,
         spawned: false,
+        watch_output: None,
         #[cfg(unix)]
         children: pty::child_signals()?,
         buf: vec![0; READ_CHUNK],
@@ -354,8 +375,14 @@ impl Helper {
             .map(|t| t.process_checked.map_or(now, |at| at + PROCESS_INTERVAL));
         // 上一轮没处理完的输出：不等新的输出，马上再来一轮。
         let unfed = (self.tabs.values().any(|t| !t.unfed.is_empty())).then_some(now);
+        let previews = self
+            .tabs
+            .values()
+            .filter(|t| t.preview_dirty && t.preview.is_some())
+            .filter_map(|t| t.preview_after);
         match sync
             .chain(unfed)
+            .chain(previews)
             .chain(kills)
             .chain(stops)
             .chain(jobs)
@@ -391,6 +418,7 @@ impl Helper {
 
     fn handle(&mut self, message: ToHelper) {
         match message {
+            ToHelper::WatchOutput { tab } => self.watch_output = Some(tab),
             ToHelper::Spawn {
                 tab,
                 program,
@@ -516,6 +544,7 @@ impl Helper {
         replay: &[u8],
         record: Option<PathBuf>,
     ) {
+        let watch_output = self.watch_output.take() == Some(id);
         if self.tabs.contains_key(&id) {
             self.send(&FromHelper::Failed {
                 tab: id,
@@ -621,6 +650,9 @@ impl Helper {
                         stopping: None,
                         banner: !banner.is_empty(),
                         record,
+                        preview: watch_output.then(String::new),
+                        preview_dirty: false,
+                        preview_after: None,
                     },
                 );
                 self.spawned = true;
@@ -645,6 +677,9 @@ impl Helper {
             if let Some(code) = pty.try_wait() {
                 // 先把剩下的输出读完再报退出。
                 read_output(tab, buf);
+                if let Some(message) = tab.output_preview(id) {
+                    message.encode(&mut self.out);
+                }
                 if tab.banner {
                     tab.term.feed(format!("\x1b]133;D;{code}\x07").as_bytes());
                 }
@@ -743,6 +778,9 @@ impl Helper {
         let mut messages = Vec::new();
 
         for (&id, tab) in &mut self.tabs {
+            if tab.preview_after.is_none_or(|at| now >= at) {
+                messages.extend(tab.output_preview(id));
+            }
             for event in coalesce(tab.term.take_events()) {
                 messages.push(FromHelper::Event { tab: id, event });
             }
@@ -991,6 +1029,7 @@ fn read_output(tab: &mut Tab, buf: &mut [u8]) {
 fn feed_output(tab: &mut Tab, buf: &mut [u8]) -> bool {
     let mut total = 0;
     if !tab.unfed.is_empty() {
+        tab.preview_dirty = true;
         let pending = std::mem::take(&mut tab.unfed);
         let fed = feed(&mut tab.term, &pending, &mut total);
         if fed < pending.len() {
@@ -1003,6 +1042,7 @@ fn feed_output(tab: &mut Tab, buf: &mut [u8]) -> bool {
         match pty.read(buf) {
             Ok(0) => return true,
             Ok(n) => {
+                tab.preview_dirty = true;
                 let fed = feed(&mut tab.term, &buf[..n], &mut total);
                 tab.unfed.extend_from_slice(&buf[fed..n]);
             }

@@ -1,0 +1,251 @@
+//! Agent 的快捷菜单、斜杠命令和权限确认。
+
+use std::path::Path;
+
+use winc_i18n::t;
+
+use crate::app::input::context_menu::MenuTarget;
+use crate::app::{AlertButton, AlertKey, App, Focus, MenuCommand, UserEvent};
+use crate::field::TextField;
+
+use super::{Control, ModelCatalog, Permission};
+
+impl MenuCommand {
+    pub(in crate::app) fn agent_permission(self) -> Option<Permission> {
+        Some(match self {
+            Self::AgentWorkspace => Permission::Workspace,
+            Self::AgentReadOnly => Permission::ReadOnly,
+            Self::AgentUnattendedWorkspace => Permission::UnattendedWorkspace,
+            Self::AgentFullAccess => Permission::FullAccess,
+            _ => return None,
+        })
+    }
+}
+
+impl App {
+    pub(super) fn open_agent_menu(&mut self, control: Control) {
+        let target = match control {
+            Control::New => MenuTarget::AgentNew,
+            Control::Quick => MenuTarget::AgentQuick,
+            Control::Model => MenuTarget::AgentModel,
+            Control::Permission => MenuTarget::AgentPermission,
+            _ => return,
+        };
+        let Some(parts) = self.agent_parts() else {
+            return;
+        };
+        let Some((_, rect)) = parts
+            .controls
+            .into_iter()
+            .find(|(c, r)| *c == control && r.w > 0.0)
+        else {
+            return;
+        };
+        if control == Control::Model
+            && matches!(
+                self.agent.chat.session.preferences.catalog,
+                ModelCatalog::Idle
+            )
+        {
+            self.load_agent_models();
+        }
+        if control == Control::Quick {
+            let composer = parts.composer;
+            self.open_context_menu(target, (composer.x, composer.y));
+            self.align_popup(composer.x + 26.0, Some((composer.y, composer.bottom())));
+        } else {
+            self.open_context_menu(target, (rect.x, rect.y));
+            self.align_popup(rect.x + 8.0, Some((rect.y, rect.bottom())));
+        }
+    }
+
+    pub(super) fn refresh_agent_model_menu(&mut self) {
+        if self
+            .overlays
+            .context_menu
+            .as_ref()
+            .is_some_and(|m| m.target == MenuTarget::AgentModel)
+        {
+            self.open_agent_menu(Control::Model);
+        }
+    }
+
+    pub(in crate::app) fn agent_slash_query(&self) -> Option<&str> {
+        if self.focus != Focus::Agent
+            || self.agent.focus != Control::Input
+            || self.agent.chat.session.busy()
+            || self.agent.sessions.blocks_chat()
+        {
+            return None;
+        }
+        let query = self.agent.chat.draft.text().strip_prefix('/')?;
+        query
+            .bytes()
+            .all(|c| c.is_ascii_alphabetic())
+            .then_some(query)
+    }
+
+    pub(in crate::app) fn sync_agent_slash(&mut self) {
+        let Some(query) = self.agent_slash_query() else {
+            self.settle_agent_slash();
+            return;
+        };
+        let select_first = !query.is_empty();
+        let Some(parts) = self.agent_parts() else {
+            return;
+        };
+        self.open_context_menu(MenuTarget::AgentSlash, (parts.composer.x, parts.composer.y));
+        if select_first {
+            self.highlight_first_popup_item();
+        }
+    }
+
+    pub(super) fn has_agent_menu(&self, test: impl FnOnce(&MenuTarget) -> bool) -> bool {
+        self.overlays
+            .context_menu
+            .as_ref()
+            .is_some_and(|menu| test(&menu.target))
+    }
+
+    pub(in crate::app) fn settle_agent_slash(&mut self) {
+        if self.has_agent_menu(|target| *target == MenuTarget::AgentSlash)
+            && self.agent_slash_query().is_none()
+        {
+            self.dismiss_popup();
+        }
+    }
+
+    pub(super) fn dismiss_agent_menu(&mut self) {
+        if self.has_agent_menu(|target| {
+            matches!(
+                target,
+                MenuTarget::AgentNew
+                    | MenuTarget::AgentQuick
+                    | MenuTarget::AgentSlash
+                    | MenuTarget::AgentModel
+                    | MenuTarget::AgentPermission
+            )
+        }) {
+            self.dismiss_popup();
+        }
+    }
+
+    pub(in crate::app) fn run_agent_menu(&mut self, command: MenuCommand, slash: bool) {
+        let new_chat = matches!(
+            command,
+            MenuCommand::AgentNewChat
+                | MenuCommand::AgentNewLocalChat
+                | MenuCommand::AgentNewWorktreeChat
+        );
+        if (!new_chat && self.agent.chat.busy())
+            || self.agent.sessions.blocks_chat()
+            || self.agent_root().is_none()
+            || self.agent_parts().is_none()
+        {
+            return;
+        }
+        if slash {
+            if self.agent_slash_query().is_none() || !self.ime.field_preedit.is_empty() {
+                return;
+            }
+            if command == MenuCommand::AgentCompact && !self.agent.chat.session.can_compact() {
+                return;
+            }
+            self.agent.chat.draft = TextField::multiline();
+        }
+        if let Some(permission) = command.agent_permission() {
+            if permission == Permission::FullAccess {
+                if self.agent.chat.session.preferences.permission != permission {
+                    self.confirm_agent_full_access();
+                }
+            } else {
+                self.agent.chat.session.preferences.permission = permission;
+            }
+            self.request_redraw();
+            return;
+        }
+        let preferences = &mut self.agent.chat.session.preferences;
+        match command {
+            MenuCommand::AgentNewChat | MenuCommand::AgentNewLocalChat => {
+                self.new_agent_chat();
+                self.focus_agent(Control::Input);
+            }
+            MenuCommand::AgentNewWorktreeChat => self.new_agent_worktree_chat(),
+            MenuCommand::AgentOpenWorktree => {
+                if let Some(path) = self.agent.chat.worktree.clone() {
+                    self.open_in_new_window(&path);
+                }
+            }
+            MenuCommand::AgentCompact => {
+                if let Some(message) = self.agent.chat.session.compact() {
+                    self.focus_agent(Control::Input);
+                    self.agent.chat.from_end = 0.0;
+                    self.send_to_codex(message);
+                }
+            }
+            MenuCommand::AgentPickModel => {
+                self.focus_agent(Control::Model);
+                self.open_agent_menu(Control::Model);
+            }
+            MenuCommand::AgentPickPermission => {
+                self.focus_agent(Control::Permission);
+                self.open_agent_menu(Control::Permission);
+            }
+            MenuCommand::AgentContextStatus => {
+                self.focus_agent(Control::Usage);
+                self.agent.usage_open = true;
+            }
+            MenuCommand::AgentModel(index) => preferences.select_model(index),
+            MenuCommand::AgentEffort(model, effort) => preferences.select_effort(model, effort),
+            MenuCommand::AgentModelsRetry => {
+                self.load_agent_models();
+                self.open_agent_menu(Control::Model);
+            }
+            _ => return,
+        }
+        self.request_redraw();
+    }
+
+    fn confirm_agent_full_access(&mut self) {
+        let Some(root) = self.agent_chat_root().map(Path::to_path_buf) else {
+            return;
+        };
+        let tab = self.agent.sessions.active_tab();
+        let generation = self.agent.generation;
+        self.show_alert(
+            t!("agent-permission-full-access-confirm"),
+            t!("agent-permission-full-access-warning"),
+            vec![
+                AlertButton::cancel(t!("common-cancel")),
+                AlertButton {
+                    key: Some(AlertKey::Command('a')),
+                    ..AlertButton::destructive(t!("agent-permission-full-access-enable"))
+                        .mnemonic('a')
+                },
+            ],
+            None,
+            move |choice, _| {
+                (choice == 1)
+                    .then(|| UserEvent::AgentFullAccessConfirmed(generation, tab, root.clone()))
+            },
+        );
+    }
+
+    pub(in crate::app) fn agent_full_access_confirmed(
+        &mut self,
+        generation: u64,
+        tab: u64,
+        root: &Path,
+    ) {
+        if generation == self.agent.generation
+            && self.agent.sessions.active_tab() == tab
+            && self.agent_enabled()
+            && self.agent.open
+            && self.agent_chat_root() == Some(root)
+            && self.agent_control_enabled(Control::Permission)
+        {
+            self.agent.chat.session.preferences.permission = Permission::FullAccess;
+            self.request_redraw();
+        }
+    }
+}

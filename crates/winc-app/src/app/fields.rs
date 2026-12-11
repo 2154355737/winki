@@ -53,6 +53,7 @@ impl App {
             Focus::Agent => match self.agent.focus {
                 agent::Control::AnswerText(key, q) => self
                     .agent
+                    .chat
                     .session
                     .user_input_mut()
                     .filter(|form| form.key == key)?
@@ -60,7 +61,7 @@ impl App {
                     .get_mut(q)?
                     .field
                     .as_mut(),
-                _ => Some(&mut self.agent.draft),
+                _ => Some(&mut self.agent.chat.draft),
             },
             Focus::GlobalReplace => Some(&mut self.panels.global.replace),
             Focus::GlobalInclude => Some(&mut self.panels.global.include),
@@ -131,6 +132,7 @@ impl App {
                 Focus::Agent if let agent::Control::AnswerText(key, q) = self.agent.focus => {
                     if let Some(form) = self
                         .agent
+                        .chat
                         .session
                         .user_input_mut()
                         .filter(|form| form.key == key)

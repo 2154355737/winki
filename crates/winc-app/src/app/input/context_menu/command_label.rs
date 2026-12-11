@@ -8,6 +8,9 @@ use super::*;
 pub(super) fn command_label(command: MenuCommand) -> &'static str {
     match command {
         MenuCommand::AgentNewChat => "/new",
+        MenuCommand::AgentNewLocalChat => t!("agent-new-local"),
+        MenuCommand::AgentNewWorktreeChat => t!("agent-new-worktree"),
+        MenuCommand::AgentOpenWorktree => t!("agent-open-worktree"),
         MenuCommand::AgentCompact => "/compact",
         MenuCommand::AgentPickModel => "/model",
         MenuCommand::AgentPickPermission => "/permissions",

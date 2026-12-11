@@ -11,6 +11,7 @@ impl App {
             MenuCommand::AgentNewChat => {
                 self.agent_command_label(t!("agent-new"), t!("agent-new-description"))
             }
+            MenuCommand::AgentNewWorktreeChat => MenuLabel::plain(t!("agent-new-worktree")),
             MenuCommand::AgentCompact => {
                 self.agent_command_label(t!("agent-compact"), t!("agent-compact-description"))
             }
@@ -26,6 +27,7 @@ impl App {
             }
             MenuCommand::AgentModel(Some(i)) => MenuLabel::plain(
                 self.agent
+                    .chat
                     .session
                     .preferences
                     .models
@@ -33,13 +35,14 @@ impl App {
                     .map_or("", |m| m.label.as_str()),
             ),
             MenuCommand::AgentModelsStatus => {
-                MenuLabel::plain(match self.agent.session.preferences.catalog {
+                MenuLabel::plain(match self.agent.chat.session.preferences.catalog {
                     crate::app::agent::ModelCatalog::Ready => t!("agent-model-empty"),
                     _ => t!("agent-model-loading"),
                 })
             }
             MenuCommand::AgentEffort(model, effort) => MenuLabel::plain(
                 self.agent
+                    .chat
                     .session
                     .preferences
                     .models

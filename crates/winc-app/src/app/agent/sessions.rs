@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::protocol::{SessionEntry, SessionPage, archive_request, list_request, unsubscribe};
+use super::protocol::{
+    SessionEntry, SessionPage, SessionTitle, archive_request, list_request, prompt_title, unsubscribe,
+};
 use super::*;
 
 const TAB_HEIGHT: f32 = 28.0;
@@ -25,7 +27,11 @@ pub(crate) struct Sessions {
     pending: Option<Pending>,
     seq: u32,
     reload: bool,
-    drafts: HashMap<DraftKey, Draft>,
+    discovering_worktrees: bool,
+    worktrees: Vec<PathBuf>,
+    parked: HashMap<u64, Box<Chat>>,
+    threads: HashMap<String, u64>,
+    closed_drafts: HashMap<String, Draft>,
     tabs: Vec<ChatTab>,
     active: u64,
     next_tab: u64,
@@ -35,25 +41,10 @@ pub(crate) struct Sessions {
 
 type Draft = (TextField, Option<(String, String)>, Vec<images::Attachment>);
 
-#[derive(Hash, PartialEq, Eq)]
-enum DraftKey {
-    Local(u64),
-    Thread(String),
-}
-
 struct ChatTab {
     key: u64,
     thread: Option<String>,
-    title: String,
     permission: Permission,
-}
-
-impl ChatTab {
-    fn draft_key(&self) -> DraftKey {
-        self.thread
-            .as_ref()
-            .map_or(DraftKey::Local(self.key), |id| DraftKey::Thread(id.clone()))
-    }
 }
 
 impl Default for Sessions {
@@ -68,11 +59,14 @@ impl Default for Sessions {
             pending: None,
             seq: 0,
             reload: false,
-            drafts: HashMap::new(),
+            discovering_worktrees: false,
+            worktrees: Vec::new(),
+            parked: HashMap::new(),
+            threads: HashMap::new(),
+            closed_drafts: HashMap::new(),
             tabs: vec![ChatTab {
                 key: 0,
                 thread: None,
-                title: String::new(),
                 permission: Permission::default(),
             }],
             active: 0,
@@ -89,19 +83,25 @@ struct Pending {
 }
 
 enum Operation {
-    List(Option<String>),
+    List(Option<String>, Vec<PathBuf>),
     Resume(Resume),
     Archive(String),
 }
 
 struct Resume {
     id: String,
-    title: String,
+    title: SessionTitle,
     permission: Permission,
-    close: Option<u64>,
+    root: PathBuf,
 }
 
 impl Sessions {
+    pub(super) fn track_worktree(&mut self, path: PathBuf) {
+        if !self.worktrees.contains(&path) {
+            self.worktrees.push(path);
+        }
+    }
+
     pub(crate) fn active_tab(&self) -> u64 {
         self.active
     }
@@ -110,23 +110,45 @@ impl Sessions {
         self.tabs.iter().find(|tab| tab.key == key)
     }
 
-    fn active_mut(&mut self) -> &mut ChatTab {
-        self.tabs
-            .iter_mut()
-            .find(|tab| tab.key == self.active)
-            .expect("active chat tab")
-    }
-
-    fn add_tab(&mut self, thread: Option<String>, title: String, permission: Permission) -> u64 {
+    fn add_tab(&mut self, thread: Option<String>, permission: Permission) -> u64 {
         let key = self.next_tab;
         self.next_tab += 1;
+        if let Some(id) = &thread {
+            self.threads.insert(id.clone(), key);
+        }
         self.tabs.push(ChatTab {
             key,
             thread,
-            title,
             permission,
         });
         key
+    }
+
+    pub(super) fn thread_tab(&self, id: &str) -> Option<u64> {
+        self.threads.get(id).copied()
+    }
+
+    pub(super) fn parked_chat(&mut self, tab: u64) -> Option<&mut Chat> {
+        self.parked.get_mut(&tab).map(Box::as_mut)
+    }
+
+    pub(super) fn parked_chats(&mut self) -> impl Iterator<Item = (u64, &mut Chat)> {
+        self.parked
+            .iter_mut()
+            .map(|(tab, chat)| (*tab, chat.as_mut()))
+    }
+
+    fn update_tab(&mut self, key: u64, permission: Permission, thread: Option<String>) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == key) else {
+            return;
+        };
+        tab.permission = permission;
+        if let Some(thread) = thread {
+            self.threads.insert(thread.clone(), key);
+            if let Some(previous) = tab.thread.replace(thread) {
+                self.threads.remove(&previous);
+            }
+        }
     }
 
     pub(super) fn has_tab(&self, key: u64) -> bool {
@@ -208,7 +230,10 @@ impl Sessions {
     }
 
     pub(crate) fn loading(&self) -> bool {
-        self.pending.is_some() || self.reload || self.resume_after_init.is_some()
+        self.pending.is_some()
+            || self.reload
+            || self.resume_after_init.is_some()
+            || self.discovering_worktrees
     }
 
     pub(crate) fn has_more(&self) -> bool {
@@ -230,7 +255,7 @@ impl Sessions {
             || self
                 .pending
                 .as_ref()
-                .is_some_and(|p| !matches!(p.operation, Operation::List(_)))
+                .is_some_and(|p| !matches!(p.operation, Operation::List(..)))
     }
 
     pub(super) fn cancel_pending(&mut self) {
@@ -388,9 +413,33 @@ impl App {
         self.dismiss_agent_usage();
         self.agent.sessions.open = true;
         self.focus_agent(Control::Sessions);
-        if self.agent.sessions.pending.is_none() {
+        if self.agent.sessions.pending.is_none() && !self.agent.sessions.discovering_worktrees {
+            if let (Some(root), Some(proxy)) = (self.agent.root.clone(), self.link.proxy.clone()) {
+                self.agent.sessions.discovering_worktrees = true;
+                let epoch = self.agent.project_epoch;
+                winc_editor::background::spawn_blocking(move || {
+                    let paths = super::worktree::known(&root);
+                    let _ =
+                        proxy.send_event(crate::app::UserEvent::AgentWorktreesFound(epoch, paths));
+                });
+            } else {
+                self.load_agent_sessions(true);
+            }
+        }
+    }
+
+    pub(in crate::app) fn agent_worktrees_found(&mut self, epoch: u64, paths: Vec<PathBuf>) {
+        if epoch != self.agent.project_epoch || self.agent.root.as_deref() != self.agent_root() {
+            return;
+        }
+        self.agent.sessions.discovering_worktrees = false;
+        for path in paths {
+            self.agent.sessions.track_worktree(path);
+        }
+        if self.agent.sessions.open && self.agent.sessions.pending.is_none() {
             self.load_agent_sessions(true);
         }
+        self.request_redraw();
     }
 
     pub(super) fn close_agent_sessions(&mut self) {
@@ -410,8 +459,7 @@ impl App {
         sessions.reload = true;
         match self.start_agent_process() {
             Some(true) => {
-                let initialize = self.agent.session.initialize();
-                self.send_to_codex(initialize);
+                self.initialize_agent_server();
             }
             Some(false) => self.flush_agent_session_list(),
             None => {
@@ -422,7 +470,7 @@ impl App {
     }
 
     pub(super) fn flush_agent_session_list(&mut self) {
-        if !self.agent.session.initialized() {
+        if !self.agent.connection.initialized() {
             return;
         }
         if let Some(resume) = self.agent.sessions.resume_after_init.take() {
@@ -434,7 +482,14 @@ impl App {
         }
         let next = self.agent.sessions.next.clone();
         self.agent.sessions.reload = false;
-        self.request_agent_session(Operation::List(next));
+        let roots = self
+            .agent
+            .root
+            .iter()
+            .chain(self.agent.sessions.worktrees.iter())
+            .cloned()
+            .collect();
+        self.request_agent_session(Operation::List(next, roots));
     }
 
     pub(super) fn press_agent_session(&mut self, control: Control) {
@@ -450,27 +505,31 @@ impl App {
             }
             Control::SessionOpen(index) => {
                 let entry = &self.agent.sessions.entries[index];
-                if self.agent.session.thread_id() == Some(&entry.id) {
-                    self.close_agent_sessions();
-                    self.focus_agent(Control::Input);
+                let id = entry.id.clone();
+                let title = entry.title.clone();
+                let root = entry.root.clone();
+                if let Some(key) = self.agent.sessions.thread_tab(&id) {
+                    if self
+                        .agent
+                        .chat_at(key)
+                        .is_some_and(|chat| chat.session.connected())
+                    {
+                        self.agent.sessions.open = false;
+                    }
+                    self.press_chat_tab(key, false);
                 } else {
-                    let id = entry.id.clone();
-                    let title = entry.title.clone();
                     let permission = self
                         .agent
-                        .sessions
-                        .tabs
-                        .iter()
-                        .find(|tab| tab.thread.as_deref() == Some(&id))
-                        .map_or_else(
-                            || self.agent.session.preferences.permission.safe_default(),
-                            |tab| tab.permission,
-                        );
+                        .chat
+                        .session
+                        .preferences
+                        .permission
+                        .safe_default();
                     self.request_agent_resume(Resume {
                         id,
                         title,
                         permission,
-                        close: None,
+                        root,
                     });
                 }
             }
@@ -483,15 +542,17 @@ impl App {
     }
 
     fn request_agent_session(&mut self, operation: Operation) {
-        let Some(root) = self.agent.root.as_deref() else {
+        let Some(_) = self.agent.root else {
             return;
         };
         let sessions = &mut self.agent.sessions;
         let id = sessions.seq.checked_add(1).unwrap_or(16).max(16);
         let request = match &operation {
-            Operation::List(cursor) => list_request(id, root, sessions.archived, cursor.as_deref()),
+            Operation::List(cursor, roots) => {
+                list_request(id, roots, sessions.archived, cursor.as_deref())
+            }
             Operation::Resume(resume) => {
-                Session::resume_request(id, root, &resume.id, resume.permission)
+                Session::resume_request(id, &resume.root, &resume.id, resume.permission)
             }
             Operation::Archive(thread) => archive_request(id, thread, sessions.archived),
         };
@@ -519,14 +580,9 @@ impl App {
         }
         let Pending { operation, .. } = self.agent.sessions.pending.take().unwrap();
         if let Some(result) = value.get("result") {
-            let root = self
-                .agent
-                .root
-                .as_deref()
-                .expect("session request has a project");
             match operation {
-                Operation::List(cursor) => {
-                    if let Some(page) = SessionPage::read(result, root) {
+                Operation::List(cursor, roots) => {
+                    if let Some(page) = SessionPage::read(result, &roots) {
                         let sessions = &mut self.agent.sessions;
                         let mut seen: HashSet<_> =
                             sessions.entries.iter().map(|e| e.id.clone()).collect();
@@ -542,35 +598,43 @@ impl App {
                 }
                 Operation::Resume(resume) => {
                     let id = resume.id;
-                    let previous = self.agent.session.thread_id().map(str::to_owned);
-                    self.sync_agent_tab();
-                    let root = self
-                        .agent
-                        .root
-                        .as_deref()
-                        .expect("session request has a project");
-                    match self
-                        .agent
-                        .session
-                        .resume(result, root, &id, resume.permission)
-                    {
-                        Ok(()) => {
-                            let focus = matches!(self.focus, Focus::Agent | Focus::AgentPanel);
-                            let tabs = &mut self.agent.sessions;
-                            let key = tabs
-                                .tabs
+                    let open_tab = self.agent.sessions.thread_tab(&id);
+                    let title = open_tab
+                        .and_then(|key| self.agent.chat_at(key).map(|chat| &chat.session.title))
+                        .or_else(|| {
+                            self.agent
+                                .sessions
+                                .entries
                                 .iter()
-                                .find(|tab| tab.thread.as_deref() == Some(&id))
-                                .map(|tab| tab.key);
-                            let key = key.unwrap_or_else(|| {
-                                tabs.add_tab(Some(id.clone()), resume.title, resume.permission)
-                            });
-                            self.replace_agent_chat(previous, key);
-                            if let Some(closing) = resume.close {
-                                self.remove_agent_tab(closing);
+                                .find(|entry| entry.id == id)
+                                .map(|entry| &entry.title)
+                        })
+                        .cloned()
+                        .unwrap_or(resume.title);
+                    let mut session = Session::default();
+                    session.sync_connection(&self.agent.connection);
+                    match session.resume(result, &resume.root, &id, resume.permission, title) {
+                        Ok(()) => {
+                            let key = if let Some(key) = open_tab {
+                                self.select_agent_tab(key);
+                                key
+                            } else {
+                                self.add_agent_chat(Some(id.clone()), resume.permission)
+                            };
+                            self.agent.chat.session = session;
+                            self.agent.chat.worktree = (self.agent.root.as_ref()
+                                != Some(&resume.root))
+                            .then_some(resume.root);
+                            if let Some((draft, context, images)) =
+                                self.agent.sessions.closed_drafts.remove(&id)
+                            {
+                                self.agent.chat.draft = draft;
+                                self.agent.chat.context = context;
+                                self.agent.chat.images = images;
                             }
+                            self.sync_agent_tab(key);
                             self.agent.sessions.open = false;
-                            if focus {
+                            if matches!(self.focus, Focus::Agent | Focus::AgentPanel) {
                                 self.focus_agent(Control::Input);
                             }
                         }
@@ -589,7 +653,6 @@ impl App {
                 }
                 Operation::Archive(id) if matches!(result, Json::Object(_)) => {
                     if !self.agent.sessions.archived {
-                        self.sync_agent_tab();
                         if let Some(key) = self
                             .agent
                             .sessions
@@ -645,109 +708,124 @@ impl App {
         self.notify_agent_error(error);
     }
 
-    pub(super) fn new_agent_chat(&mut self) {
-        self.dismiss_agent_menu();
-        let permission = self.agent.session.preferences.permission.safe_default();
-        let key = self.agent.sessions.add_tab(None, String::new(), permission);
-        self.switch_local_agent_tab(key);
+    pub(super) fn new_agent_chat(&mut self) -> u64 {
+        let permission = self
+            .agent
+            .chat
+            .session
+            .preferences
+            .permission
+            .safe_default();
+        let key = self.add_agent_chat(None, permission);
         self.agent.sessions.open = false;
+        key
+    }
+
+    fn add_agent_chat(&mut self, thread: Option<String>, permission: Permission) -> u64 {
+        let key = self.agent.sessions.add_tab(thread, permission);
+        let mut chat = Box::<Chat>::default();
+        chat.session.preferences.permission = permission;
+        self.agent.sessions.parked.insert(key, chat);
+        self.select_agent_tab(key);
+        key
     }
 
     pub(crate) fn agent_chat_title(&self, key: u64) -> std::borrow::Cow<'_, str> {
-        let tabs = &self.agent.sessions;
-        let Some(tab) = tabs.tab(key) else {
+        let Some(chat) = self.agent.chat_at(key) else {
             return t!("agent-new").into();
         };
-        if !tab.title.is_empty() {
-            return tab.title.as_str().into();
+        if let Some(title) = chat.session.title.label() {
+            return title.into();
         }
-        let draft = if key == tabs.active {
-            self.agent.draft.text()
-        } else {
-            tabs.drafts
-                .get(&tab.draft_key())
-                .map_or("", |(draft, _, _)| draft.text())
-        };
-        let title = if key == tabs.active {
-            self.agent
-                .session
-                .history
-                .iter()
-                .find(|msg| matches!(msg.role, Role::User))
-                .map_or(draft, |msg| msg.text.as_str())
-        } else {
-            draft
-        };
-        let title = prompt_title(title);
-        if title.is_empty() {
-            t!("agent-new").into()
-        } else {
+        let text = chat
+            .session
+            .history
+            .iter()
+            .find(|msg| matches!(msg.role, Role::User))
+            .map_or_else(|| chat.draft.text(), |msg| msg.text.as_str());
+        let title = prompt_title(text);
+        if !title.is_empty() {
             title.into()
+        } else if chat.worktree.is_some() || chat.worktree_requested {
+            t!("agent-new-worktree").into()
+        } else {
+            t!("agent-new").into()
         }
     }
 
-    pub(super) fn sync_agent_tab(&mut self) {
-        let session = &self.agent.session;
-        let tab = self.agent.sessions.active_mut();
-        tab.permission = session.preferences.permission;
-        if let Some(thread) = session.thread_id() {
-            if tab.thread.as_deref() != Some(thread) {
-                tab.thread = Some(thread.to_owned());
-            }
-            if tab.title.is_empty()
-                && let Some(message) = session
-                    .history
-                    .iter()
-                    .find(|m| matches!(m.role, Role::User))
-            {
-                tab.title = prompt_title(&message.text);
-            }
+    pub(super) fn update_agent_thread_title(
+        &mut self,
+        thread: &str,
+        tab: Option<u64>,
+        name: Option<&str>,
+    ) {
+        let tab_changed = tab
+            .and_then(|key| self.agent.chat_at_mut(key))
+            .is_some_and(|chat| chat.session.title.set_name(name));
+        let entry_changed = self
+            .agent
+            .sessions
+            .entries
+            .iter_mut()
+            .find(|entry| entry.id == thread)
+            .is_some_and(|entry| entry.title.set_name(name));
+        if self.agent.open && (tab_changed || entry_changed) {
+            self.request_redraw();
         }
+    }
+
+    pub(super) fn sync_agent_tab(&mut self, key: u64) {
+        let (permission, thread) = {
+            let Some(chat) = self.agent.chat_at(key) else {
+                return;
+            };
+            let tab = self.agent.sessions.tab(key).expect("open tab");
+            (
+                chat.session.preferences.permission,
+                chat.session
+                    .thread_id()
+                    .filter(|id| Some(*id) != tab.thread.as_deref())
+                    .map(str::to_owned),
+            )
+        };
+        self.agent.sessions.update_tab(key, permission, thread);
     }
 
     pub(super) fn press_chat_tab(&mut self, key: u64, close: bool) {
-        self.sync_agent_tab();
         let tabs = &self.agent.sessions;
         let Some(tab) = tabs.tab(key) else { return };
-        if close && key != tabs.active {
-            self.remove_agent_tab(key);
-            return;
-        }
-        let target = if close {
-            let index = tabs.tabs.iter().position(|tab| tab.key == key).unwrap();
-            tabs.tabs
-                .get(index + 1)
-                .or_else(|| index.checked_sub(1).and_then(|i| tabs.tabs.get(i)))
-        } else if key == tabs.active && self.agent.session.thread_id().is_some() {
-            self.focus_agent(Control::Input);
-            return;
-        } else {
-            Some(tab)
-        };
-        let Some(target) = target else {
-            self.new_agent_chat();
-            self.remove_agent_tab(key);
-            self.focus_agent(Control::Input);
-            return;
-        };
-        if let Some(id) = &target.thread {
-            self.request_agent_resume(Resume {
-                id: id.clone(),
-                title: target.title.clone(),
-                permission: target.permission,
-                close: close.then_some(key),
-            });
-        } else if target.key != tabs.active {
-            self.switch_local_agent_tab(target.key);
-            if close {
-                self.remove_agent_tab(key);
+        if close {
+            if self.agent.chat_at(key).is_some_and(Chat::busy) {
+                return;
             }
+            if key == tabs.active {
+                self.fallback_agent_tab(key);
+            }
+            self.remove_agent_tab(key);
             self.focus_agent(Control::Input);
-        } else {
-            self.focus_agent(Control::Input);
+            return;
         }
+        if let Some(id) = &tab.thread
+            && let Some(chat) = self.agent.chat_at(key)
+            && !chat.session.connected()
+        {
+            let id = id.clone();
+            let title = chat.session.title.clone();
+            let permission = tab.permission;
+            self.select_agent_tab(key);
+            if let Some(root) = self.agent_chat_root().map(Path::to_path_buf) {
+                self.request_agent_resume(Resume {
+                    id,
+                    title,
+                    permission,
+                    root,
+                });
+            }
+        } else {
+            self.select_agent_tab(key);
+        }
+        self.focus_agent(Control::Input);
     }
-
     pub(super) fn next_agent_tab_page(&mut self, row: Rect) {
         let tabs = &mut self.agent.sessions;
         let (start, count) = tabs.tab_page(row);
@@ -759,7 +837,7 @@ impl App {
     }
 
     pub(super) fn reopen_agent_tab_if_disconnected(&mut self) -> bool {
-        if self.agent.session.thread_id().is_none()
+        if self.agent.chat.session.thread_id().is_none()
             && self
                 .agent
                 .sessions
@@ -776,14 +854,13 @@ impl App {
 
     fn request_agent_resume(&mut self, resume: Resume) {
         match self.start_agent_process() {
-            Some(_) if self.agent.session.initialized() => {
+            Some(_) if self.agent.connection.initialized() => {
                 self.request_agent_session(Operation::Resume(resume))
             }
             Some(start) => {
                 self.agent.sessions.resume_after_init = Some(resume);
                 if start {
-                    let initialize = self.agent.session.initialize();
-                    self.send_to_codex(initialize);
+                    self.initialize_agent_server();
                 }
             }
             None => self.agent_session_error(t!("agent-disconnected")),
@@ -791,91 +868,91 @@ impl App {
     }
 
     fn fallback_agent_tab(&mut self, old: u64) {
-        let next = self
-            .agent
-            .sessions
-            .tabs
+        let tabs = &self.agent.sessions.tabs;
+        let index = tabs
             .iter()
-            .rev()
-            .find(|tab| tab.key != old && tab.thread.is_none())
-            .map(|tab| tab.key)
-            .unwrap_or_else(|| {
-                self.agent.sessions.add_tab(
-                    None,
-                    String::new(),
-                    self.agent.session.preferences.permission.safe_default(),
-                )
-            });
-        self.switch_local_agent_tab(next);
+            .position(|tab| tab.key == old)
+            .expect("existing chat tab");
+        let next = tabs
+            .get(index + 1)
+            .or_else(|| index.checked_sub(1).and_then(|i| tabs.get(i)));
+        if let Some(tab) = next {
+            self.select_agent_tab(tab.key);
+        } else {
+            self.new_agent_chat();
+        }
     }
 
     fn remove_agent_tab(&mut self, key: u64) {
+        self.cancel_agent_terminals(Some(key));
         let tabs = &mut self.agent.sessions;
+        let Some(mut chat) = tabs.parked.remove(&key) else {
+            return;
+        };
+        if let Some(thread) = tabs.tab(key).and_then(|tab| tab.thread.clone()) {
+            tabs.threads.remove(&thread);
+            if !chat.draft.text().is_empty() || chat.context.is_some() || !chat.images.is_empty() {
+                let draft = (
+                    std::mem::take(&mut chat.draft),
+                    chat.context.take(),
+                    std::mem::take(&mut chat.images),
+                );
+                tabs.closed_drafts.insert(thread.clone(), draft);
+            }
+        }
         tabs.tabs.retain(|tab| tab.key != key);
-        tabs.drafts.remove(&DraftKey::Local(key));
         tabs.tab_offset = None;
-        if self.agent.focus == Control::ChatClose(key) {
-            self.focus_agent(Control::Input);
-        }
-    }
-
-    fn switch_local_agent_tab(&mut self, key: u64) {
-        self.sync_agent_tab();
-        let previous = self.agent.session.thread_id().map(str::to_owned);
-        let permission = self
-            .agent
-            .sessions
-            .tab(key)
-            .expect("existing chat tab")
-            .permission;
-        self.agent.session.clear_conversation();
-        self.agent.session.preferences.permission = permission;
-        self.replace_agent_chat(previous, key);
-    }
-
-    fn save_agent_draft(&mut self, key: DraftKey) {
-        let agent = &mut self.agent;
-        if !agent.draft.text().is_empty() || agent.context.is_some() || !agent.images.is_empty() {
-            let draft = (
-                std::mem::take(&mut agent.draft),
-                agent.context.take(),
-                std::mem::take(&mut agent.images),
-            );
-            agent.sessions.drafts.insert(key, draft);
-        }
-    }
-
-    fn replace_agent_chat(&mut self, previous: Option<String>, key: u64) {
-        if let Some(id) = &previous
-            && self.agent.session.initialized()
-        {
+        if let Some(id) = chat.session.thread_id() {
             self.send_to_codex(unsubscribe(id));
         }
-        let draft_key = self.agent.sessions.active_mut().draft_key();
-        self.save_agent_draft(draft_key);
-        self.agent.sessions.active = key;
-        self.agent.sessions.tab_offset = None;
-        let agent = &mut self.agent;
-        let mut replacement = Agent {
-            open: agent.open,
-            image_epoch: agent.image_epoch.wrapping_add(1),
-            focus: agent.focus,
-            width: agent.width,
-            available_width: agent.available_width,
-            root: agent.root.take(),
-            generation: agent.generation,
-            process: agent.process.take(),
-            sessions: std::mem::take(&mut agent.sessions),
-            session: std::mem::take(&mut agent.session),
-            ..Agent::default()
-        };
-        let draft_key = replacement.sessions.active_mut().draft_key();
-        if let Some((draft, context, images)) = replacement.sessions.drafts.remove(&draft_key) {
-            replacement.draft = draft;
-            replacement.context = context;
-            replacement.images = images;
+    }
+
+    fn select_agent_tab(&mut self, key: u64) {
+        let old = self.agent.sessions.active;
+        if key != old {
+            let Some(mut next) = self.agent.sessions.parked.remove(&key) else {
+                return;
+            };
+            self.dismiss_agent_menu();
+            self.dismiss_agent_usage();
+            self.sync_agent_tab(old);
+            next.session.sync_connection(&self.agent.connection);
+            let previous = std::mem::replace(&mut self.agent.chat, next);
+            let tabs = &mut self.agent.sessions;
+            tabs.parked.insert(old, previous);
+            tabs.active = key;
+            tabs.tab_offset = None;
+            self.ime.field_preedit.clear();
+            if matches!(self.pointer.drag, super::super::Drag::AgentText { .. }) {
+                self.pointer.drag = super::super::Drag::None;
+            }
         }
-        self.agent = replacement;
-        self.ime.field_preedit.clear();
+    }
+}
+
+impl Agent {
+    pub(super) fn chat_at(&self, key: u64) -> Option<&Chat> {
+        if self.sessions.active == key {
+            Some(&self.chat)
+        } else {
+            self.sessions.parked.get(&key).map(Box::as_ref)
+        }
+    }
+
+    pub(super) fn chat_at_mut(&mut self, key: u64) -> Option<&mut Chat> {
+        if self.sessions.active == key {
+            Some(&mut self.chat)
+        } else {
+            self.sessions.parked.get_mut(&key).map(Box::as_mut)
+        }
+    }
+
+    pub(super) fn chats_mut(&mut self) -> impl Iterator<Item = (u64, &mut Chat)> {
+        std::iter::once((self.sessions.active, self.chat.as_mut())).chain(
+            self.sessions
+                .parked
+                .iter_mut()
+                .map(|(key, chat)| (*key, chat.as_mut())),
+        )
     }
 }

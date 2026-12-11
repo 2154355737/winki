@@ -9,7 +9,7 @@ impl App {
     pub(in crate::app) fn terminals_untouched(&self) -> bool {
         let t = &self.terminal;
         let mut panes = t.all_tabs().flat_map(TermTab::panes);
-        t.tab_count() > 0 && panes.all(|tab| !tab.typed && tab.run.is_none())
+        t.tab_count() > 0 && panes.all(|tab| !tab.typed && tab.is_shell())
     }
 
     /// 打开的目录。没有打开目录时为空，表示用户主目录（辅助进程按空路径处理）。

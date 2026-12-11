@@ -27,6 +27,7 @@ pub(super) mod kind {
     pub const RECORD: u8 = 10;
     /// 取一段输出。
     pub const OUTPUT: u8 = 11;
+    pub const WATCH_OUTPUT: u8 = 12;
 
     /// 握手，辅助进程启动后的第一条消息。
     pub const HELLO: u8 = 64;
@@ -48,6 +49,7 @@ pub(super) mod kind {
     pub const BLOCKS: u8 = 71;
     /// 伪终端断开。
     pub const DISCONNECTED: u8 = 72;
+    pub const OUTPUT_PREVIEW: u8 = 73;
 }
 
 impl Message for ToHelper {
@@ -55,6 +57,10 @@ impl Message for ToHelper {
         let mut w = Writer::begin(out);
 
         match self {
+            ToHelper::WatchOutput { tab } => {
+                w.u8(kind::WATCH_OUTPUT);
+                w.u16(*tab);
+            }
             ToHelper::Spawn {
                 tab,
                 program,
@@ -166,6 +172,7 @@ impl Message for ToHelper {
         let mut r = Reader::new(data);
 
         let message = match r.u8()? {
+            kind::WATCH_OUTPUT => ToHelper::WatchOutput { tab: r.u16()? },
             kind::SPAWN => {
                 let tab = r.u16()?;
                 let has_program = r.bool()?;
@@ -257,6 +264,11 @@ impl Message for FromHelper {
         let mut w = Writer::begin(out);
 
         match self {
+            FromHelper::OutputPreview { tab, text } => {
+                w.u8(kind::OUTPUT_PREVIEW);
+                w.u16(*tab);
+                w.bytes(text.as_bytes());
+            }
             FromHelper::Hello {
                 magic,
                 version,
@@ -430,6 +442,10 @@ impl Message for FromHelper {
                 code: r.i32()?,
             },
             kind::DISCONNECTED => FromHelper::Disconnected { tab: r.u16()? },
+            kind::OUTPUT_PREVIEW => FromHelper::OutputPreview {
+                tab: r.u16()?,
+                text: r.string()?,
+            },
             kind::FAILED => FromHelper::Failed {
                 tab: r.u16()?,
                 reason: match r.u8()? {

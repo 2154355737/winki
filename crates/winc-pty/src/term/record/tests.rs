@@ -7,6 +7,25 @@ use crate::protocol::Color;
 const NONCE: &str = "0123456789abcdef";
 
 #[test]
+fn output_preview_is_plain_bounded_and_keeps_the_latest_lines() {
+    let mut terminal = Terminal::new(16, 4, 200);
+    terminal.feed("red \x1b[31m编译\x1b[0m output wraps here\r\nnext\r\n".as_bytes());
+    assert_eq!(
+        terminal.output_preview(),
+        "red 编译 output wraps here\nnext"
+    );
+    for _ in 0..70 {
+        terminal.feed("运行\r\n".as_bytes());
+    }
+    terminal.feed(b"finished\r\n");
+    let preview = terminal.output_preview();
+    assert!(preview.starts_with("…\n"));
+    assert!(!preview.contains("red"));
+    assert!(preview.ends_with("\nfinished"));
+    assert!(preview.len() <= 4096);
+}
+
+#[test]
 fn recent_output_keeps_styles_and_rewraps() {
     let mut old = Terminal::new(10, 3, 100);
     old.feed(b"\x1b[1;31mred\x1b[0m plain 0123456789abc\r\nnext\r\n");

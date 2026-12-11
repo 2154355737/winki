@@ -443,7 +443,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         let item = StatusItem::Agent;
         let (pill, center) = icon_slot(bar, &mut right, BOX_INK, 1.0);
         let hovered = app.pointer.hover == Hover::Status(item);
-        let color = if app.agent.session.approval().is_some() {
+        let color = if app.agent.chat.session.approval().is_some() {
             p.warning
         } else if hovered {
             p.text

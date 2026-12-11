@@ -24,6 +24,8 @@ pub(crate) enum ScrollTarget {
     TerminalFind(bool),
     /// `⌘P` 面板的列表。
     Picker,
+    /// Agent 输入区上方的用量浮层。
+    AgentUsage,
     /// 编辑区的标签栏。
     Tabs,
     /// 提交视图的提交信息框。
@@ -172,6 +174,11 @@ impl App {
         }
         if on_picker {
             ScrollTarget::Picker
+        } else if self
+            .agent_usage_popup()
+            .is_some_and(|card| card.contains(x, y))
+        {
+            ScrollTarget::AgentUsage
         } else if l.tabs.contains(x, y) {
             ScrollTarget::Tabs
         } else if self.commit_shown() && self.commit_parts().message.contains(x, y) {
@@ -263,6 +270,11 @@ impl App {
             ScrollTarget::Dialog => self.rebase_wheel(dy),
             ScrollTarget::Settings => self.settings_scroll_by(dy),
             ScrollTarget::SettingsNav => self.settings_nav_scroll_by(dy),
+            ScrollTarget::AgentUsage => {
+                if let Some(card) = self.agent_usage_popup() {
+                    self.scroll_agent_usage(card, -dy);
+                }
+            }
             ScrollTarget::TerminalFind(on_field) => {
                 if let Some(find) = self.terminal.find.as_mut().filter(|_| on_field) {
                     find.field.wheel_scroll(-along);

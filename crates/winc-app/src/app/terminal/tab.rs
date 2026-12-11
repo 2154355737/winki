@@ -181,6 +181,7 @@ pub(crate) struct TermTab {
     pub(crate) remote_target: Option<winc_backend::Target>,
     /// 标签运行的配置；普通的 shell 标签为 `None`。
     pub run: Option<crate::app::terminal::run::RunEntry>,
+    pub(super) agent_command: bool,
     /// 程序退出后重新运行配置。
     pub rerun: bool,
     /// 程序是用户停止的，不是自己退出的。
@@ -292,6 +293,10 @@ pub enum TabMark {
 }
 
 impl TermTab {
+    pub(super) fn is_shell(&self) -> bool {
+        self.run.is_none() && !self.agent_command
+    }
+
     /// 标签里的各个终端：前台的在前，其后是拆分出的其余终端。
     pub(crate) fn panes(&self) -> impl Iterator<Item = &TermTab> {
         let others = self.split.as_ref().map_or(&[][..], |s| &s.others[..]);
@@ -340,6 +345,7 @@ impl TermTab {
             output: None,
             remote_target: None,
             run: None,
+            agent_command: false,
             rerun: false,
             stopped: false,
             size,
@@ -582,6 +588,9 @@ impl TermTab {
         }
         if let Some(run) = &self.run {
             return Some(&run.config.name);
+        }
+        if self.agent_command {
+            return Some(&self.name);
         }
         if let Some(block) = self.blocks.last().filter(|b| b.running()) {
             let text = block.text.trim();

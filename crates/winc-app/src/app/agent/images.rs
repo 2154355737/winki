@@ -8,7 +8,7 @@ use pulldown_cmark::{Event, Parser, Tag};
 use winc_config::Json;
 use winc_preview::image::{self, Pixels};
 
-use super::{App, Control};
+use super::{App, Chat, Control};
 use crate::app::UserEvent;
 use crate::app::terminal::local_paste;
 
@@ -74,7 +74,11 @@ fn supported(path: &Path) -> bool {
 
 impl App {
     pub(crate) fn agent_image_tiles(&self, area: Rect) -> Vec<(usize, Rect, Rect)> {
-        tiles(area, self.agent.images.len(), self.agent.image_scroll)
+        tiles(
+            area,
+            self.agent.chat.images.len(),
+            self.agent.chat.image_scroll,
+        )
     }
     pub(in crate::app) fn paste_agent_image(&mut self) -> bool {
         let files: Vec<_> = self
@@ -95,17 +99,18 @@ impl App {
         let Some(image) = self.clipboard.image() else {
             return false;
         };
-        let epoch = self.agent.image_epoch;
-        self.agent.pending_images += 1;
+        let epoch = self.agent.project_epoch;
+        let tab = self.agent.sessions.active_tab();
+        self.agent.chat.pending_images += 1;
         let task = move || {
             local_paste::save(&local_paste::paste_dir(), image).map_err(|error| error.to_string())
         };
         if let Some(proxy) = self.link.proxy.clone() {
             winc_editor::background::spawn_blocking(move || {
-                let _ = proxy.send_event(UserEvent::AgentImageSaved(epoch, task()));
+                let _ = proxy.send_event(UserEvent::AgentImageSaved(epoch, tab, task()));
             });
         } else {
-            self.agent_image_saved(epoch, task());
+            self.agent_image_saved(epoch, tab, task());
         }
         true
     }
@@ -113,19 +118,24 @@ impl App {
     pub(in crate::app) fn agent_image_saved(
         &mut self,
         epoch: u64,
+        tab: u64,
         result: Result<std::path::PathBuf, String>,
     ) {
-        if epoch != self.agent.image_epoch {
+        if epoch != self.agent.project_epoch {
             return;
         }
-        self.agent.pending_images = self.agent.pending_images.saturating_sub(1);
+        let Some(chat) = self.agent.chat_at_mut(tab) else {
+            return;
+        };
+        chat.pending_images = chat.pending_images.saturating_sub(1);
         match result {
-            Ok(path) => self.insert_agent_image(&path),
+            Ok(path) => chat.insert_image(&path),
             Err(error) => self.notify_agent_error(error),
         }
-        self.request_redraw();
+        if tab == self.agent.sessions.active_tab() {
+            self.request_redraw();
+        }
     }
-
     pub(in crate::app) fn attach_agent_image(&mut self, path: &Path) -> bool {
         if !supported(path)
             || !path.is_file()
@@ -135,27 +145,16 @@ impl App {
         {
             return false;
         }
-        self.insert_agent_image(path);
+        self.agent.chat.insert_image(path);
         self.focus_agent(Control::Input);
         self.request_redraw();
         true
     }
 
-    fn insert_agent_image(&mut self, path: &Path) {
-        let Ok(path) = std::path::absolute(path) else {
-            return;
-        };
-        if !self.agent.images.iter().any(|image| image.path == path) {
-            self.agent.images.push(Attachment {
-                path,
-                preview: None,
-            });
-        }
-    }
-
     pub(crate) fn advance_agent_images(&mut self) {
         let history_paths: Vec<_> = self
             .agent
+            .chat
             .session
             .history
             .iter()
@@ -163,37 +162,45 @@ impl App {
             .flat_map(|message| message_images(&message.text).1)
             .collect();
         self.agent
+            .chat
             .history_images
             .retain(|image| history_paths.contains(&image.path));
         for path in history_paths {
             if !self
                 .agent
+                .chat
                 .history_images
                 .iter()
                 .any(|image| image.path == path)
             {
                 let preview = self
                     .agent
+                    .chat
                     .images
                     .iter()
                     .find(|image| image.path == path)
                     .and_then(|image| image.preview.clone());
-                self.agent.history_images.push(Attachment { path, preview });
+                self.agent
+                    .chat
+                    .history_images
+                    .push(Attachment { path, preview });
             }
         }
         let paths: std::collections::HashSet<_> = self
             .agent
+            .chat
             .images
             .iter()
-            .chain(self.agent.history_images.iter())
+            .chain(self.agent.chat.history_images.iter())
             .filter(|image| {
-                image.preview.is_none() && !self.agent.image_loading.contains(&image.path)
+                image.preview.is_none() && !self.agent.chat.image_loading.contains(&image.path)
             })
             .map(|image| image.path.clone())
             .collect();
         for path in paths {
-            self.agent.image_loading.insert(path.clone());
-            let epoch = self.agent.image_epoch;
+            self.agent.chat.image_loading.insert(path.clone());
+            let epoch = self.agent.project_epoch;
+            let tab = self.agent.sessions.active_tab();
             let load = |path: &Path| {
                 let picture = image::load(path)?;
                 let scale = 176.0 / picture.width.max(picture.height).max(1) as f32;
@@ -205,11 +212,11 @@ impl App {
             if let Some(proxy) = self.link.proxy.clone() {
                 winc_editor::background::spawn_blocking(move || {
                     let result = load(&path);
-                    let _ = proxy.send_event(UserEvent::AgentImageReady(epoch, path, result));
+                    let _ = proxy.send_event(UserEvent::AgentImageReady(epoch, tab, path, result));
                 });
             } else {
                 let result = load(&path);
-                self.agent_image_ready(epoch, path, result);
+                self.agent_image_ready(epoch, tab, path, result);
             }
         }
     }
@@ -217,46 +224,36 @@ impl App {
     pub(in crate::app) fn agent_image_ready(
         &mut self,
         epoch: u64,
+        tab: u64,
         path: PathBuf,
         result: Result<Arc<Pixels>, String>,
     ) {
-        if epoch != self.agent.image_epoch {
+        if epoch != self.agent.project_epoch {
             return;
         }
-        self.agent.image_loading.remove(&path);
-        for image in self
-            .agent
-            .images
-            .iter_mut()
-            .chain(self.agent.history_images.iter_mut())
-        {
+        let Some(chat) = self.agent.chat_at_mut(tab) else {
+            return;
+        };
+        chat.image_loading.remove(&path);
+        for image in chat.images.iter_mut().chain(chat.history_images.iter_mut()) {
             if image.path == path {
                 image.preview = Some(result.clone());
             }
         }
-        self.request_redraw();
-    }
-
-    pub(in crate::app) fn agent_draft_message(&self) -> String {
-        let mut text = self.agent.draft.text().trim().to_owned();
-        for image in &self.agent.images {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&format!(
-                "![image](<{}>)",
-                image.path.to_string_lossy().replace('\\', "/")
-            ));
+        if tab == self.agent.sessions.active_tab() {
+            self.request_redraw();
         }
-        text
     }
-
+    #[cfg(test)]
+    pub(in crate::app) fn agent_draft_message(&self) -> String {
+        self.agent.chat.draft_message()
+    }
     pub(in crate::app) fn restore_agent_draft(&mut self, text: &str) {
         let (text, paths) = message_images(text);
-        self.agent.draft.set_text(text.trim());
-        self.agent.images.clear();
+        self.agent.chat.draft.set_text(text.trim());
+        self.agent.chat.images.clear();
         for path in paths {
-            self.insert_agent_image(&path);
+            self.agent.chat.insert_image(&path);
         }
     }
 }
@@ -287,6 +284,34 @@ pub(crate) fn message_images(text: &str) -> (String, Vec<PathBuf>) {
         text.replace_range(span, "");
     }
     (text.trim().to_owned(), paths)
+}
+
+impl Chat {
+    fn insert_image(&mut self, path: &Path) {
+        let Ok(path) = std::path::absolute(path) else {
+            return;
+        };
+        if !self.images.iter().any(|image| image.path == path) {
+            self.images.push(Attachment {
+                path,
+                preview: None,
+            });
+        }
+    }
+
+    pub(super) fn draft_message(&self) -> String {
+        let mut text = self.draft.text().trim().to_owned();
+        for image in &self.images {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format!(
+                "![image](<{}>)",
+                image.path.to_string_lossy().replace('\\', "/")
+            ));
+        }
+        text
+    }
 }
 
 /// 保留原始文字，并把真实的本地图片引用作为独立的视觉输入发送；代码块和普通链接不算附件。

@@ -63,13 +63,13 @@ pub(super) fn draw(app: &App, frame: &mut Frame<'_>, parts: &SessionParts) {
         }
         let open = Control::SessionOpen(index);
         let archive = Control::SessionArchive(index);
-        let current = sessions.current(&app.agent.session, index);
+        let current = sessions.current(&app.agent.chat.session, index);
         let row_enabled = app.agent_control_enabled(open);
         let action_enabled = app.agent_control_enabled(archive);
         if let Some(bg) = row_color(p, current, focused(open), row_enabled && hovered(open)) {
             frame.rect_clipped(Rect::new(row.x, row.y, clip.w, row.h), RADIUS_ROW, bg, clip);
         }
-        let title = truncate_end(frame, &entry.title, app.fonts.ui, row.w - 12.0);
+        let title = truncate_end(frame, entry.title(), app.fonts.ui, row.w - 12.0);
         ui_text(
             frame,
             app,

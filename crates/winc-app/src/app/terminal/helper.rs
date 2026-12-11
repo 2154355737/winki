@@ -7,6 +7,11 @@ use crate::app::NoticeKind;
 use crate::app::terminal::python::TermPython;
 
 impl App {
+    #[cfg(test)]
+    pub(in crate::app) fn attach_test_terminal_helper(&mut self, path: &std::path::Path) {
+        self.terminal.client = Some(Client::start(path, || {}).unwrap());
+    }
+
     /// 竖向终端列表的区域，包含新建入口和终端条目；分栏时是正在用的一栏的。
     pub(crate) fn terminal_tab_list(&self) -> Option<Rect> {
         self.terminal_tab_list_in(self.terminal_group_card_in(self.active_terminal_dock_card()))
@@ -233,6 +238,7 @@ impl App {
         if !t.crashed {
             t.error = Some(winc_i18n::t!("terminal-helper-exited").into());
         }
+        self.fail_agent_terminals(winc_i18n::t!("terminal-helper-exited"));
     }
 
     /// 重新开始正在看的标签需不需要先确认：伪终端断开时里面的程序可能还在运行，重新开始会结束
@@ -300,7 +306,7 @@ impl App {
                     }
                     _ => std::mem::take(&mut t.tabs),
                 };
-                for tab in tabs.into_iter().filter(|tab| tab.run.is_none()) {
+                for tab in tabs.into_iter().filter(TermTab::is_shell) {
                     if Some(tab.id) == focused {
                         active = wanted.len();
                     }
@@ -366,6 +372,7 @@ impl App {
     ///
     /// 保留面板高度和检测到的 shell；后者与面板无关，设置中的「默认 Shell」菜单仍需列出。
     pub(crate) fn stop_terminal(&mut self) {
+        self.fail_agent_terminals(winc_i18n::t!("terminal-disconnected"));
         self.clear_run_problems();
         let documents: Vec<_> = self
             .terminal
@@ -489,7 +496,12 @@ impl App {
                 .iter()
                 .any(|group| group.editor.is_some())
                 || self.terminal.want_editor.iter().any(Option::is_some));
-        if !shown && !editor_waiting {
+        let agent_waiting = self
+            .terminal
+            .run_queue
+            .iter()
+            .any(|start| matches!(start.owner, super::run::RunOwner::Agent(_)));
+        if !shown && !editor_waiting && !agent_waiting {
             return;
         }
         // 临时换进了别的栏：标签要建在正在用的一栏里，换回来以后再排。
@@ -528,9 +540,11 @@ impl App {
             Vec::new()
         };
         // 待建标签的目录中有尚未询问过的 Python 环境时先询问，回答之后再建。
-        let python = (!self.terminal.want.is_empty() && self.terminal_awaited_host().is_none())
-            .then(|| self.python_choices())
-            .flatten();
+        let python = ((shown || editor_waiting)
+            && !self.terminal.want.is_empty()
+            && self.terminal_awaited_host().is_none())
+        .then(|| self.python_choices())
+        .flatten();
         let spawn = python.map(|python| {
             (
                 self.terminal_start_dir(),
@@ -696,8 +710,34 @@ impl App {
                 .flatten()
                 .unwrap_or((size, slack));
             for start in std::mem::take(&mut t.run_queue) {
-                t.next_id = t.next_id.wrapping_add(1);
-                let id = t.next_id;
+                if !shown
+                    && !editor_waiting
+                    && matches!(start.owner, super::run::RunOwner::Config { .. })
+                {
+                    t.run_queue.push(start);
+                    continue;
+                }
+                let (id, entry, replaces) = match start.owner {
+                    super::run::RunOwner::Config { entry, replaces } => {
+                        t.next_id = t.next_id.wrapping_add(1);
+                        (t.next_id, Some(entry), replaces)
+                    }
+                    super::run::RunOwner::Agent(id) => {
+                        client.send(&ToHelper::WatchOutput { tab: id });
+                        (id, None, None)
+                    }
+                };
+                let cwd = entry.is_none().then(|| start.launch.cwd.clone());
+                let size = if cwd.is_some() && !shown {
+                    Size {
+                        cols: 80,
+                        rows: 24,
+                        width: 0,
+                        height: 0,
+                    }
+                } else {
+                    size
+                };
                 client.send(&ToHelper::Spawn {
                     tab: id,
                     program: start.launch.program,
@@ -715,10 +755,14 @@ impl App {
                 let mut tab = TermTab::new(id, size);
                 tab.slack = slack;
                 tab.name = start.label;
-                tab.run = Some(start.entry);
+                tab.agent_command = entry.is_none();
+                tab.run = entry;
+                if let Some(cwd) = cwd {
+                    tab.cwd = cwd;
+                }
                 t.place_tab(group, tab, None);
                 t.focus_sent = false;
-                replaced.extend(start.replaces.map(|old| (id, old)));
+                replaced.extend(replaces.map(|old| (id, old)));
             }
         }
         t.client = Some(owned);
@@ -809,8 +853,10 @@ impl App {
                 } else {
                     t.client = None;
                     t.error = Some(winc_i18n::t!("terminal-helper-version-mismatch").into());
+                    self.fail_agent_terminals(winc_i18n::t!("terminal-helper-version-mismatch"));
                 }
             }
+            FromHelper::OutputPreview { tab, text } => self.agent_terminal_output(tab, text),
             FromHelper::Frame { tab: id, frame } => {
                 let full = frame.full;
                 let mut resized = false;
@@ -962,6 +1008,7 @@ impl App {
                         again.clone_from(&tab.run);
                     }
                 }
+                self.agent_terminal_ended(id, Some(code), None);
                 if let Some(config) = again {
                     self.start_run(config);
                     return;
@@ -970,7 +1017,7 @@ impl App {
                 // 和运行配置的标签留着，用户要看退出码和输出。
                 // 拆分出的终端也一样，只关它自己。
                 let shell = (self.terminal.tabs.iter().flat_map(TermTab::panes))
-                    .any(|tab| tab.id == id && tab.run.is_none());
+                    .any(|tab| tab.id == id && tab.is_shell());
                 if code == 0 && shell {
                     self.close_terminal_now(id);
                 }
@@ -986,6 +1033,7 @@ impl App {
                 }
                 let message = (!seen).then(|| winc_i18n::t!("terminal-disconnected").to_string());
                 self.terminal_alert(id, message);
+                self.agent_terminal_ended(id, None, Some(winc_i18n::t!("terminal-disconnected")));
             }
             FromHelper::Failed {
                 tab: id,
@@ -1001,6 +1049,8 @@ impl App {
                         winc_i18n::t!("terminal-start-failed", program = program, error = error)
                     }
                 };
+                self.agent_terminal_ended(id, None, Some(&message));
+                let t = &mut self.terminal;
                 // 只是这个终端起不来（shell 不存在等）：说一声，其他标签和新开的终端不受影响。
                 if let Some((index, gone)) = t.remove_terminal(id) {
                     self.forget_terminal_tab(id);
@@ -1449,6 +1499,7 @@ fn message_tab(message: &FromHelper) -> Option<u16> {
             ..
         } => None,
         FromHelper::Frame { tab, .. }
+        | FromHelper::OutputPreview { tab, .. }
         | FromHelper::History { tab, .. }
         | FromHelper::Event { tab, .. }
         | FromHelper::Blocks { tab, .. }

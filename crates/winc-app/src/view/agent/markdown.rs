@@ -45,7 +45,7 @@ impl AgentMarkdown {
             app.config.editor_font_weight.hash(h);
             app.config.editor_font_ligatures.hash(h);
         });
-        let cache = &mut app.agent.markdown;
+        let cache = &mut app.agent.chat.markdown;
         if cache.key != key {
             cache.layouts.clear();
             cache.key = key;
@@ -53,6 +53,7 @@ impl AgentMarkdown {
             // 流式文本更新、历史被裁剪后，不保留旧版本的排版。
             let active: HashSet<_> = app
                 .agent
+                .chat
                 .session
                 .history
                 .iter()

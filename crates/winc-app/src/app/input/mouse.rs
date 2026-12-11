@@ -177,6 +177,14 @@ impl App {
         if over_tip && (!pixels || self.scroll.wheel.on_tip) && self.lsp_tip_wheel(delta) {
             return;
         }
+        if !self.covered_by_overlay(x, y)
+            && self
+                .agent_usage_popup()
+                .is_some_and(|card| card.contains(x, y))
+        {
+            self.scroll_by_wheel(delta, true);
+            return;
+        }
         if self.layout.agent.contains(x, y)
             && matches!(self.target_at(x, y), target::Target::Agent(_))
         {
@@ -188,13 +196,6 @@ impl App {
                 }
             };
             self.scroll_agent(x, y, dy);
-            return;
-        }
-        if !self.covered_by_overlay(x, y)
-            && self
-                .agent_usage_popup()
-                .is_some_and(|card| card.contains(x, y))
-        {
             return;
         }
         self.dismiss_hover_card();

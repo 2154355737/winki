@@ -33,13 +33,13 @@ impl App {
         if self.focus == Focus::AgentPanel {
             match action {
                 Copy => {
-                    if let Some(text) = self.agent.transcript_text.text() {
+                    if let Some(text) = self.agent.chat.transcript_text.text() {
                         self.set_clipboard(text, false);
                     }
                     return true;
                 }
                 SelectAll => {
-                    self.agent.transcript_text.select_all();
+                    self.agent.chat.transcript_text.select_all();
                     self.request_redraw();
                     return true;
                 }

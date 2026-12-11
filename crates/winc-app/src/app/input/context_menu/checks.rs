@@ -25,13 +25,19 @@ impl App {
         let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
         match command {
             MenuCommand::AgentModel(index) => {
-                return Some(self.agent.session.preferences.model_checked(index));
+                return Some(self.agent.chat.session.preferences.model_checked(index));
             }
             MenuCommand::AgentEffort(model, effort) => {
-                return Some(self.agent.session.preferences.effort_checked(model, effort));
+                return Some(
+                    self.agent
+                        .chat
+                        .session
+                        .preferences
+                        .effort_checked(model, effort),
+                );
             }
             command if let Some(permission) = command.agent_permission() => {
-                return Some(self.agent.session.preferences.permission == permission);
+                return Some(self.agent.chat.session.preferences.permission == permission);
             }
             _ => {}
         }

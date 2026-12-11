@@ -12,6 +12,42 @@ const RECORD_LINES: usize = 1000;
 const RECORD_BYTES: usize = 1 << 20;
 
 impl Terminal {
+    /// Bounded plain text for consumers of watched terminal output.
+    pub fn output_preview(&self) -> String {
+        const BYTES: usize = 4096;
+        const LINES: u64 = 64;
+        let (_, top) = self.emu.history.range();
+        let end = top + self.emu.primary.cursor.row as u64 + 1;
+        let start = end.saturating_sub(LINES);
+        let (first, lines) = self.lines_between(start, end);
+        let mut text = String::new();
+        for line in lines {
+            if line.wrapped {
+                let filler = line
+                    .runs
+                    .last()
+                    .is_some_and(|run| run.style.attrs.has(Attrs::FILLER));
+                text.push_str(if filler {
+                    line.text.trim_end_matches(' ')
+                } else {
+                    &line.text
+                });
+            } else {
+                text.push_str(line.trimmed());
+                text.push('\n');
+            }
+        }
+        let text = text.trim_end_matches('\n');
+        if first == 0 && text.len() <= BYTES {
+            return text.to_owned();
+        }
+        let mut start = text.len().saturating_sub(BYTES - "…\n".len());
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        format!("…\n{}", &text[start..])
+    }
+
     /// 返回最近的输出写成的字节：主屏幕和回滚缓冲末尾的行，不含备用屏（全屏程序的画面），
     /// 最多 1000 行、1 MiB。
     ///

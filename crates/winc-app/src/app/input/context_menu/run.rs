@@ -45,6 +45,7 @@ impl App {
 
         match menu.target {
             MenuTarget::AgentModel
+            | MenuTarget::AgentNew
             | MenuTarget::AgentPermission
             | MenuTarget::AgentQuick
             | MenuTarget::AgentSlash => {

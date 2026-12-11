@@ -105,7 +105,7 @@ pub(super) fn valid_effort(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 64 && !value.chars().any(char::is_control)
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) enum ModelCatalog {
     #[default]
     Idle,
@@ -118,7 +118,7 @@ pub(crate) enum ModelCatalog {
 pub(crate) struct Preferences {
     pub(crate) permission: Permission,
     pub(crate) catalog: ModelCatalog,
-    pub(crate) models: Vec<Model>,
+    pub(crate) models: std::rc::Rc<Vec<Model>>,
     pub(crate) default_model: Option<String>,
     pub(super) configured_effort: Option<String>,
     selected: Option<(Model, Option<String>)>,
@@ -224,7 +224,7 @@ impl Preferences {
         self.catalog = ModelCatalog::Unavailable;
         self.default_model = None;
         self.configured_effort = None;
-        self.models.clear();
+        self.models = Default::default();
         self.pages = 0;
     }
 
@@ -234,7 +234,7 @@ impl Preferences {
             .and_then(|r| r.get("data"))
             .and_then(Json::as_array)
         else {
-            self.models.clear();
+            self.models = Default::default();
             self.pages = 0;
             self.catalog = ModelCatalog::Unavailable;
             return None;
@@ -269,7 +269,7 @@ impl Preferences {
                     efforts.push(value.to_owned());
                 }
             }
-            self.models.push(Model {
+            std::rc::Rc::make_mut(&mut self.models).push(Model {
                 id: id.to_owned(),
                 label: label.to_owned(),
                 efforts,

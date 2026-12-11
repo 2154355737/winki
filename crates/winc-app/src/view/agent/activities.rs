@@ -13,6 +13,7 @@ pub(super) struct Row<'a> {
     pub(super) body: Cow<'a, str>,
     pub(super) breakdown: Option<String>,
     pub(super) compact: bool,
+    pub(super) nested: bool,
     pub(super) approval: Option<(&'a Approval, bool)>,
     pub(super) answers: &'a [AnsweredQuestion],
     pub(super) control: Option<Control>,
@@ -31,6 +32,7 @@ pub(super) struct Row<'a> {
 pub(super) enum Marker<'a> {
     Step(StepState),
     File(&'a str),
+    Terminal,
 }
 
 impl<'a> Row<'a> {
@@ -41,6 +43,7 @@ impl<'a> Row<'a> {
             images: Vec::new(),
             breakdown: None,
             compact: false,
+            nested: false,
             approval: None,
             answers: &[],
             control: None,
@@ -72,10 +75,7 @@ pub(super) fn transcript<'a>(
             development_rows(&mut rows, open, message.key, development);
             continue;
         }
-        let operation = message
-            .activity
-            .as_ref()
-            .is_some_and(|a| !a.is_featured_file())
+        let operation = message.activity.as_ref().is_some_and(Activity::summarized)
             || message.approval.is_some();
         if let Some(turn) = message.turn_key.filter(|key| Some(*key) != active_turn)
             && operation
@@ -94,7 +94,7 @@ pub(super) fn transcript<'a>(
                     .take_while(|m| m.turn_key == Some(turn))
                 {
                     if let Some(activity) = &message.activity {
-                        if activity.is_featured_file() {
+                        if !activity.summarized() {
                             continue;
                         }
                         count += 1;
@@ -215,12 +215,13 @@ pub(super) fn transcript<'a>(
             });
             continue;
         };
-        if groupable(activity) {
+        if let Some(group) = group_kind(activity) {
             let end = history
                 .iter()
                 .skip(at)
                 .take_while(|m| {
-                    m.turn_key == message.turn_key && m.activity.as_ref().is_some_and(groupable)
+                    m.turn_key == message.turn_key
+                        && m.activity.as_ref().and_then(group_kind) == Some(group)
                 })
                 .count()
                 + at;
@@ -238,17 +239,51 @@ pub(super) fn transcript<'a>(
                         }
                         _ => false,
                     });
+                let commands = group == GroupKind::Commands;
+                let incomplete = if commands {
+                    items
+                        .clone()
+                        .filter(|(_, a)| a.state != ActivityState::Completed)
+                        .count()
+                } else {
+                    0
+                };
+                let body = if incomplete > 0 {
+                    t!(
+                        "agent-command-group-incomplete",
+                        count = count,
+                        incomplete = incomplete
+                    )
+                } else if commands {
+                    t!("agent-command-group", count = count)
+                } else {
+                    t!("agent-activities-completed", count = count)
+                };
                 rows.push(Row {
-                    body: Cow::Owned(t!("agent-activities-completed", count = count as u32)),
+                    body: Cow::Owned(body),
+                    marker: commands.then_some(Marker::Terminal),
                     compact: true,
                     control: Some(control),
                     disclosure: Some(expanded),
                     key: Some(TextKey::Message(message.key, 0)),
-                    ..Row::text(Role::Activity, "")
+                    ..Row::text(
+                        if incomplete > 0 {
+                            Role::Error
+                        } else {
+                            Role::Activity
+                        },
+                        "",
+                    )
                 });
                 if expanded {
+                    let start = rows.len();
                     for (key, activity) in items {
                         push(open, &mut rows, key, activity);
+                    }
+                    if commands {
+                        for row in &mut rows[start..] {
+                            row.nested = true;
+                        }
                     }
                 }
                 at = end;
@@ -270,15 +305,24 @@ pub(super) fn approval_row<'a>(approval: &'a Approval, open: &HashSet<Control>) 
     }
 }
 
-fn groupable(a: &Activity) -> bool {
-    // 命令、读取的文件、工具名和网页目标在回复期间也应一眼可见。
-    // 只折叠成功的目录列表、文件搜索和修改等整理性操作。
-    a.state == ActivityState::Completed
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupKind {
+    Commands,
+    Operations,
+}
+
+fn group_kind(a: &Activity) -> Option<GroupKind> {
+    // Keep running commands visible, and never mix terminal runs with file or web activity.
+    if a.kind == Progress::Command {
+        return (a.state != ActivityState::Running).then_some(GroupKind::Commands);
+    }
+    (a.state == ActivityState::Completed
         && !a.is_featured_file()
         && matches!(
             a.kind,
             Progress::Listing | Progress::Searching | Progress::Writing
-        )
+        ))
+    .then_some(GroupKind::Operations)
 }
 
 fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity: &'a Activity) {
@@ -317,10 +361,18 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
     } else {
         Role::Activity
     };
-    let file = activity.read_path.as_deref().map(|path| file_parts(path).0);
+    let command = activity.kind == Progress::Command;
+    let marker = if command {
+        Some(Marker::Terminal)
+    } else {
+        activity
+            .read_path
+            .as_deref()
+            .map(|path| Marker::File(file_parts(path).0))
+    };
     rows.push(Row {
         body: Cow::Owned(activity.summary()),
-        marker: file.map(Marker::File),
+        marker,
         compact: true,
         control: expandable.then_some(control),
         disclosure: expandable.then_some(expanded),
@@ -328,6 +380,20 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
         ..Row::text(role, "")
     });
     if !expanded {
+        if command
+            && activity.state == ActivityState::Running
+            && let Some(last) = activity
+                .output
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+        {
+            rows.push(Row {
+                compact: true,
+                key: Some(TextKey::Activity(activity.key, 6)),
+                ..Row::text(Role::Command, last)
+            });
+        }
         return;
     }
     let details_start = rows.len();

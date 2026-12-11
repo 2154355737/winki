@@ -99,6 +99,9 @@ impl App {
     /// 返回区域 `target` 此刻的滚动位置，用于判断惯性滚动是否已到边缘；无法读取时返回 `None`。
     fn scroll_probe(&self, target: ScrollTarget) -> Option<(f64, f64)> {
         match target {
+            ScrollTarget::AgentUsage => self
+                .agent_usage_popup()
+                .map(|card| (f64::from(self.agent_usage_scroll(card)), 0.0)),
             ScrollTarget::Editor(_) => {
                 let doc = self.editor.active()?;
                 Some((doc.scroll_line, f64::from(doc.scroll_x)))

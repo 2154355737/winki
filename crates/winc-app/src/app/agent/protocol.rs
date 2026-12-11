@@ -11,19 +11,24 @@ mod activity;
 mod development;
 mod preferences;
 mod sessions;
+mod tool_usage;
 mod user_input;
 pub(crate) use activity::{Activity, ActivityState};
 pub(crate) use development::{ChangeSet, EditKind, FilePatch, LineCounts, Step, StepState};
 pub(crate) use preferences::effort_label;
 pub(crate) use preferences::{ModelCatalog, Permission, Preferences};
-pub(super) use sessions::{SessionEntry, SessionPage, archive_request, list_request, unsubscribe};
+pub(super) use sessions::{
+    SessionEntry, SessionPage, SessionTitle, archive_request, list_request, prompt_title,
+    unsubscribe,
+};
+pub(crate) use tool_usage::{ToolKind, ToolUsage};
 pub(crate) use user_input::{AnsweredQuestion, UserInput};
 
-const INITIALIZE: u32 = 1;
+pub(super) const INITIALIZE: u32 = 1;
 const THREAD_START: u32 = 2;
 const TURN_START: u32 = 3;
 const TURN_INTERRUPT: u32 = 4;
-const MODEL_LIST: u32 = 5;
+pub(super) const MODEL_LIST: u32 = 5;
 const THREAD_COMPACT: u32 = 6;
 const THREAD_UNSUBSCRIBE: u32 = 7;
 const MAX_TEXT: usize = 24 * 1024;
@@ -246,6 +251,7 @@ pub(crate) struct Session {
     pub(crate) preferences: Preferences,
     initialized: bool,
     thread: Option<String>,
+    pub(super) title: SessionTitle,
     turn: Option<String>,
     /// 提交成功之前原文仍留在输入框；收到 turn id 才移入聊天记录。
     pending: Option<(String, String)>,
@@ -257,6 +263,7 @@ pub(crate) struct Session {
     reported_edits: ChangeSet,
     turn_diff: Option<ChangeSet>,
     active: Vec<(String, Progress)>,
+    terminal_calls: Vec<String>,
     next_activity: u64,
     turn_seq: u64,
     message_seq: u64,
@@ -264,6 +271,7 @@ pub(crate) struct Session {
     turn_total_tokens: Option<u64>,
     previous_usage: Option<FinishedUsage>,
     pub(crate) context_usage: Option<ContextUsage>,
+    pub(crate) tool_usage: ToolUsage,
 }
 
 struct FinishedUsage {
@@ -366,6 +374,22 @@ impl Session {
 
     pub(super) fn initialized(&self) -> bool {
         self.initialized
+    }
+
+    pub(super) fn sync_connection(&mut self, connection: &Self) {
+        self.initialized = connection.initialized;
+        self.preferences.catalog = connection.preferences.catalog;
+        self.preferences.models = connection.preferences.models.clone();
+    }
+
+    pub(super) fn queued_prompt(&self, root: &Path) -> Option<Json> {
+        (self.initialized && self.waiting())
+            .then(|| self.start_turn().unwrap_or_else(|| self.start_thread(root)))
+    }
+
+    pub(super) fn cancel_queued_prompt(&mut self) {
+        self.pending = None;
+        self.finish_turn(None);
     }
 
     pub(super) fn thread_id(&self) -> Option<&str> {
@@ -548,6 +572,7 @@ impl Session {
     }
 
     fn finish_turn(&mut self, completed_at: Option<i64>) {
+        self.tool_usage.finish_turn();
         self.reported_turn_error = None;
         self.user_inputs.clear();
         self.seen_user_inputs.clear();
@@ -963,10 +988,21 @@ impl Session {
                     self.report_error(t!("agent-policy-error"), true);
                     return (Vec::new(), true);
                 }
-                self.thread = result
+                if result
                     .get("thread")
-                    .and_then(|v| at(v, "id"))
-                    .map(str::to_owned);
+                    .and_then(|thread| at(thread, "cwd"))
+                    .is_some_and(|cwd| Path::new(cwd) != root)
+                {
+                    self.cancel_queued_prompt();
+                    self.report_error(t!("agent-protocol-error"), true);
+                    return (Vec::new(), true);
+                }
+                if let Some(thread) = result.get("thread") {
+                    self.thread = at(thread, "id").map(str::to_owned);
+                    if self.thread.is_some() {
+                        self.title.update_from_thread(thread);
+                    }
+                }
                 self.preferences.default_model = at(result, "model")
                     .filter(|m| !m.is_empty())
                     .map(str::to_owned);
@@ -1004,6 +1040,10 @@ impl Session {
                 ("sandbox", s(permission.thread_sandbox())),
                 ("approvalPolicy", s(permission.approval_policy())),
                 ("approvalsReviewer", s("user")),
+                (
+                    "dynamicTools",
+                    Json::Array(vec![super::terminal::tool_spec()]),
+                ),
             ]),
         )
     }
@@ -1028,8 +1068,10 @@ impl Session {
 
     fn begin_turn(&mut self, id: &str) {
         if let Some((text, _)) = self.pending.take() {
+            self.terminal_calls.clear();
             self.turn_seq += 1;
             self.turn = Some(id.to_owned());
+            self.title.set_preview(&text);
             self.add(Role::User, text);
         } else if self.awaiting_compaction() {
             // The compact RPC acknowledges queuing with {}, not a turn ID.
@@ -1189,6 +1231,10 @@ impl Session {
                 let completed = method == "item/completed";
                 let mut changed = false;
                 if let Some(id) = at(item, "id") {
+                    if super::terminal::is_tool_item(item) {
+                        // The client owns this execution; the PTY delivers its live output.
+                        return self.tool_usage.record(id, item);
+                    }
                     if completed {
                         let before = self.active.len();
                         self.active.retain(|(active, _)| active != id);
@@ -1196,6 +1242,7 @@ impl Session {
                     } else if let Some(progress) = Progress::item(item) {
                         changed = self.start_item(id, progress);
                     }
+                    changed |= self.tool_usage.record(id, item);
                     let recorded = self.record_activity(id, item, completed);
                     // Command failures already have an activity row with output and an exit code.
                     if completed && recorded && at(item, "type") != Some("commandExecution") {
@@ -1343,6 +1390,52 @@ impl Session {
         self.next_activity += 1;
         self.approvals.push_back((id.clone(), approval));
         (Vec::new(), true)
+    }
+
+    pub(super) fn can_run_terminal(&self, params: &Json) -> bool {
+        self.preferences.permission == Permission::FullAccess
+            && !self.stopping
+            && !self.compacting
+            && self
+                .thread
+                .as_deref()
+                .is_some_and(|id| at(params, "threadId") == Some(id))
+            && self
+                .turn
+                .as_deref()
+                .is_some_and(|id| at(params, "turnId") == Some(id))
+    }
+
+    pub(super) fn remember_terminal_call(&mut self, call: &str) -> bool {
+        if self.terminal_calls.len() >= 64 || self.terminal_calls.iter().any(|id| id == call) {
+            return false;
+        }
+        self.terminal_calls.push(call.to_owned());
+        true
+    }
+
+    pub(super) fn terminal_activity(&mut self, id: &str, item: &Json, completed: bool) {
+        if completed {
+            self.active.retain(|(active, _)| active != id);
+        } else {
+            self.start_item(id, Progress::Command);
+        }
+        self.record_activity(id, item, completed);
+    }
+
+    pub(super) fn terminal_preview(&mut self, id: &str, output: &str) -> bool {
+        let Some(activity) = self.history.iter_mut().rev().find_map(|message| {
+            (message.item_id.as_deref() == Some(id))
+                .then_some(message.activity.as_mut())
+                .flatten()
+        }) else {
+            return false;
+        };
+        if activity.state != ActivityState::Running || !activity.show_tool_progress(output) {
+            return false;
+        }
+        self.trim_history();
+        true
     }
 
     fn request_user_input(&mut self, id: &Json, params: &Json) -> (Vec<Json>, bool) {

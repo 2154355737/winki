@@ -39,6 +39,7 @@ fn to_helper() -> Vec<ToHelper> {
         height: 768,
     };
     vec![
+        ToHelper::WatchOutput { tab: 7 },
         ToHelper::Spawn {
             tab: 7,
             program: Some(b"/bin/zsh".to_vec()),
@@ -243,6 +244,10 @@ fn from_helper() -> Vec<FromHelper> {
             name: "cargo".into(),
         },
         FromHelper::Exited { tab: 1, code: 130 },
+        FromHelper::OutputPreview {
+            tab: 1,
+            text: "编译通过".into(),
+        },
         FromHelper::Disconnected { tab: 1 },
         FromHelper::Failed {
             tab: 1,

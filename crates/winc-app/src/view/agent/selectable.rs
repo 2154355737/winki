@@ -47,7 +47,7 @@ pub(super) fn block<'a>(
 }
 
 pub(super) fn highlight(app: &App, frame: &mut Frame<'_>, key: TextKey, offset: f32, clip: Rect) {
-    let Some((block, range)) = app.agent.transcript_text.selected(key) else {
+    let Some((block, range)) = app.agent.chat.transcript_text.selected(key) else {
         return;
     };
     for hit in block.hits.iter() {

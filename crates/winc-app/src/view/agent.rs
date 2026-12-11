@@ -3,8 +3,8 @@
 use super::*;
 use crate::app::Focus;
 use crate::app::agent::{
-    CHAT_TAB_LABEL_END, CHAT_TAB_LABEL_START, Control, LineCounts, Progress, Role, StepState,
-    TextBlock, TextKey, effort_label,
+    CHAT_TAB_LABEL_END, CHAT_TAB_LABEL_START, ChatActivity, Control, LineCounts, Progress, Role,
+    StepState, TextBlock, TextKey, effort_label,
 };
 
 mod activities;
@@ -35,28 +35,41 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
                 .into_iter()
                 .find(|(c, _)| *c == control)?
                 .1;
-            return Some((rect, app.agent_chat_title(key).into_owned()));
+            let mut title = app.agent_chat_title(key).into_owned();
+            match app.agent_chat_activity(key) {
+                ChatActivity::Idle => {}
+                ChatActivity::Running => title.push_str(&format!("\n{}", t!("agent-chat-running"))),
+                ChatActivity::Waiting => {
+                    title.push_str(&format!("\n{}", t!("agent-chat-needs-input")))
+                }
+            }
+            if let Some(path) = app.agent_worktree_path(key) {
+                title.push('\n');
+                title.push_str(&path.to_string_lossy());
+            }
+            return Some((rect, title));
         }
         Control::ChatClose(_) => t!("agent-chat-close-tab"),
         Control::SessionArchive(index) => return sessions::action_tip(app, index),
         Control::Quick => t!("agent-quick"),
         Control::HistoryImage(index) => {
-            let image = app.agent.history_images.get(index)?;
+            let image = app.agent.chat.history_images.get(index)?;
             let history = parts()?.history;
             let mut rect = app
                 .agent
+                .chat
                 .transcript_controls
                 .iter()
                 .find(|(c, _)| *c == control)?
                 .1;
-            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            rect.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
             return Some((
                 rect.intersect(history),
                 image.path.file_name()?.to_string_lossy().into_owned(),
             ));
         }
         Control::Image(index) | Control::RemoveImage(index) => {
-            let image = app.agent.images.get(index)?;
+            let image = app.agent.chat.images.get(index)?;
             let parts = parts()?;
             let rect = parts.controls.iter().find(|(c, _)| *c == control)?.1;
             let name = image.path.file_name().unwrap_or_default().to_string_lossy();
@@ -69,10 +82,10 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
             };
             return Some((rect, label));
         }
-        Control::Send if app.agent.session.progress() == Some(Progress::Stopping) => {
+        Control::Send if app.agent.chat.session.progress() == Some(Progress::Stopping) => {
             t!("agent-stopping")
         }
-        Control::Send if app.agent.session.busy() => t!("agent-stop"),
+        Control::Send if app.agent.chat.session.busy() => t!("agent-stop"),
         Control::Send => t!("agent-send"),
         Control::Voice => t!("agent-voice-unavailable"),
         Control::Usage => {
@@ -86,6 +99,7 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
             return Some((
                 rect,
                 app.agent
+                    .chat
                     .session
                     .context_usage
                     .and_then(|usage| usage.fraction())
@@ -106,7 +120,7 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
                 .into_iter()
                 .find(|(c, _)| *c == control)
                 .map(|(_, rect)| {
-                    let preferences = &app.agent.session.preferences;
+                    let preferences = &app.agent.chat.session.preferences;
                     let model = preferences.model_label();
                     let label = preferences.active_effort().map_or_else(
                         || model.to_owned(),
@@ -125,7 +139,7 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
                         rect,
                         t!(
                             "agent-permission-tooltip",
-                            mode = app.agent.session.preferences.permission.label()
+                            mode = app.agent.chat.session.preferences.permission.label()
                         ),
                     )
                 });
@@ -134,10 +148,11 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
             let history = parts()?.history;
             let (_, mut rect) = *app
                 .agent
+                .chat
                 .bubble_actions
                 .iter()
                 .find(|(c, _)| *c == control)?;
-            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            rect.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
             let label = match control {
                 Control::CopyBubble(_) => t!("agent-copy-message"),
                 _ => t!("agent-restore-draft"),
@@ -151,26 +166,29 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
             let history = parts()?.history;
             let (_, mut rect) = *app
                 .agent
+                .chat
                 .transcript_controls
                 .iter()
                 .find(|(c, _)| *c == control)?;
-            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            rect.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
             let visible = rect.intersect(history);
             return (visible.h > 0.0).then(|| (visible, t!("agent-open-file-diff").to_owned()));
         }
         Control::AnswerPage(key, page) => {
             let form = app
                 .agent
+                .chat
                 .session
                 .user_input()
                 .filter(|form| form.key == key)?;
             let history = parts()?.history;
             let (_, mut rect) = *app
                 .agent
+                .chat
                 .transcript_controls
                 .iter()
                 .find(|(c, _)| *c == control)?;
-            rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+            rect.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
             return (rect.y >= history.y
                 && rect.bottom() <= history.bottom()
                 && form.can_visit(page))
@@ -206,31 +224,32 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let local = parts.input.w > 0.0;
     let focused = app.focus == Focus::Agent && app.agent.focus == Control::Input;
     let chooser_font = Font::ui(app.fonts.ui_small);
-    let preferences = &app.agent.session.preferences;
+    let preferences = &app.agent.chat.session.preferences;
     let model = frame.measure(chooser_font, preferences.model_label()) + 12.0;
     let effort = preferences
         .active_effort()
         .map_or(0.0, |e| frame.measure(chooser_font, effort_label(e)) + 6.0);
     let usage = app
         .agent
+        .chat
         .session
         .context_usage
         .and_then(|usage| usage.fraction());
-    app.agent.footer_widths = [
+    app.agent.chat.footer_widths = [
         (model + effort).ceil().clamp(36.0, 226.0),
         usage::entry_width(frame, chooser_font, usage),
     ];
     let wrapped = local.then(|| {
-        let mut draft = std::mem::take(&mut app.agent.draft);
+        let mut draft = std::mem::take(&mut app.agent.chat.draft);
         let wrapped = wrap_area_field(app, frame, parts.input.w, &mut draft, focused);
-        app.agent.draft = draft;
+        app.agent.chat.draft = draft;
         wrapped
     });
-    app.agent.input_lines = wrapped.as_ref().map_or(1, AreaWrap::lines);
+    app.agent.chat.input_lines = wrapped.as_ref().map_or(1, AreaWrap::lines);
     parts = app
         .agent_parts_with(|font, text| frame.measure(font, text))
         .expect("visible Codex panel");
-    let progress = app.agent.session.progress();
+    let progress = app.agent.chat.session.progress();
     frame.surface(card, p.sidebar_bg);
     let inner = card.inset(14.0, 0.0);
     let controls = app.layout.controls;
@@ -264,7 +283,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if let Some(wrapped) = wrapped {
         field_box(app, frame, parts.composer, p.sidebar_bg, focused, false);
         let area = parts.input;
-        let mut draft = std::mem::take(&mut app.agent.draft);
+        let mut draft = std::mem::take(&mut app.agent.chat.draft);
         let caret = draw_area_field(
             app,
             frame,
@@ -274,7 +293,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             t!("agent-placeholder"),
             focused,
         );
-        app.agent.draft = draft;
+        app.agent.chat.draft = draft;
         if focused {
             app.ime.cursor = caret;
         }
@@ -287,7 +306,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             app,
             frame,
             parts.history,
-            app.agent.session.transcript_progress(),
+            app.agent.chat.session.transcript_progress(),
         );
     }
 
@@ -314,6 +333,19 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 ink,
                 rect,
             );
+            let status = match app.agent_chat_activity(key) {
+                ChatActivity::Running => Some(p.accent),
+                ChatActivity::Waiting => Some(p.warning),
+                ChatActivity::Idle => None,
+            };
+            if let Some(color) = status {
+                frame.rect_clipped(
+                    Rect::new(rect.right() - 15.0, rect.y + (rect.h - 6.0) / 2.0, 6.0, 6.0),
+                    3.0,
+                    color,
+                    rect,
+                );
+            }
             card_focus(app, frame, control, rect, card);
             continue;
         }
@@ -326,6 +358,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             ),
             Control::Close => (Cow::Borrowed(""), Some(icons::Icon::Close), true, None),
             Control::ChatMore => (Cow::Borrowed(""), Some(icons::Icon::More), true, None),
+            Control::ChatClose(key) if app.agent_chat_activity(key) != ChatActivity::Idle => {
+                continue;
+            }
             Control::ChatClose(_) => (
                 Cow::Borrowed(""),
                 Some(icons::Icon::Close),
@@ -351,13 +386,13 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             Control::Voice => (Cow::Borrowed(""), Some(icons::Icon::Mic), false, None),
             Control::Usage => (Cow::Borrowed(""), None, true, None),
             Control::Context => {
-                let Some((name, _)) = &app.agent.context else {
+                let Some((name, _)) = &app.agent.chat.context else {
                     continue;
                 };
                 (
                     Cow::Owned(t!("agent-remove-selection", file = name.as_str())),
                     None,
-                    !app.agent.session.waiting(),
+                    !app.agent.chat.session.waiting(),
                     None,
                 )
             }
@@ -373,11 +408,12 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 Some(icons::Icon::ArrowUp),
                 local
                     && app.agent_control_enabled(control)
-                    && (!app.agent.draft.text().trim().is_empty() || !app.agent.images.is_empty()),
+                    && (!app.agent.chat.draft.text().trim().is_empty()
+                        || !app.agent.chat.images.is_empty()),
                 Some(ButtonRole::Primary),
             ),
             Control::Model => (
-                Cow::Borrowed(app.agent.session.preferences.model_label()),
+                Cow::Borrowed(app.agent.chat.session.preferences.model_label()),
                 None,
                 app.agent_control_enabled(control),
                 None,
@@ -385,7 +421,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             Control::Permission => (
                 Cow::Borrowed(""),
                 Some(icons::agent_permission(
-                    app.agent.session.preferences.permission,
+                    app.agent.chat.session.preferences.permission,
                 )),
                 app.agent_control_enabled(control),
                 None,
@@ -432,6 +468,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         let effort = (control == Control::Model)
             .then(|| {
                 app.agent
+                    .chat
                     .session
                     .preferences
                     .active_effort()
@@ -519,16 +556,17 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     AgentMarkdown::prepare(app, body_width, frame.scale());
     let p = &*app.palette;
     let mut transcript = activities::transcript(
-        &app.agent.session.history,
-        &app.agent.expanded,
+        &app.agent.chat.session.history,
+        &app.agent.chat.expanded,
         (app.focus == Focus::AgentPanel).then_some(app.agent.focus),
-        app.agent.session.active_turn(),
+        app.agent.chat.session.active_turn(),
     );
     let approval = app
         .agent
+        .chat
         .session
         .approval()
-        .map(|a| activities::approval_row(a, &app.agent.expanded));
+        .map(|a| activities::approval_row(a, &app.agent.chat.expanded));
     let local_only = app.agent_root().is_none().then(|| activities::Row {
         key: Some(TextKey::Status(false)),
         ..activities::Row::text(Role::Activity, t!("agent-local-only"))
@@ -540,7 +578,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         key: Some(TextKey::Status(true)),
         ..activities::Row::text(Role::Activity, progress.label())
     }));
-    let cache = &mut app.agent.markdown;
+    let cache = &mut app.agent.chat.markdown;
     let mut height = 14.0;
     let mut text_blocks = Vec::new();
     let mut bubbles = Vec::new();
@@ -583,9 +621,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                         } else {
                             CHANGE_INSET
                         }
-                    } else if matches!(item.marker, Some(activities::Marker::File(_)))
-                        && item.disclosure.is_some()
-                    {
+                    } else if item.marker.is_some() && item.disclosure.is_some() {
                         40.0
                     } else if item.marker.is_some() || item.disclosure.is_some() {
                         22.0
@@ -606,6 +642,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             };
             let pad_right = if compact { activity_inset(item) } else { pad_x };
             let (font, color, fill) = match role {
+                Role::Command if compact => (Font::mono(app.fonts.ui_small), p.text_muted, None),
                 _ if compact => (
                     Font::ui(app.fonts.ui_small),
                     if matches!(role, Role::Error) {
@@ -645,10 +682,11 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             };
             let user = matches!(role, Role::User);
             let preview_inset = if item.preview { CHANGE_INSET } else { 0.0 };
+            let nesting_inset = if item.nested { 18.0 } else { 0.0 };
             let max_w = if user {
                 body_width * 0.88
             } else {
-                body_width - 2.0 * preview_inset
+                (body_width - 2.0 * preview_inset - nesting_inset).max(0.0)
             };
             let markdown = matches!(role, Role::Codex)
                 .then(|| cache.layout(frame, body, max_w, app.fonts.ui, p))
@@ -678,7 +716,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                     .into_iter()
                     .map(Cow::Borrowed)
                     .collect()
-            } else if item.preview {
+            } else if item.preview || (compact && matches!(role, Role::Command)) {
                 body.lines()
                     .map(|line| fit_with(frame, line, font.size, Font::mono, room, false))
                     .collect()
@@ -719,7 +757,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             let x = if user {
                 area.x + body_width - width
             } else {
-                area.x + preview_inset
+                area.x + preview_inset + nesting_inset
             };
             let text_h = markdown
                 .as_ref()
@@ -868,6 +906,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         )) {
             if let Some(index) = app
                 .agent
+                .chat
                 .history_images
                 .iter()
                 .position(|image| &image.path == path)
@@ -876,7 +915,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             }
         }
     }
-    let question = app.agent.session.user_input().map(|form| {
+    let question = app.agent.chat.session.user_input().map(|form| {
         let mut card =
             user_input::Card::layout(app, frame, form, Rect::new(area.x, height, area.w, area.h));
         card.shift((area.h - card.bounds.bottom()).max(0.0));
@@ -885,11 +924,11 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         text_blocks.push(card.text_block(frame));
         card
     });
-    app.agent.transcript_text.layout(text_blocks);
-    app.agent.bubbles = bubbles;
-    app.agent.bubble_actions = actions;
-    app.agent.max_scroll = (height - area.h).max(0.0);
-    let reveal_approval = std::mem::take(&mut app.agent.reveal_approval)
+    app.agent.chat.transcript_text.layout(text_blocks);
+    app.agent.chat.bubbles = bubbles;
+    app.agent.chat.bubble_actions = actions;
+    app.agent.chat.max_scroll = (height - area.h).max(0.0);
+    let reveal_approval = std::mem::take(&mut app.agent.chat.reveal_approval)
         .then(|| {
             blocks
                 .iter()
@@ -897,28 +936,28 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 .map(|(block, ..)| *block)
         })
         .flatten();
-    let reveal_question = std::mem::take(&mut app.agent.reveal_user_input)
+    let reveal_question = std::mem::take(&mut app.agent.chat.reveal_user_input)
         .then(|| question.as_ref().map(|form| form.bounds))
         .flatten();
     if let Some(block) = reveal_question {
-        app.agent.transcript_anchor = None;
+        app.agent.chat.transcript_anchor = None;
         let top = (block.bottom() - area.h).clamp(0.0, block.y);
-        app.agent.from_end = (app.agent.max_scroll - top).max(0.0);
+        app.agent.chat.from_end = (app.agent.chat.max_scroll - top).max(0.0);
     } else if let Some(block) = reveal_approval {
-        app.agent.transcript_anchor = None;
-        app.agent.from_end = if block.h > area.h {
-            (app.agent.max_scroll - block.y).max(0.0)
+        app.agent.chat.transcript_anchor = None;
+        app.agent.chat.from_end = if block.h > area.h {
+            (app.agent.chat.max_scroll - block.y).max(0.0)
         } else {
             0.0
         };
     }
-    if let Some((control, old_y)) = app.agent.transcript_anchor.take()
+    if let Some((control, old_y)) = app.agent.chat.transcript_anchor.take()
         && let Some((_, row)) = controls.iter().find(|(c, _)| *c == control)
     {
-        app.agent.from_end = (app.agent.max_scroll + old_y - row.y).max(0.0);
+        app.agent.chat.from_end = (app.agent.chat.max_scroll + old_y - row.y).max(0.0);
     }
-    app.agent.from_end = app.agent.from_end.min(app.agent.max_scroll);
-    let scroll = app.agent.max_scroll - app.agent.from_end;
+    app.agent.chat.from_end = app.agent.chat.from_end.min(app.agent.chat.max_scroll);
+    let scroll = app.agent.chat.max_scroll - app.agent.chat.from_end;
     let offset = area.y - scroll;
     for card in blocks.chunk_by(|(.., a), (.., b)| a.card.is_some() && a.card == b.card) {
         let Some((first, .., item)) = card.first().filter(|(.., item)| item.card.is_some()) else {
@@ -976,6 +1015,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         )) {
             if let Some((index, image)) = app
                 .agent
+                .chat
                 .history_images
                 .iter()
                 .enumerate()
@@ -1044,6 +1084,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 frame,
                 marker,
                 (block.x + pad_x - 12.0, block.y + pad_y + line_h / 2.0),
+                color,
                 clip,
             );
         }
@@ -1051,7 +1092,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         if let Some(markdown) = markdown {
             let selection = item
                 .key
-                .and_then(|key| app.agent.transcript_text.range(key));
+                .and_then(|key| app.agent.chat.transcript_text.range(key));
             preview::markdown::draw_plain(
                 frame,
                 p,
@@ -1148,10 +1189,10 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         question.draw(app, frame, area, offset);
         user_input::draw_fields(app, frame, area, offset, &controls);
     }
-    app.agent.transcript_controls = controls;
-    app.agent.expanded.retain(|control| match *control {
+    app.agent.chat.transcript_controls = controls;
+    app.agent.chat.expanded.retain(|control| match *control {
         Control::Group(key) | Control::Activity(key) => {
-            app.agent.session.history.iter().any(|message| {
+            app.agent.chat.session.history.iter().any(|message| {
                 message
                     .activity
                     .as_ref()
@@ -1160,15 +1201,17 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         }
         Control::Summary(turn) => app
             .agent
+            .chat
             .session
             .history
             .iter()
             .any(|m| m.turn_key == Some(turn)),
         Control::Changes(key) | Control::FilePreview(key, _) => {
-            app.agent.session.history.iter().any(|m| m.key == key)
+            app.agent.chat.session.history.iter().any(|m| m.key == key)
         }
         Control::Approval(key) => app
             .agent
+            .chat
             .session
             .history
             .iter()
@@ -1182,6 +1225,7 @@ fn draw_marker(
     frame: &mut Frame<'_>,
     marker: activities::Marker<'_>,
     at: (f32, f32),
+    color: Color,
     clip: Rect,
 ) {
     let p = &*app.palette;
@@ -1202,6 +1246,7 @@ fn draw_marker(
             // The file glyph takes the top-left of its 12 × 15 slot.
             icons::file(frame, (at.0 - 6.0, at.1 - 7.5), glyph, color, clip);
         }
+        activities::Marker::Terminal => icons::terminal(frame, at, color, clip),
     }
 }
 
@@ -1313,7 +1358,7 @@ fn bubble_actions(
 
 fn draw_bubble_actions(app: &App, frame: &mut Frame<'_>, area: Rect, offset: f32) {
     let p = &*app.palette;
-    for &(control, mut rect) in &app.agent.bubble_actions {
+    for &(control, mut rect) in &app.agent.chat.bubble_actions {
         if !app
             .agent
             .bubble_revealed(control.bubble_key().unwrap(), app.focus, app.pointer.hover)

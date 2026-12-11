@@ -463,6 +463,7 @@ pub(super) fn draw_fields(
         }
         let question = &mut app
             .agent
+            .chat
             .session
             .user_input_mut()
             .expect("visible form")
@@ -484,6 +485,7 @@ pub(super) fn draw_fields(
             focused,
         );
         app.agent
+            .chat
             .session
             .user_input_mut()
             .expect("visible form")

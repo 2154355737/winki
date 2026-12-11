@@ -21,7 +21,7 @@ impl App {
     pub(super) fn submenu_checked(&self, items: &[MenuEntry]) -> bool {
         items.iter().any(|item| {
             matches!(item, MenuEntry::Item(MenuCommand::AgentEffort(model, _), _)
-                if self.agent.session.preferences.model_checked(Some(*model)))
+                if self.agent.chat.session.preferences.model_checked(Some(*model)))
         })
     }
 
@@ -206,6 +206,10 @@ impl App {
             return;
         }
         let entries = match &target {
+            MenuTarget::AgentNew => vec![
+                MenuEntry::Item(MenuCommand::AgentNewLocalChat, true),
+                MenuEntry::Item(MenuCommand::AgentNewWorktreeChat, true),
+            ],
             MenuTarget::AgentQuick | MenuTarget::AgentSlash => {
                 use MenuCommand::*;
                 let query = if target == MenuTarget::AgentSlash {
@@ -215,9 +219,9 @@ impl App {
                 } else {
                     String::new()
                 };
-                let menu: Vec<_> = [
+                let mut menu: Vec<_> = [
                     (AgentNewChat, true),
-                    (AgentCompact, self.agent.session.can_compact()),
+                    (AgentCompact, self.agent.chat.session.can_compact()),
                     (AgentPickModel, true),
                     (AgentPickPermission, true),
                     (AgentContextStatus, true),
@@ -226,6 +230,13 @@ impl App {
                 .filter(|(command, _)| command_label(*command)[1..].starts_with(&query))
                 .map(|(command, enabled)| MenuEntry::Item(command, enabled))
                 .collect();
+                if target == MenuTarget::AgentQuick
+                    && self
+                        .agent_worktree_path(self.agent.sessions.active_tab())
+                        .is_some()
+                {
+                    menu.push(MenuEntry::Item(AgentOpenWorktree, true));
+                }
                 if menu.is_empty() {
                     self.dismiss_popup();
                     return;
@@ -235,7 +246,7 @@ impl App {
             MenuTarget::AgentModel => {
                 use crate::app::agent::ModelCatalog;
                 use MenuCommand::*;
-                let preferences = &self.agent.session.preferences;
+                let preferences = &self.agent.chat.session.preferences;
                 let mut menu = vec![
                     MenuEntry::Item(AgentModel(None), true),
                     MenuEntry::Separator,
@@ -1209,6 +1220,7 @@ impl App {
                 self.overlays.context_menu.as_ref().map(|m| &m.target),
                 Some(
                     MenuTarget::MarkdownBlock(..)
+                        | MenuTarget::AgentNew
                         | MenuTarget::AgentModel
                         | MenuTarget::AgentPermission
                         | MenuTarget::AgentQuick

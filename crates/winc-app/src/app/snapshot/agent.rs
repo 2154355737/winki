@@ -4,6 +4,13 @@ use super::*;
 use crate::app::agent::{ActivityState, Control, Progress, Role};
 use crate::keymap::Action;
 
+fn new_local_chat(app: &mut App) {
+    app.press_agent(Control::New);
+    app.run_menu_command(crate::app::MenuCommand::AgentNewLocalChat);
+}
+
+mod parallel;
+
 fn center(rect: Rect) -> (f32, f32) {
     (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
 }
@@ -26,11 +33,12 @@ fn click_transcript(app: &mut App, control: Control) {
     let history = app.agent_parts().unwrap().history;
     let (_, mut row) = *app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .find(|(c, _)| *c == control)
         .expect("transcript row exists");
-    row.y += history.y - app.agent.max_scroll + app.agent.from_end;
+    row.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
     let visible = row.intersect(history);
     assert!(visible.h > 0.0, "{control:?} must be visible");
     let (x, y) = center(visible);
@@ -40,9 +48,9 @@ fn click_transcript(app: &mut App, control: Control) {
 }
 
 fn transcript_text(app: &mut App) -> String {
-    app.agent.transcript_text.select_all();
-    let text = app.agent.transcript_text.text().unwrap();
-    app.agent.transcript_text.clear();
+    app.agent.chat.transcript_text.select_all();
+    let text = app.agent.chat.transcript_text.text().unwrap();
+    app.agent.chat.transcript_text.clear();
     text
 }
 
@@ -117,7 +125,7 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     let window_bar = pixels(&app, header);
     click(&mut app, center(tab));
     app.on_mouse_move(20.0, 220.0);
-    app.agent.draft.set_text("Explain this function.");
+    app.agent.chat.draft.set_text("Explain this function.");
     paint(&mut app);
     assert_eq!(
         pixels(&app, header),
@@ -131,16 +139,17 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     );
 
     app.agent
+        .chat
         .session
         .add(Role::User, "What does this project do?");
-    app.agent.session.add(
+    app.agent.chat.session.add(
         Role::Command,
         "Get-ChildItem -LiteralPath . -Name\nGet-Content -LiteralPath src/main.rs",
     );
     let answer = "**入口文件**是 `src/main.rs`。\n\n- 查看项目说明\n- 运行测试\n\n```rust\nfn main() {}\n```\n\n![不加载](https://example.invalid/icon.png)";
-    app.agent.session.add(Role::Codex, answer);
+    app.agent.chat.session.add(Role::Codex, answer);
     shoot_if_asked(&mut app, "codex-agent-light");
-    let items = app.agent.markdown.items(answer);
+    let items = app.agent.chat.markdown.items(answer);
     use winc_typeset::Item;
     assert!(items.iter().any(|item| matches!(item, Item::Text { text, font, .. } if &**text == "入口文件" && *font == cpui_render::Font::ui(app.fonts.ui).bold())));
     assert!(items.iter().any(|item| matches!(item, Item::Text { text, font, .. } if &**text == "src/main.rs" && font.kind == cpui_render::FontKind::Mono)));
@@ -163,7 +172,7 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     click(&mut app, center(toggle));
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(app.layout.editor, before);
-    assert_eq!(app.agent.draft.text(), "Explain this function.");
+    assert_eq!(app.agent.chat.draft.text(), "Explain this function.");
     assert_eq!(app.editor.active().unwrap().id, document);
 
     app.run_action(Action::ToggleAgent);
@@ -171,7 +180,7 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     paint(&mut app);
     assert!(!app.agent.open);
     assert_eq!(app.focus, Focus::Editor);
-    assert!(app.agent.session.history.is_empty());
+    assert!(app.agent.chat.session.history.is_empty());
 }
 
 #[test]
@@ -181,22 +190,23 @@ fn selection_is_explicit_and_does_not_follow_a_different_project() {
     app.config.agent_enabled = Some(true);
     app.editor.active_mut().unwrap().selection = winc_core::Selection::new(0, 2);
     assert!(app.run_action(Action::ToggleAgent));
-    assert!(app.agent.context.is_none());
+    assert!(app.agent.chat.context.is_none());
     assert!(app.run_action(Action::AttachToAgent));
-    assert_eq!(app.agent.context.as_ref().unwrap().1, "fn");
+    assert_eq!(app.agent.chat.context.as_ref().unwrap().1, "fn");
     app.agent
+        .chat
         .session
         .add(Role::User, "可以读工作区里的文件吗？");
-    app.agent.session.add(
+    app.agent.chat.session.add(
         Role::Codex,
         "可以。**选区**已添加到当前消息。入口文件也可以用 `src/main.rs` 引用。",
     );
     shoot_if_asked(&mut app, "codex-agent-selection-dark");
     app.open_path(&sample_folder("codex-other-project"));
     paint(&mut app);
-    assert!(app.agent.context.is_none());
-    assert!(app.agent.draft.text().is_empty());
-    assert!(app.agent.session.history.is_empty());
+    assert!(app.agent.chat.context.is_none());
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert!(app.agent.chat.session.history.is_empty());
 }
 
 #[test]
@@ -216,16 +226,17 @@ fn chat_icons_keep_their_click_and_focus_targets() {
             .unwrap()
             .1
     };
-    app.agent.session.add(Role::Codex, "Earlier reply");
+    app.agent.chat.session.add(Role::Codex, "Earlier reply");
     let new_at = center(rect(&app, Control::New));
     app.on_mouse_move(new_at.0, new_at.1);
     assert_eq!(app.pointer.hover, Hover::Agent(Control::New));
     assert!(app.pointer.hover.has_tooltip());
     click(&mut app, new_at);
-    assert!(app.agent.session.history.is_empty());
+    app.run_menu_command(crate::app::MenuCommand::AgentNewLocalChat);
+    assert!(app.agent.chat.session.history.is_empty());
     assert_eq!(app.focus, Focus::Agent);
     let sessions = center(rect(&app, Control::Sessions));
-    app.agent.draft.set_text("Keep this draft");
+    app.agent.chat.draft.set_text("Keep this draft");
     click(&mut app, sessions);
     assert!(app.agent_session_parts().is_some());
     assert!(app.agent.open);
@@ -234,7 +245,7 @@ fn chat_icons_keep_their_click_and_focus_targets() {
         winit::keyboard::NamedKey::Escape,
     ));
     assert!(app.agent_session_parts().is_none());
-    assert_eq!(app.agent.draft.text(), "Keep this draft");
+    assert_eq!(app.agent.chat.draft.text(), "Keep this draft");
     app.run_action(Action::ToggleAgent);
     assert!(!app.agent.open);
     assert_eq!(app.focus, Focus::Editor);
@@ -251,7 +262,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     paint(&mut app);
     let cwd = Json::String(app.agent_root().unwrap().to_string_lossy().into_owned()).compact();
     let rpc = app.agent.capture_rpc();
-    let _ = app.agent.session.initialize();
+    app.agent.prime_rpc();
     let emit = |app: &mut App, json: &str| app.agent_message(0, &Json::parse(json).unwrap());
     let receive = |method| {
         let msg = rpc.try_recv().unwrap();
@@ -277,7 +288,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
         .find(|(c, _)| *c == Control::Sessions)
         .unwrap()
         .1;
-    app.agent.draft.set_text("Unsaved new chat draft");
+    app.agent.chat.draft.set_text("Unsaved new chat draft");
     let image_path = app.agent_root().unwrap().join("draft-image.png");
     std::fs::write(
         &image_path,
@@ -305,7 +316,17 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     );
     respond(&mut app, &list, &entries);
     assert_eq!(app.agent.sessions.entries.len(), 1);
-    assert_eq!(app.agent.sessions.entries[0].title, "First chat");
+    assert_eq!(app.agent.sessions.entries[0].title(), "First chat");
+    emit(
+        &mut app,
+        r#"{"method":"thread/name/updated","params":{"threadId":"one","threadName":" Codex  title "}}"#,
+    );
+    assert_eq!(app.agent.sessions.entries[0].title(), "Codex title");
+    emit(
+        &mut app,
+        r#"{"method":"thread/name/updated","params":{"threadId":"one","threadName":null}}"#,
+    );
+    assert_eq!(app.agent.sessions.entries[0].title(), "First chat");
     shoot_if_asked(&mut app, "codex-session-manager");
 
     let slots = app.agent_session_parts().unwrap();
@@ -336,7 +357,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     assert!(app.notices.history().iter().any(|entry| {
         entry.kind == crate::app::NoticeKind::Error && entry.text == "Could not load session"
     }));
-    assert_eq!(app.agent.draft.text(), "Unsaved new chat draft");
+    assert_eq!(app.agent.chat.draft.text(), "Unsaved new chat draft");
 
     let slots = app.agent_session_parts().unwrap();
     click(&mut app, center(slots.row(0).0));
@@ -357,13 +378,13 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
         )
     );
     assert!(app.agent.sessions.failed());
-    assert_eq!(app.agent.draft.text(), "Unsaved new chat draft");
+    assert_eq!(app.agent.chat.draft.text(), "Unsaved new chat draft");
     let slots = app.agent_session_parts().unwrap();
     click(&mut app, center(slots.row(0).0));
     let resume = receive("thread/resume");
     let resumed = format!(
         r#"{{"sandbox":{{"type":"workspaceWrite"}},"approvalPolicy":"on-request",
-        "thread":{{"id":"one","cwd":{cwd}}},
+        "thread":{{"id":"one","cwd":{cwd},"name":"Resumed title"}},
         "initialTurnsPage":{{"data":[
             {{"id":"two","items":[{{"type":"agentMessage","text":"Second reply"}}]}},
             {{"id":"first","items":[{{"type":"userMessage","content":[{{"type":"text","text":"First question"}}]}},{{"type":"agentMessage","text":"First reply"}}]}}
@@ -372,13 +393,14 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     respond(&mut app, &resume, &resumed);
     assert_eq!(
         app.agent_chat_title(app.agent.sessions.active_tab()),
-        "First chat"
+        "Resumed title"
     );
     assert!(app.agent_session_parts().is_none());
-    assert!(app.agent.draft.text().is_empty());
-    assert!(app.agent.images.is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert!(app.agent.chat.images.is_empty());
     assert_eq!(
         app.agent
+            .chat
             .session
             .history
             .iter()
@@ -386,7 +408,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
             .collect::<Vec<_>>(),
         ["First question", "First reply", "Second reply"]
     );
-    app.agent.draft.set_text("Draft for the first chat");
+    app.agent.chat.draft.set_text("Draft for the first chat");
     click(&mut app, center(header));
     respond(&mut app, &receive("thread/list"), &entries);
     let slots = app.agent_session_parts().unwrap();
@@ -401,10 +423,10 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     respond(&mut app, &archive, "{}");
     assert_eq!(get_id(&receive("thread/unsubscribe")), r#""one""#);
     assert!(app.agent.sessions.entries.is_empty());
-    assert!(app.agent.session.history.is_empty());
-    assert_eq!(app.agent.draft.text(), "Unsaved new chat draft");
-    assert_eq!(app.agent.images.len(), 1);
-    assert_eq!(app.agent.images[0].path, image_path);
+    assert!(app.agent.chat.session.history.is_empty());
+    assert_eq!(app.agent.chat.draft.text(), "Unsaved new chat draft");
+    assert_eq!(app.agent.chat.images.len(), 1);
+    assert_eq!(app.agent.chat.images[0].path, image_path);
 
     app.agent_tab(false);
     assert_eq!(app.agent.focus, Control::SessionTab(true));
@@ -438,7 +460,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     let slots = app.agent_session_parts().unwrap();
     click(&mut app, center(slots.row(0).0));
     respond(&mut app, &receive("thread/resume"), &resumed);
-    assert_eq!(app.agent.draft.text(), "Draft for the first chat");
+    assert_eq!(app.agent.chat.draft.text(), "Draft for the first chat");
     app.press_agent(Control::Input);
     assert_eq!(get_id(&receive("turn/start")), r#""one""#);
 
@@ -460,19 +482,19 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     let slots = app.agent_session_parts().unwrap();
     assert!(slots.row(0).0.bottom() < slots.list.y);
     assert_eq!(slots.row(11).0.bottom(), slots.list.bottom());
-    // A pending turn blocks mutations, but does not prevent looking through the list.
-    assert!(!app.agent_control_enabled(Control::SessionArchive(11)));
+    // An unrelated pending turn does not lock the session manager.
+    assert!(app.agent_control_enabled(Control::SessionArchive(11)));
 }
 
 #[test]
-fn codex_new_chat_reopens_on_the_same_app_server() {
+fn codex_switches_open_chats_without_resuming_or_leaving_the_app_server() {
     use winc_config::Json;
 
     let mut app = app_with(&sample_folder("codex-new-chat-reuse"), true);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     let rpc = app.agent.capture_rpc();
-    let _ = app.agent.session.initialize();
+    app.agent.prime_rpc();
     let emit = |app: &mut App, json: &str| app.agent_message(0, &Json::parse(json).unwrap());
     let receive = |method| {
         let request = rpc.try_recv().expect("same App Server connection");
@@ -487,7 +509,7 @@ fn codex_new_chat_reopens_on_the_same_app_server() {
     emit(&mut app, r#"{"id":1,"result":{}}"#);
     receive("initialized");
     receive("model/list");
-    let open = |app: &mut App| {
+    let open = |app: &mut App, resume: bool| {
         app.press_agent(Control::Sessions);
         respond(
             app,
@@ -495,6 +517,10 @@ fn codex_new_chat_reopens_on_the_same_app_server() {
             &format!(r#"{{"data":[{{"id":"one","name":"First chat","cwd":{cwd}}}]}}"#),
         );
         app.press_agent(Control::SessionOpen(0));
+        if !resume {
+            assert!(rpc.try_recv().is_err());
+            return;
+        }
         respond(
             app,
             &receive("thread/resume"),
@@ -503,21 +529,17 @@ fn codex_new_chat_reopens_on_the_same_app_server() {
             ),
         );
     };
-    open(&mut app);
-    app.agent.draft.set_text("First chat draft");
-    app.press_agent(Control::New);
-    let unsubscribe = receive("thread/unsubscribe");
-    assert_eq!(
-        unsubscribe
-            .get("params")
-            .and_then(|p| p.get("threadId"))
-            .and_then(Json::as_str),
-        Some("one")
+    open(&mut app, true);
+    app.agent.chat.draft.set_text("First chat draft");
+    new_local_chat(&mut app);
+    assert!(
+        rpc.try_recv().is_err(),
+        "switching must keep the other subscription"
     );
-    assert!(app.agent.draft.text().is_empty());
-    assert!(app.agent.session.history.is_empty());
-    open(&mut app);
-    assert_eq!(app.agent.draft.text(), "First chat draft");
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert!(app.agent.chat.session.history.is_empty());
+    open(&mut app, false);
+    assert_eq!(app.agent.chat.draft.text(), "First chat draft");
     app.press_agent(Control::Input);
     receive("turn/start");
 }
@@ -540,7 +562,7 @@ fn codex_errors_enter_ide_notification_history() {
     };
 
     let rpc = app.agent.capture_rpc();
-    let _ = app.agent.session.initialize();
+    app.agent.prime_rpc();
     app.press_agent(Control::Sessions);
     emit(
         &mut app,
@@ -555,7 +577,7 @@ fn codex_errors_enter_ide_notification_history() {
     drop(rpc);
 
     let rpc = app.agent.capture_rpc();
-    let _ = app.agent.session.initialize();
+    app.agent.prime_rpc();
     emit(&mut app, r#"{"id":1,"result":{}}"#);
     emit(
         &mut app,
@@ -563,7 +585,10 @@ fn codex_errors_enter_ide_notification_history() {
     );
     assert_eq!(count(&app, "Could not list models"), 1);
 
-    app.agent.session.begin_test_turn("Fail the current turn");
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Fail the current turn");
     emit(
         &mut app,
         r#"{"method":"error","params":{"threadId":"other","turnId":"fixture","willRetry":false,"error":{"message":"Other thread failure"}}}"#,
@@ -576,6 +601,7 @@ fn codex_errors_enter_ide_notification_history() {
     assert_eq!(count(&app, "Retrying provider connection"), 1);
     assert!(
         !app.agent
+            .chat
             .session
             .history
             .iter()
@@ -593,6 +619,7 @@ fn codex_errors_enter_ide_notification_history() {
     );
     let activity = app
         .agent
+        .chat
         .session
         .history
         .back()
@@ -620,6 +647,7 @@ fn codex_errors_enter_ide_notification_history() {
     assert_eq!(count(&app, "Provider rejected the request"), 1);
     assert_eq!(
         app.agent
+            .chat
             .session
             .history
             .iter()
@@ -634,7 +662,7 @@ fn codex_errors_enter_ide_notification_history() {
     assert_eq!(app.notices.history().len(), n + 1);
     drop(rpc);
 
-    app.agent.draft.set_text(&"x".repeat(16 * 1024 + 1));
+    app.agent.chat.draft.set_text(&"x".repeat(16 * 1024 + 1));
     app.press_agent(Control::Input);
     assert_eq!(count(&app, winc_i18n::t!("agent-prompt-too-large")), 1);
 }
@@ -645,7 +673,7 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
     let mut app = app_with(&dir.join("a.txt"), true);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.context = Some(("a.txt".into(), "fn".into()));
+    app.agent.chat.context = Some(("a.txt".into(), "fn".into()));
     app.layout.agent = Rect::new(10.0, 20.0, 244.0, 210.0 + crate::theme::TOP_BAR);
     let parts = app.agent_parts().unwrap();
     assert!(parts.history.h >= 24.0);
@@ -711,16 +739,16 @@ fn codex_chat_titles_omit_local_image_attachments() {
             .replace('\\', "/")
     );
     let draft = format!("你好帮我优化一下问题\n{attachment}");
-    app.agent.draft.set_text(&draft);
+    app.agent.chat.draft.set_text(&draft);
     assert_eq!(app.agent_chat_title(key), "你好帮我优化一下问题");
 
-    app.agent.draft.set_text("");
-    app.agent.session.add(Role::User, &draft);
+    app.agent.chat.draft.set_text("");
+    app.agent.chat.session.add(Role::User, &draft);
     assert_eq!(app.agent_chat_title(key), "你好帮我优化一下问题");
-    assert_eq!(app.agent.session.history[0].text, draft);
+    assert_eq!(app.agent.chat.session.history[0].text, draft);
 
-    app.agent.session.history.clear();
-    app.agent.session.add(Role::User, &attachment);
+    app.agent.chat.session.history.clear();
+    app.agent.chat.session.add(Role::User, &attachment);
     assert_eq!(app.agent_chat_title(key), winc_i18n::t!("agent-new"));
 }
 
@@ -733,7 +761,7 @@ fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
     let rect = |parts: &crate::app::agent::Parts, wanted| {
         parts.controls.iter().find(|(c, _)| *c == wanted).unwrap().1
     };
-    app.agent.draft.set_text("Hi");
+    app.agent.chat.draft.set_text("Hi");
     let parts = app.agent_parts().unwrap();
     let small = rect(&parts, Control::ChatTab(short));
     assert!(
@@ -745,16 +773,17 @@ fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
     let (x, y) = center(close);
     assert_eq!(app.agent_control_at(x, y), Some(Control::ChatClose(short)));
 
-    app.press_agent(Control::New);
+    new_local_chat(&mut app);
     let long = app.agent.sessions.active_tab();
     app.agent
+        .chat
         .draft
         .set_text(&"Long conversation title ".repeat(8));
     paint(&mut app);
     let parts = app.agent_parts().unwrap();
     assert_eq!(rect(&parts, Control::ChatTab(short)).w, small.w);
     let wide = rect(&parts, Control::ChatTab(long));
-    assert!(wide.w > parts.chat_row.w / 2.0);
+    assert!(small.w < wide.w && wide.w < parts.chat_row.w);
     assert!(wide.right() <= parts.chat_row.right() + 0.01);
     let long_close = rect(&parts, Control::ChatClose(long));
     assert_eq!(long_close.intersect(wide).w, close.w);
@@ -775,9 +804,12 @@ fn closing_the_only_codex_chat_opens_a_fresh_chat_and_focuses_input() {
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
     let old = app.agent.sessions.active_tab();
-    app.agent.session.begin_test_turn("Earlier conversation");
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Earlier conversation");
     app.agent_message(0, &Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap());
-    app.agent.draft.set_text("Old draft");
+    app.agent.chat.draft.set_text("Old draft");
 
     app.focus_agent_divider();
     app.agent_tab(false);
@@ -801,8 +833,8 @@ fn closing_the_only_codex_chat_opens_a_fresh_chat_and_focuses_input() {
     assert!(app.agent.open);
     assert_eq!(app.focus, Focus::Agent);
     assert_eq!(app.agent.focus, Control::Input);
-    assert!(app.agent.session.history.is_empty());
-    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.chat.session.history.is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
     assert_eq!(app.agent_chat_title(fresh), winc_i18n::t!("agent-new"));
 }
 
@@ -813,12 +845,12 @@ fn codex_chat_tabs_keep_unsent_drafts_and_support_narrow_overflow() {
     app.run_action(Action::ToggleAgent);
     let tab = |app: &App| app.agent.sessions.active_tab();
     let first = tab(&app);
-    app.agent.draft.set_text("First unsent question");
-    app.press_agent(Control::New);
+    app.agent.chat.draft.set_text("First unsent question");
+    new_local_chat(&mut app);
     let second = tab(&app);
     assert_ne!(first, second);
-    app.agent.draft.set_text("Second unsent question");
-    app.press_agent(Control::New);
+    app.agent.chat.draft.set_text("Second unsent question");
+    new_local_chat(&mut app);
     let third = tab(&app);
     assert_eq!(app.agent_chat_title(second), "Second unsent question");
     shoot_if_asked(&mut app, "codex-chat-tabs");
@@ -851,13 +883,13 @@ fn codex_chat_tabs_keep_unsent_drafts_and_support_narrow_overflow() {
     );
     app.click_agent(first_tab.x + 8.0, center(first_tab).1);
     assert_eq!(tab(&app), first);
-    assert_eq!(app.agent.draft.text(), "First unsent question");
+    assert_eq!(app.agent.chat.draft.text(), "First unsent question");
     app.press_agent(Control::ChatTab(second));
     assert_eq!(tab(&app), second);
-    assert_eq!(app.agent.draft.text(), "Second unsent question");
+    assert_eq!(app.agent.chat.draft.text(), "Second unsent question");
     app.press_agent(Control::ChatClose(second));
     assert_eq!(tab(&app), third);
-    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
 }
 
 #[test]
@@ -888,7 +920,7 @@ fn codex_full_access_requires_confirmation_and_does_not_follow_new_chats() {
     select(&mut app, MenuCommand::AgentFullAccess);
     assert!(app.alert_key(&Key::Character("a".into()), true));
     assert_eq!(app.menu_check(MenuCommand::AgentFullAccess), Some(true));
-    app.press_agent(Control::New);
+    new_local_chat(&mut app);
     assert_eq!(app.menu_check(MenuCommand::AgentWorkspace), Some(true));
     app.press_agent(Control::ChatTab(original));
     assert_eq!(app.menu_check(MenuCommand::AgentFullAccess), Some(true));
@@ -903,11 +935,11 @@ fn codex_composer_grows_to_six_visual_lines_and_shrinks_again() {
     paint(&mut app);
     let empty = app.agent_parts().unwrap();
     assert_eq!(empty.input.h, crate::view::AREA_LINE);
-    app.agent.draft.set_text("A short draft.");
+    app.agent.chat.draft.set_text("A short draft.");
     paint(&mut app);
     assert_eq!(app.agent_parts().unwrap().input, empty.input);
 
-    app.agent.draft.set_text(&"视觉折行 ".repeat(18));
+    app.agent.chat.draft.set_text(&"视觉折行 ".repeat(18));
     paint(&mut app);
     let wrapped = app.agent_parts().unwrap();
     assert!(wrapped.input.h > empty.input.h);
@@ -921,18 +953,18 @@ fn codex_composer_grows_to_six_visual_lines_and_shrinks_again() {
     };
     assert_eq!(send(&wrapped), send(&empty));
 
-    app.agent.draft.set_text(&"One line\n".repeat(15));
+    app.agent.chat.draft.set_text(&"One line\n".repeat(15));
     shoot_if_asked(&mut app, "codex-composer-expanded");
     let capped = app.agent_parts().unwrap();
     assert_eq!(capped.input.h, 6.0 * crate::view::AREA_LINE);
     let (x, y) = center(capped.input);
-    assert!(app.agent.draft.view.scroll > 0.0);
+    assert!(app.agent.chat.draft.view.scroll > 0.0);
     assert!(app.scroll_agent(x, y, -1000.0));
     paint(&mut app);
-    assert_eq!(app.agent.draft.view.scroll, 0.0);
-    assert_eq!(app.agent.from_end, 0.0);
+    assert_eq!(app.agent.chat.draft.view.scroll, 0.0);
+    assert_eq!(app.agent.chat.from_end, 0.0);
 
-    app.agent.draft.set_text("");
+    app.agent.chat.draft.set_text("");
     paint(&mut app);
     assert_eq!(app.agent_parts().unwrap().input, empty.input);
 }
@@ -942,12 +974,16 @@ fn codex_drag_copies_across_a_user_bubble_and_rendered_markdown() {
     let mut app = app_with(&sample_folder("codex-select-text"), false);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.add(Role::User, "拖选这句话");
-    app.agent.session.add(Role::Codex, "**入口**是 `main.rs`。");
+    app.agent.chat.session.add(Role::User, "拖选这句话");
+    app.agent
+        .chat
+        .session
+        .add(Role::Codex, "**入口**是 `main.rs`。");
     paint(&mut app);
-    let offset = app.agent_parts().unwrap().history.y - app.agent.max_scroll + app.agent.from_end;
-    let a = app.agent.bubbles[0].1;
-    let b = app.agent.bubbles[1].1;
+    let offset =
+        app.agent_parts().unwrap().history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
+    let a = app.agent.chat.bubbles[0].1;
+    let b = app.agent.chat.bubbles[1].1;
     // Press inside the left edge of the user text. Drag past the Markdown line.
     let text_x = (a.right().floor() as i32 - 100..a.right().floor() as i32)
         .map(|x| x as f32)
@@ -973,12 +1009,16 @@ fn codex_bubble_actions_are_discoverable_and_restore_without_an_rpc() {
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
     let rpc = app.agent.capture_rpc();
-    app.agent.session.add(Role::User, "Keep my prompt");
-    app.agent.session.add(Role::Codex, "**Original Markdown**");
+    app.agent.chat.session.add(Role::User, "Keep my prompt");
+    app.agent
+        .chat
+        .session
+        .add(Role::Codex, "**Original Markdown**");
     paint(&mut app);
-    let offset = app.agent_parts().unwrap().history.y - app.agent.max_scroll + app.agent.from_end;
-    let reply = app.agent.bubbles[1];
-    let (copy, mut button) = app.agent.bubble_actions[2];
+    let offset =
+        app.agent_parts().unwrap().history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
+    let reply = app.agent.chat.bubbles[1];
+    let (copy, mut button) = app.agent.chat.bubble_actions[2];
     assert_eq!(copy, Control::CopyBubble(reply.0));
     button.y += offset;
     assert_eq!(
@@ -1003,16 +1043,16 @@ fn codex_bubble_actions_are_discoverable_and_restore_without_an_rpc() {
         Some("**Original Markdown**")
     );
     app.agent_tab(true);
-    let restore = Control::RestoreDraft(app.agent.bubbles[0].0);
+    let restore = Control::RestoreDraft(app.agent.chat.bubbles[0].0);
     assert_eq!(app.agent.focus, restore);
-    app.agent.draft.set_text("Existing draft");
+    app.agent.chat.draft.set_text("Existing draft");
     app.press_agent(restore);
-    assert_eq!(app.agent.draft.text(), "Existing draft");
-    app.agent.draft.set_text("");
+    assert_eq!(app.agent.chat.draft.text(), "Existing draft");
+    app.agent.chat.draft.set_text("");
     app.press_agent(restore);
     assert_eq!(app.focus, Focus::Agent);
-    assert_eq!(app.agent.draft.text(), "Keep my prompt");
-    assert_eq!(app.agent.session.history.len(), 2);
+    assert_eq!(app.agent.chat.draft.text(), "Keep my prompt");
+    assert_eq!(app.agent.chat.session.history.len(), 2);
     assert!(rpc.try_recv().is_err());
 }
 
@@ -1024,6 +1064,7 @@ fn codex_progress_changes_the_transcript_not_the_composer() {
     assert!(app.run_action(Action::ToggleAgent));
     app.set_focus(Focus::Editor);
     app.agent
+        .chat
         .session
         .begin_test_turn("可以帮我看看项目入口吗？");
     paint(&mut app);
@@ -1032,7 +1073,7 @@ fn codex_progress_changes_the_transcript_not_the_composer() {
     let history_before = pixels(&app, parts.history);
     let composer_before = pixels(&app, parts.composer);
     app.agent_message(0, &winc_config::Json::parse(r#"{"method":"item/started","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"reasoning","type":"reasoning"}}}"#).unwrap());
-    assert_eq!(app.agent.session.progress(), Some(Progress::Thinking));
+    assert_eq!(app.agent.chat.session.progress(), Some(Progress::Thinking));
     shoot_if_asked(&mut app, "codex-thinking-dark");
     assert!(pixels(&app, parts.history) != history_before);
     assert!(pixels(&app, parts.composer) == composer_before);
@@ -1049,11 +1090,11 @@ fn codex_progress_changes_the_transcript_not_the_composer() {
     app.agent_message(0, &winc_config::Json::parse(r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"fixture","turnId":"fixture","tokenUsage":{"total":{"totalTokens":42},"last":{"totalTokens":42}}}}"#).unwrap());
     app.agent_message(0, &winc_config::Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed","completedAt":1700000000}}}"#).unwrap());
     paint(&mut app);
-    assert_eq!(app.agent.session.progress(), None);
+    assert_eq!(app.agent.chat.session.progress(), None);
     assert!(pixels(&app, parts.history) != active);
     let (_, _, _, h, m, s) = crate::system::local_time_at(1_700_000_000);
-    app.agent.transcript_text.select_all();
-    let transcript = app.agent.transcript_text.text().unwrap();
+    app.agent.chat.transcript_text.select_all();
+    let transcript = app.agent.chat.transcript_text.text().unwrap();
     assert!(transcript.contains(&format!("{h:02}:{m:02}:{s:02} · ")));
     assert!(transcript.contains(" · 42 tokens"));
 }
@@ -1069,12 +1110,13 @@ fn codex_failure_uses_text_only_and_history_scrolls_without_a_scrollbar() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     app.agent
+        .chat
         .session
         .begin_test_turn("检查项目目录，再搜索 Rust 指南。");
     app.agent_message(0, &Json::parse(r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"cmd","type":"commandExecution","command":"exit 3","exitCode":3,"status":"failed"}}}"#).unwrap());
     paint(&mut app);
     let history = app.agent_parts().unwrap().history;
-    let (_, row) = app.agent.transcript_controls[0];
+    let (_, row) = app.agent.chat.transcript_controls[0];
     let (x, y) = center(row);
     let edge = Rect::new(
         row.right() - 5.0,
@@ -1095,18 +1137,19 @@ fn codex_failure_uses_text_only_and_history_scrolls_without_a_scrollbar() {
 
     for i in 0..32 {
         app.agent
+            .chat
             .session
             .add(Role::Codex, format!("History entry {i}"));
     }
     paint(&mut app);
-    assert!(app.agent.max_scroll > 0.0);
-    assert_eq!(app.agent.from_end, 0.0);
+    assert!(app.agent.chat.max_scroll > 0.0);
+    assert_eq!(app.agent.chat.from_end, 0.0);
     let former_track = Rect::new(history.right() - 3.0, history.y + 4.0, 3.0, history.h - 8.0);
     assert!(flat(&app, former_track));
     let before_scroll = pixels(&app, history);
     app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, 4.0), TouchPhase::Moved);
     paint(&mut app);
-    assert!(app.agent.from_end > 0.0);
+    assert!(app.agent.chat.from_end > 0.0);
     assert!(pixels(&app, history) != before_scroll);
     assert!(flat(&app, former_track));
 }
@@ -1122,6 +1165,7 @@ fn codex_web_activity_and_long_commands_fit_and_expand_in_a_narrow_dock() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     app.agent
+        .chat
         .session
         .begin_test_turn("查一下 Rust Edition 指南，再读取项目里的文件。");
     let event = |app: &mut App, stage: &str, item: &str| {
@@ -1154,13 +1198,13 @@ fn codex_web_activity_and_long_commands_fit_and_expand_in_a_narrow_dock() {
         "{:?}",
         app.layout.agent
     );
-    let rows = &app.agent.transcript_controls;
+    let rows = &app.agent.chat.transcript_controls;
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|(_, r)| r.h == 30.0));
-    let running_command = app.agent.session.history[1].activity.as_ref().unwrap();
+    let running_command = app.agent.chat.session.history[1].activity.as_ref().unwrap();
     assert!(running_command.summary().contains(" · Get-ChildItem"));
     assert_eq!(
-        app.agent.session.history[2]
+        app.agent.chat.session.history[2]
             .activity
             .as_ref()
             .unwrap()
@@ -1178,7 +1222,7 @@ fn codex_web_activity_and_long_commands_fit_and_expand_in_a_narrow_dock() {
         "completed",
         r#"{"type":"commandExecution","id":"cmd","status":"failed","exitCode":1,"aggregatedOutput":"README.zh-CN.md was not found."}"#,
     );
-    app.agent.session.add(
+    app.agent.chat.session.add(
         Role::Codex,
         "已找到 **Rust Edition 指南**。项目文档读取失败，可以展开命令查看原因。",
     );
@@ -1186,27 +1230,33 @@ fn codex_web_activity_and_long_commands_fit_and_expand_in_a_narrow_dock() {
     shoot_if_asked(&mut app, "codex-activity-completed");
     let controls = app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .map(|(c, _)| *c)
         .collect::<Vec<_>>();
-    assert_eq!(controls, [Control::Summary(1)]);
+    assert_eq!(controls, [Control::Activity(0), Control::Summary(1)]);
 
-    // 结束后只留下摘要；从键盘展开仍可访问命令与网页操作。
+    // 命令留在原位置，网页操作从本轮摘要展开。
     app.agent_tab(true);
     assert!(matches!(app.agent.focus, Control::CopyBubble(_)));
     app.agent_tab(true);
     assert_eq!(app.agent.focus, Control::Summary(1));
     assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
     paint(&mut app);
-    app.agent_tab(false);
+    app.agent_tab(true);
     assert_eq!(app.agent.focus, Control::Activity(0));
     assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
     shoot_if_asked(&mut app, "codex-activity-expanded");
-    let (control, row) = app.agent.transcript_controls[2];
-    assert_eq!(control, Control::CopyCommand(0));
+    let (_, row) = *app
+        .agent
+        .chat
+        .transcript_controls
+        .iter()
+        .find(|(control, _)| *control == Control::CopyCommand(0))
+        .unwrap();
     let parts = app.agent_parts().unwrap();
-    let offset = parts.history.y - app.agent.max_scroll + app.agent.from_end;
+    let offset = parts.history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
     let (x, y) = center(row);
     click(&mut app, (x, y + offset));
     assert_eq!(app.clipboard.text().as_deref(), Some(command));
@@ -1220,7 +1270,7 @@ fn codex_approval_is_inline_and_archived_without_live_actions() {
     let mut app = app_with(&dir, true);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("请检查测试是否通过");
+    app.agent.chat.session.begin_test_turn("请检查测试是否通过");
     let receive = |app: &mut App, event: &str| app.agent_message(0, &Json::parse(event).unwrap());
     receive(
         &mut app,
@@ -1228,17 +1278,18 @@ fn codex_approval_is_inline_and_archived_without_live_actions() {
     );
     shoot_if_asked(&mut app, "codex-approval-pending");
     let parts = app.agent_parts().unwrap();
-    for (control, rect) in &app.agent.transcript_controls {
+    for (control, rect) in &app.agent.chat.transcript_controls {
         assert!(matches!(control, Control::Deny(0) | Control::Allow(0)));
         let screen = (
             rect.x + rect.w / 2.0,
-            parts.history.y + rect.y + rect.h / 2.0 - app.agent.max_scroll + app.agent.from_end,
+            parts.history.y + rect.y + rect.h / 2.0 - app.agent.chat.max_scroll
+                + app.agent.chat.from_end,
         );
         assert!(parts.history.contains(screen.0, screen.1));
         assert_eq!(app.agent_control_at(screen.0, screen.1), Some(*control));
         assert!(!parts.composer.contains(screen.0, screen.1));
     }
-    assert_eq!(app.agent.transcript_controls.len(), 2);
+    assert_eq!(app.agent.chat.transcript_controls.len(), 2);
     app.agent_tab(true);
     assert_eq!(app.agent.focus, Control::Allow(0));
     receive(
@@ -1246,20 +1297,23 @@ fn codex_approval_is_inline_and_archived_without_live_actions() {
         r#"{"method":"serverRequest/resolved","params":{"threadId":"fixture","requestId":"allow-test"}}"#,
     );
     assert_eq!(app.focus, Focus::Agent);
-    app.agent.session.add(Role::Codex, "本次任务结束。");
+    app.agent.chat.session.add(Role::Codex, "本次任务结束。");
     receive(
         &mut app,
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
     );
     paint(&mut app);
-    assert_eq!(app.agent.transcript_controls.len(), 1);
+    assert_eq!(app.agent.chat.transcript_controls.len(), 1);
     app.press_agent(Control::Summary(1));
     shoot_if_asked(&mut app, "codex-approval-archived");
-    assert_eq!(app.agent.transcript_controls[1].0, Control::Approval(0));
+    assert_eq!(
+        app.agent.chat.transcript_controls[1].0,
+        Control::Approval(0)
+    );
     app.press_agent(Control::Approval(0));
     paint(&mut app);
-    assert_eq!(app.agent.transcript_controls.len(), 2);
-    assert!(app.agent.session.approval().is_none());
+    assert_eq!(app.agent.chat.transcript_controls.len(), 2);
+    assert!(app.agent.chat.session.approval().is_none());
 }
 
 #[test]
@@ -1271,7 +1325,7 @@ fn codex_long_approval_reveals_the_command_before_its_actions() {
     app.frame.renderer = Some(offscreen(&app, (880.0, 460.0), SCALE));
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.begin_test_turn("Run a local check");
+    app.agent.chat.session.begin_test_turn("Run a local check");
     let command = Json::String("echo check\n".repeat(40)).compact();
     let request = format!(
         r#"{{"id":12,"method":"item/commandExecution/requestApproval","params":{{"threadId":"fixture","turnId":"fixture","command":{command}}}}}"#
@@ -1279,10 +1333,11 @@ fn codex_long_approval_reveals_the_command_before_its_actions() {
     app.agent_message(0, &Json::parse(&request).unwrap());
     paint(&mut app);
     let history = app.agent_parts().unwrap().history;
-    let (control, allow) = app.agent.transcript_controls[1];
+    let (control, allow) = app.agent.chat.transcript_controls[1];
     assert_eq!(control, Control::Allow(0));
-    let screen_y =
-        |app: &App| history.y + center(allow).1 - app.agent.max_scroll + app.agent.from_end;
+    let screen_y = |app: &App| {
+        history.y + center(allow).1 - app.agent.chat.max_scroll + app.agent.chat.from_end
+    };
     assert!(screen_y(&app) > history.bottom());
     app.agent_tab(true);
     paint(&mut app);
@@ -1302,7 +1357,7 @@ fn codex_questions_page_inline_and_archive_together() {
     let mut app = app_with(&dir, true);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.begin_test_turn("先问我三个问题。");
+    app.agent.chat.session.begin_test_turn("先问我三个问题。");
     let rpc = app.agent.capture_rpc();
     let event = Json::parse(r#"{"id":37,"method":"item/tool/requestUserInput","params":{"threadId":"fixture","turnId":"fixture","itemId":"call","isBlocking":false,"questions":[{"id":"mode","header":"模式","question":"想要哪种回答？","isOther":true,"options":[{"label":"快速","description":"只给关键结论。"},{"label":"详细","description":"说明原因和步骤。"}]},{"id":"note","header":"附加信息","question":"附上哪条备注？","options":null,"isSecret":true},{"id":"format","header":"格式","question":"用什么格式？","options":[{"label":"表格","description":""}]}]}}"#).unwrap();
     app.agent_message(0, &event);
@@ -1310,28 +1365,32 @@ fn codex_questions_page_inline_and_archive_together() {
     let submit = Control::SubmitAnswers(0);
     let next = Control::ContinueAnswers(0, 1);
     assert!(app.overlays.form_dialog.is_none());
-    assert_eq!(app.agent.session.progress(), Some(Progress::UserInput));
+    assert_eq!(app.agent.chat.session.progress(), Some(Progress::UserInput));
     assert!(!app.agent_control_enabled(submit));
     assert!(!app.agent_control_enabled(next));
     assert!(!app.agent_control_enabled(Control::AnswerText(0, 1)));
-    app.agent.transcript_text.select_all();
-    let selected = app.agent.transcript_text.text().unwrap();
+    app.agent.chat.transcript_text.select_all();
+    let selected = app.agent.chat.transcript_text.text().unwrap();
     assert!(selected.contains("1/3"));
     assert!(!selected.contains("附上哪条备注？"));
     let history = app.agent_parts().unwrap().history;
     let detail = Control::AnswerChoice(0, 0, 1);
     let (_, row) = app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .find(|(c, _)| *c == detail)
         .unwrap();
-    let footer = app.agent.transcript_controls.last().unwrap().1;
+    let footer = app.agent.chat.transcript_controls.last().unwrap().1;
     let parts = app.agent_parts().unwrap();
-    assert_eq!(app.agent.max_scroll, 0.0);
+    assert_eq!(app.agent.chat.max_scroll, 0.0);
     assert_eq!(parts.composer.y - (parts.history.y + footer.bottom()), 18.0);
     let (x, y) = center(*row);
-    let screen = (x, y + history.y - app.agent.max_scroll + app.agent.from_end);
+    let screen = (
+        x,
+        y + history.y - app.agent.chat.max_scroll + app.agent.chat.from_end,
+    );
     assert!(history.contains(screen.0, screen.1));
     click(&mut app, screen);
     assert_eq!(app.agent.focus, detail);
@@ -1345,13 +1404,13 @@ fn codex_questions_page_inline_and_archive_together() {
     assert!(app.focused_field().unwrap().is_masked());
     app.edit_field(|field| field.insert("demo"));
     paint(&mut app);
-    app.agent.transcript_text.select_all();
-    let selected = app.agent.transcript_text.text().unwrap();
+    app.agent.chat.transcript_text.select_all();
+    let selected = app.agent.chat.transcript_text.text().unwrap();
     assert!(selected.contains("2/3"));
     assert!(!selected.contains("demo"));
     assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
     assert!(rpc.try_recv().is_err());
-    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
     app.press_agent(Control::AnswerPage(0, 0));
     paint(&mut app);
     assert_eq!(app.agent.focus, detail);
@@ -1377,15 +1436,15 @@ fn codex_questions_page_inline_and_archive_together() {
             r#"{"id":37,"result":{"answers":{"mode":{"answers":["详细"]},"note":{"answers":["demo"]},"format":{"answers":["表格"]}}}}"#
         )
     );
-    assert!(app.agent.session.busy());
+    assert!(app.agent.chat.session.busy());
     assert_eq!(app.focus, Focus::Agent);
     assert!(!app.agent_control_enabled(submit));
     app.press_agent(submit);
     assert!(rpc.try_recv().is_err());
     shoot_if_asked(&mut app, "codex-user-input-answered");
-    assert!(app.agent.transcript_controls.is_empty());
-    app.agent.transcript_text.select_all();
-    let transcript = app.agent.transcript_text.text().unwrap();
+    assert!(app.agent.chat.transcript_controls.is_empty());
+    app.agent.chat.transcript_text.select_all();
+    let transcript = app.agent.chat.transcript_text.text().unwrap();
     assert!(
         transcript.contains("想要哪种回答？") && transcript.contains("详细 – 说明原因和步骤。")
     );
@@ -1402,7 +1461,7 @@ fn codex_question_fields_are_invalidated_when_stopping_or_switching_projects() {
     let mut app = app_with(&sample_folder("codex-stop-question"), true);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.begin_test_turn("Ask for a choice.");
+    app.agent.chat.session.begin_test_turn("Ask for a choice.");
     let rpc = app.agent.capture_rpc();
     let event = Json::parse(r#"{"id":0,"method":"item/tool/requestUserInput","params":{"threadId":"fixture","turnId":"fixture","itemId":"call","isBlocking":true,"questions":[{"id":"answer","header":"Answer","question":"What do you choose?"}]}}"#).unwrap();
     app.agent_message(0, &event);
@@ -1421,23 +1480,24 @@ fn codex_question_fields_are_invalidated_when_stopping_or_switching_projects() {
     assert!(!app.agent_control_enabled(text));
     assert!(!app.agent_control_enabled(submit));
     assert_eq!(app.agent.focus, Control::Input);
-    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
     app.agent_message(0, &Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"interrupted"}}}"#).unwrap());
-    assert!(!app.agent.session.busy());
+    assert!(!app.agent.chat.session.busy());
     assert!(
         !app.agent
+            .chat
             .session
             .history
             .iter()
             .any(|m| matches!(m.role, Role::Answered))
     );
-    app.agent.session.begin_test_turn("Ask again.");
+    app.agent.chat.session.begin_test_turn("Ask again.");
     app.agent_message(0, &event);
-    assert!(app.agent.session.user_input().is_some());
+    assert!(app.agent.chat.session.user_input().is_some());
     app.open_path(&sample_folder("codex-question-other-project"));
     paint(&mut app);
-    assert!(app.agent.session.user_input().is_none());
-    assert!(app.agent.transcript_controls.is_empty());
+    assert!(app.agent.chat.session.user_input().is_none());
+    assert!(app.agent.chat.transcript_controls.is_empty());
 }
 
 #[test]
@@ -1448,7 +1508,10 @@ fn a_question_taller_than_the_history_can_be_answered_and_submitted_by_tab() {
     let mut app = app_with(&sample_folder("codex-tall-question"), false);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.begin_test_turn("Ask a long question.");
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Ask a long question.");
     let rpc = app.agent.capture_rpc();
     let lead = "Which kind of response do you prefer?\\n".repeat(60);
     let event = format!(
@@ -1458,7 +1521,7 @@ fn a_question_taller_than_the_history_can_be_answered_and_submitted_by_tab() {
     paint(&mut app);
     let history = app.agent_parts().unwrap().history;
     assert!(
-        app.agent.from_end > 0.0,
+        app.agent.chat.from_end > 0.0,
         "a tall form should reveal its top"
     );
     app.agent_tab(true);
@@ -1467,8 +1530,8 @@ fn a_question_taller_than_the_history_can_be_answered_and_submitted_by_tab() {
     app.agent_tab(false);
     assert_eq!(app.agent.focus, Control::SubmitAnswers(0));
     paint(&mut app);
-    let (_, submit) = app.agent.transcript_controls.last().unwrap();
-    assert!(submit.bottom() - app.agent.max_scroll + app.agent.from_end <= history.h);
+    let (_, submit) = app.agent.chat.transcript_controls.last().unwrap();
+    assert!(submit.bottom() - app.agent.chat.max_scroll + app.agent.chat.from_end <= history.h);
     app.agent_key(&Key::Named(NamedKey::Enter));
     assert_eq!(
         rpc.try_recv().ok(),
@@ -1486,7 +1549,7 @@ fn codex_composer_uses_cascading_model_menu_checked_permissions_and_disabled_mic
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.initialize();
+    app.agent.prime_rpc();
     app.agent_message(0, &Json::parse(r#"{"id":5,"result":{"data":[{"model":"fixture-model","displayName":"Fixture Model","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}}"#).unwrap());
     paint(&mut app);
     let model = MenuCommand::AgentModel(Some(0));
@@ -1510,8 +1573,14 @@ fn codex_composer_uses_cascading_model_menu_checked_permissions_and_disabled_mic
     assert!(app.popup_logical_key(&Key::Named(NamedKey::Enter)));
     assert_eq!(app.menu_check(model), Some(true));
     assert_eq!(app.menu_check(MenuCommand::AgentEffort(0, 1)), Some(true));
-    assert_eq!(app.agent.session.preferences.model_label(), "Fixture Model");
-    assert_eq!(app.agent.session.preferences.active_effort(), Some("high"));
+    assert_eq!(
+        app.agent.chat.session.preferences.model_label(),
+        "Fixture Model"
+    );
+    assert_eq!(
+        app.agent.chat.session.preferences.active_effort(),
+        Some("high")
+    );
     app.agent_tab(false);
     assert_eq!(app.agent.focus, Control::Permission);
     assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
@@ -1543,7 +1612,7 @@ fn codex_composer_uses_cascading_model_menu_checked_permissions_and_disabled_mic
     click(&mut app, center(voice.1));
     assert_eq!(app.agent.focus, Control::Permission);
     assert!(rpc.try_recv().is_err());
-    app.agent.session.begin_test_turn("Continue");
+    app.agent.chat.session.begin_test_turn("Continue");
     assert!(!app.agent_control_enabled(Control::Model));
     assert!(!app.agent_control_enabled(Control::Permission));
 }
@@ -1557,7 +1626,7 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
     let rpc = app.agent.capture_rpc();
-    app.agent.draft.set_text("Keep this draft");
+    app.agent.chat.draft.set_text("Keep this draft");
     paint(&mut app);
     let parts = app.agent_parts().unwrap();
     let rect = |control| {
@@ -1595,7 +1664,7 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     // At the default dock width the model and usage labels fit without shrinking.
     assert_eq!(
         [Control::Model, Control::Usage].map(|control| rect(control).w),
-        app.agent.footer_widths,
+        app.agent.chat.footer_widths,
     );
     click(&mut app, center(quick));
     shoot_if_asked(&mut app, "codex-quick-actions");
@@ -1607,7 +1676,7 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     );
     let status = center(popup.row_rects[4]);
     click(&mut app, status);
-    assert_eq!(app.agent.draft.text(), "Keep this draft");
+    assert_eq!(app.agent.chat.draft.text(), "Keep this draft");
     assert!(app.agent_usage_popup().is_some());
 
     click(&mut app, center(parts.input));
@@ -1644,30 +1713,33 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     );
     assert!(app.popup_logical_key(&Key::Named(NamedKey::Enter)));
     assert!(app.agent_usage_popup().is_some());
-    assert!(app.agent.draft.text().is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
     assert!(rpc.try_recv().is_err());
 
     click(&mut app, center(parts.input));
     type_in(&mut app, "/compact");
     assert!(app.popup_logical_key(&Key::Named(NamedKey::Enter)));
-    assert_eq!(app.agent.draft.text(), "/compact");
+    assert_eq!(app.agent.chat.draft.text(), "/compact");
     assert!(app.popup_logical_key(&Key::Named(NamedKey::Escape)));
     assert!(app.agent.open && app.popup().is_none());
-    assert_eq!(app.agent.draft.text(), "/compact");
+    assert_eq!(app.agent.chat.draft.text(), "/compact");
     type_in(&mut app, "/src/main.rs");
     assert!(app.popup().is_none());
-    assert_eq!(app.agent.draft.text(), "/src/main.rs");
+    assert_eq!(app.agent.chat.draft.text(), "/src/main.rs");
     assert!(rpc.try_recv().is_err());
 
-    app.agent.session.begin_test_turn("First question");
+    app.agent.chat.session.begin_test_turn("First question");
     let completed = winc_config::Json::parse(
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
     ).unwrap();
     app.agent_message(0, &completed);
     type_in(&mut app, "/compact");
     assert!(app.popup_logical_key(&Key::Named(NamedKey::Enter)));
-    assert_eq!(app.agent.session.progress(), Some(Progress::Compacting));
-    assert!(app.agent.draft.text().is_empty());
+    assert_eq!(
+        app.agent.chat.session.progress(),
+        Some(Progress::Compacting)
+    );
+    assert!(app.agent.chat.draft.text().is_empty());
     let compact = rpc.try_recv().unwrap();
     assert_eq!(
         compact.get("method").and_then(winc_config::Json::as_str),
@@ -1714,7 +1786,7 @@ fn slash_list_follows_the_composer_and_reveals_rows_in_a_short_window() {
     let (x, y) = center(list.row_rects[last]);
     assert_eq!(popup.hit(x, y), Some((0, Some(last))));
     assert!(app.popup_logical_key(&Key::Named(NamedKey::Escape)));
-    assert_eq!(app.agent.draft.text(), "/");
+    assert_eq!(app.agent.chat.draft.text(), "/");
     assert!(app.popup().is_none());
 }
 
@@ -1726,9 +1798,9 @@ fn context_usage_popover_tracks_rpc_and_dismisses_without_sending_messages() {
     let mut app = app_with(&sample_folder("codex-context-usage"), false);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.begin_test_turn("Inspect context");
+    app.agent.chat.session.begin_test_turn("Inspect context");
     let rpc = app.agent.capture_rpc();
-    let permission = app.agent.session.preferences.permission;
+    let permission = app.agent.chat.session.preferences.permission;
     paint(&mut app);
     let parts = app.agent_parts().unwrap();
     let button = parts
@@ -1743,7 +1815,7 @@ fn context_usage_popover_tracks_rpc_and_dismisses_without_sending_messages() {
     let card = app.agent_usage_popup().unwrap();
     assert!(card.bottom() < parts.composer.y);
     assert_eq!(card.intersect(app.layout.agent), card);
-    assert!(app.agent.session.context_usage.is_none());
+    assert!(app.agent.chat.session.context_usage.is_none());
     shoot_if_asked(&mut app, "codex-context-usage-empty");
     let empty = pixels(&app, card);
 
@@ -1771,13 +1843,134 @@ fn context_usage_popover_tracks_rpc_and_dismisses_without_sending_messages() {
     click(&mut app, outside);
     assert_eq!(app.focus, Focus::Agent);
     assert!(app.agent_usage_popup().is_none());
-    assert_eq!(app.agent.session.preferences.permission, permission);
+    assert_eq!(app.agent.chat.session.preferences.permission, permission);
     assert!(rpc.try_recv().is_err());
 
     click(&mut app, center(button));
     app.agent_closed(0, None);
     assert!(app.agent_usage_popup().is_none());
-    assert!(app.agent.session.context_usage.is_none());
+    assert!(app.agent.chat.session.context_usage.is_none());
+}
+
+#[test]
+fn context_usage_popover_breaks_down_tools_and_scrolls_independently() {
+    use crate::app::agent::ToolKind;
+    use winc_config::Json;
+    use winit::dpi::PhysicalPosition;
+    use winit::event::{MouseScrollDelta, TouchPhase};
+    use winit::keyboard::{Key, NamedKey};
+
+    let mut app = app_with(&sample_folder("codex-tool-usage"), false);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.agent.chat.session.begin_test_turn("Inspect usage");
+    let rpc = app.agent.capture_rpc();
+    for (method, item) in [
+        (
+            "started",
+            r#"{"id":"m1","type":"mcpToolCall","server":"docs","tool":"lookup"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"m1","type":"mcpToolCall","server":"docs","tool":"lookup","status":"completed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"m2","type":"mcpToolCall","server":"docs","tool":"lookup","status":"failed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"m3","type":"mcpToolCall","server":"docs","tool":"read","status":"completed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"c1","type":"commandExecution","command":"git status","exitCode":0,"status":"completed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"f1","type":"fileChange","changes":[],"status":"completed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"w1","type":"webSearch","query":"documentation"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"d1","type":"dynamicToolCall","tool":"prompt","success":true,"status":"completed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"s1","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"i1","type":"imageView","path":"fixture.png"}"#,
+        ),
+        (
+            "completed",
+            r#"{"id":"a1","type":"agentMessage","text":"Done."}"#,
+        ),
+    ] {
+        let event = format!(
+            r#"{{"method":"item/{method}","params":{{"threadId":"fixture","turnId":"fixture","item":{item}}}}}"#
+        );
+        app.agent_message(0, &Json::parse(&event).unwrap());
+    }
+    let usage = &app.agent.chat.session.tool_usage;
+    assert_eq!(usage.counts.values().sum::<usize>(), 9);
+    assert_eq!(usage.counts[&ToolKind::Mcp], 3);
+    assert_eq!(usage.mcp[&("docs".into(), "lookup".into())], 2);
+    for kind in [
+        ToolKind::Terminal,
+        ToolKind::FileChange,
+        ToolKind::Web,
+        ToolKind::Dynamic,
+        ToolKind::Subagent,
+        ToolKind::Image,
+    ] {
+        assert_eq!(usage.counts[&kind], 1);
+    }
+    app.agent_message(0, &Json::parse(
+        r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"fixture","turnId":"fixture","tokenUsage":{"last":{"totalTokens":135600,"inputTokens":117000,"cachedInputTokens":114100},"total":{"totalTokens":3100000,"inputTokens":2982000,"cachedInputTokens":2550000},"modelContextWindow":983000}}}"#
+    ).unwrap());
+    paint(&mut app);
+    let parts = app.agent_parts().unwrap();
+    let button = parts
+        .controls
+        .iter()
+        .find(|(c, _)| *c == Control::Usage)
+        .unwrap()
+        .1;
+    click(&mut app, center(button));
+    shoot_if_asked(&mut app, "codex-tool-usage");
+    let dock = app.layout.agent;
+    app.layout.agent = Rect::new(dock.x, dock.y, 244.0, 260.0);
+    let card = app.agent_usage_popup().unwrap();
+    assert!(app.agent_usage_content_height() > card.h);
+    assert_eq!(card.intersect(app.layout.agent), card);
+    app.pointer.mouse = center(card);
+    let transcript = app.agent.chat.from_end;
+    let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -40.0));
+    app.on_wheel_event(delta, TouchPhase::Moved);
+    let scrolled = app.agent_usage_scroll(card);
+    assert!(scrolled > 0.0);
+    // Touch scrolling uses the shared target instead of the mouse-event entry point.
+    app.on_wheel(delta);
+    assert!(app.agent_usage_scroll(card) > scrolled);
+    assert_eq!(app.agent.chat.from_end, transcript);
+    assert!(app.agent_key(&Key::Named(NamedKey::End)));
+    assert_eq!(
+        app.agent_usage_scroll(card),
+        app.agent_usage_content_height() - card.h
+    );
+    assert!(app.agent_key(&Key::Named(NamedKey::Home)));
+    assert_eq!(app.agent_usage_scroll(card), 0.0);
+    assert!(app.agent_key(&Key::Named(NamedKey::PageDown)));
+    assert!(app.agent_usage_scroll(card) > 0.0);
+    assert!(app.agent_key(&Key::Named(NamedKey::Escape)));
+    assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
+    assert_eq!(app.agent_usage_scroll(card), 0.0);
+    assert!(rpc.try_recv().is_err());
 }
 
 #[test]
@@ -1788,7 +1981,7 @@ fn clicking_a_command_does_not_draw_keyboard_focus() {
     let mut app = app_with(&sample_folder("codex-pointer-focus"), true);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("Read a file");
+    app.agent.chat.session.begin_test_turn("Read a file");
     app.agent_message(0, &Json::parse(
         r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"command","type":"commandExecution","command":"Get-Content missing.txt","status":"failed","exitCode":1}}}"#
     ).unwrap());
@@ -1796,12 +1989,13 @@ fn clicking_a_command_does_not_draw_keyboard_focus() {
         let history = app.agent_parts().unwrap().history;
         let mut rect = app
             .agent
+            .chat
             .transcript_controls
             .iter()
             .find(|(c, _)| *c == Control::Activity(0))
             .unwrap()
             .1;
-        rect.y += history.y - app.agent.max_scroll + app.agent.from_end;
+        rect.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
         rect
     };
     let shows_accent = |app: &App| {
@@ -1817,7 +2011,7 @@ fn clicking_a_command_does_not_draw_keyboard_focus() {
     assert!(!shows_accent(&app));
     let hit = row(&app);
     click(&mut app, (hit.x + 9.0, center(hit).1));
-    assert!(app.agent.expanded.contains(&Control::Activity(0)));
+    assert!(app.agent.chat.expanded.contains(&Control::Activity(0)));
     assert_eq!(app.agent.focus, Control::Activity(0));
     shoot_if_asked(&mut app, "codex-command-pointer-focus");
     assert!(
@@ -1825,7 +2019,7 @@ fn clicking_a_command_does_not_draw_keyboard_focus() {
         "pointer activation should not draw a focus stripe"
     );
     assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
-    assert!(!app.agent.expanded.contains(&Control::Activity(0)));
+    assert!(!app.agent.chat.expanded.contains(&Control::Activity(0)));
     shoot_if_asked(&mut app, "codex-command-keyboard-focus");
     assert!(shows_accent(&app), "keyboard activation should show focus");
 }
@@ -1841,22 +2035,23 @@ fn codex_summarizes_each_turn_once_even_with_interleaved_replies() {
     let done = Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap();
     let op = |app: &mut App, id: &str| {
         let event = format!(
-            r#"{{"method":"item/completed","params":{{"threadId":"fixture","turnId":"fixture","item":{{"id":"{id}","type":"commandExecution","command":"echo ok","status":"completed"}}}}}}"#
+            r#"{{"method":"item/completed","params":{{"threadId":"fixture","turnId":"fixture","item":{{"id":"{id}","type":"webSearch","query":"Rust Book"}}}}}}"#
         );
         app.agent_message(0, &Json::parse(&event).unwrap());
     };
     let controls = |app: &App| {
         app.agent
+            .chat
             .transcript_controls
             .iter()
             .map(|(control, _)| *control)
             .collect::<Vec<_>>()
     };
-    app.agent.session.begin_test_turn("First");
+    app.agent.chat.session.begin_test_turn("First");
     op(&mut app, "one");
-    app.agent.session.add(Role::Codex, "First update");
+    app.agent.chat.session.add(Role::Codex, "First update");
     op(&mut app, "two");
-    app.agent.session.add(Role::Codex, "First answer");
+    app.agent.chat.session.add(Role::Codex, "First answer");
     paint(&mut app);
     app.agent_tab(true);
     assert!(matches!(app.agent.focus, Control::CopyBubble(_)));
@@ -1868,6 +2063,7 @@ fn codex_summarizes_each_turn_once_even_with_interleaved_replies() {
     assert_eq!(controls(&app), [Control::Summary(1)]);
     assert_eq!(
         app.agent
+            .chat
             .session
             .history
             .iter()
@@ -1876,10 +2072,13 @@ fn codex_summarizes_each_turn_once_even_with_interleaved_replies() {
         2
     );
 
-    app.agent.session.begin_test_turn("Second");
-    app.agent.session.add(Role::Codex, "No operations needed");
+    app.agent.chat.session.begin_test_turn("Second");
+    app.agent
+        .chat
+        .session
+        .add(Role::Codex, "No operations needed");
     app.agent_message(0, &done);
-    app.agent.session.begin_test_turn("Third");
+    app.agent.chat.session.begin_test_turn("Third");
     op(&mut app, "one");
     paint(&mut app);
     assert_eq!(controls(&app), [Control::Summary(1), Control::Activity(2)]);
@@ -1932,6 +2131,7 @@ fn codex_key_activities_stay_visible_while_the_reply_streams() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     app.agent
+        .chat
         .session
         .begin_test_turn("Read the project and find a guide.");
     let send = |app: &mut App, event: &str| {
@@ -1965,6 +2165,7 @@ fn codex_key_activities_stay_visible_while_the_reply_streams() {
     shoot_if_asked(&mut app, "codex-visible-activity");
     let controls: Vec<_> = app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .map(|(c, _)| *c)
@@ -1987,6 +2188,7 @@ fn codex_completed_local_activity_groups_do_not_hide_web_activity() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     app.agent
+        .chat
         .session
         .begin_test_turn("列文件并搜索 Rust 手册。");
     for item in [
@@ -2002,18 +2204,20 @@ fn codex_completed_local_activity_groups_do_not_hide_web_activity() {
     paint(&mut app);
     let controls = |app: &App| {
         app.agent
+            .chat
             .transcript_controls
             .iter()
             .map(|(c, _)| *c)
             .collect::<Vec<_>>()
     };
     assert_eq!(controls(&app), [Control::Group(0), Control::Activity(2)]);
-    let (x, y) = center(app.agent.transcript_controls[0].1);
+    let (x, y) = center(app.agent.chat.transcript_controls[0].1);
     let top = app.agent_parts().unwrap().history.y;
     click(&mut app, (x, y + top));
     paint(&mut app);
     let edit_key = app
         .agent
+        .chat
         .session
         .history
         .iter()
@@ -2032,12 +2236,160 @@ fn codex_completed_local_activity_groups_do_not_hide_web_activity() {
 }
 
 #[test]
+fn codex_terminal_command_groups_preserve_boundaries_and_individual_output() {
+    use winc_config::Json;
+    use winit::keyboard::{Key, NamedKey};
+
+    let dir = sample_folder("codex-terminal-command-groups");
+    let mut app = app_with(&dir.join("a.txt"), false);
+    app.frame.renderer = Some(offscreen(&app, (880.0, 760.0), SCALE));
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Run the project checks.");
+    let send = |app: &mut App, suffix: &str, params: &str| {
+        let event = format!(
+            r#"{{"method":"{suffix}","params":{{"threadId":"fixture","turnId":"fixture",{params}}}}}"#
+        );
+        app.agent_message(0, &Json::parse(&event).unwrap());
+    };
+    for item in [
+        r#""item":{"type":"commandExecution","id":"status","command":"git status --short","status":"completed","exitCode":0,"aggregatedOutput":" M README.md\n?? pending.txt\n"}"#,
+        r#""item":{"type":"commandExecution","id":"fmt","command":"cargo fmt --check; git diff --check","status":"failed","exitCode":1,"aggregatedOutput":"Formatting differs"}"#,
+        r#""item":{"type":"webSearch","id":"web","query":"Rust style guide"}"#,
+        r#""item":{"type":"commandExecution","id":"cargo","command":"cargo --version","status":"completed","exitCode":0}"#,
+        r#""item":{"type":"commandExecution","id":"rust","command":"rustc --version","status":"completed","exitCode":0}"#,
+    ] {
+        send(&mut app, "item/completed", item);
+    }
+    send(
+        &mut app,
+        "item/started",
+        r#""item":{"type":"commandExecution","id":"test","command":"cargo test","status":"inProgress"}"#,
+    );
+    send(
+        &mut app,
+        "item/commandExecution/outputDelta",
+        r#""itemId":"test","delta":"Earlier output\nCompiling demo\n""#,
+    );
+    app.agent
+        .chat
+        .session
+        .add(Role::Codex, "The checks are running.");
+    send(
+        &mut app,
+        "item/completed",
+        r#""item":{"type":"commandExecution","id":"log","command":"git log -1","status":"completed","exitCode":0}"#,
+    );
+    let controls = |app: &App| {
+        app.agent
+            .chat
+            .transcript_controls
+            .iter()
+            .map(|(c, _)| *c)
+            .collect::<Vec<_>>()
+    };
+    let transcript = |app: &mut App| {
+        app.agent.chat.transcript_text.select_all();
+        let text = app.agent.chat.transcript_text.text().unwrap();
+        app.agent.chat.transcript_text.clear();
+        text
+    };
+    shoot_if_asked(&mut app, "codex-terminal-commands-collapsed");
+    assert_eq!(
+        controls(&app),
+        [
+            Control::Group(0),
+            Control::Activity(2),
+            Control::Group(3),
+            Control::Activity(5),
+            Control::Activity(6)
+        ]
+    );
+    let text = transcript(&mut app);
+    assert!(text.contains(&winc_i18n::t!(
+        "agent-command-group-incomplete",
+        count = 2,
+        incomplete = 1
+    )));
+    assert!(text.contains("Compiling demo"));
+    for hidden in ["Earlier output", "git status --short", "Formatting differs"] {
+        assert!(!text.contains(hidden), "{text}");
+    }
+    let (_, group) = app.agent.chat.transcript_controls[0];
+    let history = app.agent_parts().unwrap().history;
+    let offset = history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
+    let icon = Rect::new(group.x + 21.0, group.y + offset + 6.0, 14.0, 18.0);
+    assert!(
+        pixels(&app, icon)
+            .into_iter()
+            .any(|px| near(px, app.palette.warning))
+    );
+    click(&mut app, (group.x + 28.0, center(group).1 + offset));
+    paint(&mut app);
+    assert_eq!(
+        &controls(&app)[..4],
+        &[
+            Control::Group(0),
+            Control::Activity(0),
+            Control::Activity(1),
+            Control::Activity(2)
+        ]
+    );
+    assert!(app.agent.chat.transcript_controls[1].1.x > group.x);
+    assert!(!transcript(&mut app).contains("Formatting differs"));
+    app.agent_tab(false);
+    app.agent_tab(false);
+    assert_eq!(app.agent.focus, Control::Activity(1));
+    assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
+    shoot_if_asked(&mut app, "codex-terminal-commands-expanded");
+    let text = transcript(&mut app);
+    assert!(text.contains("cargo fmt --check; git diff --check"));
+    assert!(text.contains("Formatting differs"));
+    assert!(text.contains(&winc_i18n::t!("agent-exit-code", code = 1)));
+    assert!(!text.contains("pending.txt"));
+    app.press_agent(Control::CopyCommand(1));
+    assert_eq!(
+        app.clipboard.text().as_deref(),
+        Some("cargo fmt --check; git diff --check")
+    );
+
+    app.agent_tab(true);
+    app.agent_tab(true);
+    assert_eq!(app.agent.focus, Control::Group(0));
+    assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
+    send(
+        &mut app,
+        "item/completed",
+        r#""item":{"type":"commandExecution","id":"test","status":"completed","exitCode":0}"#,
+    );
+    send(
+        &mut app,
+        "turn/completed",
+        r#""turn":{"id":"fixture","status":"completed"}"#,
+    );
+    paint(&mut app);
+    assert_eq!(
+        controls(&app),
+        [
+            Control::Group(0),
+            Control::Summary(1),
+            Control::Group(3),
+            Control::Activity(6)
+        ]
+    );
+    assert!(!transcript(&mut app).contains("Compiling demo"));
+}
+
+#[test]
 fn codex_file_change_shows_only_a_short_preview() {
     let dir = sample_folder("codex-file-preview");
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("Edit src/main.rs.");
+    app.agent.chat.session.begin_test_turn("Edit src/main.rs.");
     let event = winc_config::Json::parse(
         r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"edit","type":"fileChange","status":"completed","changes":[{"path":"src/main.rs","kind":{"type":"update"},"diff":"@@ -8 +8,5 @@\n-old()\n+first()\n+second()\n+third()\n+fourth()\n+last()\n"}]}}}"#,
     )
@@ -2045,7 +2397,7 @@ fn codex_file_change_shows_only_a_short_preview() {
     app.agent_message(0, &event);
     paint(&mut app);
     assert!(!transcript_text(&mut app).contains("+first()"));
-    let heading = app.agent.transcript_controls[0].0;
+    let heading = app.agent.chat.transcript_controls[0].0;
     assert!(matches!(heading, Control::FilePreview(_, 0)));
     click_transcript(&mut app, heading);
     shoot_if_asked(&mut app, "codex-file-preview");
@@ -2057,6 +2409,7 @@ fn codex_file_change_shows_only_a_short_preview() {
     assert!(!text.contains("+last()"), "{text}");
     let (control, row) = *app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .find(|(c, _)| matches!(c, Control::FileDiff(..)))
@@ -2064,7 +2417,7 @@ fn codex_file_change_shows_only_a_short_preview() {
     let history = app.agent_parts().unwrap().history;
     let at = (
         row.x + 15.0,
-        history.y + row.y + 12.0 - app.agent.max_scroll + app.agent.from_end,
+        history.y + row.y + 12.0 - app.agent.chat.max_scroll + app.agent.chat.from_end,
     );
     assert_eq!(app.agent_control_at(at.0, at.1), Some(control));
     click(&mut app, at);
@@ -2082,6 +2435,7 @@ fn codex_file_change_shows_only_a_short_preview() {
     assert!(!transcript_text(&mut app).contains("+first()"));
     assert!(
         !app.agent
+            .chat
             .transcript_controls
             .iter()
             .any(|(c, _)| *c == control)
@@ -2098,7 +2452,10 @@ fn codex_repeated_edits_open_the_complete_turn_diff() {
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("Edit tracked.rs twice.");
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Edit tracked.rs twice.");
     let send = |app: &mut App, event: &str| {
         let event = Json::parse(event).unwrap();
         app.agent_message(0, &event);
@@ -2125,12 +2482,13 @@ fn codex_repeated_edits_open_the_complete_turn_diff() {
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
     );
     paint(&mut app);
-    let key = app.agent.session.history.back().unwrap().key;
+    let key = app.agent.chat.session.history.back().unwrap().key;
     let summary = Control::Changes(key);
     let file = Control::FilePreview(key, 0);
     let diff = Control::FileDiff(key, 0);
     let has = |app: &App, control| {
         app.agent
+            .chat
             .transcript_controls
             .iter()
             .any(|(c, _)| *c == control)
@@ -2159,7 +2517,7 @@ fn codex_each_activity_file_has_its_own_click_target() {
     let mut app = app_with(&sample_folder("codex-file-row-targets"), false);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.session.begin_test_turn("Edit two files.");
+    app.agent.chat.session.begin_test_turn("Edit two files.");
     let event = winc_config::Json::parse(
         r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"edit","type":"fileChange","status":"completed","changes":[
             {"path":"a.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-a()\n+first()\n"},
@@ -2172,6 +2530,7 @@ fn codex_each_activity_file_has_its_own_click_target() {
     paint(&mut app);
     let targets = app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .map(|row| row.0)
@@ -2215,7 +2574,7 @@ fn codex_summary_without_a_text_diff_explains_instead_of_ignoring_clicks() {
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("Update image.png.");
+    app.agent.chat.session.begin_test_turn("Update image.png.");
     for json in [
         r#"{"method":"turn/diff/updated","params":{"threadId":"fixture","turnId":"fixture","diff":"diff --git a/image.png b/image.png\nBinary files a/image.png and b/image.png differ\n"}}"#,
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
@@ -2223,7 +2582,7 @@ fn codex_summary_without_a_text_diff_explains_instead_of_ignoring_clicks() {
         app.agent_message(0, &winc_config::Json::parse(json).unwrap());
     }
     paint(&mut app);
-    let key = app.agent.session.history.back().unwrap().key;
+    let key = app.agent.chat.session.history.back().unwrap().key;
     click_transcript(&mut app, Control::Changes(key));
     let count = app.editor.documents.len();
     let notices = app.notices.history().len();
@@ -2242,7 +2601,10 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("Add template prefill.");
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Add template prefill.");
     let send = |app: &mut App, event: &str| {
         app.agent_message(0, &Json::parse(event).unwrap());
     };
@@ -2264,6 +2626,7 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     paint(&mut app);
     assert!(
         !app.agent
+            .chat
             .transcript_controls
             .iter()
             .any(|(c, _)| matches!(c, Control::Changes(_)))
@@ -2281,6 +2644,7 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
 
     let (control, row) = *app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .find(|(c, _)| matches!(c, Control::Changes(_)))
@@ -2289,15 +2653,16 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     let Control::Changes(key) = control else {
         unreachable!()
     };
-    let y = row.y + history.y - app.agent.max_scroll + app.agent.from_end + row.h / 2.0;
+    let y = row.y + history.y - app.agent.chat.max_scroll + app.agent.chat.from_end + row.h / 2.0;
     assert_eq!(app.agent_control_at(history.right() - 20.0, y), None);
     assert_eq!(app.agent_control_at(row.x + 10.0, y), Some(control));
     click(&mut app, (row.x + 10.0, y));
     shoot_if_asked(&mut app, "codex-development-turn");
-    app.agent.transcript_text.select_all();
+    app.agent.chat.transcript_text.select_all();
     for index in [0, 1] {
         let (text, _) = app
             .agent
+            .chat
             .transcript_text
             .selected(crate::app::agent::TextKey::Message(key, index))
             .unwrap();
@@ -2316,6 +2681,7 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
     paint(&mut app);
     let (file, file_row) = *app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .filter(|(c, _)| matches!(c, Control::FilePreview(owner, _) if *owner == key))
@@ -2350,7 +2716,7 @@ fn codex_confirmed_file_changes_keep_counts_and_native_diff() {
     let mut app = app_with(&dir, false);
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
-    app.agent.session.begin_test_turn("Edit files.");
+    app.agent.chat.session.begin_test_turn("Edit files.");
     for event in [
         r#"{"method":"turn/diff/updated","params":{"threadId":"fixture","turnId":"fixture","diff":"diff --git a/edit.rs b/edit.rs\n--- a/edit.rs\n+++ b/edit.rs\n@@ -2 +2,2 @@\n-old\n+new\n+extra\ndiff --git a/output.rs b/output.rs\n--- /dev/null\n+++ b/output.rs\n@@ -0,0 +1 @@\n+fn main() {}\ndiff --git a/remove.rs b/remove.rs\n--- a/remove.rs\n+++ /dev/null\n@@ -1 +0,0 @@\n-remove me\n"}}"#,
         r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
@@ -2358,7 +2724,7 @@ fn codex_confirmed_file_changes_keep_counts_and_native_diff() {
         app.agent_message(0, &Json::parse(event).unwrap());
     }
     paint(&mut app);
-    let message = app.agent.session.history.back().unwrap();
+    let message = app.agent.chat.session.history.back().unwrap();
     let key = message.key;
     let Some(crate::app::agent::Development::Changes(changes)) = &message.development else {
         panic!("missing workspace changes");
@@ -2408,7 +2774,7 @@ fn codex_does_not_claim_external_deletions_during_a_read_command() {
     app.config.agent_enabled = Some(true);
     assert!(app.run_action(Action::ToggleAgent));
     std::fs::write(dir.join("manual.txt"), "user data\n").unwrap();
-    app.agent.session.begin_test_turn("Read project files");
+    app.agent.chat.session.begin_test_turn("Read project files");
     let send = |app: &mut App, event: &str| {
         let event = Json::parse(event).unwrap();
         app.agent_message(0, &event);
@@ -2433,6 +2799,7 @@ fn codex_does_not_claim_external_deletions_during_a_read_command() {
     paint(&mut app);
     assert!(
         !app.agent
+            .chat
             .transcript_controls
             .iter()
             .any(|(c, _)| matches!(c, Control::Changes(_)))
@@ -2459,11 +2826,11 @@ fn agent_composer_accepts_clipboard_images_without_editing_the_document() {
         Some(winc_editor::paste::encode_png(1, 1, &[255, 0, 0, 255]).unwrap());
     app.paste();
     assert!(
-        app.agent.draft.text().is_empty(),
+        app.agent.chat.draft.text().is_empty(),
         "clipboard images must be previews, not path text in the composer"
     );
-    assert_eq!(app.agent.images.len(), 1);
-    assert!(app.agent.session.history.is_empty());
+    assert_eq!(app.agent.chat.images.len(), 1);
+    assert!(app.agent.chat.session.history.is_empty());
     assert_eq!(
         app.editor
             .active()
@@ -2475,7 +2842,7 @@ fn agent_composer_accepts_clipboard_images_without_editing_the_document() {
         before
     );
 
-    app.agent.session.begin_test_turn("Previous turn");
+    app.agent.chat.session.begin_test_turn("Previous turn");
     let rpc = app.agent.capture_rpc();
     app.agent_message(0, &Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap());
     app.press_agent(Control::Send);
@@ -2499,10 +2866,14 @@ fn agent_composer_accepts_clipboard_images_without_editing_the_document() {
     );
     app.agent_message(
         0,
-        &Json::parse(r#"{"id":3,"result":{"turn":{"id":"image-turn"}}}"#).unwrap(),
+        &Json::parse(&format!(
+            r#"{{"id":{},"result":{{"turn":{{"id":"image-turn"}}}}}}"#,
+            message.get("id").unwrap().compact()
+        ))
+        .unwrap(),
     );
-    assert!(app.agent.draft.text().is_empty());
-    assert!(app.agent.images.is_empty());
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert!(app.agent.chat.images.is_empty());
 }
 
 #[test]
@@ -2520,21 +2891,22 @@ fn agent_images_can_be_pasted_as_files_dropped_and_deleted() {
     let document = app.editor.active().unwrap().id;
     app.clipboard.copied_files = vec![image.clone()];
     app.paste();
-    assert!(app.agent.draft.text().is_empty());
-    assert_eq!(app.agent.images.len(), 1);
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert_eq!(app.agent.chat.images.len(), 1);
     app.press_agent(Control::RemoveImage(0));
-    assert!(app.agent.images.is_empty());
+    assert!(app.agent.chat.images.is_empty());
     let (x, y) = center(app.agent_parts().unwrap().input);
     app.drop_file_at(&image, x, y);
-    assert!(app.agent.draft.text().is_empty());
-    assert_eq!(app.agent.images.len(), 1);
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert_eq!(app.agent.chat.images.len(), 1);
     assert_eq!(app.editor.active().unwrap().id, document);
 
     // 切换新对话后，旧对话尚未完成的图片保存不能写入新草稿。
-    app.press_agent(Control::New);
-    app.agent_image_saved(0, Ok(image));
-    assert!(app.agent.draft.text().is_empty());
-    assert!(app.agent.images.is_empty());
+    let old = app.agent.sessions.active_tab();
+    new_local_chat(&mut app);
+    app.agent_image_saved(0, old, Ok(image));
+    assert!(app.agent.chat.draft.text().is_empty());
+    assert!(app.agent.chat.images.is_empty());
 }
 
 #[test]
@@ -2545,7 +2917,7 @@ fn agent_rich_text_keeps_text_paste_when_the_clipboard_also_has_an_image() {
     app.clipboard.copied = Some("Keep the text".into());
     app.clipboard.copied_image = Some(vec![1, 2, 3]);
     app.paste();
-    assert_eq!(app.agent.draft.text(), "Keep the text");
+    assert_eq!(app.agent.chat.draft.text(), "Keep the text");
 }
 
 #[test]
@@ -2571,11 +2943,11 @@ fn agent_image_previews_render_remove_and_restore_without_path_text() {
     let mut app = app_with(&dir.join("src/main.rs"), true);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
-    app.agent.draft.set_text("这张图里有什么？");
+    app.agent.chat.draft.set_text("这张图里有什么？");
     assert!(app.attach_agent_image(&path));
     shoot_if_asked(&mut app, "agent-image-preview");
-    assert_eq!(app.agent.draft.text(), "这张图里有什么？");
-    assert!(matches!(app.agent.images[0].preview, Some(Ok(_))));
+    assert_eq!(app.agent.chat.draft.text(), "这张图里有什么？");
+    assert!(matches!(app.agent.chat.images[0].preview, Some(Ok(_))));
     let parts = app.agent_parts().unwrap();
     assert!(parts.images.h > 0.0);
     assert!(parts.images.bottom() <= parts.input.y);
@@ -2598,11 +2970,11 @@ fn agent_image_previews_render_remove_and_restore_without_path_text() {
         Some(Control::RemoveImage(0))
     );
     let message = app.agent_draft_message();
-    app.agent.session.begin_test_turn(&message);
+    app.agent.chat.session.begin_test_turn(&message);
     shoot_if_asked(&mut app, "agent-bubble-image-preview");
-    let mut bubble = app.agent.bubbles.last().unwrap().1;
+    let mut bubble = app.agent.chat.bubbles.last().unwrap().1;
     let history = app.agent_parts().unwrap().history;
-    bubble.y += history.y - app.agent.max_scroll + app.agent.from_end;
+    bubble.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
     assert!(
         pixels(&app, bubble)
             .iter()
@@ -2611,12 +2983,13 @@ fn agent_image_previews_render_remove_and_restore_without_path_text() {
     );
     let mut image_hit = app
         .agent
+        .chat
         .transcript_controls
         .iter()
         .find(|(control, _)| matches!(control, Control::HistoryImage(_)))
         .unwrap()
         .1;
-    image_hit.y += history.y - app.agent.max_scroll + app.agent.from_end;
+    image_hit.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
     assert_eq!(
         app.agent_control_at(center(image_hit).0, center(image_hit).1),
         Some(Control::HistoryImage(0))
@@ -2627,11 +3000,11 @@ fn agent_image_previews_render_remove_and_restore_without_path_text() {
         Some(path.as_path())
     );
     click(&mut app, center(remove));
-    assert!(app.agent.images.is_empty());
-    assert_eq!(app.agent.draft.text(), "这张图里有什么？");
+    assert!(app.agent.chat.images.is_empty());
+    assert_eq!(app.agent.chat.draft.text(), "这张图里有什么？");
     app.restore_agent_draft(&message);
-    assert_eq!(app.agent.draft.text(), "这张图里有什么？");
-    assert_eq!(app.agent.images.len(), 1);
+    assert_eq!(app.agent.chat.draft.text(), "这张图里有什么？");
+    assert_eq!(app.agent.chat.images.len(), 1);
     paint(&mut app);
     let tile = app.agent_image_tiles(app.agent_parts().unwrap().images)[0].1;
     click(&mut app, (tile.x + 6.0, tile.bottom() - 6.0));
@@ -2675,8 +3048,237 @@ fn agent_image_tray_scrolls_by_keyboard_and_does_not_leak_into_new_chats() {
     assert_eq!(tile.h, 56.0);
     assert_eq!(parts.input, input);
     assert!(parts.history.h > 0.0);
-    app.agent.session.begin_test_turn("Earlier conversation");
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Earlier conversation");
     app.agent_message(0, &winc_config::Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap());
-    app.press_agent(Control::New);
-    assert!(app.agent.images.is_empty());
+    new_local_chat(&mut app);
+    assert!(app.agent.chat.images.is_empty());
+}
+
+#[test]
+fn codex_build_stays_visible_after_the_turn_finishes() {
+    let dir = sample_folder("codex-visible-build");
+    let mut app = app_with(&dir, false);
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    app.agent.chat.session.begin_test_turn("Build the project");
+    let send =
+        |app: &mut App, event| app.agent_message(0, &winc_config::Json::parse(event).unwrap());
+    send(
+        &mut app,
+        r#"{"method":"item/started","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"build","type":"commandExecution","command":"cargo build","status":"inProgress"}}}"#,
+    );
+    send(
+        &mut app,
+        r#"{"method":"item/commandExecution/outputDelta","params":{"threadId":"fixture","turnId":"fixture","itemId":"build","delta":"Compiling demo\n"}}"#,
+    );
+    paint(&mut app);
+    assert!(transcript_text(&mut app).contains("Compiling demo"));
+    send(
+        &mut app,
+        r#"{"method":"item/completed","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"build","type":"commandExecution","status":"completed","exitCode":0}}}"#,
+    );
+    send(
+        &mut app,
+        r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#,
+    );
+    paint(&mut app);
+    assert!(
+        app.agent
+            .chat
+            .transcript_controls
+            .iter()
+            .any(|(control, _)| *control == Control::Activity(0))
+    );
+}
+
+const IDE_TERMINAL_BUILD: &str = r#"{
+    "id": "ide-build",
+    "method": "item/tool/call",
+    "params": {
+        "threadId": "fixture", "turnId": "fixture", "callId": "build",
+        "tool": "run_in_ide_terminal",
+        "arguments": { "argv": ["cargo", "build", "--offline"] }
+    }
+}"#;
+
+#[test]
+fn codex_ide_terminal_refuses_restricted_and_stale_turns() {
+    use crate::app::agent::Permission;
+    use winc_config::Json;
+
+    let mut app = app_with(&sample_folder("agent-terminal-policy"), false);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let rpc = app.agent.capture_rpc();
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Build this workspace");
+    for permission in [
+        Permission::Workspace,
+        Permission::ReadOnly,
+        Permission::UnattendedWorkspace,
+    ] {
+        app.agent.chat.session.preferences.permission = permission;
+        app.agent_message(0, &Json::parse(IDE_TERMINAL_BUILD).unwrap());
+        let response = rpc.try_recv().unwrap();
+        assert_eq!(
+            response
+                .get("result")
+                .unwrap()
+                .get("success")
+                .and_then(Json::as_bool),
+            Some(false)
+        );
+    }
+    app.agent.chat.session.preferences.permission = Permission::FullAccess;
+    let stale = IDE_TERMINAL_BUILD.replace(r#""turnId": "fixture""#, r#""turnId": "old""#);
+    app.agent_message(0, &Json::parse(&stale).unwrap());
+    let response = rpc.try_recv().unwrap();
+    assert_eq!(
+        response
+            .get("result")
+            .unwrap()
+            .get("success")
+            .and_then(Json::as_bool),
+        Some(false)
+    );
+    assert_eq!(app.terminal.tab_count(), 0);
+    assert!(
+        app.agent
+            .chat
+            .session
+            .history
+            .iter()
+            .all(|message| message.activity.is_none())
+    );
+}
+
+#[test]
+#[ignore = "requires cargo on PATH and a built winc-pty beside the development executable"]
+fn codex_ide_terminal_builds_through_the_real_helper_and_returns_output() {
+    use crate::app::agent::Permission;
+    use winc_config::Json;
+
+    let dir = sample_folder("agent-terminal-build");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"agent-terminal-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    let mut app = app_with(&dir, false);
+    app.config.agent_enabled = Some(true);
+    app.config.terminal_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let rpc = app.agent.capture_rpc();
+    app.agent.chat.session.preferences.permission = Permission::FullAccess;
+    app.agent
+        .chat
+        .session
+        .begin_test_turn("Build this workspace");
+    let exe = std::env::current_exe().unwrap();
+    let helper = exe
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(format!("winc-pty{}", std::env::consts::EXE_SUFFIX));
+    app.attach_test_terminal_helper(&helper);
+    app.agent_message(0, &Json::parse(IDE_TERMINAL_BUILD).unwrap());
+    assert!(app.agent.chat.session.history.iter().any(|message| {
+        message.activity.as_ref().is_some_and(|activity| {
+            activity.details == "cargo build --offline" && activity.state == ActivityState::Running
+        })
+    }));
+    let wait = |app: &mut App| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            app.poll_terminal();
+            app.sync_terminal();
+            paint(app);
+            if let Ok(response) = rpc.try_recv() {
+                break response;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "IDE terminal did not report completion"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    };
+    let result = wait(&mut app);
+    assert_eq!(
+        result
+            .get("result")
+            .unwrap()
+            .get("success")
+            .and_then(Json::as_bool),
+        Some(true),
+        "{}",
+        result.compact()
+    );
+    let binary = dir.join("target/debug").join(format!(
+        "agent-terminal-fixture{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    assert!(binary.is_file());
+    let activity = app
+        .agent
+        .chat
+        .session
+        .history
+        .iter()
+        .find_map(|m| m.activity.as_ref())
+        .unwrap();
+    assert_eq!(activity.exit, Some(0));
+    assert_eq!(activity.state, ActivityState::Completed);
+    assert!(
+        activity.output.contains("agent-terminal-fixture"),
+        "{:?}",
+        activity.output
+    );
+    assert!(
+        app.terminal
+            .tabs
+            .iter()
+            .any(|tab| tab.name == "cargo build --offline")
+    );
+
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "compile_error!(\"IDE failure fixture\");\nfn main() {}\n",
+    )
+    .unwrap();
+    let failed_call = IDE_TERMINAL_BUILD
+        .replace("\"ide-build\"", "\"ide-build-failed\"")
+        .replace(r#""callId": "build""#, r#""callId": "failed-build""#);
+    app.agent_message(0, &Json::parse(&failed_call).unwrap());
+    let result = wait(&mut app);
+    assert_eq!(
+        result
+            .get("result")
+            .unwrap()
+            .get("success")
+            .and_then(Json::as_bool),
+        Some(false)
+    );
+    let failed = app
+        .agent
+        .chat
+        .session
+        .history
+        .iter()
+        .rev()
+        .find_map(|m| m.activity.as_ref())
+        .unwrap();
+    assert_eq!(failed.exit, Some(101));
+    assert_eq!(failed.state, ActivityState::Failed);
+    assert!(
+        failed.output.contains("IDE failure fixture"),
+        "{:?}",
+        failed.output
+    );
 }

@@ -159,15 +159,21 @@ fn load_folders(folders: &[PathBuf]) -> (Vec<RunEntry>, Vec<String>) {
 
 /// 等辅助进程准备好、知道面板尺寸以后要启动的配置。
 pub(super) struct RunStart {
-    pub(super) entry: RunEntry,
+    pub(super) owner: RunOwner,
     pub(super) launch: Launch,
     pub(super) env: Env,
     /// 写在输出之前的命令行。
     pub(super) banner: Vec<u8>,
     /// 标签上显示的名字（见 [`RunConfigs::label`]）。
     pub(super) label: String,
-    /// 启动后替换的旧标签（编号）。
-    pub(super) replaces: Option<u16>,
+}
+
+pub(super) enum RunOwner {
+    Config {
+        entry: RunEntry,
+        replaces: Option<u16>,
+    },
+    Agent(u16),
 }
 
 /// 运行命令行用的 shell 属于哪一类：决定启动参数和引号规则。
@@ -564,14 +570,65 @@ impl App {
         let banner = banner(config, kind.unwrap_or(launch_kind(&launch, cfg!(windows))));
         let label = self.run.label(&entry);
         self.terminal.run_queue.push(RunStart {
-            entry,
+            owner: RunOwner::Config {
+                entry,
+                replaces: old.map(|(_, id, _)| id),
+            },
             launch,
             env,
             banner,
             label,
-            replaces: old.map(|(_, id, _)| id),
         });
         self.reveal_run_panel();
+    }
+
+    /// Run one command in its own PTY instead of typing into the user's shell.
+    pub(in crate::app) fn start_agent_terminal(
+        &mut self,
+        root: &Path,
+        argv: &[String],
+        label: &str,
+    ) -> Result<u16, String> {
+        if !self.terminal_enabled() {
+            return Err(t!("terminal-module-disabled").into());
+        }
+        if self.terminal.crashed {
+            return Err(t!("terminal-disconnected").into());
+        }
+        self.reveal_run_panel();
+        if let Some(error) = &self.terminal.error {
+            return Err(error.clone());
+        }
+        let t = &mut self.terminal;
+        t.next_id = t.next_id.wrapping_add(1);
+        let id = t.next_id;
+        t.run_queue.push(RunStart {
+            owner: RunOwner::Agent(id),
+            launch: Launch {
+                program: Some(argv[0].as_bytes().to_vec()),
+                args: argv[1..].iter().map(|s| s.as_bytes().to_vec()).collect(),
+                login: false,
+                cwd: os_bytes(root.as_os_str()),
+            },
+            env: environment(false, &super::python::TermPython::Found, false),
+            banner: Vec::new(),
+            label: label.chars().take(80).collect(),
+        });
+        self.sync_terminal();
+        Ok(id)
+    }
+
+    pub(in crate::app) fn stop_agent_terminal(&mut self, id: u16) {
+        let t = &mut self.terminal;
+        if let Some(at) = t
+            .run_queue
+            .iter()
+            .position(|start| matches!(start.owner, RunOwner::Agent(tab) if tab == id))
+        {
+            t.run_queue.remove(at);
+        } else if let Some(client) = &t.client {
+            client.send(&ToHelper::Stop { tab: id });
+        }
     }
 
     /// 显示终端面板并启动辅助进程。焦点留在原处，不打断正在进行的编辑。

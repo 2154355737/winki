@@ -704,11 +704,17 @@ impl App {
             UserEvent::TerminalPaste(id, text) => self.confirmed_terminal_paste(id, text),
             UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
-            UserEvent::AgentImageSaved(epoch, result) => {
-                self.agent_image_saved(epoch, result);
+            UserEvent::AgentImageSaved(epoch, tab, result) => {
+                self.agent_image_saved(epoch, tab, result);
             }
-            UserEvent::AgentImageReady(epoch, path, result) => {
-                self.agent_image_ready(epoch, path, result);
+            UserEvent::AgentImageReady(epoch, tab, path, result) => {
+                self.agent_image_ready(epoch, tab, path, result);
+            }
+            UserEvent::AgentWorktreeReady(epoch, tab, result) => {
+                self.agent_worktree_ready(epoch, tab, result);
+            }
+            UserEvent::AgentWorktreesFound(epoch, paths) => {
+                self.agent_worktrees_found(epoch, paths)
             }
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
                 Some(request) if ok => self.request_close(request),

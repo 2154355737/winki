@@ -30,6 +30,7 @@ ropey.workspace = true
 arboard.workspace = true
 notify.workspace = true
 unicode-segmentation.workspace = true
+unicode-width.workspace = true
 roxmltree.workspace = true
 zeno.workspace = true
 pulldown-cmark.workspace = true

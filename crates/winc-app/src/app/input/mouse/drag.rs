@@ -737,8 +737,8 @@ impl App {
         if matches!(self.pointer.drag, Drag::AgentText { click: None }) {
             let y = self.pointer.mouse.1;
             return self.agent_parts().is_some_and(|parts| {
-                (y < parts.history.y && self.agent.from_end < self.agent.max_scroll)
-                    || (y > parts.history.bottom() && self.agent.from_end > 0.0)
+                (y < parts.history.y && self.agent.chat.from_end < self.agent.chat.max_scroll)
+                    || (y > parts.history.bottom() && self.agent.chat.from_end > 0.0)
             });
         }
         if self.pointer.drag == Drag::TerminalSelect {
