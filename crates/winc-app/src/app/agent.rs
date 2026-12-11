@@ -98,6 +98,7 @@ pub(crate) enum Control {
 pub(crate) struct Parts {
     pub(crate) chat_row: Rect,
     pub(crate) history: Rect,
+    pub(crate) terminal_status: Rect,
     pub(crate) composer: Rect,
     pub(crate) input: Rect,
     pub(crate) images: Rect,

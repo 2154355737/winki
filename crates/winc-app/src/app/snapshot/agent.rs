@@ -1077,6 +1077,56 @@ fn codex_progress_changes_the_transcript_not_the_composer() {
 }
 
 #[test]
+fn codex_waits_for_terminal_above_the_composer_until_all_commands_end() {
+    use winc_config::Json;
+
+    let dir = sample_folder("codex-terminal-wait");
+    let mut app = app_with(&dir.join("a.txt"), true);
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    app.agent.chat.session.begin_test_turn("Build the project");
+    paint(&mut app);
+    let before = app.agent_parts().unwrap();
+    let send = |app: &mut App, method: &str, turn: &str, item: &str| {
+        let event = format!(
+            r#"{{"method":"item/{method}","params":{{"threadId":"fixture","turnId":"{turn}","item":{item}}}}}"#
+        );
+        app.agent_message(0, &Json::parse(&event).unwrap());
+        paint(app);
+    };
+    let build = r#"{"id":"build","type":"commandExecution","command":"cargo build"}"#;
+    let check = r#"{"id":"check","type":"commandExecution","command":"cargo check"}"#;
+    let reasoning = r#"{"id":"reasoning","type":"reasoning"}"#;
+
+    send(&mut app, "started", "stale", build);
+    assert_eq!(app.agent_parts().unwrap().history, before.history);
+    send(&mut app, "started", "fixture", build);
+    let active = app.agent_parts().unwrap();
+    let row = active.terminal_status;
+    assert!(row.h > 0.0 && row.h <= 24.0);
+    assert!(active.history.bottom() < row.y);
+    assert!(row.bottom() < active.composer.y);
+    assert_eq!(active.composer, before.composer);
+    let ink = pixels(&app, row);
+    assert!(ink.iter().any(|pixel| *pixel != ink[0]));
+    shoot_if_asked(&mut app, "codex-terminal-wait");
+
+    send(&mut app, "started", "fixture", check);
+    send(&mut app, "started", "fixture", reasoning);
+    assert_eq!(app.agent.chat.session.progress(), Some(Progress::Thinking));
+    assert_eq!(pixels(&app, row), ink);
+    send(&mut app, "completed", "fixture", check);
+    assert_eq!(pixels(&app, row), ink);
+    send(&mut app, "completed", "stale", build);
+    assert_eq!(app.agent_parts().unwrap().terminal_status, row);
+    send(&mut app, "completed", "fixture", build);
+    let done = app.agent_parts().unwrap();
+    assert_eq!(done.history, before.history);
+    assert_eq!(done.terminal_status, Rect::default());
+    assert!(pixels(&app, row).iter().all(|pixel| *pixel == ink[0]));
+}
+
+#[test]
 fn codex_failure_uses_text_only_and_history_scrolls_without_a_scrollbar() {
     use winc_config::Json;
     use winit::event::{MouseScrollDelta, TouchPhase};
@@ -3165,6 +3215,7 @@ fn codex_ide_terminal_builds_through_the_real_helper_and_returns_output() {
         .join(format!("winc-pty{}", std::env::consts::EXE_SUFFIX));
     app.attach_test_terminal_helper(&helper);
     app.agent_message(0, &Json::parse(IDE_TERMINAL_BUILD).unwrap());
+    assert!(app.agent_parts().unwrap().terminal_status.h > 0.0);
     assert!(app.agent.chat.session.history.iter().any(|message| {
         message.activity.as_ref().is_some_and(|activity| {
             activity.details == "cargo build --offline" && activity.state == ActivityState::Running
@@ -3187,6 +3238,7 @@ fn codex_ide_terminal_builds_through_the_real_helper_and_returns_output() {
         }
     };
     let result = wait(&mut app);
+    assert_eq!(app.agent_parts().unwrap().terminal_status, Rect::default());
     assert_eq!(
         result
             .get("result")
@@ -3233,7 +3285,9 @@ fn codex_ide_terminal_builds_through_the_real_helper_and_returns_output() {
         .replace("\"ide-build\"", "\"ide-build-failed\"")
         .replace(r#""callId": "build""#, r#""callId": "failed-build""#);
     app.agent_message(0, &Json::parse(&failed_call).unwrap());
+    assert!(app.agent_parts().unwrap().terminal_status.h > 0.0);
     let result = wait(&mut app);
+    assert_eq!(app.agent_parts().unwrap().terminal_status, Rect::default());
     assert_eq!(
         result
             .get("result")

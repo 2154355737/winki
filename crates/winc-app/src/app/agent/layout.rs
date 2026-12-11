@@ -5,10 +5,11 @@ use cpui_render::{Font, Rect};
 use crate::app::{App, Drag, Focus, Hover};
 use crate::theme::{ISLAND_GAP, TOP_BAR};
 
-use super::{AGENT_GAP, CHAT_ROW, Control, Parts, images};
+use super::{AGENT_GAP, CHAT_ROW, Chat, Control, Parts, images};
 
 const MIN_AGENT_WIDTH: f32 = 244.0;
 const MIN_EDITOR_WIDTH: f32 = 230.0;
+const TERMINAL_STATUS_HEIGHT: f32 = 20.0;
 pub(crate) const AGENT_BUTTON: f32 = 32.0;
 pub(crate) const USAGE_ROW: f32 = 20.0;
 pub(crate) const USAGE_BAR: f32 = 15.0;
@@ -16,16 +17,15 @@ pub(crate) const USAGE_RULE: f32 = 10.0;
 pub(crate) const USAGE_PAD: f32 = 8.0;
 
 impl Parts {
-    fn new(
-        card: Rect,
-        local: bool,
-        context: bool,
-        lines: usize,
-        widths: [f32; 2],
-        images: usize,
-        image_scroll: f32,
-    ) -> Self {
+    fn new(card: Rect, local: bool, chat: &Chat) -> Self {
         use Control::*;
+        let context = chat.context.is_some();
+        let images = chat.images.len();
+        let status_h = if local && chat.session.waiting_for_terminal() {
+            TERMINAL_STATUS_HEIGHT
+        } else {
+            0.0
+        };
         let inner = card.inset(14.0, 0.0);
         let button_h = if card.w < 272.0 { 28.0 } else { AGENT_BUTTON };
         let row_y = card.y + TOP_BAR;
@@ -50,7 +50,7 @@ impl Parts {
         let voice = Rect::new(send.x - button_h - AGENT_GAP, footer_y, button_h, button_h);
         // Keep a single rhythm when labels collapse; don't stretch the gaps.
         let room = body.w - button_h * 4.0 - AGENT_GAP * 5.0;
-        let [model_w, usage_w] = widths;
+        let [model_w, usage_w] = chat.footer_widths;
         let usage_w = if usage_w > AGENT_BUTTON && room >= model_w.min(60.0) + usage_w {
             usage_w
         } else {
@@ -66,11 +66,16 @@ impl Parts {
             .min(184.0)
             .min((card.h - TOP_BAR - CHAT_ROW - 150.0).max(0.0));
         // Grow only while space remains for the transcript (including an attached question).
-        let available =
-            (card.h - TOP_BAR - CHAT_ROW - 108.0 - image_height - if context { 29.0 } else { 0.0 })
-                .max(line_h);
+        let available = (card.h
+            - TOP_BAR
+            - CHAT_ROW
+            - 108.0
+            - image_height
+            - status_h
+            - if context { 29.0 } else { 0.0 })
+        .max(line_h);
         let cap = (available / line_h).floor().min(6.0);
-        let input_h = line_h * (lines as f32).clamp(1.0, cap);
+        let input_h = line_h * (chat.input_lines as f32).clamp(1.0, cap);
         let input = Rect::new(
             body.x + 2.0,
             footer_y - 4.0 - input_h,
@@ -108,7 +113,11 @@ impl Parts {
             Rect::default()
         };
         let history_y = row_y + CHAT_ROW + 3.0;
-        let history_bottom = if local { composer.y - 8.0 } else { footer };
+        let history_bottom = if local {
+            composer.y - 8.0 - status_h
+        } else {
+            footer
+        };
         let mut parts = Self {
             chat_row: Rect::new(
                 inner.x,
@@ -122,6 +131,11 @@ impl Parts {
                 inner.w,
                 (history_bottom - history_y).max(0.0),
             ),
+            terminal_status: if status_h > 0.0 {
+                Rect::new(inner.x, composer.y - 4.0 - status_h, inner.w, status_h)
+            } else {
+                Rect::default()
+            },
             composer,
             input: if local { input } else { Rect::default() },
             images: images_area,
@@ -138,7 +152,7 @@ impl Parts {
                 (Send, if local { send } else { Rect::default() }),
             ],
         };
-        for (index, tile, remove) in images::tiles(images_area, images, image_scroll) {
+        for (index, tile, remove) in images::tiles(images_area, images, chat.image_scroll) {
             parts
                 .controls
                 .push((RemoveImage(index), remove.intersect(images_area)));
@@ -169,14 +183,11 @@ impl App {
             let mut parts = Parts::new(
                 self.layout.agent,
                 self.agent_root().is_some(),
-                self.agent.chat.context.is_some(),
-                self.agent.chat.input_lines,
-                self.agent.chat.footer_widths,
-                self.agent.chat.images.len(),
-                self.agent.chat.image_scroll,
+                &self.agent.chat,
             );
             if self.agent.sessions.open {
                 parts.history = Rect::default();
+                parts.terminal_status = Rect::default();
                 parts.composer = Rect::default();
                 parts.input = Rect::default();
                 parts.images = Rect::default();

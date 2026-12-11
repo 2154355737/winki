@@ -299,6 +299,29 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         Rect::new(inner.x, parts.chat_row.bottom(), inner.w, 1.0),
         p.border,
     );
+    let status = parts.terminal_status;
+    if status.h > 0.0 {
+        icons::terminal(
+            frame,
+            (status.x + 12.0, center(status).1),
+            p.text_muted,
+            status,
+        );
+        let x = status.x + 24.0;
+        let label = ellipsize(
+            frame,
+            t!("agent-waiting-for-terminal"),
+            chooser_font.size,
+            status.right() - x,
+        );
+        frame.text(
+            chooser_font,
+            (x, ui_baseline(app, status, chooser_font.size)),
+            &label,
+            p.text_muted,
+            status,
+        );
+    }
     if let Some(wrapped) = wrapped {
         field_box(app, frame, parts.composer, p.sidebar_bg, focused, false);
         let area = parts.input;

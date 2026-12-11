@@ -438,6 +438,19 @@ impl Session {
         }
     }
 
+    pub(super) fn waiting_for_terminal(&self) -> bool {
+        self.started()
+            && !self.stopping
+            && self.approval().is_none()
+            && self.user_input().is_none()
+            && self.active.iter().any(|(_, progress)| {
+                matches!(
+                    progress,
+                    Progress::Command | Progress::Reading | Progress::Listing | Progress::Searching
+                )
+            })
+    }
+
     pub(crate) fn transcript_progress(&self) -> Option<Progress> {
         match self.progress()? {
             Progress::Replying
@@ -2360,6 +2373,29 @@ mod tests {
         assert_eq!(activity(&session, 2).1, "Fetching the document");
         assert_eq!(activity(&session, 2).2, ActivityState::Completed);
         assert_eq!(session.history.len(), 3);
+    }
+
+    #[test]
+    fn terminal_status_yields_to_approval_or_stop() {
+        let mut session = running();
+        receive(
+            &mut session,
+            r#"{"method":"item/started","params":{"threadId":"t","turnId":"a","item":{"type":"commandExecution","id":"build","command":"cargo build"}}}"#,
+        );
+        assert!(session.waiting_for_terminal());
+        receive(
+            &mut session,
+            r#"{"id":"approval","method":"item/commandExecution/requestApproval","params":{"threadId":"t","turnId":"a","command":"cargo build"}}"#,
+        );
+        assert_eq!(session.progress(), Some(Progress::Approval));
+        assert!(!session.waiting_for_terminal());
+        let key = session.approval().unwrap().key;
+        assert!(session.resolve(key, true).is_some());
+        assert!(session.waiting_for_terminal());
+        assert!(session.interrupt().is_some());
+        assert!(!session.waiting_for_terminal());
+        session.disconnected();
+        assert!(!session.waiting_for_terminal());
     }
 
     #[test]
