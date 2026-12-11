@@ -17,7 +17,7 @@ fn thread_reply(app: &mut App, request: &Json, thread: &str) {
         app,
         request,
         &format!(
-            r#"{{"thread":{{"id":"{thread}"}},"sandbox":{{"type":"workspaceWrite"}},"approvalPolicy":"on-request"}}"#
+            r#"{{"thread":{{"id":"{thread}","name":"Test chat"}},"sandbox":{{"type":"workspaceWrite"}},"approvalPolicy":"on-request"}}"#
         ),
     );
 }
@@ -44,7 +44,146 @@ fn client(name: &str) -> App {
 }
 
 #[test]
-fn codex_native_title_replaces_the_compact_fallback_on_a_background_tab() {
+fn codex_chat_title_is_generated_and_persisted_without_touching_the_chat() {
+    let mut app = client("agent-chat-title-after-send");
+    let rpc = app.agent.capture_rpc();
+    let key = app.agent.sessions.active_tab();
+    let new_chat = winc_i18n::t!("agent-new");
+    assert_eq!(app.agent_chat_title(key), new_chat);
+
+    let attachment = app.agent_root().unwrap().join("title-fixture.png");
+    let prompt = format!(
+        "[workspace.dependencies]\nwinc-app = {{ path = \"crates/winc-app\" }}\n这啥意思\n![image](<{}>)",
+        attachment.to_string_lossy().replace('\\', "/")
+    );
+    app.agent.chat.draft.set_text(&prompt);
+    assert_eq!(app.agent_chat_title(key), new_chat);
+    assert!(rpc.try_recv().is_err());
+
+    app.press_agent(Control::Send);
+    let initialize = rpc.try_recv().unwrap();
+    reply(&mut app, &initialize, "{}");
+    rpc.try_recv().unwrap(); // initialized
+    rpc.try_recv().unwrap(); // model/list
+    let start = rpc.try_recv().unwrap();
+    reply(
+        &mut app,
+        &start,
+        r#"{"thread":{"id":"thread-a","preview":"[workspace.dependencies]"},"sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request"}"#,
+    );
+    let turn = rpc.try_recv().unwrap();
+    assert_eq!(app.agent_chat_title(key), new_chat);
+    turn_reply(&mut app, &turn, "turn-a");
+    assert_eq!(
+        app.agent_chat_title(key),
+        new_chat,
+        "pasted code is not a title"
+    );
+    let config = rpc.try_recv().unwrap();
+    assert_eq!(config.get("method").unwrap().as_str(), Some("config/read"));
+    reply(
+        &mut app,
+        &config,
+        r#"{"config":{"mcp_servers":{"fixture":{"enabled":true}}}}"#,
+    );
+    let title_thread = rpc.try_recv().unwrap();
+    assert_eq!(
+        title_thread.get("method").unwrap().as_str(),
+        Some("thread/start")
+    );
+    assert_eq!(param(&title_thread, "permissions"), ":read-only");
+    assert_eq!(param(&title_thread, "approvalPolicy"), "never");
+    assert_eq!(
+        title_thread
+            .get("params")
+            .unwrap()
+            .get("ephemeral")
+            .unwrap()
+            .as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        title_thread
+            .get("params")
+            .unwrap()
+            .get("environments")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        title_thread
+            .get("params")
+            .unwrap()
+            .get("config")
+            .unwrap()
+            .get("mcp_servers")
+            .unwrap()
+            .get("fixture")
+            .unwrap()
+            .get("enabled")
+            .unwrap()
+            .as_bool(),
+        Some(false)
+    );
+    reply(
+        &mut app,
+        &title_thread,
+        r#"{"thread":{"id":"title-a","ephemeral":true},"sandbox":{"type":"readOnly"},"approvalPolicy":"never"}"#,
+    );
+    let title_turn = rpc.try_recv().unwrap();
+    assert_eq!(param(&title_turn, "threadId"), "title-a");
+    assert!(title_turn.compact().contains("workspace.dependencies"));
+    assert!(!title_turn.compact().contains("title-fixture.png"));
+    assert!(
+        title_turn
+            .get("params")
+            .unwrap()
+            .get("outputSchema")
+            .is_some()
+    );
+    turn_reply(&mut app, &title_turn, "title-turn-a");
+    new_local_chat(&mut app);
+    let other = app.agent.sessions.active_tab();
+    app.agent.chat.draft.set_text("Another unsent message");
+    event(
+        &mut app,
+        r#"{"method":"item/completed","params":{"threadId":"title-a","turnId":"title-turn-a","item":{"type":"agentMessage","id":"title-output","text":"{\"title\":\"解释 Cargo 工作区依赖\"}"}}}"#,
+    );
+    event(
+        &mut app,
+        r#"{"method":"turn/completed","params":{"threadId":"title-a","turn":{"id":"title-turn-a","status":"completed"}}}"#,
+    );
+    let set = rpc.try_recv().unwrap();
+    assert_eq!(set.get("method").unwrap().as_str(), Some("thread/name/set"));
+    assert_eq!(param(&set, "threadId"), "thread-a");
+    assert_eq!(param(&set, "name"), "解释 Cargo 工作区依赖");
+    let unsubscribe = rpc.try_recv().unwrap();
+    assert_eq!(
+        unsubscribe.get("method").unwrap().as_str(),
+        Some("thread/unsubscribe")
+    );
+    assert_eq!(param(&unsubscribe, "threadId"), "title-a");
+    reply(&mut app, &set, "{}");
+    assert_eq!(app.agent_chat_title(key), "解释 Cargo 工作区依赖");
+    assert_eq!(app.agent_chat_title(other), new_chat);
+    assert_eq!(app.agent.sessions.active_tab(), other);
+    assert_eq!(app.agent.chat.draft.text(), "Another unsent message");
+    app.press_agent(Control::ChatTab(key));
+    assert!(
+        app.agent.chat.session.busy(),
+        "title generation does not finish the real turn"
+    );
+    assert_eq!(app.agent.chat.session.history.len(), 1);
+    assert_eq!(app.agent.chat.session.history[0].text, prompt);
+    app.agent.chat.draft.set_text("Unsent follow-up");
+    assert_eq!(app.agent_chat_title(key), "解释 Cargo 工作区依赖");
+}
+
+#[test]
+fn codex_native_title_updates_a_background_tab_without_generating_another() {
     let mut app = client("agent-native-chat-title");
     let rpc = app.agent.capture_rpc();
     app.agent.prime_rpc();
@@ -54,9 +193,8 @@ fn codex_native_title_replaces_the_compact_fallback_on_a_background_tab() {
 
     let a = app.agent.sessions.active_tab();
     let prompt = "功能不够详细没有区分各种工具的使用情况和执行结果\n这里是额外上下文";
-    let fallback = "功能不够详细没有区分各种工具的…";
     app.agent.chat.draft.set_text(prompt);
-    assert_eq!(app.agent_chat_title(a), fallback);
+    assert_eq!(app.agent_chat_title(a), winc_i18n::t!("agent-new"));
     app.press_agent(Control::Send);
     let start = rpc.try_recv().unwrap();
     reply(
@@ -88,16 +226,22 @@ fn codex_native_title_replaces_the_compact_fallback_on_a_background_tab() {
         r#"{"method":"thread/name/updated","params":{"threadId":"thread-a","threadName":"区分 MCP 工具用量"}}"#,
     );
     assert_eq!(app.agent_chat_title(a), "区分 MCP 工具用量");
-    assert_eq!(app.agent_chat_title(b), "Another chat");
+    assert_eq!(app.agent_chat_title(b), winc_i18n::t!("agent-new"));
     assert_eq!(app.agent.sessions.active_tab(), b);
-    assert!(app.frame.dirty, "an idle background tab still redraws its new title");
+    assert!(
+        app.frame.dirty,
+        "an idle background tab still redraws its new title"
+    );
 
     event(
         &mut app,
         r#"{"method":"thread/name/updated","params":{"threadId":"thread-a"}}"#,
     );
-    assert_eq!(app.agent_chat_title(a), fallback);
-    assert!(rpc.try_recv().is_err(), "reading names does not start extra turns");
+    assert_eq!(app.agent_chat_title(a), winc_i18n::t!("agent-new"));
+    assert!(
+        rpc.try_recv().is_err(),
+        "reading names does not start extra turns"
+    );
 }
 
 #[test]
@@ -242,6 +386,11 @@ fn codex_worktree_choice_is_lazy_and_background_results_target_the_requesting_ch
     app.run_menu_command(MenuCommand::AgentNewWorktreeChat);
     let key = app.agent.sessions.active_tab();
     assert!(app.agent_worktree_path(key).is_none());
+    app.agent.chat.draft.set_text("Isolated prompt");
+    assert_eq!(
+        app.agent_chat_title(key),
+        winc_i18n::t!("agent-new-worktree")
+    );
     assert!(
         rpc.try_recv().is_err(),
         "choosing a workspace must not start Codex"

@@ -44,6 +44,9 @@ impl App {
         }
 
         match menu.target {
+            MenuTarget::AgentSettingChoice(setting) => {
+                self.run_agent_setting_choice(setting, command);
+            }
             MenuTarget::AgentModel
             | MenuTarget::AgentNew
             | MenuTarget::AgentPermission

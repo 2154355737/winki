@@ -8,6 +8,7 @@ mod protocol;
 mod runtime;
 mod sessions;
 mod terminal;
+mod titles;
 mod transcript;
 mod transport;
 mod worktree;
@@ -16,6 +17,7 @@ pub(crate) use layout::AGENT_BUTTON;
 pub(crate) use layout::{USAGE_BAR, USAGE_PAD, USAGE_ROW, USAGE_RULE};
 pub(crate) use runtime::ChatActivity;
 pub(crate) use sessions::{CHAT_TAB_LABEL_END, CHAT_TAB_LABEL_START, SessionParts};
+pub(in crate::app) use transport::valid_program_path;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -31,12 +33,12 @@ use crate::theme::TOP_BAR;
 
 use protocol::Session;
 
-pub(in crate::app) use protocol::ModelCatalog;
 pub(crate) use protocol::{
     Activity, ActivityState, AnsweredQuestion, Approval, ApprovalState, ContextUsage, Development,
     EditKind, FilePatch, LineCounts, Message, Permission, Progress, Role, StepState, ToolKind,
     UserInput, effort_label,
 };
+pub(in crate::app) use protocol::{Model, ModelCatalog};
 pub(crate) use transcript::{TextBlock, TextHit, TextKey};
 
 const AGENT_GAP: f32 = 4.0;
@@ -115,6 +117,7 @@ pub(crate) struct Agent {
     process: Option<Sender<Json>>,
     connection: Session,
     rpc: runtime::Requests,
+    title_jobs: titles::Jobs,
     terminal_jobs: std::collections::HashMap<u16, terminal::Job>,
 }
 
@@ -136,6 +139,7 @@ impl Default for Agent {
             process: None,
             connection: Session::default(),
             rpc: runtime::Requests::default(),
+            title_jobs: titles::Jobs::default(),
             terminal_jobs: Default::default(),
         }
     }
@@ -225,6 +229,15 @@ impl Agent {
 impl App {
     pub(crate) fn agent_enabled(&self) -> bool {
         self.config.agent_enabled == Some(true)
+    }
+
+    pub(in crate::app) fn agent_server_running(&self) -> bool {
+        self.agent.process.is_some()
+    }
+
+    pub(in crate::app) fn agent_model_catalog(&self) -> (ModelCatalog, &[Model]) {
+        let preferences = &self.agent.connection.preferences;
+        (preferences.catalog, &preferences.models)
     }
 
     pub(crate) fn agent_root(&self) -> Option<&Path> {

@@ -128,6 +128,11 @@ pub enum MenuCommand {
     AgentModelsRetry,
     /// 模型列表正在加载或为空时的不可用项。
     AgentModelsStatus,
+    /// 用户配置中的模型与推理强度，不改变对话选项。
+    AgentSettingModel(Option<usize>),
+    AgentSettingEffort(Option<usize>),
+    AgentSettingCurrent(crate::layout::AgentSetting),
+    AgentSettingModelsStatus,
     /// 允许在工作区写入，提权需确认。
     AgentWorkspace,
     /// 只读，不允许提权。
@@ -951,6 +956,8 @@ pub enum MenuTarget {
     AgentSlash,
     /// Codex 撰写区的模型选择。
     AgentModel,
+    /// Codex 用户配置中的默认模型或推理强度。
+    AgentSettingChoice(crate::layout::AgentSetting),
     /// Codex 撰写区的权限选择。
     AgentPermission,
     /// 辅助栏标签栏上的一个辅助标签。

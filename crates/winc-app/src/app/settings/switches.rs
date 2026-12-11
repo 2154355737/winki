@@ -99,7 +99,8 @@ impl App {
             Setting::TerminalModule => self.terminal_enabled(),
             Setting::RemoteModule => self.remote_enabled(),
             Setting::LspModule => self.lsp_enabled(),
-            Setting::AgentModule => self.agent_enabled(),
+            Setting::AgentModule | Setting::AgentEnabled => self.agent_enabled(),
+            Setting::Agent(agent) => self.agent_setting_on(agent),
             Setting::RemoteRememberPasswords => self.config.remote_remember_passwords == Some(true),
             Setting::RemoteGitIdentity => self.config.remote_git_identity == Some(true),
             Setting::ExplorerMenu => self.settings.integration.menu,
@@ -132,6 +133,9 @@ impl App {
     pub(super) fn settings_set_switch(&mut self, setting: Setting, on: bool) {
         if self.switch_on(setting) == on {
             return;
+        }
+        if let Setting::Agent(agent) = setting {
+            return self.move_agent_switch(agent, on);
         }
         self.vim_forget_option(setting);
         match setting {
@@ -254,7 +258,7 @@ impl App {
             Setting::TerminalModule => self.config.terminal_enabled = Some(on),
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
             Setting::LspModule => self.config.lsp_enabled = Some(on),
-            Setting::AgentModule => self.config.agent_enabled = Some(on),
+            Setting::AgentModule | Setting::AgentEnabled => self.config.agent_enabled = Some(on),
             Setting::RemoteGitIdentity => self.config.remote_git_identity = Some(on),
             Setting::RemoteRememberPasswords => {
                 self.config.remote_remember_passwords = Some(on);
@@ -365,7 +369,7 @@ impl App {
         if setting == Setting::LspModule {
             self.lsp_module_changed();
         }
-        if setting == Setting::AgentModule {
+        if matches!(setting, Setting::AgentModule | Setting::AgentEnabled) {
             self.relayout();
         }
         if setting == Setting::SystemTitleBar {

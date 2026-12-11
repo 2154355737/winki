@@ -953,6 +953,22 @@ impl App {
             Key::Named(NamedKey::Tab) => self.settings_move(!shift),
             Key::Named(NamedKey::ArrowLeft) => self.settings_step(false),
             Key::Named(NamedKey::ArrowRight) => self.settings_step(true),
+            Key::Named(NamedKey::Space)
+                if matches!(
+                    self.settings.selected,
+                    crate::layout::Setting::Agent(crate::layout::AgentSetting::McpEnabled(_))
+                ) =>
+            {
+                self.settings_toggle(self.settings.selected)
+            }
+            Key::Named(NamedKey::Delete)
+                if matches!(
+                    self.settings.selected,
+                    crate::layout::Setting::Agent(crate::layout::AgentSetting::SkillEnabled(_))
+                ) && self.settings.changed.contains(&self.settings.selected) =>
+            {
+                self.settings_reset(self.settings.selected)
+            }
             Key::Named(NamedKey::Enter | NamedKey::Space) => self.settings_activate(),
             _ if cmd && base == "f" => self.focus_settings_search(),
             // 直接打字即开始搜索：焦点移到搜索框，这个字写进去。

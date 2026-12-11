@@ -2,25 +2,19 @@
 
 use super::*;
 use std::path::PathBuf;
-use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 const PAGE_SIZE: f64 = 40.0;
 
-/// 服务端会话名优先；首条消息的短摘要只用于尚未命名的会话。
+/// 服务端保存的会话名；草稿和消息预览都不是标题。
 #[derive(Clone, Default)]
 pub(in crate::app::agent) struct SessionTitle {
     name: Option<String>,
-    preview: String,
 }
 
 impl SessionTitle {
     pub(super) fn update_from_thread(&mut self, thread: &Json) {
         if let Some(name) = thread.get("name") {
             self.set_name(name.as_str());
-        }
-        if let Some(preview) = at(thread, "preview") {
-            self.set_preview(preview);
         }
     }
 
@@ -35,64 +29,9 @@ impl SessionTitle {
         true
     }
 
-    pub(super) fn set_preview(&mut self, prompt: &str) {
-        if self.preview.is_empty() {
-            self.preview = prompt_title(prompt);
-        }
+    pub(in crate::app::agent) fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
-
-    pub(in crate::app::agent) fn label(&self) -> Option<&str> {
-        self.name
-            .as_deref()
-            .or_else(|| (!self.preview.is_empty()).then_some(self.preview.as_str()))
-    }
-}
-
-pub(in crate::app::agent) fn prompt_title(prompt: &str) -> String {
-    const MAX_COLUMNS: usize = 30;
-    let body;
-    let text = if prompt.contains("![") {
-        body = super::super::images::message_images(prompt).0;
-        body.as_str()
-    } else {
-        prompt
-    };
-    let line = text
-        .lines()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or_default();
-    let mut title = String::new();
-    let mut width = 0;
-    for word in line.split_whitespace() {
-        let separator = usize::from(!title.is_empty());
-        let word_width = word.width();
-        if width + separator + word_width <= MAX_COLUMNS {
-            if separator != 0 {
-                title.push(' ');
-            }
-            title.push_str(word);
-            width += separator + word_width;
-        } else {
-            // CJK and other unspaced text still needs a useful prefix.
-            if word_width > MAX_COLUMNS && width + separator < MAX_COLUMNS {
-                if separator != 0 {
-                    title.push(' ');
-                    width += separator;
-                }
-                for grapheme in word.graphemes(true) {
-                    width += grapheme.width();
-                    if width > MAX_COLUMNS {
-                        break;
-                    }
-                    title.push_str(grapheme);
-                }
-                title.truncate(title.trim_end().len());
-            }
-            title.push('…');
-            break;
-        }
-    }
-    title
 }
 
 pub(crate) struct SessionEntry {
@@ -105,7 +44,7 @@ pub(crate) struct SessionEntry {
 impl SessionEntry {
     pub(crate) fn title(&self) -> &str {
         self.title
-            .label()
+            .name()
             .unwrap_or_else(|| t!("agent-session-untitled"))
     }
 }
@@ -328,7 +267,6 @@ impl Session {
                             }
                         }
                         if !text.is_empty() {
-                            self.title.set_preview(&text);
                             self.add(Role::User, text);
                         }
                     }
@@ -358,28 +296,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unnamed_thread_preview_uses_the_first_line_and_keeps_graphemes_intact() {
-        assert_eq!(
-            prompt_title("\n Review  MCP usage and separate external tools.\nSecond line"),
-            "Review MCP usage and separate…"
-        );
-        let family = "👩‍👩‍👧‍👦";
-        assert_eq!(
-            prompt_title(&family.repeat(20)),
-            format!("{}…", family.repeat(15))
-        );
-    }
-
-    #[test]
-    fn thread_list_prefers_names_but_falls_back_to_short_previews() {
-        let result = Json::parse(r#"{"data":[
+    fn thread_list_uses_saved_names_not_message_previews() {
+        let result = Json::parse(
+            r#"{"data":[
             {"id":"named","cwd":"here","name":"  MCP tool usage  ","preview":"An old prompt"},
             {"id":"unnamed","cwd":"here","name":" ","preview":"Review  MCP tools\nExtra context"}
-        ]}"#)
+        ]}"#,
+        )
         .unwrap();
         let page = SessionPage::read(&result, &[PathBuf::from("here")]).unwrap();
         assert_eq!(page.entries[0].title(), "MCP tool usage");
-        assert_eq!(page.entries[1].title(), "Review MCP tools");
+        assert_eq!(page.entries[1].title(), t!("agent-session-untitled"));
     }
 
     #[test]

@@ -6,6 +6,7 @@ use winc_config::AutoPair;
 use winc_i18n::t;
 
 mod about;
+mod agent;
 mod choices;
 mod controls;
 mod header;
@@ -15,6 +16,9 @@ mod nav;
 mod pages;
 
 pub use about::*;
+pub(crate) use agent::McpForm;
+use agent::agent_sections;
+pub use agent::{AgentFile, AgentSetting, AgentSkill, McpField};
 pub use choices::*;
 pub use controls::*;
 pub use keys::*;
@@ -42,6 +46,11 @@ pub struct Listed {
     pub remote_host: Option<&'static str>,
     /// 「环境变量」一组列出的变量名，即 `remote_host` 的 `env` 中的各项，按名称排列。
     pub host_env: Vec<&'static str>,
+    pub(crate) agent_mcp: Vec<&'static str>,
+    pub(crate) agent_mcp_form: Option<McpForm>,
+    pub(crate) agent_skills: Vec<AgentSkill>,
+    pub(crate) agent_skill_names: std::collections::BTreeMap<AgentSkill, String>,
+    pub(crate) agent_workspace: bool,
 }
 
 /// 设置项和组标题只保存 `&'static str`，[`kept`] 交出的文字记在这里，同一文字只保留一份。
@@ -436,6 +445,12 @@ pub enum Setting {
     LspModule,
     /// Agent 模块的开关。
     AgentModule,
+    /// 「Agent」页中的模块开关，与「模块」页共用 `agent.enabled`。
+    AgentEnabled,
+    /// 本机 Codex CLI 的路径（`agent.path`）。
+    AgentPath,
+    /// Codex 自身的设置，保存于 `config.toml` 或其配套文件。
+    Agent(AgentSetting),
     /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
     RemoteRememberPasswords,
     /// 在远端主机上提交时，主机上没有的 Git 用户名和邮箱取本机的设置（`remote.gitIdentity`）。
@@ -647,8 +662,17 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
             let items = page.sections(listed).into_iter().flat_map(|section| {
                 let whole = whole || section.title.is_some_and(named);
                 (section.items.into_iter())
-                    .filter(|s| s.control() != SettingControl::Action)
-                    .filter(move |s| whole || s.matches(query))
+                    .filter(|s| {
+                        s.control() != SettingControl::Action
+                            || matches!(s, Setting::Agent(AgentSetting::AddMcp | AgentSetting::AddSkill))
+                    })
+                    // Agent 开关按名称只在专页中命中；搜索整个「模块」页时仍列出全组。
+                    .filter(move |s| {
+                        whole
+                            || (*s != Setting::AgentModule && s.matches(query))
+                            || matches!(s, Setting::Agent(AgentSetting::SkillEnabled(skill))
+                                if listed.agent_skill_names.get(skill).is_some_and(|name| named(name)))
+                    })
             });
             items.collect()
         };
@@ -719,6 +743,26 @@ pub struct SettingRow {
     pub row: Rect,
     /// 控件的矩形。
     pub control: Rect,
+}
+
+impl SettingRow {
+    /// 在服务器开关左边复用一个设置操作按钮。
+    pub(crate) fn mcp_edit(&self) -> Option<Rect> {
+        if !matches!(self.setting, Setting::Agent(AgentSetting::McpEnabled(_))) {
+            return None;
+        }
+        let right = self.control.x - 12.0;
+        let width =
+            SETTINGS_BUTTON_W.min((right - self.row.x - 2.0 * SETTINGS_INSET - 68.0).max(0.0));
+        (width > 0.0).then(|| {
+            Rect::new(
+                right - width,
+                self.row.y + (self.row.h - SETTINGS_CONTROL_H) / 2.0,
+                width,
+                SETTINGS_CONTROL_H,
+            )
+        })
+    }
 }
 
 impl SettingsLayout {
@@ -838,16 +882,36 @@ impl SettingsLayout {
             }
 
             // 组下方的文字按钮：左边与组对齐，悬停底色只覆盖按钮自身的大小。
+            let mut action_x = x;
             for setting in below {
-                y += 8.0;
                 let action = ActionButton::new(setting, listed);
                 let w = action.width(measure(action.label, SettingsText::Label), group_w);
-                let row = Rect::new(x, y, w, SETTINGS_LINK_H);
+                let form_action = matches!(
+                    setting,
+                    Setting::Agent(
+                        AgentSetting::SaveMcp | AgentSetting::CancelMcp | AgentSetting::RemoveMcp
+                    )
+                );
+                if action_x > x && (!form_action || action_x + w > x + group_w) {
+                    action_x = x;
+                    y += SETTINGS_LINK_H;
+                }
+                if action_x == x {
+                    y += 8.0;
+                }
+                let row = Rect::new(action_x, y, w, SETTINGS_LINK_H);
                 rows.push(SettingRow {
                     setting,
                     row,
                     control: row,
                 });
+                if form_action {
+                    action_x += w + 8.0;
+                } else {
+                    y += SETTINGS_LINK_H;
+                }
+            }
+            if action_x > x {
                 y += SETTINGS_LINK_H;
             }
         }
@@ -916,7 +980,13 @@ impl SettingsLayout {
             return None;
         }
 
-        let row = self.rows.iter().find(|r| r.control.contains(x, y))?;
+        let row = self
+            .rows
+            .iter()
+            .find(|r| r.control.contains(x, y) || r.mcp_edit().is_some_and(|r| r.contains(x, y)))?;
+        if row.mcp_edit().is_some_and(|rect| rect.contains(x, y)) {
+            return Some(SettingsPart::Action(row.setting));
+        }
 
         match row.setting.control() {
             SettingControl::Font if font_menu_button(row.control).contains(x, y) => {

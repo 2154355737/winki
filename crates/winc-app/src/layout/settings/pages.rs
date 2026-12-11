@@ -28,6 +28,8 @@ pub enum SettingsPage {
     Remote,
     /// AI：模型服务的地址、密钥、接口协议、调用的模型和超时时间。
     Ai,
+    /// Agent：本地 Codex 面板的开关和 CLI 路径。
+    Agent,
     /// 模块：可选模块的开关。
     Modules,
     /// 快捷键：只列出键位，不含设置项，整页由 [`KeysLayout`] 单独布局。
@@ -47,7 +49,7 @@ pub struct Modules {
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 14] = [
+    pub const ALL: [SettingsPage; 15] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
@@ -59,6 +61,7 @@ impl SettingsPage {
         SettingsPage::Terminal,
         SettingsPage::Remote,
         SettingsPage::Ai,
+        SettingsPage::Agent,
         SettingsPage::Modules,
         SettingsPage::Keys,
         SettingsPage::About,
@@ -89,6 +92,7 @@ impl SettingsPage {
             SettingsPage::Terminal => t!("settings-page-terminal"),
             SettingsPage::Remote => t!("settings-page-remote"),
             SettingsPage::Ai => t!("settings-page-ai"),
+            SettingsPage::Agent => t!("settings-page-agent"),
             SettingsPage::Modules => t!("settings-page-modules"),
             SettingsPage::Keys => t!("settings-page-keys"),
             SettingsPage::About => t!("settings-page-about"),
@@ -443,6 +447,7 @@ impl SettingsPage {
                     ),
                 ]
             }
+            SettingsPage::Agent => agent_sections(listed),
             SettingsPage::Remote => {
                 let mut sections = vec![
                     group(
@@ -690,6 +695,7 @@ impl Setting {
             | S::AiVerifyCertificate
             | S::AiHeader(_)
             | S::AddAiHeader => SettingsPage::Ai,
+            S::AgentEnabled | S::AgentPath | S::Agent(_) => SettingsPage::Agent,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule | S::AgentModule => {

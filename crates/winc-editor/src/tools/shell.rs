@@ -128,6 +128,14 @@ impl Shell {
         path_value(vars, cfg!(windows)).map(OsStr::to_os_string)
     }
 
+    /// 已解析的工具环境中的变量；环境未就绪或变量不存在时返回 `None`，不等待。
+    pub fn env_now(&self, key: &str) -> Option<&OsStr> {
+        let vars = self.0.fixed.as_ref().or_else(|| self.0.vars.get())?;
+        vars.iter()
+            .find(|(name, _)| name == key || (cfg!(windows) && name.eq_ignore_ascii_case(key)))
+            .map(|(_, value)| value.as_os_str())
+    }
+
     /// 重新列出 `PATH` 各目录的文件，返回清单是否有变化。
     ///
     /// 要读取每个目录，应在后台线程调用；第一次调用要先取到环境，会等待。

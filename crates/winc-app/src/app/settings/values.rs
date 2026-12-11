@@ -14,7 +14,9 @@ impl App {
 
     /// 返回点击后弹出菜单的设置项 `setting` 显示的文字，以及是否写成淡色（没有选择时）。
     pub(crate) fn choice_text(&self, setting: Setting) -> (String, bool) {
-        if setting == Setting::Language {
+        if let Setting::Agent(agent) = setting {
+            self.agent_choice_text(agent)
+        } else if setting == Setting::Language {
             let choice = self.config.language.unwrap_or_default();
             (crate::layout::locale_label(choice).to_owned(), false)
         } else if setting == Setting::RenderWhitespace {
@@ -254,11 +256,15 @@ impl App {
             keys.filter(|&&c| self.vim_key_changed(c))
                 .map(|&c| Setting::VimKey(c)),
         );
+        changed.extend(self.agent_skill_resets());
         self.settings.changed = changed;
     }
 
     /// 把 `setting` 恢复为默认：去掉配置文件中的这一项，效果与在设置页中改回默认相同。
     pub(in crate::app) fn settings_reset(&mut self, setting: Setting) {
+        if let Setting::Agent(crate::layout::AgentSetting::SkillEnabled(skill)) = setting {
+            return self.reset_agent_skill(skill);
+        }
         if setting == Setting::Proxy {
             self.settings_cancel_field();
             self.set_proxy(None, None);

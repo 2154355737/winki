@@ -18,7 +18,11 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::AgentModel(None) => t!("agent-model-default"),
         MenuCommand::AgentModel(Some(_))
         | MenuCommand::AgentEffort(..)
-        | MenuCommand::AgentModelsStatus => "",
+        | MenuCommand::AgentModelsStatus
+        | MenuCommand::AgentSettingModel(_)
+        | MenuCommand::AgentSettingEffort(_)
+        | MenuCommand::AgentSettingCurrent(_)
+        | MenuCommand::AgentSettingModelsStatus => "",
         MenuCommand::AgentEffortTitle => t!("agent-effort-title"),
         MenuCommand::AgentModelsRetry => t!("agent-model-retry"),
         MenuCommand::AgentWorkspace

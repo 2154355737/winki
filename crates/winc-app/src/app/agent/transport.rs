@@ -1,7 +1,7 @@
 //! Codex App Server 的 stdio 传输。查找程序、管道读写和退出等待均在后台进行。
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
@@ -15,10 +15,15 @@ use crate::winc::WindowProxy;
 /// 每条消息的最大字节数；超出即关闭连接，不将不完整的 JSON 交给界面。
 const MAX_LINE: u64 = 8 << 20;
 
-pub(super) fn start(shell: Shell, proxy: WindowProxy, generation: u64) -> Sender<Json> {
+pub(super) fn start(
+    shell: Shell,
+    path: Option<String>,
+    proxy: WindowProxy,
+    generation: u64,
+) -> Sender<Json> {
     let (tx, rx) = mpsc::channel::<Json>();
     std::thread::spawn(move || {
-        let mut child = match start_child(&shell) {
+        let mut child = match start_child(&shell, path.as_deref()) {
             Ok(child) => child,
             Err(error) => {
                 let _ = proxy.send_event(UserEvent::AgentClosed(generation, Some(error.kind())));
@@ -73,10 +78,24 @@ pub(super) fn start(shell: Shell, proxy: WindowProxy, generation: u64) -> Sender
     tx
 }
 
-fn start_child(shell: &Shell) -> io::Result<Child> {
-    let program = shell
-        .find("codex")
-        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+pub(in crate::app) fn valid_program_path(text: &str) -> bool {
+    let path = Path::new(text);
+    path.is_absolute() && path.file_name().is_some() && !text.chars().any(char::is_control)
+}
+
+fn start_child(shell: &Shell, path: Option<&str>) -> io::Result<Child> {
+    let program = match path {
+        Some(path) => {
+            // 用户配置只能给出一个绝对路径，不能传入命令或参数；也不相对工作区解析。
+            if !valid_program_path(path) || !std::fs::metadata(path)?.is_file() {
+                return Err(io::Error::from(io::ErrorKind::InvalidInput));
+            }
+            PathBuf::from(path)
+        }
+        None => shell
+            .find("codex")
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?,
+    };
     let mut command = shell.command(&program);
     // 不在项目目录启动包装程序。目录由 thread/start 显式传给 Codex。
     command
@@ -103,6 +122,48 @@ mod tests {
     use crate::app::agent::protocol::{ModelCatalog, Permission, Session};
 
     #[test]
+    fn configured_agent_executable_starts_without_path_lookup() {
+        let directory = tempfile::Builder::new()
+            .prefix("codex cli ")
+            .tempdir()
+            .unwrap();
+        #[cfg(windows)]
+        let program = {
+            let path = directory.path().join("custom CLI.cmd");
+            std::fs::write(&path, "@echo off\r\necho app-server-ready\r\n").unwrap();
+            path
+        };
+        #[cfg(unix)]
+        let program = {
+            use std::os::unix::fs::PermissionsExt;
+            let path = directory.path().join("custom CLI");
+            std::fs::write(&path, "#!/bin/sh\nprintf 'app-server-ready\\n'\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            path
+        };
+        let shell = Shell::default();
+        let output = start_child(&shell, program.to_str())
+            .unwrap()
+            .wait_with_output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            std::str::from_utf8(&output.stdout).unwrap().trim(),
+            "app-server-ready"
+        );
+        assert_eq!(
+            start_child(&shell, Some("custom CLI")).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            start_child(&shell, directory.path().join("missing").to_str())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
     #[ignore = "requires a local Codex CLI on PATH; does not send prompts or run commands"]
     fn app_server_lists_models_and_accepts_permission_modes() {
         for permission in [
@@ -127,7 +188,7 @@ mod tests {
                 winc_config::files::canonicalize(&path).unwrap()
             })
             .collect();
-        let mut child = start_child(&Shell::default()).expect("start local Codex");
+        let mut child = start_child(&Shell::default(), None).expect("start local Codex");
         let mut input = child.stdin.take().unwrap();
         let output = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -202,7 +263,7 @@ mod tests {
     fn check_app_server(permission: Permission) -> Result<(), String> {
         let directory = tempfile::tempdir().unwrap();
         let root = winc_config::files::canonicalize(directory.path()).unwrap();
-        let mut child = start_child(&Shell::default()).expect("start local Codex");
+        let mut child = start_child(&Shell::default(), None).expect("start local Codex");
         let mut input = child.stdin.take().unwrap();
         let output = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();

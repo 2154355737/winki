@@ -10,6 +10,7 @@ impl Setting {
             self,
             Setting::GitPath
                 | Setting::LatexPath
+                | Setting::AgentPath
                 | Setting::TerminalStartFolder
                 | Setting::EditorRulers
                 | Setting::FilesExclude
@@ -18,6 +19,7 @@ impl Setting {
                 | Setting::HostEnv(_)
         ) || self.is_ai_text()
             || self.is_markdown_image()
+            || matches!(self, Setting::Agent(setting) if setting.control() == SettingControl::Command)
     }
 
     /// 是否为照原样保存在配置中、提交时不做检查的文本设置。
@@ -60,6 +62,7 @@ impl Setting {
     /// 返回设置项右侧的控件种类。
     pub fn control(self) -> SettingControl {
         match self {
+            Setting::Agent(setting) => setting.control(),
             Setting::EditorFont
             | Setting::UiFont
             | Setting::TerminalFont
@@ -166,6 +169,7 @@ impl Setting {
             | Setting::RemoteModule
             | Setting::LspModule
             | Setting::AgentModule
+            | Setting::AgentEnabled
             | Setting::RemoteRememberPasswords
             | Setting::RemoteGitIdentity
             | Setting::TerminalCursorBlinking
@@ -184,6 +188,7 @@ impl Setting {
             | Setting::Proxy
             | Setting::GitPath
             | Setting::LatexPath
+            | Setting::AgentPath
             | Setting::MarkdownImageFolder
             | Setting::MarkdownImageName
             | Setting::TerminalStartFolder
@@ -316,7 +321,12 @@ impl ActionButton {
         };
         let plus = !matches!(
             setting,
-            Setting::SaveTheme | Setting::ReplaceTheme | Setting::CancelTheme
+            Setting::SaveTheme
+                | Setting::ReplaceTheme
+                | Setting::CancelTheme
+                | Setting::Agent(
+                    AgentSetting::SaveMcp | AgentSetting::CancelMcp | AgentSetting::RemoveMcp
+                )
         );
         Self { label, plus }
     }
@@ -356,7 +366,13 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
     let (w, h) = match setting.control() {
         // 「添加请求头…」「添加变量…」输入时排在组内，换成与命令同宽的输入框。
         SettingControl::Action
-            if editing && matches!(setting, Setting::AddAiHeader | Setting::AddHostEnv) =>
+            if editing
+                && matches!(
+                    setting,
+                    Setting::AddAiHeader
+                        | Setting::AddHostEnv
+                        | Setting::Agent(AgentSetting::AddSkill)
+                ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)
         }
@@ -376,6 +392,7 @@ pub(super) fn control_rect(setting: Setting, row: Rect, editing: bool) -> Rect {
                         | Setting::FixCommand(_)
                         | Setting::LspCommand(..)
                         | Setting::Proxy
+                        | Setting::Agent(AgentSetting::McpField(_))
                 ) =>
         {
             (SETTINGS_COMMAND_W, SETTINGS_CONTROL_H)

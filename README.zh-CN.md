@@ -104,7 +104,9 @@ curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.
 
 ## Codex
 
-使用 Codex 时，先安装支持 `app-server` 的 Codex CLI，确保 `codex` 在 `PATH` 上并用 `codex login` 登录。打开本地文件夹后，在「设置 → 模块」启用 Agent，点击状态栏的「Codex」打开聊天栏。也可在命令面板使用「Codex：切换聊天栏」或「Codex：将选区添加到聊天」。回车发送，Shift+Enter 换行。SSH 和 WSL 项目暂不支持。
+使用 Codex 时，先安装支持 `app-server` 的 Codex CLI，并用 `codex login` 登录。在「设置 → Agent」启用 Agent。Winc 默认从 `PATH` 查找 `codex`；也可以填写 CLI 路径，下次启动 Codex 时使用指定的安装。打开本地文件夹后，点击状态栏的「Codex」打开聊天栏。也可在命令面板使用「Codex：切换聊天栏」或「Codex：将选区添加到聊天」。回车发送，Shift+Enter 换行。SSH 和 WSL 项目暂不支持。
+
+「设置 → Agent」会列出用户 MCP 服务器和本机发现的用户、工作区技能。MCP 支持用表单新增、编辑、移除标准输入输出或 HTTP 服务器，也可直接开关。技能可以开关、移除用户覆盖，或按名称、`SKILL.md` 路径添加规则，不必编辑 TOML。该页仍提供模型默认值及项目指令、命令规则和进阶配置入口。Winc 不改变 Codex 的配置优先级、项目可信状态或会话权限，也不会因修改设置而重启正在运行的服务。
 
 聊天中可以查看命令进度，回复结束后仍可展开查看输出和退出码。启用终端模块、新建会话并选择「完全访问」后，可以让 Codex 在 Winc 的独立终端标签里执行 `cargo build` 等命令。受限模式仍由 Codex 沙箱执行，命令也会显示在聊天中。
 

@@ -207,7 +207,7 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 /// # Errors
 ///
 /// 同 [`write_atomic`]。
-pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     write_atomic_as(path, text, true)
 }
 

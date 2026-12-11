@@ -312,7 +312,7 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
     ))
     .compact();
     let entries = format!(
-        r#"{{"data":[{{"id":"one","preview":{preview},"cwd":{cwd}}},{{"id":"other","preview":"Foreign chat","cwd":"other"}}],"nextCursor":"older"}}"#
+        r#"{{"data":[{{"id":"one","name":"First chat","preview":{preview},"cwd":{cwd}}},{{"id":"other","preview":"Foreign chat","cwd":"other"}}],"nextCursor":"older"}}"#
     );
     respond(&mut app, &list, &entries);
     assert_eq!(app.agent.sessions.entries.len(), 1);
@@ -326,7 +326,10 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
         &mut app,
         r#"{"method":"thread/name/updated","params":{"threadId":"one","threadName":null}}"#,
     );
-    assert_eq!(app.agent.sessions.entries[0].title(), "First chat");
+    assert_eq!(
+        app.agent.sessions.entries[0].title(),
+        winc_i18n::t!("agent-session-untitled")
+    );
     shoot_if_asked(&mut app, "codex-session-manager");
 
     let slots = app.agent_session_parts().unwrap();
@@ -726,33 +729,6 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
 }
 
 #[test]
-fn codex_chat_titles_omit_local_image_attachments() {
-    let dir = sample_folder("codex-chat-title-attachments");
-    let mut app = app_with(&dir, true);
-    app.config.agent_enabled = Some(true);
-    app.run_action(Action::ToggleAgent);
-    let key = app.agent.sessions.active_tab();
-    let attachment = format!(
-        "![image](<{}>)",
-        dir.join("screen shot (1).png")
-            .to_string_lossy()
-            .replace('\\', "/")
-    );
-    let draft = format!("你好帮我优化一下问题\n{attachment}");
-    app.agent.chat.draft.set_text(&draft);
-    assert_eq!(app.agent_chat_title(key), "你好帮我优化一下问题");
-
-    app.agent.chat.draft.set_text("");
-    app.agent.chat.session.add(Role::User, &draft);
-    assert_eq!(app.agent_chat_title(key), "你好帮我优化一下问题");
-    assert_eq!(app.agent.chat.session.history[0].text, draft);
-
-    app.agent.chat.session.history.clear();
-    app.agent.chat.session.add(Role::User, &attachment);
-    assert_eq!(app.agent_chat_title(key), winc_i18n::t!("agent-new"));
-}
-
-#[test]
 fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
     let mut app = app_with(&sample_folder("codex-chat-card-width"), true);
     app.config.agent_enabled = Some(true);
@@ -761,7 +737,7 @@ fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
     let rect = |parts: &crate::app::agent::Parts, wanted| {
         parts.controls.iter().find(|(c, _)| *c == wanted).unwrap().1
     };
-    app.agent.chat.draft.set_text("Hi");
+    app.agent.chat.session.set_test_title("Hi");
     let parts = app.agent_parts().unwrap();
     let small = rect(&parts, Control::ChatTab(short));
     assert!(
@@ -775,10 +751,8 @@ fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
 
     new_local_chat(&mut app);
     let long = app.agent.sessions.active_tab();
-    app.agent
-        .chat
-        .draft
-        .set_text(&"Long conversation title ".repeat(8));
+    app.agent.chat.session.set_test_title(&"Long conversation title ".repeat(8));
+    app.agent.chat.draft.set_text("Unsent follow-up");
     paint(&mut app);
     let parts = app.agent_parts().unwrap();
     assert_eq!(rect(&parts, Control::ChatTab(short)).w, small.w);
@@ -852,7 +826,9 @@ fn codex_chat_tabs_keep_unsent_drafts_and_support_narrow_overflow() {
     app.agent.chat.draft.set_text("Second unsent question");
     new_local_chat(&mut app);
     let third = tab(&app);
-    assert_eq!(app.agent_chat_title(second), "Second unsent question");
+    let new_chat = winc_i18n::t!("agent-new");
+    assert_eq!(app.agent_chat_title(first), new_chat);
+    assert_eq!(app.agent_chat_title(second), new_chat);
     shoot_if_asked(&mut app, "codex-chat-tabs");
     app.layout.agent.w = 244.0;
     let parts = app.agent_parts().unwrap();

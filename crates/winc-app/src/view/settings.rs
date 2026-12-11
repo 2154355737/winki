@@ -223,6 +223,7 @@ fn draw_nav_row(
         SettingsPage::Terminal => icons::console(frame, icon, p.text, layout.nav),
         SettingsPage::Remote => icons::remote(frame, icon, p.text, layout.nav),
         SettingsPage::Ai => icons::sparkle(frame, icon, p.text, layout.nav),
+        SettingsPage::Agent => icons::gpt(frame, icon, 14.0, p.text, layout.nav),
         SettingsPage::Modules => icons::modules(frame, icon, p.text, layout.nav),
         SettingsPage::Keys => icons::keyboard(frame, icon, p.text, layout.nav),
         SettingsPage::About => icons::about(frame, icon, p.text, layout.nav),
@@ -439,7 +440,49 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             }
         }
         _ => {
-            let end = ui_text(frame, app, x, row.row, row.setting.label(), p.text, clip);
+            let dynamic = match row.setting {
+                Setting::Agent(crate::layout::AgentSetting::SkillEnabled(skill)) => {
+                    use crate::layout::AgentSkill;
+                    if let Some(name) = app.settings.listed.agent_skill_names.get(&skill) {
+                        Some(Cow::Borrowed(name.as_str()))
+                    } else {
+                        let name = skill.label();
+                        let rule = match skill {
+                            AgentSkill::Name(_) => {
+                                t!("settings-agent-skill-rule-name", name = name)
+                            }
+                            AgentSkill::Path(_) => {
+                                t!("settings-agent-skill-rule-path", name = name)
+                            }
+                        };
+                        Some(Cow::Owned(rule))
+                    }
+                }
+                _ => None,
+            };
+            let label = dynamic.as_deref().unwrap_or_else(|| row.setting.label());
+            let mcp_edit = row.mcp_edit();
+            let label = if mcp_edit.is_some()
+                || matches!(
+                    row.setting,
+                    Setting::Agent(crate::layout::AgentSetting::SkillEnabled(_))
+                ) {
+                let end = mcp_edit.unwrap_or(row.control).x;
+                let reset = if app.settings.changed.contains(&row.setting) {
+                    88.0
+                } else {
+                    0.0
+                };
+                ellipsize(
+                    frame,
+                    label,
+                    app.fonts.ui,
+                    (end - x - 12.0 - reset).max(0.0),
+                )
+            } else {
+                Cow::Borrowed(label)
+            };
+            let end = ui_text(frame, app, x, row.row, &label, p.text, clip);
             draw_reset(app, frame, row.setting, (end, row.row), clip);
             if let Some(error) = error {
                 let room = (row.control.x - 12.0 - end - 16.0).max(0.0);
@@ -479,6 +522,17 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         }
         SettingControl::Switch => {
             draw_switch(app, frame, row, clip);
+            if let Some(edit) = row.mcp_edit() {
+                draw_action_button(
+                    app,
+                    frame,
+                    edit,
+                    t!("settings-agent-edit"),
+                    ButtonRole::Normal,
+                    true,
+                    hovered,
+                );
+            }
             None
         }
         SettingControl::Action if editing => draw_field(app, frame, row, clip),
@@ -502,6 +556,28 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             let label = t!("settings-key-matches-show", count = count);
             let role = ButtonRole::Normal;
             draw_action_button(app, frame, row.control, &label, role, true, hovered);
+            None
+        }
+        SettingControl::Button
+            if let Setting::Agent(crate::layout::AgentSetting::Open(file)) = row.setting =>
+        {
+            let label = if matches!(
+                file,
+                crate::layout::AgentFile::UserSkills | crate::layout::AgentFile::WorkspaceSkills
+            ) {
+                t!("settings-agent-open")
+            } else {
+                t!("settings-agent-edit")
+            };
+            draw_action_button(
+                app,
+                frame,
+                row.control,
+                label,
+                ButtonRole::Normal,
+                true,
+                hovered,
+            );
             None
         }
         SettingControl::Button
@@ -880,6 +956,14 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         Setting::AiHeader(name) => (app.config.ai_headers.get(name).cloned(), ""),
         Setting::AddAiHeader => (None, t!("settings-ai-header-placeholder")),
         Setting::GitPath => (app.config.git_path.clone(), t!("settings-git-path-auto")),
+        Setting::AgentPath => (
+            app.config.agent_path.clone(),
+            t!("settings-agent-path-auto"),
+        ),
+        Setting::Agent(agent) => (
+            app.agent_setting_text(agent).map(str::to_owned),
+            app.agent_setting_placeholder(agent),
+        ),
         Setting::LatexPath => (app.config.latex_path.clone(), latex_auto.as_str()),
         Setting::TerminalStartFolder => (
             app.config.terminal_start_folder.clone(),

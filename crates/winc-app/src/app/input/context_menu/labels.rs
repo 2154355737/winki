@@ -40,6 +40,12 @@ impl App {
                     _ => t!("agent-model-loading"),
                 })
             }
+            MenuCommand::AgentSettingModel(_)
+            | MenuCommand::AgentSettingEffort(_)
+            | MenuCommand::AgentSettingCurrent(_)
+            | MenuCommand::AgentSettingModelsStatus => {
+                MenuLabel::plain(self.agent_setting_choice_label(command))
+            }
             MenuCommand::AgentEffort(model, effort) => MenuLabel::plain(
                 self.agent
                     .chat

@@ -614,6 +614,7 @@ impl App {
                 self.agent_message(generation, &message)
             }
             UserEvent::AgentClosed(generation, kind) => self.agent_closed(generation, kind),
+            UserEvent::RemoveAgentMcp(id) => self.remove_agent_mcp(id),
             UserEvent::AgentFullAccessConfirmed(generation, tab, root) => {
                 self.agent_full_access_confirmed(generation, tab, &root);
             }

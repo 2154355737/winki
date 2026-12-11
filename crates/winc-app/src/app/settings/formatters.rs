@@ -535,6 +535,9 @@ impl App {
     /// 并列出装了可用工具的语言（追加在后面，已经列出的不改变位置）。
     pub(in crate::app) fn formatter_ready(&mut self) {
         if self.settings.open {
+            if !self.settings.agent.loaded {
+                self.load_agent_settings();
+            }
             self.refresh_format_rows(true);
             self.request_redraw();
         }
@@ -555,10 +558,29 @@ impl App {
         if let Setting::NewTheme(dark) = setting {
             return self.new_theme(dark);
         }
+        if let Setting::Agent(agent) = setting {
+            if self.agent_mcp_action(agent) {
+                return;
+            }
+            if agent == crate::layout::AgentSetting::AddSkill {
+                self.settings_show_page(SettingsPage::Agent);
+                self.settings_start_editing(setting);
+                return self.settings_scroll_into_view();
+            }
+            if matches!(
+                agent,
+                crate::layout::AgentSetting::Model | crate::layout::AgentSetting::Effort
+            ) {
+                return self.show_agent_setting_choice(agent);
+            }
+        }
         let Some(row) = self.settings_layout().row(setting).copied() else {
             return;
         };
         let (target, anchor) = match setting {
+            Setting::Agent(crate::layout::AgentSetting::Open(file)) => {
+                return self.open_agent_setting_file(file);
+            }
             Setting::ImportTheme => return self.discover_theme_sources(),
             Setting::SaveTheme => return self.save_theme_import(false),
             Setting::ReplaceTheme => return self.save_theme_import(true),

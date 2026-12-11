@@ -160,6 +160,8 @@ pub enum UserEvent {
     AgentMessage(u64, Box<winc_config::Json>),
     /// Codex App Server 的连接已关闭。
     AgentClosed(u64, Option<std::io::ErrorKind>),
+    /// 用户确认从配置中移除一个 MCP 服务器。
+    RemoveAgentMcp(&'static str),
     /// Apply full access only to the confirmed workspace and chat.
     AgentFullAccessConfirmed(u64, u64, std::path::PathBuf),
 

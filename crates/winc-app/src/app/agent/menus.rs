@@ -60,13 +60,12 @@ impl App {
     }
 
     pub(super) fn refresh_agent_model_menu(&mut self) {
-        if self
-            .overlays
-            .context_menu
-            .as_ref()
-            .is_some_and(|m| m.target == MenuTarget::AgentModel)
-        {
-            self.open_agent_menu(Control::Model);
+        match self.overlays.context_menu.as_ref().map(|m| &m.target) {
+            Some(MenuTarget::AgentModel) => self.open_agent_menu(Control::Model),
+            Some(MenuTarget::AgentSettingChoice(setting)) => {
+                self.open_agent_setting_choice(*setting);
+            }
+            _ => {}
         }
     }
 
@@ -123,6 +122,7 @@ impl App {
                     | MenuTarget::AgentQuick
                     | MenuTarget::AgentSlash
                     | MenuTarget::AgentModel
+                    | MenuTarget::AgentSettingChoice(_)
                     | MenuTarget::AgentPermission
             )
         }) {

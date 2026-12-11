@@ -5,6 +5,7 @@
 
 pub(crate) mod about;
 mod adopt;
+mod agent;
 mod card;
 mod choices;
 mod fields;
@@ -86,6 +87,7 @@ pub struct SettingsState {
     /// 格式化页的语言在打开设置后、后台第一次算出工具选择时按语言表的顺序排列，此后只会增加，
     /// 不会减少，已列出的语言也不换位置；Vim 的冲突键随 Vim 模式和键位表的变化重新算。
     pub listed: Listed,
+    agent: agent::AgentSettings,
     /// 格式化页每一行（格式化工具、修复工具）与语言服务器页每种语言一行上显示的内容。
     pub tool_rows: Vec<(Setting, FormatRow)>,
     /// 格式化页各行所用的工具选择，在后台计算。
@@ -238,6 +240,9 @@ impl App {
         self.settings.keyboard = false;
         self.settings.hover = None;
         self.settings.listed = Listed::default();
+        self.settings.agent = Default::default();
+        self.settings.listed.agent_workspace = self.agent_root().is_some();
+        self.load_agent_settings();
         self.refresh_vim_key_rows();
         self.refresh_ai_header_rows();
         self.refresh_host_rows();
@@ -780,6 +785,14 @@ impl App {
 
         match setting.control() {
             SettingControl::Font => self.settings_start_editing(setting),
+            SettingControl::Switch
+                if matches!(
+                    setting,
+                    Setting::Agent(crate::layout::AgentSetting::McpEnabled(_))
+                ) =>
+            {
+                self.settings_open_menu(setting);
+            }
             SettingControl::Switch => self.settings_toggle(setting),
             SettingControl::Command
             | SettingControl::Action

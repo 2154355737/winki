@@ -16,10 +16,9 @@ mod user_input;
 pub(crate) use activity::{Activity, ActivityState};
 pub(crate) use development::{ChangeSet, EditKind, FilePatch, LineCounts, Step, StepState};
 pub(crate) use preferences::effort_label;
-pub(crate) use preferences::{ModelCatalog, Permission, Preferences};
+pub(crate) use preferences::{Model, ModelCatalog, Permission, Preferences};
 pub(super) use sessions::{
-    SessionEntry, SessionPage, SessionTitle, archive_request, list_request, prompt_title,
-    unsubscribe,
+    SessionEntry, SessionPage, SessionTitle, archive_request, list_request, unsubscribe,
 };
 pub(crate) use tool_usage::{ToolKind, ToolUsage};
 pub(crate) use user_input::{AnsweredQuestion, UserInput};
@@ -404,6 +403,13 @@ impl Session {
         self.history
             .back()
             .and_then(|m| matches!(m.role, Role::User).then_some(m.text.as_str()))
+    }
+
+    pub(super) fn title_seed(&self) -> Option<(&str, &str)> {
+        if self.active_turn() != Some(1) || self.title.name().is_some() {
+            return None;
+        }
+        Some((self.thread_id()?, self.sent_text()?))
     }
 
     pub(crate) fn progress(&self) -> Option<Progress> {
@@ -896,11 +902,23 @@ impl Session {
         root: &Path,
         value: &Json,
     ) -> (Vec<Json>, bool, Option<String>) {
+        self.receive_message(Some(root), value)
+    }
+
+    pub(super) fn receive_connection(&mut self, value: &Json) -> (Vec<Json>, bool, Option<String>) {
+        self.receive_message(None, value)
+    }
+
+    fn receive_message(
+        &mut self,
+        root: Option<&Path>,
+        value: &Json,
+    ) -> (Vec<Json>, bool, Option<String>) {
         let (messages, changed) = self.handle_message(root, value);
         (messages, changed, self.error_notice.take())
     }
 
-    fn handle_message(&mut self, root: &Path, value: &Json) -> (Vec<Json>, bool) {
+    fn handle_message(&mut self, root: Option<&Path>, value: &Json) -> (Vec<Json>, bool) {
         if let Some(method) = at(value, "method") {
             let Some(params) = value.get("params") else {
                 return (Vec::new(), false);
@@ -976,7 +994,9 @@ impl Session {
             {
                 self.initialized = true;
                 let mut messages = vec![obj([("method", s("initialized"))])];
-                if self.waiting() {
+                if self.waiting()
+                    && let Some(root) = root
+                {
                     messages.push(self.start_thread(root));
                 }
                 messages.push(preferences::model_request(None));
@@ -991,7 +1011,7 @@ impl Session {
                 if result
                     .get("thread")
                     .and_then(|thread| at(thread, "cwd"))
-                    .is_some_and(|cwd| Path::new(cwd) != root)
+                    .is_some_and(|cwd| Some(Path::new(cwd)) != root)
                 {
                     self.cancel_queued_prompt();
                     self.report_error(t!("agent-protocol-error"), true);
@@ -1071,7 +1091,6 @@ impl Session {
             self.terminal_calls.clear();
             self.turn_seq += 1;
             self.turn = Some(id.to_owned());
-            self.title.set_preview(&text);
             self.add(Role::User, text);
         } else if self.awaiting_compaction() {
             // The compact RPC acknowledges queuing with {}, not a turn ID.
@@ -1085,6 +1104,11 @@ impl Session {
         self.thread = Some("fixture".into());
         self.prompt(Path::new("."), text.into(), text.into(), false);
         self.begin_turn("fixture");
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn set_test_title(&mut self, title: &str) {
+        self.title.set_name(Some(title));
     }
 
     fn notification(&mut self, method: &str, params: &Json) -> bool {
@@ -1480,7 +1504,7 @@ impl Session {
     }
 }
 
-fn s(text: &str) -> Json {
+pub(super) fn s(text: &str) -> Json {
     Json::String(text.to_owned())
 }
 
@@ -1492,7 +1516,7 @@ fn utf8_end(text: &str, limit: usize) -> usize {
     end
 }
 
-fn at<'a>(json: &'a Json, name: &str) -> Option<&'a str> {
+pub(super) fn at<'a>(json: &'a Json, name: &str) -> Option<&'a str> {
     json.get(name).and_then(Json::as_str)
 }
 
@@ -1521,11 +1545,11 @@ fn turn_tokens(total: Option<u64>, baseline: Option<u64>) -> Option<u64> {
     total?.checked_sub(baseline?)
 }
 
-fn obj<const N: usize>(properties: [(&str, Json); N]) -> Json {
+pub(super) fn obj<const N: usize>(properties: [(&str, Json); N]) -> Json {
     Json::object(properties)
 }
 
-fn request(id: u32, method: &str, params: Json) -> Json {
+pub(super) fn request(id: u32, method: &str, params: Json) -> Json {
     obj([
         ("id", Json::Number(f64::from(id))),
         ("method", s(method)),

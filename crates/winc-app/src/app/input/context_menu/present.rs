@@ -243,6 +243,7 @@ impl App {
                 }
                 menu
             }
+            MenuTarget::AgentSettingChoice(setting) => self.agent_setting_choice_entries(*setting),
             MenuTarget::AgentModel => {
                 use crate::app::agent::ModelCatalog;
                 use MenuCommand::*;
@@ -1118,6 +1119,7 @@ impl App {
                 | MenuTarget::PullMode
                 | MenuTarget::StartupView
                 | MenuTarget::AiProtocol
+                | MenuTarget::AgentSettingChoice(_)
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
@@ -1153,6 +1155,7 @@ impl App {
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
             MenuTarget::AiProtocol => Some(Setting::AiProtocol),
+            MenuTarget::AgentSettingChoice(setting) => Some(Setting::Agent(setting)),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),
@@ -1222,6 +1225,7 @@ impl App {
                     MenuTarget::MarkdownBlock(..)
                         | MenuTarget::AgentNew
                         | MenuTarget::AgentModel
+                        | MenuTarget::AgentSettingChoice(_)
                         | MenuTarget::AgentPermission
                         | MenuTarget::AgentQuick
                         | MenuTarget::AgentSlash

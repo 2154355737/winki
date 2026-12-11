@@ -20,6 +20,10 @@ impl App {
             None if setting == Setting::TerminalShell => self.config.terminal_shell.clone(),
             None if setting == Setting::Proxy => self.config.network_proxy.clone(),
             None if setting == Setting::GitPath => self.config.git_path.clone(),
+            None if setting == Setting::AgentPath => self.config.agent_path.clone(),
+            None if let Setting::Agent(agent) = setting => {
+                self.agent_setting_text(agent).map(str::to_owned)
+            }
             None if setting == Setting::LatexPath => self.config.latex_path.clone(),
             None if setting == Setting::EditorRulers => rulers_text(&self.config.editor_rulers),
             None if setting == Setting::FilesExclude => exclude_text(&self.config.files_exclude),
@@ -138,6 +142,27 @@ impl App {
                 self.settings.error = None;
                 self.set_focus(Focus::Settings);
                 self.set_git_path(value);
+            }
+            None if let Setting::Agent(agent) = setting => self.commit_agent_text(agent, value),
+            None if setting == Setting::AgentPath => {
+                // Windows 的「复制文件地址」会加上一对引号；只保存路径本身。
+                let text = value.as_deref().unwrap_or_default();
+                let text = text
+                    .strip_prefix('"')
+                    .and_then(|path| path.strip_suffix('"'))
+                    .unwrap_or(text);
+                if !text.is_empty() && !super::super::agent::valid_program_path(text) {
+                    self.settings.error =
+                        Some((setting, t!("settings-agent-path-invalid").to_owned()));
+                    self.request_redraw();
+                    return;
+                }
+                self.settings_cancel_field();
+                let value = (!text.is_empty()).then(|| text.to_owned());
+                if self.config.agent_path != value {
+                    self.config.agent_path = value;
+                    self.save_config();
+                }
             }
             None if setting == Setting::LatexPath => {
                 self.settings.editing = None;

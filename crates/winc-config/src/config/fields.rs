@@ -659,7 +659,10 @@ const TERMINAL: &[Field] = &[
 ];
 
 /// `git` 一节。
-const AGENT: &[Field] = &[bool_field!("enabled", agent_enabled)];
+const AGENT: &[Field] = &[
+    bool_field!("enabled", agent_enabled),
+    string_field!("path", agent_path),
+];
 
 const GIT: &[Field] = &[
     bool_field!("enabled", git_enabled),

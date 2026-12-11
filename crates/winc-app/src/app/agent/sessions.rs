@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::protocol::{
-    SessionEntry, SessionPage, SessionTitle, archive_request, list_request, prompt_title, unsubscribe,
+    SessionEntry, SessionPage, SessionTitle, archive_request, list_request, unsubscribe,
 };
 use super::*;
 
@@ -734,19 +734,10 @@ impl App {
         let Some(chat) = self.agent.chat_at(key) else {
             return t!("agent-new").into();
         };
-        if let Some(title) = chat.session.title.label() {
+        if let Some(title) = chat.session.title.name() {
             return title.into();
         }
-        let text = chat
-            .session
-            .history
-            .iter()
-            .find(|msg| matches!(msg.role, Role::User))
-            .map_or_else(|| chat.draft.text(), |msg| msg.text.as_str());
-        let title = prompt_title(text);
-        if !title.is_empty() {
-            title.into()
-        } else if chat.worktree.is_some() || chat.worktree_requested {
+        if chat.worktree.is_some() || chat.worktree_requested {
             t!("agent-new-worktree").into()
         } else {
             t!("agent-new").into()

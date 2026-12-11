@@ -104,7 +104,9 @@ The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`
 
 ## Codex
 
-Install the Codex CLI with `app-server` support, make sure `codex` is on your `PATH`, and sign in with `codex login`. Open a local folder, enable Agent in Settings → Modules, and click Codex in the status bar. The command palette also has **Codex: Toggle Chat** and **Codex: Add Selection to Chat**. Enter sends; Shift+Enter adds a line. SSH and WSL projects are not supported.
+Install the Codex CLI with `app-server` support and sign in with `codex login`. Enable Agent in Settings → Agent. Winc looks for `codex` on `PATH` by default; set the Codex CLI path to use a specific installation the next time Codex starts. Open a local folder, then click Codex in the status bar. The command palette also has **Codex: Toggle Chat** and **Codex: Add Selection to Chat**. Enter sends; Shift+Enter adds a line. SSH and WSL projects are not supported.
+
+Settings → Agent lists user MCP servers and locally discovered user and workspace skills. Use the MCP form to add, edit, enable, or remove a standard I/O or HTTP server. Toggle a skill, remove its user override, or add a rule by name or `SKILL.md` path without editing TOML. The page also provides model defaults and shortcuts to instructions, command rules, and advanced configuration. Winc does not change Codex's configuration precedence, project trust, or per-chat permissions, and does not restart an active server when you edit these settings.
 
 Chat shows command progress and keeps the output and exit code available after the reply. In a new chat with **Full Access** and the Terminal module enabled, Codex can run a command such as `cargo build` in a dedicated Winc terminal tab. Ask it to use the IDE terminal. Restricted modes keep using Codex's sandbox; these commands still appear in chat.
 

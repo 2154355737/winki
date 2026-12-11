@@ -30,6 +30,8 @@ impl Requests {
                     | "turn/start"
                     | "turn/interrupt"
                     | "thread/compact/start"
+                    | "config/read"
+                    | "thread/name/set"
                     | "thread/unsubscribe"
             )
         ) {
@@ -83,16 +85,21 @@ impl Chat {
 
 impl App {
     pub(super) fn start_agent_process(&mut self) -> Option<bool> {
+        self.agent_root()?;
+        self.ensure_agent_process()
+    }
+
+    fn ensure_agent_process(&mut self) -> Option<bool> {
         // Keep the current generation until AgentClosed delivers a pipe/startup
         // error, even if a send has already marked its session disconnected.
         if self.agent.process.is_some() {
             return Some(false);
         }
         let proxy = self.link.proxy.clone()?;
-        self.agent_root()?;
         self.agent.generation = self.agent.generation.wrapping_add(1);
         self.agent.process = Some(transport::start(
             self.format.formatter.shell().clone(),
+            self.config.agent_path.clone(),
             proxy,
             self.agent.generation,
         ));
@@ -105,8 +112,9 @@ impl App {
             .map_or(ChatActivity::Idle, Chat::activity)
     }
 
-    pub(super) fn load_agent_models(&mut self) {
-        match self.start_agent_process() {
+    pub(in crate::app) fn load_agent_models(&mut self) {
+        // The catalog is user-scoped; it does not need an open project or chat.
+        match self.ensure_agent_process() {
             Some(true) => self.initialize_agent_server(),
             Some(false) => {
                 if let Some(message) = self.agent.connection.retry_models() {
@@ -215,7 +223,7 @@ impl App {
         self.send_for_chat(self.agent.sessions.active_tab(), message)
     }
 
-    fn send_for_chat(&mut self, tab: u64, mut message: Json) -> bool {
+    pub(super) fn send_for_chat(&mut self, tab: u64, mut message: Json) -> bool {
         self.agent.rpc.assign(tab, &mut message);
         match self.agent.process.as_ref() {
             Some(tx) if tx.send(message).is_ok() => return true,
@@ -238,33 +246,51 @@ impl App {
     }
 
     pub(in crate::app) fn agent_message(&mut self, generation: u64, message: &Json) {
-        if self.agent.generation != generation
-            || !self.agent_enabled()
-            || self.agent.root.as_deref() != self.agent_root()
+        if self.agent.generation != generation {
+            return;
+        }
+        let project = self.agent_enabled()
+            && self.agent.root.is_some()
+            && self.agent.root.as_deref() == self.agent_root();
+        let id = message.get("id").and_then(Json::as_number);
+        if message.get("method").is_none()
+            && (project || self.agent_server_running())
+            && id.is_some_and(|id| {
+                id == f64::from(protocol::INITIALIZE) || id == f64::from(protocol::MODEL_LIST)
+            })
         {
+            self.receive_agent_connection(message, project);
             return;
         }
-        if self.agent.root.is_none() {
+        if !project {
             return;
         }
-        if let Some(method) = message.get("method") {
+        if let Some(method) = message.get("method").and_then(Json::as_str) {
             let params = message.get("params");
             let thread = params
                 .and_then(|v| v.get("threadId"))
                 .and_then(Json::as_str);
+            if message.get("id").is_none()
+                && let (Some(thread), Some(params)) = (thread, params)
+                && self.receive_agent_title_event(method, thread, params)
+            {
+                return;
+            }
             let tab = thread.and_then(|thread| {
                 self.agent.sessions.thread_tab(thread).or_else(|| {
                     (self.agent.chat.session.thread_id() == Some(thread))
                         .then(|| self.agent.sessions.active_tab())
                 })
             });
-            if method.as_str() == Some("thread/name/updated") && message.get("id").is_none() {
+            if method == "thread/name/updated" && message.get("id").is_none() {
                 if let Some(thread) = thread {
                     match params.and_then(|v| v.get("threadName")) {
                         Some(Json::String(name)) => {
                             self.update_agent_thread_title(thread, tab, Some(name));
                         }
-                        None | Some(Json::Null) => self.update_agent_thread_title(thread, tab, None),
+                        None | Some(Json::Null) => {
+                            self.update_agent_thread_title(thread, tab, None)
+                        }
                         _ => {}
                     }
                 }
@@ -282,12 +308,13 @@ impl App {
             }
             return;
         }
-        let Some(id) = message.get("id").and_then(Json::as_number) else {
+        let Some(id) = id else {
             return;
         };
-        if id == f64::from(protocol::INITIALIZE) || id == f64::from(protocol::MODEL_LIST) {
-            self.receive_agent_connection(message);
-        } else if let Some((tab, local)) = self.agent.rpc.take(id) {
+        if let Some((tab, local)) = self.agent.rpc.take(id) {
+            if self.receive_agent_title_reply(tab, local, message) {
+                return;
+            }
             let mut message = message.clone();
             if let Json::Object(object) = &mut message {
                 object.insert("id".into(), Json::Number(f64::from(local)));
@@ -298,10 +325,9 @@ impl App {
         }
     }
 
-    fn receive_agent_connection(&mut self, message: &Json) {
-        let root = self.agent.root.as_deref().expect("checked project");
+    fn receive_agent_connection(&mut self, message: &Json, project: bool) {
         let initialized_before = self.agent.connection.initialized();
-        let (messages, changed, error) = self.agent.connection.receive(root, message);
+        let (messages, changed, error) = self.agent.connection.receive_connection(message);
         if let Some(error) = error {
             if !self.agent.connection.initialized() {
                 self.disconnect_agent(Some(error));
@@ -319,7 +345,7 @@ impl App {
                 return;
             }
         }
-        if initialized && !initialized_before {
+        if project && initialized && !initialized_before {
             let root = self.agent.root.clone().expect("checked project");
             let initialized = &self.agent.connection;
             let mut pending = Vec::new();
@@ -394,6 +420,10 @@ impl App {
                 chat.stop_pending = false;
             }
         }
+        let title_seed = was_waiting
+            .then(|| chat.session.title_seed())
+            .flatten()
+            .map(|(thread, sent)| (thread.to_owned(), sent.to_owned()));
         if chat.session.started()
             && was_waiting
             && chat.session.sent_text() == Some(chat.draft_message().as_str())
@@ -422,6 +452,9 @@ impl App {
             if !self.send_for_chat(tab, message) {
                 return;
             }
+        }
+        if let Some((thread, sent)) = title_seed {
+            self.start_agent_title(tab, thread, &sent);
         }
         if !active {
             if activity_changed && self.agent.open {
@@ -498,6 +531,7 @@ impl App {
             self.dismiss_popup();
         }
         self.agent.rpc.pending.clear();
+        self.agent.title_jobs = Default::default();
         self.agent.connection.disconnected();
         for (_, chat) in self.agent.chats_mut() {
             if let Some(error) = &error

@@ -496,6 +496,8 @@ pub struct Config {
     pub lsp_enabled: Option<bool>,
     /// 是否启用提供本地 Codex 面板的 Agent 模块。
     pub agent_enabled: Option<bool>,
+    /// 本机 Codex CLI 的绝对路径；未设置时在 `PATH` 中查找。
+    pub agent_path: Option<String>,
     /// 是否为所有项目直接启动找到的语言服务器，不再询问，默认为否；为否时只直接启动用户为该
     /// 项目启用过的服务器。
     pub lsp_auto_start: Option<bool>,

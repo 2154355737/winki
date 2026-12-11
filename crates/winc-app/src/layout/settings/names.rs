@@ -166,7 +166,8 @@ impl Setting {
             S::TerminalModule => "terminal.enabled",
             S::RemoteModule => "remote.enabled",
             S::LspModule => "lsp.enabled",
-            S::AgentModule => "agent.enabled",
+            S::AgentModule | S::AgentEnabled => "agent.enabled",
+            S::AgentPath => "agent.path",
             S::RemoteRememberPasswords => "remote.rememberPasswords",
             S::RemoteGitIdentity => "remote.gitIdentity",
             // 各台主机的设置合在 `remote.hosts` 一项中，按主机逐项改写。
@@ -195,7 +196,7 @@ impl Setting {
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
             // 提示词保存在单独的文件中。
-            S::AiCommitPrompt => return None,
+            S::AiCommitPrompt | S::Agent(_) => return None,
         })
     }
 
@@ -380,6 +381,9 @@ impl Setting {
             Setting::RemoteModule => t!("settings-remote-module"),
             Setting::LspModule => t!("settings-lsp-module"),
             Setting::AgentModule => t!("agent-module"),
+            Setting::AgentEnabled => t!("settings-agent-enabled"),
+            Setting::AgentPath => t!("settings-agent-path"),
+            Setting::Agent(setting) => setting.label(),
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::RemoteGitIdentity => t!("settings-remote-git-identity"),
             Setting::HostShell => t!("settings-host-shell"),
@@ -546,6 +550,7 @@ impl Setting {
             Setting::GitScanDepth => Some(t!("settings-git-scan-depth-desc")),
             Setting::GitPullMode => Some(t!("settings-git-pull-desc")),
             Setting::GitPath => Some(t!("settings-git-path-desc")),
+            Setting::AgentPath => Some(t!("settings-agent-path-desc")),
             Setting::GitGenerateCommitMessage => {
                 Some(t!("settings-git-generate-commit-message-desc"))
             }

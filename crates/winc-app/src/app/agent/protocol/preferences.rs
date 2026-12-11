@@ -63,7 +63,7 @@ impl Permission {
         }
     }
 
-    pub(super) fn accepts(self, result: &Json) -> bool {
+    pub(in crate::app::agent) fn accepts(self, result: &Json) -> bool {
         result.get("sandbox").and_then(|value| at(value, "type")) == Some(self.sandbox_type())
             && at(result, "approvalPolicy") == Some(self.approval_policy())
             && at(result, "approvalsReviewer").is_none_or(|r| r == "user")
@@ -82,9 +82,10 @@ impl Permission {
 
 #[derive(Clone)]
 pub(crate) struct Model {
-    id: String,
+    pub(crate) id: String,
     pub(crate) label: String,
     pub(crate) efforts: Vec<String>,
+    pub(crate) is_default: bool,
     default_effort: Option<String>,
 }
 
@@ -96,6 +97,7 @@ pub(crate) fn effort_label(effort: &str) -> &str {
         "medium" => t!("agent-effort-medium"),
         "high" => t!("agent-effort-high"),
         "xhigh" => t!("agent-effort-xhigh"),
+        "max" => t!("agent-effort-max"),
         "ultra" => t!("agent-effort-ultra"),
         other => other,
     }
@@ -273,6 +275,7 @@ impl Preferences {
                 id: id.to_owned(),
                 label: label.to_owned(),
                 efforts,
+                is_default: model.get("isDefault").and_then(Json::as_bool) == Some(true),
                 default_effort: at(model, "defaultReasoningEffort")
                     .filter(|v| valid_effort(v))
                     .map(str::to_owned),

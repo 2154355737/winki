@@ -5,6 +5,14 @@
 //! 全部输入。工具不支持时返回 [`FormatError`]，不会修改文档。
 
 pub(super) mod command;
+
+/// 按工具设置使用的引号规则拆分参数，不运行 shell，也不展开路径。
+///
+/// # Errors
+/// 引号未配对时返回错误。
+pub fn split_arguments(text: &str) -> Result<Vec<String>, String> {
+    command::split(text, None)
+}
 mod fragment;
 mod install;
 mod place;
