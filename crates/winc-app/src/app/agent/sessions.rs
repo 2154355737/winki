@@ -7,6 +7,11 @@ use super::*;
 
 const TAB_HEIGHT: f32 = 28.0;
 const TAB_WIDTH: f32 = 76.0;
+const CHAT_TAB_MIN: f32 = 70.0;
+const CHAT_CLOSE_WIDTH: f32 = 20.0;
+const CHAT_CLOSE_INSET: f32 = 3.0;
+pub(crate) const CHAT_TAB_LABEL_START: f32 = 7.0;
+pub(crate) const CHAT_TAB_LABEL_END: f32 = CHAT_CLOSE_WIDTH + 2.0 * CHAT_CLOSE_INSET;
 const ROW: f32 = 28.0;
 const ACTION_WIDTH: f32 = 32.0;
 
@@ -101,10 +106,6 @@ impl Sessions {
         self.active
     }
 
-    pub(crate) fn multiple_tabs(&self) -> bool {
-        self.tabs.len() > 1
-    }
-
     fn tab(&self, key: u64) -> Option<&ChatTab> {
         self.tabs.iter().find(|tab| tab.key == key)
     }
@@ -151,30 +152,51 @@ impl Sessions {
         (start.min((self.tabs.len() - 1) / count * count), count)
     }
 
-    pub(super) fn tab_controls(&self, row: Rect) -> Vec<(Control, Rect)> {
+    pub(super) fn tab_controls(
+        &self,
+        row: Rect,
+        mut measure: impl FnMut(u64) -> f32,
+    ) -> Vec<(Control, Rect)> {
         let (start, count) = self.tab_page(row);
+        let page = &self.tabs[start..(start + count).min(self.tabs.len())];
         let overflow = self.has_tab_overflow(row);
-        let width = row.w
-            - if overflow {
-                TAB_HEIGHT + AGENT_GAP
-            } else {
-                0.0
-            };
-        let tab_w = ((width + AGENT_GAP) / count as f32 - AGENT_GAP).min(160.0);
+        let more = if overflow {
+            TAB_HEIGHT + AGENT_GAP
+        } else {
+            0.0
+        };
+        let room = (row.w - more - (page.len() - 1) as f32 * AGENT_GAP).max(0.0);
+        let minimum = CHAT_TAB_MIN.min(room / page.len() as f32);
+        let extra: Vec<_> = page
+            .iter()
+            .map(|tab| {
+                (measure(tab.key) + CHAT_TAB_LABEL_START + CHAT_TAB_LABEL_END)
+                    .ceil()
+                    .max(minimum)
+                    - minimum
+            })
+            .collect();
+        // Keep the minimum of every card; only compress the part needed for longer titles.
+        let wanted: f32 = extra.iter().sum();
+        let share = if wanted > 0.0 {
+            ((room - minimum * page.len() as f32) / wanted).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         let y = row.y + (row.h - TAB_HEIGHT) / 2.0;
-        let mut controls = Vec::new();
-        for (i, tab) in self.tabs.iter().skip(start).take(count).enumerate() {
-            let x = row.x + i as f32 * (tab_w + AGENT_GAP);
-            controls.push((
-                Control::ChatTab(tab.key),
-                Rect::new(x, y, tab_w, TAB_HEIGHT),
-            ));
-            if self.multiple_tabs() {
-                controls.push((
-                    Control::ChatClose(tab.key),
-                    Rect::new(x + tab_w - 23.0, y + 4.0, 20.0, 20.0),
-                ));
-            }
+        let mut x = row.x;
+        let mut controls = Vec::with_capacity(page.len() * 2 + usize::from(overflow));
+        for (tab, extra) in page.iter().zip(extra) {
+            let rect = Rect::new(x, y, minimum + extra * share, TAB_HEIGHT);
+            controls.push((Control::ChatTab(tab.key), rect));
+            let close = Rect::new(
+                rect.right() - CHAT_CLOSE_INSET - CHAT_CLOSE_WIDTH,
+                y + (TAB_HEIGHT - CHAT_CLOSE_WIDTH) / 2.0,
+                CHAT_CLOSE_WIDTH,
+                CHAT_CLOSE_WIDTH,
+            );
+            controls.push((Control::ChatClose(tab.key), close.intersect(rect)));
+            x = rect.right() + AGENT_GAP;
         }
         if overflow {
             controls.push((
@@ -219,7 +241,7 @@ impl Sessions {
 }
 
 fn tab_capacity(width: f32) -> usize {
-    (((width + AGENT_GAP) / (70.0 + AGENT_GAP)) as usize).max(1)
+    (((width + AGENT_GAP) / (CHAT_TAB_MIN + AGENT_GAP)) as usize).max(1)
 }
 
 pub(crate) struct SessionParts {
@@ -656,7 +678,7 @@ impl App {
         } else {
             draft
         };
-        let title = compact_title(title);
+        let title = prompt_title(title);
         if title.is_empty() {
             t!("agent-new").into()
         } else {
@@ -678,7 +700,7 @@ impl App {
                     .iter()
                     .find(|m| matches!(m.role, Role::User))
             {
-                tab.title = compact_title(&message.text);
+                tab.title = prompt_title(&message.text);
             }
         }
     }
@@ -702,7 +724,12 @@ impl App {
         } else {
             Some(tab)
         };
-        let Some(target) = target else { return };
+        let Some(target) = target else {
+            self.new_agent_chat();
+            self.remove_agent_tab(key);
+            self.focus_agent(Control::Input);
+            return;
+        };
         if let Some(id) = &target.thread {
             self.request_agent_resume(Resume {
                 id: id.clone(),
@@ -851,13 +878,4 @@ impl App {
         self.agent = replacement;
         self.ime.field_preedit.clear();
     }
-}
-
-fn compact_title(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(120)
-        .collect()
 }

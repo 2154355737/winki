@@ -3,7 +3,8 @@
 use super::*;
 use crate::app::Focus;
 use crate::app::agent::{
-    Control, LineCounts, Progress, Role, StepState, TextBlock, TextKey, effort_label,
+    CHAT_TAB_LABEL_END, CHAT_TAB_LABEL_START, Control, LineCounts, Progress, Role, StepState,
+    TextBlock, TextKey, effort_label,
 };
 
 mod activities;
@@ -20,7 +21,8 @@ pub(crate) use markdown::AgentMarkdown;
 const CHANGE_INSET: f32 = 16.0;
 const CHANGE_BOTTOM: f32 = 7.0;
 
-pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
+pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<(Rect, String)> {
+    let mut parts = || app.agent_parts_with(|font, text| frame.measure(font, text));
     let label = match control {
         Control::New => t!("agent-new"),
         Control::Close => t!("agent-close"),
@@ -28,8 +30,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
         Control::Sessions => t!("agent-chat-history"),
         Control::ChatMore => t!("agent-chat-more-tabs"),
         Control::ChatTab(key) => {
-            let rect = app
-                .agent_parts()?
+            let rect = parts()?
                 .controls
                 .into_iter()
                 .find(|(c, _)| *c == control)?
@@ -41,7 +42,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
         Control::Quick => t!("agent-quick"),
         Control::HistoryImage(index) => {
             let image = app.agent.history_images.get(index)?;
-            let history = app.agent_parts()?.history;
+            let history = parts()?.history;
             let mut rect = app
                 .agent
                 .transcript_controls
@@ -56,7 +57,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
         }
         Control::Image(index) | Control::RemoveImage(index) => {
             let image = app.agent.images.get(index)?;
-            let parts = app.agent_parts()?;
+            let parts = parts()?;
             let rect = parts.controls.iter().find(|(c, _)| *c == control)?.1;
             let name = image.path.file_name().unwrap_or_default().to_string_lossy();
             let label = if matches!(control, Control::RemoveImage(_)) {
@@ -78,8 +79,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
             if app.agent_usage_popup().is_some() {
                 return None;
             }
-            let (_, rect) = app
-                .agent_parts()?
+            let (_, rect) = parts()?
                 .controls
                 .into_iter()
                 .find(|(c, r)| *c == control && r.w > 0.0)?;
@@ -101,8 +101,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
             ));
         }
         Control::Model => {
-            return app
-                .agent_parts()?
+            return parts()?
                 .controls
                 .into_iter()
                 .find(|(c, _)| *c == control)
@@ -117,8 +116,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
                 });
         }
         Control::Permission => {
-            return app
-                .agent_parts()?
+            return parts()?
                 .controls
                 .into_iter()
                 .find(|(c, _)| *c == control)
@@ -133,7 +131,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
                 });
         }
         Control::CopyBubble(_) | Control::RestoreDraft(_) => {
-            let history = app.agent_parts()?.history;
+            let history = parts()?.history;
             let (_, mut rect) = *app
                 .agent
                 .bubble_actions
@@ -150,7 +148,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
             .then(|| (rect, label.to_owned()));
         }
         Control::FileDiff(..) => {
-            let history = app.agent_parts()?.history;
+            let history = parts()?.history;
             let (_, mut rect) = *app
                 .agent
                 .transcript_controls
@@ -166,7 +164,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
                 .session
                 .user_input()
                 .filter(|form| form.key == key)?;
-            let history = app.agent_parts()?.history;
+            let history = parts()?.history;
             let (_, mut rect) = *app
                 .agent
                 .transcript_controls
@@ -190,8 +188,7 @@ pub(super) fn tip(app: &App, control: Control) -> Option<(Rect, String)> {
         }
         _ => return None,
     };
-    let (_, rect) = app
-        .agent_parts()?
+    let (_, rect) = parts()?
         .controls
         .into_iter()
         .find(|(c, r)| *c == control && r.w > 0.0)?;
@@ -223,18 +220,43 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         (model + effort).ceil().clamp(36.0, 226.0),
         usage::entry_width(frame, chooser_font, usage),
     ];
-    let mut draft = std::mem::take(&mut app.agent.draft);
-    let wrapped = local.then(|| wrap_area_field(app, frame, parts.input.w, &mut draft, focused));
+    let wrapped = local.then(|| {
+        let mut draft = std::mem::take(&mut app.agent.draft);
+        let wrapped = wrap_area_field(app, frame, parts.input.w, &mut draft, focused);
+        app.agent.draft = draft;
+        wrapped
+    });
     app.agent.input_lines = wrapped.as_ref().map_or(1, AreaWrap::lines);
-    parts = app.agent_parts().expect("visible Codex panel");
+    parts = app
+        .agent_parts_with(|font, text| frame.measure(font, text))
+        .expect("visible Codex panel");
     let progress = app.agent.session.progress();
     frame.surface(card, p.sidebar_bg);
+    let inner = card.inset(14.0, 0.0);
+    let controls = app.layout.controls;
+    let header_end = if controls.w > 0.0 {
+        inner.right().min(controls.x - TAB_GAP)
+    } else {
+        inner.right()
+    };
+    let header = Rect::new(card.x, card.y, header_end - card.x, TOP_BAR);
+    let logo = (header.x + header.h / 2.0, center(header).1);
+    let logo_size = 13.0 * 1.05;
+    icons::gpt(frame, logo, logo_size, p.text, header);
+    ui_text(
+        frame,
+        app,
+        logo.0 + logo_size / 2.0 + 6.0,
+        header,
+        "Codex",
+        p.text,
+        header,
+    );
     if manager.is_some() {
         let row = parts.chat_row;
         let title = ellipsize(frame, t!("agent-chat-history"), app.fonts.ui, row.w);
         ui_text(frame, app, row.x, row, &title, p.text, row);
     }
-    let inner = card.inset(14.0, 0.0);
     frame.rect(
         Rect::new(inner.x, parts.chat_row.bottom(), inner.w, 1.0),
         p.border,
@@ -242,6 +264,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if let Some(wrapped) = wrapped {
         field_box(app, frame, parts.composer, p.sidebar_bg, focused, false);
         let area = parts.input;
+        let mut draft = std::mem::take(&mut app.agent.draft);
         let caret = draw_area_field(
             app,
             frame,
@@ -251,11 +274,11 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             t!("agent-placeholder"),
             focused,
         );
+        app.agent.draft = draft;
         if focused {
             app.ime.cursor = caret;
         }
     }
-    app.agent.draft = draft;
     attachments::draw(app, frame, parts.images);
     if let Some(parts) = manager {
         sessions::draw(app, frame, &parts);
@@ -280,12 +303,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 p.text_muted
             };
             let title = app.agent_chat_title(key);
-            let reserve_close = app.agent.sessions.multiple_tabs();
             let font = Font::ui(app.fonts.ui_small);
-            let left = rect.x + 25.0;
-            let right = rect.right() - if reserve_close { 23.0 } else { 7.0 };
-            icons::gpt(frame, (rect.x + 13.0, center(rect).1), 13.0, ink, rect);
-            let label = ellipsize(frame, &title, font.size, right - left);
+            let left = rect.x + CHAT_TAB_LABEL_START;
+            let right = rect.right() - CHAT_TAB_LABEL_END;
+            let label = truncate_end(frame, &title, font.size, right - left);
             frame.text(
                 font,
                 (left, ui_baseline(app, rect, font.size)),

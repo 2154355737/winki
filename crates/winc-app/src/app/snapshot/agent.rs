@@ -84,10 +84,27 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     assert_eq!(app.editor.active().unwrap().id, document);
 
     let header = Rect::new(
-        app.layout.agent.x + 14.0,
+        app.layout.agent.x + 8.0,
         app.layout.agent.y + 4.0,
-        controls.x - app.layout.agent.x - 22.0,
+        controls.x - app.layout.agent.x - 16.0,
         parts.chat_row.y - app.layout.agent.y - 8.0,
+    );
+    let logo = Rect::new(header.x, header.y + 4.0, 24.0, 24.0);
+    let ink = pixels(&app, logo);
+    let stride = (logo.w * SCALE) as usize;
+    let marked = || (0..ink.len()).filter(|&i| ink[i] != ink[0]);
+    let left = marked().map(|i| i % stride).min().expect("logo pixels");
+    let top = marked().next().unwrap() / stride;
+    assert!(
+        left.abs_diff(top) <= SCALE as usize,
+        "the Codex logo has matching left and top insets (left={left}, top={top})"
+    );
+    let title = Rect::new(logo.right() + 2.0, logo.y, 40.0, logo.h);
+    assert!(
+        pixels(&app, title)
+            .windows(2)
+            .any(|pair| pair[0] != pair[1]),
+        "the Codex label sits to the right of the logo"
     );
     let tab = parts
         .controls
@@ -97,15 +114,15 @@ fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
         .1;
     let tab_edge = Rect::new(tab.x + 3.0, center(tab).1 - 2.0, 3.0, 4.0);
     let background = Rect::new(app.layout.agent.x + 8.0, tab_edge.y, tab_edge.w, tab_edge.h);
-    let blank_header = pixels(&app, header);
+    let window_bar = pixels(&app, header);
     click(&mut app, center(tab));
     app.on_mouse_move(20.0, 220.0);
     app.agent.draft.set_text("Explain this function.");
     paint(&mut app);
     assert_eq!(
         pixels(&app, header),
-        blank_header,
-        "no chat title in the window bar"
+        window_bar,
+        "the panel logo and title are independent of the active chat"
     );
     assert_eq!(
         pixels(&app, tab_edge),
@@ -278,8 +295,13 @@ fn codex_sessions_resume_archive_restore_and_keep_drafts_separate() {
         list.get("params").unwrap().get("cwd").unwrap().compact(),
         cwd
     );
+    let preview = Json::String(format!(
+        "First chat\n![image](<{}>)",
+        image_path.to_string_lossy().replace('\\', "/")
+    ))
+    .compact();
     let entries = format!(
-        r#"{{"data":[{{"id":"one","name":"First chat","cwd":{cwd}}},{{"id":"other","preview":"Foreign chat","cwd":"other"}}],"nextCursor":"older"}}"#
+        r#"{{"data":[{{"id":"one","preview":{preview},"cwd":{cwd}}},{{"id":"other","preview":"Foreign chat","cwd":"other"}}],"nextCursor":"older"}}"#
     );
     respond(&mut app, &list, &entries);
     assert_eq!(app.agent.sessions.entries.len(), 1);
@@ -659,7 +681,7 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
         assert_eq!((pair[0].y, pair[0].h), (pair[1].y, pair[1].h));
     }
     for (i, (control, rect)) in parts.controls.iter().enumerate() {
-        if rect.w == 0.0 {
+        if rect.w == 0.0 || matches!(control, Control::ChatClose(_)) {
             continue;
         }
         for (_, other) in &parts.controls[..i] {
@@ -673,6 +695,115 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
             assert_eq!(parts.composer.intersect(*rect), *rect);
         }
     }
+}
+
+#[test]
+fn codex_chat_titles_omit_local_image_attachments() {
+    let dir = sample_folder("codex-chat-title-attachments");
+    let mut app = app_with(&dir, true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let key = app.agent.sessions.active_tab();
+    let attachment = format!(
+        "![image](<{}>)",
+        dir.join("screen shot (1).png")
+            .to_string_lossy()
+            .replace('\\', "/")
+    );
+    let draft = format!("你好帮我优化一下问题\n{attachment}");
+    app.agent.draft.set_text(&draft);
+    assert_eq!(app.agent_chat_title(key), "你好帮我优化一下问题");
+
+    app.agent.draft.set_text("");
+    app.agent.session.add(Role::User, &draft);
+    assert_eq!(app.agent_chat_title(key), "你好帮我优化一下问题");
+    assert_eq!(app.agent.session.history[0].text, draft);
+
+    app.agent.session.history.clear();
+    app.agent.session.add(Role::User, &attachment);
+    assert_eq!(app.agent_chat_title(key), winc_i18n::t!("agent-new"));
+}
+
+#[test]
+fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
+    let mut app = app_with(&sample_folder("codex-chat-card-width"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let short = app.agent.sessions.active_tab();
+    let rect = |parts: &crate::app::agent::Parts, wanted| {
+        parts.controls.iter().find(|(c, _)| *c == wanted).unwrap().1
+    };
+    app.agent.draft.set_text("Hi");
+    let parts = app.agent_parts().unwrap();
+    let small = rect(&parts, Control::ChatTab(short));
+    assert!(
+        small.w < 100.0,
+        "short titles should not fill a fixed-width card"
+    );
+    let close = rect(&parts, Control::ChatClose(short));
+    assert_eq!(close.intersect(small), close);
+    let (x, y) = center(close);
+    assert_eq!(app.agent_control_at(x, y), Some(Control::ChatClose(short)));
+
+    app.press_agent(Control::New);
+    let long = app.agent.sessions.active_tab();
+    app.agent
+        .draft
+        .set_text(&"Long conversation title ".repeat(8));
+    paint(&mut app);
+    let parts = app.agent_parts().unwrap();
+    assert_eq!(rect(&parts, Control::ChatTab(short)).w, small.w);
+    let wide = rect(&parts, Control::ChatTab(long));
+    assert!(wide.w > parts.chat_row.w / 2.0);
+    assert!(wide.right() <= parts.chat_row.right() + 0.01);
+    let long_close = rect(&parts, Control::ChatClose(long));
+    assert_eq!(long_close.intersect(wide).w, close.w);
+    assert!(
+        pixels(&app, long_close.inset(5.0, 5.0))
+            .windows(2)
+            .any(|pair| pair[0] != pair[1]),
+        "the rendered close icon must match the hit box while editing a draft"
+    );
+}
+
+#[test]
+fn closing_the_only_codex_chat_opens_a_fresh_chat_and_focuses_input() {
+    use winc_config::Json;
+    use winit::keyboard::{Key, NamedKey};
+
+    let mut app = app_with(&sample_folder("codex-chat-close-last"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let old = app.agent.sessions.active_tab();
+    app.agent.session.begin_test_turn("Earlier conversation");
+    app.agent_message(0, &Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap());
+    app.agent.draft.set_text("Old draft");
+
+    app.focus_agent_divider();
+    app.agent_tab(false);
+    assert_eq!(app.agent.focus, Control::ChatTab(old));
+    app.agent_tab(false);
+    assert_eq!(app.agent.focus, Control::ChatClose(old));
+    assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
+
+    let fresh = app.agent.sessions.active_tab();
+    assert_ne!(fresh, old);
+    let parts = app.agent_parts().unwrap();
+    let tabs: Vec<_> = parts
+        .controls
+        .iter()
+        .filter_map(|(c, _)| match c {
+            Control::ChatTab(key) => Some(*key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tabs, [fresh]);
+    assert!(app.agent.open);
+    assert_eq!(app.focus, Focus::Agent);
+    assert_eq!(app.agent.focus, Control::Input);
+    assert!(app.agent.session.history.is_empty());
+    assert!(app.agent.draft.text().is_empty());
+    assert_eq!(app.agent_chat_title(fresh), winc_i18n::t!("agent-new"));
 }
 
 #[test]

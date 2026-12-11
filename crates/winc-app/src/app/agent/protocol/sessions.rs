@@ -1,6 +1,7 @@
 //! Listing and reopening persisted App Server threads; no separate history store.
 
 use super::*;
+use crate::app::agent::prompt_title;
 
 const PAGE_SIZE: f64 = 40.0;
 
@@ -26,14 +27,14 @@ impl SessionPage {
                     return None;
                 }
                 let id = at(thread, "id")?.to_owned();
-                let title = ["name", "preview"]
-                    .into_iter()
-                    .filter_map(|key| at(thread, key))
-                    .find(|s| !s.trim().is_empty())
-                    .unwrap_or(t!("agent-session-untitled"))
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let title = at(thread, "name")
+                    .filter(|name| !name.trim().is_empty())
+                    .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .or_else(|| {
+                        let title = prompt_title(at(thread, "preview")?);
+                        (!title.is_empty()).then_some(title)
+                    })
+                    .unwrap_or_else(|| t!("agent-session-untitled").to_owned());
                 Some(SessionEntry {
                     id,
                     title,

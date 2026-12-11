@@ -6,13 +6,13 @@ mod sessions;
 mod transcript;
 mod transport;
 
-pub(crate) use sessions::SessionParts;
+pub(crate) use sessions::{CHAT_TAB_LABEL_END, CHAT_TAB_LABEL_START, SessionParts};
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use cpui_render::Rect;
+use cpui_render::{Font, Rect};
 use winc_config::Json;
 use winc_i18n::t;
 
@@ -38,6 +38,23 @@ const MIN_EDITOR_WIDTH: f32 = 230.0;
 pub(crate) const AGENT_BUTTON: f32 = 32.0;
 const AGENT_GAP: f32 = 4.0;
 const CHAT_ROW: f32 = 30.0;
+
+/// 从消息正文生成会话标题；图片附件留在消息里，不把引用路径带进标题。
+fn prompt_title(text: &str) -> String {
+    let body;
+    let text = if text.contains("![") {
+        body = images::message_images(text).0;
+        body.as_str()
+    } else {
+        text
+    };
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect()
+}
 
 /// 面板中可操作的控件，按 Tab 顺序排列。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -412,6 +429,19 @@ impl App {
     }
 
     pub(crate) fn agent_parts(&self) -> Option<Parts> {
+        self.agent_parts_with(|font, text| {
+            self.frame
+                .renderer
+                .as_ref()
+                .map_or(0.0, |r| r.font_system().measure(font, text))
+        })
+    }
+
+    /// 绘制期间字形缓存已被帧借用；用帧提供的测量函数算出相同的标签几何。
+    pub(crate) fn agent_parts_with(
+        &self,
+        mut measure: impl FnMut(Font, &str) -> f32,
+    ) -> Option<Parts> {
         (self.layout.agent.w > 0.0).then(|| {
             let mut parts = Parts::new(
                 self.layout.agent,
@@ -432,7 +462,10 @@ impl App {
                 }
             }
             if self.agent_root().is_some() && !self.agent.sessions.open {
-                let controls = self.agent.sessions.tab_controls(parts.chat_row);
+                let font = Font::ui(self.fonts.ui_small);
+                let controls = self.agent.sessions.tab_controls(parts.chat_row, |key| {
+                    measure(font, &self.agent_chat_title(key))
+                });
                 parts.controls.splice(..0, controls);
             }
             parts

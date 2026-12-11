@@ -79,7 +79,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
     let tip = workspace::panel::tooltip(app)
         .or_else(|| workspace::search_dialog::tooltip(app))
         .or_else(|| git_tip(app))
-        .or_else(|| button_tip(app))
+        .or_else(|| button_tip(app, frame))
         .or_else(|| link_tip(app))
         .or_else(|| log_tip(app))
         .or_else(|| app.hits.name_tip.clone())
@@ -188,10 +188,10 @@ fn tree_tip(app: &App) -> Option<(Rect, String)> {
 
 /// 返回鼠标所在按钮（查找条、文件树、侧栏、预览切换、格式工具栏等）的提示：对着的范围和文字；
 /// 鼠标不在这些按钮上时为 `None`。
-fn button_tip(app: &App) -> Option<(Rect, String)> {
+fn button_tip(app: &App, frame: &mut Frame<'_>) -> Option<(Rect, String)> {
     Some(match app.pointer.hover {
         Hover::Search(button) => (app.layout.search_parts().rect(button), button.label()),
-        Hover::Agent(control) => return agent::tip(app, control),
+        Hover::Agent(control) => return agent::tip(app, frame, control),
         Hover::TreeTool(tool) => match app.hits.tree_tools.iter().find(|(_, t)| *t == tool) {
             Some(&(button, _)) => (button, tool.label().to_owned()),
             None => return None,
