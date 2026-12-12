@@ -41,6 +41,8 @@ impl App {
                 })
             }
             MenuCommand::AgentSettingModel(_)
+            | MenuCommand::AgentTerminalAccess(_)
+            | MenuCommand::AgentDefaultPermission(_)
             | MenuCommand::AgentSettingEffort(_)
             | MenuCommand::AgentSettingCurrent(_)
             | MenuCommand::AgentSettingModelsStatus => {

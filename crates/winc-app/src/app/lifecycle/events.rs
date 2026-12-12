@@ -618,6 +618,21 @@ impl App {
             UserEvent::AgentFullAccessConfirmed(generation, tab, root) => {
                 self.agent_full_access_confirmed(generation, tab, &root);
             }
+            UserEvent::AgentModelConfirmed(generation, tab, thread, model, effort) => {
+                self.agent_model_confirmed(
+                    generation,
+                    tab,
+                    &thread,
+                    model.as_deref(),
+                    effort.as_deref(),
+                );
+            }
+            UserEvent::AgentDefaultFullAccessConfirmed => {
+                self.agent_default_full_access_confirmed()
+            }
+            UserEvent::AgentTerminalDecision(generation, request, allow) => {
+                self.agent_terminal_decision(generation, request, allow);
+            }
             UserEvent::FilesChanged => self.files_changed(),
             UserEvent::GitQuestion => self.poll_git_questions(),
             UserEvent::RemoteQuestion => self.poll_remote_questions(),

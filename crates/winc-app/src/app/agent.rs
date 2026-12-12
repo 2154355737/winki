@@ -24,12 +24,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use cpui_render::Rect;
 use winc_config::Json;
 use winc_i18n::t;
 
-use super::{App, Focus};
+use super::{App, Clock, Focus};
 use crate::field::TextField;
 use crate::theme::TOP_BAR;
 
@@ -50,6 +51,7 @@ const CHAT_ROW: f32 = 30.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Control {
     Divider,
+    Maximize,
     New,
     Sessions,
     Close,
@@ -108,7 +110,9 @@ pub(crate) struct Parts {
 pub(crate) struct Agent {
     pub(crate) chat: Box<Chat>,
     pub(crate) open: bool,
-    pub(crate) indicator_due: Option<std::time::Instant>,
+    pub(crate) maximized: bool,
+    pub(crate) indicator_due: Option<Instant>,
+    pub(crate) welcome_motion: Option<(u64, Clock)>,
     project_epoch: u64,
     pub(crate) focus: Control,
     keyboard_focus: bool,
@@ -124,6 +128,8 @@ pub(crate) struct Agent {
     rpc: runtime::Requests,
     title_jobs: titles::Jobs,
     terminal_jobs: std::collections::HashMap<u16, terminal::Job>,
+    terminal_requests: HashMap<u64, terminal::Pending>,
+    next_terminal_request: u64,
 }
 
 impl Default for Agent {
@@ -131,7 +137,9 @@ impl Default for Agent {
         Self {
             chat: Box::default(),
             open: false,
+            maximized: false,
             indicator_due: None,
+            welcome_motion: None,
             project_epoch: 0,
             focus: Control::Input,
             keyboard_focus: false,
@@ -147,6 +155,8 @@ impl Default for Agent {
             rpc: runtime::Requests::default(),
             title_jobs: titles::Jobs::default(),
             terminal_jobs: Default::default(),
+            terminal_requests: HashMap::new(),
+            next_terminal_request: 0,
         }
     }
 }
@@ -182,6 +192,8 @@ pub(crate) struct Chat {
     worktree_requested: bool,
     worktree_prompt: Option<(String, String)>,
     stop_pending: bool,
+    /// Last dedicated task terminal; never points at a user shell.
+    terminal: Option<u16>,
 }
 
 impl Default for Chat {
@@ -214,6 +226,7 @@ impl Default for Chat {
             worktree_requested: false,
             worktree_prompt: None,
             stop_pending: false,
+            terminal: None,
         }
     }
 }
@@ -237,6 +250,25 @@ impl Agent {
 }
 
 impl App {
+    pub(crate) fn agent_welcome_progress(&mut self) -> f32 {
+        if !self.animations_on() {
+            self.agent.welcome_motion = None;
+            return 1.0;
+        }
+        let tab = self.agent.sessions.active_tab();
+        let (_, clock) = match self.agent.welcome_motion {
+            Some(motion) if motion.0 == tab => motion,
+            _ => *self
+                .agent
+                .welcome_motion
+                .insert((tab, Clock::new(Duration::from_millis(520)))),
+        };
+        if !clock.done() {
+            self.agent.indicator_due = Some(Instant::now() + Duration::from_millis(16));
+        }
+        clock.progress()
+    }
+
     pub(crate) fn agent_enabled(&self) -> bool {
         self.config.agent_enabled == Some(true)
     }
@@ -284,7 +316,7 @@ impl App {
         }
         let mut preferences = std::mem::take(&mut self.agent.chat.session.preferences);
         preferences.disconnect();
-        preferences.permission = preferences.permission.safe_default();
+        preferences.permission = preferences.permission.for_new_chat(&self.config);
         preferences.catalog = ModelCatalog::Idle;
         self.agent = Agent {
             open,
@@ -305,9 +337,19 @@ impl App {
         }
         self.agent.open = !self.agent.open;
         if self.agent.open {
+            if self.agent.root.is_none() {
+                self.agent.chat.session.preferences.permission = self
+                    .agent
+                    .chat
+                    .session
+                    .preferences
+                    .permission
+                    .for_new_chat(&self.config);
+            }
             self.agent.root = self.agent_root().map(Path::to_path_buf);
             self.focus_agent(Control::Input);
         } else {
+            self.agent.maximized = false;
             self.agent.sessions.open = false;
             self.dismiss_agent_menu();
             if matches!(self.focus, Focus::Agent | Focus::AgentPanel) {

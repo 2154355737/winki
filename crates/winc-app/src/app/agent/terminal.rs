@@ -1,7 +1,9 @@
 //! Codex dynamic tool backed by Winc's dedicated, local task terminal.
 
-use crate::app::App;
-use winc_config::Json;
+use crate::app::{AlertButton, AlertKey, App, UserEvent};
+use std::path::PathBuf;
+use winc_config::{AgentTerminalAccess, Json};
+use winc_i18n::t;
 
 const TOOL: &str = "run_in_ide_terminal";
 const MAX_COMMAND: usize = 4096;
@@ -13,13 +15,21 @@ pub(super) struct Job {
     item: String,
     command: String,
     output: String,
+    auto_close: bool,
+}
+
+pub(super) struct Pending {
+    job: Job,
+    params: Json,
+    root: PathBuf,
+    argv: Vec<String>,
 }
 
 pub(super) fn tool_spec() -> Json {
     Json::parse(r#"{
         "type":"function",
         "name":"run_in_ide_terminal",
-        "description":"Run a finite local build, test, or other command in its own visible Winc IDE terminal, in the current chat's workspace or worktree. Use this for builds and tests when the user has selected Full Access. In other modes, use the normal sandboxed execution tool. Pass argv, e.g. [\"cargo\", \"build\"], not a shell command line. Returns the exit code and recent output.",
+        "description":"Run a finite local command in a dedicated Winc IDE terminal in this chat's workspace or worktree. Requires Full Access; the user's terminal policy may disable calls or require confirmation of every command. Respect denials and use the normal sandboxed execution tool in other permission modes. Winc controls tab reuse and closing; each call runs an isolated process, without retaining shell state. Pass argv, e.g. [\"cargo\", \"build\"], not a shell command line. Returns exit code and recent output.",
         "inputSchema":{
             "type":"object",
             "properties":{"argv":{"type":"array","items":{"type":"string"},"minItems":1}},
@@ -162,6 +172,18 @@ impl App {
             self.cancel_agent_terminal(id);
             return true;
         }
+        if field(message, "method") == Some("serverRequest/resolved")
+            && message.get("id").is_none()
+            && let Some(request) = message.get("params").and_then(|p| p.get("requestId"))
+            && let Some((&id, _)) = self
+                .agent
+                .terminal_requests
+                .iter()
+                .find(|(_, pending)| pending.job.tab == tab && &pending.job.rpc == request)
+        {
+            self.agent.terminal_requests.remove(&id);
+            return true;
+        }
         if field(message, "method") != Some("item/tool/call") {
             return false;
         }
@@ -171,7 +193,13 @@ impl App {
         if !is_tool(params) {
             return false;
         }
-        if self.agent.terminal_jobs.values().any(|job| &job.rpc == id) {
+        if self.agent.terminal_jobs.values().any(|job| &job.rpc == id)
+            || self
+                .agent
+                .terminal_requests
+                .values()
+                .any(|p| &p.job.rpc == id)
+        {
             return true;
         }
         if let Err(error) = self.queue_agent_terminal(tab, id.clone(), params) {
@@ -181,13 +209,23 @@ impl App {
     }
 
     fn queue_agent_terminal(&mut self, tab: u64, rpc: Json, params: &Json) -> Result<(), String> {
+        let access = self.config.agent_terminal_access.unwrap_or_default();
+        if access == AgentTerminalAccess::Disabled {
+            return Err("IDE terminal calls are disabled in Agent settings.".into());
+        }
         let unavailable = "The IDE terminal requires Full Access for the current turn. Use the normal Codex execution tool in other modes.";
         let chat = self.agent.chat_at(tab).ok_or(unavailable)?;
         if !chat.session.can_run_terminal(params) || chat.stop_pending {
             return Err(unavailable.into());
         }
         let turn = chat.session.active_turn().ok_or(unavailable)?;
-        if self.agent.terminal_jobs.values().any(|job| job.tab == tab) {
+        if self.agent.terminal_jobs.values().any(|job| job.tab == tab)
+            || self
+                .agent
+                .terminal_requests
+                .values()
+                .any(|p| p.job.tab == tab)
+        {
             return Err("An IDE terminal command is already running in this chat.".into());
         }
         let call = field(params, "callId")
@@ -209,13 +247,112 @@ impl App {
             return Err("Repeated IDE terminal call or too many calls in this turn.".into());
         }
         let item = format!("winc-ide-terminal:{turn}:{call}");
-        let terminal = match self.start_agent_terminal(&root, &argv, &command) {
+        let pending = Pending {
+            job: Job {
+                tab,
+                turn,
+                rpc,
+                item,
+                command,
+                output: String::new(),
+                auto_close: self.config.agent_terminal_auto_close == Some(true),
+            },
+            params: params.clone(),
+            root,
+            argv,
+        };
+        if access == AgentTerminalAccess::Confirm {
+            self.agent.next_terminal_request += 1;
+            let request = self.agent.next_terminal_request;
+            let generation = self.agent.generation;
+            let detail = format!(
+                "{}\n\n{}\n{}",
+                t!("agent-terminal-confirm-detail"),
+                pending.root.display(),
+                pending.job.command
+            );
+            self.agent.terminal_requests.insert(request, pending);
+            let shown = self.present_alert(
+                t!("agent-terminal-confirm-title"),
+                &detail,
+                vec![
+                    AlertButton::cancel(t!("common-cancel")),
+                    AlertButton {
+                        key: Some(AlertKey::Command('r')),
+                        ..AlertButton::new(t!("agent-terminal-confirm-run")).mnemonic('r')
+                    },
+                ],
+                None,
+                move |choice, _| {
+                    Some(UserEvent::AgentTerminalDecision(
+                        generation,
+                        request,
+                        choice == 1,
+                    ))
+                },
+            );
+            if !shown {
+                self.agent.terminal_requests.remove(&request);
+                return Err(
+                    "Cannot request IDE terminal approval while another dialog is open.".into(),
+                );
+            }
+            return Ok(());
+        }
+        self.launch_agent_terminal(pending)
+    }
+
+    pub(in crate::app) fn agent_terminal_decision(
+        &mut self,
+        generation: u64,
+        request: u64,
+        allow: bool,
+    ) {
+        if generation != self.agent.generation {
+            return;
+        }
+        let Some(pending) = self.agent.terminal_requests.remove(&request) else {
+            return;
+        };
+        let tab = pending.job.tab;
+        let valid = self.config.agent_terminal_access.unwrap_or_default()
+            != AgentTerminalAccess::Disabled
+            && self.agent_enabled()
+            && self.agent.chat_at(tab).is_some_and(|chat| {
+                !chat.stop_pending
+                    && chat.session.active_turn() == Some(pending.job.turn)
+                    && chat.session.can_run_terminal(&pending.params)
+                    && chat.worktree.as_ref().or(self.agent.root.as_ref()) == Some(&pending.root)
+            });
+        let rpc = pending.job.rpc.clone();
+        let error = if !allow {
+            Some("The user declined this IDE terminal command.".to_owned())
+        } else if !valid {
+            Some("The IDE terminal request is no longer authorized for this turn.".to_owned())
+        } else {
+            self.launch_agent_terminal(pending).err()
+        };
+        if let Some(error) = error {
+            self.send_to_codex(response(rpc, None, "", Some(&error)));
+        }
+        self.request_redraw();
+    }
+
+    fn launch_agent_terminal(&mut self, pending: Pending) -> Result<(), String> {
+        let Pending {
+            job, root, argv, ..
+        } = pending;
+        let tab = job.tab;
+        let previous = (self.config.agent_terminal_reuse == Some(true))
+            .then(|| self.agent.chat_at(tab).and_then(|chat| chat.terminal))
+            .flatten();
+        let terminal = match self.start_agent_terminal(&root, &argv, &job.command, previous) {
             Ok(id) => id,
             Err(error) => {
                 if let Some(chat) = self.agent.chat_at_mut(tab) {
                     chat.session.terminal_activity(
-                        &item,
-                        &command_item(&command, None, &error, "failed"),
+                        &job.item,
+                        &command_item(&job.command, None, &error, "failed"),
                         true,
                     );
                 }
@@ -224,22 +361,13 @@ impl App {
             }
         };
         let chat = self.agent.chat_at_mut(tab).expect("checked chat");
+        chat.terminal = Some(terminal);
         chat.session.terminal_activity(
-            &item,
-            &command_item(&command, None, "", "inProgress"),
+            &job.item,
+            &command_item(&job.command, None, "", "inProgress"),
             false,
         );
-        self.agent.terminal_jobs.insert(
-            terminal,
-            Job {
-                tab,
-                turn,
-                rpc,
-                item,
-                command,
-                output: String::new(),
-            },
-        );
+        self.agent.terminal_jobs.insert(terminal, job);
         self.request_redraw();
         Ok(())
     }
@@ -291,9 +419,16 @@ impl App {
             }
             self.request_redraw();
         }
+        if job.auto_close {
+            self.close_agent_terminal(id);
+        }
     }
 
     pub(in crate::app) fn fail_agent_terminals(&mut self, error: &str) {
+        let pending = std::mem::take(&mut self.agent.terminal_requests);
+        for (_, pending) in pending {
+            self.send_to_codex(response(pending.job.rpc, None, "", Some(error)));
+        }
         let ids: Vec<_> = self.agent.terminal_jobs.keys().copied().collect();
         for id in ids {
             self.stop_agent_terminal(id);
@@ -302,6 +437,9 @@ impl App {
     }
 
     pub(super) fn cancel_agent_terminals(&mut self, tab: Option<u64>) {
+        self.agent
+            .terminal_requests
+            .retain(|_, p| !tab.is_none_or(|tab| tab == p.job.tab));
         let ids: Vec<_> = self
             .agent
             .terminal_jobs
@@ -322,6 +460,9 @@ impl App {
                 let item = command_item(&job.command, None, &job.output, "interrupted");
                 chat.session.terminal_activity(&job.item, &item, true);
                 self.request_redraw();
+            }
+            if job.auto_close {
+                self.close_agent_terminal(id);
             }
         }
     }

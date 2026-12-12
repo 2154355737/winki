@@ -164,6 +164,12 @@ pub enum UserEvent {
     RemoveAgentMcp(&'static str),
     /// Apply full access only to the confirmed workspace and chat.
     AgentFullAccessConfirmed(u64, u64, std::path::PathBuf),
+    /// Apply a model choice only to the confirmed connection, chat and thread.
+    AgentModelConfirmed(u64, u64, String, Option<String>, Option<String>),
+    /// Explicit consent to use full access for new Agent conversations.
+    AgentDefaultFullAccessConfirmed,
+    /// A decision for one IDE terminal call in one server generation.
+    AgentTerminalDecision(u64, u64, bool),
 
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),

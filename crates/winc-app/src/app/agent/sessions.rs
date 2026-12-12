@@ -375,7 +375,7 @@ impl App {
         let controls: Vec<_> = self
             .agent_parts()
             .into_iter()
-            .flat_map(|p| p.controls.into_iter().take(2))
+            .flat_map(|p| p.controls.into_iter().filter(|(c, _)| c.in_chat_bar()))
             .chain(self.agent_session_controls(parts))
             .filter(|&(control, rect)| rect.w > 0.0 && self.agent_control_enabled(control))
             .collect();
@@ -389,7 +389,7 @@ impl App {
         let (control, rect) = controls[index];
         if !matches!(
             control,
-            Control::New | Control::Sessions | Control::SessionTab(_)
+            Control::Maximize | Control::New | Control::Sessions | Control::SessionTab(_)
         ) {
             let dy = if rect.y < parts.list.y {
                 rect.y - parts.list.y
@@ -715,7 +715,7 @@ impl App {
             .session
             .preferences
             .permission
-            .safe_default();
+            .for_new_chat(&self.config);
         let key = self.add_agent_chat(None, permission);
         self.agent.sessions.open = false;
         key

@@ -24,7 +24,10 @@ impl App {
         // 设置中的默认语言：当前的设置打勾。
         let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
         match command {
-            MenuCommand::AgentSettingModel(_) | MenuCommand::AgentSettingEffort(_) => {
+            MenuCommand::AgentSettingModel(_)
+            | MenuCommand::AgentSettingEffort(_)
+            | MenuCommand::AgentTerminalAccess(_)
+            | MenuCommand::AgentDefaultPermission(_) => {
                 return self.agent_setting_choice_checked(command);
             }
             MenuCommand::AgentSettingCurrent(_) => return Some(true),

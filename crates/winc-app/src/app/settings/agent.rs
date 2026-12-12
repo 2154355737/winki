@@ -3,6 +3,7 @@
 mod mcp;
 mod models;
 mod skills;
+mod terminal;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -163,6 +164,8 @@ impl App {
     pub(super) fn agent_setting_on(&self, setting: AgentSetting) -> bool {
         let loaded = &self.settings.agent;
         match setting {
+            AgentSetting::TerminalAutoClose => self.config.agent_terminal_auto_close,
+            AgentSetting::TerminalReuse => self.config.agent_terminal_reuse,
             AgentSetting::McpEnabled(id) => loaded.mcp.get(id).copied(),
             AgentSetting::SkillEnabled(skill) => loaded.skills.get(&skill).copied(),
             AgentSetting::McpHttp => self.settings.listed.agent_mcp_form.map(|form| form.http),
@@ -231,6 +234,18 @@ impl App {
     }
 
     pub(super) fn move_agent_switch(&mut self, setting: AgentSetting, enabled: bool) {
+        match setting {
+            AgentSetting::TerminalAutoClose => {
+                self.config.agent_terminal_auto_close = Some(enabled)
+            }
+            AgentSetting::TerminalReuse => self.config.agent_terminal_reuse = Some(enabled),
+            _ => return self.move_codex_switch(setting, enabled),
+        }
+        self.save_config();
+        self.request_redraw();
+    }
+
+    fn move_codex_switch(&mut self, setting: AgentSetting, enabled: bool) {
         if setting == AgentSetting::McpHttp {
             self.set_agent_mcp_http(enabled);
             return;

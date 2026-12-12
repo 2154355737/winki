@@ -14,6 +14,17 @@ pub(crate) enum Permission {
 }
 
 impl Permission {
+    pub(in crate::app::agent) fn for_new_chat(self, config: &winc_config::Config) -> Self {
+        use winc_config::AgentPermission as P;
+        match config.agent_default_permission {
+            Some(P::ReadOnly) => Self::ReadOnly,
+            Some(P::Workspace) => Self::Workspace,
+            Some(P::UnattendedWorkspace) => Self::UnattendedWorkspace,
+            Some(P::FullAccess) => Self::FullAccess,
+            None => self.safe_default(),
+        }
+    }
+
     pub(crate) fn safe_default(self) -> Self {
         if self == Self::ReadOnly {
             Self::ReadOnly
@@ -128,6 +139,13 @@ pub(crate) struct Preferences {
 }
 
 impl Preferences {
+    pub(in crate::app::agent) fn model_id(&self) -> Option<&str> {
+        self.selected
+            .as_ref()
+            .map(|(model, _)| model.id.as_str())
+            .or(self.default_model.as_deref())
+    }
+
     pub(crate) fn model_label(&self) -> &str {
         self.selected
             .as_ref()

@@ -52,6 +52,14 @@ pub enum AgentFile {
 /// Codex 设置页上的一行。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentSetting {
+    /// Authorization policy for unsandboxed IDE terminal calls.
+    TerminalAccess,
+    /// Close completed task terminals.
+    TerminalAutoClose,
+    /// Reuse the last idle task terminal within one chat.
+    TerminalReuse,
+    /// Permission used for new conversations.
+    DefaultPermission,
     /// 用户默认模型。
     Model,
     /// 用户默认推理强度。
@@ -105,9 +113,15 @@ pub(crate) struct McpForm {
 impl AgentSetting {
     pub(crate) fn control(self) -> SettingControl {
         match self {
-            Self::Model | Self::Effort => SettingControl::Choice,
+            Self::Model | Self::Effort | Self::TerminalAccess | Self::DefaultPermission => {
+                SettingControl::Choice
+            }
             Self::McpField(_) => SettingControl::Command,
-            Self::McpEnabled(_) | Self::SkillEnabled(_) | Self::McpHttp => SettingControl::Switch,
+            Self::McpEnabled(_)
+            | Self::SkillEnabled(_)
+            | Self::McpHttp
+            | Self::TerminalAutoClose
+            | Self::TerminalReuse => SettingControl::Switch,
             Self::AddMcp | Self::AddSkill | Self::SaveMcp | Self::CancelMcp | Self::RemoveMcp => {
                 SettingControl::Action
             }
@@ -118,6 +132,10 @@ impl AgentSetting {
     pub(crate) fn label(self) -> &'static str {
         use AgentFile as F;
         match self {
+            Self::TerminalAccess => t!("settings-agent-terminal-access"),
+            Self::TerminalAutoClose => t!("settings-agent-terminal-auto-close"),
+            Self::TerminalReuse => t!("settings-agent-terminal-reuse"),
+            Self::DefaultPermission => t!("settings-agent-default-permission"),
             Self::Model => t!("settings-agent-model"),
             Self::Effort => t!("settings-agent-effort"),
             Self::McpEnabled(name) => name,
@@ -191,6 +209,15 @@ pub(super) fn agent_sections(listed: &Listed) -> Vec<Section> {
         group(
             t!("settings-agent-group-model"),
             vec![Setting::Agent(A::Model), Setting::Agent(A::Effort)],
+        ),
+        group(
+            t!("settings-agent-group-terminal"),
+            vec![
+                Setting::Agent(A::TerminalAccess),
+                Setting::Agent(A::TerminalAutoClose),
+                Setting::Agent(A::TerminalReuse),
+                Setting::Agent(A::DefaultPermission),
+            ],
         ),
         group(t!("settings-agent-group-mcp"), mcp),
     ];

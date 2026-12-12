@@ -164,7 +164,6 @@ impl App {
             self.request_redraw();
             return;
         }
-        let preferences = &mut self.agent.chat.session.preferences;
         match command {
             MenuCommand::AgentNewChat | MenuCommand::AgentNewLocalChat => {
                 self.new_agent_chat();
@@ -195,8 +194,9 @@ impl App {
                 self.focus_agent(Control::Usage);
                 self.agent.usage_open = true;
             }
-            MenuCommand::AgentModel(index) => preferences.select_model(index),
-            MenuCommand::AgentEffort(model, effort) => preferences.select_effort(model, effort),
+            MenuCommand::AgentModel(_) | MenuCommand::AgentEffort(..) => {
+                self.select_agent_model(command)
+            }
             MenuCommand::AgentModelsRetry => {
                 self.load_agent_models();
                 self.open_agent_menu(Control::Model);
@@ -204,6 +204,115 @@ impl App {
             _ => return,
         }
         self.request_redraw();
+    }
+
+    fn select_agent_model(&mut self, command: MenuCommand) {
+        let session = &self.agent.chat.session;
+        let preferences = &session.preferences;
+        let (index, effort) = match command {
+            MenuCommand::AgentModel(index) => (index, None),
+            MenuCommand::AgentEffort(index, effort) => (Some(index), Some(effort)),
+            _ => return,
+        };
+        let model = match index {
+            Some(index) => {
+                let Some(model) = preferences.models.get(index) else {
+                    return;
+                };
+                Some(model)
+            }
+            None => None,
+        };
+        let selected_effort = match effort {
+            Some(index) => {
+                let Some(effort) = model.and_then(|model| model.efforts.get(index)) else {
+                    return;
+                };
+                Some(effort.clone())
+            }
+            None => None,
+        };
+        let target = model.map(|model| model.id.clone());
+        let effective = target.as_deref().or(preferences.default_model.as_deref());
+        if session.has_conversation()
+            && effective != preferences.model_id()
+            && let Some(thread) = session.thread_id().map(str::to_owned)
+        {
+            let label = model.map_or(t!("agent-model-default"), |model| model.label.as_str());
+            let title = t!("agent-model-switch-confirm", model = label);
+            let generation = self.agent.generation;
+            let tab = self.agent.sessions.active_tab();
+            self.show_alert(
+                &title,
+                t!("agent-model-switch-warning"),
+                vec![
+                    AlertButton::cancel(t!("common-cancel")),
+                    AlertButton {
+                        key: Some(AlertKey::Command('s')),
+                        ..AlertButton::new(t!("agent-model-switch")).mnemonic('s')
+                    },
+                ],
+                None,
+                move |choice, _| {
+                    (choice == 1).then(|| {
+                        UserEvent::AgentModelConfirmed(
+                            generation,
+                            tab,
+                            thread.clone(),
+                            target.clone(),
+                            selected_effort.clone(),
+                        )
+                    })
+                },
+            );
+        } else {
+            self.apply_agent_model_choice(target.as_deref(), selected_effort.as_deref());
+        }
+    }
+
+    fn apply_agent_model_choice(&mut self, model: Option<&str>, effort: Option<&str>) {
+        let preferences = &mut self.agent.chat.session.preferences;
+        let index = match model {
+            Some(id) => {
+                let Some(index) = preferences.models.iter().position(|model| model.id == id) else {
+                    return;
+                };
+                Some(index)
+            }
+            None => None,
+        };
+        if let (Some(index), Some(effort)) = (index, effort) {
+            let Some(effort) = preferences.models[index]
+                .efforts
+                .iter()
+                .position(|value| value == effort)
+            else {
+                return;
+            };
+            preferences.select_effort(index, effort);
+        } else {
+            preferences.select_model(index);
+        }
+    }
+
+    pub(in crate::app) fn agent_model_confirmed(
+        &mut self,
+        generation: u64,
+        tab: u64,
+        thread: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) {
+        if generation == self.agent.generation
+            && tab == self.agent.sessions.active_tab()
+            && self.agent.chat.session.thread_id() == Some(thread)
+            && self.agent_enabled()
+            && self.agent.open
+            && self.agent_control_enabled(Control::Model)
+        {
+            self.apply_agent_model_choice(model, effort);
+            self.request_redraw();
+        }
     }
 
     fn confirm_agent_full_access(&mut self) {

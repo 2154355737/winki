@@ -196,7 +196,16 @@ impl Setting {
             S::ExplorerMenu | S::FileAssociations => return None,
             S::ExportSettings | S::ImportSettings => return None,
             // 提示词保存在单独的文件中。
-            S::AiCommitPrompt | S::Agent(_) => return None,
+            S::AiCommitPrompt => return None,
+            S::Agent(setting) => {
+                return match setting {
+                    AgentSetting::TerminalAccess => Some("agent.terminalAccess"),
+                    AgentSetting::TerminalAutoClose => Some("agent.terminalAutoClose"),
+                    AgentSetting::TerminalReuse => Some("agent.terminalReuse"),
+                    AgentSetting::DefaultPermission => Some("agent.defaultPermission"),
+                    _ => None,
+                };
+            }
         })
     }
 

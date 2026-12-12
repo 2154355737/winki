@@ -133,6 +133,8 @@ pub enum MenuCommand {
     AgentSettingEffort(Option<usize>),
     AgentSettingCurrent(crate::layout::AgentSetting),
     AgentSettingModelsStatus,
+    AgentTerminalAccess(winc_config::AgentTerminalAccess),
+    AgentDefaultPermission(Option<winc_config::AgentPermission>),
     /// 允许在工作区写入，提权需确认。
     AgentWorkspace,
     /// 只读，不允许提权。

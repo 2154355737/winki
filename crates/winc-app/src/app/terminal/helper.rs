@@ -500,7 +500,7 @@ impl App {
             .terminal
             .run_queue
             .iter()
-            .any(|start| matches!(start.owner, super::run::RunOwner::Agent(_)));
+            .any(|start| matches!(start.owner, super::run::RunOwner::Agent { .. }));
         if !shown && !editor_waiting && !agent_waiting {
             return;
         }
@@ -703,12 +703,7 @@ impl App {
         }
         let mut replaced = Vec::new();
         if t.error.is_none() {
-            let group = t.last_dock_group(Dock::Primary).unwrap_or(0);
-            let (size, slack) = geometry
-                .get(group)
-                .copied()
-                .flatten()
-                .unwrap_or((size, slack));
+            let default_group = t.last_dock_group(Dock::Primary).unwrap_or(0);
             for start in std::mem::take(&mut t.run_queue) {
                 if !shown
                     && !editor_waiting
@@ -722,11 +717,22 @@ impl App {
                         t.next_id = t.next_id.wrapping_add(1);
                         (t.next_id, Some(entry), replaces)
                     }
-                    super::run::RunOwner::Agent(id) => {
+                    super::run::RunOwner::Agent { id, replaces } => {
                         client.send(&ToHelper::WatchOutput { tab: id });
-                        (id, None, None)
+                        (id, None, replaces)
                     }
                 };
+                let group = replaces
+                    .and_then(|id| {
+                        (0..t.group_count())
+                            .find(|&at| t.group_tabs(at).iter().any(|tab| tab.id == id))
+                    })
+                    .unwrap_or(default_group);
+                let (size, slack) = geometry
+                    .get(group)
+                    .copied()
+                    .flatten()
+                    .unwrap_or((size, slack));
                 let cwd = entry.is_none().then(|| start.launch.cwd.clone());
                 let size = if cwd.is_some() && !shown {
                     Size {

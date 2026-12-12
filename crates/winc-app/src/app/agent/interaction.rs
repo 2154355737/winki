@@ -10,10 +10,11 @@ use crate::app::{App, Drag, Focus, Hover, scroll};
 use super::{Agent, Control, Development, FilePatch, Progress, Role, images};
 
 impl Control {
-    fn in_chat_bar(self) -> bool {
+    pub(super) fn in_chat_bar(self) -> bool {
         matches!(
             self,
-            Self::New
+            Self::Maximize
+                | Self::New
                 | Self::Sessions
                 | Self::Close
                 | Self::ChatTab(_)
@@ -151,6 +152,8 @@ impl App {
                     && self.agent.chat.transcript_text.text().is_some()
                 {
                     self.agent.chat.transcript_text.clear();
+                } else if self.agent.maximized {
+                    self.toggle_agent_maximized();
                 } else {
                     self.toggle_agent();
                 }
@@ -531,6 +534,7 @@ impl App {
         }
         match control {
             Control::Divider => self.drag_agent_width(None),
+            Control::Maximize => self.toggle_agent_maximized(),
             Control::Close => self.toggle_agent(),
             Control::ChatTab(key) | Control::ChatClose(key) => {
                 self.press_chat_tab(key, matches!(control, Control::ChatClose(_)))

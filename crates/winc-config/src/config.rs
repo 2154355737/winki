@@ -2,6 +2,7 @@
 //!
 //! 每一项设置的键名和读写规则由 `fields` 模块给出。
 
+mod agent;
 mod auto_pairs;
 mod fields;
 mod proxy;
@@ -16,6 +17,7 @@ use crate::json::{self, Json};
 use fields::*;
 use winc_i18n::{LocaleChoice, t};
 
+pub use agent::{AgentPermission, AgentTerminalAccess};
 pub use auto_pairs::{AutoPair, AutoPairs};
 pub use fields::set_settings_sections;
 pub use remote_host::{ForwardPort, RemoteHost};
@@ -498,6 +500,14 @@ pub struct Config {
     pub agent_enabled: Option<bool>,
     /// 本机 Codex CLI 的绝对路径；未设置时在 `PATH` 中查找。
     pub agent_path: Option<String>,
+    /// User authorization for IDE terminal calls; defaults to full-access only.
+    pub agent_terminal_access: Option<AgentTerminalAccess>,
+    /// Close Agent-owned task terminals after their results have been captured.
+    pub agent_terminal_auto_close: Option<bool>,
+    /// Replace the previous idle task terminal belonging to the same chat.
+    pub agent_terminal_reuse: Option<bool>,
+    /// Default for new chats; absent preserves the previous safe-default behavior.
+    pub agent_default_permission: Option<AgentPermission>,
     /// 是否为所有项目直接启动找到的语言服务器，不再询问，默认为否；为否时只直接启动用户为该
     /// 项目启用过的服务器。
     pub lsp_auto_start: Option<bool>,

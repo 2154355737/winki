@@ -23,6 +23,10 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::AgentSettingEffort(_)
         | MenuCommand::AgentSettingCurrent(_)
         | MenuCommand::AgentSettingModelsStatus => "",
+        MenuCommand::AgentTerminalAccess(access) => access.label(),
+        MenuCommand::AgentDefaultPermission(permission) => {
+            permission.map_or(t!("settings-agent-safe-default"), |p| p.label())
+        }
         MenuCommand::AgentEffortTitle => t!("agent-effort-title"),
         MenuCommand::AgentModelsRetry => t!("agent-model-retry"),
         MenuCommand::AgentWorkspace

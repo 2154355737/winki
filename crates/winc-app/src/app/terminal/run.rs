@@ -173,7 +173,10 @@ pub(super) enum RunOwner {
         entry: RunEntry,
         replaces: Option<u16>,
     },
-    Agent(u16),
+    Agent {
+        id: u16,
+        replaces: Option<u16>,
+    },
 }
 
 /// 运行命令行用的 shell 属于哪一类：决定启动参数和引号规则。
@@ -588,6 +591,7 @@ impl App {
         root: &Path,
         argv: &[String],
         label: &str,
+        previous: Option<u16>,
     ) -> Result<u16, String> {
         if !self.terminal_enabled() {
             return Err(t!("terminal-module-disabled").into());
@@ -599,11 +603,22 @@ impl App {
         if let Some(error) = &self.terminal.error {
             return Err(error.clone());
         }
+        // Reuse the logical terminal tab, not a live shell or its environment.
+        // A new PTY per command preserves argv, cwd and exit-code isolation.
+        let replaces = previous.filter(|id| {
+            self.terminal.all_tabs().any(|tab| {
+                tab.id == *id
+                    && tab.pane_count() == 1
+                    && tab.agent_command
+                    && tab.ended.is_some()
+                    && tab.cwd == os_bytes(root.as_os_str())
+            })
+        });
         let t = &mut self.terminal;
         t.next_id = t.next_id.wrapping_add(1);
         let id = t.next_id;
         t.run_queue.push(RunStart {
-            owner: RunOwner::Agent(id),
+            owner: RunOwner::Agent { id, replaces },
             launch: Launch {
                 program: Some(argv[0].as_bytes().to_vec()),
                 args: argv[1..].iter().map(|s| s.as_bytes().to_vec()).collect(),
@@ -623,11 +638,25 @@ impl App {
         if let Some(at) = t
             .run_queue
             .iter()
-            .position(|start| matches!(start.owner, RunOwner::Agent(tab) if tab == id))
+            .position(|start| matches!(start.owner, RunOwner::Agent { id: tab, .. } if tab == id))
         {
             t.run_queue.remove(at);
         } else if let Some(client) = &t.client {
             client.send(&ToHelper::Stop { tab: id });
+        }
+    }
+
+    /// Close only the task's pane, including in a background group, without
+    /// stealing focus from the Agent composer or an editor.
+    pub(in crate::app) fn close_agent_terminal(&mut self, id: u16) {
+        let Some(group) = self.terminal.group_of(id) else {
+            return;
+        };
+        let focus = self.focus;
+        self.with_terminal_group(group, |app| app.close_terminal_now(id));
+        self.tidy_terminal_groups();
+        if !focus.in_terminal() && self.focus != focus {
+            self.set_focus(focus);
         }
     }
 
@@ -773,18 +802,25 @@ impl App {
     /// 替换已退出的旧标签：新标签放回旧标签的位置，旧标签的终端随之关闭。
     pub(super) fn retire_run_tabs(&mut self, replaced: Vec<(u16, u16)>) {
         for (new, old) in replaced {
-            let t = &mut self.terminal;
-            let (Some(from), Some(to)) = (t.index_of(new), t.index_of(old)) else {
+            let group = (0..self.terminal.group_count())
+                .find(|&at| self.terminal.group_tabs(at).iter().any(|tab| tab.id == old));
+            let Some(group) = group else {
                 continue;
             };
-            if let Some(client) = &t.client {
-                client.send(&ToHelper::Close { tab: old });
-            }
-            let tab = t.tabs.remove(from);
-            let to = if from < to { to - 1 } else { to };
-            t.tabs[to] = tab;
-            t.active = to;
-            self.forget_terminal_tab(old);
+            self.with_terminal_group(group, |app| {
+                let t = &mut app.terminal;
+                let (Some(from), Some(to)) = (t.index_of(new), t.index_of(old)) else {
+                    return;
+                };
+                if let Some(client) = &t.client {
+                    client.send(&ToHelper::Close { tab: old });
+                }
+                let tab = t.tabs.remove(from);
+                let to = if from < to { to - 1 } else { to };
+                t.tabs[to] = tab;
+                t.active = to;
+                app.forget_terminal_tab(old);
+            });
         }
     }
 }

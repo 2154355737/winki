@@ -109,6 +109,7 @@ impl Progress {
             "imageView" => Self::ViewingImage,
             "imageGeneration" => Self::GeneratingImage,
             "plan" => Self::Planning,
+            "contextCompaction" => Self::Compacting,
             "fileChange" => Self::Writing,
             "webSearch" => match item.get("action").and_then(|a| at(a, "type")) {
                 Some("openPage") => Self::OpenWebPage,
@@ -262,6 +263,11 @@ pub(crate) struct Session {
     pending: Option<(String, String)>,
     stopping: bool,
     compacting: bool,
+    /// At most one automatic request for a given cumulative usage snapshot.
+    auto_compact_attempt: Option<u64>,
+    /// A failed or ineffective compaction must not loop before the next user turn.
+    auto_compact_blocked: bool,
+    context_compacted: bool,
     error_notice: Option<String>,
     reported_turn_error: Option<String>,
     files: BTreeMap<String, String>,
@@ -343,12 +349,35 @@ impl Session {
         self.connected() && !self.busy()
     }
 
+    fn auto_compact(&mut self) -> Option<Json> {
+        let usage = self.context_usage?;
+        let (used, window) = (usage.used?, usage.window?);
+        // Leave room for the next prompt. Never inject a second turn while
+        // Codex is working; its own in-turn compaction remains authoritative.
+        if window == 0
+            || u128::from(used) * 10 < u128::from(window) * 9
+            || self.auto_compact_attempt == Some(usage.total)
+            || self.auto_compact_blocked
+            || !self.can_compact()
+        {
+            return None;
+        }
+        let message = self.compact()?;
+        self.auto_compact_attempt = Some(usage.total);
+        Some(message)
+    }
+
+    pub(in crate::app) fn has_conversation(&self) -> bool {
+        self.turn_seq > 0
+    }
+
     pub(super) fn compact(&mut self) -> Option<Json> {
         if !self.can_compact() {
             return None;
         }
         let thread = self.thread.as_deref()?;
         self.compacting = true;
+        self.auto_compact_blocked = true;
         self.turn_started = Some(Instant::now());
         Some(request(
             THREAD_COMPACT,
@@ -425,7 +454,12 @@ impl Session {
             Some(Progress::Approval)
         } else if self.user_input().is_some() {
             Some(Progress::UserInput)
-        } else if self.compacting {
+        } else if self.compacting
+            || self
+                .active
+                .iter()
+                .any(|(_, progress)| *progress == Progress::Compacting)
+        {
             Some(Progress::Compacting)
         } else if self.waiting() {
             Some(if self.connected() {
@@ -595,6 +629,8 @@ impl Session {
         self.finish_turn(None);
         self.previous_usage = None;
         self.context_usage = None;
+        self.auto_compact_attempt = None;
+        self.auto_compact_blocked = false;
     }
 
     fn finish_turn(&mut self, completed_at: Option<i64>) {
@@ -641,6 +677,7 @@ impl Session {
         self.turn = None;
         self.stopping = false;
         self.compacting = false;
+        self.context_compacted = false;
         self.files.clear();
         self.active.clear();
     }
@@ -722,7 +759,9 @@ impl Session {
             if next.total < previous.total {
                 return false;
             }
-            if next.total == previous.total && previous.used.is_some() {
+            if next.total == previous.total
+                && (previous.used.is_some() || self.auto_compact_attempt == Some(next.total))
+            {
                 // A repeated cumulative snapshot is not a new model call.
                 next.used = previous.used;
                 next.last_cache = previous.last_cache;
@@ -738,6 +777,23 @@ impl Session {
             return false;
         }
         self.context_usage = Some(next);
+        true
+    }
+
+    fn record_compaction(&mut self) -> bool {
+        if self.context_compacted {
+            return false;
+        }
+        self.context_compacted = true;
+        self.auto_compact_blocked = true;
+        self.add(Role::Activity, t!("agent-compacted"));
+        if let Some(usage) = &mut self.context_usage {
+            // A completed compaction invalidates occupancy, not lifetime usage.
+            // Wait for a newer token snapshot rather than showing a made-up 0%.
+            usage.used = None;
+            usage.last_cache = None;
+            self.auto_compact_attempt = Some(usage.total);
+        }
         true
     }
 
@@ -960,7 +1016,26 @@ impl Session {
         root: Option<&Path>,
         value: &Json,
     ) -> (Vec<Json>, bool, Option<String>) {
-        let (messages, changed) = self.handle_message(root, value);
+        let (mut messages, changed) = self.handle_message(root, value);
+        let eligible = match at(value, "method") {
+            Some("thread/tokenUsage/updated") => true,
+            Some("turn/completed") => {
+                value
+                    .get("params")
+                    .and_then(|params| params.get("turn"))
+                    .and_then(|turn| at(turn, "status"))
+                    == Some("completed")
+            }
+            _ => false,
+        };
+        if root.is_some()
+            && changed
+            && eligible
+            && value.get("params").and_then(|p| at(p, "threadId")) == self.thread.as_deref()
+            && let Some(message) = self.auto_compact()
+        {
+            messages.push(message);
+        }
         (messages, changed, self.error_notice.take())
     }
 
@@ -1134,6 +1209,7 @@ impl Session {
 
     fn begin_turn(&mut self, id: &str) {
         if let Some((text, _)) = self.pending.take() {
+            self.auto_compact_blocked = false;
             self.terminal_calls.clear();
             self.turn_seq += 1;
             self.turn = Some(id.to_owned());
@@ -1147,9 +1223,14 @@ impl Session {
 
     #[cfg(test)]
     pub(in crate::app) fn begin_test_turn(&mut self, text: &str) {
-        self.thread = Some("fixture".into());
+        self.begin_test_turn_in(text, "fixture");
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn begin_test_turn_in(&mut self, text: &str, thread: &str) {
+        self.thread = Some(thread.into());
         self.prompt(Path::new("."), text.into(), text.into(), false);
-        self.begin_turn("fixture");
+        self.begin_turn(thread);
     }
 
     #[cfg(test)]
@@ -1198,14 +1279,12 @@ impl Session {
                     self.finish_activities(ActivityState::Interrupted);
                     self.add(Role::Activity, t!("agent-stopped"));
                 }
-                Some("completed") if self.compacting => {
-                    self.add(Role::Activity, t!("agent-compacted"));
-                    if self.turn_total_tokens.is_none()
-                        && let Some(usage) = &mut self.context_usage
-                    {
-                        // Compaction invalidates occupancy, not lifetime usage.
-                        usage.used = None;
-                        usage.last_cache = None;
+                Some("completed") if self.compacting && !self.context_compacted => {
+                    // Older servers may not emit a contextCompaction item.
+                    let usage = self.context_usage;
+                    self.record_compaction();
+                    if self.turn_total_tokens.is_some() {
+                        self.context_usage = usage;
                     }
                 }
                 _ => {}
@@ -1313,6 +1392,9 @@ impl Session {
                         changed = self.start_item(id, progress);
                     }
                     changed |= self.tool_usage.record(id, item);
+                    if completed && at(item, "type") == Some("contextCompaction") {
+                        changed |= self.record_compaction();
+                    }
                     let recorded = self.record_activity(id, item, completed);
                     // Command failures already have an activity row with output and an exit code.
                     if completed && recorded && at(item, "type") != Some("commandExecution") {
@@ -1715,6 +1797,155 @@ mod tests {
                 removed: 0
             })
         );
+    }
+
+    #[test]
+    fn automatic_compaction_does_not_loop_when_the_context_remains_large() {
+        let mut session = running();
+        receive(
+            &mut session,
+            r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"a","tokenUsage":{"total":{"totalTokens":900},"last":{"totalTokens":90},"modelContextWindow":100}}}"#,
+        );
+        let done = Json::parse(r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#).unwrap();
+        assert_eq!(session.receive(Path::new("workspace"), &done).0.len(), 1);
+        receive(
+            &mut session,
+            r#"{"method":"turn/started","params":{"threadId":"t","turn":{"id":"compact"}}}"#,
+        );
+        receive(
+            &mut session,
+            r#"{"method":"item/completed","params":{"threadId":"t","turnId":"compact","item":{"id":"compact-item","type":"contextCompaction"}}}"#,
+        );
+        receive(
+            &mut session,
+            r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"compact","tokenUsage":{"total":{"totalTokens":1000},"last":{"totalTokens":95},"modelContextWindow":100}}}"#,
+        );
+        let compact_done = Json::parse(r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"compact","status":"completed"}}}"#).unwrap();
+        assert!(
+            session
+                .receive(Path::new("workspace"), &compact_done)
+                .0
+                .is_empty()
+        );
+        let late = Json::parse(r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"compact","tokenUsage":{"total":{"totalTokens":1010},"last":{"totalTokens":96},"modelContextWindow":100}}}"#).unwrap();
+        assert!(session.receive(Path::new("workspace"), &late).0.is_empty());
+        assert!(!session.busy());
+        session.prompt(Path::new("workspace"), "Next".into(), "Next".into(), false);
+        session.begin_turn("b");
+        let next_done = Json::parse(r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"b","status":"completed"}}}"#).unwrap();
+        assert_eq!(
+            session.receive(Path::new("workspace"), &next_done).0.len(),
+            1
+        );
+    }
+
+    #[test]
+    fn automatic_compaction_requires_known_capacity_and_reaches_the_exact_threshold() {
+        for (window, used, expected) in [
+            ("null", 232560, false),
+            ("0", 232560, false),
+            ("258400", 232274, false),
+            ("258400", 232560, true),
+            ("258400", 258400, true),
+        ] {
+            let mut session = running();
+            receive(
+                &mut session,
+                r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#,
+            );
+            let usage = Json::parse(&format!(r#"{{"method":"thread/tokenUsage/updated","params":{{"threadId":"t","turnId":"a","tokenUsage":{{"total":{{"totalTokens":300000}},"last":{{"totalTokens":{used}}},"modelContextWindow":{window}}}}}}}"#)).unwrap();
+            let messages = session.receive(Path::new("workspace"), &usage).0;
+            assert_eq!(
+                messages.len(),
+                usize::from(expected),
+                "window={window} used={used}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_compaction_does_not_reuse_a_pre_compaction_snapshot() {
+        let mut session = running();
+        let usage = r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"a","tokenUsage":{"total":{"totalTokens":900},"last":{"totalTokens":90},"modelContextWindow":100}}}"#;
+        receive(&mut session, usage);
+        receive(
+            &mut session,
+            r#"{"method":"item/completed","params":{"threadId":"t","turnId":"a","item":{"id":"compact","type":"contextCompaction"}}}"#,
+        );
+        receive(
+            &mut session,
+            r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#,
+        );
+        let messages = session
+            .receive(Path::new("workspace"), &Json::parse(usage).unwrap())
+            .0;
+        assert!(messages.is_empty());
+        assert_eq!(session.context_usage.unwrap().used, None);
+        assert!(!session.busy());
+    }
+
+    #[test]
+    fn automatic_compaction_waits_for_idle_and_does_not_retry_a_failed_snapshot() {
+        let mut session = running();
+        let usage = Json::parse(r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"a","tokenUsage":{"total":{"totalTokens":900},"last":{"totalTokens":90},"modelContextWindow":100}}}"#).unwrap();
+        assert!(session.receive(Path::new("workspace"), &usage).0.is_empty());
+        assert_eq!(session.progress(), Some(Progress::Working));
+        let done = Json::parse(r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#).unwrap();
+        let messages = session.receive(Path::new("workspace"), &done).0;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(at(&messages[0], "method"), Some("thread/compact/start"));
+        assert_eq!(session.progress(), Some(Progress::Compacting));
+        assert!(session.receive(Path::new("workspace"), &usage).0.is_empty());
+        receive(
+            &mut session,
+            r#"{"id":6,"error":{"message":"Compaction unavailable"}}"#,
+        );
+        assert!(!session.busy());
+        assert!(session.receive(Path::new("workspace"), &usage).0.is_empty());
+        assert!(
+            session.compact().is_some(),
+            "manual retry remains available"
+        );
+    }
+
+    #[test]
+    fn native_compaction_updates_progress_without_ending_the_development_turn() {
+        let mut session = running();
+        receive(
+            &mut session,
+            r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"a","tokenUsage":{"total":{"totalTokens":900},"last":{"totalTokens":90},"modelContextWindow":100}}}"#,
+        );
+        let start = r#"{"method":"item/started","params":{"threadId":"t","turnId":"a","item":{"id":"compact","type":"contextCompaction"}}}"#;
+        receive(&mut session, start);
+        assert_eq!(session.progress(), Some(Progress::Compacting));
+        assert!(!session.awaiting_compaction());
+        let done = r#"{"method":"item/completed","params":{"threadId":"t","turnId":"a","item":{"id":"compact","type":"contextCompaction"}}}"#;
+        receive(&mut session, done);
+        receive(&mut session, done);
+        assert!(session.started());
+        assert_eq!(session.progress(), Some(Progress::Working));
+        assert_eq!(session.context_usage.unwrap().used, None);
+        assert_eq!(
+            session
+                .history
+                .iter()
+                .filter(|m| m.text == t!("agent-compacted"))
+                .count(),
+            1
+        );
+        receive(
+            &mut session,
+            r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","turnId":"a","tokenUsage":{"total":{"totalTokens":950},"last":{"totalTokens":20},"modelContextWindow":100}}}"#,
+        );
+        let turn_done = Json::parse(r#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"completed"}}}"#).unwrap();
+        assert!(
+            session
+                .receive(Path::new("workspace"), &turn_done)
+                .0
+                .is_empty()
+        );
+        assert_eq!(session.context_usage.unwrap().used, Some(20));
+        assert!(!session.busy());
     }
 
     #[test]

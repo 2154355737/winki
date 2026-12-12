@@ -658,10 +658,40 @@ const TERMINAL: &[Field] = &[
     },
 ];
 
-/// `git` 一节。
+/// User-only Agent settings (never loaded from a project).
 const AGENT: &[Field] = &[
     bool_field!("enabled", agent_enabled),
     string_field!("path", agent_path),
+    bool_field!("terminalAutoClose", agent_terminal_auto_close),
+    bool_field!("terminalReuse", agent_terminal_reuse),
+    Field {
+        key: "terminalAccess",
+        read: |config, value, name, problems| {
+            config.agent_terminal_access = value.as_str().and_then(AgentTerminalAccess::from_key);
+            if config.agent_terminal_access.is_none() {
+                problems.push(t!("config-agent-policy-invalid", name = name));
+            }
+        },
+        write: |config| {
+            config
+                .agent_terminal_access
+                .map(|v| Json::String(v.key().into()))
+        },
+    },
+    Field {
+        key: "defaultPermission",
+        read: |config, value, name, problems| {
+            config.agent_default_permission = value.as_str().and_then(AgentPermission::from_key);
+            if config.agent_default_permission.is_none() {
+                problems.push(t!("config-agent-policy-invalid", name = name));
+            }
+        },
+        write: |config| {
+            config
+                .agent_default_permission
+                .map(|v| Json::String(v.key().into()))
+        },
+    },
 ];
 
 const GIT: &[Field] = &[

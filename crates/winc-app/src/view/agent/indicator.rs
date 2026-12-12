@@ -17,7 +17,11 @@ pub(super) fn label(
     clip: Rect,
 ) {
     let baseline = ui_baseline(app, row, font.size);
-    let turn = icons::spin_turn();
+    let turn = if app.animations_on() {
+        icons::spin_turn()
+    } else {
+        0.0
+    };
     let label = text.split_once(" · ").map_or(text, |(label, _)| label);
     let mut x = row.x;
     for (i, (start, ch)) in label.char_indices().enumerate() {

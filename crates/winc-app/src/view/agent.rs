@@ -16,6 +16,7 @@ mod selectable;
 mod sessions;
 mod usage;
 mod user_input;
+mod welcome;
 
 pub(crate) use markdown::AgentMarkdown;
 
@@ -25,6 +26,8 @@ const CHANGE_BOTTOM: f32 = 7.0;
 pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<(Rect, String)> {
     let mut parts = || app.agent_parts_with(|font, text| frame.measure(font, text));
     let label = match control {
+        Control::Maximize if app.agent.maximized => t!("agent-restore-panel"),
+        Control::Maximize => t!("agent-maximize-panel"),
         Control::New => t!("agent-new"),
         Control::Close => t!("agent-close"),
         Control::Sessions if app.agent.sessions.open => t!("agent-session-back"),
@@ -236,6 +239,7 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     app.agent.indicator_due = None;
     let Some(mut parts) = app.agent_parts() else {
+        app.agent.welcome_motion = None;
         return;
     };
     app.advance_agent_images();
@@ -282,7 +286,15 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let header = Rect::new(card.x, card.y, header_end - card.x, TOP_BAR);
     let logo = (header.x + header.h / 2.0, center(header).1);
     let logo_size = 13.0 * 1.05;
-    icons::gpt(frame, logo, logo_size, p.text, header);
+    if let Some(progress) = progress {
+        indicator::draw(app, frame, progress, logo, header);
+        if app.animations_on() {
+            app.agent.indicator_due =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(50));
+        }
+    } else {
+        icons::gpt(frame, logo, logo_size, p.text, header);
+    }
     ui_text(
         frame,
         app,
@@ -292,6 +304,38 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         p.text,
         header,
     );
+    let status_x = logo.0 + logo_size / 2.0 + 18.0 + frame.measure(Font::ui(app.fonts.ui), "Codex");
+    let status_row = Rect::new(
+        status_x,
+        header.y,
+        (header.right() - status_x - 8.0).max(0.0),
+        header.h,
+    );
+    let status_label = ellipsize(
+        frame,
+        progress.map_or(t!("agent-ready"), Progress::label),
+        chooser_font.size,
+        status_row.w,
+    );
+    if progress.is_some() && app.animations_on() {
+        indicator::label(
+            app,
+            frame,
+            chooser_font,
+            status_row,
+            &status_label,
+            p.text_muted,
+            status_row,
+        );
+    } else {
+        frame.text(
+            chooser_font,
+            (status_x, ui_baseline(app, status_row, chooser_font.size)),
+            &status_label,
+            p.text_muted,
+            status_row,
+        );
+    }
     if manager.is_some() {
         let row = parts.chat_row;
         let title = ellipsize(frame, t!("agent-chat-history"), app.fonts.ui, row.w);
@@ -344,6 +388,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
     attachments::draw(app, frame, parts.images);
     if let Some(parts) = manager {
+        app.agent.welcome_motion = None;
         sessions::draw(app, frame, &parts);
     } else {
         draw_transcript(
@@ -394,6 +439,16 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             continue;
         }
         let (label, icon, active, role) = match control {
+            Control::Maximize => (
+                Cow::Borrowed(""),
+                Some(if app.agent.maximized {
+                    icons::Icon::Shrink
+                } else {
+                    icons::Icon::Expand
+                }),
+                true,
+                None,
+            ),
             Control::New => (
                 Cow::Borrowed(""),
                 Some(icons::Icon::Plus),
@@ -585,12 +640,14 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
     round_island(app, frame, card);
     let divider = app.agent_divider();
-    let hot = app.agent_divider_hot();
-    let h = if hot { divider.h - 16.0 } else { 24.0 };
-    frame.rect(
-        Rect::new(divider.x + 2.0, divider.y + (divider.h - h) / 2.0, 2.0, h),
-        if hot { p.accent } else { p.border },
-    );
+    if divider.w > 0.0 {
+        let hot = app.agent_divider_hot();
+        let h = if hot { divider.h - 16.0 } else { 24.0 };
+        frame.rect(
+            Rect::new(divider.x + 2.0, divider.y + (divider.h - h) / 2.0, 2.0, h),
+            if hot { p.accent } else { p.border },
+        );
+    }
     if let Some(card) = app.agent_usage_popup() {
         usage::draw(app, frame, card);
     }
@@ -599,7 +656,6 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: Option<Progress>) {
     let body_width = area.w;
     AgentMarkdown::prepare(app, body_width, frame.scale());
-    let p = &*app.palette;
     let mut transcript = activities::transcript(
         &app.agent.chat.session.history,
         &app.agent.chat.message_images,
@@ -625,11 +681,9 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         marker: Some(activities::Marker::Progress(progress)),
         ..activities::Row::text(Role::Activity, progress.label())
     }));
-    if transcript.is_empty()
-        && app.agent_chat_activity(app.agent.sessions.active_tab()) == ChatActivity::Idle
-    {
-        draw_empty_state(app, frame, (area, area), t!("agent-welcome"), None);
-    }
+    let show_welcome = transcript.is_empty()
+        && app.agent_chat_activity(app.agent.sessions.active_tab()) == ChatActivity::Idle;
+    let p = &*app.palette;
     let cache = &mut app.agent.chat.markdown;
     let mut height = 14.0;
     let mut text_blocks = Vec::new();
@@ -1266,6 +1320,11 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             .any(|m| m.approval.as_ref().is_some_and(|a| a.key == key)),
         _ => false,
     });
+    if show_welcome {
+        welcome::draw(app, frame, area);
+    } else {
+        app.agent.welcome_motion = None;
+    }
 }
 
 fn draw_marker(

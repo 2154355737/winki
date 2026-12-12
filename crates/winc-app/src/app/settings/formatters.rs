@@ -569,7 +569,10 @@ impl App {
             }
             if matches!(
                 agent,
-                crate::layout::AgentSetting::Model | crate::layout::AgentSetting::Effort
+                crate::layout::AgentSetting::Model
+                    | crate::layout::AgentSetting::Effort
+                    | crate::layout::AgentSetting::TerminalAccess
+                    | crate::layout::AgentSetting::DefaultPermission
             ) {
                 return self.show_agent_setting_choice(agent);
             }

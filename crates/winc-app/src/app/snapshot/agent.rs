@@ -9,8 +9,11 @@ fn new_local_chat(app: &mut App) {
     app.run_menu_command(crate::app::MenuCommand::AgentNewLocalChat);
 }
 
+mod conversation;
 mod links;
 mod parallel;
+mod sizing;
+mod terminal;
 
 fn center(rect: Rect) -> (f32, f32) {
     (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
@@ -59,22 +62,28 @@ fn transcript_text(app: &mut App) -> String {
 fn codex_welcome_is_only_visible_in_an_idle_empty_chat() {
     let mut app = app_with(&sample_folder("codex-welcome"), true);
     app.config.agent_enabled = Some(true);
+    app.config.ui_animations = Some(false);
     assert!(app.run_action(Action::ToggleAgent));
     let _rpc = app.agent.capture_rpc();
     let first = app.agent.sessions.active_tab();
     shoot_if_asked(&mut app, "codex-welcome");
     let history = app.agent_parts().unwrap().history;
-    let band = Rect::new(
-        history.x + 16.0,
-        history.y + history.h * 0.45 - 14.0,
-        history.w - 32.0,
-        28.0,
-    );
-    let has_welcome = |app: &App| {
-        pixels(app, band)
+    let middle = history.y + history.h * 0.45;
+    let brand = Rect::new(center(history).0 - 42.0, middle - 55.0, 84.0, 76.0);
+    let heading = Rect::new(history.x + 16.0, middle + 21.0, history.w - 32.0, 38.0);
+    let painted = |app: &App, area| {
+        pixels(app, area)
             .iter()
             .any(|&pixel| !near(pixel, app.palette.sidebar_bg))
     };
+    let has_welcome = |app: &App| painted(app, brand) || painted(app, heading);
+    assert!(
+        pixels(&app, brand)
+            .iter()
+            .any(|&pixel| near(pixel, app.palette.text)),
+        "the welcome paints a brand mark above the title"
+    );
+    assert!(painted(&app, heading), "the welcome title has its own row");
     assert!(has_welcome(&app), "an empty chat paints a welcome heading");
     app.agent.chat.transcript_text.select_all();
     assert!(app.agent.chat.transcript_text.text().is_none());
@@ -109,6 +118,53 @@ fn codex_welcome_is_only_visible_in_an_idle_empty_chat() {
     app.press_agent(Control::ChatTab(first));
     paint(&mut app);
     assert!(!has_welcome(&app));
+}
+
+#[test]
+fn codex_welcome_animates_the_mark_once_and_respects_reduced_motion() {
+    use std::time::Duration;
+
+    let mut app = app_with(&sample_folder("codex-welcome-motion"), false);
+    app.config.agent_enabled = Some(true);
+    app.config.ui_animations = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    let tab = app.agent.sessions.active_tab();
+    app.agent.welcome_motion = Some((tab, crate::app::Clock::new(Duration::from_secs(60))));
+    paint(&mut app);
+    let area = app.agent_parts().unwrap().history;
+    let (cx, _) = center(area);
+    let cy = area.y + area.h * 0.45;
+    let mark = Rect::new(cx - 48.0, cy - 58.0, 96.0, 85.0);
+    let heading = Rect::new(area.x, cy + 27.0, area.w, 32.0);
+    let entered = pixels(&app, mark);
+    let title = pixels(&app, heading);
+    assert!(app.agent.indicator_due.is_some());
+
+    app.agent.welcome_motion = Some((tab, crate::app::Clock::new(Duration::from_nanos(1))));
+    paint(&mut app);
+    let settled = pixels(&app, mark);
+    assert_ne!(settled, entered, "the mark visibly changes during entry");
+    assert_eq!(pixels(&app, heading), title, "the title stays still");
+    assert!(app.agent.indicator_due.is_none(), "the animation stops");
+    paint(&mut app);
+    assert_eq!(pixels(&app, mark), settled, "redraw does not replay it");
+
+    new_local_chat(&mut app);
+    paint(&mut app);
+    assert_eq!(
+        app.agent.welcome_motion.unwrap().0,
+        app.agent.sessions.active_tab()
+    );
+    assert!(app.agent.indicator_due.is_some());
+    app.config.ui_animations = Some(false);
+    paint(&mut app);
+    assert_eq!(
+        pixels(&app, mark),
+        settled,
+        "reduced motion shows the final mark"
+    );
+    assert!(app.agent.welcome_motion.is_none());
+    assert!(app.agent.indicator_due.is_none());
 }
 
 #[test]
@@ -778,7 +834,7 @@ fn composer_keeps_controls_and_transcript_separate_at_the_minimum_size() {
         }
         if !matches!(
             control,
-            Control::New | Control::Sessions | Control::ChatTab(_)
+            Control::Maximize | Control::New | Control::Sessions | Control::ChatTab(_)
         ) {
             assert_eq!(parts.composer.intersect(*rect), *rect);
         }

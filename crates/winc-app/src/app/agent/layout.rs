@@ -7,7 +7,8 @@ use crate::theme::{ISLAND_GAP, TOP_BAR};
 
 use super::{AGENT_GAP, CHAT_ROW, Chat, Control, Parts, images};
 
-const MIN_AGENT_WIDTH: f32 = 244.0;
+const MIN_AGENT_WIDTH: f32 = 320.0;
+const MAX_AGENT_WIDTH: f32 = 720.0;
 const MIN_EDITOR_WIDTH: f32 = 230.0;
 const TERMINAL_STATUS_HEIGHT: f32 = 20.0;
 pub(crate) const AGENT_BUTTON: f32 = 32.0;
@@ -39,6 +40,12 @@ impl Parts {
         );
         let new = Rect::new(
             close.x - header_button - AGENT_GAP,
+            header_y,
+            header_button,
+            header_button,
+        );
+        let maximize = Rect::new(
+            new.x - header_button - AGENT_GAP,
             header_y,
             header_button,
             header_button,
@@ -122,7 +129,7 @@ impl Parts {
             chat_row: Rect::new(
                 inner.x,
                 row_y,
-                (new.x - inner.x - AGENT_GAP).max(0.0),
+                (maximize.x - inner.x - AGENT_GAP).max(0.0),
                 CHAT_ROW,
             ),
             history: Rect::new(
@@ -140,6 +147,7 @@ impl Parts {
             input: if local { input } else { Rect::default() },
             images: images_area,
             controls: vec![
+                (Maximize, maximize),
                 (New, if local { new } else { Rect::default() }),
                 (if local { Sessions } else { Close }, close),
                 (Context, attachment),
@@ -190,8 +198,10 @@ impl App {
                 parts.composer = Rect::default();
                 parts.input = Rect::default();
                 parts.images = Rect::default();
-                for (_, rect) in &mut parts.controls[2..] {
-                    *rect = Rect::default();
+                for (control, rect) in &mut parts.controls {
+                    if !control.in_chat_bar() {
+                        *rect = Rect::default();
+                    }
                 }
             }
             if self.agent_root().is_some() && !self.agent.sessions.open {
@@ -282,14 +292,23 @@ impl App {
         self.agent.available_width = width;
         let top = self.layout.editor.y;
         let height = self.layout.editor.bottom() - top;
-        if self.agent.open
-            && width >= MIN_AGENT_WIDTH + MIN_EDITOR_WIDTH + ISLAND_GAP
-            && height >= 210.0
-            && !self.git.panel.full
-        {
-            let w = agent_width(width, self.agent.width);
+        let minimum = if self.agent.maximized {
+            MIN_AGENT_WIDTH
+        } else {
+            MIN_AGENT_WIDTH + MIN_EDITOR_WIDTH + ISLAND_GAP
+        };
+        if self.agent.open && width >= minimum && height >= 210.0 && !self.git.panel.full {
+            let w = if self.agent.maximized {
+                width
+            } else {
+                agent_width(width, self.agent.width)
+            };
             let l = &mut self.layout;
-            let cut = w + ISLAND_GAP;
+            let cut = if self.agent.maximized {
+                w
+            } else {
+                w + ISLAND_GAP
+            };
             let right = l.editor.right();
             let header = l.top_bar.y;
             l.agent = Rect::new(right - w, header, w, height + top - header);
@@ -309,7 +328,7 @@ impl App {
 
     pub(crate) fn agent_divider(&self) -> Rect {
         let dock = self.layout.agent;
-        if dock.w <= 0.0 {
+        if dock.w <= 0.0 || self.agent.maximized {
             return Rect::default();
         }
         let body = dock.y + TOP_BAR;
@@ -328,10 +347,20 @@ impl App {
     }
 
     pub(in crate::app) fn drag_agent_width(&mut self, width: Option<f32>) {
-        if self.layout.agent.w <= 0.0 {
+        if self.layout.agent.w <= 0.0 || self.agent.maximized {
             return;
         }
         self.agent.width = width.map(|w| agent_width(self.agent.available_width, Some(w)));
+        self.relayout();
+        self.request_redraw();
+    }
+
+    pub(super) fn toggle_agent_maximized(&mut self) {
+        if self.layout.agent.w <= 0.0 {
+            return;
+        }
+        self.agent.maximized = !self.agent.maximized;
+        self.dismiss_agent_menu();
         self.relayout();
         self.request_redraw();
     }
@@ -343,6 +372,6 @@ fn agent_width(available: f32, preferred: Option<f32>) -> f32 {
         .round()
         .clamp(
             MIN_AGENT_WIDTH,
-            (available - MIN_EDITOR_WIDTH - ISLAND_GAP).max(MIN_AGENT_WIDTH),
+            (available - MIN_EDITOR_WIDTH - ISLAND_GAP).clamp(MIN_AGENT_WIDTH, MAX_AGENT_WIDTH),
         )
 }

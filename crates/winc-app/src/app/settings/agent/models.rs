@@ -41,6 +41,9 @@ impl App {
     }
 
     pub(in crate::app) fn agent_choice_text(&self, setting: AgentSetting) -> (String, bool) {
+        if let Some(text) = self.terminal_choice_text(setting) {
+            return (text, false);
+        }
         let state = &self.settings.agent;
         let value = self.configured_agent_choice(setting);
         let text = match (setting, value) {
@@ -56,6 +59,10 @@ impl App {
     }
 
     pub(in crate::app) fn show_agent_setting_choice(&mut self, setting: AgentSetting) {
+        if self.terminal_choice_text(setting).is_some() {
+            self.open_agent_setting_choice(setting);
+            return;
+        }
         if self.settings.agent.loaded
             && !self.settings.agent.unreadable
             && matches!(self.agent_model_catalog().0, ModelCatalog::Idle)
@@ -82,6 +89,10 @@ impl App {
         setting: AgentSetting,
     ) -> Vec<MenuEntry> {
         use MenuCommand::*;
+
+        if let Some(entries) = self.terminal_choice_entries(setting) {
+            return entries;
+        }
 
         let (catalog, models) = self.agent_model_catalog();
         let enabled = self.settings.agent.loaded && !self.settings.agent.unreadable;
@@ -154,6 +165,10 @@ impl App {
     pub(in crate::app) fn agent_setting_choice_label(&self, command: MenuCommand) -> &str {
         use MenuCommand::*;
         match command {
+            AgentTerminalAccess(access) => access.label(),
+            AgentDefaultPermission(permission) => {
+                permission.map_or(t!("settings-agent-safe-default"), |p| p.label())
+            }
             AgentSettingModel(None) | AgentSettingEffort(None) => t!("settings-agent-inherit"),
             AgentSettingModel(Some(i)) => {
                 self.agent_model_catalog().1.get(i).map_or("", |m| &m.label)
@@ -182,6 +197,15 @@ impl App {
         &self,
         command: MenuCommand,
     ) -> Option<bool> {
+        match command {
+            MenuCommand::AgentTerminalAccess(access) => {
+                return Some(self.config.agent_terminal_access.unwrap_or_default() == access);
+            }
+            MenuCommand::AgentDefaultPermission(permission) => {
+                return Some(self.config.agent_default_permission == permission);
+            }
+            _ => {}
+        }
         let (setting, value) = self.agent_setting_choice(command)?;
         Some(self.configured_agent_choice(setting) == value)
     }
@@ -191,6 +215,9 @@ impl App {
         setting: AgentSetting,
         command: MenuCommand,
     ) {
+        if self.run_terminal_setting_choice(setting, command) {
+            return;
+        }
         if command == MenuCommand::AgentModelsRetry {
             self.load_agent_models();
             self.open_agent_setting_choice(setting);
