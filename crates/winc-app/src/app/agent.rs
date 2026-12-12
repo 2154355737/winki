@@ -67,6 +67,7 @@ pub(crate) enum Control {
     Context,
     Image(usize),
     HistoryImage(usize),
+    ActivityImage(u64),
     RemoveImage(usize),
     #[default]
     Input,

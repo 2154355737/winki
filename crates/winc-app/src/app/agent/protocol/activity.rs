@@ -25,6 +25,7 @@ pub(crate) struct Activity {
     pub(crate) exit: Option<i32>,
     pub(crate) has_full_command: bool,
     pub(crate) read_path: Option<String>,
+    pub(crate) image_path: Option<String>,
     pub(crate) edits: Vec<FileEdit>,
     pub(crate) collaboration: Option<super::subagents::Collaboration>,
     pub(super) edits_omitted: bool,
@@ -40,10 +41,19 @@ impl Activity {
         let mut output = String::new();
         let mut output_truncated = false;
         let mut read_path = None;
+        let mut image_path = None;
         let mut edits = Vec::new();
         let mut edits_omitted = false;
         let (subject, details) = match ty {
             "imageView" => {
+                image_path = at(item, "path")
+                    .filter(|path| {
+                        !path.trim().is_empty()
+                            && path.len() <= MAX_TEXT
+                            && !path.chars().any(char::is_control)
+                            && !path.contains("://")
+                    })
+                    .map(str::to_owned);
                 let name = at(item, "path")
                     .unwrap_or_default()
                     .rsplit(['/', '\\'])
@@ -208,6 +218,7 @@ impl Activity {
             exit,
             has_full_command,
             read_path,
+            image_path,
             edits,
             edits_omitted,
             collaboration,
@@ -226,6 +237,9 @@ impl Activity {
         }
         if next.read_path.is_none() {
             next.read_path = self.read_path.take();
+        }
+        if next.image_path.is_none() {
+            next.image_path = self.image_path.take();
         }
         if next.edits.is_empty() && !next.edits_omitted {
             next.edits = std::mem::take(&mut self.edits);

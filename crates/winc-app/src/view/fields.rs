@@ -24,9 +24,17 @@ pub(super) struct AreaWrap {
     rows: Vec<u32>,
     /// 因宽度不足而折行的各显示行的末尾，见 [`FieldView::ends`]。
     ends: Vec<(u32, usize, f32)>,
+    /// Optional resource-token decoration; ranges use the original field's byte offsets.
+    tokens: Vec<Range<usize>>,
 }
 
 impl AreaWrap {
+    /// Decorate source ranges without changing wrapping, caret stops or selection.
+    pub(super) fn with_tokens(mut self, tokens: Vec<Range<usize>>) -> Self {
+        self.tokens = tokens;
+        self
+    }
+
     /// 折行以后有几行。
     pub(super) fn lines(&self) -> usize {
         self.row_starts.len()
@@ -150,6 +158,7 @@ pub(crate) fn wrap_area_field(
         stops,
         rows,
         ends,
+        tokens: Vec::new(),
     }
 }
 
@@ -178,6 +187,7 @@ pub(crate) fn draw_area_field(
         stops,
         rows,
         ends,
+        tokens,
     } = wrap;
 
     // 纵向滚动：光标或文字变了，光标（组字文字的末尾）所在的行露在区域里；都没变时保持
@@ -215,6 +225,42 @@ pub(crate) fn draw_area_field(
     };
     let view = &field.view;
     let band = |row: u32| Rect::new(area.x, top + row as f32 * AREA_LINE, area.w, AREA_LINE);
+    let (from, to) = field.selection();
+    let caret_pos = field.caret();
+    let mut spans = Vec::new();
+    for token in tokens {
+        // Selection and IME own the affected text. Decorations never cover either.
+        if token.is_empty()
+            || token.end > field.text().len()
+            || !field.text().is_char_boundary(token.start)
+            || !field.text().is_char_boundary(token.end)
+            || (from < token.end && token.start < to && from != to)
+            || (pl > 0 && token.start <= caret_pos && caret_pos < token.end)
+        {
+            continue;
+        }
+        let shift = if pl > 0 && token.start >= caret_pos {
+            pl
+        } else {
+            0
+        };
+        for (row, mut source, x0, x1) in token_spans(view, token) {
+            let line = band(row);
+            if line.bottom() <= area.y || line.y >= area.bottom() {
+                continue;
+            }
+            source.start += shift;
+            source.end += shift;
+            let rect = Rect::new(
+                area.x + x0 - 1.0,
+                line.y + 1.0,
+                x1 - x0 + 2.0,
+                AREA_LINE - 2.0,
+            );
+            frame.rect_clipped(rect, 4.0, p.accent.alpha(0.12), area);
+            spans.push((row, source));
+        }
+    }
 
     if display.is_empty() {
         ui_text(frame, app, area.x, band(0), placeholder, p.text_dim, area);
@@ -226,7 +272,6 @@ pub(crate) fn draw_area_field(
     }
 
     // 选区：逐行绘制（有选区时没有组字，边界就是输入框里的位置）。边界按行排列，逐行向下计算。
-    let (from, to) = field.selection();
     if from != to {
         let color = if focused {
             p.selection
@@ -263,7 +308,25 @@ pub(crate) fn draw_area_field(
         let segment = display[start..end].trim_end_matches('\n');
         let line = band(r as u32);
         if line.bottom() > area.y && line.y < area.bottom() {
-            ui_text(frame, app, area.x, line, segment, color, area);
+            if !spans.iter().any(|(row, _)| *row == r as u32) {
+                ui_text(frame, app, area.x, line, segment, color, area);
+                continue;
+            }
+            let font = Font::ui(app.fonts.ui);
+            let baseline = ui_baseline(app, line, font.size);
+            let mut x = area.x;
+            let mut at = 0;
+            for (_, token) in spans.iter().filter(|(row, _)| *row == r as u32) {
+                let a = token.start - start;
+                let b = token.end - start;
+                if a < at || b > segment.len() {
+                    continue;
+                }
+                x = frame.text_in(font, (x, baseline), segment, at..a, color, area);
+                x = frame.text_in(font, (x, baseline), segment, a..b, p.accent, area);
+                at = b;
+            }
+            frame.text_in(font, (x, baseline), segment, at..segment.len(), color, area);
         }
     }
 
@@ -283,6 +346,35 @@ pub(crate) fn draw_area_field(
     }
     let (row, x) = caret.unwrap_or(pre_end);
     focused.then(|| Rect::new(area.x + x, band(row).y + 2.0, 2.0, 16.0))
+}
+
+// Use the same caret boundaries as hit testing, including the upstream end of a wrapped row.
+fn token_spans(view: &FieldView, token: Range<usize>) -> Vec<(u32, Range<usize>, f32, f32)> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    while start < view.stops.len() {
+        let row = view.rows[start];
+        let end = start + view.rows[start..].partition_point(|&r| r == row);
+        let stops = &view.stops[start..end];
+        let last = view
+            .ends
+            .iter()
+            .find(|(r, ..)| *r == row)
+            .map(|&(_, pos, x)| (pos, x))
+            .unwrap_or(stops[stops.len() - 1]);
+        let (a, b) = (token.start.max(stops[0].0), token.end.min(last.0));
+        if a < b {
+            let x_at = |pos| {
+                stops
+                    .iter()
+                    .find(|&&(p, _)| p >= pos)
+                    .map_or(last.1, |&(_, x)| x)
+            };
+            spans.push((row, a..b, x_at(a), x_at(b)));
+        }
+        start = end;
+    }
+    spans
 }
 
 /// 输入光标的宽度（逻辑像素）。

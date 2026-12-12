@@ -34,6 +34,7 @@ pub(super) enum Marker<'a> {
     Step(StepState),
     File(&'a str),
     Terminal,
+    Image,
 }
 
 impl<'a> Row<'a> {
@@ -431,6 +432,8 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
         Some(Marker::Progress(activity.kind))
     } else if command {
         Some(Marker::Terminal)
+    } else if activity.kind == Progress::ViewingImage {
+        Some(Marker::Image)
     } else {
         activity
             .read_path
@@ -441,7 +444,11 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
         body: Cow::Owned(activity.summary()),
         marker,
         compact: true,
-        control: expandable.then_some(control),
+        control: if activity.image_path.is_some() {
+            Some(Control::ActivityImage(activity.key))
+        } else {
+            expandable.then_some(control)
+        },
         disclosure: expandable.then_some(expanded),
         key: Some(TextKey::Activity(activity.key, 0)),
         ..Row::text(role, "")

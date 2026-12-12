@@ -429,6 +429,12 @@ mod tests {
         ]}}"#
         );
         session.replay_turn(&Json::parse(&turn).unwrap());
+        let viewed = session
+            .history
+            .iter()
+            .find_map(|m| m.activity.as_ref())
+            .unwrap();
+        assert_eq!(viewed.image_path.as_deref(), file.to_str());
         let mut outputs = session
             .history
             .iter()

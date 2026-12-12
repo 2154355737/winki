@@ -1,6 +1,7 @@
 //! 将 Agent 面板的 Codex 请求和进程事件接到会话状态。
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use winc_config::Json;
 use winc_i18n::t;
@@ -12,6 +13,17 @@ use crate::field::TextField;
 use super::{Chat, Control, ModelCatalog, Progress, Role, protocol, transport};
 
 const FIRST_CHAT_RPC: u64 = 1 << 32;
+
+// Rendering and request binding must agree on whole resource names, not prefixes.
+fn reference_ranges<'a>(text: &'a str, token: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    text.match_indices(token).filter_map(move |(start, _)| {
+        let end = start + token.len();
+        let boundary = |c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-');
+        ((start == 0 || text[..start].chars().next_back().is_some_and(boundary))
+            && (end == text.len() || text[end..].chars().next().is_some_and(boundary)))
+        .then_some(start..end)
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Requests {
@@ -84,13 +96,7 @@ impl Chat {
         );
         for (name, path) in &self.references {
             let token = format!("${name}");
-            let present = text.match_indices(&token).any(|(start, _)| {
-                let end = start + token.len();
-                let boundary = |c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-');
-                (start == 0 || text[..start].chars().next_back().is_some_and(boundary))
-                    && (end == text.len() || text[end..].chars().next().is_some_and(boundary))
-            });
-            if present {
+            if reference_ranges(&text, &token).next().is_some() {
                 prompt.push_str(&format!("\n[${name}](<{path}>)"));
             }
         }
@@ -99,6 +105,38 @@ impl Chat {
 }
 
 impl App {
+    pub(crate) fn agent_draft_tokens(&self) -> Vec<Range<usize>> {
+        let text = self.agent.chat.draft.text();
+        if !text.contains('$') {
+            return Vec::new();
+        }
+        let names = self
+            .agent
+            .chat
+            .references
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .chain(
+                self.settings
+                    .listed
+                    .agent_skill_names
+                    .values()
+                    .map(String::as_str),
+            )
+            .chain(self.settings.listed.agent_mcp.iter().copied());
+        let mut seen = std::collections::HashSet::new();
+        let mut ranges = Vec::new();
+        for name in names.filter(|name| !name.is_empty()) {
+            if seen.insert(name) {
+                let token = format!("${name}");
+                ranges.extend(reference_ranges(text, &token));
+            }
+        }
+        ranges.sort_unstable_by_key(|range| (range.start, range.end));
+        ranges.dedup();
+        ranges
+    }
+
     pub(super) fn load_agent_history(&mut self, retry: bool) {
         if let Some(message) = self.agent.chat.session.history_request(retry) {
             self.send_for_chat(self.agent.sessions.active_tab(), message);

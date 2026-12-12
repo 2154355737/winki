@@ -49,6 +49,7 @@ impl Control {
             self,
             Self::Group(_)
                 | Self::Activity(_)
+                | Self::ActivityImage(_)
                 | Self::Approval(_)
                 | Self::Summary(_)
                 | Self::Changes(_)
@@ -399,6 +400,7 @@ impl App {
                     && !self.agent.chat.session.queued_in_flight(key)
             }
             Control::HistoryImage(index) => self.agent.chat.history_images.get(index).is_some(),
+            Control::ActivityImage(key) => self.agent_activity_image(key).is_some(),
             Control::Image(index) | Control::RemoveImage(index) => {
                 self.agent.chat.images.get(index).is_some()
             }
@@ -719,6 +721,15 @@ impl App {
                 if let Some(image) = self.agent.chat.history_images.get(index) {
                     let path = image.path.clone();
                     self.open_path(&path);
+                }
+            }
+            Control::ActivityImage(key) => {
+                if let Some(path) = self.agent_activity_image(key) {
+                    if path.is_file() {
+                        self.open_path(&path);
+                    } else {
+                        self.flash(t!("preview-markdown-link-file-not-found"));
+                    }
                 }
             }
             Control::Image(index) => {

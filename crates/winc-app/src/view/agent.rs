@@ -92,6 +92,19 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
                 image.path.file_name()?.to_string_lossy().into_owned(),
             ));
         }
+        Control::ActivityImage(key) => {
+            let path = app.agent_activity_image(key)?;
+            let history = parts()?.history;
+            let mut rect = app
+                .agent
+                .chat
+                .transcript_controls
+                .iter()
+                .find(|(c, _)| *c == control)?
+                .1;
+            rect.y += history.y - app.agent.chat.max_scroll + app.agent.chat.from_end;
+            return Some((rect.intersect(history), path.to_string_lossy().into_owned()));
+        }
         Control::Image(index) | Control::RemoveImage(index) => {
             let image = app.agent.chat.images.get(index)?;
             let parts = parts()?;
@@ -288,8 +301,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         usage::entry_width(frame, chooser_font, usage),
     ];
     let wrapped = local.then(|| {
+        let tokens = app.agent_draft_tokens();
         let mut draft = std::mem::take(&mut app.agent.chat.draft);
-        let wrapped = wrap_area_field(app, frame, parts.input.w, &mut draft, focused);
+        let wrapped =
+            wrap_area_field(app, frame, parts.input.w, &mut draft, focused).with_tokens(tokens);
         app.agent.chat.draft = draft;
         wrapped
     });
@@ -611,6 +626,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             Control::Queued(_)
             | Control::Divider
             | Control::HistoryImage(_)
+            | Control::ActivityImage(_)
             | Control::Image(_)
             | Control::RemoveImage(_)
             | Control::Group(_)
@@ -1468,6 +1484,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             && matches!(
                 control,
                 Control::Activity(_)
+                    | Control::ActivityImage(_)
                     | Control::Group(_)
                     | Control::CopyCommand(_)
                     | Control::SubagentOpen(..)
@@ -1554,6 +1571,7 @@ fn draw_marker(
             icons::file(frame, (at.0 - 6.0, at.1 - 7.5), glyph, color, clip);
         }
         activities::Marker::Terminal => icons::terminal(frame, at, color, clip),
+        activities::Marker::Image => icons::stroke(frame, icons::Icon::Image, at, color, clip),
     }
 }
 

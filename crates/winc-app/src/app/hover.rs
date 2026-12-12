@@ -164,6 +164,7 @@ impl Hover {
                         | agent::Control::ChatClose(_)
                         | agent::Control::ChatMore
                         | agent::Control::HistoryImage(_)
+                        | agent::Control::ActivityImage(_)
                         | agent::Control::Image(_)
                         | agent::Control::RemoveImage(_)
                         | agent::Control::Close

@@ -80,6 +80,31 @@ fn supported(path: &Path) -> bool {
 }
 
 impl App {
+    pub(crate) fn agent_activity_image(&self, key: u64) -> Option<PathBuf> {
+        let path = self.agent.chat.session.history.iter().find_map(|message| {
+            message
+                .activity
+                .as_ref()
+                .filter(|activity| activity.key == key)?
+                .image_path
+                .as_deref()
+        })?;
+        // Tool paths are literal filenames, not Markdown URLs: keep spaces, # and % intact.
+        let path = Path::new(path);
+        let path = if path.is_absolute() {
+            path.to_owned()
+        } else if path.has_root()
+            || path
+                .components()
+                .any(|part| matches!(part, std::path::Component::Prefix(_)))
+        {
+            return None;
+        } else {
+            self.agent_chat_root()?.join(path)
+        };
+        (!winc_backend::is_remote(&path)).then_some(path)
+    }
+
     pub(crate) fn agent_image_tiles(&self, area: Rect) -> Vec<(usize, Rect, Rect)> {
         tiles(
             area,

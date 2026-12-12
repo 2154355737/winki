@@ -17,9 +17,11 @@ mod outline;
 mod parallel;
 mod plan;
 mod queue;
+mod resource_style;
 mod sizing;
 mod subagents;
 mod terminal;
+mod viewed_images;
 
 fn center(rect: Rect) -> (f32, f32) {
     (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
