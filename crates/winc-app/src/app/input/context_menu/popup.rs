@@ -491,13 +491,14 @@ impl App {
                 MenuEntry::Item(command, enabled) => {
                     *numbered += 1;
                     let label = command_label(*command);
-                    let key = if label.starts_with('/') {
-                        label.to_owned()
-                    } else {
-                        command
+                    let key = match command {
+                        MenuCommand::AgentUseMcp(_) => "MCP".to_owned(),
+                        MenuCommand::AgentUseSkill(_) => "Skill".to_owned(),
+                        _ if label.starts_with('/') => label.to_owned(),
+                        _ => command
                             .shortcut(context)
                             .map(|s| s.label(keymap::Os::CURRENT))
-                            .unwrap_or_default()
+                            .unwrap_or_default(),
                     };
                     let check = self.menu_check(*command);
                     let danger = matches!(command, MenuCommand::MarkdownBlock(BlockOp::Delete));

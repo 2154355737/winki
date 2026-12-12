@@ -91,8 +91,7 @@ pub(super) fn transcript<'a>(
                 let (mut files, mut edits, mut commands, mut web, mut tools, mut approvals) =
                     (0, 0, 0, 0, 0, 0);
                 for message in history
-                    .iter()
-                    .skip(at - 1)
+                    .range(at - 1..)
                     .take_while(|m| m.turn_key == Some(turn))
                 {
                     if let Some(activity) = &message.activity {
@@ -214,8 +213,7 @@ pub(super) fn transcript<'a>(
         };
         if let Some(group) = group_kind(activity) {
             let end = history
-                .iter()
-                .skip(at)
+                .range(at..)
                 .take_while(|m| {
                     m.turn_key == message.turn_key
                         && m.activity.as_ref().and_then(group_kind) == Some(group)

@@ -49,6 +49,9 @@ impl App {
         {
             self.load_agent_models();
         }
+        if control == Control::Quick {
+            self.ensure_agent_resources();
+        }
         self.open_context_menu(target, (rect.x, rect.y));
         if control == Control::New {
             self.align_popup(rect.x + 8.0, Some((rect.y, rect.bottom())));
@@ -68,7 +71,6 @@ impl App {
     pub(in crate::app) fn agent_slash_query(&self) -> Option<&str> {
         if self.focus != Focus::Agent
             || self.agent.focus != Control::Input
-            || self.agent.chat.session.busy()
             || self.agent.sessions.blocks_chat()
         {
             return None;
@@ -76,7 +78,7 @@ impl App {
         let query = self.agent.chat.draft.text().strip_prefix('/')?;
         query
             .bytes()
-            .all(|c| c.is_ascii_alphabetic())
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
             .then_some(query)
     }
 
@@ -89,6 +91,7 @@ impl App {
         let Some(parts) = self.agent_parts() else {
             return;
         };
+        self.ensure_agent_resources();
         self.open_context_menu(MenuTarget::AgentSlash, (parts.composer.x, parts.composer.y));
         if select_first {
             self.highlight_first_popup_item();
@@ -133,7 +136,11 @@ impl App {
                 | MenuCommand::AgentNewLocalChat
                 | MenuCommand::AgentNewWorktreeChat
         );
-        if (!new_chat && self.agent.chat.busy())
+        let resource = matches!(
+            command,
+            MenuCommand::AgentUseSkill(_) | MenuCommand::AgentUseMcp(_)
+        );
+        if (!new_chat && !resource && self.agent.chat.busy())
             || self.agent.sessions.blocks_chat()
             || self.agent_root().is_none()
             || self.agent_parts().is_none()
@@ -148,6 +155,45 @@ impl App {
                 return;
             }
             self.agent.chat.draft = TextField::multiline();
+        }
+        if resource {
+            let (name, path) = match command {
+                MenuCommand::AgentUseSkill(skill) => {
+                    let name = self
+                        .settings
+                        .listed
+                        .agent_skill_names
+                        .get(&skill)
+                        .map_or(skill.label(), String::as_str)
+                        .to_owned();
+                    let crate::layout::AgentSkill::Path(path) = skill else {
+                        return;
+                    };
+                    (name, path.replace('\\', "/"))
+                }
+                MenuCommand::AgentUseMcp(name) => (name.to_owned(), format!("mcp://{name}")),
+                _ => unreachable!(),
+            };
+            self.agent.chat.draft.insert(&format!(
+                "{}${name} ",
+                if self.agent.chat.draft.text().is_empty() {
+                    ""
+                } else {
+                    " "
+                }
+            ));
+            if !self
+                .agent
+                .chat
+                .references
+                .iter()
+                .any(|entry| entry.0 == name && entry.1 == path)
+            {
+                self.agent.chat.references.push((name, path));
+            }
+            self.focus_agent(Control::Input);
+            self.request_redraw();
+            return;
         }
         if let Some(permission) = command.agent_permission() {
             if permission == Permission::FullAccess {

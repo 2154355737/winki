@@ -1,6 +1,7 @@
 //! 将 Agent 面板的 Codex 请求和进程事件接到会话状态。
 
 use std::collections::HashMap;
+use std::path::Path;
 use winc_config::Json;
 use winc_i18n::t;
 
@@ -27,7 +28,9 @@ impl Requests {
             object.get("method").and_then(Json::as_str),
             Some(
                 "thread/start"
+                    | "thread/turns/list"
                     | "turn/start"
+                    | "turn/steer"
                     | "turn/interrupt"
                     | "thread/compact/start"
                     | "config/read"
@@ -75,15 +78,33 @@ impl Chat {
 
     pub(super) fn prompt_text(&self) -> (String, String) {
         let text = self.draft_message();
-        let prompt = self.context.as_ref().map_or_else(
+        let mut prompt = self.context.as_ref().map_or_else(
             || text.clone(),
             |(file, selection)| format!("{text}\n\nFile: {file}\nSelected text:\n{selection}"),
         );
+        for (name, path) in &self.references {
+            let token = format!("${name}");
+            let present = text.match_indices(&token).any(|(start, _)| {
+                let end = start + token.len();
+                let boundary = |c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-');
+                (start == 0 || text[..start].chars().next_back().is_some_and(boundary))
+                    && (end == text.len() || text[end..].chars().next().is_some_and(boundary))
+            });
+            if present {
+                prompt.push_str(&format!("\n[${name}](<{path}>)"));
+            }
+        }
         (text, prompt)
     }
 }
 
 impl App {
+    pub(super) fn load_agent_history(&mut self, retry: bool) {
+        if let Some(message) = self.agent.chat.session.history_request(retry) {
+            self.send_for_chat(self.agent.sessions.active_tab(), message);
+        }
+    }
+
     pub(super) fn start_agent_process(&mut self) -> Option<bool> {
         self.agent_root()?;
         self.ensure_agent_process()
@@ -142,7 +163,7 @@ impl App {
         if self.agent.chat.pending_images > 0
             || !self.agent_enabled()
             || !self.agent.open
-            || self.agent.chat.busy()
+            || self.agent.chat.worktree_prompt.is_some()
             || self.agent.sessions.open
             || self.agent.sessions.blocks_chat()
             || !self.ime.field_preedit.is_empty()
@@ -162,6 +183,20 @@ impl App {
         }
         if self.agent.root.as_deref() != Some(project) {
             self.reset_agent(true);
+            return;
+        }
+        if self.agent.chat.session.busy() || !self.agent.chat.session.queue.is_empty() {
+            let (text, prompt) = self.agent.chat.prompt_text();
+            if self.agent.chat.session.enqueue(text, prompt) {
+                self.agent.chat.draft = TextField::multiline();
+                self.agent.chat.images.clear();
+                self.agent.chat.references.clear();
+                self.agent.chat.context = None;
+                self.agent.chat.queue_scroll = f32::MAX;
+                self.request_redraw();
+            } else {
+                self.notify_agent_error(t!("agent-queue-full"));
+            }
             return;
         }
         let tab = self.agent.sessions.active_tab();
@@ -204,6 +239,7 @@ impl App {
     }
 
     pub(super) fn stop_agent_chat(&mut self) {
+        self.agent.chat.session.pause_queue();
         if let Some(message) = self.agent.chat.session.interrupt() {
             self.cancel_agent_terminals(Some(self.agent.sessions.active_tab()));
             self.send_to_codex(message);
@@ -217,6 +253,26 @@ impl App {
         {
             self.agent.chat.stop_pending = true;
         }
+    }
+
+    pub(super) fn steer_agent_queue(&mut self, key: u64) {
+        let Some(root) = self.agent_chat_root().map(Path::to_path_buf) else {
+            return;
+        };
+        if self.reopen_agent_tab_if_disconnected() {
+            return;
+        }
+        let Some(start) = self.start_agent_process() else {
+            return;
+        };
+        let message = self.agent.chat.session.steer_queued(&root, key);
+        if start {
+            self.initialize_agent_server();
+        }
+        if let Some(message) = message {
+            self.send_to_codex(message);
+        }
+        self.request_redraw();
     }
 
     pub(super) fn send_to_codex(&mut self, message: Json) -> bool {
@@ -400,11 +456,25 @@ impl App {
         };
         let root = chat.worktree.as_deref().unwrap_or(project);
         let was_waiting = chat.session.waiting();
+        let queued_start = chat
+            .session
+            .queue
+            .iter()
+            .any(|entry| chat.session.queued_in_flight(entry.key));
         let approval_before = chat.session.approval().map(|a| a.key);
         let user_input_before = chat.session.user_input().map(|form| form.key);
         let turn_before = chat.session.active_turn();
         let activity_before = chat.activity();
+        let loading_history =
+            message.get("id").and_then(Json::as_number) == Some(f64::from(protocol::HISTORY_PAGE));
+        let history_len = chat.session.history.len();
+        let history_anchor = loading_history
+            .then(|| chat.transcript_text.anchor(chat.max_scroll - chat.from_end))
+            .flatten();
         let (mut messages, changed, error) = chat.session.receive(root, message);
+        if loading_history && chat.session.history.len() > history_len {
+            chat.history_anchor = history_anchor;
+        }
         if chat.stop_pending {
             if let Some(interrupt) = chat.session.interrupt() {
                 messages.push(interrupt);
@@ -426,10 +496,12 @@ impl App {
             .map(|(thread, sent)| (thread.to_owned(), sent.to_owned()));
         if chat.session.started()
             && was_waiting
+            && !queued_start
             && chat.session.sent_text() == Some(chat.draft_message().as_str())
         {
             chat.draft = TextField::multiline();
             chat.images.clear();
+            chat.references.clear();
             chat.context = None;
         }
         let approval_after = chat.session.approval().map(|a| a.key);
@@ -470,6 +542,17 @@ impl App {
                 self.agent.chat.reveal_approval = true;
             }
             if self.focus == Focus::AgentPanel {
+                if let Control::Queued(key) | Control::RemoveQueued(key) = self.agent.focus
+                    && !self
+                        .agent
+                        .chat
+                        .session
+                        .queue
+                        .iter()
+                        .any(|entry| entry.key == key)
+                {
+                    self.focus_agent(Control::Input);
+                }
                 let operation_key = match self.agent.focus {
                     Control::Allow(key)
                     | Control::Deny(key)
@@ -551,5 +634,28 @@ impl App {
             self.focus_agent(Control::Input);
         }
         self.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    #[test]
+    fn resource_tokens_are_compact_and_deleted_or_partial_tokens_do_not_bind() {
+        let mut chat = Chat::default();
+        chat.references.push(("brush".into(), "mcp://brush".into()));
+        for text in ["no reference", "$brushwork", "$brush-extra", "prefix$brush"] {
+            chat.draft.set_text(text);
+            let (display, prompt) = chat.prompt_text();
+            assert_eq!(display, text);
+            assert_eq!(prompt, text);
+        }
+        chat.draft.set_text("Use $brush, please");
+        let (display, prompt) = chat.prompt_text();
+        assert_eq!(display, "Use $brush, please");
+        assert!(prompt.contains("[$brush](<mcp://brush>)"));
+        let input = super::super::images::input(&prompt, &display);
+        assert_eq!(input.as_array().unwrap().len(), 2);
     }
 }

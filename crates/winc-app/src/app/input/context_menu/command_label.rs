@@ -15,6 +15,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::AgentPickModel => "/model",
         MenuCommand::AgentPickPermission => "/permissions",
         MenuCommand::AgentContextStatus => "/status",
+        MenuCommand::AgentUseSkill(skill) => skill.label(),
+        MenuCommand::AgentUseMcp(name) => name,
         MenuCommand::AgentModel(None) => t!("agent-model-default"),
         MenuCommand::AgentModel(Some(_))
         | MenuCommand::AgentEffort(..)

@@ -245,14 +245,6 @@ impl Activity {
         true
     }
 
-    pub(super) fn bytes(&self) -> usize {
-        self.subject.len()
-            + self.details.len()
-            + self.output.len()
-            + self.read_path.as_ref().map_or(0, String::len)
-            + self.edits.iter().map(FileEdit::bytes).sum::<usize>()
-    }
-
     pub(crate) fn is_featured_file(&self) -> bool {
         self.state == ActivityState::Completed
             && (self.read_path.is_some()

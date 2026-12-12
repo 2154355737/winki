@@ -107,10 +107,6 @@ pub(crate) struct FileEdit {
 }
 
 impl FileEdit {
-    pub(super) fn bytes(&self) -> usize {
-        self.path.len() + self.from.as_ref().map_or(0, String::len) + 24
-    }
-
     pub(super) fn parse(change: &Json, budget: &mut usize) -> Option<Self> {
         let path = path(at(change, "path")?)?;
         let kind = change.get("kind");
@@ -455,10 +451,6 @@ impl ChangeSet {
             }
         }
         Some(result)
-    }
-
-    pub(super) fn bytes(&self) -> usize {
-        self.files.keys().map(|path| path.len() + 24).sum()
     }
 }
 

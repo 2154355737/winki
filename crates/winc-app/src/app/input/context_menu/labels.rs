@@ -25,6 +25,13 @@ impl App {
             MenuCommand::AgentContextStatus => {
                 self.agent_command_label(t!("agent-usage-title"), t!("agent-usage-description"))
             }
+            MenuCommand::AgentUseSkill(skill) => MenuLabel::plain(
+                self.settings
+                    .listed
+                    .agent_skill_names
+                    .get(&skill)
+                    .map_or(skill.label(), String::as_str),
+            ),
             MenuCommand::AgentModel(Some(i)) => MenuLabel::plain(
                 self.agent
                     .chat

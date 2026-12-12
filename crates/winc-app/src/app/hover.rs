@@ -170,10 +170,14 @@ impl Hover {
                         | agent::Control::Sessions
                         | agent::Control::SessionArchive(_)
                         | agent::Control::Quick
+                        | agent::Control::Queued(_)
+                        | agent::Control::RemoveQueued(_)
+                        | agent::Control::Enqueue
                         | agent::Control::Send
                         | agent::Control::Model
                         | agent::Control::Permission
                         | agent::Control::Usage
+                        | agent::Control::OutlinePin
                         | agent::Control::Voice
                         | agent::Control::CopyBubble(_)
                         | agent::Control::RestoreDraft(_)

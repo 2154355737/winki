@@ -222,9 +222,9 @@ impl App {
                 let mut menu: Vec<_> = [
                     (AgentNewChat, true),
                     (AgentCompact, self.agent.chat.session.can_compact()),
-                    (AgentPickModel, true),
-                    (AgentPickPermission, true),
-                    (AgentContextStatus, true),
+                    (AgentPickModel, !self.agent.chat.session.busy()),
+                    (AgentPickPermission, !self.agent.chat.session.busy()),
+                    (AgentContextStatus, !self.agent.chat.session.busy()),
                 ]
                 .into_iter()
                 .filter(|(command, _)| command_label(*command)[1..].starts_with(&query))
@@ -236,6 +236,13 @@ impl App {
                         .is_some()
                 {
                     menu.push(MenuEntry::Item(AgentOpenWorktree, true));
+                }
+                let resources = self.agent_resource_entries(&query);
+                if !resources.is_empty() {
+                    if !menu.is_empty() {
+                        menu.push(MenuEntry::Separator);
+                    }
+                    menu.extend(resources);
                 }
                 if menu.is_empty() {
                     self.dismiss_popup();

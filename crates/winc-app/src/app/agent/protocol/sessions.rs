@@ -198,18 +198,31 @@ impl Session {
             .and_then(Json::as_array)
         {
             // This page is sorted newest first, so nextCursor points to older history.
-            self.tool_usage.partial = page.and_then(|page| at(page, "nextCursor")).is_some();
+            self.tool_usage.partial = false;
+            self.history_pages.next = page
+                .and_then(|page| at(page, "nextCursor"))
+                .map(str::to_owned);
+            self.history_pages.available = self.history_pages.next.is_some();
             for turn in turns.iter().rev() {
+                if let Some(id) = at(turn, "id") {
+                    self.history_pages.loaded.insert(id.to_owned());
+                }
                 self.replay_turn(turn);
             }
+            self.history_pages.incomplete = self.tool_usage.partial;
+            self.tool_usage.partial |= self.history_pages.available;
         } else if let Some(turns) = thread.get("turns").and_then(Json::as_array) {
-            let start = turns.len().saturating_sub(32);
-            self.tool_usage.partial = start > 0 || turns.is_empty();
-            for turn in &turns[start..] {
+            self.tool_usage.partial = turns.is_empty();
+            self.history_pages.available = turns.is_empty();
+            for turn in turns {
+                if let Some(id) = at(turn, "id") {
+                    self.history_pages.loaded.insert(id.to_owned());
+                }
                 self.replay_turn(turn);
             }
         } else {
             self.tool_usage.partial = true;
+            self.history_pages.available = true;
         }
         Ok(())
     }
@@ -225,7 +238,7 @@ impl Session {
         };
     }
 
-    fn replay_turn(&mut self, turn: &Json) {
+    pub(super) fn replay_turn(&mut self, turn: &Json) {
         let Some(id) = at(turn, "id") else {
             self.tool_usage.partial = true;
             return;
@@ -310,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_usage_replays_the_loaded_page_and_survives_transcript_trimming() {
+    fn tool_usage_replays_the_loaded_page_and_preserves_long_transcripts() {
         let mut session = Session::default();
         let result = Json::parse(r#"{
             "sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request",
@@ -332,10 +345,10 @@ mod tests {
         assert!(session.tool_usage.partial);
         assert_eq!(session.tool_usage.counts[&ToolKind::Mcp], 2);
         assert_eq!(session.tool_usage.mcp[&("docs".into(), "read".into())], 2);
-        for _ in 0..MAX_MESSAGES {
+        for _ in 0..100 {
             session.add(Role::Codex, "Other activity");
         }
-        assert!(!session.history.iter().any(|m| m.activity.is_some()));
+        assert!(session.history.iter().any(|m| m.activity.is_some()));
         assert_eq!(session.tool_usage.counts[&ToolKind::Mcp], 2);
         session.clear_conversation();
         assert!(!session.tool_usage.partial);

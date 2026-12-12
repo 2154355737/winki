@@ -122,8 +122,12 @@ impl Parts {
             Rect::default()
         };
         let history_y = row_y + CHAT_ROW + 3.0;
+        let queue_h = (chat.session.queue.len() as f32 * 44.0)
+            .min(132.0)
+            .min(((composer.y - history_y) * 0.45 / 44.0).floor() * 44.0);
+        let queue = Rect::new(inner.x, composer.y - queue_h - 4.0, inner.w, queue_h);
         let history_bottom = if local {
-            composer.y - 8.0 - status_h
+            composer.y - 8.0 - status_h - queue_h
         } else {
             footer
         };
@@ -140,14 +144,21 @@ impl Parts {
                 inner.w,
                 (history_bottom - history_y).max(0.0),
             ),
+            outline: Rect::default(),
             terminal_status: if status_h > 0.0 {
-                Rect::new(inner.x, composer.y - 4.0 - status_h, inner.w, status_h)
+                Rect::new(
+                    inner.x,
+                    composer.y - 4.0 - status_h - queue_h,
+                    inner.w,
+                    status_h,
+                )
             } else {
                 Rect::default()
             },
             composer,
             input: if local { input } else { Rect::default() },
             images: images_area,
+            queue,
             controls: vec![
                 (Maximize, maximize),
                 (New, if local { new } else { Rect::default() }),
@@ -158,10 +169,35 @@ impl Parts {
                 (Model, if local { model } else { Rect::default() }),
                 (Permission, if local { permission } else { Rect::default() }),
                 (Usage, if local { usage } else { Rect::default() }),
-                (Voice, if local { voice } else { Rect::default() }),
+                (
+                    if chat.session.busy() { Enqueue } else { Voice },
+                    if local { voice } else { Rect::default() },
+                ),
                 (Send, if local { send } else { Rect::default() }),
             ],
         };
+        if local && queue.h > 0.0 {
+            let max = (chat.session.queue.len() as f32 * 44.0 - queue.h).max(0.0);
+            let scroll = (chat.queue_scroll.min(max) / 44.0).round() * 44.0;
+            for (index, entry) in chat.session.queue.iter().enumerate() {
+                let row = Rect::new(
+                    queue.x,
+                    queue.y + index as f32 * 44.0 - scroll,
+                    queue.w,
+                    44.0,
+                );
+                if row.y >= queue.y && row.bottom() <= queue.bottom() {
+                    parts.controls.push((
+                        Queued(entry.key),
+                        Rect::new(row.x, row.y, (row.w - 44.0).max(0.0), 44.0),
+                    ));
+                    parts.controls.push((
+                        RemoveQueued(entry.key),
+                        Rect::new(row.right() - 44.0, row.y, 44.0, 44.0),
+                    ));
+                }
+            }
+        }
         for (index, tile, remove) in images::tiles(images_area, images, chat.image_scroll) {
             // 保留真实圆心；附件栏滚动后裁剪可见区域，但不移动按钮。
             parts.controls.push((RemoveImage(index), remove));
@@ -194,12 +230,28 @@ impl App {
                 self.agent_root().is_some(),
                 &self.agent.chat,
             );
+            if self.agent_outline_enabled() {
+                let width =
+                    if self.config.agent_outline_pinned == Some(true) && parts.history.w >= 500.0 {
+                        super::outline::PINNED_WIDTH
+                    } else {
+                        super::outline::RAIL_WIDTH
+                    };
+                parts.outline = Rect::new(
+                    parts.history.right() - width,
+                    parts.history.y,
+                    width,
+                    parts.history.h,
+                );
+                parts.history.w = (parts.history.w - width - 4.0).max(0.0);
+            }
             if self.agent.sessions.open {
                 parts.history = Rect::default();
                 parts.terminal_status = Rect::default();
                 parts.composer = Rect::default();
                 parts.input = Rect::default();
                 parts.images = Rect::default();
+                parts.queue = Rect::default();
                 for (control, rect) in &mut parts.controls {
                     if !control.in_chat_bar() {
                         *rect = Rect::default();
@@ -217,7 +269,7 @@ impl App {
         })
     }
 
-    /// Compact popovers share the composer's edge alignment and clearance.
+    /// The command/resource list fills the composer width; other popovers stay compact.
     pub(crate) fn agent_composer_popup(
         &self,
         control: Control,
@@ -229,7 +281,11 @@ impl App {
             return None;
         }
         let bottom = parts.composer.y - COMPOSER_POPUP_GAP;
-        let width = content_width.min(parts.composer.w);
+        let width = if control == Control::Quick {
+            parts.composer.w
+        } else {
+            content_width.min(parts.composer.w)
+        };
         let x = if matches!(control, Control::Permission | Control::Usage) {
             parts.composer.right() - width
         } else {

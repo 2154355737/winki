@@ -39,7 +39,12 @@ pub(crate) struct Sessions {
     resume_after_init: Option<Resume>,
 }
 
-type Draft = (TextField, Option<(String, String)>, Vec<images::Attachment>);
+type Draft = (
+    TextField,
+    Option<(String, String)>,
+    Vec<images::Attachment>,
+    Vec<(String, String)>,
+);
 
 struct ChatTab {
     key: u64,
@@ -621,16 +626,21 @@ impl App {
                             } else {
                                 self.add_agent_chat(Some(id.clone()), resume.permission)
                             };
+                            session.inherit_queue(&mut self.agent.chat.session);
                             self.agent.chat.session = session;
+                            if self.agent.chat.session.history.is_empty() {
+                                self.load_agent_history(false);
+                            }
                             self.agent.chat.worktree = (self.agent.root.as_ref()
                                 != Some(&resume.root))
                             .then_some(resume.root);
-                            if let Some((draft, context, images)) =
+                            if let Some((draft, context, images, references)) =
                                 self.agent.sessions.closed_drafts.remove(&id)
                             {
                                 self.agent.chat.draft = draft;
                                 self.agent.chat.context = context;
                                 self.agent.chat.images = images;
+                                self.agent.chat.references = references;
                             }
                             self.sync_agent_tab(key);
                             self.agent.sessions.open = false;
@@ -887,6 +897,7 @@ impl App {
                     std::mem::take(&mut chat.draft),
                     chat.context.take(),
                     std::mem::take(&mut chat.images),
+                    std::mem::take(&mut chat.references),
                 );
                 tabs.closed_drafts.insert(thread.clone(), draft);
             }

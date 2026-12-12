@@ -199,6 +199,8 @@ impl Setting {
             S::AiCommitPrompt => return None,
             S::Agent(setting) => {
                 return match setting {
+                    AgentSetting::Outline => Some("agent.outline"),
+                    AgentSetting::OutlinePinned => Some("agent.outlinePinned"),
                     AgentSetting::TerminalAccess => Some("agent.terminalAccess"),
                     AgentSetting::TerminalAutoClose => Some("agent.terminalAutoClose"),
                     AgentSetting::TerminalReuse => Some("agent.terminalReuse"),

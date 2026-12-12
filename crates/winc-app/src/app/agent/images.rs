@@ -287,6 +287,7 @@ impl App {
         let (text, paths) = message_images(text);
         self.agent.chat.draft.set_text(text.trim());
         self.agent.chat.images.clear();
+        self.agent.chat.references.clear();
         for path in paths {
             self.agent.chat.insert_image(&path);
         }
@@ -385,6 +386,48 @@ pub(super) fn input(prompt: &str, draft: &str) -> Json {
                     .collect(),
                 ));
             }
+        }
+    }
+    let mut link = None;
+    for event in Parser::new(prompt) {
+        match event {
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                link = Some((dest_url.to_string(), String::new()))
+            }
+            Event::Text(text) => {
+                if let Some((_, label)) = &mut link {
+                    label.push_str(&text);
+                }
+            }
+            Event::End(pulldown_cmark::TagEnd::Link) => {
+                if let Some((path, label)) = link.take()
+                    && let Some(name) = label.strip_prefix('$').filter(|name| !name.is_empty())
+                {
+                    let kind = if path.starts_with("mcp://") {
+                        "mention"
+                    } else if Path::new(&path).is_absolute()
+                        && Path::new(&path)
+                            .file_name()
+                            .is_some_and(|f| f == "SKILL.md")
+                    {
+                        "skill"
+                    } else {
+                        continue;
+                    };
+                    if seen.insert(format!("{kind}:{path}")) {
+                        input.push(Json::Object(
+                            [
+                                ("type".into(), string(kind)),
+                                ("name".into(), string(name)),
+                                ("path".into(), string(&path)),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ));
+                    }
+                }
+            }
+            _ => {}
         }
     }
     Json::Array(input)

@@ -1,5 +1,6 @@
 //! Read-only selection over the text actually laid out in the conversation.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -7,7 +8,7 @@ use std::sync::Arc;
 use cpui_render::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TextKey {
     Message(u64, usize),
     Activity(u64, usize),
@@ -49,6 +50,7 @@ impl TextHit {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct TextBlock {
     pub(crate) key: TextKey,
     pub(crate) origin: (f32, f32),
@@ -61,12 +63,17 @@ type Point = (TextKey, usize);
 #[derive(Default)]
 pub(crate) struct Selection {
     blocks: Vec<TextBlock>,
+    indices: HashMap<TextKey, usize>,
     ends: Option<(Point, Point)>,
 }
 
 impl Selection {
     pub(crate) fn layout(&mut self, blocks: Vec<TextBlock>) {
         self.blocks = blocks;
+        self.indices.clear();
+        for (i, block) in self.blocks.iter().enumerate() {
+            self.indices.entry(block.key).or_insert(i);
+        }
         if let Some((a, b)) = self.ends
             && !(self.index(a.0).is_some() && self.index(b.0).is_some())
         {
@@ -75,7 +82,24 @@ impl Selection {
     }
 
     fn index(&self, key: TextKey) -> Option<usize> {
-        self.blocks.iter().position(|b| b.key == key)
+        self.indices.get(&key).copied()
+    }
+
+    /// The first visible text row, expressed relative to the viewport.
+    pub(crate) fn anchor(&self, top: f32) -> Option<(TextKey, f32)> {
+        self.blocks
+            .iter()
+            .find(|block| {
+                block
+                    .hits
+                    .iter()
+                    .any(|hit| block.origin.1 + hit.area.bottom() > top)
+            })
+            .map(|block| (block.key, block.origin.1 - top))
+    }
+
+    pub(crate) fn top(&self, key: TextKey) -> Option<f32> {
+        Some(self.blocks.get(self.index(key)?)?.origin.1)
     }
 
     fn hit(&self, x: f32, y: f32, nearest: bool) -> Option<(&TextBlock, &TextHit, f32)> {
@@ -87,8 +111,11 @@ impl Selection {
                 block.hits.iter().filter_map(move |hit| {
                     let vertical = delta(y - top, hit.area.y, hit.area.bottom());
                     let horizontal = delta(x - left, hit.area.x, hit.area.right());
-                    (nearest || (vertical == 0.0 && horizontal == 0.0))
-                        .then(|| (vertical, horizontal, (block, hit, x - left)))
+                    (nearest || (vertical == 0.0 && horizontal == 0.0)).then_some((
+                        vertical,
+                        horizontal,
+                        (block, hit, x - left),
+                    ))
                 })
             })
             .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))

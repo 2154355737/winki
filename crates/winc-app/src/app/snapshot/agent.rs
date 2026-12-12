@@ -11,7 +11,10 @@ fn new_local_chat(app: &mut App) {
 
 mod conversation;
 mod links;
+mod long_history;
+mod outline;
 mod parallel;
+mod queue;
 mod sizing;
 mod terminal;
 
@@ -643,6 +646,11 @@ fn codex_switches_open_chats_without_resuming_or_leaving_the_app_server() {
             &format!(
                 r#"{{"sandbox":{{"type":"workspaceWrite"}},"approvalPolicy":"on-request","thread":{{"id":"one","cwd":{cwd}}}}}"#
             ),
+        );
+        respond(
+            app,
+            &receive("thread/turns/list"),
+            r#"{"data":[],"nextCursor":null}"#,
         );
     };
     open(&mut app, true);
@@ -1770,6 +1778,8 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     let mut app = app_with(&sample_folder("codex-quick-actions"), false);
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
+    let resource_home = tempfile::tempdir().unwrap();
+    app.refresh_agent_settings(Some(resource_home.path().to_owned()), None);
     let rpc = app.agent.capture_rpc();
     app.agent.chat.draft.set_text("Keep this draft");
     paint(&mut app);
@@ -1842,14 +1852,19 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     shoot_if_asked(&mut app, "codex-slash-commands-wide");
     let list = &app.popup().unwrap().levels[0];
     assert_eq!(list.rect.x, parts.composer.x);
-    assert!(list.rect.w <= parts.composer.w.min(420.0));
+    assert_eq!(list.rect.w, parts.composer.w);
     assert!((0.0..=6.0).contains(&(parts.composer.y - list.rect.bottom())));
     assert_eq!(list.rows.len(), 5);
-    assert!(list.rows.iter().all(|row| matches!(
+    assert!(
+        list.rows
+            .iter()
+            .all(|row| !matches!(row, PopupRow::Submenu { .. }))
+    );
+    assert!(list.rows[..5].iter().all(|row| matches!(
         row,
         PopupRow::Item { label, icon: Some(_), .. } if label.subtitle.is_some()
     )));
-    assert!(list.row_rects.iter().all(|row| row.h == 24.0));
+    assert!(list.row_rects[..5].iter().all(|row| row.h == 24.0));
     assert!(!app.popup_logical_key(&Key::Character("st".into())));
     app.edit_field(|field| field.insert("st"));
     shoot_if_asked(&mut app, "codex-slash-filter");
@@ -1894,13 +1909,15 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
 }
 
 #[test]
-fn composer_popovers_stay_compact_with_shared_alignment_and_spacing() {
+fn composer_resource_list_fills_width_while_other_popovers_stay_compact() {
     use crate::app::agent::{USAGE_PAD, USAGE_ROW, USAGE_RULE};
 
     let mut app = app_with(&sample_folder("codex-popover-alignment"), true);
     app.frame.renderer = Some(offscreen(&app, (1600.0, 820.0), SCALE));
     app.config.agent_enabled = Some(true);
     app.run_action(Action::ToggleAgent);
+    let resource_home = tempfile::tempdir().unwrap();
+    app.refresh_agent_settings(Some(resource_home.path().to_owned()), None);
     let _rpc = app.agent.capture_rpc();
     assert_eq!(USAGE_PAD, crate::app::POPUP_PAD);
     assert_eq!(USAGE_ROW, crate::view::POPUP_ROW);
@@ -1919,8 +1936,12 @@ fn composer_popovers_stay_compact_with_shared_alignment_and_spacing() {
                 } else {
                     assert_eq!(card.x, composer.x);
                 }
-                assert!(card.w <= composer.w.min(420.0));
-                if width >= 480.0 {
+                if control == Control::Quick {
+                    assert_eq!(card.w, composer.w);
+                } else {
+                    assert!(card.w <= composer.w.min(420.0));
+                }
+                if control != Control::Quick && width >= 480.0 {
                     assert!(
                         card.w < composer.w,
                         "a wider dock must not stretch the popover"
@@ -1967,10 +1988,7 @@ fn composer_popovers_stay_compact_with_shared_alignment_and_spacing() {
             let composer = app.agent_parts().unwrap().composer;
             let slash = app.popup().unwrap().levels[0].rect;
             assert_eq!(slash.x, composer.x);
-            assert!(slash.w <= composer.w.min(420.0));
-            if width >= 480.0 {
-                assert!(slash.w < composer.w);
-            }
+            assert_eq!(slash.w, composer.w);
             assert_eq!(slash.bottom(), composer.y - 6.0);
             app.dismiss_popup();
 
@@ -2940,7 +2958,7 @@ fn codex_development_turn_shows_the_plan_file_activity_and_disabled_review() {
             .transcript_text
             .selected(crate::app::agent::TextKey::Message(key, index))
             .unwrap();
-        assert!(text.hits[0].area.x >= history.x + 32.0);
+        assert!(text.origin.0 + text.hits[0].area.x >= history.x + 32.0);
     }
     assert_eq!(transcript_text(&mut app).matches("tools.dart").count(), 2);
     assert_eq!(app.agent.focus, control);

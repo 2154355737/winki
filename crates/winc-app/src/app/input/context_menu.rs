@@ -118,6 +118,10 @@ pub enum MenuCommand {
     AgentPickPermission,
     /// 打开 Codex 上下文用量。
     AgentContextStatus,
+    /// Insert an installed skill reference into the composer.
+    AgentUseSkill(crate::layout::AgentSkill),
+    /// Insert a configured MCP server reference into the composer.
+    AgentUseMcp(&'static str),
     /// 使用 Codex 的默认模型或目录中的一个模型。
     AgentModel(Option<usize>),
     /// 使用目录中某个模型所支持的一档思考深度。

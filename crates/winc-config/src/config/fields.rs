@@ -661,6 +661,8 @@ const TERMINAL: &[Field] = &[
 /// User-only Agent settings (never loaded from a project).
 const AGENT: &[Field] = &[
     bool_field!("enabled", agent_enabled),
+    bool_field!("outline", agent_outline),
+    bool_field!("outlinePinned", agent_outline_pinned),
     string_field!("path", agent_path),
     bool_field!("terminalAutoClose", agent_terminal_auto_close),
     bool_field!("terminalReuse", agent_terminal_reuse),

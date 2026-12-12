@@ -452,3 +452,62 @@ fn codex_disconnect_keeps_both_drafts_without_replaying_either() {
     );
     assert!(next.try_recv().is_err(), "do not resend either draft");
 }
+
+#[test]
+fn queued_messages_auto_send_in_their_background_chat_without_touching_the_active_draft() {
+    let mut app = client("agent-background-queue");
+    let rpc = app.agent.capture_rpc();
+    app.agent.chat.draft.set_text("first");
+    app.press_agent(Control::Send);
+    let initialize = rpc.try_recv().unwrap();
+    reply(&mut app, &initialize, "{}");
+    rpc.try_recv().unwrap(); // initialized
+    rpc.try_recv().unwrap(); // model/list
+    let start = rpc.try_recv().unwrap();
+    thread_reply(&mut app, &start, "queue-thread");
+    let first = rpc.try_recv().unwrap();
+    turn_reply(&mut app, &first, "first-turn");
+    // Discard the unrelated title-generation config request.
+    let _ = rpc.try_recv();
+    app.agent.chat.draft.set_text("queued follow-up");
+    app.press_agent(Control::Input);
+    let a = app.agent.sessions.active_tab();
+    new_local_chat(&mut app);
+    let b = app.agent.sessions.active_tab();
+    app.agent
+        .chat
+        .draft
+        .set_text("untouched draft in another chat");
+    event(
+        &mut app,
+        r#"{"method":"turn/completed","params":{"threadId":"queue-thread","turn":{"id":"first-turn","status":"completed"}}}"#,
+    );
+    let queued = rpc.try_recv().unwrap();
+    assert_eq!(
+        queued.get("method").and_then(Json::as_str),
+        Some("turn/start")
+    );
+    assert_eq!(param(&queued, "threadId"), "queue-thread");
+    assert!(queued.compact().contains("queued follow-up"));
+    assert_eq!(app.agent.sessions.active_tab(), b);
+    assert_eq!(
+        app.agent.chat.draft.text(),
+        "untouched draft in another chat"
+    );
+    turn_reply(&mut app, &queued, "follow-up-turn");
+    app.press_agent(Control::ChatTab(a));
+    assert!(app.agent.chat.session.queue.is_empty());
+    assert!(
+        app.agent
+            .chat
+            .session
+            .history
+            .iter()
+            .any(|m| m.text == "queued follow-up")
+    );
+    app.press_agent(Control::ChatTab(b));
+    assert_eq!(
+        app.agent.chat.draft.text(),
+        "untouched draft in another chat"
+    );
+}

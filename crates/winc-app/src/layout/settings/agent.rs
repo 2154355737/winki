@@ -52,6 +52,10 @@ pub enum AgentFile {
 /// Codex 设置页上的一行。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentSetting {
+    /// Show the conversation outline.
+    Outline,
+    /// Keep the conversation outline expanded.
+    OutlinePinned,
     /// Authorization policy for unsandboxed IDE terminal calls.
     TerminalAccess,
     /// Close completed task terminals.
@@ -118,6 +122,8 @@ impl AgentSetting {
             }
             Self::McpField(_) => SettingControl::Command,
             Self::McpEnabled(_)
+            | Self::Outline
+            | Self::OutlinePinned
             | Self::SkillEnabled(_)
             | Self::McpHttp
             | Self::TerminalAutoClose
@@ -132,6 +138,8 @@ impl AgentSetting {
     pub(crate) fn label(self) -> &'static str {
         use AgentFile as F;
         match self {
+            Self::Outline => t!("settings-agent-outline"),
+            Self::OutlinePinned => t!("settings-agent-outline-pinned"),
             Self::TerminalAccess => t!("settings-agent-terminal-access"),
             Self::TerminalAutoClose => t!("settings-agent-terminal-auto-close"),
             Self::TerminalReuse => t!("settings-agent-terminal-reuse"),
@@ -209,6 +217,10 @@ pub(super) fn agent_sections(listed: &Listed) -> Vec<Section> {
         group(
             t!("settings-agent-group-model"),
             vec![Setting::Agent(A::Model), Setting::Agent(A::Effort)],
+        ),
+        group(
+            t!("settings-agent-group-chat"),
+            vec![Setting::Agent(A::Outline), Setting::Agent(A::OutlinePinned)],
         ),
         group(
             t!("settings-agent-group-terminal"),

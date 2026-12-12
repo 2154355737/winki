@@ -85,6 +85,27 @@ impl App {
             self.agent.chat.image_scroll =
                 images::reveal(parts.images, index, self.agent.chat.image_scroll);
         }
+        if let Control::Queued(key) | Control::RemoveQueued(key) = control
+            && let Some(parts) = self.agent_parts()
+            && let Some(index) = self
+                .agent
+                .chat
+                .session
+                .queue
+                .iter()
+                .position(|q| q.key == key)
+        {
+            let y = index as f32 * 44.0;
+            let max = (self.agent.chat.session.queue.len() as f32 * 44.0 - parts.queue.h).max(0.0);
+            self.agent.chat.queue_scroll = self
+                .agent
+                .chat
+                .queue_scroll
+                .min(max)
+                .min(y)
+                .max(y + 44.0 - parts.queue.h)
+                .max(0.0);
+        }
         if control == Control::Input && self.agent.sessions.open {
             control = Control::Sessions;
         }
@@ -110,7 +131,54 @@ impl App {
         if !matches!(self.focus, Focus::Agent | Focus::AgentPanel) {
             return false;
         }
+        if self.agent_outline_key(key) {
+            return true;
+        }
+        if let Control::Queued(id) | Control::RemoveQueued(id) = self.agent.focus
+            && matches!(key, Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown))
+            && let Some(index) = self
+                .agent
+                .chat
+                .session
+                .queue
+                .iter()
+                .position(|q| q.key == id)
+        {
+            let next = if *key == Key::Named(NamedKey::ArrowUp) {
+                index.saturating_sub(1)
+            } else {
+                (index + 1).min(self.agent.chat.session.queue.len() - 1)
+            };
+            let id = self.agent.chat.session.queue[next].key;
+            self.focus_agent(Control::Queued(id));
+            self.request_redraw();
+            return true;
+        }
         match key {
+            Key::Named(
+                name @ (NamedKey::ArrowUp
+                | NamedKey::ArrowDown
+                | NamedKey::PageUp
+                | NamedKey::PageDown
+                | NamedKey::Home
+                | NamedKey::End),
+            ) if self.agent.focus == Control::Transcript => {
+                if let Some(parts) = self.agent_parts() {
+                    let delta = match name {
+                        NamedKey::ArrowUp => -24.0,
+                        NamedKey::ArrowDown => 24.0,
+                        NamedKey::PageUp => -parts.history.h * 0.9,
+                        NamedKey::PageDown => parts.history.h * 0.9,
+                        NamedKey::Home => -f32::MAX,
+                        _ => f32::MAX,
+                    };
+                    self.scroll_agent(
+                        parts.history.x + parts.history.w / 2.0,
+                        parts.history.y + parts.history.h / 2.0,
+                        delta,
+                    );
+                }
+            }
             Key::Named(
                 name @ (NamedKey::ArrowUp
                 | NamedKey::ArrowDown
@@ -207,6 +275,16 @@ impl App {
                     .copied()
                     .filter(|(c, _)| c.in_chat_bar()),
             )
+            .chain(std::iter::once((Control::Outline, parts.outline)))
+            .chain(
+                self.agent
+                    .chat
+                    .outline
+                    .hits
+                    .iter()
+                    .copied()
+                    .filter(|(c, _)| matches!(c, Control::OutlineEntry(_) | Control::OutlinePin)),
+            )
             .chain(transcript.iter().copied())
             .chain(parts.controls.iter().copied().filter(|(control, _)| {
                 !control.in_chat_bar()
@@ -252,7 +330,25 @@ impl App {
         let sessions = &self.agent.sessions;
         let can_edit = !self.agent.chat.busy() && !sessions.blocks_chat();
         match control {
+            Control::Outline | Control::OutlinePin => {
+                self.agent_outline_enabled() && !self.agent.chat.outline.hits.is_empty()
+            }
+            Control::OutlineEntry(index) => {
+                self.agent_outline_enabled() && index < self.agent.chat.outline.entries.len()
+            }
             Control::Voice => false,
+            Control::Enqueue => {
+                !sessions.blocks_chat()
+                    && !self.agent.chat.stop_pending
+                    && self.agent.chat.pending_images == 0
+                    && (!self.agent.chat.draft.text().trim().is_empty()
+                        || !self.agent.chat.images.is_empty())
+            }
+            Control::Queued(key) => self.agent.chat.session.can_steer(key),
+            Control::RemoveQueued(key) => {
+                self.agent.chat.session.queue.iter().any(|q| q.key == key)
+                    && !self.agent.chat.session.queued_in_flight(key)
+            }
             Control::HistoryImage(index) => self.agent.chat.history_images.get(index).is_some(),
             Control::Image(index) | Control::RemoveImage(index) => {
                 self.agent.chat.images.get(index).is_some()
@@ -264,7 +360,10 @@ impl App {
             Control::ChatClose(key) => {
                 !sessions.open
                     && !sessions.blocks_chat()
-                    && self.agent.chat_at(key).is_some_and(|chat| !chat.busy())
+                    && self
+                        .agent
+                        .chat_at(key)
+                        .is_some_and(|chat| !chat.busy() && chat.session.queue.is_empty())
             }
             Control::ChatMore => !sessions.open,
             Control::SessionTab(_) | Control::SessionMore => sessions.open && !sessions.loading(),
@@ -281,7 +380,9 @@ impl App {
                     && !sessions.loading()
                     && sessions.entries.get(index).is_some_and(|entry| {
                         if let Some(key) = sessions.thread_tab(&entry.id) {
-                            self.agent.chat_at(key).is_some_and(|chat| !chat.busy())
+                            self.agent
+                                .chat_at(key)
+                                .is_some_and(|chat| !chat.busy() && chat.session.queue.is_empty())
                         } else {
                             !entry.active
                         }
@@ -293,13 +394,10 @@ impl App {
             {
                 false
             }
-            Control::Send
-                if self.agent.chat.pending_images > 0 && !self.agent.chat.session.busy() =>
-            {
-                false
-            }
+            Control::Send if self.agent.chat.pending_images > 0 => false,
             Control::New => !sessions.blocks_chat(),
-            Control::Model | Control::Permission | Control::Quick => can_edit,
+            Control::Model | Control::Permission => can_edit,
+            Control::Quick => !sessions.blocks_chat(),
             Control::Context => !self.agent.chat.session.waiting(),
             Control::FilePreview(key, index) => self.agent_file_change(key, index).is_some(),
             Control::FileDiff(key, index) => self
@@ -355,6 +453,9 @@ impl App {
 
     pub(in crate::app) fn agent_control_at(&self, x: f32, y: f32) -> Option<Control> {
         let parts = self.agent_parts()?;
+        if let Some(control) = self.agent_outline_at(x, y) {
+            return Some(control);
+        }
         if let Some(sessions) = self.agent_session_parts()
             && let Some(control) = self.agent_session_at(&sessions, x, y)
         {
@@ -474,7 +575,8 @@ impl App {
 
     pub(in crate::app) fn agent_text_at(&self, x: f32, y: f32) -> bool {
         self.agent_parts().is_some_and(|p| {
-            p.history.contains(x, y)
+            self.agent_outline_at(x, y).is_none()
+                && p.history.contains(x, y)
                 && self.agent.chat.transcript_text.contains(
                     x,
                     y - p.history.y + self.agent.chat.max_scroll - self.agent.chat.from_end,
@@ -533,6 +635,9 @@ impl App {
             return;
         }
         match control {
+            Control::Outline | Control::OutlineEntry(_) | Control::OutlinePin => {
+                self.press_agent_outline(control);
+            }
             Control::Divider => self.drag_agent_width(None),
             Control::Maximize => self.toggle_agent_maximized(),
             Control::Close => self.toggle_agent(),
@@ -576,8 +681,13 @@ impl App {
                 self.agent.chat.images.remove(index);
                 self.focus_agent(Control::Input);
             }
+            Control::Queued(key) => self.steer_agent_queue(key),
+            Control::RemoveQueued(key) => {
+                self.agent.chat.session.remove_queued(key);
+                self.focus_agent(Control::Input);
+            }
             Control::Send if self.agent.chat.session.busy() => self.stop_agent_chat(),
-            Control::Send | Control::Input => self.send_agent_prompt(),
+            Control::Send | Control::Enqueue | Control::Input => self.send_agent_prompt(),
             Control::AnswerChoice(_, q, index) => {
                 if let Some(form) = self.agent.chat.session.user_input_mut() {
                     form.questions[q].select(index);
@@ -749,16 +859,27 @@ impl App {
         let Some(parts) = self.agent_parts() else {
             return false;
         };
-        if parts.images.contains(x, y) {
+        if self.agent_outline_at(x, y).is_some() && self.agent.chat.outline.card.contains(x, y) {
+            self.scroll_agent_outline(dy);
+            return true;
+        }
+        if parts.queue.contains(x, y) {
+            let max = (self.agent.chat.session.queue.len() as f32 * 44.0 - parts.queue.h).max(0.0);
+            self.agent.chat.queue_scroll =
+                (self.agent.chat.queue_scroll.min(max) - dy).clamp(0.0, max);
+        } else if parts.images.contains(x, y) {
             let max = (images::height(parts.images.w, self.agent.chat.images.len())
                 - parts.images.h)
                 .max(0.0);
             self.agent.chat.image_scroll = (self.agent.chat.image_scroll - dy).clamp(0.0, max);
         } else if parts.input.contains(x, y) {
             self.agent.chat.draft.wheel_scroll(dy);
-        } else if parts.history.contains(x, y) {
+        } else if parts.history.contains(x, y) || parts.outline.contains(x, y) {
             self.agent.chat.from_end =
                 (self.agent.chat.from_end - dy).clamp(0.0, self.agent.chat.max_scroll);
+            if dy < 0.0 && self.agent.chat.max_scroll - self.agent.chat.from_end < parts.history.h {
+                self.load_agent_history(true);
+            }
         } else {
             return false;
         }

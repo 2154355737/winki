@@ -5,6 +5,7 @@ mod interaction;
 mod layout;
 mod links;
 mod menus;
+pub(crate) mod outline;
 mod protocol;
 mod runtime;
 mod sessions;
@@ -74,6 +75,9 @@ pub(crate) enum Control {
     Usage,
     Voice,
     Send,
+    Enqueue,
+    Queued(u64),
+    RemoveQueued(u64),
     Deny(u64),
     Allow(u64),
     Approval(u64),
@@ -94,16 +98,21 @@ pub(crate) enum Control {
     Bubble(u64),
     CopyBubble(u64),
     RestoreDraft(u64),
+    Outline,
+    OutlineEntry(usize),
+    OutlinePin,
 }
 
 /// 绘制、鼠标和键盘共用的面板布局。
 pub(crate) struct Parts {
     pub(crate) chat_row: Rect,
     pub(crate) history: Rect,
+    pub(crate) outline: Rect,
     pub(crate) terminal_status: Rect,
     pub(crate) composer: Rect,
     pub(crate) input: Rect,
     pub(crate) images: Rect,
+    pub(crate) queue: Rect,
     pub(crate) controls: Vec<(Control, Rect)>,
 }
 
@@ -169,8 +178,10 @@ pub(crate) struct Chat {
     pub(crate) message_images: HashMap<u64, images::MessageImages>,
     image_loading: HashSet<PathBuf>,
     image_scroll: f32,
+    pub(crate) queue_scroll: f32,
     pending_images: usize,
     pub(crate) context: Option<(String, String)>,
+    pub(super) references: Vec<(String, String)>,
     /// 离会话末尾的距离。新回复到达时只在用户原本位于末尾时跟随。
     pub(crate) from_end: f32,
     pub(crate) max_scroll: f32,
@@ -179,6 +190,7 @@ pub(crate) struct Chat {
     pub(crate) transcript_controls: Vec<(Control, Rect)>,
     pub(crate) transcript_links: HashMap<Control, Arc<str>>,
     pub(crate) transcript_anchor: Option<(Control, f32)>,
+    pub(crate) history_anchor: Option<(TextKey, f32)>,
     pub(crate) reveal_approval: bool,
     pub(crate) reveal_user_input: bool,
     pub(crate) input_lines: usize,
@@ -186,8 +198,10 @@ pub(crate) struct Chat {
     pub(crate) transcript_text: transcript::Selection,
     pub(crate) bubbles: Vec<(u64, Rect)>,
     pub(crate) bubble_actions: Vec<(Control, Rect)>,
+    pub(crate) outline: outline::Outline,
     pub(crate) session: Session,
     pub(crate) markdown: crate::view::AgentMarkdown,
+    pub(crate) rows: crate::view::AgentRows,
     worktree: Option<PathBuf>,
     worktree_requested: bool,
     worktree_prompt: Option<(String, String)>,
@@ -205,14 +219,17 @@ impl Default for Chat {
             message_images: HashMap::new(),
             image_loading: HashSet::new(),
             image_scroll: 0.0,
+            queue_scroll: 0.0,
             pending_images: 0,
             context: None,
+            references: Vec::new(),
             from_end: 0.0,
             max_scroll: 0.0,
             expanded: HashSet::new(),
             transcript_controls: Vec::new(),
             transcript_links: HashMap::new(),
             transcript_anchor: None,
+            history_anchor: None,
             reveal_approval: false,
             reveal_user_input: false,
             input_lines: 1,
@@ -220,8 +237,10 @@ impl Default for Chat {
             transcript_text: transcript::Selection::default(),
             bubbles: Vec::new(),
             bubble_actions: Vec::new(),
+            outline: outline::Outline::default(),
             session: Session::default(),
             markdown: crate::view::AgentMarkdown::default(),
+            rows: crate::view::AgentRows::default(),
             worktree: None,
             worktree_requested: false,
             worktree_prompt: None,

@@ -19,6 +19,7 @@ pub(super) struct Layout {
     pub(super) text: Rc<str>,
     pub(super) hits: Rc<[TextHit]>,
     pub(super) links: Vec<Link>,
+    pub(super) headings: Vec<(u8, String, f32)>,
 }
 
 pub(super) struct Link {
@@ -71,9 +72,9 @@ impl AgentMarkdown {
             .map_or(&[], |laid| laid.items.as_slice())
     }
 
-    pub(super) fn prepare(app: &mut App, width: f32, scale: f32) {
+    pub(super) fn prepare(app: &mut App, width: f32, scale: f32) -> u64 {
         let key = winc_typeset::memo_key(|h| {
-            for value in [width, scale, app.fonts.ui] {
+            for value in [width, scale, app.fonts.ui, app.fonts.ui_small] {
                 value.to_bits().hash(h);
             }
             std::sync::Arc::as_ptr(&app.palette).hash(h);
@@ -109,6 +110,7 @@ impl AgentMarkdown {
                 .layouts
                 .retain(|body, _| active.contains(body.as_str()));
         }
+        key
     }
 
     pub(super) fn layout(
@@ -162,8 +164,27 @@ impl AgentMarkdown {
         let height = cx
             .blocks(&doc.blocks, 0.0, 0.0, width, env, &mut out)
             .height;
+        let mut headings = Vec::new();
+        let mut previous = -1.0;
+        for block in &doc.blocks {
+            if let winc_preview::markdown::Block::Heading(level, inline) = block {
+                let slug = winc_preview::markdown::slug(&inline.text);
+                if let Some((_, top)) = out
+                    .anchors
+                    .iter()
+                    .find(|(id, top)| *id == slug && *top > previous)
+                {
+                    previous = *top;
+                    let title = inline.text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !title.is_empty() {
+                        headings.push((*level, title, *top));
+                    }
+                }
+            }
+        }
         let laid = Rc::new(Layout {
             height,
+            headings,
             text: cx.text.into(),
             links: links(&out.items),
             hits: out

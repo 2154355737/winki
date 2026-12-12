@@ -19,6 +19,7 @@ pub(super) struct AgentSettings {
     unreadable: bool,
     home: Option<PathBuf>,
     user: Option<PathBuf>,
+    workspace: Option<PathBuf>,
     model: Option<String>,
     effort: Option<String>,
     mcp: BTreeMap<&'static str, bool>,
@@ -86,7 +87,44 @@ impl AgentSettings {
 }
 
 impl App {
-    pub(super) fn load_agent_settings(&mut self) {
+    pub(in crate::app) fn ensure_agent_resources(&mut self) {
+        if !self.settings.agent.loaded {
+            self.load_agent_settings();
+        } else if self.settings.agent.workspace.as_deref() != self.agent_root() {
+            self.refresh_agent_settings(
+                self.settings.agent.home.clone(),
+                self.settings.agent.user.clone(),
+            );
+        }
+    }
+
+    pub(in crate::app) fn agent_resource_entries(
+        &self,
+        query: &str,
+    ) -> Vec<crate::app::input::context_menu::MenuEntry> {
+        use crate::app::MenuCommand;
+        use crate::app::input::context_menu::MenuEntry;
+        let resources = &self.settings.agent;
+        let skills: Vec<_> = resources
+            .installed
+            .iter()
+            .filter(|(skill, name)| {
+                resources.skills.get(skill) == Some(&true)
+                    && ("skills".starts_with(query) || name.to_lowercase().contains(query))
+            })
+            .map(|(&skill, _)| MenuEntry::Item(MenuCommand::AgentUseSkill(skill), true))
+            .collect();
+        let servers: Vec<_> = resources
+            .mcp
+            .iter()
+            .filter(|(name, _)| "mcp".starts_with(query) || name.to_lowercase().contains(query))
+            .map(|(&name, &enabled)| MenuEntry::Item(MenuCommand::AgentUseMcp(name), enabled))
+            .collect();
+        // Keep resources alongside commands: choosing one never opens a second menu.
+        servers.into_iter().chain(skills).collect()
+    }
+
+    pub(in crate::app) fn load_agent_settings(&mut self) {
         let shell = self.format.formatter.shell();
         if !shell.is_ready() {
             return;
@@ -113,8 +151,12 @@ impl App {
         self.settings.agent.home = home;
         self.settings.agent.user = user;
         self.settings.agent.loaded = true;
-        self.settings.agent.installed =
-            skills::discover(self.settings.agent.user.as_deref(), self.agent_root());
+        self.settings.agent.workspace = self.agent_root().map(Path::to_path_buf);
+        self.settings.agent.installed = skills::discover(
+            self.settings.agent.user.as_deref(),
+            self.agent_root(),
+            self.settings.agent.home.as_deref(),
+        );
         let doc = self
             .settings
             .agent
@@ -164,6 +206,8 @@ impl App {
     pub(super) fn agent_setting_on(&self, setting: AgentSetting) -> bool {
         let loaded = &self.settings.agent;
         match setting {
+            AgentSetting::Outline => Some(self.config.agent_outline != Some(false)),
+            AgentSetting::OutlinePinned => self.config.agent_outline_pinned,
             AgentSetting::TerminalAutoClose => self.config.agent_terminal_auto_close,
             AgentSetting::TerminalReuse => self.config.agent_terminal_reuse,
             AgentSetting::McpEnabled(id) => loaded.mcp.get(id).copied(),
@@ -235,6 +279,8 @@ impl App {
 
     pub(super) fn move_agent_switch(&mut self, setting: AgentSetting, enabled: bool) {
         match setting {
+            AgentSetting::Outline => self.config.agent_outline = Some(enabled),
+            AgentSetting::OutlinePinned => self.config.agent_outline_pinned = Some(enabled),
             AgentSetting::TerminalAutoClose => {
                 self.config.agent_terminal_auto_close = Some(enabled)
             }

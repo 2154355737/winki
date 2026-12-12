@@ -155,8 +155,12 @@ impl AgentSettings {
 pub(super) fn discover(
     user: Option<&Path>,
     workspace: Option<&Path>,
+    home: Option<&Path>,
 ) -> BTreeMap<AgentSkill, String> {
     let mut roots = Vec::new();
+    if let Some(home) = home {
+        roots.push(home.join("skills"));
+    }
     if let Some(user) = user {
         roots.push(user.join(".agents/skills"));
     }

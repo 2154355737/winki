@@ -12,6 +12,8 @@ mod approval;
 mod attachments;
 mod indicator;
 mod markdown;
+mod outline;
+mod rows;
 mod selectable;
 mod sessions;
 mod usage;
@@ -19,6 +21,7 @@ mod user_input;
 mod welcome;
 
 pub(crate) use markdown::AgentMarkdown;
+pub(crate) use rows::AgentRows;
 
 const CHANGE_INSET: f32 = 16.0;
 const CHANGE_BOTTOM: f32 = 7.0;
@@ -26,6 +29,21 @@ const CHANGE_BOTTOM: f32 = 7.0;
 pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<(Rect, String)> {
     let mut parts = || app.agent_parts_with(|font, text| frame.measure(font, text));
     let label = match control {
+        Control::OutlinePin => {
+            let (_, rect) = app
+                .agent
+                .chat
+                .outline
+                .hits
+                .iter()
+                .find(|(c, _)| *c == control)?;
+            let label = if app.config.agent_outline_pinned == Some(true) {
+                t!("preview-markdown-toc-unpin")
+            } else {
+                t!("preview-markdown-toc-pin")
+            };
+            return Some((*rect, label.into()));
+        }
         Control::Maximize if app.agent.maximized => t!("agent-restore-panel"),
         Control::Maximize => t!("agent-maximize-panel"),
         Control::New => t!("agent-new"),
@@ -86,6 +104,9 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
             };
             return Some((rect, label));
         }
+        Control::Queued(_) => t!("agent-queue-steer"),
+        Control::RemoveQueued(_) => t!("agent-queue-remove"),
+        Control::Enqueue => t!("agent-queue-add"),
         Control::Send if app.agent.chat.session.progress() == Some(Progress::Stopping) => {
             t!("agent-stopping")
         }
@@ -397,6 +418,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             parts.history,
             app.agent.chat.session.transcript_progress(),
         );
+        outline::draw(app, frame, &parts);
     }
 
     for (control, rect) in parts.controls.into_iter().filter(|(_, rect)| rect.w > 0.0) {
@@ -438,6 +460,51 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             card_focus(app, frame, control, rect, card);
             continue;
         }
+        if let Control::Queued(key) = control {
+            let Some(entry) = app
+                .agent
+                .chat
+                .session
+                .queue
+                .iter()
+                .find(|entry| entry.key == key)
+            else {
+                continue;
+            };
+            let enabled = app.agent_control_enabled(control);
+            draw_button(
+                frame,
+                &p,
+                rect,
+                card,
+                enabled && app.pointer.hover == Hover::Agent(control),
+                false,
+            );
+            let font = Font::ui(app.fonts.ui_small);
+            let text = entry.text.replace(['\n', '\r'], " ");
+            let label = ellipsize(frame, &text, font.size, (rect.w - 90.0).max(0.0));
+            frame.text(
+                font,
+                (rect.x + 8.0, ui_baseline(app, rect, font.size)),
+                &label,
+                p.text_muted,
+                rect,
+            );
+            let action = if app.agent.chat.session.queued_in_flight(key) {
+                t!("agent-sending")
+            } else {
+                t!("agent-queue-steer")
+            };
+            frame.text(
+                font,
+                (rect.right() - 64.0, ui_baseline(app, rect, font.size)),
+                action,
+                if enabled { p.accent } else { p.text_muted },
+                rect,
+            );
+            card_focus(app, frame, control, rect, card);
+            continue;
+        }
         let (label, icon, active, role) = match control {
             Control::Maximize => (
                 Cow::Borrowed(""),
@@ -455,7 +522,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 app.agent_control_enabled(control),
                 None,
             ),
-            Control::Close => (Cow::Borrowed(""), Some(icons::Icon::Close), true, None),
+            Control::RemoveQueued(_) | Control::Close => {
+                (Cow::Borrowed(""), Some(icons::Icon::Close), true, None)
+            }
             Control::ChatMore => (Cow::Borrowed(""), Some(icons::Icon::More), true, None),
             Control::ChatClose(key) if app.agent_chat_activity(key) != ChatActivity::Idle => {
                 continue;
@@ -481,6 +550,12 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 Some(icons::Icon::Plus),
                 app.agent_control_enabled(control),
                 None,
+            ),
+            Control::Enqueue => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::ArrowUp),
+                app.agent_control_enabled(control),
+                Some(ButtonRole::Primary),
             ),
             Control::Voice => (Cow::Borrowed(""), Some(icons::Icon::Mic), false, None),
             Control::Usage => (Cow::Borrowed(""), None, true, None),
@@ -525,7 +600,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 app.agent_control_enabled(control),
                 None,
             ),
-            Control::Divider
+            Control::Queued(_)
+            | Control::Divider
             | Control::HistoryImage(_)
             | Control::Image(_)
             | Control::RemoveImage(_)
@@ -541,6 +617,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             | Control::FileDiff(..)
             | Control::Link(..)
             | Control::Transcript
+            | Control::Outline
+            | Control::OutlineEntry(_)
+            | Control::OutlinePin
             | Control::Bubble(_)
             | Control::CopyBubble(_)
             | Control::RestoreDraft(_)
@@ -655,7 +734,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
 
 fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: Option<Progress>) {
     let body_width = area.w;
-    AgentMarkdown::prepare(app, body_width, frame.scale());
+    let environment = AgentMarkdown::prepare(app, body_width, frame.scale());
+    let mut row_cache = std::mem::take(&mut app.agent.chat.rows);
+    row_cache.prepare(environment);
     let mut transcript = activities::transcript(
         &app.agent.chat.session.history,
         &app.agent.chat.message_images,
@@ -682,6 +763,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         ..activities::Row::text(Role::Activity, progress.label())
     }));
     let show_welcome = transcript.is_empty()
+        && !app.agent.chat.session.loading_history()
         && app.agent_chat_activity(app.agent.sessions.active_tab()) == ChatActivity::Idle;
     let p = &*app.palette;
     let cache = &mut app.agent.chat.markdown;
@@ -691,6 +773,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     let mut actions = Vec::new();
     let mut link_controls = Vec::new();
     let mut links = std::collections::HashMap::new();
+    let mut outline_entries = Vec::new();
     let blocks = transcript
         .iter()
         .enumerate()
@@ -817,51 +900,103 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             let room = (max_w - pad_x - pad_right - tail).max(0.0);
             let wrap_compact =
                 item.review || matches!(item.marker, Some(activities::Marker::Step(_)));
-            let lines: Vec<Cow<'_, str>> = if body.is_empty() && !item.images.is_empty() {
-                Vec::new()
-            } else if wrap_compact {
-                crate::layout::wrap_text(body, room, |s| frame.measure(font, s))
-                    .into_iter()
-                    .map(Cow::Borrowed)
-                    .collect()
-            } else if item.preview || (compact && matches!(role, Role::Command)) {
-                body.lines()
-                    .map(|line| fit_with(frame, line, font.size, Font::mono, room, false))
-                    .collect()
-            } else if compact {
-                let mut lines = vec![truncate_end(frame, body, app.fonts.ui_small, room)];
-                if let Some(breakdown) = &item.breakdown {
-                    lines.extend(
-                        crate::layout::wrap_text(breakdown, room, |s| frame.measure(font, s))
-                            .into_iter()
-                            .map(Cow::Borrowed),
-                    );
+            let signature = winc_typeset::memo_key(|h| {
+                use std::hash::Hash;
+                body.hash(h);
+                item.breakdown.hash(h);
+                for value in [room, max_w, font.size, pad_x, pad_y, pad_right, line_h] {
+                    value.to_bits().hash(h);
                 }
-                lines
-            } else if markdown.is_some() || approval.is_some() || answers.is_some() {
-                Vec::new()
-            } else {
-                body.split('\n')
-                    .flat_map(|line| {
-                        crate::layout::wrap_text(line, max_w - 2.0 * pad_x, |text| {
-                            frame.measure(font, text)
+                (
+                    user,
+                    compact,
+                    wrap_compact,
+                    item.preview,
+                    matches!(role, Role::Command),
+                    markdown.is_some(),
+                    approval.is_some(),
+                    answers.is_some(),
+                    item.images.len(),
+                    matches!(item.control, Some(Control::CopyCommand(_))),
+                )
+                    .hash(h);
+            });
+            let plain = row_cache.layout(item.key, signature, || {
+                let lines: Vec<Cow<'_, str>> = if body.is_empty() && !item.images.is_empty() {
+                    Vec::new()
+                } else if wrap_compact {
+                    crate::layout::wrap_text(body, room, |s| frame.measure(font, s))
+                        .into_iter()
+                        .map(Cow::Borrowed)
+                        .collect()
+                } else if item.preview || (compact && matches!(role, Role::Command)) {
+                    body.lines()
+                        .map(|line| fit_with(frame, line, font.size, Font::mono, room, false))
+                        .collect()
+                } else if compact {
+                    let mut lines = vec![truncate_end(frame, body, app.fonts.ui_small, room)];
+                    if let Some(breakdown) = &item.breakdown {
+                        lines.extend(
+                            crate::layout::wrap_text(breakdown, room, |s| frame.measure(font, s))
+                                .into_iter()
+                                .map(Cow::Borrowed),
+                        );
+                    }
+                    lines
+                } else if markdown.is_some() || approval.is_some() || answers.is_some() {
+                    Vec::new()
+                } else {
+                    body.split('\n')
+                        .flat_map(|line| {
+                            crate::layout::wrap_text(line, max_w - 2.0 * pad_x, |text| {
+                                frame.measure(font, text)
+                            })
                         })
-                    })
-                    .map(Cow::Borrowed)
-                    .collect()
-            };
-            let width = if user {
-                let longest = lines
-                    .iter()
-                    .map(|line| frame.measure(font, line.as_ref()))
-                    .fold(0.0, f32::max);
-                let images_width = (item.images.len() as f32 * 120.0 - 8.0).max(0.0);
-                (longest.max(images_width) + 2.0 * pad_x).ceil().min(max_w)
-            } else if matches!(item.control, Some(Control::CopyCommand(_))) {
-                (frame.measure(font, body) + 20.0).ceil().min(max_w)
-            } else {
-                max_w
-            };
+                        .map(Cow::Borrowed)
+                        .collect()
+                };
+                let width = if user {
+                    let longest = lines
+                        .iter()
+                        .map(|line| frame.measure(font, line.as_ref()))
+                        .fold(0.0, f32::max);
+                    let images_width = (item.images.len() as f32 * 120.0 - 8.0).max(0.0);
+                    (longest.max(images_width) + 2.0 * pad_x).ceil().min(max_w)
+                } else if matches!(item.control, Some(Control::CopyCommand(_))) {
+                    (frame.measure(font, body) + 20.0).ceil().min(max_w)
+                } else {
+                    max_w
+                };
+                let lines: std::rc::Rc<[String]> = lines.into_iter().map(Cow::into_owned).collect();
+                let selection = item
+                    .key
+                    .filter(|_| markdown.is_none() && approval.is_none() && answers.is_none())
+                    .map(|key| {
+                        selectable::block(
+                            frame,
+                            key,
+                            ((!compact && !item.preview) || wrap_compact).then_some(body),
+                            lines.iter().enumerate().map(|(i, text)| {
+                                (
+                                    text.as_str(),
+                                    transcript_line(
+                                        Rect::new(0.0, 0.0, width, 0.0),
+                                        (pad_x, pad_y, pad_right, line_h),
+                                        i,
+                                    ),
+                                    font,
+                                )
+                            }),
+                        )
+                    });
+                rows::Plain {
+                    lines,
+                    width,
+                    selection,
+                }
+            });
+            let lines = std::rc::Rc::clone(&plain.lines);
+            let width = plain.width;
             let x = if user {
                 area.x + body_width - width
             } else {
@@ -916,6 +1051,25 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             );
             let mut bottom = block.bottom();
             if let Some(key) = item.bubble {
+                if user {
+                    outline_entries.push(crate::app::agent::outline::Entry {
+                        key: (key, 0),
+                        title: outline::prompt_title(body),
+                        depth: 0,
+                        top: block.y,
+                    });
+                } else if let Some(markdown) = &markdown {
+                    outline_entries.extend(markdown.headings.iter().enumerate().map(
+                        |(index, (level, title, top))| crate::app::agent::outline::Entry {
+                            key: (key, index + 1),
+                            title: title.clone(),
+                            depth: (*level).min(3),
+                            top: block.y + top,
+                        },
+                    ));
+                }
+            }
+            if let Some(key) = item.bubble {
                 let strip = bubble_actions(area, block, key, user, &mut actions);
                 bottom = strip.bottom();
                 // Anchor the action strip to the bubble, including the short gap between them.
@@ -948,18 +1102,9 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                         hits: markdown.hits.clone(),
                     }
                 } else {
-                    selectable::block(
-                        frame,
-                        key,
-                        ((!compact && !item.preview) || wrap_compact).then_some(body),
-                        lines.iter().enumerate().map(|(i, text)| {
-                            (
-                                text.as_ref(),
-                                transcript_line(block, (pad_x, pad_y, pad_right, line_h), i),
-                                font,
-                            )
-                        }),
-                    )
+                    let mut selection = plain.selection.clone().expect("keyed row selection");
+                    selection.origin = (block.x, block.y);
+                    selection
                 };
                 if !selection.hits.is_empty() {
                     text_blocks.push(selection);
@@ -1001,6 +1146,8 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             )
         })
         .collect::<Vec<_>>();
+    row_cache.finish();
+    app.agent.chat.rows = row_cache;
 
     let mut controls: Vec<(Control, Rect)> = blocks
         .iter()
@@ -1037,6 +1184,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     app.agent.chat.transcript_text.layout(text_blocks);
     app.agent.chat.bubbles = bubbles;
     app.agent.chat.bubble_actions = actions;
+    app.agent.chat.outline.entries = outline_entries;
     // 滚离底部后保持文档顶部坐标，不能用旧的距底距离跟随流式增量。
     let top = app.agent.chat.max_scroll - app.agent.chat.from_end;
     app.agent.chat.max_scroll = (height - area.h).max(0.0);
@@ -1047,7 +1195,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         .then(|| {
             blocks
                 .iter()
-                .find(|(_, .., card, _)| card.as_ref().is_some_and(|card| card.buttons.is_some()))
+                .find(|(.., card, _)| card.as_ref().is_some_and(|card| card.buttons.is_some()))
                 .map(|(block, ..)| *block)
         })
         .flatten();
@@ -1066,10 +1214,24 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             0.0
         };
     }
+    if let Some((key, old_y)) = app.agent.chat.history_anchor.take()
+        && let Some(y) = app.agent.chat.transcript_text.top(key)
+    {
+        app.agent.chat.from_end = (app.agent.chat.max_scroll + old_y - y).max(0.0);
+    }
     if let Some((control, old_y)) = app.agent.chat.transcript_anchor.take()
         && let Some((_, row)) = controls.iter().find(|(c, _)| *c == control)
     {
         app.agent.chat.from_end = (app.agent.chat.max_scroll + old_y - row.y).max(0.0);
+    }
+    if let Some(top) = app
+        .agent
+        .chat
+        .outline
+        .jump_target(app.agent.chat.max_scroll)
+    {
+        app.agent.chat.from_end = app.agent.chat.max_scroll - top;
+        app.agent.chat.transcript_anchor = None;
     }
     app.agent.chat.from_end = app.agent.chat.from_end.min(app.agent.chat.max_scroll);
     let scroll = app.agent.chat.max_scroll - app.agent.chat.from_end;
@@ -1201,7 +1363,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         if let Some(key) = item.key {
             selectable::highlight(app, frame, key, offset, clip);
         }
-        for (i, text) in lines.into_iter().enumerate() {
+        for (i, text) in lines.iter().enumerate() {
             let color = if i > 0 && item.breakdown.is_some() {
                 p.text_muted
             } else {
@@ -1219,7 +1381,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 // 只在动态行可见时唤醒。滚动、流式更新已有重绘时不额外安排一帧。
                 app.agent.indicator_due =
                     Some(std::time::Instant::now() + std::time::Duration::from_millis(50));
-                indicator::label(app, frame, font, row, &text, color, clip);
+                indicator::label(app, frame, font, row, text, color, clip);
             } else if matches!(role, Role::Command) {
                 let color = if item.preview {
                     match text.as_bytes().first() {
@@ -1252,7 +1414,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 if i == 0
                     && let Some(directory) = item.directory
                 {
-                    let x = row.x + frame.measure(font, &text) + 8.0;
+                    let x = row.x + frame.measure(font, text) + 8.0;
                     let end = (tail_x - 8.0).min(row.right());
                     if end - x >= 20.0 {
                         let dir = ellipsize(frame, directory, size, end - x);

@@ -498,6 +498,10 @@ pub struct Config {
     pub lsp_enabled: Option<bool>,
     /// 是否启用提供本地 Codex 面板的 Agent 模块。
     pub agent_enabled: Option<bool>,
+    /// Show the conversation outline on the right of the chat transcript.
+    pub agent_outline: Option<bool>,
+    /// Keep the conversation outline expanded when the panel is wide enough.
+    pub agent_outline_pinned: Option<bool>,
     /// 本机 Codex CLI 的绝对路径；未设置时在 `PATH` 中查找。
     pub agent_path: Option<String>,
     /// User authorization for IDE terminal calls; defaults to full-access only.

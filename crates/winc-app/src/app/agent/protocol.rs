@@ -9,14 +9,18 @@ use winc_i18n::t;
 
 mod activity;
 mod development;
+mod history;
 mod preferences;
+mod queue;
 mod sessions;
 mod tool_usage;
 mod user_input;
 pub(crate) use activity::{Activity, ActivityState};
 pub(crate) use development::{ChangeSet, EditKind, FilePatch, LineCounts, Step, StepState};
+pub(super) use history::HISTORY_PAGE;
 pub(crate) use preferences::effort_label;
 pub(crate) use preferences::{Model, ModelCatalog, Permission, Preferences};
+pub(crate) use queue::QueuedPrompt;
 pub(super) use sessions::{
     SessionEntry, SessionPage, SessionTitle, archive_request, list_request, unsubscribe,
 };
@@ -31,8 +35,7 @@ pub(super) const MODEL_LIST: u32 = 5;
 const THREAD_COMPACT: u32 = 6;
 const THREAD_UNSUBSCRIBE: u32 = 7;
 const MAX_TEXT: usize = 24 * 1024;
-const MAX_MESSAGES: usize = 80;
-const MAX_HISTORY_BYTES: usize = 96 * 1024;
+const MAX_RECENT_TURN_IDS: usize = 80;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Role {
@@ -152,15 +155,6 @@ pub(crate) enum Development {
     Changes(ChangeSet),
 }
 
-impl Development {
-    fn bytes(&self) -> usize {
-        match self {
-            Self::Plan(steps) => steps.iter().map(|step| step.text.len()).sum(),
-            Self::Changes(changes) => changes.bytes(),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ApprovalState {
     Pending,
@@ -251,6 +245,7 @@ fn cache_hits(breakdown: &Json) -> Option<(u64, u64)> {
 #[derive(Default)]
 pub(crate) struct Session {
     pub(crate) history: VecDeque<Message>,
+    history_pages: history::HistoryPages,
     approvals: VecDeque<(Json, Approval)>,
     user_inputs: VecDeque<(Json, UserInput)>,
     seen_user_inputs: Vec<Json>,
@@ -259,8 +254,14 @@ pub(crate) struct Session {
     thread: Option<String>,
     pub(super) title: SessionTitle,
     turn: Option<String>,
+    started_turns: VecDeque<String>,
     /// 提交成功之前原文仍留在输入框；收到 turn id 才移入聊天记录。
     pending: Option<(String, String)>,
+    pub(crate) queue: VecDeque<QueuedPrompt>,
+    queue_seq: u64,
+    queue_flight: Option<(u64, bool)>,
+    queue_paused: bool,
+    queue_steer_turn: Option<String>,
     stopping: bool,
     compacting: bool,
     /// At most one automatic request for a given cumulative usage snapshot.
@@ -300,6 +301,9 @@ impl Session {
         prompt: String,
         initialize: bool,
     ) -> Vec<Json> {
+        if self.queue.is_empty() {
+            self.queue_paused = false;
+        }
         self.pending = Some((text, prompt));
         self.turn_started = Some(Instant::now());
         if initialize {
@@ -422,6 +426,7 @@ impl Session {
     }
 
     pub(super) fn cancel_queued_prompt(&mut self) {
+        self.pause_queue();
         self.pending = None;
         self.finish_turn(None);
     }
@@ -574,7 +579,6 @@ impl Session {
             turn_key: self.active_turn(),
             item_id: None,
         });
-        self.trim_history();
     }
 
     pub(super) fn resolve(&mut self, key: u64, allow: bool) -> Option<Json> {
@@ -604,7 +608,6 @@ impl Session {
             turn_key: self.active_turn(),
             item_id: None,
         });
-        self.trim_history();
     }
 
     pub(super) fn interrupt(&mut self) -> Option<Json> {
@@ -622,6 +625,8 @@ impl Session {
     }
 
     pub(super) fn disconnected(&mut self) {
+        self.disconnect_history();
+        self.pause_queue();
         self.thread = None;
         self.initialized = false;
         self.preferences.disconnect();
@@ -671,7 +676,12 @@ impl Session {
                 self.push_development(Development::Changes(changes));
             }
         }
-        for message in &mut self.history {
+        for message in self
+            .history
+            .iter_mut()
+            .rev()
+            .take_while(|message| message.turn_key == Some(self.turn_seq))
+        {
             message.item_id = None;
         }
         self.turn = None;
@@ -869,7 +879,6 @@ impl Session {
             self.reported_edits
                 .record(&activity.edits, activity.edits_omitted);
         }
-        self.trim_history();
         true
     }
 
@@ -898,9 +907,6 @@ impl Session {
             }
             _ => false,
         };
-        if changed {
-            self.trim_history();
-        }
         changed
     }
 
@@ -908,8 +914,7 @@ impl Session {
         self.push(role, text.into(), None);
     }
 
-    fn push(&mut self, role: Role, mut text: String, item_id: Option<String>) {
-        text.truncate(utf8_end(&text, MAX_TEXT));
+    fn push(&mut self, role: Role, text: String, item_id: Option<String>) {
         let key = self.next_message();
         self.history.push_back(Message {
             key,
@@ -922,7 +927,6 @@ impl Session {
             development: None,
             turn_key: self.active_turn(),
         });
-        self.trim_history();
     }
 
     fn push_development(&mut self, development: Development) {
@@ -938,7 +942,6 @@ impl Session {
             turn_key: self.active_turn(),
             item_id: None,
         });
-        self.trim_history();
     }
 
     fn update_plan(&mut self, params: &Json) -> bool {
@@ -958,7 +961,6 @@ impl Session {
                 self.history.remove(index);
             } else {
                 message.development = Some(Development::Plan(steps));
-                self.trim_history();
             }
         } else if !steps.is_empty() {
             self.push_development(Development::Plan(steps));
@@ -971,23 +973,6 @@ impl Session {
     fn next_message(&mut self) -> u64 {
         self.message_seq += 1;
         self.message_seq
-    }
-
-    fn trim_history(&mut self) {
-        let size = |m: &Message| {
-            m.text.len()
-                + m.activity.as_ref().map_or(0, Activity::bytes)
-                + m.approval.as_ref().map_or(0, Approval::bytes)
-                + m.development.as_ref().map_or(0, Development::bytes)
-                + m.answers
-                    .iter()
-                    .map(|q| q.prompt.len() + q.answer.len())
-                    .sum::<usize>()
-        };
-        let mut bytes: usize = self.history.iter().map(size).sum();
-        while self.history.len() > MAX_MESSAGES || bytes > MAX_HISTORY_BYTES {
-            bytes -= size(&self.history.pop_front().expect("nonempty history"));
-        }
     }
 
     fn report_error(&mut self, text: impl Into<String>, in_transcript: bool) {
@@ -1016,7 +1001,14 @@ impl Session {
         root: Option<&Path>,
         value: &Json,
     ) -> (Vec<Json>, bool, Option<String>) {
+        if value.get("id").and_then(Json::as_number) == Some(f64::from(HISTORY_PAGE)) {
+            let (messages, changed) = self.receive_history(value);
+            return (messages, changed, self.error_notice.take());
+        }
         let (mut messages, changed) = self.handle_message(root, value);
+        if self.error_notice.is_some() && !self.busy() {
+            self.pause_queue();
+        }
         let eligible = match at(value, "method") {
             Some("thread/tokenUsage/updated") => true,
             Some("turn/completed") => {
@@ -1026,13 +1018,21 @@ impl Session {
                     .and_then(|turn| at(turn, "status"))
                     == Some("completed")
             }
-            _ => false,
+            _ => value.get("id").and_then(Json::as_number) == Some(f64::from(queue::TURN_STEER)),
         };
         if root.is_some()
             && changed
             && eligible
             && value.get("params").and_then(|p| at(p, "threadId")) == self.thread.as_deref()
             && let Some(message) = self.auto_compact()
+        {
+            messages.push(message);
+        }
+        if changed
+            && self.error_notice.is_none()
+            && eligible
+            && let Some(root) = root
+            && let Some(message) = self.advance_queue(root)
         {
             messages.push(message);
         }
@@ -1078,10 +1078,14 @@ impl Session {
             && id != f64::from(TURN_START)
             && id != f64::from(TURN_INTERRUPT)
             && id != f64::from(THREAD_COMPACT)
+            && id != f64::from(queue::TURN_STEER)
         {
             return (Vec::new(), false);
         }
         let id = id as u32;
+        if id == queue::TURN_STEER {
+            return self.receive_steer(value);
+        }
         if id == THREAD_COMPACT && !self.compacting {
             return (Vec::new(), false);
         }
@@ -1100,6 +1104,7 @@ impl Session {
             if id == TURN_INTERRUPT {
                 self.stopping = false;
             } else {
+                self.pause_queue();
                 self.pending = None;
                 self.finish_turn(None);
             }
@@ -1160,6 +1165,9 @@ impl Session {
             TURN_START if self.waiting() => {
                 let started = result.get("turn").and_then(|turn| at(turn, "id"));
                 if let Some(id) = started {
+                    if self.started_turns.iter().any(|started| started == id) {
+                        return (Vec::new(), false);
+                    }
                     self.begin_turn(id);
                 } else {
                     self.pending = None;
@@ -1208,7 +1216,15 @@ impl Session {
     }
 
     fn begin_turn(&mut self, id: &str) {
+        if self.pending.is_some() || self.awaiting_compaction() {
+            self.started_turns.push_back(id.to_owned());
+            self.history_pages.loaded.insert(id.to_owned());
+            if self.started_turns.len() > MAX_RECENT_TURN_IDS {
+                self.started_turns.pop_front();
+            }
+        }
         if let Some((text, _)) = self.pending.take() {
+            self.accept_queued_start();
             self.auto_compact_blocked = false;
             self.terminal_calls.clear();
             self.turn_seq += 1;
@@ -1249,6 +1265,9 @@ impl Session {
         if method == "turn/started"
             && let Some(id) = params.get("turn").and_then(|v| at(v, "id"))
         {
+            if self.started_turns.iter().any(|started| started == id) {
+                return false;
+            }
             self.begin_turn(id);
             return true;
         }
@@ -1261,6 +1280,7 @@ impl Session {
             }
             match at(turn, "status") {
                 Some("failed") => {
+                    self.pause_queue();
                     let detail = turn.get("error").and_then(turn_error);
                     // A terminal error can arrive first as an `error` notification,
                     // and again in the failed turn's completion payload.
@@ -1276,6 +1296,7 @@ impl Session {
                     }
                 }
                 Some("interrupted") => {
+                    self.pause_queue();
                     self.finish_activities(ActivityState::Interrupted);
                     self.add(Role::Activity, t!("agent-stopped"));
                 }
@@ -1365,12 +1386,10 @@ impl Session {
                     .rev()
                     .find(|m| matches!(m.role, Role::Codex) && m.item_id.as_deref() == Some(id))
                 {
-                    let room = MAX_TEXT.saturating_sub(message.text.len());
-                    message.text.push_str(&delta[..utf8_end(delta, room)]);
+                    message.text.push_str(delta);
                 } else {
                     self.push(Role::Codex, delta.to_owned(), Some(id.to_owned()));
                 }
-                self.trim_history();
                 true
             }
             "item/started" | "item/completed" => {
@@ -1586,7 +1605,6 @@ impl Session {
         if activity.state != ActivityState::Running || !activity.show_tool_progress(output) {
             return false;
         }
-        self.trim_history();
         true
     }
 

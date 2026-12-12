@@ -47,6 +47,7 @@ mod tooltip;
 mod workspace;
 
 pub(crate) use agent::AgentMarkdown;
+pub(crate) use agent::AgentRows;
 pub(crate) use editor::{MinimapCache, RulerCache};
 pub(crate) use fields::AREA_LINE;
 use fields::*;
