@@ -1,4 +1,4 @@
-//! 聊天使用预览的解析和排版，不加载图片，也不启用预览自己的命令控件。
+//! 聊天正文复用预览排版；本地图片由附件层异步加载。
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
@@ -60,6 +60,7 @@ fn links(items: &[Item]) -> Vec<Link> {
 pub(crate) struct AgentMarkdown {
     key: u64,
     layouts: HashMap<String, Rc<Layout>>,
+    memo: Memo,
 }
 
 impl AgentMarkdown {
@@ -85,6 +86,7 @@ impl AgentMarkdown {
         let cache = &mut app.agent.chat.markdown;
         if cache.key != key {
             cache.layouts.clear();
+            cache.memo.prepare(key);
             cache.key = key;
         } else if !cache.layouts.is_empty() {
             // 流式文本更新、历史被裁剪后，不保留旧版本的排版。
@@ -94,7 +96,14 @@ impl AgentMarkdown {
                 .session
                 .history
                 .iter()
-                .map(|m| m.text.as_str())
+                .filter(|m| matches!(m.role, crate::app::agent::Role::Codex))
+                .map(|m| {
+                    app.agent
+                        .chat
+                        .message_images
+                        .get(&m.key)
+                        .map_or(m.text.as_str(), |parsed| parsed.body.as_str())
+                })
                 .collect();
             cache
                 .layouts
@@ -131,7 +140,7 @@ impl AgentMarkdown {
             images: &HashMap::new(),
             image_path: &|_| None,
             wanted: Vec::new(),
-            memo: &mut Memo::default(),
+            memo: &mut self.memo,
             toggled: &HashSet::new(),
             text: String::new(),
             chars: 0,
@@ -181,6 +190,9 @@ impl AgentMarkdown {
                 .collect(),
             items: out.items,
         });
+        // 流式回复只改变末尾时复用前文段落、代码行和表格测量，定期剔除旧版本。
+        let live = self.memo.take_touched();
+        self.memo.sweep(std::iter::once(live.as_ref()));
         self.layouts.insert(body.to_owned(), Rc::clone(&laid));
         laid
     }

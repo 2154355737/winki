@@ -416,6 +416,10 @@ impl App {
             }
             parts.controls.into_iter().find_map(|(control, rect)| {
                 (rect.contains(x, y)
+                    && (!matches!(control, Control::RemoveImage(_))
+                        || (parts.images.contains(x, y)
+                            && (x - rect.x - rect.w / 2.0).hypot(y - rect.y - rect.h / 2.0)
+                                <= rect.w / 2.0))
                     && (control == Control::Voice || self.agent_control_enabled(control)))
                 .then_some(control)
             })

@@ -365,6 +365,27 @@ mod tests {
     }
 
     #[test]
+    fn replay_displays_saved_outputs_not_image_inputs_or_failed_generations() {
+        let mut session = Session::default();
+        let file = std::env::temp_dir().join("output.png");
+        let path = Json::String(file.to_string_lossy().into_owned()).compact();
+        let turn = format!(
+            r#"{{"id":"images","items":[
+            {{"type":"imageView","id":"seen","path":{path}}},
+            {{"type":"imageGeneration","id":"failed","status":"failed","savedPath":{path}}},
+            {{"type":"imageGeneration","id":"done","status":"completed","savedPath":{path}}}
+        ]}}"#
+        );
+        session.replay_turn(&Json::parse(&turn).unwrap());
+        let mut outputs = session
+            .history
+            .iter()
+            .filter(|m| matches!(m.role, Role::Codex));
+        assert!(outputs.next().unwrap().text.contains("output.png"));
+        assert!(outputs.next().is_none());
+    }
+
+    #[test]
     fn resume_rejects_unexpected_policy_workspace_and_active_threads() {
         let mut session = Session::default();
         session.add(Role::Codex, "Existing reply");

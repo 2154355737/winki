@@ -56,6 +56,62 @@ fn transcript_text(app: &mut App) -> String {
 }
 
 #[test]
+fn codex_welcome_is_only_visible_in_an_idle_empty_chat() {
+    let mut app = app_with(&sample_folder("codex-welcome"), true);
+    app.config.agent_enabled = Some(true);
+    assert!(app.run_action(Action::ToggleAgent));
+    let _rpc = app.agent.capture_rpc();
+    let first = app.agent.sessions.active_tab();
+    shoot_if_asked(&mut app, "codex-welcome");
+    let history = app.agent_parts().unwrap().history;
+    let band = Rect::new(
+        history.x + 16.0,
+        history.y + history.h * 0.45 - 14.0,
+        history.w - 32.0,
+        28.0,
+    );
+    let has_welcome = |app: &App| {
+        pixels(app, band)
+            .iter()
+            .any(|&pixel| !near(pixel, app.palette.sidebar_bg))
+    };
+    assert!(has_welcome(&app), "an empty chat paints a welcome heading");
+    app.agent.chat.transcript_text.select_all();
+    assert!(app.agent.chat.transcript_text.text().is_none());
+    assert_eq!(app.agent.chat.max_scroll, 0.0);
+
+    app.press_agent(Control::Sessions);
+    paint(&mut app);
+    assert!(app.agent_session_parts().is_some());
+    assert!(!has_welcome(&app));
+    app.press_agent(Control::Sessions);
+
+    app.agent.chat.draft.set_text("First question");
+    paint(&mut app);
+    assert!(has_welcome(&app), "drafting does not hide the welcome");
+    app.press_agent(Control::Send);
+    assert!(app.agent.chat.session.waiting());
+    paint(&mut app);
+    assert!(
+        !has_welcome(&app),
+        "sending hides it before the first message"
+    );
+
+    app.agent.chat.session.begin_test_turn("First question");
+    let done = winc_config::Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed"}}}"#).unwrap();
+    app.agent_message(0, &done);
+    paint(&mut app);
+    assert!(!has_welcome(&app), "a completed chat does not show it");
+    assert!(transcript_text(&mut app).contains("First question"));
+    new_local_chat(&mut app);
+    paint(&mut app);
+    assert!(has_welcome(&app));
+    app.press_agent(Control::ChatTab(first));
+    paint(&mut app);
+    assert!(!has_welcome(&app));
+}
+
+#[test]
 fn codex_status_opens_a_right_dock_without_replacing_the_active_document() {
     let dir = sample_folder("codex");
     let mut app = app_with(&dir.join("src/main.rs"), false);
@@ -752,7 +808,10 @@ fn codex_chat_cards_fit_their_titles_and_leave_room_for_close() {
 
     new_local_chat(&mut app);
     let long = app.agent.sessions.active_tab();
-    app.agent.chat.session.set_test_title(&"Long conversation title ".repeat(8));
+    app.agent
+        .chat
+        .session
+        .set_test_title(&"Long conversation title ".repeat(8));
     app.agent.chat.draft.set_text("Unsent follow-up");
     paint(&mut app);
     let parts = app.agent_parts().unwrap();
@@ -1051,7 +1110,9 @@ fn codex_progress_changes_the_transcript_not_the_composer() {
     let composer_before = pixels(&app, parts.composer);
     app.agent_message(0, &winc_config::Json::parse(r#"{"method":"item/started","params":{"threadId":"fixture","turnId":"fixture","item":{"id":"reasoning","type":"reasoning"}}}"#).unwrap());
     assert_eq!(app.agent.chat.session.progress(), Some(Progress::Thinking));
+    app.config.ui_animations = Some(true);
     shoot_if_asked(&mut app, "codex-thinking-dark");
+    assert!(app.agent.indicator_due.is_some());
     assert!(pixels(&app, parts.history) != history_before);
     assert!(pixels(&app, parts.composer) == composer_before);
 
@@ -1068,6 +1129,7 @@ fn codex_progress_changes_the_transcript_not_the_composer() {
     app.agent_message(0, &winc_config::Json::parse(r#"{"method":"turn/completed","params":{"threadId":"fixture","turn":{"id":"fixture","status":"completed","completedAt":1700000000}}}"#).unwrap());
     paint(&mut app);
     assert_eq!(app.agent.chat.session.progress(), None);
+    assert!(app.agent.indicator_due.is_none());
     assert!(pixels(&app, parts.history) != active);
     let (_, _, _, h, m, s) = crate::system::local_time_at(1_700_000_000);
     app.agent.chat.transcript_text.select_all();
@@ -2991,7 +3053,18 @@ fn agent_image_previews_render_remove_and_restore_without_path_text() {
         .find(|(c, _)| *c == Control::RemoveImage(0))
         .unwrap()
         .1;
-    assert_eq!((remove.w, remove.h), (44.0, 44.0));
+    assert_eq!(
+        app.agent_control_at(center(tile).0, center(tile).1),
+        Some(Control::Image(0))
+    );
+    assert_eq!(
+        app.agent_control_at(remove.x + 1.0, remove.y + 1.0),
+        Some(Control::Image(0))
+    );
+    assert_eq!(
+        app.agent_control_at(tile.x + 20.0, tile.y + 16.0),
+        Some(Control::Image(0))
+    );
     assert_eq!(
         app.agent_control_at(center(remove).0, center(remove).1),
         Some(Control::RemoveImage(0))
@@ -3311,5 +3384,144 @@ fn codex_ide_terminal_builds_through_the_real_helper_and_returns_output() {
         failed.output.contains("IDE failure fixture"),
         "{:?}",
         failed.output
+    );
+}
+
+#[test]
+fn codex_stream_keeps_reading_position_and_follows_at_bottom() {
+    let dir = sample_folder("codex-stream-anchor");
+    let mut app = app_with(&dir.join("a.txt"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.agent.chat.session.begin_test_turn("Explain");
+    let stream = |app: &mut App| {
+        let delta = "paragraph about code and layout.\\n\\n".repeat(50);
+        let msg = format!(
+            r#"{{"method":"item/agentMessage/delta","params":{{"threadId":"fixture","turnId":"fixture","itemId":"answer","delta":"{delta}"}}}}"#
+        );
+        app.agent_message(0, &winc_config::Json::parse(&msg).unwrap());
+        paint(app);
+    };
+    stream(&mut app);
+    assert!(app.agent.chat.max_scroll > 300.0);
+    let (x, y) = center(app.agent_parts().unwrap().history);
+    assert!(app.scroll_agent(x, y, -240.0));
+    paint(&mut app);
+    let top = app.agent.chat.max_scroll - app.agent.chat.from_end;
+    assert!(app.agent.chat.from_end > 0.0);
+    stream(&mut app);
+    assert_eq!(app.agent.chat.max_scroll - app.agent.chat.from_end, top);
+    app.scroll_agent(x, y, 100000.0);
+    stream(&mut app);
+    assert_eq!(app.agent.chat.from_end, 0.0);
+}
+
+#[test]
+fn codex_reply_previews_local_images_below_markdown_and_opens_full_size() {
+    let dir = sample_folder("codex-reply-image");
+    let image = dir.join("result blue.png");
+    std::fs::write(
+        &image,
+        winc_editor::paste::encode_png(48, 32, &[68, 115, 210, 255].repeat(48 * 32)).unwrap(),
+    )
+    .unwrap();
+    let mut app = app_with(&dir.join("a.txt"), true);
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let answer = "## Result\n\n**Preview**\n\n![blue](result%20blue.png)\n\n`![sample](code.png)`\n\n![url](https://example.invalid/remote.png)";
+    app.agent.chat.session.add(Role::Codex, answer);
+    shoot_if_asked(&mut app, "codex-reply-image");
+    assert_eq!(app.agent.chat.history_images.len(), 1);
+    assert_eq!(app.agent.chat.history_images[0].path, image);
+    assert_eq!(app.agent.chat.session.history.back().unwrap().text, answer);
+    let text = transcript_text(&mut app);
+    assert!(text.contains("Preview") && text.contains("code.png") && !text.contains("result%20"));
+    let mut tile = app
+        .agent
+        .chat
+        .transcript_controls
+        .iter()
+        .find(|(c, _)| *c == Control::HistoryImage(0))
+        .unwrap()
+        .1;
+    assert!(tile.y > app.agent.chat.bubbles[0].1.y + 45.0);
+    tile.y += app.agent_parts().unwrap().history.y - app.agent.chat.max_scroll;
+    assert!(
+        pixels(&app, tile)
+            .iter()
+            .any(|&pixel| near(pixel, Color::hex(0x4473d2)))
+    );
+    click_transcript(&mut app, Control::HistoryImage(0));
+    assert_eq!(
+        app.editor.active().unwrap().path.as_deref(),
+        Some(image.as_path())
+    );
+}
+
+#[test]
+fn codex_image_events_drive_status_and_saved_previews() {
+    let dir = sample_folder("codex-view-image");
+    let mut app = app_with(&dir.join("a.txt"), true);
+    app.config.agent_enabled = Some(true);
+    app.config.ui_animations = Some(true);
+    app.run_action(Action::ToggleAgent);
+    app.agent.chat.session.begin_test_turn("Review this");
+    let event = |app: &mut App, method: &str, item: &str| {
+        let msg = format!(
+            r#"{{"method":"item/{method}","params":{{"threadId":"fixture","turnId":"fixture","item":{item}}}}}"#
+        );
+        app.agent_message(0, &winc_config::Json::parse(&msg).unwrap());
+        paint(app);
+    };
+    let view = r#"{"id":"see","type":"imageView","path":"sample/input.png"}"#;
+    event(&mut app, "started", view);
+    assert_eq!(
+        app.agent.chat.session.progress(),
+        Some(Progress::ViewingImage)
+    );
+    assert!(app.agent.indicator_due.is_some());
+    assert!(transcript_text(&mut app).contains("input.png"));
+    shoot_if_asked(&mut app, "codex-viewing-image");
+    app.config.ui_animations = Some(false);
+    paint(&mut app);
+    assert!(app.agent.indicator_due.is_none());
+    event(&mut app, "completed", view);
+    assert_eq!(app.agent.chat.session.progress(), Some(Progress::Working));
+    let image = dir.join("generated #1.png");
+    std::fs::write(
+        &image,
+        winc_editor::paste::encode_png(1, 1, &[0, 222, 100, 255]).unwrap(),
+    )
+    .unwrap();
+    let path = winc_config::Json::String(image.to_string_lossy().into_owned()).compact();
+    event(
+        &mut app,
+        "started",
+        r#"{"id":"gen","type":"imageGeneration","status":"inProgress"}"#,
+    );
+    assert_eq!(
+        app.agent.chat.session.progress(),
+        Some(Progress::GeneratingImage)
+    );
+    let done = format!(
+        r#"{{"id":"gen","type":"imageGeneration","status":"completed","savedPath":{path}}}"#
+    );
+    event(&mut app, "completed", &done);
+    event(&mut app, "completed", &done);
+    assert_eq!(app.agent.chat.history_images.len(), 1);
+    assert_eq!(app.agent.chat.history_images[0].path, image);
+    assert_eq!(
+        app.agent
+            .chat
+            .transcript_controls
+            .iter()
+            .filter(|(c, _)| *c == Control::HistoryImage(0))
+            .count(),
+        1
+    );
+    click_transcript(&mut app, Control::HistoryImage(0));
+    assert_eq!(
+        app.editor.active().unwrap().path.as_deref(),
+        Some(image.as_path())
     );
 }

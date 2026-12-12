@@ -11,7 +11,10 @@ use crate::app::preview::markdown::percent_decode;
 use crate::system;
 
 /// 解析 Markdown 本地目标。先分离位置再解码，避免把文件名中的 `%23` 当成锚点。
-fn file_target(root: Option<&Path>, url: &str) -> Option<(PathBuf, Option<goto::TargetPos>)> {
+pub(super) fn file_target(
+    root: Option<&Path>,
+    url: &str,
+) -> Option<(PathBuf, Option<goto::TargetPos>)> {
     let (url, file_uri) = match url.split_once("://") {
         Some((scheme, _)) if scheme.eq_ignore_ascii_case(crate::cli::LINK_SCHEME) => {
             let target = crate::cli::link(url)?;

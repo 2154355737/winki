@@ -41,6 +41,14 @@ impl Activity {
         let mut edits = Vec::new();
         let mut edits_omitted = false;
         let (subject, details) = match ty {
+            "imageView" => {
+                let name = at(item, "path")
+                    .unwrap_or_default()
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or_default();
+                (name.to_owned(), String::new())
+            }
             "commandExecution" => {
                 let command = at(item, "command").unwrap_or_default();
                 has_full_command = !command.is_empty() && command.len() <= MAX_TEXT;
@@ -161,7 +169,7 @@ impl Activity {
                 _ if matches!(item.get("success"), Some(Json::Bool(false))) => Failed,
                 _ if exit.is_some_and(|code| code != 0) => Failed,
                 Some("completed") => Completed,
-                None if ty == "webSearch" => Completed,
+                None if matches!(ty, "webSearch" | "imageView") => Completed,
                 _ => Unknown,
             }
         };
@@ -259,6 +267,7 @@ impl Activity {
         use ActivityState::*;
         let label = match (self.state, self.kind) {
             (Running, kind) => kind.label(),
+            (Completed, Progress::ViewingImage) => t!("agent-viewed-image"),
             (Completed, Progress::Reading) => t!("agent-read-file"),
             (Completed, Progress::Listing) => t!("agent-listed-files"),
             (Completed, Progress::Searching) => t!("agent-searched-files"),

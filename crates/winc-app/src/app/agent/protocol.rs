@@ -56,6 +56,8 @@ pub(crate) enum Progress {
     Sending,
     Working,
     Thinking,
+    ViewingImage,
+    GeneratingImage,
     Replying,
     Reading,
     Listing,
@@ -80,6 +82,8 @@ impl Progress {
             Self::Sending => t!("agent-sending"),
             Self::Working => t!("agent-working"),
             Self::Thinking => t!("agent-thinking"),
+            Self::ViewingImage => t!("agent-viewing-image"),
+            Self::GeneratingImage => t!("agent-generating-image"),
             Self::Replying => t!("agent-replying"),
             Self::Reading => t!("agent-reading"),
             Self::Listing => t!("agent-listing"),
@@ -102,6 +106,8 @@ impl Progress {
         Some(match at(item, "type")? {
             "agentMessage" => Self::Replying,
             "reasoning" => Self::Thinking,
+            "imageView" => Self::ViewingImage,
+            "imageGeneration" => Self::GeneratingImage,
             "plan" => Self::Planning,
             "fileChange" => Self::Writing,
             "webSearch" => match item.get("action").and_then(|a| at(a, "type")) {
@@ -466,6 +472,7 @@ impl Session {
             }
             Progress::Approval
             | Progress::UserInput
+            | Progress::ViewingImage
             | Progress::Reading
             | Progress::Listing
             | Progress::Searching
@@ -747,6 +754,32 @@ impl Session {
     }
 
     fn record_activity(&mut self, id: &str, item: &Json, completed: bool) -> bool {
+        // 实时事件和历史回放共用入口。只展示已落盘的图片，不将内联数据写入消息。
+        if completed
+            && at(item, "type") == Some("imageGeneration")
+            && at(item, "status") == Some("completed")
+            && let Some(path) = at(item, "savedPath")
+            && Path::new(path).is_absolute()
+            && !path.chars().any(char::is_control)
+            && !self
+                .history
+                .iter()
+                .any(|m| m.item_id.as_deref() == Some(id))
+        {
+            let path = path
+                .replace('\\', "/")
+                .replace('%', "%25")
+                .replace('#', "%23")
+                .replace('?', "%3F")
+                .replace('<', "%3C")
+                .replace('>', "%3E");
+            self.push(
+                Role::Codex,
+                format!("![image](<{path}>)"),
+                Some(id.to_owned()),
+            );
+            return true;
+        }
         let Some(activity) = Activity::from_item(self.next_activity, item, completed) else {
             return false;
         };

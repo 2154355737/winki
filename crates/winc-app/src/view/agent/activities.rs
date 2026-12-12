@@ -9,7 +9,7 @@ use std::collections::{HashSet, VecDeque};
 
 pub(super) struct Row<'a> {
     pub(super) role: Role,
-    pub(super) images: Vec<std::path::PathBuf>,
+    pub(super) images: &'a [std::path::PathBuf],
     pub(super) body: Cow<'a, str>,
     pub(super) breakdown: Option<String>,
     pub(super) compact: bool,
@@ -30,6 +30,7 @@ pub(super) struct Row<'a> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Marker<'a> {
+    Progress(Progress),
     Step(StepState),
     File(&'a str),
     Terminal,
@@ -40,7 +41,7 @@ impl<'a> Row<'a> {
         Self {
             role,
             body: Cow::Borrowed(text),
-            images: Vec::new(),
+            images: &[],
             breakdown: None,
             compact: false,
             nested: false,
@@ -62,6 +63,7 @@ impl<'a> Row<'a> {
 
 pub(super) fn transcript<'a>(
     history: &'a VecDeque<Message>,
+    images: &'a std::collections::HashMap<u64, crate::app::agent::images::MessageImages>,
     open: &HashSet<Control>,
     focused: Option<Control>,
     active_turn: Option<u64>,
@@ -108,7 +110,7 @@ pub(super) fn transcript<'a>(
                             Progress::WebSearch | Progress::OpenWebPage | Progress::FindInPage => {
                                 web += 1
                             }
-                            Progress::Tool => tools += 1,
+                            Progress::Tool | Progress::ViewingImage => tools += 1,
                             _ => {}
                         }
                     } else if let Some(approval) = &message.approval {
@@ -190,20 +192,15 @@ pub(super) fn transcript<'a>(
             } else {
                 None
             };
-            let (body, images) = if matches!(message.role, Role::User) {
-                let (body, images) = crate::app::agent::images::message_images(&message.text);
-                let body = if images.is_empty() {
-                    Cow::Borrowed(message.text.as_str())
+            let (body, images) =
+                if let Some(parsed) = images.get(&message.key).filter(|m| !m.paths.is_empty()) {
+                    (Cow::Borrowed(parsed.body.as_str()), parsed.paths.as_slice())
                 } else {
-                    Cow::Owned(body)
+                    (
+                        timing.map_or(Cow::Borrowed(message.text.as_str()), Cow::Owned),
+                        &[][..],
+                    )
                 };
-                (body, images)
-            } else {
-                (
-                    timing.map_or(Cow::Borrowed(message.text.as_str()), Cow::Owned),
-                    Vec::new(),
-                )
-            };
             rows.push(Row {
                 key: Some(TextKey::Message(message.key, 0)),
                 bubble: matches!(message.role, Role::User | Role::Codex | Role::Answered)
@@ -362,7 +359,9 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
         Role::Activity
     };
     let command = activity.kind == Progress::Command;
-    let marker = if command {
+    let marker = if activity.state == ActivityState::Running {
+        Some(Marker::Progress(activity.kind))
+    } else if command {
         Some(Marker::Terminal)
     } else {
         activity

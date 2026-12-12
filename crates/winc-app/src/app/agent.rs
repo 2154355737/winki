@@ -108,6 +108,7 @@ pub(crate) struct Parts {
 pub(crate) struct Agent {
     pub(crate) chat: Box<Chat>,
     pub(crate) open: bool,
+    pub(crate) indicator_due: Option<std::time::Instant>,
     project_epoch: u64,
     pub(crate) focus: Control,
     keyboard_focus: bool,
@@ -130,6 +131,7 @@ impl Default for Agent {
         Self {
             chat: Box::default(),
             open: false,
+            indicator_due: None,
             project_epoch: 0,
             focus: Control::Input,
             keyboard_focus: false,
@@ -154,6 +156,7 @@ pub(crate) struct Chat {
     pub(crate) draft: TextField,
     pub(crate) images: Vec<images::Attachment>,
     pub(crate) history_images: Vec<images::Attachment>,
+    pub(crate) message_images: HashMap<u64, images::MessageImages>,
     image_loading: HashSet<PathBuf>,
     image_scroll: f32,
     pending_images: usize,
@@ -187,6 +190,7 @@ impl Default for Chat {
             draft: TextField::multiline(),
             images: Vec::new(),
             history_images: Vec::new(),
+            message_images: HashMap::new(),
             image_loading: HashSet::new(),
             image_scroll: 0.0,
             pending_images: 0,

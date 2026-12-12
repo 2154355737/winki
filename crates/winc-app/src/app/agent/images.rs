@@ -1,4 +1,4 @@
-//! 独立的图片草稿与后台缩略图；仅在发送和恢复历史消息时转换 Markdown 图片引用。
+//! 图片草稿和会话缩略图。显示层解析本地引用，不改写聊天原文。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +15,13 @@ use crate::app::terminal::local_paste;
 pub(crate) struct Attachment {
     pub(crate) path: PathBuf,
     pub(crate) preview: Option<Result<Arc<Pixels>, String>>,
+}
+
+pub(crate) struct MessageImages {
+    source: String,
+    root: Option<PathBuf>,
+    pub(crate) body: String,
+    pub(crate) paths: Vec<PathBuf>,
 }
 
 const TILE: f32 = 56.0;
@@ -55,7 +62,7 @@ pub(crate) fn tiles(area: Rect, count: usize, scroll: f32) -> Vec<(usize, Rect, 
                 (
                     index,
                     tile,
-                    Rect::new(tile.right() - 44.0, tile.y, 44.0, 44.0),
+                    Rect::new(tile.right() - 26.0, tile.y + 2.0, 24.0, 24.0),
                 )
             })
         })
@@ -152,15 +159,40 @@ impl App {
     }
 
     pub(crate) fn advance_agent_images(&mut self) {
-        let history_paths: Vec<_> = self
-            .agent
-            .chat
-            .session
-            .history
-            .iter()
-            .filter(|message| matches!(message.role, super::Role::User))
-            .flat_map(|message| message_images(&message.text).1)
-            .collect();
+        let root = self.agent_chat_root().map(Path::to_owned);
+        let chat = &mut self.agent.chat;
+        let mut history_paths = Vec::new();
+        let mut live = std::collections::HashSet::new();
+        for message in &chat.session.history {
+            if !matches!(message.role, super::Role::User | super::Role::Codex)
+                || !message.text.contains("![")
+            {
+                continue;
+            }
+            live.insert(message.key);
+            // 滚动和状态动画不重新解析历史 Markdown。只有变更的消息需要更新。
+            let cached = chat.message_images.get(&message.key);
+            if cached.is_none_or(|m| m.source != message.text || m.root != root) {
+                let (body, paths) = if matches!(message.role, super::Role::User) {
+                    message_images(&message.text)
+                } else {
+                    extract_images(&message.text, |url| {
+                        super::links::file_target(root.as_deref(), url).map(|(path, _)| path)
+                    })
+                };
+                chat.message_images.insert(
+                    message.key,
+                    MessageImages {
+                        source: message.text.clone(),
+                        root: root.clone(),
+                        body,
+                        paths,
+                    },
+                );
+            }
+            history_paths.extend(chat.message_images[&message.key].paths.iter().cloned());
+        }
+        chat.message_images.retain(|key, _| live.contains(key));
         self.agent
             .chat
             .history_images
@@ -186,6 +218,8 @@ impl App {
                     .push(Attachment { path, preview });
             }
         }
+        // 大量图片不要一次占满后台解码队列，完成后的重绘会继续取下一批。
+        let available = 4usize.saturating_sub(self.agent.chat.image_loading.len());
         let paths: std::collections::HashSet<_> = self
             .agent
             .chat
@@ -195,6 +229,7 @@ impl App {
             .filter(|image| {
                 image.preview.is_none() && !self.agent.chat.image_loading.contains(&image.path)
             })
+            .take(available)
             .map(|image| image.path.clone())
             .collect();
         for path in paths {
@@ -259,23 +294,30 @@ impl App {
 }
 
 pub(crate) fn message_images(text: &str) -> (String, Vec<PathBuf>) {
+    let (body, paths) = extract_images(text, |url| {
+        let path = Path::new(url);
+        path.is_absolute().then(|| path.to_owned())
+    });
+    (body.trim().to_owned(), paths)
+}
+
+fn extract_images(text: &str, resolve: impl Fn(&str) -> Option<PathBuf>) -> (String, Vec<PathBuf>) {
     let mut spans = Vec::new();
-    let mut start = None;
     let mut paths = Vec::new();
+    let mut depth = 0;
     for (event, range) in Parser::new(text).into_offset_iter() {
         match event {
-            Event::Start(Tag::Image { dest_url, .. })
-                if Path::new(dest_url.as_ref()).is_absolute()
-                    && supported(Path::new(dest_url.as_ref())) =>
-            {
-                start = Some(range.start);
-                paths.push(PathBuf::from(dest_url.as_ref()));
-            }
-            Event::End(pulldown_cmark::TagEnd::Image) => {
-                if let Some(start) = start.take() {
-                    spans.push(start..range.end);
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                if depth == 0
+                    && let Some(path) = resolve(&dest_url)
+                    && supported(&path)
+                {
+                    spans.push(range);
+                    paths.push(path);
                 }
+                depth += 1;
             }
+            Event::End(pulldown_cmark::TagEnd::Image) => depth -= 1,
             _ => {}
         }
     }
@@ -283,7 +325,7 @@ pub(crate) fn message_images(text: &str) -> (String, Vec<PathBuf>) {
     for span in spans.into_iter().rev() {
         text.replace_range(span, "");
     }
-    (text.trim().to_owned(), paths)
+    (text, paths)
 }
 
 impl Chat {

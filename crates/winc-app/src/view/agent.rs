@@ -10,6 +10,7 @@ use crate::app::agent::{
 mod activities;
 mod approval;
 mod attachments;
+mod indicator;
 mod markdown;
 mod selectable;
 mod sessions;
@@ -233,10 +234,11 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
 }
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
-    app.advance_agent_images();
+    app.agent.indicator_due = None;
     let Some(mut parts) = app.agent_parts() else {
         return;
     };
+    app.advance_agent_images();
     let card = app.layout.agent;
     let p = std::sync::Arc::clone(&app.palette);
     let manager = app.agent_session_parts();
@@ -600,6 +602,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     let p = &*app.palette;
     let mut transcript = activities::transcript(
         &app.agent.chat.session.history,
+        &app.agent.chat.message_images,
         &app.agent.chat.expanded,
         (app.focus == Focus::AgentPanel).then_some(app.agent.focus),
         app.agent.chat.session.active_turn(),
@@ -619,8 +622,14 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     transcript.extend(progress.map(|progress| activities::Row {
         compact: true,
         key: Some(TextKey::Status(true)),
+        marker: Some(activities::Marker::Progress(progress)),
         ..activities::Row::text(Role::Activity, progress.label())
     }));
+    if transcript.is_empty()
+        && app.agent_chat_activity(app.agent.sessions.active_tab()) == ChatActivity::Idle
+    {
+        draw_empty_state(app, frame, (area, area), t!("agent-welcome"), None);
+    }
     let cache = &mut app.agent.chat.markdown;
     let mut height = 14.0;
     let mut text_blocks = Vec::new();
@@ -825,6 +834,22 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             let content_h = image_tiles
                 .last()
                 .map_or(text_h, |tile| tile.bottom() - height - pad_y);
+            // 绘制和命中共享排版后的坐标（包括 Markdown 实际高度）。
+            let tiles: Vec<_> = item
+                .images
+                .iter()
+                .zip(image_tiles)
+                .filter_map(|(path, tile)| {
+                    let index = app
+                        .agent
+                        .chat
+                        .history_images
+                        .iter()
+                        .position(|image| &image.path == path)?;
+                    link_controls.push((Control::HistoryImage(index), tile));
+                    Some((index, tile))
+                })
+                .collect();
             let block = Rect::new(
                 x,
                 height,
@@ -914,6 +939,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 fill,
                 lines,
                 markdown,
+                tiles,
                 answers,
                 review_width,
                 approval,
@@ -945,34 +971,6 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         })
         .collect();
     controls.extend(link_controls);
-    for (block, (pad_x, pad_y, _, line_h), _, _, _, _, lines, .., item) in &blocks {
-        let text_h = lines.len() as f32 * line_h;
-        let top = text_h
-            + if text_h > 0.0 && !item.images.is_empty() {
-                8.0
-            } else {
-                0.0
-            };
-        for (path, tile) in item.images.iter().zip(attachments::bubble_tiles(
-            Rect::new(
-                block.x + pad_x,
-                block.y + pad_y + top,
-                (block.w - 2.0 * pad_x).max(1.0),
-                0.0,
-            ),
-            item.images.len(),
-        )) {
-            if let Some(index) = app
-                .agent
-                .chat
-                .history_images
-                .iter()
-                .position(|image| &image.path == path)
-            {
-                controls.push((Control::HistoryImage(index), tile));
-            }
-        }
-    }
     let question = app.agent.chat.session.user_input().map(|form| {
         let mut card =
             user_input::Card::layout(app, frame, form, Rect::new(area.x, height, area.w, area.h));
@@ -985,7 +983,12 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
     app.agent.chat.transcript_text.layout(text_blocks);
     app.agent.chat.bubbles = bubbles;
     app.agent.chat.bubble_actions = actions;
+    // 滚离底部后保持文档顶部坐标，不能用旧的距底距离跟随流式增量。
+    let top = app.agent.chat.max_scroll - app.agent.chat.from_end;
     app.agent.chat.max_scroll = (height - area.h).max(0.0);
+    if app.agent.chat.from_end > 0.0 {
+        app.agent.chat.from_end = (app.agent.chat.max_scroll - top).max(0.0);
+    }
     let reveal_approval = std::mem::take(&mut app.agent.chat.reveal_approval)
         .then(|| {
             blocks
@@ -1041,6 +1044,7 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         fill,
         lines,
         markdown,
+        tiles,
         answers,
         review_width,
         approval,
@@ -1055,34 +1059,13 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
             frame.rect_clipped(block, RADIUS_ROW, fill, area);
         }
         let clip = area.intersect(block);
-        let text_h = lines.len() as f32 * line_h;
-        let top = text_h
-            + if text_h > 0.0 && !item.images.is_empty() {
-                8.0
-            } else {
-                0.0
-            };
-        for (path, tile) in item.images.iter().zip(attachments::bubble_tiles(
-            Rect::new(
-                block.x + pad_x,
-                block.y + pad_y + top,
-                (block.w - 2.0 * pad_x).max(1.0),
-                0.0,
-            ),
-            item.images.len(),
-        )) {
-            if let Some((index, image)) = app
-                .agent
-                .chat
-                .history_images
-                .iter()
-                .enumerate()
-                .find(|(_, image)| &image.path == path)
-            {
+        for (index, mut tile) in tiles {
+            tile.y += offset;
+            if tile.bottom() > clip.y && tile.y < clip.bottom() {
                 attachments::thumbnail(
                     app,
                     frame,
-                    image,
+                    &app.agent.chat.history_images[index],
                     tile,
                     clip,
                     app.agent_focus_visible(Control::HistoryImage(index)),
@@ -1178,7 +1161,12 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 continue;
             }
             let size = font.size;
-            if matches!(role, Role::Command) {
+            if matches!(item.marker, Some(activities::Marker::Progress(_))) && app.animations_on() {
+                // 只在动态行可见时唤醒。滚动、流式更新已有重绘时不额外安排一帧。
+                app.agent.indicator_due =
+                    Some(std::time::Instant::now() + std::time::Duration::from_millis(50));
+                indicator::label(app, frame, font, row, &text, color, clip);
+            } else if matches!(role, Role::Command) {
                 let color = if item.preview {
                     match text.as_bytes().first() {
                         Some(b'+') => p.git_added,
@@ -1290,6 +1278,7 @@ fn draw_marker(
 ) {
     let p = &*app.palette;
     match marker {
+        activities::Marker::Progress(progress) => indicator::draw(app, frame, progress, at, clip),
         activities::Marker::Step(StepState::Completed) => {
             icons::done(frame, at, p.text_muted, clip)
         }

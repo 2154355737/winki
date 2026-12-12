@@ -153,9 +153,8 @@ impl Parts {
             ],
         };
         for (index, tile, remove) in images::tiles(images_area, images, chat.image_scroll) {
-            parts
-                .controls
-                .push((RemoveImage(index), remove.intersect(images_area)));
+            // 保留真实圆心；附件栏滚动后裁剪可见区域，但不移动按钮。
+            parts.controls.push((RemoveImage(index), remove));
             parts
                 .controls
                 .push((Image(index), tile.intersect(images_area)));
