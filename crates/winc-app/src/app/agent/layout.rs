@@ -12,10 +12,12 @@ const MAX_AGENT_WIDTH: f32 = 720.0;
 const MIN_EDITOR_WIDTH: f32 = 230.0;
 const TERMINAL_STATUS_HEIGHT: f32 = 20.0;
 pub(crate) const AGENT_BUTTON: f32 = 32.0;
-pub(crate) const USAGE_ROW: f32 = 20.0;
+pub(crate) const USAGE_ROW: f32 = crate::view::POPUP_ROW;
 pub(crate) const USAGE_BAR: f32 = 15.0;
-pub(crate) const USAGE_RULE: f32 = 10.0;
-pub(crate) const USAGE_PAD: f32 = 8.0;
+pub(crate) const USAGE_RULE: f32 = crate::view::POPUP_SEPARATOR;
+pub(crate) const USAGE_PAD: f32 = crate::app::POPUP_PAD;
+
+const COMPOSER_POPUP_GAP: f32 = 6.0;
 
 impl Parts {
     fn new(card: Rect, local: bool, chat: &Chat) -> Self {
@@ -215,26 +217,38 @@ impl App {
         })
     }
 
+    /// Compact popovers share the composer's edge alignment and clearance.
+    pub(crate) fn agent_composer_popup(
+        &self,
+        control: Control,
+        content_width: f32,
+        content_height: f32,
+    ) -> Option<Rect> {
+        let parts = self.agent_parts()?;
+        if parts.composer.w <= 0.0 {
+            return None;
+        }
+        let bottom = parts.composer.y - COMPOSER_POPUP_GAP;
+        let width = content_width.min(parts.composer.w);
+        let x = if matches!(control, Control::Permission | Control::Usage) {
+            parts.composer.right() - width
+        } else {
+            parts.composer.x
+        };
+        let height = content_height.min((bottom - parts.history.y).max(0.0));
+        Some(Rect::new(x, bottom - height, width, height))
+    }
+
     pub(crate) fn agent_usage_popup(&self) -> Option<Rect> {
         if !self.agent.usage_open {
             return None;
         }
-        let parts = self.agent_parts()?;
-        let (_, anchor) = parts
-            .controls
-            .into_iter()
-            .find(|(control, rect)| *control == Control::Usage && rect.w > 0.0)?;
-        let panel = self.layout.agent.inset(8.0, 0.0);
-        let width = panel.w.min(300.0);
-        let bottom = parts.composer.y - 6.0;
-        let height = (bottom - panel.y - TOP_BAR - 4.0)
-            .min(448.0)
-            .min(self.agent_usage_content_height());
-        if height <= USAGE_PAD * 2.0 {
-            return None;
-        }
-        let x = (anchor.right() - width).clamp(panel.x, panel.right() - width);
-        Some(Rect::new(x, bottom - height, width, height))
+        self.agent_composer_popup(
+            Control::Usage,
+            300.0,
+            self.agent_usage_content_height().min(448.0),
+        )
+        .filter(|card| card.h > USAGE_PAD * 2.0)
     }
 
     pub(crate) fn agent_usage_content_height(&self) -> f32 {

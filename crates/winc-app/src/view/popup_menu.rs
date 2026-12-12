@@ -11,14 +11,14 @@ use crate::app::{
 use crate::icons::Direction;
 
 /// 一行的高度（逻辑像素）。
-pub(super) const ROW: f32 = 24.0;
+pub(crate) const ROW: f32 = 24.0;
 /// 标题下面还有一行小字时，一行的高度（逻辑像素）。
 const ROW_TALL: f32 = 40.0;
 /// 斜杠命令面板最多显示八行。
 const COMMAND_ROWS: f32 = 8.0;
 const DESCRIPTION_GAP: f32 = 8.0;
 /// 分隔线那一行的高度（逻辑像素）。
-pub(super) const SEPARATOR: f32 = 9.0;
+pub(crate) const SEPARATOR: f32 = 9.0;
 /// 图标网格单个按钮的宽高（逻辑像素）：正方形，与 [`GRID_GAP`] 一起使行距、列距相等。
 pub(super) const GRID_CELL: (f32, f32) = (30.0, 30.0);
 /// 图标网格按钮之间的行/列间距（逻辑像素）。
@@ -51,11 +51,8 @@ pub(super) fn band_ink(p: &Palette) -> (Color, Color) {
 /// 绘制窗口内的菜单（打开着时），并把各级菜单的位置记回菜单。
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     // 输入栏变宽或变高时，面板跟随当前布局。
-    let command_anchor = app
-        .agent_slash_popup()
-        .then(|| app.agent_parts())
-        .flatten()
-        .map(|parts| (parts.composer, parts.history.y));
+    let composer_control = app.agent_composer_menu();
+    let slash = app.agent_slash_popup();
     let Some(mut popup) = app
         .overlays
         .context_menu
@@ -69,24 +66,36 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     for l in 0..popup.levels.len() {
         let lead = lead(&popup, l);
         let rows = &popup.levels[l].rows;
-        let command_anchor = if l == 0 { command_anchor } else { None };
-        let inline = command_anchor.is_some();
-        let (w, content) = if let Some((composer, _)) = command_anchor {
-            (composer.w, 2.0 * POPUP_PAD + rows.len() as f32 * ROW)
+        let inline = l == 0 && slash;
+        let (measured_width, measured_height) = measure(app, frame, rows, lead.0 + lead.1);
+        let (w, content) = if inline {
+            (
+                measured_width.max(320.0),
+                2.0 * POPUP_PAD + rows.len() as f32 * ROW,
+            )
         } else {
-            let (w, h) = measure(app, frame, rows, lead.0 + lead.1);
-            (if l == 0 { w.max(popup.min_width) } else { w }, h)
+            (
+                if l == 0 {
+                    measured_width.max(popup.min_width)
+                } else {
+                    measured_width
+                },
+                measured_height,
+            )
         };
+        let composer_anchor = composer_control
+            .filter(|_| l == 0)
+            .and_then(|control| app.agent_composer_popup(control, w, content));
         // 宽高不超过窗口减去两侧的边距；窗口比两侧边距还小时为 0。
+        let w = composer_anchor.map_or(w, |anchor| anchor.w);
         let w = w.min(window.w - 2.0 * MARGIN).max(0.0);
         let mut h = content.min(window.h - 2.0 * MARGIN).max(0.0);
-        let (x, y) = if let Some((composer, history_top)) = command_anchor {
-            let bottom = edge_above(composer.y - 3.0);
-            let top = history_top.max(window.y + MARGIN);
-            h = h
-                .min(2.0 * POPUP_PAD + COMMAND_ROWS * ROW)
-                .min((bottom - top).max(0.0));
-            (composer.x, bottom - h)
+        let (x, y) = if let Some(anchor) = composer_anchor {
+            h = h.min(anchor.h);
+            if inline {
+                h = h.min(2.0 * POPUP_PAD + COMMAND_ROWS * ROW);
+            }
+            (anchor.x, anchor.bottom() - h)
         } else if l == 0 {
             let mut y = popup.at.1;
             // 附在一行上：放在这一行下方，放不下时放在上方；两边都放不下时放在空间较大的一边，

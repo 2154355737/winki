@@ -1842,7 +1842,7 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     shoot_if_asked(&mut app, "codex-slash-commands-wide");
     let list = &app.popup().unwrap().levels[0];
     assert_eq!(list.rect.x, parts.composer.x);
-    assert_eq!(list.rect.w, parts.composer.w);
+    assert!(list.rect.w <= parts.composer.w.min(420.0));
     assert!((0.0..=6.0).contains(&(parts.composer.y - list.rect.bottom())));
     assert_eq!(list.rows.len(), 5);
     assert!(list.rows.iter().all(|row| matches!(
@@ -1891,6 +1891,135 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
         Some("thread/compact/start")
     );
     assert!(rpc.try_recv().is_err());
+}
+
+#[test]
+fn composer_popovers_stay_compact_with_shared_alignment_and_spacing() {
+    use crate::app::agent::{USAGE_PAD, USAGE_ROW, USAGE_RULE};
+
+    let mut app = app_with(&sample_folder("codex-popover-alignment"), true);
+    app.frame.renderer = Some(offscreen(&app, (1600.0, 820.0), SCALE));
+    app.config.agent_enabled = Some(true);
+    app.run_action(Action::ToggleAgent);
+    let _rpc = app.agent.capture_rpc();
+    assert_eq!(USAGE_PAD, crate::app::POPUP_PAD);
+    assert_eq!(USAGE_ROW, crate::view::POPUP_ROW);
+    assert_eq!(USAGE_RULE, crate::view::POPUP_SEPARATOR);
+
+    for width in [320.0, 480.0, 720.0] {
+        app.drag_agent_width(Some(width));
+        for draft in ["/", "/\nsecond line\nthird line"] {
+            app.agent.chat.draft.set_text(draft);
+            paint(&mut app);
+            let composer = app.agent_parts().unwrap().composer;
+            let panel = app.layout.agent;
+            let assert_aligned = |control, card: Rect| {
+                if control == Control::Permission {
+                    assert_eq!(card.right(), composer.right());
+                } else {
+                    assert_eq!(card.x, composer.x);
+                }
+                assert!(card.w <= composer.w.min(420.0));
+                if width >= 480.0 {
+                    assert!(
+                        card.w < composer.w,
+                        "a wider dock must not stretch the popover"
+                    );
+                }
+                assert_eq!(card.bottom(), composer.y - 6.0);
+                assert_eq!(card.intersect(panel), card);
+            };
+
+            for control in [Control::Quick, Control::Permission, Control::Model] {
+                let button = app
+                    .agent_parts()
+                    .unwrap()
+                    .controls
+                    .into_iter()
+                    .find(|(candidate, _)| *candidate == control)
+                    .unwrap()
+                    .1;
+                click(&mut app, center(button));
+                paint(&mut app);
+                let list = &app.popup().unwrap().levels[0];
+                assert_aligned(control, list.rect);
+                assert_eq!(list.row_rects[0].y - list.rect.y, USAGE_PAD);
+                assert_eq!(
+                    list.rect.bottom() - list.row_rects.last().unwrap().bottom(),
+                    USAGE_PAD
+                );
+                if width == 720.0 && draft == "/" {
+                    let name = match control {
+                        Control::Quick => "codex-compact-quick-wide",
+                        Control::Permission => "codex-compact-permission-wide",
+                        _ => "codex-compact-model-wide",
+                    };
+                    shoot_if_asked(&mut app, name);
+                }
+                app.dismiss_popup();
+            }
+
+            let input = app.agent_parts().unwrap().input;
+            click(&mut app, center(input));
+            app.agent.chat.draft.set_text("/");
+            app.sync_agent_slash();
+            paint(&mut app);
+            let composer = app.agent_parts().unwrap().composer;
+            let slash = app.popup().unwrap().levels[0].rect;
+            assert_eq!(slash.x, composer.x);
+            assert!(slash.w <= composer.w.min(420.0));
+            if width >= 480.0 {
+                assert!(slash.w < composer.w);
+            }
+            assert_eq!(slash.bottom(), composer.y - 6.0);
+            app.dismiss_popup();
+
+            let button = app
+                .agent_parts()
+                .unwrap()
+                .controls
+                .into_iter()
+                .find(|(control, _)| *control == Control::Usage)
+                .unwrap()
+                .1;
+            click(&mut app, center(button));
+            let usage = app.agent_usage_popup().unwrap();
+            assert_eq!(usage.right(), composer.right());
+            assert_eq!(usage.w, composer.w.min(300.0));
+            assert_eq!(usage.bottom(), slash.bottom());
+            if width == 720.0 && draft == "/" {
+                shoot_if_asked(&mut app, "codex-compact-usage-wide");
+            }
+            app.dismiss_agent_usage();
+        }
+    }
+
+    // An already-open menu follows both width and input-height changes.
+    app.press_agent(Control::Permission);
+    paint(&mut app);
+    let natural_width = app.popup().unwrap().levels[0].rect.w;
+    app.drag_agent_width(Some(320.0));
+    app.agent.chat.draft.set_text("first\nsecond\nthird");
+    paint(&mut app);
+    let expected = app
+        .agent_composer_popup(Control::Permission, natural_width, 170.0)
+        .unwrap();
+    assert_eq!(app.popup().unwrap().levels[0].rect, expected);
+
+    // In a short window it scrolls above the composer, never over the input.
+    let height = 220.0 + crate::theme::TOP_BAR_END + crate::theme::STATUS_HEIGHT;
+    app.frame.renderer = Some(offscreen(&app, (1000.0, height), SCALE));
+    app.relayout();
+    paint(&mut app);
+    let list = &app.popup().unwrap().levels[0];
+    assert!(list.rect.h < list.content);
+    assert!(list.rect.y >= app.agent_parts().unwrap().history.y);
+    assert!(app.popup_logical_key(&winit::keyboard::Key::Named(
+        winit::keyboard::NamedKey::ArrowUp
+    )));
+    paint(&mut app);
+    assert!(app.popup().unwrap().levels[0].scroll > 0.0);
+    shoot_if_asked(&mut app, "codex-permission-menu-short");
 }
 
 #[test]

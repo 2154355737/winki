@@ -52,6 +52,7 @@ pub(crate) use fields::AREA_LINE;
 use fields::*;
 use find_bar::draw_search;
 use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker};
+pub(crate) use popup_menu::{ROW as POPUP_ROW, SEPARATOR as POPUP_SEPARATOR};
 use status::draw_status;
 use workspace::sidebar::{
     draw_sidebar, draw_sidebar_button, draw_tree_overflow, draw_tree_overflow_closing,

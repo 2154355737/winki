@@ -49,12 +49,8 @@ impl App {
         {
             self.load_agent_models();
         }
-        if control == Control::Quick {
-            let composer = parts.composer;
-            self.open_context_menu(target, (composer.x, composer.y));
-            self.align_popup(composer.x + 26.0, Some((composer.y, composer.bottom())));
-        } else {
-            self.open_context_menu(target, (rect.x, rect.y));
+        self.open_context_menu(target, (rect.x, rect.y));
+        if control == Control::New {
             self.align_popup(rect.x + 8.0, Some((rect.y, rect.bottom())));
         }
     }

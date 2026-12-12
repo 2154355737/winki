@@ -585,6 +585,16 @@ impl App {
             .is_some_and(|m| m.target == MenuTarget::AgentSlash)
     }
 
+    pub(crate) fn agent_composer_menu(&self) -> Option<crate::app::agent::Control> {
+        use crate::app::agent::Control;
+        match self.overlays.context_menu.as_ref()?.target {
+            MenuTarget::AgentQuick | MenuTarget::AgentSlash => Some(Control::Quick),
+            MenuTarget::AgentModel => Some(Control::Model),
+            MenuTarget::AgentPermission => Some(Control::Permission),
+            _ => None,
+        }
+    }
+
     /// 关掉窗口内的菜单，不执行任何命令。
     ///
     /// 菜单打开期间指针一律为箭头：关掉后按鼠标下方的部件重新选择，鼠标不动仍然恢复。
