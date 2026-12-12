@@ -136,11 +136,14 @@ impl App {
                 | MenuCommand::AgentNewLocalChat
                 | MenuCommand::AgentNewWorktreeChat
         );
-        let resource = matches!(
-            command,
-            MenuCommand::AgentUseSkill(_) | MenuCommand::AgentUseMcp(_)
-        );
-        if (!new_chat && !resource && self.agent.chat.busy())
+        let resource = command == MenuCommand::AgentSpawn
+            || matches!(
+                command,
+                MenuCommand::AgentUseSkill(_) | MenuCommand::AgentUseMcp(_)
+            );
+        if (self.agent.chat.subagent_parent.is_some() && !new_chat)
+            || (command == MenuCommand::AgentSpawn && !self.subagents_enabled())
+            || (!new_chat && !resource && self.agent.chat.busy())
             || self.agent.sessions.blocks_chat()
             || self.agent_root().is_none()
             || self.agent_parts().is_none()
@@ -155,6 +158,21 @@ impl App {
                 return;
             }
             self.agent.chat.draft = TextField::multiline();
+        }
+        if command == MenuCommand::AgentSpawn {
+            if self.agent.chat.subagent_parent.is_some() {
+                return;
+            }
+            let draft = self.agent.chat.draft.text();
+            let instruction = t!("agent-subagent-spawn-instruction");
+            self.agent.chat.draft.set_text(&if draft.is_empty() {
+                instruction.to_owned()
+            } else {
+                format!("{draft}\n\n{instruction}")
+            });
+            self.focus_agent(Control::Input);
+            self.request_redraw();
+            return;
         }
         if resource {
             let (name, path) = match command {

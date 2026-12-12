@@ -12,10 +12,13 @@ fn new_local_chat(app: &mut App) {
 mod conversation;
 mod links;
 mod long_history;
+mod numbers;
 mod outline;
 mod parallel;
+mod plan;
 mod queue;
 mod sizing;
+mod subagents;
 mod terminal;
 
 fn center(rect: Rect) -> (f32, f32) {
@@ -1735,6 +1738,8 @@ fn codex_composer_uses_cascading_model_menu_checked_permissions_and_disabled_mic
         Some("high")
     );
     app.agent_tab(false);
+    assert_eq!(app.agent.focus, Control::Plan);
+    app.agent_tab(false);
     assert_eq!(app.agent.focus, Control::Permission);
     assert!(app.agent_key(&Key::Named(NamedKey::Enter)));
     assert_eq!(
@@ -1825,7 +1830,7 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     shoot_if_asked(&mut app, "codex-quick-actions");
     let popup = &app.popup().unwrap().levels[0];
     assert!(popup.rect.bottom() <= parts.composer.y);
-    assert_eq!(popup.rows.len(), 5);
+    assert_eq!(popup.rows.len(), 6);
     assert!(
         matches!(&popup.rows[1], PopupRow::Item { key, enabled: false, .. } if key == "/compact")
     );
@@ -1854,7 +1859,7 @@ fn composer_quick_actions_and_slash_commands_share_the_popup() {
     assert_eq!(list.rect.x, parts.composer.x);
     assert_eq!(list.rect.w, parts.composer.w);
     assert!((0.0..=6.0).contains(&(parts.composer.y - list.rect.bottom())));
-    assert_eq!(list.rows.len(), 5);
+    assert_eq!(list.rows.len(), 6);
     assert!(
         list.rows
             .iter()

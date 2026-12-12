@@ -184,6 +184,11 @@ impl Session {
             return Err(t!("agent-session-running"));
         }
         self.clear_conversation();
+        self.mode_locked = true;
+        self.plan_mode = result
+            .get("collaborationMode")
+            .and_then(|mode| at(mode, "mode"))
+            == Some("plan");
         title.update_from_thread(thread);
         self.title = title;
         self.preferences.permission = permission;
@@ -223,6 +228,40 @@ impl Session {
         } else {
             self.tool_usage.partial = true;
             self.history_pages.available = true;
+        }
+        Ok(())
+    }
+
+    pub(in crate::app::agent) fn view_subagent(
+        &mut self,
+        result: &Json,
+        root: &Path,
+        id: &str,
+        parent: &str,
+    ) -> Result<(), &'static str> {
+        let thread = result.get("thread").ok_or(t!("agent-protocol-error"))?;
+        if at(thread, "id") != Some(id)
+            || at(thread, "parentThreadId") != Some(parent)
+            || !matches_root(thread, root)
+        {
+            return Err(t!("agent-protocol-error"));
+        }
+        let turns = thread
+            .get("turns")
+            .and_then(Json::as_array)
+            .ok_or(t!("agent-protocol-error"))?;
+        self.clear_conversation();
+        self.thread = Some(id.to_owned());
+        self.title.update_from_thread(thread);
+        if self.title.name().is_none() {
+            self.title.set_name(
+                at(thread, "agentNickname")
+                    .or_else(|| at(thread, "agentRole"))
+                    .or(Some(id)),
+            );
+        }
+        for turn in turns {
+            self.replay_turn(turn);
         }
         Ok(())
     }

@@ -91,6 +91,11 @@ enum Operation {
     List(Option<String>, Vec<PathBuf>),
     Resume(Resume),
     Archive(String),
+    Inspect {
+        id: String,
+        parent: String,
+        root: PathBuf,
+    },
 }
 
 struct Resume {
@@ -546,6 +551,90 @@ impl App {
         }
     }
 
+    pub(super) fn agent_subagent(
+        &self,
+        key: u64,
+        index: usize,
+    ) -> Option<&protocol::subagents::Member> {
+        self.agent
+            .chat
+            .session
+            .history
+            .iter()
+            .filter_map(|m| m.activity.as_ref())
+            .find(|a| a.key == key)?
+            .collaboration
+            .as_ref()?
+            .members
+            .get(index)
+    }
+
+    pub(super) fn open_agent_subagent(&mut self, key: u64, index: usize) {
+        let Some(member) = self.agent_subagent(key, index) else {
+            return;
+        };
+        let id = member.id.clone();
+        if let Some(tab) = self.agent.sessions.thread_tab(&id) {
+            self.press_chat_tab(tab, false);
+            return;
+        }
+        let Some(parent) = self.agent.chat.session.thread_id().map(str::to_owned) else {
+            return;
+        };
+        let Some(root) = self.agent_chat_root().map(Path::to_path_buf) else {
+            return;
+        };
+        self.request_agent_session(Operation::Inspect { id, parent, root });
+    }
+
+    pub(super) fn refresh_subagent_view(&mut self) {
+        let (Some(parent), Some(id), Some(root)) = (
+            self.agent.chat.subagent_parent.clone(),
+            self.agent
+                .sessions
+                .tab(self.agent.sessions.active_tab())
+                .and_then(|tab| tab.thread.clone()),
+            self.agent_chat_root().map(Path::to_path_buf),
+        ) else {
+            return;
+        };
+        self.request_agent_session(Operation::Inspect { id, parent, root });
+    }
+
+    pub(super) fn open_subagent_parent(&mut self) {
+        if let Some(tab) = self
+            .agent
+            .chat
+            .subagent_parent
+            .as_deref()
+            .and_then(|id| self.agent.sessions.thread_tab(id))
+        {
+            self.press_chat_tab(tab, false);
+        }
+    }
+
+    pub(super) fn prepare_subagent_action(
+        &mut self,
+        key: u64,
+        index: usize,
+        action: SubagentAction,
+    ) {
+        let Some(member) = self.agent_subagent(key, index) else {
+            return;
+        };
+        let prompt = action.instruction(&member.id);
+        // Prepare an explicit user request, never overwrite a draft or pretend a
+        // model-owned lifecycle operation is a direct App Server RPC.
+        let draft = self.agent.chat.draft.text();
+        let text = if draft.is_empty() {
+            prompt
+        } else {
+            format!("{draft}\n\n{prompt}")
+        };
+        self.agent.chat.draft.set_text(&text);
+        self.focus_agent(Control::Input);
+    }
+
     fn request_agent_session(&mut self, operation: Operation) {
         let Some(_) = self.agent.root else {
             return;
@@ -560,6 +649,14 @@ impl App {
                 Session::resume_request(id, &resume.root, &resume.id, resume.permission)
             }
             Operation::Archive(thread) => archive_request(id, thread, sessions.archived),
+            Operation::Inspect { id: thread, .. } => protocol::request(
+                id,
+                "thread/read",
+                protocol::obj([
+                    ("threadId", protocol::s(thread)),
+                    ("includeTurns", Json::Bool(true)),
+                ]),
+            ),
         };
         sessions.seq = id;
         sessions.pending = Some(Pending { id, operation });
@@ -599,6 +696,27 @@ impl App {
                         sessions.next = page.next.filter(|next| Some(next) != cursor.as_ref());
                     } else {
                         self.agent_session_error(t!("agent-protocol-error"));
+                    }
+                }
+                Operation::Inspect { id, parent, root } => {
+                    let mut session = Session::default();
+                    match session.view_subagent(result, &root, &id, &parent) {
+                        Ok(()) => {
+                            let key = if let Some(key) = self.agent.sessions.thread_tab(&id) {
+                                self.select_agent_tab(key);
+                                key
+                            } else {
+                                self.add_agent_chat(Some(id.clone()), Permission::ReadOnly)
+                            };
+                            self.agent.chat.session = session;
+                            self.agent.chat.subagent_parent = Some(parent);
+                            self.agent.chat.worktree =
+                                (self.agent.root.as_ref() != Some(&root)).then_some(root);
+                            self.sync_agent_tab(key);
+                            self.agent.sessions.open = false;
+                            self.focus_agent(Control::SubagentParent);
+                        }
+                        Err(error) => self.agent_session_error(error),
                     }
                 }
                 Operation::Resume(resume) => {
@@ -809,6 +927,7 @@ impl App {
         if let Some(id) = &tab.thread
             && let Some(chat) = self.agent.chat_at(key)
             && !chat.session.connected()
+            && chat.subagent_parent.is_none()
         {
             let id = id.clone();
             let title = chat.session.title.clone();
@@ -904,7 +1023,9 @@ impl App {
         }
         tabs.tabs.retain(|tab| tab.key != key);
         tabs.tab_offset = None;
-        if let Some(id) = chat.session.thread_id() {
+        if chat.subagent_parent.is_none()
+            && let Some(id) = chat.session.thread_id()
+        {
             self.send_to_codex(unsubscribe(id));
         }
     }

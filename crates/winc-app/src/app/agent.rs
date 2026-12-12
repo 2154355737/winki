@@ -37,6 +37,7 @@ use crate::theme::TOP_BAR;
 
 use protocol::Session;
 
+pub(crate) use protocol::subagents::Action as SubagentAction;
 pub(crate) use protocol::{
     Activity, ActivityState, AnsweredQuestion, Approval, ApprovalState, ContextUsage, Development,
     EditKind, FilePatch, LineCounts, Message, Permission, Progress, Role, StepState, ToolKind,
@@ -71,6 +72,7 @@ pub(crate) enum Control {
     Input,
     Quick,
     Model,
+    Plan,
     Permission,
     Usage,
     Voice,
@@ -89,6 +91,10 @@ pub(crate) enum Control {
     Group(u64),
     Activity(u64),
     CopyCommand(u64),
+    SubagentOpen(u64, usize),
+    SubagentAction(u64, usize, SubagentAction),
+    SubagentParent,
+    SubagentRefresh,
     AnswerChoice(u64, usize, usize),
     AnswerText(u64, usize),
     AnswerPage(u64, usize),
@@ -202,6 +208,7 @@ pub(crate) struct Chat {
     pub(crate) session: Session,
     pub(crate) markdown: crate::view::AgentMarkdown,
     pub(crate) rows: crate::view::AgentRows,
+    pub(crate) subagent_parent: Option<String>,
     worktree: Option<PathBuf>,
     worktree_requested: bool,
     worktree_prompt: Option<(String, String)>,
@@ -241,6 +248,7 @@ impl Default for Chat {
             session: Session::default(),
             markdown: crate::view::AgentMarkdown::default(),
             rows: crate::view::AgentRows::default(),
+            subagent_parent: None,
             worktree: None,
             worktree_requested: false,
             worktree_prompt: None,

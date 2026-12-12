@@ -225,6 +225,10 @@ impl App {
                     (AgentPickModel, !self.agent.chat.session.busy()),
                     (AgentPickPermission, !self.agent.chat.session.busy()),
                     (AgentContextStatus, !self.agent.chat.session.busy()),
+                    (
+                        AgentSpawn,
+                        self.agent.chat.subagent_parent.is_none() && self.subagents_enabled(),
+                    ),
                 ]
                 .into_iter()
                 .filter(|(command, _)| command_label(*command)[1..].starts_with(&query))

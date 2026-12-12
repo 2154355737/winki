@@ -559,6 +559,9 @@ impl App {
             return self.new_theme(dark);
         }
         if let Setting::Agent(agent) = setting {
+            if self.subagent_setting_action(agent) {
+                return;
+            }
             if self.agent_mcp_action(agent) {
                 return;
             }

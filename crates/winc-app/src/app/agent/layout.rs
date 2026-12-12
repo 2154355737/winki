@@ -57,8 +57,10 @@ impl Parts {
         let body = inner.inset(8.0, 0.0);
         let send = Rect::new(body.right() - button_h, footer_y, button_h, button_h);
         let voice = Rect::new(send.x - button_h - AGENT_GAP, footer_y, button_h, button_h);
+        let show_plan = local && chat.session.can_choose_plan() && !chat.busy();
+        let plan_width = if show_plan { button_h + AGENT_GAP } else { 0.0 };
         // Keep a single rhythm when labels collapse; don't stretch the gaps.
-        let room = body.w - button_h * 4.0 - AGENT_GAP * 5.0;
+        let room = body.w - button_h * 4.0 - AGENT_GAP * 5.0 - plan_width;
         let [model_w, usage_w] = chat.footer_widths;
         let usage_w = if usage_w > AGENT_BUTTON && room >= model_w.min(60.0) + usage_w {
             usage_w
@@ -70,6 +72,16 @@ impl Parts {
         let model = Rect::new(quick.right() + AGENT_GAP, footer_y, model_w, button_h);
         let usage = Rect::new(voice.x - AGENT_GAP - usage_w, footer_y, usage_w, button_h);
         let permission = Rect::new(usage.x - AGENT_GAP - button_h, footer_y, button_h, button_h);
+        let plan = if show_plan {
+            Rect::new(
+                permission.x - AGENT_GAP - button_h,
+                footer_y,
+                button_h,
+                button_h,
+            )
+        } else {
+            Rect::default()
+        };
         let line_h = crate::view::AREA_LINE;
         let image_height = images::height(body.w, images)
             .min(184.0)
@@ -167,6 +179,7 @@ impl Parts {
                 (Input, if local { input } else { Rect::default() }),
                 (Quick, if local { quick } else { Rect::default() }),
                 (Model, if local { model } else { Rect::default() }),
+                (Plan, plan),
                 (Permission, if local { permission } else { Rect::default() }),
                 (Usage, if local { usage } else { Rect::default() }),
                 (

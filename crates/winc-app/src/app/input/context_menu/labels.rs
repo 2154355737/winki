@@ -12,6 +12,9 @@ impl App {
                 self.agent_command_label(t!("agent-new"), t!("agent-new-description"))
             }
             MenuCommand::AgentNewWorktreeChat => MenuLabel::plain(t!("agent-new-worktree")),
+            MenuCommand::AgentSpawn => {
+                self.agent_command_label(t!("agent-subagent-spawn"), "/agent")
+            }
             MenuCommand::AgentCompact => {
                 self.agent_command_label(t!("agent-compact"), t!("agent-compact-description"))
             }

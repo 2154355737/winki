@@ -175,6 +175,7 @@ impl Hover {
                         | agent::Control::Enqueue
                         | agent::Control::Send
                         | agent::Control::Model
+                        | agent::Control::Plan
                         | agent::Control::Permission
                         | agent::Control::Usage
                         | agent::Control::OutlinePin

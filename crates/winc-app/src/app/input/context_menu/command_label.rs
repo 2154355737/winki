@@ -12,6 +12,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::AgentNewWorktreeChat => t!("agent-new-worktree"),
         MenuCommand::AgentOpenWorktree => t!("agent-open-worktree"),
         MenuCommand::AgentCompact => "/compact",
+        MenuCommand::AgentSpawn => "/agent",
         MenuCommand::AgentPickModel => "/model",
         MenuCommand::AgentPickPermission => "/permissions",
         MenuCommand::AgentContextStatus => "/status",

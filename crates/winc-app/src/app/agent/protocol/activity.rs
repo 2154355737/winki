@@ -26,12 +26,14 @@ pub(crate) struct Activity {
     pub(crate) has_full_command: bool,
     pub(crate) read_path: Option<String>,
     pub(crate) edits: Vec<FileEdit>,
+    pub(crate) collaboration: Option<super::subagents::Collaboration>,
     pub(super) edits_omitted: bool,
 }
 
 impl Activity {
     pub(super) fn from_item(key: u64, item: &Json, completed: bool) -> Option<Self> {
         let ty = at(item, "type")?;
+        let collaboration = super::subagents::Collaboration::parse(item);
         let kind = Progress::item(item)?;
         let mut has_full_command = false;
         let mut exit = None;
@@ -143,7 +145,14 @@ impl Activity {
                     }
                 }
             }
-            "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => {
+            "collabAgentToolCall" | "subAgentActivity" => {
+                let call = collaboration.as_ref()?;
+                (
+                    call.label().to_owned(),
+                    at(item, "prompt").unwrap_or_default().to_owned(),
+                )
+            }
+            "mcpToolCall" | "dynamicToolCall" => {
                 let name = [
                     at(item, "server").or_else(|| at(item, "namespace")),
                     at(item, "tool"),
@@ -163,6 +172,17 @@ impl Activity {
             Running
         } else {
             match at(item, "status") {
+                _ if ty == "subAgentActivity" && at(item, "kind") == Some("interrupted") => {
+                    Interrupted
+                }
+                _ if ty == "subAgentActivity"
+                    && matches!(
+                        at(item, "kind"),
+                        Some("started" | "interacted" | "completed")
+                    ) =>
+                {
+                    Completed
+                }
                 Some("declined") => Declined,
                 Some("failed") => Failed,
                 Some("interrupted") => Interrupted,
@@ -190,6 +210,7 @@ impl Activity {
             read_path,
             edits,
             edits_omitted,
+            collaboration,
         })
     }
 
@@ -209,6 +230,9 @@ impl Activity {
         if next.edits.is_empty() && !next.edits_omitted {
             next.edits = std::mem::take(&mut self.edits);
             next.edits_omitted = self.edits_omitted;
+        }
+        if let (Some(previous), Some(next)) = (&self.collaboration, &mut next.collaboration) {
+            next.merge(previous);
         }
         if next.output.is_empty() {
             next.output = std::mem::take(&mut self.output);
@@ -252,7 +276,7 @@ impl Activity {
     }
 
     pub(crate) fn summarized(&self) -> bool {
-        self.kind != Progress::Command && !self.is_featured_file()
+        self.collaboration.is_none() && self.kind != Progress::Command && !self.is_featured_file()
     }
 
     pub(crate) fn summary(&self) -> String {
@@ -291,7 +315,10 @@ impl Activity {
     }
 
     pub(crate) fn expandable(&self) -> bool {
-        !self.details.is_empty() || self.exit.is_some() || !self.output.is_empty()
+        self.collaboration.is_some()
+            || !self.details.is_empty()
+            || self.exit.is_some()
+            || !self.output.is_empty()
     }
 }
 

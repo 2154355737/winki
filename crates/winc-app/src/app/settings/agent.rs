@@ -3,6 +3,7 @@
 mod mcp;
 mod models;
 mod skills;
+mod subagents;
 mod terminal;
 
 use std::collections::BTreeMap;
@@ -22,6 +23,8 @@ pub(super) struct AgentSettings {
     workspace: Option<PathBuf>,
     model: Option<String>,
     effort: Option<String>,
+    subagents: BTreeMap<&'static str, String>,
+    roles: BTreeMap<&'static str, (String, String)>,
     mcp: BTreeMap<&'static str, bool>,
     mcp_draft: Option<mcp::McpDraft>,
     skills: BTreeMap<AgentSkill, bool>,
@@ -79,6 +82,7 @@ impl AgentSettings {
             })
             .collect();
         self.update_skills(doc);
+        self.update_subagents(doc);
     }
 
     fn path(&self) -> Option<PathBuf> {
@@ -169,6 +173,7 @@ impl App {
     fn update_agent_rows(&mut self, doc: Option<&DocumentMut>) {
         self.settings.agent.unreadable = doc.is_none();
         self.settings.agent.update(doc);
+        self.settings.listed.agent_roles = self.settings.agent.roles.keys().copied().collect();
         self.settings.listed.agent_mcp = self.settings.agent.mcp.keys().copied().collect();
         let installed = &self.settings.agent.installed;
         let mut keys: Vec<_> = self.settings.agent.skills.keys().copied().collect();
@@ -192,11 +197,23 @@ impl App {
     pub(crate) fn agent_setting_text(&self, setting: AgentSetting) -> Option<&str> {
         match setting {
             AgentSetting::McpField(field) => self.agent_mcp_text(field),
-            _ => None,
+            _ => self.subagent_setting_text(setting),
         }
     }
 
     pub(crate) fn agent_setting_placeholder(&self, setting: AgentSetting) -> &'static str {
+        if matches!(
+            setting,
+            AgentSetting::SubagentsThreads
+                | AgentSetting::SubagentsDepth
+                | AgentSetting::SubagentsModel
+                | AgentSetting::SubagentsEffort
+        ) {
+            return t!("settings-agent-inherit");
+        }
+        if setting == AgentSetting::AddAgentRole {
+            return "reviewer";
+        }
         if setting == AgentSetting::AddSkill {
             return t!("settings-agent-skill-selector");
         }
@@ -206,6 +223,19 @@ impl App {
     pub(super) fn agent_setting_on(&self, setting: AgentSetting) -> bool {
         let loaded = &self.settings.agent;
         match setting {
+            AgentSetting::SubagentsEnabled => Some(
+                loaded.subagents.get("enabled").is_none_or(|v| v == "true")
+                    || loaded.subagents.get("v2").is_some_and(|v| v == "true"),
+            ),
+            AgentSetting::SubagentsV2 => {
+                Some(loaded.subagents.get("v2").is_some_and(|v| v == "true"))
+            }
+            AgentSetting::SubagentsInterruptMessage => Some(
+                loaded
+                    .subagents
+                    .get("interrupt_message")
+                    .is_none_or(|v| v == "true"),
+            ),
             AgentSetting::Outline => Some(self.config.agent_outline != Some(false)),
             AgentSetting::OutlinePinned => self.config.agent_outline_pinned,
             AgentSetting::TerminalAutoClose => self.config.agent_terminal_auto_close,
@@ -273,7 +303,9 @@ impl App {
         match setting {
             AgentSetting::McpField(field) => self.commit_mcp_field(field, value),
             AgentSetting::AddSkill => self.add_agent_skill(value),
-            _ => {}
+            _ => {
+                self.commit_subagent_text(setting, value);
+            }
         }
     }
 
@@ -292,6 +324,9 @@ impl App {
     }
 
     fn move_codex_switch(&mut self, setting: AgentSetting, enabled: bool) {
+        if self.move_subagent_switch(setting, enabled) {
+            return;
+        }
         if setting == AgentSetting::McpHttp {
             self.set_agent_mcp_http(enabled);
             return;

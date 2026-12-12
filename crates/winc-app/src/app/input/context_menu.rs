@@ -112,6 +112,7 @@ pub enum MenuCommand {
     AgentOpenWorktree,
     /// 压缩当前 Codex 会话的上下文。
     AgentCompact,
+    AgentSpawn,
     /// 打开 Codex 模型选择。
     AgentPickModel,
     /// 打开 Codex 权限选择。

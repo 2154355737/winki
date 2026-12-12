@@ -162,7 +162,7 @@ impl Rows<'_, '_> {
         let total_text = if total == 0 && usage.partial {
             UNKNOWN.to_owned()
         } else {
-            t!("agent-usage-tool-count", count = total)
+            t!("agent-usage-tool-count", count = number(total as u64))
         };
         self.right(
             header,
@@ -190,7 +190,7 @@ impl Rows<'_, '_> {
         }
 
         let font = Font::ui(self.app.fonts.ui_small);
-        let count_width = self.frame.measure(font, &total.to_string()) + 10.0;
+        let count_width = self.frame.measure(font, &number(total as u64)) + 10.0;
         let percent_width = self.frame.measure(font, "100.0%") + 6.0;
         for (&kind, &n) in &usage.counts {
             let row = self.next(USAGE_ROW);
@@ -203,7 +203,7 @@ impl Rows<'_, '_> {
                 let share = percent(share(n, total), true);
                 self.right(row, &share, font, p.text);
                 let count_cell = Rect::new(row.x, row.y, row.w - percent_width, row.h);
-                self.right(count_cell, &n.to_string(), font, p.text_muted);
+                self.right(count_cell, &number(n as u64), font, p.text_muted);
                 let label = Rect::new(
                     row.x + 12.0,
                     row.y,
@@ -219,7 +219,7 @@ impl Rows<'_, '_> {
                         continue;
                     }
                     let count_cell = Rect::new(row.x, row.y, row.w - percent_width, row.h);
-                    self.right(count_cell, &n.to_string(), font, p.text_muted);
+                    self.right(count_cell, &number(*n as u64), font, p.text_muted);
                     let label = Rect::new(
                         row.x + 19.0,
                         row.y,
@@ -360,11 +360,77 @@ fn share(count: usize, total: usize) -> f32 {
 }
 
 fn count(count: Option<u64>) -> String {
-    count.map_or_else(|| UNKNOWN.to_owned(), |n| n.to_string())
+    count.map_or_else(|| UNKNOWN.to_owned(), number)
 }
+
+/// Group exact counts for the transcript and usage popover without rounding.
+pub(super) fn number(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + (digits.len() - 1) / 3);
+    for (index, digit) in digits.bytes().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(char::from(digit));
+    }
+    grouped
+}
+
 fn cache(hits: Option<(u64, u64)>) -> String {
     hits.map_or_else(
         || UNKNOWN.into(),
-        |(cached, input)| format!("{:.1}% · {cached}", cached as f64 / input as f64 * 100.0),
+        |(cached, input)| {
+            format!(
+                "{:.1}% · {}",
+                cached as f64 / input as f64 * 100.0,
+                number(cached)
+            )
+        },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_keep_exact_digits_at_every_group_boundary() {
+        for (value, expected) in [
+            (0, "0"),
+            (1, "1"),
+            (999, "999"),
+            (1_000, "1,000"),
+            (1_001, "1,001"),
+            (10_000, "10,000"),
+            (258_400, "258,400"),
+            (999_999, "999,999"),
+            (1_000_000, "1,000,000"),
+            (1_297_171, "1,297,171"),
+            (4_914_063, "4,914,063"),
+            (u64::MAX, "18,446,744,073,709,551,615"),
+        ] {
+            assert_eq!(number(value), expected);
+            assert_eq!(
+                number(value).replace(',', "").parse::<u64>().unwrap(),
+                value
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_counts_stay_distinct_from_zero() {
+        assert_eq!(count(None), "—");
+        assert_eq!(count(Some(0)), "0");
+        assert_eq!(cache(None), "—");
+        assert_eq!(cache(Some((0, 1_000))), "0.0% · 0");
+        assert_eq!(cache(Some((1_000, 1_000))), "100.0% · 1,000");
+    }
+
+    #[test]
+    fn cache_counts_are_grouped_without_changing_percent_precision() {
+        assert_eq!(cache(Some((146_944, 148_128))), "99.2% · 146,944");
+        assert_eq!(cache(Some((4_713_216, 4_884_161))), "96.5% · 4,713,216");
+        assert_eq!(percent(0.0001, true), "<0.1%");
+        assert_eq!(percent(0.0001, false), "<1%");
+    }
 }

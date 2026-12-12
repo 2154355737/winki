@@ -502,3 +502,91 @@ fn turning_off_window_restore_forgets_the_saved_frame() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn subagents_settings_roundtrip_roles_limits_and_preserve_other_config() {
+    use crate::layout::AgentSetting as A;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let original = "# keep me\nmodel = 'original'\n[features]\nmulti_agent_v2 = true\nother = true\n[agents]\nenabled = false\n[agents.reviewer]\ndescription = 'Review code'\nconfig_file = 'roles/reviewer.toml'\nnickname_candidates = ['Ada']\n";
+    std::fs::write(&path, original).unwrap();
+    let mut app = blank_app(false);
+    app.open_settings();
+    app.settings.motion = None;
+    app.refresh_agent_settings(Some(dir.path().to_owned()), None);
+    app.settings_show_page(SettingsPage::Agent);
+    let edit = |app: &mut App, setting, value: &str| {
+        app.settings_start_editing(Setting::Agent(setting));
+        app.settings.editing.as_mut().unwrap().1.set_text(value);
+        app.settings_commit_field();
+    };
+    assert!(app.switch_on(Setting::Agent(A::SubagentsEnabled)));
+    app.settings.selected = Setting::Agent(A::SubagentsEnabled);
+    app.settings_scroll_into_view();
+    click_part(
+        &mut app,
+        SettingsPart::Switch(Setting::Agent(A::SubagentsEnabled)),
+    );
+    assert!(!app.switch_on(Setting::Agent(A::SubagentsEnabled)));
+    assert!(!app.switch_on(Setting::Agent(A::SubagentsV2)));
+    edit(&mut app, A::SubagentsThreads, "8");
+    edit(&mut app, A::SubagentsDepth, "2");
+    edit(&mut app, A::SubagentsModel, "fixture-model");
+    edit(&mut app, A::SubagentsEffort, "high");
+    edit(
+        &mut app,
+        A::AgentRoleDescription("reviewer"),
+        "Review securely",
+    );
+    edit(&mut app, A::AddAgentRole, "worker");
+    edit(&mut app, A::AgentRoleConfig("worker"), "roles/worker.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("# keep me"));
+    assert!(text.contains("nickname_candidates = ['Ada']"));
+    let doc = text.parse::<toml_edit::DocumentMut>().unwrap();
+    assert_eq!(doc["model"].as_str(), Some("original"));
+    assert_eq!(doc["features"]["other"].as_bool(), Some(true));
+    assert_eq!(
+        doc["agents"]["max_concurrent_threads_per_session"].as_integer(),
+        Some(8)
+    );
+    assert_eq!(
+        doc["agents"]["reviewer"]["description"].as_str(),
+        Some("Review securely")
+    );
+    assert_eq!(
+        doc["agents"]["worker"]["config_file"].as_str(),
+        Some("roles/worker.toml")
+    );
+    for (field, value) in [
+        (A::SubagentsThreads, "0"),
+        (A::SubagentsDepth, "-1"),
+        (A::SubagentsEffort, "unknown"),
+        (A::AddAgentRole, "enabled"),
+    ] {
+        edit(&mut app, field, value);
+        assert!(app.settings.error.is_some());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+    app.settings_cancel_field();
+    edit(&mut app, A::SubagentsThreads, "");
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .parse::<toml_edit::DocumentMut>()
+            .unwrap()["agents"]
+            .get("max_concurrent_threads_per_session")
+            .is_none()
+    );
+    app.refresh_agent_settings(Some(dir.path().to_owned()), None);
+    assert!(app.settings.listed.agent_roles.contains(&"worker"));
+    paint(&mut app);
+    app.settings.selected = Setting::Agent(A::SubagentsThreads);
+    app.settings_scroll_into_view();
+    assert!(
+        app.settings_layout()
+            .row(Setting::Agent(A::SubagentsModel))
+            .is_some()
+    );
+    shoot_if_asked(&mut app, "codex-subagent-settings");
+}

@@ -160,7 +160,8 @@ impl App {
     }
 
     pub(super) fn send_agent_prompt(&mut self) {
-        if self.agent.chat.pending_images > 0
+        if self.agent.chat.subagent_parent.is_some()
+            || self.agent.chat.pending_images > 0
             || !self.agent_enabled()
             || !self.agent.open
             || self.agent.chat.worktree_prompt.is_some()
@@ -227,6 +228,9 @@ impl App {
         }) else {
             return;
         };
+        if chat.subagent_parent.is_some() {
+            return;
+        }
         let root = chat.worktree.as_deref().unwrap_or(project);
         let messages = chat.session.prompt(root, text, prompt, false);
         chat.from_end = 0.0;
@@ -352,7 +356,11 @@ impl App {
                 }
                 return;
             }
-            if let Some(tab) = tab {
+            if let Some(tab) = tab.filter(|tab| {
+                self.agent
+                    .chat_at(*tab)
+                    .is_none_or(|chat| chat.subagent_parent.is_none())
+            }) {
                 self.deliver_agent_message(tab, message);
             } else if message.get("id").is_some() {
                 // Fail closed: an unknown thread cannot put an approval or form in
@@ -454,6 +462,9 @@ impl App {
         }) else {
             return;
         };
+        if chat.subagent_parent.is_some() {
+            return;
+        }
         let root = chat.worktree.as_deref().unwrap_or(project);
         let was_waiting = chat.session.waiting();
         let queued_start = chat

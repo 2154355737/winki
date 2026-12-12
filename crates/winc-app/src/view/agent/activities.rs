@@ -185,7 +185,7 @@ pub(super) fn transcript<'a>(
                 let duration = t!("agent-turn-duration", time = time);
                 let usage = tokens.map_or_else(
                     || t!("agent-turn-tokens-unknown").to_owned(),
-                    |count| t!("agent-turn-tokens", count = count.to_string()),
+                    |count| t!("agent-turn-tokens", count = usage::number(count)),
                 );
                 Some(format!("{clock} · {duration} · {usage}"))
             } else {
@@ -345,6 +345,76 @@ fn push<'a>(open: &HashSet<Control>, rows: &mut Vec<Row<'a>>, key: u64, activity
         return;
     }
 
+    if let Some(call) = &activity.collaboration {
+        let control = Control::Activity(activity.key);
+        let expanded = open.contains(&control);
+        rows.push(Row {
+            body: Cow::Owned(activity.summary()),
+            compact: true,
+            control: Some(control),
+            disclosure: Some(expanded),
+            key: Some(TextKey::Activity(activity.key, 0)),
+            ..Row::text(Role::Activity, "")
+        });
+        // Agent identity and state stay visible even when tool arguments are collapsed.
+        for (index, member) in call.members.iter().enumerate() {
+            rows.push(Row {
+                body: Cow::Owned(member.label()),
+                compact: true,
+                nested: true,
+                control: Some(Control::SubagentOpen(activity.key, index)),
+                key: Some(TextKey::Activity(activity.key, 100 + index * 8)),
+                ..Row::text(Role::Activity, "")
+            });
+            if expanded {
+                if !member.message.is_empty() {
+                    rows.push(Row {
+                        key: Some(TextKey::Activity(activity.key, 101 + index * 8)),
+                        ..Row::text(Role::Codex, &member.message)
+                    });
+                }
+                for action in [
+                    crate::app::agent::SubagentAction::Message,
+                    crate::app::agent::SubagentAction::Followup,
+                    crate::app::agent::SubagentAction::Wait,
+                    crate::app::agent::SubagentAction::Interrupt,
+                    crate::app::agent::SubagentAction::Resume,
+                    crate::app::agent::SubagentAction::Close,
+                ] {
+                    if member.allows(action) {
+                        rows.push(Row {
+                            compact: true,
+                            nested: true,
+                            control: Some(Control::SubagentAction(activity.key, index, action)),
+                            ..Row::text(Role::Activity, action.label())
+                        });
+                    }
+                }
+            }
+        }
+        if expanded {
+            if !call.model.is_empty() || !call.effort.is_empty() {
+                rows.push(Row {
+                    body: Cow::Owned(
+                        [call.model.as_str(), call.effort.as_str()]
+                            .into_iter()
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                    ),
+                    key: Some(TextKey::Activity(activity.key, 1)),
+                    ..Row::text(Role::Activity, "")
+                });
+            }
+            if !activity.details.is_empty() {
+                rows.push(Row {
+                    key: Some(TextKey::Activity(activity.key, 2)),
+                    ..Row::text(Role::Activity, &activity.details)
+                });
+            }
+        }
+        return;
+    }
     let control = Control::Activity(activity.key);
     let expandable = activity.expandable();
     let expanded = expandable && open.contains(&control);

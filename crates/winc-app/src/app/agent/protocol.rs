@@ -10,9 +10,12 @@ use winc_i18n::t;
 mod activity;
 mod development;
 mod history;
+#[cfg(test)]
+mod plan_tests;
 mod preferences;
 mod queue;
 mod sessions;
+pub(crate) mod subagents;
 mod tool_usage;
 mod user_input;
 pub(crate) use activity::{Activity, ActivityState};
@@ -119,7 +122,9 @@ impl Progress {
                 Some("findInPage") => Self::FindInPage,
                 _ => Self::WebSearch,
             },
-            "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" => Self::Tool,
+            "mcpToolCall" | "dynamicToolCall" | "collabAgentToolCall" | "subAgentActivity" => {
+                Self::Tool
+            }
             "commandExecution" => {
                 let actions = item
                     .get("commandActions")
@@ -250,6 +255,9 @@ pub(crate) struct Session {
     user_inputs: VecDeque<(Json, UserInput)>,
     seen_user_inputs: Vec<Json>,
     pub(crate) preferences: Preferences,
+    pub(crate) plan_mode: bool,
+    /// Mode selection belongs to the unsent new chat, never to a resumed thread.
+    mode_locked: bool,
     initialized: bool,
     thread: Option<String>,
     pub(super) title: SessionTitle,
@@ -294,6 +302,16 @@ struct FinishedUsage {
 }
 
 impl Session {
+    pub(crate) fn can_choose_plan(&self) -> bool {
+        !self.mode_locked && self.thread.is_none() && self.history.is_empty() && !self.busy()
+    }
+
+    pub(super) fn toggle_plan(&mut self) {
+        if self.can_choose_plan() {
+            self.plan_mode = !self.plan_mode;
+        }
+    }
+
     pub(super) fn prompt(
         &mut self,
         root: &Path,
@@ -304,6 +322,7 @@ impl Session {
         if self.queue.is_empty() {
             self.queue_paused = false;
         }
+        self.mode_locked = true;
         self.pending = Some((text, prompt));
         self.turn_started = Some(Instant::now());
         if initialize {
@@ -1200,19 +1219,34 @@ impl Session {
     fn start_turn(&self) -> Option<Json> {
         let (text, prompt) = self.pending.as_ref()?;
         let permission = self.preferences.permission;
-        Some(request(
-            TURN_START,
-            "turn/start",
-            obj([
-                ("threadId", s(self.thread.as_ref()?)),
-                ("model", self.preferences.turn_model()),
-                ("effort", self.preferences.turn_effort()),
-                ("sandboxPolicy", permission.sandbox_policy()),
-                ("approvalPolicy", s(permission.approval_policy())),
-                ("approvalsReviewer", s("user")),
-                ("input", super::images::input(prompt, text)),
-            ]),
-        ))
+        let mut params = obj([
+            ("threadId", s(self.thread.as_ref()?)),
+            ("model", self.preferences.turn_model()),
+            ("effort", self.preferences.turn_effort()),
+            ("sandboxPolicy", permission.sandbox_policy()),
+            ("approvalPolicy", s(permission.approval_policy())),
+            ("approvalsReviewer", s("user")),
+            ("input", super::images::input(prompt, text)),
+        ]);
+        if self.plan_mode {
+            // Use the server's built-in Plan instructions, with the actual selected model.
+            // A missing model must fail closed rather than silently send a normal turn.
+            let mode = obj([
+                ("mode", s("plan")),
+                (
+                    "settings",
+                    obj([
+                        ("model", s(self.preferences.model_id()?)),
+                        ("reasoning_effort", self.preferences.turn_effort()),
+                        ("developer_instructions", Json::Null),
+                    ]),
+                ),
+            ]);
+            if let Json::Object(ref mut fields) = params {
+                fields.insert("collaborationMode".into(), mode);
+            }
+        }
+        Some(request(TURN_START, "turn/start", params))
     }
 
     fn begin_turn(&mut self, id: &str) {

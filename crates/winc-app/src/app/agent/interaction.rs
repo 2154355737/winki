@@ -56,6 +56,10 @@ impl Control {
                 | Self::FileDiff(..)
                 | Self::Link(..)
                 | Self::CopyCommand(_)
+                | Self::SubagentOpen(..)
+                | Self::SubagentAction(..)
+                | Self::SubagentParent
+                | Self::SubagentRefresh
                 | Self::AnswerChoice(..)
         )
     }
@@ -329,6 +333,25 @@ impl App {
     pub(crate) fn agent_control_enabled(&self, control: Control) -> bool {
         let sessions = &self.agent.sessions;
         let can_edit = !self.agent.chat.busy() && !sessions.blocks_chat();
+        if self.agent.chat.subagent_parent.is_some()
+            && matches!(
+                control,
+                Control::Input
+                    | Control::Send
+                    | Control::Enqueue
+                    | Control::Quick
+                    | Control::Model
+                    | Control::Permission
+                    | Control::Context
+                    | Control::RestoreDraft(_)
+                    | Control::Allow(_)
+                    | Control::Deny(_)
+                    | Control::Queued(_)
+            )
+        {
+            return false;
+        }
+
         match control {
             Control::Outline | Control::OutlinePin => {
                 self.agent_outline_enabled() && !self.agent.chat.outline.hits.is_empty()
@@ -336,7 +359,33 @@ impl App {
             Control::OutlineEntry(index) => {
                 self.agent_outline_enabled() && index < self.agent.chat.outline.entries.len()
             }
+            Control::SubagentParent => self
+                .agent
+                .chat
+                .subagent_parent
+                .as_deref()
+                .is_some_and(|id| self.agent.sessions.thread_tab(id).is_some()),
+            Control::SubagentRefresh => {
+                self.agent.chat.subagent_parent.is_some() && !sessions.loading()
+            }
+            Control::SubagentOpen(key, index) => {
+                !sessions.loading() && self.agent_subagent(key, index).is_some()
+            }
+            Control::SubagentAction(key, index, action) => {
+                self.agent.chat.subagent_parent.is_none()
+                    && !sessions.blocks_chat()
+                    && self.agent.chat.session.connected()
+                    && self
+                        .agent_subagent(key, index)
+                        .is_some_and(|m| m.allows(action))
+            }
             Control::Voice => false,
+            Control::Plan => {
+                can_edit
+                    && !sessions.open
+                    && self.agent_root().is_some()
+                    && self.agent.chat.session.can_choose_plan()
+            }
             Control::Enqueue => {
                 !sessions.blocks_chat()
                     && !self.agent.chat.stop_pending
@@ -661,6 +710,7 @@ impl App {
             | Control::SessionArchive(_)
             | Control::SessionMore => self.press_agent_session(control),
             Control::New => self.open_agent_menu(Control::New),
+            Control::Plan => self.agent.chat.session.toggle_plan(),
             Control::Context if !self.agent.chat.session.waiting() => {
                 self.agent.chat.context = None;
                 self.focus_agent(Control::Input);
@@ -763,6 +813,12 @@ impl App {
                     }
                 }
             }
+            Control::SubagentOpen(key, index) => self.open_agent_subagent(key, index),
+            Control::SubagentAction(key, index, action) => {
+                self.prepare_subagent_action(key, index, action)
+            }
+            Control::SubagentParent => self.open_subagent_parent(),
+            Control::SubagentRefresh => self.refresh_subagent_view(),
             Control::CopyCommand(key) => {
                 if let Some(activity) = self.agent.chat.session.history.iter().find_map(|m| {
                     m.activity

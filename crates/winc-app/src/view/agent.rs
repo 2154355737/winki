@@ -74,6 +74,8 @@ pub(super) fn tip(app: &App, frame: &mut Frame<'_>, control: Control) -> Option<
         Control::ChatClose(_) => t!("agent-chat-close-tab"),
         Control::SessionArchive(index) => return sessions::action_tip(app, index),
         Control::Quick => t!("agent-quick"),
+        Control::Plan if app.agent.chat.session.plan_mode => t!("agent-plan-disable"),
+        Control::Plan => t!("agent-plan-enable"),
         Control::HistoryImage(index) => {
             let image = app.agent.chat.history_images.get(index)?;
             let history = parts()?.history;
@@ -558,6 +560,12 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
                 Some(ButtonRole::Primary),
             ),
             Control::Voice => (Cow::Borrowed(""), Some(icons::Icon::Mic), false, None),
+            Control::Plan => (
+                Cow::Borrowed(""),
+                Some(icons::Icon::ListOrdered),
+                app.agent_control_enabled(control),
+                None,
+            ),
             Control::Usage => (Cow::Borrowed(""), None, true, None),
             Control::Context => {
                 let Some((name, _)) = &app.agent.chat.context else {
@@ -608,6 +616,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             | Control::Group(_)
             | Control::Activity(_)
             | Control::CopyCommand(_)
+            | Control::SubagentOpen(..)
+            | Control::SubagentAction(..)
+            | Control::SubagentParent
+            | Control::SubagentRefresh
             | Control::Allow(_)
             | Control::Deny(_)
             | Control::Approval(_)
@@ -678,13 +690,16 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             }
         } else {
             let chip = control == Control::Context;
-            draw_button(frame, &p, rect, card, active && hovered, chip);
+            let selected = control == Control::Plan && app.agent.chat.session.plan_mode;
+            draw_button(frame, &p, rect, card, active && hovered, chip || selected);
             let x = if chip || chooser {
                 rect.x + 8.0
             } else {
                 rect.x + (rect.w - frame.measure(Font::ui(app.fonts.ui), &text)) / 2.0
             };
-            let color = if active && (hovered || focused || chip) {
+            let color = if active && selected {
+                p.accent
+            } else if active && (hovered || focused || chip) {
                 p.text
             } else if active {
                 p.text_muted
@@ -744,6 +759,24 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
         (app.focus == Focus::AgentPanel).then_some(app.agent.focus),
         app.agent.chat.session.active_turn(),
     );
+    if app.agent.chat.subagent_parent.is_some() {
+        transcript.insert(
+            0,
+            activities::Row {
+                compact: true,
+                control: Some(Control::SubagentParent),
+                ..activities::Row::text(Role::Activity, t!("agent-subagent-parent"))
+            },
+        );
+        transcript.insert(
+            1,
+            activities::Row {
+                compact: true,
+                control: Some(Control::SubagentRefresh),
+                ..activities::Row::text(Role::Activity, t!("agent-subagent-refresh"))
+            },
+        );
+    }
     let approval = app
         .agent
         .chat
@@ -1437,6 +1470,10 @@ fn draw_transcript(app: &mut App, frame: &mut Frame<'_>, area: Rect, progress: O
                 Control::Activity(_)
                     | Control::Group(_)
                     | Control::CopyCommand(_)
+                    | Control::SubagentOpen(..)
+                    | Control::SubagentAction(..)
+                    | Control::SubagentParent
+                    | Control::SubagentRefresh
                     | Control::Summary(_)
                     | Control::Changes(_)
                     | Control::FilePreview(..)

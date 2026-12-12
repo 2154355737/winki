@@ -46,6 +46,7 @@ pub struct Listed {
     pub remote_host: Option<&'static str>,
     /// 「环境变量」一组列出的变量名，即 `remote_host` 的 `env` 中的各项，按名称排列。
     pub host_env: Vec<&'static str>,
+    pub(crate) agent_roles: Vec<&'static str>,
     pub(crate) agent_mcp: Vec<&'static str>,
     pub(crate) agent_mcp_form: Option<McpForm>,
     pub(crate) agent_skills: Vec<AgentSkill>,

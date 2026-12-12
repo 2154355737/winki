@@ -52,6 +52,19 @@ pub enum AgentFile {
 /// Codex 设置页上的一行。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentSetting {
+    /// Native Codex collaboration configuration.
+    SubagentsEnabled,
+    SubagentsV2,
+    SubagentsInterruptMessage,
+    SubagentsThreads,
+    SubagentsDepth,
+    SubagentsModel,
+    SubagentsEffort,
+    AddAgentRole,
+    AgentRoleDescription(&'static str),
+    AgentRoleConfig(&'static str),
+    OpenAgentRole(&'static str),
+    RemoveAgentRole(&'static str),
     /// Show the conversation outline.
     Outline,
     /// Keep the conversation outline expanded.
@@ -120,8 +133,20 @@ impl AgentSetting {
             Self::Model | Self::Effort | Self::TerminalAccess | Self::DefaultPermission => {
                 SettingControl::Choice
             }
-            Self::McpField(_) => SettingControl::Command,
-            Self::McpEnabled(_)
+            Self::McpField(_)
+            | Self::SubagentsThreads
+            | Self::SubagentsDepth
+            | Self::SubagentsModel
+            | Self::SubagentsEffort
+            | Self::AddAgentRole
+            | Self::AgentRoleDescription(_)
+            | Self::AgentRoleConfig(_) => SettingControl::Command,
+            Self::OpenAgentRole(_) => SettingControl::Button,
+            Self::RemoveAgentRole(_) => SettingControl::Action,
+            Self::SubagentsEnabled
+            | Self::SubagentsV2
+            | Self::SubagentsInterruptMessage
+            | Self::McpEnabled(_)
             | Self::Outline
             | Self::OutlinePinned
             | Self::SkillEnabled(_)
@@ -138,6 +163,18 @@ impl AgentSetting {
     pub(crate) fn label(self) -> &'static str {
         use AgentFile as F;
         match self {
+            Self::SubagentsEnabled => t!("settings-agent-subagents-enabled"),
+            Self::SubagentsV2 => t!("settings-agent-subagents-v2"),
+            Self::SubagentsInterruptMessage => t!("settings-agent-subagents-interrupt-message"),
+            Self::SubagentsThreads => t!("settings-agent-subagents-threads"),
+            Self::SubagentsDepth => t!("settings-agent-subagents-depth"),
+            Self::SubagentsModel => t!("settings-agent-subagents-model"),
+            Self::SubagentsEffort => t!("settings-agent-subagents-effort"),
+            Self::AddAgentRole => t!("settings-agent-role-add"),
+            Self::AgentRoleDescription(_) => t!("settings-agent-role-description"),
+            Self::AgentRoleConfig(_) => t!("settings-agent-role-config"),
+            Self::OpenAgentRole(_) => t!("settings-agent-role-open"),
+            Self::RemoveAgentRole(_) => t!("settings-agent-role-remove"),
             Self::Outline => t!("settings-agent-outline"),
             Self::OutlinePinned => t!("settings-agent-outline-pinned"),
             Self::TerminalAccess => t!("settings-agent-terminal-access"),
@@ -200,7 +237,7 @@ pub(super) fn agent_sections(listed: &Listed) -> Vec<Section> {
         advanced.push(open(F::WorkspaceConfig));
     }
     skills.push(Setting::Agent(A::AddSkill));
-    advanced.extend([open(F::Subagents), open(F::Plugins)]);
+    advanced.push(open(F::Plugins));
     let mut mcp: Vec<_> = listed
         .agent_mcp
         .iter()
@@ -231,6 +268,23 @@ pub(super) fn agent_sections(listed: &Listed) -> Vec<Section> {
                 Setting::Agent(A::DefaultPermission),
             ],
         ),
+        group(
+            t!("agent-subagents"),
+            vec![
+                A::SubagentsEnabled,
+                A::SubagentsV2,
+                A::SubagentsThreads,
+                A::SubagentsDepth,
+                A::SubagentsModel,
+                A::SubagentsEffort,
+                A::SubagentsInterruptMessage,
+                A::AddAgentRole,
+                A::Open(F::Subagents),
+            ]
+            .into_iter()
+            .map(Setting::Agent)
+            .collect(),
+        ),
         group(t!("settings-agent-group-mcp"), mcp),
     ];
     if let Some(McpForm { target, http }) = listed.agent_mcp_form {
@@ -256,6 +310,20 @@ pub(super) fn agent_sections(listed: &Listed) -> Vec<Section> {
         sections.push(group(
             target.unwrap_or_else(|| t!("settings-agent-add-mcp")),
             items.into_iter().map(Setting::Agent).collect(),
+        ));
+    }
+    for &name in &listed.agent_roles {
+        sections.push(group(
+            name,
+            vec![
+                A::AgentRoleDescription(name),
+                A::AgentRoleConfig(name),
+                A::OpenAgentRole(name),
+                A::RemoveAgentRole(name),
+            ]
+            .into_iter()
+            .map(Setting::Agent)
+            .collect(),
         ));
     }
     sections.extend([
